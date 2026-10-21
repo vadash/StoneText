@@ -5,8 +5,17 @@ An audiobook pairs a book's narration and dialogue with chosen voices. A book pr
 ## Language
 
 **Book project**:
-A saved work item for one imported book, its character analysis, voice assignments, and generated audio.
+A work item for converting one imported book, with its chosen cast and conversion progress. After completion, its lasting result is the exported audiobook and saved book/cast data.
 _Avoid_: Session
+
+**Conversion snapshot**:
+The fixed book text, chapter order, speaking roles, and voice choices for one conversion. Resuming uses the same snapshot rather than analyzing or casting the book again.
+
+**Conversion recovery**:
+Continuing unfinished speech synthesis and audio export while retaining valid completed work. It does not include resuming analysis or editing a finished audiobook.
+
+**Exported book metadata**:
+The saved book and character information, aliases, and voice choices retained with a completed audiobook. A second copy outside its audio folder preserves that information if the audio folder is deleted.
 
 **Character**:
 A person or other speaking entity in the book. A character may be referred to by several aliases.
@@ -62,3 +71,7 @@ A custom voice's synthesis asset and descriptive metadata saved together. The me
 
 **Chapter**:
 A section of the source book. A chapter may produce more than one output audio file.
+
+**Chapter part**:
+A contiguous group of a chapter's synthesis chunks exported as one audio file. A part boundary never cuts inside a synthesis chunk.
+_Avoid_: Chunk, when referring to an output audio file
