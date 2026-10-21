@@ -25,6 +25,9 @@ The speaking role for dialogue not attributed to a character. Its voice is chose
 A span of text identified as spoken dialogue, attributed to a character or left with an unknown speaker.
 _Avoid_: Dialogue line
 
+**Synthesis chunk**:
+A contiguous part of an included chapter spoken with one voice. A longer narration or dialogue passage may contain several synthesis chunks.
+
 **Voice assignment**:
 The voice selected for a character, the narrator, or an unknown speaker, either by the user or through automatic casting.
 _Avoid_: Speaker assignment
@@ -44,6 +47,12 @@ A character's male, female, or unrestricted voice preference for automatic casti
 
 **Reserved voice**:
 A voice chosen by the user for the narrator, the unknown speaker, or a character. It is unavailable for assignment to another role by automatic casting.
+
+**TTS provider**:
+The synthesis system that produces speech with a voice, such as Edge or Phonon. A voice's identity includes its provider, not only its name.
+
+**Fallback voice assignment**:
+An explicit alternative voice for a speaking role when its primary provider fails. It preserves the role instead of replacing every role with one emergency voice.
 
 **Custom voice**:
 A saved voice based on a user-supplied synthesis asset. Its identity stays the same when its display name changes; replacing the asset changes its content, not its identity.
