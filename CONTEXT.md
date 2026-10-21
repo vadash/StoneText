@@ -45,5 +45,11 @@ A character's male, female, or unrestricted voice preference for automatic casti
 **Reserved voice**:
 A voice chosen by the user for the narrator, the unknown speaker, or a character. It is unavailable for assignment to another role by automatic casting.
 
+**Custom voice**:
+A saved voice based on a user-supplied synthesis asset. Its identity stays the same when its display name changes; replacing the asset changes its content, not its identity.
+
+**Voice package**:
+A custom voice's synthesis asset and descriptive metadata saved together. The metadata describes the voice, not the book's characters or their aliases.
+
 **Chapter**:
 A section of the source book. A chapter may produce more than one output audio file.
