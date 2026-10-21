@@ -21,6 +21,10 @@ The speaking role for non-dialogue text, with a voice chosen separately from cha
 **Unknown speaker**:
 The speaking role for dialogue not attributed to a character. Its voice is chosen separately from the narrator's voice.
 
+**Dialogue passage**:
+A span of text identified as spoken dialogue, attributed to a character or left with an unknown speaker.
+_Avoid_: Dialogue line
+
 **Voice assignment**:
 The voice selected for a character, the narrator, or an unknown speaker, either by the user or through automatic casting.
 _Avoid_: Speaker assignment
@@ -30,6 +34,16 @@ A voice assignment chosen explicitly by the user.
 
 **Automatic voice assignment**:
 A character's voice assignment chosen by automatic casting rather than explicitly by the user.
+
+**Automatic casting**:
+Choosing voices for characters without a manual voice assignment, with a preference for distinct voices for characters who speak near each other.
+_Avoid_: Shuffle
+
+**Casting preference**:
+A character's male, female, or unrestricted voice preference for automatic casting. It is not a claim about the character's gender identity.
+
+**Reserved voice**:
+A voice chosen by the user for the narrator, the unknown speaker, or a character. It is unavailable for assignment to another role by automatic casting.
 
 **Chapter**:
 A section of the source book. A chapter may produce more than one output audio file.
