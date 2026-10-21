@@ -22,8 +22,14 @@ The speaking role for non-dialogue text, with a voice chosen separately from cha
 The speaking role for dialogue not attributed to a character. Its voice is chosen separately from the narrator's voice.
 
 **Voice assignment**:
-The user's choice of voice for a character, the narrator, or an unknown speaker.
+The voice selected for a character, the narrator, or an unknown speaker, either by the user or through automatic casting.
 _Avoid_: Speaker assignment
+
+**Manual voice assignment**:
+A voice assignment chosen explicitly by the user.
+
+**Automatic voice assignment**:
+A character's voice assignment chosen by automatic casting rather than explicitly by the user.
 
 **Chapter**:
 A section of the source book. A chapter may produce more than one output audio file.
