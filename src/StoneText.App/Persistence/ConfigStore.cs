@@ -1,0 +1,106 @@
+using System.Text.Json;
+using StoneText.App.Bootstrap;
+
+namespace StoneText.App.Persistence;
+
+/// <summary>
+/// Loads and validates the executable-adjacent <c>config.json</c>. Missing or malformed JSON,
+/// unknown schema, unset root, and out-of-range values are rejected by field name with the full
+/// config path in every message; there is no fallback, no AppData path, and no hidden default, so
+/// edits apply only after a restart.
+/// </summary>
+public static class ConfigStore
+{
+    public static AppConfig Load(string appDirectory)
+    {
+        string path = Path.Combine(appDirectory, "config.json");
+        if (!File.Exists(path))
+            throw new BootstrapFailedException($"Configuration file is missing: {path}");
+
+        string json;
+        try
+        {
+            json = File.ReadAllText(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new BootstrapFailedException($"Configuration file could not be read: {path} ({ex.Message})");
+        }
+
+        JsonDocument document;
+        try
+        {
+            document = JsonDocument.Parse(json, new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Disallow,
+                AllowTrailingCommas = false,
+            });
+        }
+        catch (JsonException ex)
+        {
+            throw new BootstrapFailedException($"Configuration file is not valid JSON: {path} ({ex.Message})");
+        }
+
+        using (document)
+        {
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+                throw new BootstrapFailedException($"Configuration file must contain a JSON object: {path}");
+
+            RequireSchemaVersion(root, path);
+            string dataRoot = RequireDataRoot(root, path);
+            int edgeConcurrency = RequireInteger(root, path, "edge", "concurrency", 1, int.MaxValue);
+            int exportConcurrency = RequireInteger(root, path, "export", "concurrency", 1, int.MaxValue);
+            int bitrate = RequireInteger(root, path, "export", "bitrate_bps", 500, 256_000);
+            int compression = RequireInteger(root, path, "export", "compression_level", 0, 10);
+
+            return new AppConfig(dataRoot, edgeConcurrency, exportConcurrency, bitrate, compression);
+        }
+    }
+
+    private static void RequireSchemaVersion(JsonElement root, string path)
+    {
+        if (!root.TryGetProperty("schema_version", out JsonElement value))
+            throw new BootstrapFailedException($"{path}: schema_version is required.");
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int version) || version != 1)
+            throw new BootstrapFailedException($"{path}: schema_version must be 1.");
+    }
+
+    private static string RequireDataRoot(JsonElement root, string path)
+    {
+        if (!root.TryGetProperty("data_root", out JsonElement value) || value.ValueKind != JsonValueKind.String)
+            throw FailDataRoot(path);
+
+        string? raw = value.GetString();
+        if (string.IsNullOrWhiteSpace(raw))
+            throw FailDataRoot(path);
+
+        string dataRoot = raw.Trim();
+        if (!Path.IsPathFullyQualified(dataRoot))
+            throw new BootstrapFailedException($"{path}: data_root must be an absolute path.");
+        return dataRoot;
+
+        static BootstrapFailedException FailDataRoot(string path) =>
+            new($"{path}: data_root is not set. Set data_root to an existing folder and restart.");
+    }
+
+    private static int RequireInteger(JsonElement root, string path, string section, string field, int minimum, int maximum)
+    {
+        if (!root.TryGetProperty(section, out JsonElement sectionElement) || sectionElement.ValueKind != JsonValueKind.Object)
+            throw new BootstrapFailedException($"{path}: section '{section}' is missing or is not an object.");
+        if (!sectionElement.TryGetProperty(field, out JsonElement value))
+            throw Fail(path, section, field, minimum, maximum);
+        // JsonElement.TryGetInt32 rejects non-integral numbers ("2.5", "2e0") and JSON strings,
+        // which is exactly the strictness the field contract needs.
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int number))
+            throw Fail(path, section, field, minimum, maximum);
+        if (number < minimum || number > maximum)
+            throw Fail(path, section, field, minimum, maximum);
+        return number;
+
+        static BootstrapFailedException Fail(string path, string section, string field, int minimum, int maximum) =>
+            maximum == int.MaxValue
+                ? new BootstrapFailedException($"{path}: {section}.{field} must be a positive integer.")
+                : new BootstrapFailedException($"{path}: {section}.{field} must be an integer between {minimum} and {maximum}.");
+    }
+}

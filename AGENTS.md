@@ -6,6 +6,11 @@
 - Use existing installed tools or repo-local tools in `.work/`. Do not install global tools, change global toolchain defaults, or build/run generated tools from external worktrees or system folders. If a tool cannot stay contained, stop that execution and report the prerequisite.
 - Keep source, tests, and requested docs in their normal tracked locations; `.work/` is disposable, not source or permanent user data. Never disable antivirus, add exclusions, or dismiss an alert as a false positive on the user's behalf.
 
+## Critical: tests never steal focus
+
+- Run all tests from a CLI started in the background; never steal focus from the user's active window. Use `build/Invoke-Checks.ps1` or a hidden/background console for every test run.
+- WPF or UI-adjacent tests and smoke runs must isolate their windows on a separate Windows desktop (or as a never-activating background process); dialogs are created and dismissed on the isolated desktop, never by hand on the active desktop. Only a smoke step that genuinely needs the interactive desktop's WPF render pipeline or OS file picker may show a window there, launched background and never activated, with the run failing if any smoke process ends up owning the user's foreground window.
+
 ## Agent skills
 
 ### Issue tracker

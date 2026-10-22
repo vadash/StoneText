@@ -1,0 +1,48 @@
+namespace StoneText.App.BookProcessing;
+
+/// <summary>
+/// Outcome of one fresh import: the conversion identity, its owned work tree, provenance, safe
+/// naming inputs, and the spine-ordered chapters with inclusion state.
+/// </summary>
+public sealed class ImportResult
+{
+    public ImportResult(
+        string conversionId,
+        string originalFileName,
+        string bookStem,
+        string workRoot,
+        IReadOnlyList<Chapter> chapters)
+    {
+        ConversionId = conversionId;
+        OriginalFileName = originalFileName;
+        BookStem = bookStem;
+        WorkRoot = workRoot;
+        Chapters = chapters;
+        Naming = new NamingPlan(bookStem, conversionId);
+        ConversionTempPath = Path.Combine(workRoot, "tmp");
+        ChildEnvironment = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["TEMP"] = ConversionTempPath,
+            ["TMP"] = ConversionTempPath,
+        };
+    }
+
+    /// <summary>Canonical lowercase UUID identifying this conversion.</summary>
+    public string ConversionId { get; }
+
+    /// <summary>Original source file name, kept as provenance; the stem never replaces it.</summary>
+    public string OriginalFileName { get; }
+
+    public string BookStem { get; }
+
+    public string WorkRoot { get; }
+
+    public NamingPlan Naming { get; }
+
+    /// <summary>Conversion-owned temporary area that child processes must use for TEMP/TMP.</summary>
+    public string ConversionTempPath { get; }
+
+    public IReadOnlyDictionary<string, string> ChildEnvironment { get; }
+
+    public IReadOnlyList<Chapter> Chapters { get; }
+}

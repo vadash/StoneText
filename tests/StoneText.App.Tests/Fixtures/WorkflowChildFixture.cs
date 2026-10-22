@@ -1,0 +1,183 @@
+using System.Diagnostics;
+using System.Text;
+using StoneText.App.Tests.Infrastructure;
+
+namespace StoneText.App.Tests.Fixtures;
+
+/// <summary>
+/// A small console program, materialized and built once per test run under the disposable .work
+/// root, that drives the public workflow and session-mutex seam from a separate real process:
+/// it can import one EPUB repeatedly (tests terminate it mid-flight) and it can hold or merely
+/// open the session mutex. It references the app project through the normal public API — no
+/// production flag or hook is involved — and leaves no build or runtime artifact outside .work.
+/// </summary>
+internal static class WorkflowChildFixture
+{
+    private static readonly object Gate = new();
+    private static string? _hostPath;
+    private static string? _childDllPath;
+
+    /// <summary>The dotnet host running this test assembly, and the built child DLL to exec.</summary>
+    public static (string HostPath, string ChildDllPath) EnsureBuilt()
+    {
+        lock (Gate)
+        {
+            if (_hostPath is not null && _childDllPath is not null)
+                return (_hostPath, _childDllPath);
+
+            string root = Path.Combine(WorkPaths.TestRunRoot, "workflow-child");
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+            string projectDirectory = Path.Combine(root, "child");
+            Directory.CreateDirectory(projectDirectory);
+            string projectPath = Path.Combine(projectDirectory, "StoneText.TestChild.csproj");
+            File.WriteAllText(projectPath, ProjectFile.Replace("$appProject$", AppProjectPath));
+            File.WriteAllText(Path.Combine(projectDirectory, "Directory.Build.props"), PropsFile);
+            File.WriteAllText(
+                Path.Combine(projectDirectory, "Program.cs"),
+                ProgramFile,
+                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+
+            // Contained tool environment: build caches and temp never leave the .work root,
+            // regardless of the ambient environment the test host happens to run in.
+            var start = new ProcessStartInfo
+            {
+                FileName = HostPath,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+            };
+            start.ArgumentList.Add("build");
+            start.ArgumentList.Add(projectPath);
+            start.ArgumentList.Add("-c");
+            start.ArgumentList.Add("Debug");
+            start.ArgumentList.Add("--nologo");
+            foreach ((string key, string value) in ContainedEnvironment)
+                start.EnvironmentVariables[key] = value;
+
+            using var build = Process.Start(start)!;
+            string output = build.StandardOutput.ReadToEnd() + build.StandardError.ReadToEnd();
+            build.WaitForExit(300_000);
+            if (build.ExitCode != 0)
+                throw new InvalidOperationException($"Test child build failed:\n{output}");
+
+            _childDllPath = Directory.GetFiles(
+                    Path.Combine(projectDirectory, "bin"),
+                    "StoneText.TestChild.dll",
+                    SearchOption.AllDirectories)
+                .Single();
+            _hostPath = HostPath;
+            return (_hostPath, _childDllPath);
+        }
+    }
+
+    /// <summary>
+    /// The dotnet host used to exec the child. The test assembly itself usually runs inside
+    /// testhost.exe, so resolve the SDK host explicitly: the running process when it is dotnet,
+    /// DOTNET_ROOT when set, otherwise the PATH entry the SDK runner itself uses.
+    /// </summary>
+    private static string HostPath
+    {
+        get
+        {
+            string processPath = Environment.ProcessPath ?? string.Empty;
+            if (Path.GetFileName(processPath).Equals("dotnet.exe", StringComparison.OrdinalIgnoreCase))
+                return processPath;
+            string? dotnetRoot = Environment.GetEnvironmentVariable("DOTNET_ROOT");
+            if (dotnetRoot is not null && File.Exists(Path.Combine(dotnetRoot, "dotnet.exe")))
+                return Path.Combine(dotnetRoot, "dotnet.exe");
+            return "dotnet";
+        }
+    }
+
+    private static string AppProjectPath => Path.Combine(
+        WorkPaths.RepoRoot, "src", "StoneText.App", "StoneText.App.csproj");
+
+    private static Dictionary<string, string> ContainedEnvironment => new(StringComparer.Ordinal)
+    {
+        ["TEMP"] = Path.Combine(WorkPaths.WorkRoot, "tmp"),
+        ["TMP"] = Path.Combine(WorkPaths.WorkRoot, "tmp"),
+        ["NUGET_PACKAGES"] = Path.Combine(WorkPaths.WorkRoot, "nuget"),
+        ["DOTNET_CLI_HOME"] = Path.Combine(WorkPaths.WorkRoot, "dotnet-home"),
+        ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
+        ["DOTNET_NOLOGO"] = "1",
+    };
+
+    private const string ProjectFile = """
+        <Project Sdk="Microsoft.NET.Sdk">
+          <PropertyGroup>
+            <OutputType>Exe</OutputType>
+            <TargetFramework>net10.0-windows</TargetFramework>
+            <UseWPF>true</UseWPF>
+          </PropertyGroup>
+          <ItemGroup>
+            <ProjectReference Include="$appProject$" />
+          </ItemGroup>
+        </Project>
+        """;
+
+    /// <summary>
+    /// Output paths must be set before Microsoft.Common.props is imported, so the generated
+    /// Directory.Build.props (nearest match walking up from the child project) keeps every
+    /// artifact inside the fixture's own .work directory.
+    /// </summary>
+    private const string PropsFile = """
+        <Project>
+          <PropertyGroup>
+            <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory)obj/</BaseIntermediateOutputPath>
+            <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+            <BaseOutputPath>$(MSBuildThisFileDirectory)bin/</BaseOutputPath>
+          </PropertyGroup>
+        </Project>
+        """;
+
+    private const string ProgramFile = """
+        using System;
+        using System.IO;
+        using System.Threading;
+        using StoneText.App.ProcessControl;
+        using StoneText.App.Workflow;
+
+        namespace StoneText.TestChild;
+
+        public static class Program
+        {
+            public static int Main(string[] args)
+            {
+                switch (args[0])
+                {
+                    case "import":
+                        ImportLoop(args[1], args[2], int.Parse(args[3]));
+                        return 0;
+                    case "hold-mutex":
+                        using (SessionMutex mutex = SessionMutex.Acquire())
+                        {
+                            File.WriteAllText(args[1], "held");
+                            Thread.Sleep(Timeout.Infinite);
+                        }
+
+                        return 0;
+                    case "open-mutex":
+                        using (var handle = Mutex.OpenExisting(SessionMutex.MutexName))
+                        {
+                            File.WriteAllText(args[1], "open");
+                            Thread.Sleep(Timeout.Infinite);
+                        }
+
+                        return 0;
+                    default:
+                        Console.Error.WriteLine($"Unknown mode '{args[0]}'.");
+                        return 2;
+                }
+            }
+
+            private static void ImportLoop(string dataRoot, string epubPath, int count)
+            {
+                var workflow = new BookWorkflow(dataRoot);
+                for (int index = 1; index <= count; index++)
+                    workflow.Import(epubPath);
+            }
+        }
+        """;
+}

@@ -1,0 +1,179 @@
+using System.IO.Compression;
+using System.Text;
+
+namespace StoneText.App.Tests.Fixtures;
+
+/// <summary>
+/// Builds small deterministic EPUB zips for tests. Defaults deliberately conflict: the TOC lists
+/// documents in reverse insertion order and each document carries its own title and heading, so a
+/// spine-order import proves it ignores all three.
+/// </summary>
+internal sealed class EpubBuilder
+{
+    private const string OpfHref = "OEBPS/content.opf";
+
+    private readonly List<(string EntryName, string Document, string ManifestHref)> _documents = [];
+    private readonly List<(string Href, string MediaType)> _manifestOnlyRefs = [];
+    private readonly List<(string Href, string MediaType)> _resources = [];
+    private readonly List<(string Name, string Content)> _rawEntries = [];
+    private List<string>? _spineHrefs;
+    private List<string>? _tocHrefs;
+    private bool _omitContainer;
+    private bool _omitSpine;
+
+    public static EpubBuilder Book() => new();
+
+    public EpubBuilder AddChapter(string href, string text, string? manifestHref = null)
+    {
+        string document =
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Ignored Title</title></head><body><h1>Ignored Heading</h1><p>
+            """ + text + """
+            </p></body></html>
+            """;
+        _documents.Add((href, document, manifestHref ?? href));
+        return this;
+    }
+
+    /// <summary>
+    /// Adds a manifest item with no stored document, included in the spine in insertion order
+    /// after all stored documents. Used for hostile references the importer must reject.
+    /// </summary>
+    public EpubBuilder AddManifestReference(string href, string mediaType = XhtmlMediaType)
+    {
+        _manifestOnlyRefs.Add((href, mediaType));
+        return this;
+    }
+
+    public EpubBuilder AddRawDocument(string href, string xhtmlDocument)
+    {
+        _documents.Add((href, xhtmlDocument, href));
+        return this;
+    }
+
+    public EpubBuilder AddResource(string href, string mediaType)
+    {
+        _resources.Add((href, mediaType));
+        return this;
+    }
+
+    public EpubBuilder AddRawEntry(string name, string content)
+    {
+        _rawEntries.Add((name, content));
+        return this;
+    }
+
+    public EpubBuilder SetSpineOrder(params string[] hrefs)
+    {
+        _spineHrefs = [.. hrefs];
+        return this;
+    }
+
+    public EpubBuilder SetTocOrder(params string[] hrefs)
+    {
+        _tocHrefs = [.. hrefs];
+        return this;
+    }
+
+    public EpubBuilder WithoutSpine()
+    {
+        _omitSpine = true;
+        return this;
+    }
+
+    public EpubBuilder WithoutContainer()
+    {
+        _omitContainer = true;
+        return this;
+    }
+
+    public string Build(string directory, string fileName)
+    {
+        Directory.CreateDirectory(directory);
+        string path = Path.Combine(directory, fileName);
+        IReadOnlyList<string> spine = _spineHrefs ?? [.. _documents.Select(document => document.ManifestHref).Reverse()];
+        IReadOnlyList<string> toc = _tocHrefs ?? [.. spine.Reverse()];
+
+        using var stream = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+        using var zip = new ZipArchive(stream, ZipArchiveMode.Create);
+        Write(zip, "mimetype", "application/epub+zip");
+        if (!_omitContainer)
+        {
+            Write(zip, "META-INF/container.xml",
+                """
+                <?xml version="1.0"?>
+                <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+                  <rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles>
+                </container>
+                """);
+        }
+
+        var items = new StringBuilder();
+        foreach ((string _, string _, string manifestHref) in _documents)
+            AppendItem(items, manifestHref, XhtmlMediaType);
+        foreach ((string href, string mediaType) in _manifestOnlyRefs)
+            AppendItem(items, href, mediaType);
+        AppendItem(items, "toc.ncx", "application/x-dtbncx+xml");
+        foreach ((string href, string mediaType) in _resources)
+            AppendItem(items, href, mediaType);
+
+        var itemrefs = new StringBuilder();
+        foreach (string href in spine)
+            itemrefs.Append($"<itemref idref=\"{ManifestId(href)}\"/>");
+
+        var opf = new StringBuilder();
+        opf.Append("""
+            <?xml version="1.0" encoding="utf-8"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid">
+              <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                <dc:identifier id="bookid">urn:uuid:00000000-0000-0000-0000-000000000001</dc:identifier>
+                <dc:title>Fixture Book</dc:title>
+                <dc:language>en</dc:language>
+              </metadata>
+              <manifest>
+            """);
+        opf.Append(items);
+        opf.Append("  </manifest>\n");
+        if (!_omitSpine)
+        {
+            opf.Append("  <spine toc=\"ncx\">");
+            opf.Append(itemrefs);
+            opf.Append("</spine>\n");
+        }
+        opf.Append("</package>\n");
+        Write(zip, OpfHref, opf.ToString());
+
+        var navPoints = new StringBuilder();
+        int navOrder = 1;
+        foreach (string href in toc)
+            navPoints.Append($"<navPoint id=\"nav{navOrder}\" playOrder=\"{navOrder}\"><navLabel><text>TOC entry {navOrder}</text></navLabel><content src=\"{href}\"/></navPoint>");
+        Write(zip, "OEBPS/toc.ncx",
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+              <head/><docTitle><text>Fixture Book</text></docTitle>
+            """ + navPoints + "</ncx>\n");
+
+        foreach ((string entryName, string document, string _) in _documents)
+            Write(zip, $"OEBPS/{entryName}", document);
+        foreach ((string name, string content) in _rawEntries)
+            Write(zip, name, content);
+        return path;
+    }
+
+    private const string XhtmlMediaType = "application/xhtml+xml";
+
+    private static void AppendItem(StringBuilder items, string href, string mediaType) =>
+        items.Append($"<item id=\"{ManifestId(href)}\" href=\"{href}\" media-type=\"{mediaType}\"/>");
+
+    private static string ManifestId(string href) =>
+        "item" + new string(href.Select(character => char.IsLetterOrDigit(character) ? character : '_').ToArray());
+
+    private static void Write(ZipArchive zip, string name, string content)
+    {
+        ZipArchiveEntry entry = zip.CreateEntry(name, CompressionLevel.Optimal);
+        using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        writer.Write(content);
+    }
+}

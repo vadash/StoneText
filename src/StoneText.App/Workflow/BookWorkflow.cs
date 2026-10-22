@@ -1,0 +1,68 @@
+using StoneText.App.BookProcessing;
+
+namespace StoneText.App.Workflow;
+
+/// <summary>
+/// The application-facing book workflow seam used by the UI. One workflow serves one book at a
+/// time: it imports a fresh EPUB into an owned work tree under the DATA root and holds the live
+/// chapter inclusion state that later stages will consume. Import keeps no persisted progress;
+/// an interrupted import restarts with a fresh conversion identity and never offers resume.
+/// </summary>
+public sealed class BookWorkflow
+{
+    private static readonly string[] WorkAreas = ["analysis", "native", "tmp", "preview"];
+
+    private readonly string _dataRoot;
+    private readonly Func<string> _newConversionId;
+
+    public BookWorkflow(string dataRoot)
+        : this(dataRoot, () => Guid.NewGuid().ToString("D"))
+    {
+    }
+
+    internal BookWorkflow(string dataRoot, Func<string> newConversionId)
+    {
+        _dataRoot = dataRoot;
+        _newConversionId = newConversionId;
+    }
+
+    public ImportResult? CurrentImport { get; private set; }
+
+    public ImportResult Import(string epubPath)
+    {
+        if (!File.Exists(epubPath))
+            throw new ImportFailedException($"EPUB file not found: {epubPath}");
+
+        string originalFileName = Path.GetFileName(epubPath);
+        string stem = SafeStem.FromFileName(originalFileName);
+        string conversionId = _newConversionId();
+        string workRoot = Path.Combine(_dataRoot, "work", conversionId);
+        if (Directory.Exists(workRoot))
+            throw new ImportFailedException($"Conversion work folder already exists, refusing to overwrite: {workRoot}");
+
+        try
+        {
+            Directory.CreateDirectory(workRoot);
+            foreach (string area in WorkAreas)
+                Directory.CreateDirectory(Path.Combine(workRoot, area));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new ImportFailedException($"Could not create conversion work folders: {workRoot} ({ex.Message})");
+        }
+
+        // A failed extraction keeps the owned work tree: only this conversion's disposable work is
+        // affected, and discarding owned work belongs to the later conversion-lifecycle tickets.
+        IReadOnlyList<Chapter> chapters = EpubImporter.Import(epubPath, Path.Combine(workRoot, "analysis", "epub"));
+        var result = new ImportResult(conversionId, originalFileName, stem, workRoot, chapters);
+        CurrentImport = result;
+        return result;
+    }
+
+    /// <summary>
+    /// The prepared included-chapter text: included chapters in spine order with their exact text.
+    /// Excluded chapters appear nowhere in this list.
+    /// </summary>
+    public IReadOnlyList<Chapter> GetIncludedChapters() =>
+        CurrentImport?.Chapters.Where(chapter => chapter.Included).ToArray() ?? [];
+}

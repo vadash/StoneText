@@ -1,0 +1,38 @@
+using System.Windows;
+using StoneText.App.Bootstrap;
+using StoneText.App.Workflow;
+
+namespace StoneText.App;
+
+public partial class App : Application
+{
+    // Roots the lifetime mutex and DATA lock across the whole async UI lifetime; the OS releases
+    // both handles when the process dies, including on a crash.
+    private static BootstrapEnvironment? _bootstrap;
+
+    protected override void OnStartup(StartupEventArgs e)
+    {
+        base.OnStartup(e);
+        try
+        {
+            _bootstrap = AppBootstrap.Run(AppContext.BaseDirectory);
+        }
+        catch (BootstrapFailedException failure)
+        {
+            ReportFatal(failure.Message);
+            return;
+        }
+
+        var window = new MainWindow(new BookWorkflow(_bootstrap.Config.DataRoot));
+        window.Show();
+    }
+
+    private void ReportFatal(string message)
+    {
+        // stderr is the automation-observable copy of the visible dialog; the MessageBox is the
+        // user-facing surface and exits the app once acknowledged.
+        Console.Error.WriteLine(message);
+        MessageBox.Show(message, "StoneText", MessageBoxButton.OK, MessageBoxImage.Error);
+        Shutdown(1);
+    }
+}

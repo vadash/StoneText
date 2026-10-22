@@ -1,0 +1,8 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/StoneText.App/StoneText.App.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/StoneText.App.Tests/StoneText.App.Tests.csproj" />
+  </Folder>
+</Solution>

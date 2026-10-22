@@ -1,0 +1,7 @@
+<Project>
+  <ItemGroup>
+    <!-- With UseWPF the SDK strips System.IO and System.Net.Http from the implicit usings;
+         restore System.IO so file-based code does not repeat the using in every file. -->
+    <Using Include="System.IO" />
+  </ItemGroup>
+</Project>
