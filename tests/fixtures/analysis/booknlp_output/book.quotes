@@ -1,0 +1,5 @@
+quote_start	quote_end	mention_start	mention_end	mention_phrase	char_id	quote
+3	7	3	7	PROP	0	"Hello there. How are you?"
+10	12	10	12	PROP	1	"I am fine."
+17	17	17	17	PROP	0	"Yes."
+18	18	18	18	PROP	1	"Really?"

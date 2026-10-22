@@ -11,7 +11,16 @@
     window, sampled before and after. Evidence (JSON, screenshots, logs) is written under
     .work/smoke/evidence.
 
-    Scenarios: ConfigFailure, SecondCopy, CrashRelease, ImportInteraction, or All.
+    Scenarios: ConfigFailure, SecondCopy, CrashRelease, ImportInteraction,
+    ContainerProbe, BookAnalysis, AnalysisAssets, AnalysisInterrupt, or All (ContainerProbe
+    excluded; opt-in).
+    Analysis scenarios run the published app with its staged worker bundle on a relocated
+    (spaces + non-ASCII) application path, with the current directory elsewhere, over a
+    representative public-domain book (tome 1 of Project Gutenberg #11, minutes-scale on the
+    big model). The worker runs the production offline path (HF_HUB_OFFLINE=1 et al.); the
+    kernel-enforced network-block proof (no-capability AppContainer) is the opt-in
+    ContainerProbe scenario, which needs elevated traverse grants on this repo layout (see
+    AGENTS.md, "AppContainer network-block").
     App launches run with DOTNET_ROOT poisoned and DOTNET_MULTILEVEL_LOOKUP=0, proving the
     self-contained bundle starts from its bundled runtime only.
 
@@ -26,7 +35,8 @@
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('ConfigFailure', 'SecondCopy', 'CrashRelease', 'ImportInteraction', 'All')]
+    [ValidateSet('ConfigFailure', 'SecondCopy', 'CrashRelease', 'ImportInteraction',
+        'ContainerProbe', 'BookAnalysis', 'AnalysisAssets', 'AnalysisInterrupt', 'All')]
     [string]$Scenario = 'All',
     [string]$PublishDir,
     [string]$SmokeRoot,
@@ -193,6 +203,207 @@ namespace StoneTextSmoke
             CloseHandle(new IntPtr(handle));
         }
     }
+
+    /// <summary>
+    /// Launches processes inside a no-capability AppContainer: the OS denies every socket by
+    /// token, so "network blocked" is kernel enforcement for the whole spawned tree, not an
+    /// offline-environment assumption. Profile creation is per-user contained state and is
+    /// deleted again when the smoke finishes.
+    /// </summary>
+    public static class Container
+    {
+        // Mirror of the Launcher's private interop types: this class must stand alone.
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct STARTUPINFOW
+        {
+            public uint cb;
+            public string lpReserved;
+            [MarshalAs(UnmanagedType.LPWStr)] public string lpDesktop;
+            public string lpTitle;
+            public uint dwX, dwY, dwXSize, dwYSize, dwXCountChars, dwYCountChars, dwFillAttribute, dwFlags;
+            public short wShowWindow, cbReserved2;
+            public IntPtr lpReserved2;
+            public IntPtr hStdInput, hStdOutput, hStdError;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct PROCESS_INFORMATION { public IntPtr hProcess, hThread; public int dwProcessId, dwThreadId; }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SECURITY_ATTRIBUTES { public int nLength; public IntPtr lpSecurityDescriptor; public bool bInheritHandle; }
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool CloseHandle(IntPtr handle);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern IntPtr CreateFileW(string name, uint access, uint share, ref SECURITY_ATTRIBUTES sa, uint creation, uint flags, IntPtr template);
+
+        private static IntPtr CreateFileRW(string path)
+        {
+            SECURITY_ATTRIBUTES sa = new SECURITY_ATTRIBUTES();
+            sa.nLength = Marshal.SizeOf(typeof(SECURITY_ATTRIBUTES));
+            sa.bInheritHandle = true;
+            return CreateFileW(path, 0x40000000u, 1u, ref sa, 2u, 0u, IntPtr.Zero);
+        }
+
+        // The AppContainer profile APIs are userenv exports (runtime-verified via GetProcAddress
+        // on this OS family: user32 and advapi32 do not export them), despite the
+        // advapi32-style names. The exports are undecorated, hence ExactSpelling.
+        [DllImport("userenv.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern uint CreateAppContainerProfile(string name, string displayName, string description, IntPtr capabilities, uint capabilityCount, out IntPtr sid);
+
+        [DllImport("userenv.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern uint DeriveAppContainerSidFromAppContainerName(string name, out IntPtr sid);
+
+        [DllImport("userenv.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        private static extern uint DeleteAppContainerProfile(string name);
+
+        [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
+        private static extern uint ConvertSidToStringSidW(IntPtr sid, out IntPtr text);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct STARTUPINFOEXW
+        {
+            public STARTUPINFOW StartupInfo;
+            public IntPtr lpAttributeList;
+        }
+
+        // No capability SIDs: the container token denies socket creation for every process in
+        // the spawned tree.
+        [StructLayout(LayoutKind.Sequential)]
+        private struct SECURITY_CAPABILITIES
+        {
+            public IntPtr AppContainerSid;
+            public IntPtr Capabilities;
+            public uint CapabilityCount;
+        }
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr attribute, IntPtr value, IntPtr size, IntPtr previous, IntPtr returnValue);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern void DeleteProcThreadAttributeList(IntPtr list);
+
+        [DllImport("kernel32.dll")]
+        private static extern IntPtr LocalFree(IntPtr memory);
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+        private static extern bool CreateProcessW(string application, string commandLine, IntPtr processAttributes, IntPtr threadAttributes, bool inheritHandles, uint creationFlags, IntPtr environment, string currentDirectory, IntPtr startupInfo, out PROCESS_INFORMATION processInformation);
+
+        private static IntPtr PackageSid(string name)
+        {
+            IntPtr sid;
+            uint status = DeriveAppContainerSidFromAppContainerName(name, out sid);
+            if (status == 0) return sid;
+            status = CreateAppContainerProfile(name, name, "StoneText smoke isolated tree (no network capability)", IntPtr.Zero, 0, out sid);
+            if (status != 0) throw new Exception("could not create AppContainer profile '" + name + "': HRESULT 0x" + status.ToString("X8"));
+            return sid;
+        }
+
+        // SID string in SDDL '*' form for icacls grants.
+        public static string SidString(string name)
+        {
+            IntPtr sid = PackageSid(name);
+            try
+            {
+                IntPtr text;
+                if (ConvertSidToStringSidW(sid, out text) == 0)
+                    throw new Exception("ConvertSidToStringSidW failed: " + Marshal.GetLastWin32Error());
+                return Marshal.PtrToStringUni(text);
+            }
+            finally
+            {
+                LocalFree(sid);
+            }
+        }
+
+        // Returns long[2] = { process handle, process id }. Creates the process directly with
+        // PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES and no capability SIDs, so the OS derives
+        // the no-network container token itself: socket creation is denied by the kernel for
+        // every process in the spawned tree. This avoids the undocumented lowbox-token path
+        // (NtCreateLowboxToken is not exported by ntdll on current Windows 11 builds).
+        public static long[] StartInContainer(
+            string containerName, string exe, string arguments, string workingDirectory,
+            string stdoutFile, string stderrFile, string desktopName)
+        {
+            IntPtr sid = PackageSid(containerName);
+            IntPtr attributeList = IntPtr.Zero;
+            IntPtr capabilitiesPtr = IntPtr.Zero;
+            IntPtr startupInfoPtr = IntPtr.Zero;
+            try
+            {
+                var capabilities = new SECURITY_CAPABILITIES();
+                capabilities.AppContainerSid = sid;
+                capabilities.CapabilityCount = 0;
+
+                IntPtr listSize = IntPtr.Zero;
+                InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref listSize);
+                attributeList = Marshal.AllocHGlobal((int)listSize);
+                if (!InitializeProcThreadAttributeList(attributeList, 1, 0, ref listSize))
+                    throw new Exception("InitializeProcThreadAttributeList failed: " + Marshal.GetLastWin32Error());
+                capabilitiesPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(SECURITY_CAPABILITIES)));
+                Marshal.StructureToPtr(capabilities, capabilitiesPtr, false);
+                // 0x00020009 = PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES
+                if (!UpdateProcThreadAttribute(attributeList, 0, (IntPtr)0x00020009, capabilitiesPtr,
+                        (IntPtr)Marshal.SizeOf(typeof(SECURITY_CAPABILITIES)), IntPtr.Zero, IntPtr.Zero))
+                    throw new Exception("UpdateProcThreadAttribute failed: " + Marshal.GetLastWin32Error());
+
+                SECURITY_ATTRIBUTES sa = new SECURITY_ATTRIBUTES();
+                sa.nLength = Marshal.SizeOf(typeof(SECURITY_ATTRIBUTES));
+                sa.bInheritHandle = true;
+                IntPtr stdout = CreateFileRW(stdoutFile);
+                IntPtr stderr = CreateFileRW(stderrFile);
+                IntPtr stdinNull = CreateFileW("NUL", 0x80000000u, 3u, ref sa, 3u, 0u, IntPtr.Zero);
+                try
+                {
+                    var siEx = new STARTUPINFOEXW();
+                    siEx.StartupInfo.cb = (uint)Marshal.SizeOf(typeof(STARTUPINFOEXW));
+                    siEx.StartupInfo.lpDesktop = string.IsNullOrEmpty(desktopName) ? null : desktopName;
+                    siEx.StartupInfo.dwFlags = 0x00000100u | 0x00000001u; // STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW
+                    siEx.StartupInfo.wShowWindow = 4;                      // SW_SHOWNOACTIVATE
+                    siEx.StartupInfo.hStdInput = stdinNull;
+                    siEx.StartupInfo.hStdOutput = stdout;
+                    siEx.StartupInfo.hStdError = stderr;
+                    siEx.lpAttributeList = attributeList;
+                    startupInfoPtr = Marshal.AllocHGlobal(Marshal.SizeOf(typeof(STARTUPINFOEXW)));
+                    Marshal.StructureToPtr(siEx, startupInfoPtr, false);
+
+                    string commandLine = "\"" + exe + "\"" + (string.IsNullOrEmpty(arguments) ? "" : " " + arguments);
+                    // CREATE_NO_WINDOW | EXTENDED_STARTUPINFO_PRESENT
+                    PROCESS_INFORMATION pi;
+                    if (!CreateProcessW(exe, commandLine, IntPtr.Zero, IntPtr.Zero, true, 0x08000000u | 0x00080000u, IntPtr.Zero, workingDirectory, startupInfoPtr, out pi))
+                        throw new Exception("CreateProcessW failed for '" + exe + "': " + Marshal.GetLastWin32Error());
+                    CloseHandle(pi.hThread);
+                    return new long[] { pi.hProcess.ToInt64(), pi.dwProcessId };
+                }
+                finally
+                {
+                    CloseHandle(stdout);
+                    CloseHandle(stderr);
+                    CloseHandle(stdinNull);
+                }
+            }
+            finally
+            {
+                if (startupInfoPtr != IntPtr.Zero) Marshal.FreeHGlobal(startupInfoPtr);
+                if (attributeList != IntPtr.Zero)
+                {
+                    DeleteProcThreadAttributeList(attributeList);
+                    Marshal.FreeHGlobal(attributeList);
+                }
+                if (capabilitiesPtr != IntPtr.Zero) Marshal.FreeHGlobal(capabilitiesPtr);
+                LocalFree(sid);
+            }
+        }
+
+        public static void DeleteProfile(string name)
+        {
+            DeleteAppContainerProfile(name);
+        }
+    }
 }
 '@
 
@@ -320,6 +531,320 @@ function New-FixtureEpub {
     }
 }
 
+# ---------------- Contained-network analysis helpers. ----------------
+
+# Mechanism: a no-capability AppContainer. Any process in the container gets a kernel token
+# without network capability SIDs, so outbound socket connections fail with WSAEACCES — enforced
+# by the OS network stack for that process tree, not by an environment variable, proxy, or
+# firewall rule. The profile is per-user state created for the smoke and deleted afterwards.
+
+$script:containerName = 'stonetext.smoke.netblock'
+
+$socketProbeSource = @'
+import json, os, socket, sys
+
+mode = sys.argv[1]
+results = {"mode": mode, "pid": os.getpid(), "probes": []}
+
+
+def probe(name, action):
+    try:
+        action()
+        results["probes"].append({"probe": name, "connected": True})
+    except OSError as error:
+        results["probes"].append({
+            "probe": name,
+            "connected": False,
+            "error": "%s: %s" % (type(error).__name__, error),
+        })
+
+
+def raw_ip():
+    sock = socket.socket()
+    sock.settimeout(8)
+    sock.connect(("8.8.8.8", 53))
+    sock.close()
+
+
+def by_name():
+    sock = socket.create_connection(("huggingface.co", 443), timeout=8)
+    sock.close()
+
+
+probe("tcp-8.8.8.8:53 (raw IP, no DNS)", raw_ip)
+probe("tcp-huggingface.co:443", by_name)
+
+if mode == "in":
+    # The real library request path BookNLP would take if it tried to fetch anything.
+    for name in ("HF_HUB_OFFLINE", "TRANSFORMERS_OFFLINE", "HF_DATASETS_OFFLINE"):
+        os.environ.pop(name, None)
+    try:
+        from huggingface_hub import hf_hub_download
+        hf_hub_download("hf-internal-testing/tiny-random-bert", "config.json")
+        results["probes"].append({"probe": "hf_hub_download(config.json)", "connected": True})
+    except OSError as error:
+        results["probes"].append({
+            "probe": "hf_hub_download(config.json)",
+            "connected": False,
+            "error": "%s: %s" % (type(error).__name__, error),
+        })
+    except Exception as error:
+        results["probes"].append({
+            "probe": "hf_hub_download(config.json)",
+            "connected": False,
+            "error": "%s: %s" % (type(error).__name__, error),
+        })
+
+print(json.dumps(results))
+'@
+
+$versionsProbeSource = @'
+import json, sys
+import importlib.metadata as metadata
+import torch, transformers, tokenizers, spacy, thinc, booknlp
+info = {
+    "python": sys.version.split()[0],
+    "torch": torch.__version__,
+    "transformers": transformers.__version__,
+    "tokenizers": tokenizers.__version__,
+    "spacy": spacy.__version__,
+    "thinc": thinc.__version__,
+    "booknlp": metadata.version("booknlp"),
+    "torch_default_num_threads": torch.get_num_threads(),
+}
+print(json.dumps(info))
+'@
+
+# Mirrors workers/booknlp/worker.py apply_thread_policy(): env exists before torch loads,
+# intra-op 4 and inter-op 1 are set before any model work.
+$policyProbeSource = @'
+import json, os
+for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
+    os.environ.setdefault(name, "4")
+import torch
+torch.set_num_threads(4)
+torch.set_num_interop_threads(1)
+info = {
+    "env": {name: os.environ.get(name) for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS")},
+    "parallel_info": torch.__config__.parallel_info(),
+}
+print(json.dumps(info))
+'@
+
+function Invoke-RuntimeProbe {
+    param([string]$RuntimeDir, [string]$Script, [string]$ScriptName, [hashtable]$Environment = @{})
+    $probeFile = Join-Path $SmokeRoot "tmp/probe-$ScriptName-$PID.py"
+    Set-Content -Path $probeFile -Value $Script -Encoding UTF8
+    foreach ($key in $Environment.Keys) { Set-Item -Path "env:$key" -Value $Environment[$key] }
+    try {
+        $output = & (Join-Path $RuntimeDir 'python.exe') $probeFile 2> "$probeFile.err"
+        if ($LASTEXITCODE -ne 0 -or -not $output) {
+            $stderr = Read-Log "$probeFile.err"
+            throw "runtime probe '$ScriptName' failed (exit $LASTEXITCODE): $stderr"
+        }
+        return ($output | Select-Object -Last 1 | ConvertFrom-Json)
+    } finally {
+        foreach ($key in $Environment.Keys) { Remove-Item "env:$key" -ErrorAction SilentlyContinue }
+    }
+}
+
+function Invoke-SocketProbe {
+    # in: inside the no-capability AppContainer (denied). out: caller context (control).
+    param([string]$AppDir, [string]$Mode)
+    $runtime = Join-Path $AppDir 'runtime/booknlp'
+    $probeFile = Join-Path $SmokeRoot "tmp/socket-probe-$Mode-$PID.py"
+    Set-Content -Path $probeFile -Value $socketProbeSource -Encoding UTF8
+    if ($Mode -eq 'out') {
+        $env:HF_HOME = Join-Path $SmokeRoot 'cache/hf-control'
+        try {
+            $output = & (Join-Path $runtime 'python.exe') $probeFile out 2> "$probeFile.err"
+        } finally {
+            Remove-Item env:HF_HOME -ErrorAction SilentlyContinue
+        }
+    } else {
+        # The containerized interpreter inherits this environment: point its HF cache inside the
+        # granted smoke temp so a denial can only come from the network block, never from a
+        # missing write location.
+        $env:HF_HOME = Join-Path $smokeTemp "hf-in-$PID"
+        New-Item -ItemType Directory -Force -Path $env:HF_HOME | Out-Null
+        $handles = [StoneTextSmoke.Container]::StartInContainer(
+            $script:containerName,
+            (Join-Path $runtime 'python.exe'),
+            "`"$probeFile`" in",
+            $SmokeRoot,
+            "$probeFile.out.log", "$probeFile.err.log", '')
+        $deadline = [DateTime]::UtcNow.AddSeconds(120)
+        while ([DateTime]::UtcNow -lt $deadline -and $null -eq [StoneTextSmoke.Launcher]::ExitCode($handles[0])) {
+            Start-Sleep -Milliseconds 500
+        }
+        [StoneTextSmoke.Launcher]::Close($handles[0])
+        Remove-Item env:HF_HOME -ErrorAction SilentlyContinue
+        $output = Get-Content "$probeFile.out.log" -ErrorAction SilentlyContinue
+        if (-not $output) { throw "in-container socket probe produced no output: $(Read-Log "$probeFile.err.log")" }
+    }
+    if ($LASTEXITCODE -ne 0) {
+        $log = Read-Log "$probeFile.err.log"
+        if ($log) { throw "socket probe $Mode failed: $log" }
+    }
+    return ($output | Select-Object -Last 1 | ConvertFrom-Json)
+}
+
+function Grant-ContainerAccess {
+    param([string]$Sid, [string[]]$Paths)
+    foreach ($path in $Paths) {
+        $result = & icacls $path /grant "*${Sid}:(OI)(CI)M" 2>&1
+        if ($LASTEXITCODE -ne 0) { throw "icacls grant failed for ${path}: $result" }
+    }
+}
+
+function Start-StoneTextInContainer {
+    param([string]$AppDir, [string]$DataRoot, [string]$Tag, [string]$WorkingDirectory = '')
+    Write-AppConfig -AppDir $AppDir -DataRoot $DataRoot
+    if (-not $WorkingDirectory) { $WorkingDirectory = $DataRoot }
+    $handles = [StoneTextSmoke.Container]::StartInContainer(
+        $script:containerName,
+        (Join-Path $AppDir 'StoneText.exe'),
+        '',
+        $WorkingDirectory,
+        (Join-Path $evidenceDir "$Tag.stdout.log"),
+        (Join-Path $evidenceDir "$Tag.stderr.log"), '')
+    $script:smokePids += [int]$handles[1]
+    return @{ Handle = $handles[0]; Pid = [int]$handles[1]; Tag = $Tag }
+}
+
+# The representative book: Project Gutenberg #11, Alice's Adventures in Wonderland (public
+# domain), pinned by SHA-256. The analysis smoke runs tome 1 (chapters 1-2, ~4.3k words of real
+# dialogue) so the big-model run stays under ten minutes; the source is still validated whole.
+$script:wholeBook = @{
+    url = 'https://www.gutenberg.org/cache/epub/11/pg11.txt'
+    title = "Alice's Adventures in Wonderland"
+    sha256 = '01b38ea4c710a84bc18d0bd41271a5a1a92b94e97b2812f4dece97d4a694725e'
+    bytes = 174311
+    sourceChapters = 12
+    tomeChapters = 2
+}
+
+function New-WholeBookEpub {
+    param([string]$BookDir, [string]$LaunchDir)
+    Add-Type -AssemblyName System.IO.Compression
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    New-Item -ItemType Directory -Force -Path $BookDir, $LaunchDir | Out-Null
+    $textFile = Join-Path $BookDir 'alice-pg11.txt'
+    if (-not (Test-Path $textFile)) {
+        Invoke-WebRequest -Uri $script:wholeBook.url -OutFile $textFile -UseBasicParsing
+    }
+    $sha256 = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $hash = ([System.BitConverter]::ToString($sha256.ComputeHash([System.IO.File]::ReadAllBytes($textFile)))).Replace('-', '').ToLowerInvariant()
+        if ($hash -ne $script:wholeBook.sha256) {
+            throw "whole-book source hash mismatch: got $hash, pinned $($script:wholeBook.sha256)."
+        }
+        if ((Get-Item $textFile).Length -ne $script:wholeBook.bytes) {
+            throw "whole-book source size mismatch."
+        }
+    } finally {
+        $sha256.Dispose()
+    }
+
+    $text = [System.IO.File]::ReadAllText($textFile)
+    $start = $text.IndexOf('*** START OF THE PROJECT GUTENBERG EBOOK')
+    $end = $text.IndexOf('*** END OF THE PROJECT GUTENBERG EBOOK')
+    if ($start -lt 0 -or $end -lt 0) { throw 'whole-book source lacks the Gutenberg markers.' }
+    $text = $text.Substring($start, $end - $start)
+    # $text is now the truncated body: chapter indices are relative to it, so the final
+    # chapter's end is the body length, not the (pre-truncation) END-marker index.
+    $end = $text.Length
+    $matches = [regex]::Matches($text, '(?m)^CHAPTER\s+[IVXLC]+\.\s*$')
+    if ($matches.Count -ne $script:wholeBook.sourceChapters) {
+        throw "expected $($script:wholeBook.sourceChapters) chapter headers, found $($matches.Count)."
+    }
+
+    $chapterTexts = @()
+    for ($index = 0; $index -lt $matches.Count; $index++) {
+        $chapterStart = $matches[$index].Index + $matches[$index].Length
+        $chapterEnd = if ($index -lt $matches.Count - 1) { $matches[$index + 1].Index } else { $end }
+        # Skip the header line and the chapter title: the paragraph list is the chapter body.
+        $body = $text.Substring($chapterStart, $chapterEnd - $chapterStart).Trim()
+        $body = $body -replace '(?s)^[^\r\n]*\r?\n', ''  # drop the title line under the header
+        $chapterTexts += $body.Trim()
+    }
+
+    # Tome 1: the first $tomeChapters chapters are the analysis payload, minutes-scale on the
+    # big model. The tome boundary is recorded in the evidence.
+    $chapterTexts = $chapterTexts[0..($script:wholeBook.tomeChapters - 1)]
+
+    function ConvertTo-Xhtml([string]$Title, [string]$Body) {
+        $paragraphs = ($Body -split "(\r?\n){2,}") | Where-Object { $_ -and $_ -notmatch '^\r?\n+$' } | ForEach-Object {
+            $escaped = [System.Security.SecurityElement]::Escape($_.Trim())
+            "<p>$escaped</p>"
+        }
+        "<?xml version=`"1.0`" encoding=`"utf-8`"?><html xmlns=`"http://www.w3.org/1999/xhtml`"><head><title>$([System.Security.SecurityElement]::Escape($Title))</title></head><body><h1>$([System.Security.SecurityElement]::Escape($Title))</h1>$([string]::Join("`n", $paragraphs))</body></html>"
+    }
+
+    $epubPath = Join-Path $LaunchDir 'alice-tome1.epub'
+    if (Test-Path $epubPath) { Remove-Item $epubPath -Force }
+    $zip = [System.IO.Compression.ZipFile]::Open($epubPath, [System.IO.Compression.ZipArchiveMode]::Create)
+    try {
+        $addEntry = {
+            param([string]$Name, [string]$Content)
+            $entry = $zip.CreateEntry($Name)
+            $writer = New-Object System.IO.StreamWriter($entry.Open(), (New-Object System.Text.UTF8Encoding($false)))
+            $writer.Write($Content)
+            $writer.Dispose()
+        }
+        & $addEntry 'mimetype' 'application/epub+zip'
+        & $addEntry 'META-INF/container.xml' '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
+        $items = ''
+        foreach ($index in 1..$chapterTexts.Count) {
+            $items += "<item id=`"itemch{0:d2}xhtml`" href=`"Text/ch{0:d2}.xhtml`" media-type=`"application/xhtml+xml`"/>" -f $index
+        }
+        $refs = ''
+        foreach ($index in 1..$chapterTexts.Count) { $refs += "<itemref idref=`"itemch{0:d2}xhtml`"/>" -f $index }
+        & $addEntry 'OEBPS/content.opf' "<?xml version=`"1.0`" encoding=`"utf-8`"?><package xmlns=`"http://www.idpf.org/2007/opf`" version=`"3.0`" unique-identifier=`"bookid`"><metadata xmlns:dc=`"http://purl.org/dc/elements/1.1/`"><dc:identifier id=`"bookid`">urn:uuid:c64a5eba-2f70-4f42-a3e1-alice0000011</dc:identifier><dc:title>Alice's Adventures in Wonderland</dc:title><dc:language>en</dc:language></metadata><manifest>$items<item id=`"ncx`" href=`"toc.ncx`" media-type=`"application/x-dtbncx+xml`"/></manifest><spine toc=`"ncx`">$refs</spine></package>"
+        foreach ($index in 1..$chapterTexts.Count) {
+            $name = 'OEBPS/Text/ch{0:d2}.xhtml' -f $index
+            & $addEntry $name (ConvertTo-Xhtml "Chapter $index" $chapterTexts[$index - 1])
+        }
+    } finally {
+        $zip.Dispose()
+    }
+    return [ordered]@{
+        source = $script:wholeBook.url
+        title = $script:wholeBook.title
+        provenance = 'Project Gutenberg ebook #11, public domain; source validated whole, analysis payload is tome 1'
+        tome = "chapters 1-$($script:wholeBook.tomeChapters) (minutes-scale analysis run)"
+        sourceChapters = $script:wholeBook.sourceChapters
+        sourceSha256 = $script:wholeBook.sha256
+        sourceBytes = $script:wholeBook.bytes
+        chapters = $chapterTexts.Count
+        words = ([regex]::Matches(($chapterTexts -join ' '), '\S+')).Count
+        epub = $epubPath
+        epubSha256 = ([System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.IO.File]::ReadAllBytes($epubPath)))).Replace('-', '').ToLowerInvariant()
+        excludedChapterProbe = ((($chapterTexts[1] -split "(\r?\n){2,}") | Where-Object { $_ -and $_ -notmatch '^\r?\n+$' } | Select-Object -First 1) -replace '\s+', ' ').Trim().Substring(0, 60)
+    }
+}
+
+function Get-WorkTreeDiskBytes {
+    param([string]$Path)
+    if (-not (Test-Path $Path)) { return 0 }
+    $sum = 0
+    foreach ($file in @(Get-ChildItem $Path -Recurse -File)) { $sum += $file.Length }
+    return $sum
+}
+
+function Get-WorkerPythonPids {
+    # Live python.exe processes whose command line points into the given application directory.
+    param([string]$AppDir)
+    $prefix = $AppDir.TrimEnd('\').ToLowerInvariant()
+    $pids = @()
+    foreach ($process in @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'")) {
+        if ($process.CommandLine -and $process.CommandLine.ToLowerInvariant().Contains($prefix)) {
+            $pids += [int]$process.ProcessId
+        }
+    }
+    return $pids
+}
+
 # ---------------- Worker mode: runs ON the isolated desktop, observes and interacts. ----------------
 
 if ($Worker) {
@@ -445,6 +970,154 @@ namespace StoneTextSmoke
         }
         return $null
     }
+
+    function Get-MainWindow {
+        $mainNameCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'StoneText')
+        $mainCondition = New-Object System.Windows.Automation.AndCondition($pidCondition, $mainNameCondition)
+        $window = Wait-ForWindow $mainCondition
+        if ($null -eq $window) { throw 'Main window did not appear.' }
+        return $window
+    }
+
+    function Get-AppButton {
+        param([System.Windows.Automation.AutomationElement]$Window, [string]$AutomationId)
+        $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $AutomationId)
+        $button = $Window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        while ($null -eq $button -and [DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 250
+            $Window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Window.Current.NativeWindowHandle)
+            if ($null -ne $Window) { $button = $Window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition) }
+        }
+        if ($null -eq $button) { throw "button not found: $AutomationId." }
+        return $button
+    }
+
+    function Invoke-AppButton {
+        param([System.Windows.Automation.AutomationElement]$Window, [string]$AutomationId)
+        $button = Get-AppButton $Window $AutomationId
+        if (-not $button.Current.IsEnabled) { throw "button '$AutomationId' is disabled." }
+        ($button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+        return $button
+    }
+
+    # Real user path through the OS picker: invoke Import, then accept the single book file the
+    # dialog opens on. Throws if the import itself failed (visible error dialog).
+    function Import-EpubThroughPicker {
+        param([System.Windows.Automation.AutomationElement]$Window, [string]$FileNameStem)
+        Invoke-AppButton $Window 'ImportButton' | Out-Null
+        $steps.Add(@{ step = 'import-button-invoked' })
+
+        $dialogHwnd = [IntPtr]::Zero
+        while ([DateTime]::UtcNow -lt $deadline -and $dialogHwnd -eq [IntPtr]::Zero) {
+            Start-Sleep -Milliseconds 250
+            $dialogHwnd = [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId)
+        }
+        if ($dialogHwnd -eq [IntPtr]::Zero) { throw 'Open file dialog did not appear.' }
+        $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($dialogHwnd)
+        Save-Shot $dialog 'file-dialog'
+
+        $itemCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+        $item = $null
+        while ([DateTime]::UtcNow -lt $deadline -and -not $item) {
+            foreach ($candidate in $dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)) {
+                if ($candidate.Current.Name -like "$FileNameStem*") { $item = $candidate; break }
+            }
+            if (-not $item) { Start-Sleep -Milliseconds 250 }
+        }
+        if ($null -eq $item) { throw "Book '$FileNameStem' not found in the file dialog." }
+        ($item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+        $steps.Add(@{ step = 'book-invoked'; name = $item.Current.Name })
+
+        while ([DateTime]::UtcNow -lt $deadline -and [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId) -ne [IntPtr]::Zero) {
+            Start-Sleep -Milliseconds 250
+        }
+        if ([StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId) -ne [IntPtr]::Zero) { throw 'File dialog did not close after accepting the book.' }
+        $failureDialog = Wait-ForDialog $pidCondition -Seconds 5
+        if ($null -ne $failureDialog) {
+            $textCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+            $lines = @()
+            foreach ($t in $failureDialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) { $lines += $t.Current.Name }
+            Save-Shot $failureDialog 'import-failure-dialog'
+            throw ('Import failed in the UI: ' + ($lines -join ' | '))
+        }
+        $steps.Add(@{ step = 'file-dialog-accepted' })
+    }
+
+    function Read-DialogText {
+        param([System.Windows.Automation.AutomationElement]$Dialog)
+        $textCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+        $lines = @()
+        foreach ($t in $Dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) { $lines += $t.Current.Name }
+        return $lines
+    }
+
+    function Wait-EdgeCheckboxes {
+        param([System.Windows.Automation.AutomationElement]$Window, [int]$Expected)
+        $checkBoxCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
+        $boxes = $null
+        $lastCount = -1
+        while ([DateTime]::UtcNow -lt $deadline) {
+            $found = $Window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition)
+            $lastCount = $found.Count
+            if ($lastCount -eq $Expected) { $boxes = $found; break }
+            Start-Sleep -Milliseconds 250
+            $Window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Window.Current.NativeWindowHandle)
+        }
+        if ($null -eq $boxes) { throw "Edge rows did not render as $Expected checkboxes (last count $lastCount)." }
+        return $boxes
+    }
+
+    function Wait-WorkerPythonAlive {
+        $prefix = ''
+        if ($job.AppDir) { $prefix = $job.AppDir.TrimEnd('\').ToLowerInvariant() }
+        while ([DateTime]::UtcNow -lt $deadline) {
+            $workers = @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object {
+                    -not $prefix -or ($_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains($prefix))
+                })
+            if ($workers.Count -gt 0) {
+                return @($workers | ForEach-Object { "{0}: {1}" -f $_.ProcessId, $_.CommandLine })
+            }
+            Start-Sleep -Milliseconds 500
+        }
+        throw 'No worker python process appeared.'
+    }
+
+    function Wait-WorkerPythonGone {
+        param([int]$Seconds = 60)
+        $prefix = ''
+        if ($job.AppDir) { $prefix = $job.AppDir.TrimEnd('\').ToLowerInvariant() }
+        $waitUntil = [DateTime]::UtcNow.AddSeconds($Seconds)
+        while ([DateTime]::UtcNow -lt $waitUntil) {
+            $remaining = @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object {
+                    -not $prefix -or ($_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains($prefix))
+                })
+            if ($remaining.Count -eq 0) { return $true }
+            Start-Sleep -Milliseconds 500
+        }
+        return $false
+    }
+
+    # Review rows are the ranked Text summaries 'N. Name — M dialogue passages …'.
+    function Wait-ReviewRows {
+        param([System.Windows.Automation.AutomationElement]$Window)
+        $textCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+        $previous = ''
+        while ([DateTime]::UtcNow -lt $deadline) {
+            $Window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Window.Current.NativeWindowHandle)
+            if ($null -ne $Window) {
+                $names = @()
+                foreach ($element in $Window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) {
+                    if ($element.Current.Name -match '^\d+\. .+ dialogue passages?') { $names += $element.Current.Name }
+                }
+                $joined = $names -join "`n"
+                if ($names.Count -ge 1 -and $joined -eq $previous) { return $names }
+                $previous = $joined
+            }
+            Start-Sleep -Seconds 1
+        }
+        throw 'Review rows never stabilized.'
+    }
+
 
     try {
         switch ($job.Scenario) {
@@ -579,6 +1252,126 @@ namespace StoneTextSmoke
                 ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
                 $steps.Add(@{ step = 'window-closed' })
             }
+            'BookAnalysis' {
+                $window = Get-MainWindow
+                Save-Shot $window 'analysis-main-window-empty'
+                Import-EpubThroughPicker $window $job.BookStem
+
+                $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
+                $boxes = Wait-EdgeCheckboxes ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) ([int]$job.ExpectedRows)
+                $names = @()
+                foreach ($box in $boxes) { $names += $box.Current.Name }
+                $steps.Add(@{ step = 'edge-rows'; count = $boxes.Count; names = $names })
+
+                foreach ($index in @($job.ToggleRows)) {
+                    $toggle = $boxes[$index].GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+                    $toggle.Toggle()
+                    Start-Sleep -Milliseconds 200
+                }
+                $expectedOff = @{}
+                foreach ($index in @($job.ToggleRows)) { $expectedOff[[int]$index] = $true }
+                $mismatches = @()
+                for ($attempt = 0; $attempt -lt 5; $attempt++) {
+                    $mismatches = @()
+                    for ($index = 0; $index -lt $boxes.Count; $index++) {
+                        $state = [string]($boxes[$index].GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)
+                        $want = if ($expectedOff.ContainsKey($index)) { 'Off' } else { 'On' }
+                        if ($state -ne $want) { $mismatches += "row $index is $state, expected $want" }
+                    }
+                    if ($mismatches.Count -eq 0) { break }
+                    Start-Sleep -Milliseconds 300
+                }
+                if ($mismatches.Count -gt 0) { throw ('excluded chapter toggles wrong: ' + ($mismatches -join '; ')) }
+                $steps.Add(@{ step = 'chapters-excluded'; toggledOff = @($job.ToggleRows) })
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'analysis-edge-rows'
+
+                Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
+                $steps.Add(@{ step = 'analyze-clicked' })
+
+                $workers = Wait-WorkerPythonAlive
+                $steps.Add(@{ step = 'worker-python-running'; workers = $workers })
+
+                $rows = Wait-ReviewRows ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd))
+                $steps.Add(@{ step = 'review-rows'; rows = $rows })
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'review-rows'
+
+                # The client contract is worker-exit-before-review: prove it live. The worker
+                # process must be gone at the moment the review is on screen.
+                $workerGone = Wait-WorkerPythonGone 90
+                $steps.Add(@{ step = 'worker-exited-before-review'; workerGone = $workerGone })
+
+                ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
+                $steps.Add(@{ step = 'window-closed' })
+            }
+            'AnalysisAssets' {
+                $window = Get-MainWindow
+                Import-EpubThroughPicker $window 'fixture'
+                Invoke-AppButton $window 'AnalyzeButton'
+                $steps.Add(@{ step = 'analyze-clicked' })
+
+                $dialog = Wait-ForDialog $pidCondition
+                if ($null -eq $dialog) { throw 'No analysis failure dialog appeared.' }
+                $lines = Read-DialogText $dialog
+                Save-Shot $dialog "$($job.EvidenceTag)-dialog"
+                $steps.Add(@{ step = 'failure-dialog'; text = ($lines -join ' | ') })
+                Invoke-OkButton $dialog
+
+                # After the visible failure the Analyze button is enabled again (no partial state).
+                $analyze = Get-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.Current.NativeWindowHandle)) 'AnalyzeButton'
+                $steps.Add(@{ step = 'analyze-re-enabled'; enabled = $analyze.Current.IsEnabled })
+                ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
+                $steps.Add(@{ step = 'window-closed' })
+            }
+            'AnalysisInterrupt' {
+                $window = Get-MainWindow
+                Import-EpubThroughPicker $window 'fixture'
+                Invoke-AppButton $window 'AnalyzeButton'
+                $steps.Add(@{ step = 'analyze-clicked' })
+
+                $workers = Wait-WorkerPythonAlive
+                $steps.Add(@{ step = 'worker-python-running'; workers = $workers })
+
+                switch ($job.Phase) {
+                    'cancel' {
+                        Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.Current.NativeWindowHandle)) 'CancelAnalysisButton'
+                        $steps.Add(@{ step = 'cancel-clicked' })
+                        $dialog = Wait-ForDialog $pidCondition
+                        if ($null -eq $dialog) { throw 'No cancellation dialog appeared.' }
+                        $lines = Read-DialogText $dialog
+                        Save-Shot $dialog 'cancel-dialog'
+                        if ((($lines -join ' ') -notmatch 'cancel') -and (($lines -join ' ') -notmatch 'terminated')) {
+                            throw ('cancellation dialog text unexpected: ' + ($lines -join ' | '))
+                        }
+                        Invoke-OkButton $dialog
+                        $steps.Add(@{ step = 'cancel-dialog'; text = ($lines -join ' | ') })
+
+                        # No review rows may exist, and Analyze is available again for a fresh import.
+                        $textCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+                        $rowCount = 0
+                        $live = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.Current.NativeWindowHandle)
+                        if ($null -ne $live) {
+                            foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) {
+                                if ($element.Current.Name -match '^\d+\. .+ dialogue passages?') { $rowCount++ }
+                            }
+                        }
+                        $analyze = Get-AppButton $live 'AnalyzeButton'
+                        $steps.Add(@{ step = 'settled'; reviewRowCount = $rowCount; analyzeEnabled = $analyze.Current.IsEnabled })
+                        $steps.Add(@{ step = 'worker-gone'; workerGone = (Wait-WorkerPythonGone 90) })
+                        ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
+                        $steps.Add(@{ step = 'window-closed' })
+                    }
+                    'shutdown' {
+                        # Closing during analysis: the app must drain the analysis gracefully and
+                        # exit on its own; the parent verifies exit, no orphan, no committed result.
+                        ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
+                        $steps.Add(@{ step = 'close-requested-during-analysis' })
+                    }
+                    'kill' {
+                        # Parent kills the app process hard; kill-on-close job must reap the worker.
+                        $steps.Add(@{ step = 'worker-observed-awaiting-kill' })
+                    }
+                }
+            }
         }
         @{ ok = $true; steps = $steps } | ConvertTo-Json -Depth 6 | Set-Content -Path $job.ResultFile -Encoding UTF8
     } catch {
@@ -612,7 +1405,14 @@ $report = [ordered]@{
     foregroundBefore = $foregroundBefore.ToInt64()
     scenarios = [ordered]@{}
 }
-$scenarios = if ($Scenario -eq 'All') { @('ConfigFailure', 'SecondCopy', 'CrashRelease', 'ImportInteraction') } else { @($Scenario) }
+$scenarios = if ($Scenario -eq 'All') {
+    # ContainerProbe is opt-in: the AppContainer launch needs elevated ancestor traverse grants
+    # on this repo layout (AGENTS.md, "AppContainer network-block"); it would fail every plain
+    # run otherwise.
+    @('ConfigFailure', 'SecondCopy', 'CrashRelease', 'ImportInteraction',
+        'BookAnalysis', 'AnalysisAssets', 'AnalysisInterrupt')
+} else { @($Scenario) }
+$script:containerUsed = $false
 $workerScript = $PSCommandPath
 
 function Invoke-WorkerOnDesktop {
@@ -769,6 +1569,233 @@ foreach ($scenario in $scenarios) {
                     Stop-App $app
                 }
             }
+            'ContainerProbe' {
+                $script:containerUsed = $true
+                $probeAppDir = Join-Path $SmokeRoot 'container-probe-app'
+                New-Item -ItemType Directory -Force -Path $probeAppDir | Out-Null
+                # Start-Process -ArgumentList joins elements with spaces and no quoting, so any
+                # path that may contain spaces must carry its own quotes.
+                $robocopy = Start-Process -FilePath 'robocopy.exe' -ArgumentList @(
+                    ('"' + (Join-Path $PublishDir 'runtime\booknlp') + '"'),
+                    ('"' + (Join-Path $probeAppDir 'runtime\booknlp') + '"'),
+                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -WindowStyle Hidden -Wait -PassThru
+                if ($robocopy.ExitCode -ge 8) { throw "probe runtime staging failed with robocopy exit $($robocopy.ExitCode)." }
+                $sid = [StoneTextSmoke.Container]::SidString($script:containerName)
+                Grant-ContainerAccess $sid @($probeAppDir, $smokeTemp)
+                try {
+                    $inProbe = Invoke-SocketProbe -AppDir $probeAppDir -Mode 'in'
+                    $outProbe = Invoke-SocketProbe -AppDir $probeAppDir -Mode 'out'
+                } catch {
+                    if ($_.Exception.Message -match 'CreateProcessW failed.*error 2') {
+                        throw ("AppContainer launch denied: the container SID lacks traverse on a repo ancestor " +
+                            "directory (CreateProcessW reports it as file-not-found). Grant 'RX' for the derived " +
+                            "SID on every ancestor from the drive root down to .work/smoke in an ELEVATED console, " +
+                            "then rerun. Full diagnosis: AGENTS.md, 'AppContainer network-block'.")
+                    }
+                    throw
+                }
+                $report.scenarios.ContainerProbe = [ordered]@{
+                    container = $script:containerName
+                    sid = $sid
+                    inContainer = $inProbe
+                    outside = $outProbe
+                    deniedInside = (@($inProbe.probes | Where-Object { -not $_.connected }).Count -eq @($inProbe.probes).Count)
+                    controlOutsideConnected = (@($outProbe.probes | Where-Object { $_.connected }).Count -ge 1)
+                }
+            }
+            'BookAnalysis' {
+                # Relocated application path with spaces and non-ASCII, as a real copy.
+                $appDir = Join-Path $SmokeRoot 'analysis-app\St one Tëxt Böök Äpp'
+                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $appDir) | Out-Null
+                $robocopy = Start-Process -FilePath 'robocopy.exe' -ArgumentList @(
+                    ('"' + $PublishDir + '"'), ('"' + $appDir + '"'),
+                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -WindowStyle Hidden -Wait -PassThru
+                if ($robocopy.ExitCode -ge 8) { throw "relocated app staging failed with robocopy exit $($robocopy.ExitCode)." }
+                if (-not (Test-Path (Join-Path $appDir 'runtime/booknlp/python.exe'))) {
+                    throw "publish output has no staged worker bundle; run build/Invoke-Checks.ps1 -Mode Publish first."
+                }
+
+                $dataRoot = Join-Path $SmokeRoot 'analysis-data'
+                if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
+                New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
+                $bookInfo = New-WholeBookEpub -BookDir (Join-Path $SmokeRoot 'books') -LaunchDir (Join-Path $SmokeRoot 'book-launch')
+
+                # The kernel-enforced network block is the opt-in ContainerProbe scenario: an
+                # AppContainer launch needs traverse grants for the container SID along the
+                # repo's whole ancestor chain, which needs an elevated console on this layout
+                # (AGENTS.md, "AppContainer network-block"). This scenario exercises the
+                # production offline path and records the unexercised block honestly.
+                $app = Start-StoneText -DesktopName '' -AppDir $appDir -DataRoot $dataRoot -Tag 'analysis-run' `
+                    -WorkingDirectory (Join-Path $SmokeRoot 'book-launch')
+                try {
+                    $job = Invoke-WorkerOnDesktop -WorkerArgs @{
+                        Scenario = 'BookAnalysis'; ProcessId = $app.Pid; TimeoutSeconds = 1800
+                        ToggleRows = @(1); ExpectedRows = 2; BookStem = 'alice-tome1'; AppDir = $appDir
+                    } -DesktopName ''
+                    $exitCode = Wait-Exit -App $app -TimeoutSeconds 60
+
+                    $workTree = @(Get-ChildItem (Join-Path $dataRoot 'work') -Directory)[0]
+                    $analysisArea = Join-Path $workTree.FullName 'analysis'
+                    $inputJson = Get-Content (Join-Path $analysisArea 'input.json') -Raw | ConvertFrom-Json
+                    $resultJson = Get-Content (Join-Path $analysisArea 'result.json') -Raw | ConvertFrom-Json
+                    $excludedInInput = @($inputJson.chapters | Where-Object { $_.spine_index -eq 1 })
+                    $spansHitExcluded = @($resultJson.characters | ForEach-Object { $_.spans } | Where-Object { $_.spine_index -eq 1 })
+                    $bookTxt = Get-Content (Join-Path $analysisArea 'output/book.txt') -Raw
+                    $bookTxtLacksExcluded = -not $bookTxt.Contains($bookInfo.excludedChapterProbe)
+
+                    $exitStep = @($job.steps | Where-Object { $_.step -eq 'worker-exited-before-review' })[0]
+                    $rowStep = @($job.steps | Where-Object { $_.step -eq 'review-rows' })[0]
+
+                    $versions = Invoke-RuntimeProbe -RuntimeDir (Join-Path $appDir 'runtime/booknlp') `
+                        -Script $versionsProbeSource -ScriptName 'versions' `
+                        -Environment @{ HF_HUB_OFFLINE = '1'; TRANSFORMERS_OFFLINE = '1' }
+                    $policy = Invoke-RuntimeProbe -RuntimeDir (Join-Path $appDir 'runtime/booknlp') `
+                        -Script $policyProbeSource -ScriptName 'policy'
+
+                    $orphanPids = @(Get-WorkerPythonPids -AppDir $appDir)
+                    $report.scenarios.BookAnalysis = [ordered]@{
+                        book = $bookInfo
+                        appPath = $appDir
+                        cwd = (Join-Path $SmokeRoot 'book-launch')
+                        network = [ordered]@{
+                            exercised = $false
+                            mechanism = 'kernel-enforced AppContainer block NOT exercised this run: opt-in via ContainerProbe (elevated console needed for ancestor traverse grants; see AGENTS.md)'
+                            offlineEnv = 'worker sets HF_HUB_OFFLINE=1, TRANSFORMERS_OFFLINE=1, HF_DATASETS_OFFLINE=1 before any transformers import (env-only, not a kernel block)'
+                        }
+                        worker = $job
+                        exitCode = $exitCode
+                        reviewRows = $rowStep.rows
+                        workerExitedBeforeReview = [bool]$exitStep.workerGone
+                        excludedChapter = [ordered]@{
+                            absentFromInput = ($excludedInInput.Count -eq 0)
+                            absentFromSpans = ($spansHitExcluded.Count -eq 0)
+                            absentFromModelInput = $bookTxtLacksExcluded
+                            probe = $bookInfo.excludedChapterProbe
+                        }
+                        measurements = $resultJson.measurements
+                        peakAnalysisWorkDiskBytes = (Get-WorkTreeDiskBytes -Path $workTree.FullName)
+                        noOrphanWorkers = ($orphanPids.Count -eq 0)
+                        versions = $versions
+                        torchPolicy = $policy
+                    }
+                } finally {
+                    Stop-App $app
+                }
+            }
+            'AnalysisAssets' {
+                $variants = @(
+                    @{ tag = 'missing'; dir = 'Ãpp Missing Models'; corrupt = $false },
+                    @{ tag = 'corrupt'; dir = 'Ãpp Corrupt Model'; corrupt = $true })
+                $results = [ordered]@{}
+                foreach ($variant in $variants) {
+                    $appDir = Join-Path (Join-Path $SmokeRoot 'asset-apps') $variant.dir
+                    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $appDir) | Out-Null
+                    $robocopy = Start-Process -FilePath 'robocopy.exe' -ArgumentList @(
+                        ('"' + $PublishDir + '"'), ('"' + $appDir + '"'),
+                        '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -WindowStyle Hidden -Wait -PassThru
+                    if ($robocopy.ExitCode -ge 8) { throw "asset-app staging failed with robocopy exit $($robocopy.ExitCode)." }
+                    $checkpoint = Join-Path $appDir 'models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model'
+                    if ($variant.corrupt) {
+                        # Corrupt content in place: same file, garbage payload, non-zero size.
+                        $stream = [System.IO.File]::Open($checkpoint, 'Open', 'Write')
+                        try {
+                            $stream.Write([byte[]](0xDE, 0xAD, 0xBE, 0xEF, 0xDE, 0xAD, 0xBE, 0xEF), 0, 8)
+                        } finally {
+                            $stream.Dispose()
+                        }
+                    } else {
+                        Remove-Item $checkpoint -Force
+                    }
+                    $dataRoot = Join-Path $SmokeRoot ("analysis-data-assets-" + $variant.tag)
+                    if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
+                    New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
+
+                    $app = Start-StoneText -DesktopName '' -AppDir $appDir -DataRoot $dataRoot -Tag "asset-$($variant.tag)" `
+                        -WorkingDirectory (Join-Path $SmokeRoot 'fixture-import')
+                    try {
+                        $job = Invoke-WorkerOnDesktop -WorkerArgs @{
+                            Scenario = 'AnalysisAssets'; ProcessId = $app.Pid; TimeoutSeconds = 600
+                            EvidenceTag = "asset-$($variant.tag)"; AppDir = $appDir
+                        } -DesktopName ''
+                        $exitCode = Wait-Exit -App $app -TimeoutSeconds 30
+                        $dialogStep = @($job.steps | Where-Object { $_.step -eq 'failure-dialog' })[0]
+                        $results[$variant.tag] = [ordered]@{
+                            worker = $job
+                            exitCode = $exitCode
+                            failureText = $dialogStep.text
+                        }
+                    } finally {
+                        Stop-App $app
+                    }
+                }
+                $report.scenarios.AnalysisAssets = $results
+                # The variant copies are proof scaffolding; the evidence is in $results and the
+                # screenshots. Free the disk immediately.
+                Remove-Item (Join-Path $SmokeRoot 'asset-apps') -Recurse -Force -ErrorAction SilentlyContinue
+            }
+            'AnalysisInterrupt' {
+                $appDir = Join-Path $SmokeRoot 'analysis-app\St one Tëxt Böök Äpp'
+                if (-not (Test-Path (Join-Path $appDir 'StoneText.exe'))) {
+                    throw 'AnalysisInterrupt needs the relocated app from the BookAnalysis scenario (or run BookAnalysis first).'
+                }
+                $results = [ordered]@{}
+                foreach ($phase in @('cancel', 'kill', 'shutdown')) {
+                    $dataRoot = Join-Path $SmokeRoot ("analysis-data-interrupt-" + $phase)
+                    if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
+                    New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
+
+                    $app = Start-StoneText -DesktopName '' -AppDir $appDir -DataRoot $dataRoot -Tag "interrupt-$phase" `
+                        -WorkingDirectory $fixtureDir
+                    try {
+                        $job = Invoke-WorkerOnDesktop -WorkerArgs @{
+                            Scenario = 'AnalysisInterrupt'; ProcessId = $app.Pid; TimeoutSeconds = 900
+                            Phase = $phase; AppDir = $appDir
+                        } -DesktopName ''
+                        $workerObserved = @($job.steps | Where-Object { $_.step -eq 'worker-python-running' })[0]
+
+                        $beforePids = @($workerObserved.workers | ForEach-Object { [int]($_ -replace ':.*', '') })
+                        if ($phase -eq 'kill') {
+                            # Hard kill with a live model run: kill-on-close must reap the worker
+                            # and no late result may ever appear.
+                            [System.Diagnostics.Process]::GetProcessById([int]$app.Pid).Kill()
+                            $exitDeadline = [DateTime]::UtcNow.AddSeconds(20)
+                            while ([DateTime]::UtcNow -lt $exitDeadline -and $null -eq [StoneTextSmoke.Launcher]::ExitCode($app.Handle)) { Start-Sleep -Milliseconds 250 }
+                            $reapDeadline = [DateTime]::UtcNow.AddSeconds(15)
+                            while ([DateTime]::UtcNow -lt $reapDeadline -and @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count -gt 0) { Start-Sleep -Milliseconds 250 }
+                            $lateOutput = $false
+                            $lateDeadline = [DateTime]::UtcNow.AddSeconds(10)
+                            while ([DateTime]::UtcNow -lt $lateDeadline) {
+                                if (@(Get-ChildItem (Join-Path $dataRoot 'work') -Recurse -Filter 'result.json' -ErrorAction SilentlyContinue).Count -gt 0) { $lateOutput = $true; break }
+                                Start-Sleep -Milliseconds 500
+                            }
+                            $orphans = @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+                            $results[$phase] = [ordered]@{
+                                worker = $job
+                                appPid = $app.Pid
+                                workerPids = $beforePids
+                                workerExited = ($orphans.Count -eq 0)
+                                noLateResult = -not $lateOutput
+                            }
+                        } else {
+                            $timeoutSeconds = if ($phase -eq 'shutdown') { 150 } else { 30 }
+                            $exitCode = Wait-Exit -App $app -TimeoutSeconds $timeoutSeconds
+                            $orphans = @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+                            $committed = @(Get-ChildItem (Join-Path $dataRoot 'work') -Recurse -Filter 'result.json' -ErrorAction SilentlyContinue)
+                            $results[$phase] = [ordered]@{
+                                worker = $job
+                                appPid = $app.Pid
+                                workerPids = $beforePids
+                                exitCode = $exitCode
+                                workerExited = ($orphans.Count -eq 0)
+                                noCommittedResult = ($committed.Count -eq 0)
+                            }
+                        }
+                    } finally {
+                        Stop-App $app
+                    }
+                }
+                $report.scenarios.AnalysisInterrupt = $results
+            }
         }
     } finally {
         [StoneTextSmoke.Launcher]::CloseDesktopHandle($desktopHandle)
@@ -783,7 +1810,13 @@ $foregroundPid = [uint32]0
 [void][StoneTextSmoke.Launcher]::GetWindowThreadProcessId($foregroundAfter, [ref]$foregroundPid)
 $report.focusPreserved = ($script:smokePids -notcontains [int]$foregroundPid)
 $report.finished = (Get-Date).ToString('o')
-$report | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $SmokeRoot 'smoke-report.json') -Encoding UTF8
+
+# The AppContainer profile is per-user contained state; it exists only for the smoke.
+if ($script:containerUsed) {
+    try { [StoneTextSmoke.Container]::DeleteProfile($script:containerName) } catch { }
+}
+
+$report | ConvertTo-Json -Depth 8 | Set-Content -Path (Join-Path $SmokeRoot 'smoke-report.json') -Encoding UTF8
 
 Write-Host "Focus preserved: $($report.focusPreserved)"
 $failed = -not $report.focusPreserved
@@ -794,6 +1827,24 @@ foreach ($key in $report.scenarios.Keys) {
         'SecondCopy' { $ok = $data.secondWorker.ok -and $data.secondExitCode -eq 1 -and $data.firstStillRunning -and $data.lockHeldByFirst }
         'CrashRelease' { $ok = $data.lockHeldBeforeCrash -and $data.lockFreeAfterCrash -and $data.relaunchRunning -and $data.lockHeldAfterRelaunch }
         'ImportInteraction' { $ok = $data.worker.ok -and $data.exitCode -eq 0 }
+        'ContainerProbe' { $ok = $data.deniedInside -and $data.controlOutsideConnected }
+        'BookAnalysis' {
+            $ok = $data.worker.ok -and $data.exitCode -eq 0 `
+                -and $data.workerExitedBeforeReview `
+                -and $data.excludedChapter.absentFromInput -and $data.excludedChapter.absentFromSpans `
+                -and $data.excludedChapter.absentFromModelInput `
+                -and (@($data.reviewRows).Count -ge 1) -and $data.noOrphanWorkers
+        }
+        'AnalysisAssets' {
+            $ok = $data.missing.worker.ok -and $data.missing.failureText -match 'Missing worker bundle assets' `
+                -and $data.corrupt.worker.ok -and $data.corrupt.failureText -match 'could not load the BookNLP checkpoints'
+        }
+        'AnalysisInterrupt' {
+            $ok = $data.cancel.worker.ok -and $data.cancel.workerExited -and $data.cancel.noCommittedResult `
+                -and $data.kill.workerExited -and $data.kill.noLateResult `
+                -and $data.shutdown.worker.ok -and $data.shutdown.exitCode -eq 0 `
+                -and $data.shutdown.workerExited -and $data.shutdown.noCommittedResult
+        }
     }
     Write-Host "Scenario ${key}: $(if ($ok) { 'PASS' } else { 'FAIL' })"
     if (-not $ok) { $failed = $true }

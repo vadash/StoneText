@@ -1,0 +1,142 @@
+"""Normalize raw BookNLP output into the StoneText analysis result.
+
+Pure stdlib over the files BookNLP wrote: ``book.tokens`` (character offsets of every token in
+the concatenated input text), ``book.quotes`` (one line per quotation record; ``char_id`` is the
+coref cluster the passage was attributed to, the literal string ``None`` marks unattributed) and
+``book.book`` (characters with mention statistics; ``count`` there is a mention count and is
+never used as a dialogue count).
+
+One quotation record equals one dialogue passage regardless of its word count. Characters rank by
+descending attributed passage count; ties break on the stable cluster id. Passages map back to
+included chapters by character offset; span offsets are UTF-16 code units relative to that
+chapter's own text so C# substring arithmetic works directly.
+"""
+
+import bisect
+import json
+import os
+from collections import Counter, defaultdict
+
+CHAPTER_SEPARATOR = "\n\n"
+UNATTRIBUTED = "None"
+MAX_ALIASES = 8
+MAX_SAMPLES = 3
+
+
+class NormalizationError(Exception):
+    pass
+
+
+def _read_tsv(path):
+    with open(path, encoding="utf-8") as stream:
+        return [line.rstrip("\n").split("\t") for line in stream if line.strip()]
+
+
+def _token_offsets(tokens_path):
+    """token_id within document -> (start_char, end_char_exclusive) in code points."""
+    offsets = {}
+    for index, row in enumerate(_read_tsv(tokens_path)):
+        if index == 0:
+            continue  # header: paragraph_ID ... byte_onset byte_offset ...
+        if len(row) < 8:
+            raise NormalizationError("tokens row with %d columns: %r" % (len(row), row))
+        token_id = int(row[3])
+        offsets[token_id] = (int(row[6]), int(row[7]))
+    if not offsets:
+        raise NormalizationError("no tokens in %s" % tokens_path)
+    return offsets
+
+
+def _utf16_positions(text):
+    """Indexes of astral code points; the converter adds one UTF-16 unit per occurrence."""
+    return [index for index, character in enumerate(text) if ord(character) > 0xFFFF]
+
+
+def _chapter_index(boundaries, offset):
+    for index, (start, end) in enumerate(boundaries):
+        if start <= offset < end:
+            return index
+    return None
+
+
+def build_result(input_path, output_dir, book_id):
+    with open(input_path, encoding="utf-8") as stream:
+        chapters = json.load(stream)["chapters"]
+
+    texts = [chapter["text"] for chapter in chapters]
+    boundaries = []
+    cursor = 0
+    for text in texts:
+        start = cursor
+        cursor += len(text)
+        boundaries.append((start, cursor))
+        cursor += len(CHAPTER_SEPARATOR)
+
+    tokens_path = os.path.join(output_dir, "%s.tokens" % book_id)
+    quotes_path = os.path.join(output_dir, "%s.quotes" % book_id)
+    book_path = os.path.join(output_dir, "%s.book" % book_id)
+    token_offsets = _token_offsets(tokens_path)
+
+    # converters[chapter] maps a code point offset to UTF-16 units within that chapter's text.
+    converters = []
+    for text in texts:
+        positions = _utf16_positions(text)
+
+        def convert(code_point_offset, positions=positions):
+            return code_point_offset + bisect.bisect_left(positions, code_point_offset)
+
+        converters.append(convert)
+
+    passage_counts = Counter()
+    spans = defaultdict(list)
+    samples = defaultdict(list)
+    for index, row in enumerate(_read_tsv(quotes_path)):
+        if index == 0:
+            continue  # header: quote_start quote_end mention_start mention_end mention_phrase char_id quote
+        if len(row) < 7:
+            raise NormalizationError("quotes row with %d columns: %r" % (len(row), row))
+        quote_start, quote_end, char_id, quote_text = row[0], row[1], row[5], row[6]
+        if char_id == UNATTRIBUTED:
+            continue
+        start = token_offsets[int(quote_start)][0]
+        end = token_offsets[int(quote_end)][1]
+        chapter_index = _chapter_index(boundaries, start)
+        if chapter_index is None or not (boundaries[chapter_index][0] <= end <= boundaries[chapter_index][1]):
+            raise NormalizationError("quotation record %d spans outside one chapter: %d-%d" % (index, start, end))
+        chapter = chapters[chapter_index]
+        local_start = start - boundaries[chapter_index][0]
+        local_end = end - boundaries[chapter_index][0]
+        passage_counts[char_id] += 1
+        spans[char_id].append({
+            "spine_index": chapter["spine_index"],
+            "source_href": chapter["source_href"],
+            "char_start": converters[chapter_index](local_start),
+            "char_end": converters[chapter_index](local_end),
+        })
+        if len(samples[char_id]) < MAX_SAMPLES:
+            samples[char_id].append(quote_text)
+
+    names = {}
+    if os.path.isfile(book_path):
+        with open(book_path, encoding="utf-8") as stream:
+            for character in json.load(stream).get("characters", []):
+                names[str(character["id"])] = character.get("mentions", {})
+
+    characters = []
+    for char_id, count in passage_counts.items():
+        mentions = names.get(char_id, {})
+        proper = [entry["n"] for entry in mentions.get("proper", [])]
+        common = [entry["n"] for entry in mentions.get("common", [])]
+        display = proper[0] if proper else (common[0] if common else "Unknown (%s)" % char_id)
+        aliases = (proper[1:] if proper else common[1:])[:MAX_ALIASES]
+        characters.append({
+            "character_id": char_id,
+            "display_name": display,
+            "passage_count": count,
+            "aliases": aliases,
+            "samples": samples.get(char_id, []),
+            "spans": spans.get(char_id, []),
+        })
+
+    characters.sort(key=lambda character: (-character["passage_count"], character["character_id"]))
+    return {"protocol_version": 1, "characters": characters}

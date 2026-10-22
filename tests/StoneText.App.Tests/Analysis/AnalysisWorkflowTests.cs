@@ -1,0 +1,330 @@
+using System.Text.Json;
+using StoneText.App.Analysis;
+using StoneText.App.BookProcessing;
+using StoneText.App.ProcessControl;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Analysis;
+
+/// <summary>
+/// Analysis behavior at the public BookWorkflow seam on deterministic fixtures: included-only
+/// input, quotation-record counts with stable ranking, aliases/samples, included-chapter source
+/// spans, visible failures, worker exit before review, and the import-restart rule.
+/// </summary>
+[Collection("WorkerProcesses")]
+public sealed class AnalysisWorkflowTests
+{
+    private static int _sequence;
+
+    private static string AttributionEpub(string caseDirectory)
+    {
+        return EpubBuilder.Book()
+            .AddChapter("Text/cover.xhtml", "Cover art only, no dialogue here.")
+            .AddChapter("Text/ch01.xhtml", AnalysisFixtures.Chapter1Body)
+            .AddChapter("Text/ch02.xhtml", AnalysisFixtures.Chapter2Body)
+            .SetSpineOrder("Text/cover.xhtml", "Text/ch01.xhtml", "Text/ch02.xhtml")
+            .Build(caseDirectory, "attribution.epub");
+    }
+
+    private static BookWorkflow NewWorkflow(string dataRoot)
+    {
+        string identity = Interlocked.Increment(ref _sequence).ToString("D32");
+        return new(dataRoot, () => identity, FixtureAnalyze);
+    }
+
+    /// <summary>
+    /// The production seam with the bundled worker swapped for the deterministic attribution
+    /// fixture worker: same client, same protocol, canned BookNLP output, no big model.
+    /// </summary>
+    private static AnalysisResult FixtureAnalyze(AnalysisJob job, CancellationToken cancellation, IProgress<WorkerProtocol.AnalysisProgress>? progress)
+    {
+        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
+        using var jobObject = JobObject.CreateKillOnClose();
+        var client = new BookNlpWorkerClient(jobObject);
+        client.Run(new WorkerRunOptions
+        {
+            PythonExecutable = python,
+            WorkerScript = Path.Combine(scripts, "attribution_worker.py"),
+            WorkingDirectory = job.WorkRoot,
+            ChildEnvironment = job.ChildEnvironment,
+            InputFile = job.InputFile,
+            OutputDirectory = Path.Combine(
+                WorkPaths.RepoRoot, "tests", "fixtures", "analysis", "booknlp_output"),
+            ResultFile = job.ResultFile,
+            ModelsRoot = job.WorkRoot,
+            HandshakeTimeout = TimeSpan.FromSeconds(60),
+            TotalTimeout = TimeSpan.FromMinutes(5),
+        }, cancellation);
+        return AnalysisResult.FromJson(File.ReadAllText(job.ResultFile), job.ResultFile);
+    }
+
+    [Fact]
+    public void Analysis_input_is_included_chapters_only_in_spine_order()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-included-only");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        AnalysisJob? seen = null;
+        var workflow = new BookWorkflow(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
+        {
+            seen = job;
+            File.WriteAllText(job.ResultFile, "{\"characters\":[]}");
+            return AnalysisResult.FromJson("{\"characters\":[]}", job.ResultFile);
+        });
+        workflow.Import(epub);
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 2).Included = false;
+        workflow.Analyze();
+
+        using JsonDocument input = JsonDocument.Parse(File.ReadAllText(seen!.InputFile));
+        Assert.Equal(
+            [new { spine_index = 1, source_href = "Text/ch01.xhtml" }],
+            input.RootElement.GetProperty("chapters").EnumerateArray().Select(chapter => new
+            {
+                spine_index = chapter.GetProperty("spine_index").GetInt32(),
+                source_href = chapter.GetProperty("source_href").GetString()!,
+            }).ToArray());
+    }
+
+    [Fact]
+    public void Review_ranks_by_passage_count_with_stable_identity_tie_break()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-ranking");
+        var workflow = AnalyzedWorkflow(caseDirectory);
+
+        Assert.Equal(
+            [("0", "Tom", 2), ("1", "Anna", 2)],
+            workflow.CurrentAnalysis!.Characters.Select(character =>
+                (character.CharacterId, character.DisplayName, character.PassageCount)).ToArray());
+        // Mention-only Sylas (four mentions, zero passages) appears nowhere.
+        Assert.DoesNotContain(workflow.CurrentAnalysis.Characters, character => character.CharacterId == "7");
+    }
+
+    [Fact]
+    public void Review_carries_aliases_and_representative_samples()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-aliases");
+        var workflow = AnalyzedWorkflow(caseDirectory);
+
+        CharacterReview tom = workflow.CurrentAnalysis!.Characters[0];
+        Assert.Equal("Tom", tom.DisplayName);
+        Assert.Empty(tom.Aliases);
+        Assert.Equal(2, tom.Samples.Count);
+        Assert.Contains(tom.Samples, sample => sample.Contains("Hello there. How are you?", StringComparison.Ordinal));
+        Assert.Contains(tom.Samples, sample => sample.Contains("Yes.", StringComparison.Ordinal));
+
+        CharacterReview anna = workflow.CurrentAnalysis!.Characters[1];
+        Assert.Equal("Anna", anna.DisplayName);
+        Assert.Contains(anna.Samples, sample => sample.Contains("I am fine.", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Passages_map_to_included_chapter_source_spans_exactly()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-spans");
+        var workflow = AnalyzedWorkflow(caseDirectory);
+
+        Chapter chapterOne = workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 1);
+        Chapter chapterTwo = workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 2);
+        var tom = workflow.CurrentAnalysis!.Characters.Single(character => character.CharacterId == "0");
+        Assert.Equal(
+            [(1, "\"Hello there. How are you?\""), (2, "\"Yes.\"")],
+            tom.Spans.Select(span => (span.SpineIndex,
+                (span.SpineIndex == 1 ? chapterOne.Text : chapterTwo.Text)[span.CharStart..span.CharEnd])).ToArray());
+        Assert.All(tom.Spans, span => Assert.Contains(
+            span.SourceHref, new[] { "Text/ch01.xhtml", "Text/ch02.xhtml" }));
+    }
+
+    [Fact]
+    public void Analysis_failure_is_visible_never_partial_and_requires_fresh_import()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-failure");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
+        var workflow = new BookWorkflow(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
+        {
+            using var jobObject = JobObject.CreateKillOnClose();
+            var client = new BookNlpWorkerClient(jobObject);
+            client.Run(new WorkerRunOptions
+            {
+                PythonExecutable = python,
+                WorkerScript = Path.Combine(scripts, "fault_worker.py"),
+                WorkerArguments = "--mode wrong-version",
+                WorkingDirectory = job.WorkRoot,
+                ChildEnvironment = job.ChildEnvironment,
+                InputFile = job.InputFile,
+                OutputDirectory = job.WorkRoot,
+                ResultFile = job.ResultFile,
+                ModelsRoot = job.WorkRoot,
+                HandshakeTimeout = TimeSpan.FromSeconds(60),
+                TotalTimeout = TimeSpan.FromMinutes(5),
+            }, token);
+            throw new InvalidOperationException("unreachable: the wrong-version worker must fail");
+        });
+        workflow.Import(epub);
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+
+        AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
+        Assert.Equal(AnalysisFailureKind.VersionMismatch, failure.Kind);
+        Assert.Null(workflow.CurrentAnalysis);
+        Assert.False(File.Exists(Path.Combine(workflow.CurrentImport!.WorkRoot, "analysis", "result.json")));
+        // A retried analysis on the same conversion is refused: restart begins at import.
+        Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
+        // A fresh import resets the analysis state with a fresh conversion identity.
+        string freshId = "11111111-1111-1111-1111-111111111111";
+        var reopened = new BookWorkflow(dataRoot, () => freshId, FixtureAnalyze);
+        reopened.Import(epub);
+        reopened.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        Assert.Null(reopened.CurrentAnalysis);
+        reopened.Analyze();
+        Assert.Equal(2, reopened.CurrentAnalysis!.Characters.Count);
+    }
+
+    [Fact]
+    public void Analyze_without_import_fails_visibly()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-no-import");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = NewWorkflow(dataRoot);
+
+        AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
+        Assert.Contains("import an EPUB first", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Cancellation_at_the_workflow_seam_is_visible_and_requires_fresh_import()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-cancel-seam");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        var workflow = new BookWorkflow(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
+        {
+            token.WaitHandle.WaitOne(TimeSpan.FromSeconds(10));
+            throw new AnalysisFailedException("Analysis was cancelled; no result was committed.", AnalysisFailureKind.Cancelled);
+        });
+        workflow.Import(epub);
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        using var cancellation = new CancellationTokenSource();
+
+        Task run = Task.Run(() => workflow.Analyze(cancellation.Token));
+        cancellation.Cancel();
+        AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(() => run.GetAwaiter().GetResult());
+
+        Assert.Equal(AnalysisFailureKind.Cancelled, failure.Kind);
+        Assert.Null(workflow.CurrentAnalysis);
+        Assert.False(File.Exists(Path.Combine(workflow.CurrentImport!.WorkRoot, "analysis", "result.json")));
+        // The cancelled conversion keeps its one-attempt rule: a retry must fail visibly...
+        AnalysisFailedException retry = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
+        Assert.Contains("fresh conversion identity", retry.Message, StringComparison.Ordinal);
+        // ...and a fresh import restores a runnable analysis.
+        var restarted = new BookWorkflow(dataRoot, () => "11111111-1111-1111-1111-111111111111", FixtureAnalyze);
+        restarted.Import(epub);
+        restarted.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        restarted.Analyze();
+        Assert.Equal(2, restarted.CurrentAnalysis!.Characters.Count);
+    }
+
+    [Fact]
+    public async Task Review_rows_reach_the_view_model_and_failures_surface()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-vm");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        var workflow = NewWorkflow(dataRoot);
+        var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
+        await model.ImportAsync();
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+
+        await model.AnalyzeAsync();
+
+        Assert.Equal(2, model.ReviewRows.Count);
+        Assert.Contains("Tom — 2 dialogue passages", model.ReviewRows[0].Summary, StringComparison.Ordinal);
+        Assert.Contains("\"Hello there. How are you?\"", model.ReviewRows[0].Summary, StringComparison.Ordinal);
+
+        // A failing analysis surfaces through the visible-failure event, never as rows.
+        string? visible = null;
+        var failingWorkflow = new BookWorkflow(dataRoot, () => "11111111-1111-1111-1111-111111111111", (job, token, _) =>
+        {
+            (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
+            using var jobObject = JobObject.CreateKillOnClose();
+            var client = new BookNlpWorkerClient(jobObject);
+            client.Run(new WorkerRunOptions
+            {
+                PythonExecutable = python,
+                WorkerScript = Path.Combine(scripts, "fault_worker.py"),
+                WorkerArguments = "--mode malformed",
+                WorkingDirectory = job.WorkRoot,
+                ChildEnvironment = job.ChildEnvironment,
+                InputFile = job.InputFile,
+                OutputDirectory = job.WorkRoot,
+                ResultFile = job.ResultFile,
+                ModelsRoot = job.WorkRoot,
+            }, token);
+            throw new InvalidOperationException("unreachable");
+        });
+        var failingModel = new MainWindowViewModel(failingWorkflow, action => action());
+        failingModel.AnalysisFailed += message => visible = message;
+        await failingModel.ImportPathAsync(epub);
+        failingWorkflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        await failingModel.AnalyzeAsync();
+
+        Assert.NotNull(visible);
+        Assert.Contains("Malformed worker response", visible, StringComparison.Ordinal);
+        Assert.Empty(failingModel.ReviewRows);
+    }
+
+    [Fact]
+    public async Task Cancel_command_surfaces_cancellation_and_settles()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-vm-cancel");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        var workflow = new BookWorkflow(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
+        {
+            while (!token.IsCancellationRequested)
+                Thread.Sleep(10);
+            throw new AnalysisFailedException("Analysis was cancelled; no result was committed.", AnalysisFailureKind.Cancelled);
+        });
+        var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
+        string? visible = null;
+        model.AnalysisFailed += message => visible = message;
+        int settled = 0;
+        model.AnalysisSettled += () => settled++;
+        await model.ImportPathAsync(epub);
+
+        Task run = model.AnalyzeAsync();
+        Assert.True(model.IsAnalyzing);
+        Assert.True(model.CancelAnalysisCommand.CanExecute(null));
+        model.CancelAnalysisCommand.Execute(null);
+        await run;
+
+        Assert.False(model.IsAnalyzing);
+        Assert.False(model.CancelAnalysisCommand.CanExecute(null));
+        Assert.Equal(1, settled);
+        Assert.Contains("cancelled", visible ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(model.ReviewRows);
+    }
+
+    private static BookWorkflow AnalyzedWorkflow(string caseDirectory)
+    {
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        var workflow = NewWorkflow(dataRoot);
+        workflow.Import(epub);
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        workflow.Analyze();
+        return workflow;
+    }
+}

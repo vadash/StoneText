@@ -1,36 +1,102 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
+using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// UI view model for the import control and chapter edge view. Import work runs off the
-/// dispatcher; rows and failure messages are marshalled back to the caller's context.
+/// UI view model for the import control, chapter edge view, and the read-only analysis review.
+/// Import and analysis work runs off the dispatcher; rows and failure messages are marshalled
+/// back to the caller's context.
 /// </summary>
-internal sealed class MainWindowViewModel
+internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
     private readonly BookWorkflow _workflow;
     private readonly Action<Action> _marshal;
     private bool _importing;
+    private bool _analyzing;
+    private CancellationTokenSource? _analysisCancellation;
 
     public MainWindowViewModel(BookWorkflow workflow, Action<Action> marshal)
     {
         _workflow = workflow;
         _marshal = marshal;
-        ImportCommand = new RelayCommand(() => _ = ImportAsync());
+        ImportCommand = new RelayCommand(() => _ = ImportAsync(), () => !_importing && !_analyzing);
+        AnalyzeCommand = new RelayCommand(() => _ = AnalyzeAsync(), () => !_importing && !_analyzing);
+        CancelAnalysisCommand = new RelayCommand(CancelAnalysis, () => _analyzing);
     }
 
     public ObservableCollection<ChapterRowViewModel> Rows { get; } = [];
 
+    public ObservableCollection<CharacterReviewRowViewModel> ReviewRows { get; } = [];
+
     public ICommand ImportCommand { get; }
+
+    public ICommand AnalyzeCommand { get; }
+
+    public ICommand CancelAnalysisCommand { get; }
+
+    /// <summary>True while an analysis run owns the worker; gates Analyze and enables Cancel.</summary>
+    public bool IsAnalyzing
+    {
+        get => _analyzing;
+        private set
+        {
+            if (_analyzing == value) return;
+            _analyzing = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsAnalyzing)));
+        }
+    }
+
+    private int _analysisPercent;
+
+    /// <summary>Coarse worker phase progress (0-100) shown while the analysis runs.</summary>
+    public int AnalysisPercent
+    {
+        get => _analysisPercent;
+        private set
+        {
+            if (_analysisPercent == value) return;
+            _analysisPercent = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(AnalysisPercent)));
+        }
+    }
+
+    private string _analysisStage = "";
+
+    /// <summary>The worker's current phase label; a live UI line while the model works.</summary>
+    public string AnalysisStage
+    {
+        get => _analysisStage;
+        private set
+        {
+            if (_analysisStage == value) return;
+            _analysisStage = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(AnalysisStage)));
+        }
+    }
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>
+    /// Set by the view while a window close is draining the analysis: the settlement keeps its
+    /// visible worker-side accounting, but no dialog interrupts the close.
+    /// </summary>
+    public bool SuppressAnalysisFailures { get; set; }
+
+    /// <summary>Raised on the caller's context once a started analysis has fully settled.</summary>
+    public event Action? AnalysisSettled;
 
     /// <summary>Set by the view; returns the picked EPUB path or null when cancelled.</summary>
     public Func<string?>? PickEpubPath { get; set; }
 
-    /// <summary>Raised on the caller's context with a user-visible failure message.</summary>
+    /// <summary>Raised on the caller's context with a user-visible import failure message.</summary>
     public event Action<string>? ImportFailed;
+
+    /// <summary>Raised on the caller's context with a user-visible analysis failure message.</summary>
+    public event Action<string>? AnalysisFailed;
 
     public async Task ImportAsync()
     {
@@ -69,10 +135,100 @@ internal sealed class MainWindowViewModel
         }
     }
 
+    /// <summary>
+    /// Analyzes the included chapters off the dispatcher and fills the read-only review rows.
+    /// Every analysis failure is visible and never leaves a partial review behind. Cancellation
+    /// is graceful first: the worker is asked to stop, then terminated after its grace period,
+    /// and a cancelled run can never commit a result.
+    /// </summary>
+    public async Task AnalyzeAsync()
+    {
+        if (_analyzing || _importing)
+            return;
+
+        IsAnalyzing = true;
+        _analysisCancellation = new CancellationTokenSource();
+        AnalysisPercent = 0;
+        AnalysisStage = "starting worker";
+        NotifyCommands();
+        try
+        {
+            // Progress<T> captures the dispatcher's context at construction: worker phase
+            // updates land on the UI thread without extra marshalling.
+            var progress = new System.Progress<WorkerProtocol.AnalysisProgress>(update =>
+            {
+                AnalysisPercent = update.Percent;
+                AnalysisStage = update.Stage;
+            });
+            AnalysisResult result = await Task.Run(
+                () => _workflow.Analyze(_analysisCancellation.Token, progress),
+                _analysisCancellation.Token).ConfigureAwait(true);
+            _marshal(() =>
+            {
+                AnalysisPercent = 100;
+                AnalysisStage = "complete";
+                ReplaceReviewRows(result);
+            });
+        }
+        catch (AnalysisFailedException failure)
+        {
+            _marshal(() =>
+            {
+                if (!SuppressAnalysisFailures)
+                    AnalysisFailed?.Invoke(failure.Message);
+            });
+        }
+        catch (OperationCanceledException) when (_analysisCancellation.IsCancellationRequested)
+        {
+            // Cancellation before the workflow started still reads as a visible cancellation.
+            _marshal(() =>
+            {
+                if (!SuppressAnalysisFailures)
+                    AnalysisFailed?.Invoke("Analysis was cancelled; no result was committed.");
+            });
+        }
+        catch (Exception unexpected)
+        {
+            _marshal(() =>
+            {
+                if (!SuppressAnalysisFailures)
+                    AnalysisFailed?.Invoke($"Analysis failed: {unexpected.Message}");
+            });
+        }
+        finally
+        {
+            IsAnalyzing = false;
+            _analysisCancellation.Dispose();
+            _analysisCancellation = null;
+            _marshal(() =>
+            {
+                NotifyCommands();
+                AnalysisSettled?.Invoke();
+            });
+        }
+    }
+
+    /// <summary>Graceful-first cancellation of the running analysis; a no-op when idle.</summary>
+    public void CancelAnalysis() => _analysisCancellation?.Cancel();
+
+    private void NotifyCommands() => CommandManager.InvalidateRequerySuggested();
+
     private void ReplaceRows(ImportResult result)
     {
         Rows.Clear();
         foreach (Chapter chapter in ChapterEdgeRows.Select(result.Chapters))
             Rows.Add(new ChapterRowViewModel(chapter));
+        // A fresh import invalidates the previous analysis; the review area empties with it.
+        ReplaceReviewRows(_workflow.CurrentAnalysis);
+    }
+
+    private void ReplaceReviewRows(AnalysisResult? result)
+    {
+        ReviewRows.Clear();
+        if (result is null)
+            return;
+        int rank = 1;
+        foreach (CharacterReview character in result.Characters)
+            ReviewRows.Add(new CharacterReviewRowViewModel(character, rank++));
     }
 }

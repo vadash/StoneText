@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Windows;
 using Microsoft.Win32;
 using StoneText.App.ViewModels;
@@ -8,6 +9,7 @@ namespace StoneText.App;
 public partial class MainWindow : Window
 {
     private readonly MainWindowViewModel _model;
+    private bool _drainingAnalysisForClose;
 
     public MainWindow(BookWorkflow workflow)
     {
@@ -16,7 +18,33 @@ public partial class MainWindow : Window
         _model.PickEpubPath = PickEpubPath;
         _model.ImportFailed += message =>
             MessageBox.Show(this, message, "StoneText", MessageBoxButton.OK, MessageBoxImage.Error);
+        _model.AnalysisFailed += message =>
+            MessageBox.Show(this, message, "StoneText", MessageBoxButton.OK, MessageBoxImage.Error);
         DataContext = _model;
+    }
+
+    /// <summary>
+    /// Graceful shutdown first: closing during an analysis cancels the worker and holds the
+    /// window open until the analysis has fully settled — the worker has exited and committed
+    /// nothing — and only then lets the window (and the application) close.
+    /// </summary>
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (!_model.IsAnalyzing || _drainingAnalysisForClose)
+            return;
+
+        e.Cancel = true;
+        _drainingAnalysisForClose = true;
+        _model.SuppressAnalysisFailures = true;
+        _model.AnalysisSettled += OnAnalysisSettledForClose;
+        _model.CancelAnalysis();
+    }
+
+    private void OnAnalysisSettledForClose()
+    {
+        _model.AnalysisSettled -= OnAnalysisSettledForClose;
+        Dispatcher.BeginInvoke(Close);
     }
 
     private string? PickEpubPath()

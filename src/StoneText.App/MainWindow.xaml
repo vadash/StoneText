@@ -3,16 +3,34 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="StoneText" Width="720" Height="480">
     <DockPanel>
-        <Button DockPanel.Dock="Top" Content="Import EPUB…" Command="{Binding ImportCommand}"
-                Margin="8" Padding="16,4" HorizontalAlignment="Left" />
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8">
+            <Button Content="Import EPUB…" AutomationProperties.AutomationId="ImportButton" Command="{Binding ImportCommand}" Padding="16,4" />
+            <Button Content="Analyze" AutomationProperties.AutomationId="AnalyzeButton" Command="{Binding AnalyzeCommand}" Padding="16,4" Margin="16,0,0,0" />
+            <Button Content="Cancel analysis" AutomationProperties.AutomationId="CancelAnalysisButton" Command="{Binding CancelAnalysisCommand}" Padding="16,4" Margin="16,0,0,0" />
+        </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
-            <ItemsControl ItemsSource="{Binding Rows}" Margin="8,0,8,8">
-                <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                        <CheckBox IsChecked="{Binding Included, Mode=TwoWay}" Content="{Binding Label}" Margin="2" />
-                    </DataTemplate>
-                </ItemsControl.ItemTemplate>
-            </ItemsControl>
+            <StackPanel Margin="8,0,8,8">
+                <ItemsControl ItemsSource="{Binding Rows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <CheckBox IsChecked="{Binding Included, Mode=TwoWay}" Content="{Binding Label}" Margin="2" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <!-- Coarse worker phase progress: proof of life while the big model works. -->
+                <ProgressBar Minimum="0" Maximum="100" Height="16" Margin="2,12,2,2"
+                             Value="{Binding AnalysisPercent, Mode=OneWay}"
+                             AutomationProperties.AutomationId="AnalysisProgressBar" />
+                <TextBlock Text="{Binding AnalysisStage}" Margin="2,2,2,0" />
+                <TextBlock Text="Review" FontSize="16" FontWeight="Bold" Margin="0,12,0,4" />
+                <ItemsControl ItemsSource="{Binding ReviewRows}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <TextBlock Text="{Binding Summary}" Margin="2" TextWrapping="Wrap" />
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </StackPanel>
         </ScrollViewer>
     </DockPanel>
 </Window>

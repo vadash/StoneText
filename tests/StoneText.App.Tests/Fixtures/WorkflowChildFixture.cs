@@ -136,6 +136,7 @@ internal static class WorkflowChildFixture
         using System;
         using System.IO;
         using System.Threading;
+        using StoneText.App.Analysis;
         using StoneText.App.ProcessControl;
         using StoneText.App.Workflow;
 
@@ -149,6 +150,9 @@ internal static class WorkflowChildFixture
                 {
                     case "import":
                         ImportLoop(args[1], args[2], int.Parse(args[3]));
+                        return 0;
+                    case "own-worker":
+                        OwnWorker(args[1], args[2], args[3], args[4], args[5]);
                         return 0;
                     case "hold-mutex":
                         using (SessionMutex mutex = SessionMutex.Acquire())
@@ -177,6 +181,48 @@ internal static class WorkflowChildFixture
                 var workflow = new BookWorkflow(dataRoot);
                 for (int index = 1; index <= count; index++)
                     workflow.Import(epubPath);
+            }
+
+            // Runs one worker through the real client inside a fresh kill-on-close job, reports the
+            // worker pid, then sleeps so the test can kill this owner process mid-run.
+            private static void OwnWorker(string python, string script, string resultFile, string pidFile, string stderrFile)
+            {
+                using JobObject job = JobObject.CreateKillOnClose();
+                var client = new BookNlpWorkerClient(job);
+                string caseDirectory = Path.GetDirectoryName(resultFile)!;
+                string tempDirectory = Path.Combine(caseDirectory, "tmp");
+                Directory.CreateDirectory(tempDirectory);
+                _ = System.Threading.Tasks.Task.Run(() =>
+                {
+                    try
+                    {
+                        client.Run(new StoneText.App.Analysis.WorkerRunOptions
+                        {
+                            PythonExecutable = python,
+                            WorkerScript = script,
+                            WorkerArguments = "--mode slow-result",
+                            WorkingDirectory = caseDirectory,
+                            ChildEnvironment = new System.Collections.Generic.Dictionary<string, string>
+                            {
+                                ["TEMP"] = tempDirectory,
+                                ["TMP"] = tempDirectory,
+                            },
+                            InputFile = Path.Combine(caseDirectory, "input.json"),
+                            OutputDirectory = caseDirectory,
+                            ResultFile = resultFile,
+                            ModelsRoot = caseDirectory,
+                            HandshakeTimeout = TimeSpan.FromSeconds(60),
+                            TotalTimeout = TimeSpan.FromMinutes(10),
+                        }, CancellationToken.None);
+                    }
+                    catch (Exception error)
+                    {
+                        File.AppendAllText(stderrFile, error.ToString());
+                    }
+                });
+                Thread.Sleep(1500);
+                File.WriteAllText(pidFile, client.CurrentWorkerProcessId.ToString());
+                Thread.Sleep(Timeout.Infinite);
             }
         }
         """;

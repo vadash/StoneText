@@ -24,6 +24,12 @@ public sealed class ImportResult
         {
             ["TEMP"] = ConversionTempPath,
             ["TMP"] = ConversionTempPath,
+            // BLAS/OpenMP threads before torch loads; inter-op is set in-process by the worker.
+            ["OMP_NUM_THREADS"] = "4",
+            ["MKL_NUM_THREADS"] = "4",
+            ["OPENBLAS_NUM_THREADS"] = "4",
+            // A portable install must never write bytecode caches into its own folder.
+            ["PYTHONDONTWRITEBYTECODE"] = "1",
         };
     }
 
