@@ -211,7 +211,9 @@ public sealed class WorkerIpcTests
             resume.Dispose();
 
             using var stdout = new StreamReader(
-                new Microsoft.Win32.SafeHandles.SafeFileHandle(child.StdoutReadHandle, ownsHandle: false),
+                new FileStream(
+                    new Microsoft.Win32.SafeHandles.SafeFileHandle(child.StdoutReadHandle, ownsHandle: false),
+                    FileAccess.Read, 4096, isAsync: false),
                 System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 4096);
             string? line = stdout.ReadLine();
             WorkerProtocol.WorkerEvent? started = line is null ? null : WorkerProtocol.Parse(line);

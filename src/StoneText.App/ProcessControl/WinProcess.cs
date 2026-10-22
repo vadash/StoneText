@@ -68,6 +68,12 @@ public static class WinProcess
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr handle);
 
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DuplicateHandle(IntPtr sourceProcess, IntPtr source, IntPtr targetProcess, out IntPtr target, uint desiredAccess, bool inheritHandle, uint options);
+
     /// <summary>A started child with the parent's ends of its three pipes.</summary>
     public sealed class StartedChild : IDisposable
     {
@@ -201,8 +207,25 @@ public static class WinProcess
             {
                 ProcessId = info.dwProcessId,
             };
-            resume = new ThreadResumer(info.hThread);
-            return child;
+            try
+            {
+                // The resumer gets its own duplicated handle: two objects must never hold the
+                // same handle value, or one Dispose closes a value the OS has since handed to
+                // an unrelated pipe and breaks that pipe's child.
+                if (!DuplicateHandle(GetCurrentProcess(), info.hThread, GetCurrentProcess(), out IntPtr resumeThread,
+                        0, inheritHandle: false, 2 /* DUPLICATE_SAME_ACCESS */))
+                {
+                    throw new System.ComponentModel.Win32Exception(
+                        Marshal.GetLastWin32Error(), "Could not duplicate the worker thread handle.");
+                }
+                resume = new ThreadResumer(resumeThread);
+                return child;
+            }
+            catch
+            {
+                child.Dispose();
+                throw;
+            }
         }
         finally
         {

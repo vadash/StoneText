@@ -7,6 +7,7 @@ One worker process serves one analysis request, then exits. The 4/1 CPU policy (
 Usage: python worker.py
 """
 
+import json
 import os
 import sys
 import threading
@@ -26,7 +27,13 @@ from protocol import ProtocolError, ProtocolStream, parse_request, redirect_stdo
 
 def apply_thread_policy():
     """4 intra-op threads and 1 inter-op thread, set before any model work."""
-    import torch
+    try:
+        import torch
+    except ImportError:
+        # Protocol-only environments (the IPC regression fixtures) ship no torch. The policy
+        # governs model work only; without torch the analysis import below still fails as a
+        # visible worker error, so there is no silent downgrade on this path.
+        return
 
     torch.set_num_threads(4)
     torch.set_num_interop_threads(1)
@@ -42,6 +49,18 @@ def main(protocol_stream):
             line = line.strip()
             if not line:
                 continue
+            # Cancel is a control signal, not a queued request: the main loop is blocked
+            # inside run_analysis for the whole model run, so a queued cancel would only be
+            # dispatched after the run — and its committed result — were already done.
+            # Parse minimally here and flip the event the moment the line lands.
+            try:
+                op = json.loads(line).get("op")
+                if op == "cancel":
+                    cancelled.set()
+                elif op == "shutdown":
+                    shutting_down.set()
+            except Exception:
+                pass
             requests.put(line)
         requests.put(None)  # EOF
 
@@ -74,7 +93,7 @@ def main(protocol_stream):
         active_id = correlation_id
         try:
             if request["op"] == "analyze":
-                run_analysis(request, correlation_id, protocol_stream, cancelled)
+                run_analysis(request, correlation_id, protocol_stream, cancelled, shutting_down)
                 # One analysis request per worker (class contract). Without this the loop
                 # blocks on requests.get() forever: the client holds stdin open and only
                 # reaps the worker after its exit timeout, reading the exit as a failure.
@@ -93,7 +112,7 @@ def main(protocol_stream):
     return exit_code
 
 
-def run_analysis(request, correlation_id, protocol_stream, cancelled):
+def run_analysis(request, correlation_id, protocol_stream, cancelled, shutting_down):
     # Lazy import: the "started" handshake must not wait behind the multi-gigabyte model stack.
     import analysis
     from booknlp_result import build_result
@@ -119,8 +138,9 @@ def run_analysis(request, correlation_id, protocol_stream, cancelled):
     # run() only needs the coarse phase progress callback from here on.
 
     measurements = analysis.run(input_path, output_dir, result_path, models_root, cancelled, report)
-    if cancelled.is_set():
-        # Results of a cancelled run are discarded; nothing commits after a cancel.
+    if cancelled.is_set() or shutting_down.is_set():
+        # Results of a cancelled or shutting-down run are discarded; nothing commits after
+        # either. (The app side additionally deletes any racing commit in its cancel path.)
         protocol_stream.send("cancelled", correlation_id)
         return
     # The normalized result is built from the raw BookNLP output files; measurements ride in

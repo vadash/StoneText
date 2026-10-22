@@ -912,7 +912,7 @@ namespace StoneTextSmoke
         private static extern int GetClassNameW(IntPtr hwnd, System.Text.StringBuilder sb, int max);
 
         [DllImport("user32.dll", CharSet = CharSet.Unicode)]
-        private static extern int GetWindowTextW(IntPtr hwnd, System.Text.StringBuilder sb, int max);
+        public static extern int GetWindowTextW(IntPtr hwnd, System.Text.StringBuilder sb, int max);
 
         [DllImport("user32.dll")]
         private static extern bool IsWindowVisible(IntPtr hwnd);
@@ -938,17 +938,123 @@ namespace StoneTextSmoke
             }, IntPtr.Zero);
             return hit;
         }
+
+        // MessageBox dialogs share the app title AND class with the main window itself
+        // (this app's WPF main window reports class #32770 with no native children), so
+        // require the native Button/OK child only a MessageBox owns.
+        public static IntPtr MessageBoxOfPid(uint target, string title)
+        {
+            IntPtr hit = IntPtr.Zero;
+            EnumWindows((h, lp) =>
+            {
+                uint pid; GetWindowThreadProcessId(h, out pid);
+                if (pid == target && IsWindowVisible(h))
+                {
+                    var cls = new System.Text.StringBuilder(256); GetClassNameW(h, cls, 256);
+                    if (cls.ToString() == "#32770")
+                    {
+                        var txt = new System.Text.StringBuilder(256); GetWindowTextW(h, txt, 256);
+                        if (txt.ToString() == title && FindWindowExW(h, IntPtr.Zero, "Button", "OK") != IntPtr.Zero) hit = h;
+                    }
+                }
+                return true;
+            }, IntPtr.Zero);
+            return hit;
+        }
+
+        [DllImport("user32.dll")]
+        public static extern bool IsWindow(IntPtr hwnd);
+
+        // Cross-process child text: GetWindowTextW refuses to send WM_GETTEXT to another
+        // process's controls and returns empty, so send it explicitly.
+        [DllImport("user32.dll")]
+        public static extern IntPtr SendMessageW(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, EntryPoint = "SendMessageW")]
+        public static extern IntPtr SendMessageGetTextW(IntPtr hwnd, uint message, IntPtr wParam, System.Text.StringBuilder lParam);
+
+        private static string ClsOf(IntPtr h) { var sb = new System.Text.StringBuilder(256); GetClassNameW(h, sb, 256); return sb.ToString(); }
+        private static string TtlOf(IntPtr h) { var sb = new System.Text.StringBuilder(256); GetWindowTextW(h, sb, 256); return sb.ToString(); }
+
+        // Full ground truth: every visible top-level window of the pid with all children
+        // (class, caption, WM_GETTEXT text). Used in failure diagnostics so a mismatch between
+        // "what the finder matched" and "what is actually on screen" is visible in the report.
+        public static string DumpProcessWindows(uint target)
+        {
+            var report = new System.Collections.Generic.List<string>();
+            EnumWindows((h, lp) =>
+            {
+                uint pid; GetWindowThreadProcessId(h, out pid);
+                if (pid == target && IsWindowVisible(h))
+                {
+                    report.Add(string.Format("TOP hwnd=0x{0:X} class='{1}' title='{2}'", h.ToInt64(), ClsOf(h), TtlOf(h)));
+                    IntPtr prev = IntPtr.Zero;
+                    while (true)
+                    {
+                        IntPtr c = FindWindowExW(h, prev, null, null);
+                        if (c == IntPtr.Zero) break;
+                        prev = c;
+                        int len = (int)SendMessageW(c, 0x000E, IntPtr.Zero, IntPtr.Zero);
+                        string t = "";
+                        if (len > 0)
+                        {
+                            var sb = new System.Text.StringBuilder(len + 1);
+                            SendMessageGetTextW(c, 0x000D, (IntPtr)(len + 1), sb);
+                            t = sb.ToString();
+                        }
+                        report.Add(string.Format("  CHILD class='{0}' title='{1}' len={2} text='{3}'", ClsOf(c), TtlOf(c), len, t.Length > 120 ? t.Substring(0, 120) : t));
+                    }
+                }
+                return true;
+            }, IntPtr.Zero);
+            return string.Join("\n", report);
+        }
     }
 }
 '@
 
+    # UIA cannot see into this app's native MessageBox subtree (empty Descendants even while
+    # the dialog paints); read the Static children through Win32 instead, which cannot lie.
+    function Read-MessageBoxText {
+        param([IntPtr]$DialogHwnd)
+        $lines = @()
+        $prev = [IntPtr]::Zero
+        while ($true) {
+            # [NullString]::Value, not $null: PowerShell marshals $null string P/Invoke args as
+            # an EMPTY title filter (matches only empty captions) instead of no filter.
+            $staticHwnd = [StoneTextSmoke.DialogNative]::FindWindowExW($DialogHwnd, $prev, 'Static', [NullString]::Value)
+            if ($staticHwnd -eq [IntPtr]::Zero) { break }
+            $prev = $staticHwnd
+            # WM_GETTEXTLENGTH (0x000E) then WM_GETTEXT (0x000D): SendMessage crosses into the
+            # owner process and its modal loop serves it, unlike GetWindowTextW for children.
+            $len = [int][StoneTextSmoke.DialogNative]::SendMessageW($staticHwnd, 0x000E, [IntPtr]::Zero, [IntPtr]::Zero)
+            if ($len -gt 0) {
+                $sb = New-Object System.Text.StringBuilder ($len + 1)
+                [void][StoneTextSmoke.DialogNative]::SendMessageGetTextW($staticHwnd, 0x000D, [IntPtr]($len + 1), $sb)
+                $t = $sb.ToString()
+                if ($t) { $lines += $t }
+            }
+        }
+        return $lines
+    }
+
     function Invoke-OkButton {
         param([System.Windows.Automation.AutomationElement]$Window)
         $dialogHwnd = [IntPtr]$Window.Current.NativeWindowHandle
-        $buttonHwnd = [StoneTextSmoke.DialogNative]::FindWindowExW($dialogHwnd, [IntPtr]::Zero, 'Button', 'OK')
-        if ($buttonHwnd -eq [IntPtr]::Zero) { throw "No OK button on dialog '$($Window.Current.Name)'." }
-        # BM_CLICK drives the native dialog without needing window-station input access.
-        [void][StoneTextSmoke.DialogNative]::PostMessageW($buttonHwnd, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+        # Retry the caption lookup briefly (the dialog can still be painting its content), then
+        # fall back to WM_CLOSE, which dismisses a MessageBox exactly like its OK button.
+        $until = [DateTime]::UtcNow.AddSeconds(5)
+        while ([DateTime]::UtcNow -lt $until) {
+            $buttonHwnd = [StoneTextSmoke.DialogNative]::FindWindowExW($dialogHwnd, [IntPtr]::Zero, 'Button', 'OK')
+            if ($buttonHwnd -ne [IntPtr]::Zero) {
+                # BM_CLICK drives the native dialog without needing window-station input access.
+                [void][StoneTextSmoke.DialogNative]::PostMessageW($buttonHwnd, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+                return $true
+            }
+            Start-Sleep -Milliseconds 250
+        }
+        [void][StoneTextSmoke.DialogNative]::PostMessageW($dialogHwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+        return $true
     }
 
     # The WPF app owns several top-level windows (a hidden message window plus any dialog).
@@ -995,6 +1101,12 @@ namespace StoneTextSmoke
     function Invoke-AppButton {
         param([System.Windows.Automation.AutomationElement]$Window, [string]$AutomationId)
         $button = Get-AppButton $Window $AutomationId
+        # A real user waits for the button to become clickable (async import finishes, failure
+        # settles); poll IsEnabled bounded by the scenario deadline instead of sampling once.
+        while (-not $button.Current.IsEnabled -and [DateTime]::UtcNow -lt $deadline) {
+            Start-Sleep -Milliseconds 250
+            $button = Get-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Window.Current.NativeWindowHandle)) $AutomationId
+        }
         if (-not $button.Current.IsEnabled) { throw "button '$AutomationId' is disabled." }
         ($button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
         return $button
@@ -1044,11 +1156,42 @@ namespace StoneTextSmoke
     }
 
     function Read-DialogText {
-        param([System.Windows.Automation.AutomationElement]$Dialog)
+        param([System.Windows.Automation.AutomationElement]$Dialog, [string]$RequiredMatch)
         $textCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
         $lines = @()
         foreach ($t in $Dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) { $lines += $t.Current.Name }
+        $joined = $lines -join ' | '
+        if ($RequiredMatch -and ($joined -notmatch [System.Text.RegularExpressions.Regex]::Escape($RequiredMatch))) {
+            # The candidate element went stale (re-fetched windows can resolve to the main
+            # window while the real MessageBox repaints). Scan every window of the process for
+            # the required text and read from the window that actually carries it.
+            foreach ($candidate in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $pidCondition)) {
+                $candidateLines = @()
+                foreach ($t in $candidate.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) { $candidateLines += $t.Current.Name }
+                $candidateJoined = $candidateLines -join ' | '
+                if ($candidateJoined -match [System.Text.RegularExpressions.Regex]::Escape($RequiredMatch)) {
+                    return $candidateLines
+                }
+            }
+        }
         return $lines
+    }
+
+    # Post-failure the app settles asynchronously (modal dismisses, catch runs, commands
+    # requery); poll the enabled state bounded instead of sampling once.
+    function Wait-ButtonEnabled {
+        param([System.Windows.Automation.AutomationElement]$Window, [string]$AutomationId, [int]$Seconds = 10)
+        $until = [DateTime]::UtcNow.AddSeconds($Seconds)
+        $last = $false
+        while ([DateTime]::UtcNow -lt $until) {
+            try {
+                $button = Get-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Window.Current.NativeWindowHandle)) $AutomationId
+                $last = $button.Current.IsEnabled
+            } catch { $last = $false }
+            if ($last) { return $true }
+            Start-Sleep -Milliseconds 250
+        }
+        return $false
     }
 
     function Wait-EdgeCheckboxes {
@@ -1309,16 +1452,44 @@ namespace StoneTextSmoke
                 Invoke-AppButton $window 'AnalyzeButton'
                 $steps.Add(@{ step = 'analyze-clicked' })
 
-                $dialog = Wait-ForDialog $pidCondition
-                if ($null -eq $dialog) { throw 'No analysis failure dialog appeared.' }
-                $lines = Read-DialogText $dialog
+                $requiredText = if ($job.AssetsMode -eq 'missing') { 'Missing worker bundle assets' } else { 'could not load the BookNLP checkpoints' }
+                # Find, read, and dismiss in one fast pass: the dialog is the expected proof
+                # artifact and must not sit around unread. The corrupt variant needs the model
+                # load (~2 min) before it fails; missing fails in seconds.
+                $lines = @()
+                $dialogHwnd = [IntPtr]::Zero
+                $textUntil = [DateTime]::UtcNow.AddSeconds(240)
+                while ([DateTime]::UtcNow -lt $textUntil) {
+                    $dialogHwnd = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
+                    if ($dialogHwnd -ne [IntPtr]::Zero) {
+                        $lines = Read-MessageBoxText $dialogHwnd
+                        if (($lines -join ' | ') -match [System.Text.RegularExpressions.Regex]::Escape($requiredText)) { break }
+                        if (-not [StoneTextSmoke.DialogNative]::IsWindow($dialogHwnd)) { $dialogHwnd = [IntPtr]::Zero }
+                    }
+                    Start-Sleep -Milliseconds 250
+                }
+                if ($dialogHwnd -eq [IntPtr]::Zero -or ($lines -join ' | ') -notmatch [System.Text.RegularExpressions.Regex]::Escape($requiredText)) {
+                    throw ("failure dialog not satisfied '$requiredText'; found='({0})' lastHwnd=0x{1:X} isWindow={2} pidWindows:`n{3}" -f
+                        (($lines -join ' | ').Substring(0, [Math]::Min(200, ($lines -join ' | ').Length))),
+                        $dialogHwnd.ToInt64(),
+                        ([StoneTextSmoke.DialogNative]::IsWindow($dialogHwnd)),
+                        [StoneTextSmoke.DialogNative]::DumpProcessWindows([uint32]$job.ProcessId))
+                }
+                $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($dialogHwnd)
                 Save-Shot $dialog "$($job.EvidenceTag)-dialog"
                 $steps.Add(@{ step = 'failure-dialog'; text = ($lines -join ' | ') })
                 Invoke-OkButton $dialog
+                # Confirmed dismissal: while the modal lives, the app's UI thread is inside it
+                # and any post-failure state read sees the pre-settle world.
+                $goneUntil = [DateTime]::UtcNow.AddSeconds(10)
+                while ([DateTime]::UtcNow -lt $goneUntil -and [StoneTextSmoke.DialogNative]::IsWindow($dialogHwnd)) {
+                    Invoke-OkButton $dialog
+                    Start-Sleep -Milliseconds 250
+                }
+                if ([StoneTextSmoke.DialogNative]::IsWindow($dialogHwnd)) { throw ('Dialog did not dismiss after OK; pidWindows:`n' + [StoneTextSmoke.DialogNative]::DumpProcessWindows([uint32]$job.ProcessId)) }
 
                 # After the visible failure the Analyze button is enabled again (no partial state).
-                $analyze = Get-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.Current.NativeWindowHandle)) 'AnalyzeButton'
-                $steps.Add(@{ step = 'analyze-re-enabled'; enabled = $analyze.Current.IsEnabled })
+                $steps.Add(@{ step = 'analyze-re-enabled'; enabled = (Wait-ButtonEnabled $window 'AnalyzeButton') })
                 ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
                 $steps.Add(@{ step = 'window-closed' })
             }
@@ -1335,14 +1506,30 @@ namespace StoneTextSmoke
                     'cancel' {
                         Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.Current.NativeWindowHandle)) 'CancelAnalysisButton'
                         $steps.Add(@{ step = 'cancel-clicked' })
-                        $dialog = Wait-ForDialog $pidCondition
-                        if ($null -eq $dialog) { throw 'No cancellation dialog appeared.' }
-                        $lines = Read-DialogText $dialog
+                        $lines = @()
+                        $cancelHwnd = [IntPtr]::Zero
+                        $textUntil = [DateTime]::UtcNow.AddSeconds(240)
+                        while ([DateTime]::UtcNow -lt $textUntil) {
+                            $cancelHwnd = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
+                            if ($cancelHwnd -ne [IntPtr]::Zero) {
+                                $lines = Read-MessageBoxText $cancelHwnd
+                                if ((($lines -join ' ') -match 'cancel') -or (($lines -join ' ') -match 'terminated')) { break }
+                            }
+                            Start-Sleep -Milliseconds 250
+                        }
+                        if ($cancelHwnd -eq [IntPtr]::Zero) { throw 'No cancellation dialog appeared.' }
+                        $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($cancelHwnd)
                         Save-Shot $dialog 'cancel-dialog'
                         if ((($lines -join ' ') -notmatch 'cancel') -and (($lines -join ' ') -notmatch 'terminated')) {
                             throw ('cancellation dialog text unexpected: ' + ($lines -join ' | '))
                         }
                         Invoke-OkButton $dialog
+                        $goneUntil = [DateTime]::UtcNow.AddSeconds(10)
+                        while ([DateTime]::UtcNow -lt $goneUntil -and [StoneTextSmoke.DialogNative]::IsWindow($cancelHwnd)) {
+                            Invoke-OkButton $dialog
+                            Start-Sleep -Milliseconds 250
+                        }
+                        if ([StoneTextSmoke.DialogNative]::IsWindow($cancelHwnd)) { throw 'Cancel dialog did not dismiss.' }
                         $steps.Add(@{ step = 'cancel-dialog'; text = ($lines -join ' | ') })
 
                         # No review rows may exist, and Analyze is available again for a fresh import.
@@ -1684,8 +1871,8 @@ foreach ($scenario in $scenarios) {
             }
             'AnalysisAssets' {
                 $variants = @(
-                    @{ tag = 'missing'; dir = 'Ãpp Missing Models'; corrupt = $false },
-                    @{ tag = 'corrupt'; dir = 'Ãpp Corrupt Model'; corrupt = $true })
+                    @{ tag = 'missing'; dir = 'App Missing Models'; corrupt = $false },
+                    @{ tag = 'corrupt'; dir = 'App Corrupt Model'; corrupt = $true })
                 $results = [ordered]@{}
                 foreach ($variant in $variants) {
                     $appDir = Join-Path (Join-Path $SmokeRoot 'asset-apps') $variant.dir
@@ -1716,6 +1903,7 @@ foreach ($scenario in $scenarios) {
                         $job = Invoke-WorkerOnDesktop -WorkerArgs @{
                             Scenario = 'AnalysisAssets'; ProcessId = $app.Pid; TimeoutSeconds = 600
                             EvidenceTag = "asset-$($variant.tag)"; AppDir = $appDir
+                            AssetsMode = $variant.tag
                         } -DesktopName ''
                         $exitCode = Wait-Exit -App $app -TimeoutSeconds 30
                         $dialogStep = @($job.steps | Where-Object { $_.step -eq 'failure-dialog' })[0]
@@ -1754,12 +1942,22 @@ foreach ($scenario in $scenarios) {
                         $workerObserved = @($job.steps | Where-Object { $_.step -eq 'worker-python-running' })[0]
 
                         $beforePids = @($workerObserved.workers | ForEach-Object { [int]($_ -replace ':.*', '') })
+                        # A phase only proves reaping when a live worker was seen first; an empty
+                        # pid list would make every orphan/late-output check below pass trivially.
+                        $workerSeen = ($null -ne $workerObserved -and $beforePids.Count -gt 0)
                         if ($phase -eq 'kill') {
                             # Hard kill with a live model run: kill-on-close must reap the worker
-                            # and no late result may ever appear.
-                            [System.Diagnostics.Process]::GetProcessById([int]$app.Pid).Kill()
+                            # and no late result may ever appear. The kill must hit a live app: an
+                            # app that died on its own lets job-close reap the worker trivially,
+                            # which is an app defect, so it is recorded and fails the gate. Kill
+                            # goes through the retained process handle; re-resolving the pid here
+                            # races the exit and throws before the report is written.
+                            $alreadyExitedBeforeKill = ($null -ne [StoneTextSmoke.Launcher]::ExitCode($app.Handle))
+                            $killIssued = -not $alreadyExitedBeforeKill
+                            if ($killIssued) { [StoneTextSmoke.Launcher]::Kill($app.Handle) }
                             $exitDeadline = [DateTime]::UtcNow.AddSeconds(20)
                             while ([DateTime]::UtcNow -lt $exitDeadline -and $null -eq [StoneTextSmoke.Launcher]::ExitCode($app.Handle)) { Start-Sleep -Milliseconds 250 }
+                            $appExitConfirmed = ($null -ne [StoneTextSmoke.Launcher]::ExitCode($app.Handle))
                             $reapDeadline = [DateTime]::UtcNow.AddSeconds(15)
                             while ([DateTime]::UtcNow -lt $reapDeadline -and @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count -gt 0) { Start-Sleep -Milliseconds 250 }
                             $lateOutput = $false
@@ -1773,6 +1971,10 @@ foreach ($scenario in $scenarios) {
                                 worker = $job
                                 appPid = $app.Pid
                                 workerPids = $beforePids
+                                workerSeen = $workerSeen
+                                alreadyExitedBeforeKill = $alreadyExitedBeforeKill
+                                killIssued = $killIssued
+                                appExitConfirmed = $appExitConfirmed
                                 workerExited = ($orphans.Count -eq 0)
                                 noLateResult = -not $lateOutput
                             }
@@ -1785,6 +1987,7 @@ foreach ($scenario in $scenarios) {
                                 worker = $job
                                 appPid = $app.Pid
                                 workerPids = $beforePids
+                                workerSeen = $workerSeen
                                 exitCode = $exitCode
                                 workerExited = ($orphans.Count -eq 0)
                                 noCommittedResult = ($committed.Count -eq 0)
@@ -1840,9 +2043,11 @@ foreach ($key in $report.scenarios.Keys) {
                 -and $data.corrupt.worker.ok -and $data.corrupt.failureText -match 'could not load the BookNLP checkpoints'
         }
         'AnalysisInterrupt' {
-            $ok = $data.cancel.worker.ok -and $data.cancel.workerExited -and $data.cancel.noCommittedResult `
+            $ok = $data.cancel.worker.ok -and $data.cancel.workerSeen -and $data.cancel.workerExited -and $data.cancel.noCommittedResult `
+                -and $data.kill.worker.ok -and $data.kill.workerSeen `
+                -and $data.kill.killIssued -and $data.kill.appExitConfirmed -and -not $data.kill.alreadyExitedBeforeKill `
                 -and $data.kill.workerExited -and $data.kill.noLateResult `
-                -and $data.shutdown.worker.ok -and $data.shutdown.exitCode -eq 0 `
+                -and $data.shutdown.worker.ok -and $data.shutdown.workerSeen -and $data.shutdown.exitCode -eq 0 `
                 -and $data.shutdown.workerExited -and $data.shutdown.noCommittedResult
         }
     }

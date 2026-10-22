@@ -4,9 +4,9 @@ Supports issue #11, ["Choose the Windows application stack and source/data folde
 
 ## 1. Verification limits (documentation-only)
 
-- **Nothing was built, installed, executed, or downloaded** (documentation/metadata fetches only). No portable bundle was assembled or probed; the portable smoke proof in issue #13's requirements remains future work.
+- **Nothing was built, installed, executed, or downloaded** (documentation/metadata fetches only). No portable bundle was assembled or probed; the portable smoke proof in issue #13's requirements remains future work. Superseded for the analysis slice by issue #17 (2026-10-22): the bundled worker and the desktop smoke scenarios ran live against the published bundle; measured values and remaining evidence limits are in §5.
 - **No clean-Windows playback proof exists.** WPF `MediaPlayer` codec coverage (MP3/WAV) on a stock Windows 11 machine is not stated in the API documentation and was not tested. Documented API support is the only claim made here.
-- **No measured RAM minimum exists** — not in this file, not in any first-party BookNLP source. Superseded draft material (computed RAM estimates, multi-NLP-worker scaling, cache placement) is deliberately omitted.
+- **No RAM figure exists in first-party BookNLP source** — not in this file's sources, not in any BookNLP code. A measured peak for the shipped bundle now exists in §5 (Alice tome, 2026-10-22); it is tome-scale, not a whole-book envelope.
 - Unverified (**U**) items are labeled; design-level statements are labeled **[INFERENCE]**.
 - Licensing/redistribution review is out of scope (personal-use decision).
 
@@ -74,6 +74,19 @@ Coref and speaker derive the same L-12 repo id (source-verified strip rules in `
 - **Implementation (issue #17, 2026-10-22):** the pinned set was resolved (`build/worker-manifest.json`: torch 2.14.1 CPU, transformers/tokenizers/spacy 3.8.x, no tensorflow). The one owned narrow compatibility patch `build/patches/booknlp/strict_load_position_ids.py` (applied to the vendored copy by `build/Invoke-WorkerBundle.ps1`, exact-snippet verified, compiles) drops only the obsolete non-persistent `bert.embeddings.position_ids` buffer the checkpoints carry — all real weights still load strict; it does not widen `strict=False`. Big-model checkpoints are pinned by SHA-256 in the same manifest and shipped in the bundle (no runtime download).
 - Windows launcher fact (source-verified): `model_file.split("/")[-1]` on a backslashed `model_path` returns the whole path → `HFValidationError`; pass `model_path` with trailing forward slashes (three components do this split independently, `english_booknlp.py` @ `3d900fc`).
 
+### 5.1 Measured on the shipped bundle (issue #17 smoke, 2026-10-22)
+
+Live run of the published app, relocated to a path with spaces and non-ASCII characters (`St one Tëxt Böök Äpp`) and started from a different working directory. Input: Alice's Adventures in Wonderland tome 1 — Project Gutenberg #11 `pg11.txt` validated whole (SHA-256 `01b38ea4c710a84bc18d0bd41271a5a1a92b94e97b2812f4dece97d4a694725e`, 174,311 bytes, 12 chapter headers), payload chapters 1–2 (4,274 words; chapter 2 excluded, so 2,182 words reached the model input; the excluded chapter's probe sentence is absent from analysis input, source spans, and model input). The tome is rebuilt per run; that run's EPUB SHA-256 `41bdfbbc39183381edbcbb79921e24b813141f1305473eb0481096a6e5d3137b` is in the smoke evidence. This input size proves mechanics only — per the user amendment of 2026-10-22 it makes **no** whole-book resource or arbitrary-size support claim.
+
+- **Measurements:** peak working set 2,026,082,304 bytes (≈2.0 GB), elapsed 41.08 s, peak per-conversion analysis work-disk 261,228 bytes (≈0.25 MB).
+- **Versions:** python 3.12.10, torch 2.14.1+cpu, transformers 5.20.2, tokenizers 0.23.3, spacy 3.8.16, thinc 8.3.13, booknlp 1.0.8 (pins + hashes in `build/worker-manifest.json`).
+- **4/1 CPU policy before model work:** `OMP_NUM_THREADS`/`MKL_NUM_THREADS`/`OPENBLAS_NUM_THREADS`=4; runtime-reported `at::get_num_threads() = 4`, inter-op 1, MKL 4. One worker process; the interpreter default of 6 threads was overridden.
+- **Result quality:** 4 review rows ranked by dialogue-passage count (Alice — 36 passages, alias "poor Alice", sample quotation; mention-only clusters at 1 passage below her); worker exited before review; no orphan workers.
+- **Network honesty:** `network.exercised = false`. The run used the production offline path — `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1`, `HF_DATASETS_OFFLINE=1` set before any transformers import — which is env-only, **not** kernel enforcement, and nothing downloaded. The no-capability AppContainer block (ContainerProbe) is opt-in and was not exercised.
+- **Still unexercised:** kernel-enforced network denial; full-book-scale RAM/time/disk envelopes; clean-Windows release probe and expanded full-bundle size (final workflow ticket).
+- **Failure paths proven live:** missing bundle assets → visible named failure "Missing worker bundle assets … Missing: …entities….model"; corrupt checkpoint → "could not load the BookNLP checkpoints"; both dialogs surfaced by name, nothing downloaded, Analyze re-enabled afterwards.
+- **Interruption proven live (same smoke):** cancel mid-run → dialog "Analysis was cancelled; no result was committed", zero review rows, Analyze re-enabled, worker gone, app exit 0, no committed result; hard termination of the live app mid-run (worker liveness proven first) → the kill-on-close job reaped the worker and no result was ever committed; window close during analysis → app drained and exited 0 with the worker gone and no committed result. Analysis has no persisted progress: restart begins at import with a fresh conversion identity.
+
 ## 6. Direct preview playback (WPF)
 
 - WPF ships `System.Windows.Media.MediaPlayer` ("Provides media playback"). In independent mode the app controls playback via `Open`/`Play`/`Pause`/`Stop` with `Position`/`Volume`; audio-only use is supported — video output is optional ([MediaPlayer API](https://learn.microsoft.com/en-us/dotnet/api/system.windows.media.mediaplayer)). Primary overview: [Multimedia overview](https://learn.microsoft.com/en-us/dotnet/desktop/wpf/graphics-multimedia/multimedia-overview) (WPF multimedia: `MediaPlayer`/`MediaElement` for audio and video playback).
@@ -94,6 +107,7 @@ Coref and speaker derive the same L-12 repo id (source-verified strip rules in `
 - Kill-on-close: with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, "closing the last job object handle terminates all associated processes and then destroys the job object itself"; `TerminateJobObject` is the explicit bulk terminate (same page).
 - "After a process is associated with a job, the association cannot be broken" (absent breakaway limits); nested jobs are supported since Windows 8 / Server 2012 — the Windows 11 target qualifies (same page).
 - **[INFERENCE — design]**: the GUI creates a kill-on-close job, holds the handle for its lifetime, and spawns all workers into it; GUI death by any means closes the handle and the OS kills the workers. Pitfall: workers must not inherit duplicate job handles, or a survivor keeps the job alive.
+- **Proven live (issue #17 smoke, 2026-10-22):** hard-terminating the app mid-analysis left no orphan python process and no late committed result; graceful cancel and window-close paths were proven in the same run (§5.1).
 
 ## 8. Rejected alternatives (context only)
 

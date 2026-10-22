@@ -241,9 +241,30 @@ public sealed class BookNlpWorkerClient
             _job.Terminate();
             child.WaitForExit(10_000);
         }
+        // The worker may have crossed its own cancel check in a race and committed the result
+        // anyway (done observed during the grace window). Cancellation promises no committed
+        // state: whatever landed on disk is discarded here, in the single cancel choke point.
+        DiscardCommittedResult(options.ResultFile);
         throw new AnalysisFailedException(
             $"Analysis was cancelled; no result was committed. {Tail(stderrTail)}",
             AnalysisFailureKind.Cancelled);
+    }
+
+    /// <summary>Deletes a worker-committed result file after a cancel; best effort by design —
+    /// the cancel outcome itself must not depend on the delete succeeding.</summary>
+    private static void DiscardCommittedResult(string resultFile)
+    {
+        try
+        {
+            if (File.Exists(resultFile))
+                File.Delete(resultFile);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
     }
 
     private WorkerRunOutcome Finish(
