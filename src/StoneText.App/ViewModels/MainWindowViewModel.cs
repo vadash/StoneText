@@ -66,6 +66,14 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
 
     private string _analysisStage = "";
 
+    /// <summary>
+    /// The attribution limitation, stated plainly next to the review it qualifies: BookNLP's
+    /// speaker attribution is best-effort and the rows below can be wrong or incomplete.
+    /// </summary>
+    public string AttributionLimitation { get; } =
+        "Character attribution is automatic and best-effort: names, aliases, and the dialogue "
+        + "samples below may be wrong, incomplete, or missing. Review them before use.";
+
     /// <summary>The worker's current phase label; a live UI line while the model works.</summary>
     public string AnalysisStage
     {

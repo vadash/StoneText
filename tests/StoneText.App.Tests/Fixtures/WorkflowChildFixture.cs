@@ -57,8 +57,18 @@ internal static class WorkflowChildFixture
                 start.EnvironmentVariables[key] = value;
 
             using var build = Process.Start(start)!;
-            string output = build.StandardOutput.ReadToEnd() + build.StandardError.ReadToEnd();
-            build.WaitForExit(300_000);
+            // Both pipes must drain concurrently: reading stdout to EOF before touching stderr
+            // deadlocks the moment the child fills the stderr buffer while we are still blocked
+            // on stdout (observed as a hung dotnet build with an idle testhost).
+            var stdoutTask = build.StandardOutput.ReadToEndAsync();
+            var stderrTask = build.StandardError.ReadToEndAsync();
+            if (!build.WaitForExit(300_000))
+            {
+                try { build.Kill(entireProcessTree: true); } catch (InvalidOperationException) { }
+                throw new InvalidOperationException(
+                    $"Test child build did not finish within its 300s deadline and was terminated.");
+            }
+            string output = stdoutTask.GetAwaiter().GetResult() + stderrTask.GetAwaiter().GetResult();
             if (build.ExitCode != 0)
                 throw new InvalidOperationException($"Test child build failed:\n{output}");
 

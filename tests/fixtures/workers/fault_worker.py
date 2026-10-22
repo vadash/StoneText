@@ -1,7 +1,8 @@
 """Controlled fault-injecting fixture worker for the IPC/lifetime tests.
 
 Real worker process, stdlib only. Modes map one-to-one onto the protocol failure set:
-ok, malformed, wrong-version, eof, exit-after-start, slow-cancel, hang, slow-result.
+ok, wrong-done-id, no-done-id, malformed, wrong-version, eof, exit-after-start, slow-cancel,
+hang, slow-result.
 Handshake-first like the production worker: "started" goes out before any request is read
 (except the modes that exist to break the handshake itself). Every mode writes a diagnostic
 line to stderr; stdout carries protocol only.
@@ -84,10 +85,20 @@ def main():
     request = read_request() or {}
     correlation_id = request.get("id", "unknown")
 
-    if mode == "ok":
+    if mode in ("ok", "wrong-done-id", "no-done-id"):
         result = request.get("result", "result.json")
         write_result(result)
-        emit(stream, correlation_id, "done", result=result)
+        done_id = correlation_id
+        if mode == "wrong-done-id":
+            done_id = "not-" + correlation_id
+        if mode == "no-done-id":
+            # The mode exists to test a done event that carries no id at all, so it bypasses
+            # ProtocolStream.send, which always writes an id field.
+            sys.stdout.write(json.dumps(
+                {"protocol": protocol.PROTOCOL_VERSION, "event": "done", "result": result}) + "\n")
+            sys.stdout.flush()
+            return 0
+        emit(stream, done_id, "done", result=result)
         return 0
 
     if mode == "slow-result":

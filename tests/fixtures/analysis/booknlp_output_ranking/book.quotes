@@ -1,0 +1,11 @@
+quote_start	quote_end	mention_start	mention_end	mention_phrase	char_id	quote
+4	6	4	6	PROP	5	fixture
+8	8	8	8	PROP	5	fixture
+13	14	13	14	PROP	5	fixture
+17	17	17	17	PROP	5	fixture
+20	20	20	20	PROP	8	fixture
+21	21	21	21	PROP	23	fixture
+22	22	22	22	PROP	31	fixture
+23	23	23	23	PROP	8	fixture
+24	24	24	24	PROP	23	fixture
+25	25	25	25	PROP	31	fixture

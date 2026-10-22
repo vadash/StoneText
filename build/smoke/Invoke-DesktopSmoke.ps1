@@ -59,6 +59,20 @@ New-Item -ItemType Directory -Force -Path $smokeTemp | Out-Null
 $env:TEMP = $smokeTemp
 $env:TMP = $smokeTemp
 
+# Every child this script starts (downloads, robocopy staging, probe runs) goes through the
+# shared bounded runner: finite wall-clock deadline, kill-on-close job over the whole tree.
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'ProcessRunner.ps1')
+
+# robocopy reports success with exit codes 0-7; only >= 8 is a staging failure.
+function Invoke-SmokeRobocopy {
+    param([string]$Name, [string[]]$ArgumentList, [int]$DeadlineSeconds = 1800)
+    $result = Wait-TreeProcess -Handle (Start-TreeProcess -FilePath 'robocopy.exe' -ArgumentList $ArgumentList `
+            -WorkingDirectory $SmokeRoot -DeadlineSeconds $DeadlineSeconds)
+    if ($result.ExitCode -ge 8) {
+        throw "$Name failed with robocopy exit $($result.ExitCode)."
+    }
+}
+
 $interopSource = @'
 using System;
 using System.Collections;
@@ -731,7 +745,12 @@ function New-WholeBookEpub {
     New-Item -ItemType Directory -Force -Path $BookDir, $LaunchDir | Out-Null
     $textFile = Join-Path $BookDir 'alice-pg11.txt'
     if (-not (Test-Path $textFile)) {
-        Invoke-WebRequest -Uri $script:wholeBook.url -OutFile $textFile -UseBasicParsing
+        # --max-time is the supplementary in-tool limit; the shared runner owns the hard deadline.
+        $curl = Invoke-TreeProcess -FilePath 'curl.exe' `
+            -ArgumentList @('-L', '--fail', '--silent', '--show-error', '--max-time', '300', '-o', "$textFile.part", $script:wholeBook.url) `
+            -WorkingDirectory $BookDir -DeadlineSeconds 330
+        if ($curl.ExitCode -ne 0) { throw "whole-book source download failed with curl exit $($curl.ExitCode)." }
+        Move-Item "$textFile.part" $textFile
     }
     $sha256 = [System.Security.Cryptography.SHA256]::Create()
     try {
@@ -819,17 +838,10 @@ function New-WholeBookEpub {
         chapters = $chapterTexts.Count
         words = ([regex]::Matches(($chapterTexts -join ' '), '\S+')).Count
         epub = $epubPath
+        epubBytes = (Get-Item $epubPath).Length
         epubSha256 = ([System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.IO.File]::ReadAllBytes($epubPath)))).Replace('-', '').ToLowerInvariant()
         excludedChapterProbe = ((($chapterTexts[1] -split "(\r?\n){2,}") | Where-Object { $_ -and $_ -notmatch '^\r?\n+$' } | Select-Object -First 1) -replace '\s+', ' ').Trim().Substring(0, 60)
     }
-}
-
-function Get-WorkTreeDiskBytes {
-    param([string]$Path)
-    if (-not (Test-Path $Path)) { return 0 }
-    $sum = 0
-    foreach ($file in @(Get-ChildItem $Path -Recurse -File)) { $sum += $file.Length }
-    return $sum
 }
 
 function Get-WorkerPythonPids {
@@ -1240,25 +1252,16 @@ namespace StoneTextSmoke
         return $false
     }
 
-    # Review rows are the ranked Text summaries 'N. Name — M dialogue passages …'.
-    function Wait-ReviewRows {
+    # Review rows are the ranked Text summaries 'N. Name — M dialogue passages …'; scenarios
+    # poll Get-ReviewRowsOnce so the bounded disk sampler can interleave with row reads.
+    function Get-ReviewRowsOnce {
         param([System.Windows.Automation.AutomationElement]$Window)
         $textCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
-        $previous = ''
-        while ([DateTime]::UtcNow -lt $deadline) {
-            $Window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Window.Current.NativeWindowHandle)
-            if ($null -ne $Window) {
-                $names = @()
-                foreach ($element in $Window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) {
-                    if ($element.Current.Name -match '^\d+\. .+ dialogue passages?') { $names += $element.Current.Name }
-                }
-                $joined = $names -join "`n"
-                if ($names.Count -ge 1 -and $joined -eq $previous) { return $names }
-                $previous = $joined
-            }
-            Start-Sleep -Seconds 1
+        $names = @()
+        foreach ($element in $Window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) {
+            if ($element.Current.Name -match '^\d+\. .+ dialogue passages?') { $names += $element.Current.Name }
         }
-        throw 'Review rows never stabilized.'
+        return ,$names
     }
 
 
@@ -1434,9 +1437,53 @@ namespace StoneTextSmoke
                 $workers = Wait-WorkerPythonAlive
                 $steps.Add(@{ step = 'worker-python-running'; workers = $workers })
 
-                $rows = Wait-ReviewRows ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd))
+                # Actual peak analysis work disk, sampled while the model runs: the peak of the
+                # conversion's work tree over the whole run, not the final size mislabeled.
+                # Bounded sampler: one recursive file-size walk every 5 seconds.
+                function Measure-WorkDiskBytes {
+                    param([string]$Root)
+                    $total = 0
+                    foreach ($file in @(Get-ChildItem $Root -Recurse -File -ErrorAction SilentlyContinue)) { $total += $file.Length }
+                    return $total
+                }
+                $diskRoot = Join-Path $job.DataRoot 'work'
+                $peakDiskBytes = [int64]0
+                $endDiskBytes = [int64]0
+                $diskSamples = 0
+                $rows = $null
+                $previousRows = ''
+                while ([DateTime]::UtcNow -lt $deadline) {
+                    $current = Measure-WorkDiskBytes -Root $diskRoot
+                    if ($current -gt $peakDiskBytes) { $peakDiskBytes = $current }
+                    $endDiskBytes = $current
+                    $diskSamples++
+                    $liveWindow = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
+                    if ($null -ne $liveWindow) {
+                        $names = Get-ReviewRowsOnce $liveWindow
+                        $joined = $names -join "`n"
+                        if ($names.Count -ge 1 -and $joined -eq $previousRows) { $rows = $names; break }
+                        $previousRows = $joined
+                    }
+                    Start-Sleep -Seconds 5
+                }
+                if ($null -eq $rows) { throw 'Review rows never stabilized.' }
+                $steps.Add(@{ step = 'work-disk'; peakBytes = $peakDiskBytes; endBytes = $endDiskBytes; samples = $diskSamples })
                 $steps.Add(@{ step = 'review-rows'; rows = $rows })
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'review-rows'
+
+                # The review UI must show up to three source-span dialogue samples per row and
+                # state the best-effort attribution limitation next to the review.
+                $sampleCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ReviewSample')
+                $liveWindow = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
+                $sampleTexts = @()
+                foreach ($element in $liveWindow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $sampleCondition)) {
+                    $sampleTexts += $element.Current.Name
+                }
+                $steps.Add(@{ step = 'review-samples'; count = $sampleTexts.Count; samples = @($sampleTexts | Select-Object -First 12) })
+                $limitationCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'AttributionLimitation')
+                $limitation = $liveWindow.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $limitationCondition)
+                $limitationText = if ($null -ne $limitation) { $limitation.Current.Name } else { '' }
+                $steps.Add(@{ step = 'attribution-limitation'; present = ($limitationText.Length -gt 0); text = $limitationText })
 
                 # The client contract is worker-exit-before-review: prove it live. The worker
                 # process must be gone at the moment the review is on screen.
@@ -1452,10 +1499,12 @@ namespace StoneTextSmoke
                 Invoke-AppButton $window 'AnalyzeButton'
                 $steps.Add(@{ step = 'analyze-clicked' })
 
-                $requiredText = if ($job.AssetsMode -eq 'missing') { 'Missing worker bundle assets' } else { 'could not load the BookNLP checkpoints' }
+                # Both variants now fail at the application's pre-spawn asset validation: missing
+                # assets by the structural check, corrupt content by the manifest pin hash at the
+                # exact production path. Both fail in seconds; no model loads.
+                $requiredText = if ($job.AssetsMode -eq 'missing') { 'Missing worker bundle assets' } else { 'failed verification' }
                 # Find, read, and dismiss in one fast pass: the dialog is the expected proof
-                # artifact and must not sit around unread. The corrupt variant needs the model
-                # load (~2 min) before it fails; missing fails in seconds.
+                # artifact and must not sit around unread.
                 $lines = @()
                 $dialogHwnd = [IntPtr]::Zero
                 $textUntil = [DateTime]::UtcNow.AddSeconds(240)
@@ -1760,13 +1809,11 @@ foreach ($scenario in $scenarios) {
                 $script:containerUsed = $true
                 $probeAppDir = Join-Path $SmokeRoot 'container-probe-app'
                 New-Item -ItemType Directory -Force -Path $probeAppDir | Out-Null
-                # Start-Process -ArgumentList joins elements with spaces and no quoting, so any
-                # path that may contain spaces must carry its own quotes.
-                $robocopy = Start-Process -FilePath 'robocopy.exe' -ArgumentList @(
-                    ('"' + (Join-Path $PublishDir 'runtime\booknlp') + '"'),
-                    ('"' + (Join-Path $probeAppDir 'runtime\booknlp') + '"'),
-                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -WindowStyle Hidden -Wait -PassThru
-                if ($robocopy.ExitCode -ge 8) { throw "probe runtime staging failed with robocopy exit $($robocopy.ExitCode)." }
+                # The runner quotes each argument; paths with spaces stay single arguments.
+                Invoke-SmokeRobocopy -Name 'probe runtime staging' -ArgumentList @(
+                    (Join-Path $PublishDir 'runtime\booknlp'),
+                    (Join-Path $probeAppDir 'runtime\booknlp'),
+                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
                 $sid = [StoneTextSmoke.Container]::SidString($script:containerName)
                 Grant-ContainerAccess $sid @($probeAppDir, $smokeTemp)
                 try {
@@ -1794,10 +1841,9 @@ foreach ($scenario in $scenarios) {
                 # Relocated application path with spaces and non-ASCII, as a real copy.
                 $appDir = Join-Path $SmokeRoot 'analysis-app\St one Tëxt Böök Äpp'
                 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $appDir) | Out-Null
-                $robocopy = Start-Process -FilePath 'robocopy.exe' -ArgumentList @(
-                    ('"' + $PublishDir + '"'), ('"' + $appDir + '"'),
-                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -WindowStyle Hidden -Wait -PassThru
-                if ($robocopy.ExitCode -ge 8) { throw "relocated app staging failed with robocopy exit $($robocopy.ExitCode)." }
+                Invoke-SmokeRobocopy -Name 'relocated app staging' -ArgumentList @(
+                    $PublishDir, $appDir,
+                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
                 if (-not (Test-Path (Join-Path $appDir 'runtime/booknlp/python.exe'))) {
                     throw "publish output has no staged worker bundle; run build/Invoke-Checks.ps1 -Mode Publish first."
                 }
@@ -1818,6 +1864,7 @@ foreach ($scenario in $scenarios) {
                     $job = Invoke-WorkerOnDesktop -WorkerArgs @{
                         Scenario = 'BookAnalysis'; ProcessId = $app.Pid; TimeoutSeconds = 1800
                         ToggleRows = @(1); ExpectedRows = 2; BookStem = 'alice-tome1'; AppDir = $appDir
+                        DataRoot = $dataRoot
                     } -DesktopName ''
                     $exitCode = Wait-Exit -App $app -TimeoutSeconds 60
 
@@ -1832,6 +1879,9 @@ foreach ($scenario in $scenarios) {
 
                     $exitStep = @($job.steps | Where-Object { $_.step -eq 'worker-exited-before-review' })[0]
                     $rowStep = @($job.steps | Where-Object { $_.step -eq 'review-rows' })[0]
+                    $diskStep = @($job.steps | Where-Object { $_.step -eq 'work-disk' })[0]
+                    $sampleStep = @($job.steps | Where-Object { $_.step -eq 'review-samples' })[0]
+                    $limitationStep = @($job.steps | Where-Object { $_.step -eq 'attribution-limitation' })[0]
 
                     $versions = Invoke-RuntimeProbe -RuntimeDir (Join-Path $appDir 'runtime/booknlp') `
                         -Script $versionsProbeSource -ScriptName 'versions' `
@@ -1860,7 +1910,13 @@ foreach ($scenario in $scenarios) {
                             probe = $bookInfo.excludedChapterProbe
                         }
                         measurements = $resultJson.measurements
-                        peakAnalysisWorkDiskBytes = (Get-WorkTreeDiskBytes -Path $workTree.FullName)
+                        # Actual sampled peak over the run plus the end size, recorded separately.
+                        peakAnalysisWorkDiskBytes = $diskStep.peakBytes
+                        endAnalysisWorkDiskBytes = $diskStep.endBytes
+                        workDiskSamples = $diskStep.samples
+                        reviewSampleCount = $sampleStep.count
+                        reviewSamples = $sampleStep.samples
+                        attributionLimitation = $limitationStep
                         noOrphanWorkers = ($orphanPids.Count -eq 0)
                         versions = $versions
                         torchPolicy = $policy
@@ -1877,10 +1933,9 @@ foreach ($scenario in $scenarios) {
                 foreach ($variant in $variants) {
                     $appDir = Join-Path (Join-Path $SmokeRoot 'asset-apps') $variant.dir
                     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $appDir) | Out-Null
-                    $robocopy = Start-Process -FilePath 'robocopy.exe' -ArgumentList @(
-                        ('"' + $PublishDir + '"'), ('"' + $appDir + '"'),
-                        '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -WindowStyle Hidden -Wait -PassThru
-                    if ($robocopy.ExitCode -ge 8) { throw "asset-app staging failed with robocopy exit $($robocopy.ExitCode)." }
+                    Invoke-SmokeRobocopy -Name "asset-app staging $($variant.tag)" -ArgumentList @(
+                        $PublishDir, $appDir,
+                        '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
                     $checkpoint = Join-Path $appDir 'models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model'
                     if ($variant.corrupt) {
                         # Corrupt content in place: same file, garbage payload, non-zero size.
@@ -2036,11 +2091,14 @@ foreach ($key in $report.scenarios.Keys) {
                 -and $data.workerExitedBeforeReview `
                 -and $data.excludedChapter.absentFromInput -and $data.excludedChapter.absentFromSpans `
                 -and $data.excludedChapter.absentFromModelInput `
-                -and (@($data.reviewRows).Count -ge 1) -and $data.noOrphanWorkers
+                -and (@($data.reviewRows).Count -ge 1) -and $data.noOrphanWorkers `
+                -and $data.peakAnalysisWorkDiskBytes -gt 0 `
+                -and $data.reviewSampleCount -ge 2 `
+                -and $data.attributionLimitation.present
         }
         'AnalysisAssets' {
             $ok = $data.missing.worker.ok -and $data.missing.failureText -match 'Missing worker bundle assets' `
-                -and $data.corrupt.worker.ok -and $data.corrupt.failureText -match 'could not load the BookNLP checkpoints'
+                -and $data.corrupt.worker.ok -and $data.corrupt.failureText -match 'failed verification'
         }
         'AnalysisInterrupt' {
             $ok = $data.cancel.worker.ok -and $data.cancel.workerSeen -and $data.cancel.workerExited -and $data.cancel.noCommittedResult `

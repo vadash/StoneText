@@ -70,12 +70,15 @@ public sealed class BookNlpWorkerClient
     {
         string correlationId = Guid.NewGuid().ToString("D");
         WinProcess.StartedChild child;
-        IDisposable resume;
+        WinProcess.ISuspendedChildResumer resume;
         try
         {
             child = WinProcess.StartSuspended(
                 options.PythonExecutable,
-                $"-X utf8 \"{options.WorkerScript}\" {options.WorkerArguments}".TrimEnd(),
+                // -I: isolated mode on top of the bundle's ._pth — no user site, no PYTHONPATH,
+                // no PYTHONHOME, no ambient machine state reaches the worker even if a ._pth
+                // line is later edited wrong.
+                $"-I -X utf8 \"{options.WorkerScript}\" {options.WorkerArguments}".TrimEnd(),
                 options.WorkingDirectory,
                 WinProcess.MergedEnvironment(options.ChildEnvironment),
                 out resume);
@@ -90,8 +93,31 @@ public sealed class BookNlpWorkerClient
         var stderrTail = new ConcurrentQueue<string>();
         using (child)
         {
-            _job.Assign(child.ProcessHandle);
-            resume.Dispose(); // resume: from here the child is inside the job before any work.
+            try
+            {
+                try
+                {
+                    _job.Assign(child.ProcessHandle);
+                }
+                catch (Exception error)
+                {
+                    // The child is suspended and outside the job. Terminate and reap it here;
+                    // resuming it would run worker code with no kill-on-close protection, and
+                    // leaving it suspended would strand the process and its pipes forever.
+                    child.Kill();
+                    child.WaitForExit(10_000);
+                    throw new AnalysisFailedException(
+                        $"Could not assign the BookNLP worker to its job: {error.Message}",
+                        AnalysisFailureKind.JobAssignmentFailed);
+                }
+                // From here the child is inside the job before any work runs.
+                resume.Resume();
+            }
+            finally
+            {
+                // Every exit releases the duplicated thread handle; Dispose never resumes.
+                resume.Dispose();
+            }
 
             var stderrThread = new Thread(() => DrainStdErr(child, stderrTail)) { IsBackground = true };
             stderrThread.Start();
@@ -179,6 +205,14 @@ public sealed class BookNlpWorkerClient
             switch (parsed.Event)
             {
                 case "done":
+                    // A done event belongs to exactly one request. An id that does not match the
+                    // client-issued correlation id is a protocol fault: never completion.
+                    if (!string.Equals(parsed.Id, handshakeId, StringComparison.Ordinal))
+                    {
+                        throw new AnalysisFailedException(
+                            $"Worker correlation mismatch: done carried id '{parsed.Id ?? "(none)"}' for request '{handshakeId}'. {Tail(stderrTail)}",
+                            AnalysisFailureKind.MalformedResponse);
+                    }
                     return Finish(options, child, stderrTail, parsed);
                 case "progress":
                     // Coarse phase update: never a completion, never a failure — UI state only.

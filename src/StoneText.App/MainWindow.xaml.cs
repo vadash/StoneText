@@ -31,10 +31,15 @@ public partial class MainWindow : Window
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
-        if (!_model.IsAnalyzing || _drainingAnalysisForClose)
+        if (!_model.IsAnalyzing)
             return;
 
+        // A second close during the drain is canceled too: the window may only close once the
+        // analysis has fully settled, whatever the user clicks while the worker is running.
         e.Cancel = true;
+        if (_drainingAnalysisForClose)
+            return;
+
         _drainingAnalysisForClose = true;
         _model.SuppressAnalysisFailures = true;
         _model.AnalysisSettled += OnAnalysisSettledForClose;

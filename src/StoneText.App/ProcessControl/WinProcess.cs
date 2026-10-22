@@ -156,37 +156,60 @@ public static class WinProcess
         }
     }
 
+    /// <summary>Duplicated child-thread handle: Resume starts the suspended child, Dispose
+    /// releases the handle without ever resuming it.</summary>
+    public interface ISuspendedChildResumer : IDisposable
+    {
+        /// <summary>Resumes the suspended child and releases the duplicated handle.</summary>
+        void Resume();
+    }
+
     /// <summary>
     /// Starts the child suspended with the given environment; the caller must assign it to a job
-    /// and then call <see cref="StartedChild.Resume"/> before any child code runs.
+    /// and then call <see cref="ISuspendedChildResumer.Resume"/> before any child code runs.
+    /// Every failure path closes all pipe handles, terminates the child, and throws a typed
+    /// Win32Exception naming the failed step.
     /// </summary>
     public static StartedChild StartSuspended(
         string executable, string arguments, string? workingDirectory,
         IReadOnlyDictionary<string, string> environment,
-        out IDisposable resume)
+        out ISuspendedChildResumer resume)
     {
+        resume = null!;
         var inheritable = new SECURITY_ATTRIBUTES { nLength = Marshal.SizeOf<SECURITY_ATTRIBUTES>(), bInheritHandle = true };
-        CreatePipe(out IntPtr stdinRead, out IntPtr stdinWrite, ref inheritable, 0);
-        CreatePipe(out IntPtr stdoutRead, out IntPtr stdoutWrite, ref inheritable, 0);
-        CreatePipe(out IntPtr stderrRead, out IntPtr stderrWrite, ref inheritable, 0);
-
-        // Only the child's ends are inheritable; the parent's ends stay private.
-        SetHandleInformation(stdinWrite, HandleFlagInherit, 0);
-        SetHandleInformation(stdoutRead, HandleFlagInherit, 0);
-        SetHandleInformation(stderrRead, HandleFlagInherit, 0);
-
-        var startup = new STARTUPINFOW
-        {
-            cb = (uint)Marshal.SizeOf<STARTUPINFOW>(),
-            dwFlags = StartfUseStdHandles,
-            hStdInput = stdinRead,
-            hStdOutput = stdoutWrite,
-            hStdError = stderrWrite,
-        };
-
-        IntPtr environmentBlock = BuildEnvironmentBlock(environment);
+        IntPtr stdinRead = IntPtr.Zero, stdinWrite = IntPtr.Zero;
+        IntPtr stdoutRead = IntPtr.Zero, stdoutWrite = IntPtr.Zero;
+        IntPtr stderrRead = IntPtr.Zero, stderrWrite = IntPtr.Zero;
+        IntPtr environmentBlock = IntPtr.Zero;
+        StartedChild? child = null;
         try
         {
+            if (!CreatePipe(out stdinRead, out stdinWrite, ref inheritable, 0))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "Could not create the worker stdin pipe.");
+            if (!CreatePipe(out stdoutRead, out stdoutWrite, ref inheritable, 0))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "Could not create the worker stdout pipe.");
+            if (!CreatePipe(out stderrRead, out stderrWrite, ref inheritable, 0))
+                throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(), "Could not create the worker stderr pipe.");
+
+            // Only the child's ends are inheritable; the parent's ends stay private.
+            if (!SetHandleInformation(stdinWrite, HandleFlagInherit, 0)
+                || !SetHandleInformation(stdoutRead, HandleFlagInherit, 0)
+                || !SetHandleInformation(stderrRead, HandleFlagInherit, 0))
+            {
+                throw new System.ComponentModel.Win32Exception(
+                    Marshal.GetLastWin32Error(), "Could not keep the parent ends of the worker pipes private.");
+            }
+
+            var startup = new STARTUPINFOW
+            {
+                cb = (uint)Marshal.SizeOf<STARTUPINFOW>(),
+                dwFlags = StartfUseStdHandles,
+                hStdInput = stdinRead,
+                hStdOutput = stdoutWrite,
+                hStdError = stderrWrite,
+            };
+
+            environmentBlock = BuildEnvironmentBlock(environment);
             if (!CreateProcessW(
                     executable,
                     $"\"{executable}\" {arguments}".TrimEnd(),
@@ -203,50 +226,80 @@ public static class WinProcess
                     Marshal.GetLastWin32Error(), $"Could not start worker process '{executable}'.");
             }
 
-            var child = new StartedChild(info.hProcess, info.hThread, stdinWrite, stdoutRead, stderrRead)
+            child = new StartedChild(info.hProcess, info.hThread, stdinWrite, stdoutRead, stderrRead)
             {
                 ProcessId = info.dwProcessId,
             };
-            try
+            // The resumer gets its own duplicated handle: two objects must never hold the
+            // same handle value, or one Dispose closes a value the OS has since handed to
+            // an unrelated pipe and breaks that pipe's child.
+            if (!DuplicateHandle(GetCurrentProcess(), info.hThread, GetCurrentProcess(), out IntPtr resumeThread,
+                    0, inheritHandle: false, 2 /* DUPLICATE_SAME_ACCESS */))
             {
-                // The resumer gets its own duplicated handle: two objects must never hold the
-                // same handle value, or one Dispose closes a value the OS has since handed to
-                // an unrelated pipe and breaks that pipe's child.
-                if (!DuplicateHandle(GetCurrentProcess(), info.hThread, GetCurrentProcess(), out IntPtr resumeThread,
-                        0, inheritHandle: false, 2 /* DUPLICATE_SAME_ACCESS */))
-                {
-                    throw new System.ComponentModel.Win32Exception(
-                        Marshal.GetLastWin32Error(), "Could not duplicate the worker thread handle.");
-                }
-                resume = new ThreadResumer(resumeThread);
-                return child;
+                throw new System.ComponentModel.Win32Exception(
+                    Marshal.GetLastWin32Error(), "Could not duplicate the worker thread handle.");
             }
-            catch
-            {
-                child.Dispose();
-                throw;
-            }
-        }
-        finally
-        {
+            resume = new ThreadResumer(resumeThread);
+
+            // The child owns its inherited pipe ends now: close the parent's copies. If they
+            // leak, a dead worker never yields EOF on stdout/stderr, the pending synchronous
+            // reads never complete, and Dispose blocks forever inside CloseHandle behind that
+            // in-flight I/O (observed as a hung cancel test with an idle testhost).
             CloseHandle(stdinRead);
             CloseHandle(stdoutWrite);
             CloseHandle(stderrWrite);
-            Marshal.FreeHGlobal(environmentBlock);
+            // Success: handle ownership moved to StartedChild and the resumer.
+            stdinRead = stdinWrite = stdoutRead = stdoutWrite = stderrRead = stderrWrite = IntPtr.Zero;
+            return child;
+        }
+        finally
+        {
+            if (child is null)
+            {
+                // Spawn failed before the child object existed: close every pipe end, parent
+                // and child sides, so no handle leaks.
+                foreach (IntPtr handle in new[] { stdinRead, stdinWrite, stdoutRead, stdoutWrite, stderrRead, stderrWrite })
+                {
+                    if (handle != IntPtr.Zero)
+                        CloseHandle(handle);
+                }
+            }
+            else if (resume is null)
+            {
+                // The resumer could not be created: dispose the child (which never resumes) and
+                // close the three child-side pipe ends it does not own.
+                child.Dispose();
+                CloseHandle(stdinRead);
+                CloseHandle(stdoutWrite);
+                CloseHandle(stderrWrite);
+            }
+            if (environmentBlock != IntPtr.Zero)
+                Marshal.FreeHGlobal(environmentBlock);
         }
     }
 
-    private sealed class ThreadResumer : IDisposable
+    private sealed class ThreadResumer : ISuspendedChildResumer
     {
         private IntPtr _thread;
 
         internal ThreadResumer(IntPtr thread) => _thread = thread;
 
-        public void Dispose()
+        public void Resume()
         {
             if (_thread != IntPtr.Zero)
             {
                 ResumeThread(_thread);
+                CloseHandle(_thread);
+                _thread = IntPtr.Zero;
+            }
+        }
+
+        /// <summary>Releases the duplicated handle WITHOUT resuming: a failed job assignment
+        /// must never let the child run outside its job.</summary>
+        public void Dispose()
+        {
+            if (_thread != IntPtr.Zero)
+            {
                 CloseHandle(_thread);
                 _thread = IntPtr.Zero;
             }

@@ -105,6 +105,53 @@ public sealed class WorkerLifetimeTests
     }
 
     [Fact]
+    public void Assignment_failure_terminates_the_suspended_child_and_never_resumes_it()
+    {
+        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
+        string caseDirectory = WorkPaths.NewCaseDirectory("assign-failure");
+        string resultFile = Path.Combine(caseDirectory, "result.json");
+        // The client's job is disposed behind its back, so AssignProcessToJobObject fails on a
+        // closed handle: the forced-assignment-failure path, with a real suspended child.
+        var job = JobObject.CreateKillOnClose();
+        var client = new BookNlpWorkerClient(job);
+        job.Dispose();
+
+        AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(
+            () => client.Run(new WorkerRunOptions
+            {
+                PythonExecutable = python,
+                WorkerScript = Path.Combine(scripts, "fault_worker.py"),
+                WorkerArguments = "--mode ok",
+                WorkingDirectory = caseDirectory,
+                ChildEnvironment = new Dictionary<string, string> { ["TEMP"] = caseDirectory, ["TMP"] = caseDirectory },
+                InputFile = Path.Combine(caseDirectory, "input.json"),
+                OutputDirectory = caseDirectory,
+                ResultFile = resultFile,
+                ModelsRoot = caseDirectory,
+            }, CancellationToken.None));
+
+        Assert.Equal(AnalysisFailureKind.JobAssignmentFailed, failure.Kind);
+        Assert.Contains("assign", failure.Message, StringComparison.OrdinalIgnoreCase);
+
+        // The suspended child must be gone (terminated and reaped), not parked forever before
+        // its first instruction, and no result may exist.
+        int pid = client.CurrentWorkerProcessId;
+        Assert.NotEqual(0, pid);
+        Process? orphan = null;
+        try
+        {
+            orphan = Process.GetProcessById(pid);
+            orphan.WaitForExit(10_000);
+        }
+        catch (ArgumentException)
+        {
+            // Already gone: the required outcome.
+        }
+        Assert.True(orphan is null || orphan.HasExited, "the unassigned child must not survive the failed assignment");
+        Assert.False(File.Exists(resultFile), "an unassigned child must never produce a result");
+    }
+
+    [Fact]
     public void Unresponsive_worker_under_cancel_is_job_terminated()
     {
         (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();

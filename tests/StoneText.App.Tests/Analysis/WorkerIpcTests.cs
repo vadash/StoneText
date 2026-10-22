@@ -160,6 +160,102 @@ public sealed class WorkerIpcTests
     }
 
     [Fact]
+    public void Done_with_a_wrong_correlation_id_is_a_named_failure()
+    {
+        WorkerRunOptions options = Options("wrong-done-id");
+        using var job = JobObject.CreateKillOnClose();
+        AnalysisFailedException failure = Failure(() => new BookNlpWorkerClient(job).Run(options, CancellationToken.None));
+
+        Assert.Equal(AnalysisFailureKind.MalformedResponse, failure.Kind);
+        Assert.Contains("correlation mismatch", failure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not-", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Done_without_a_correlation_id_is_a_named_failure()
+    {
+        WorkerRunOptions options = Options("no-done-id");
+        using var job = JobObject.CreateKillOnClose();
+        AnalysisFailedException failure = Failure(() => new BookNlpWorkerClient(job).Run(options, CancellationToken.None));
+
+        Assert.Equal(AnalysisFailureKind.MalformedResponse, failure.Kind);
+        Assert.Contains("correlation mismatch", failure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("(none)", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Concurrent_runs_correlate_independently_and_reject_only_their_own_mismatch()
+    {
+        WorkerRunOutcome? goodOutcome = null;
+        AnalysisFailedException? badFailure = null;
+        var goodThread = new Thread(() =>
+        {
+            WorkerRunOptions options = Options("ok");
+            using var job = JobObject.CreateKillOnClose();
+            goodOutcome = new BookNlpWorkerClient(job).Run(options, CancellationToken.None);
+        });
+        var badThread = new Thread(() =>
+        {
+            WorkerRunOptions options = Options("wrong-done-id");
+            using var job = JobObject.CreateKillOnClose();
+            try
+            {
+                new BookNlpWorkerClient(job).Run(options, CancellationToken.None);
+            }
+            catch (AnalysisFailedException failure)
+            {
+                badFailure = failure;
+            }
+        });
+        goodThread.Start();
+        badThread.Start();
+        goodThread.Join(TimeSpan.FromMinutes(3));
+        badThread.Join(TimeSpan.FromMinutes(3));
+
+        Assert.NotNull(goodOutcome);
+        Assert.Matches("^[0-9a-f-]{36}$", goodOutcome!.CorrelationId);
+        Assert.NotNull(badFailure);
+        Assert.Equal(AnalysisFailureKind.MalformedResponse, badFailure!.Kind);
+        Assert.Contains("not-", badFailure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Repeated_spawn_failures_stay_typed_and_leave_no_worker_process()
+    {
+        for (int attempt = 0; attempt < 25; attempt++)
+        {
+            WorkerRunOptions options = Options("ok");
+            options = options with { PythonExecutable = Path.Combine(options.WorkingDirectory, "absent", "python.exe") };
+            using var job = JobObject.CreateKillOnClose();
+            var client = new BookNlpWorkerClient(job);
+            AnalysisFailedException failure = Failure(() => client.Run(options, CancellationToken.None));
+
+            Assert.Equal(AnalysisFailureKind.SpawnFailed, failure.Kind);
+            Assert.Equal(0, client.CurrentWorkerProcessId);
+        }
+        // No half-started worker may linger after any failed spawn attempt.
+        Assert.Empty(SpawnedFixturePythonProcesses());
+    }
+
+    private static System.Collections.Generic.IReadOnlyList<int> SpawnedFixturePythonProcesses()
+    {
+        var fixturePids = new System.Collections.Generic.List<int>();
+        foreach (System.Diagnostics.Process process in System.Diagnostics.Process.GetProcessesByName("python"))
+        {
+            try
+            {
+                if (process.MainModule?.FileName?.Contains(WorkPaths.TestRunRoot, StringComparison.OrdinalIgnoreCase) == true)
+                    fixturePids.Add(process.Id);
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                // A python this test user cannot inspect is not a fixture leftover.
+            }
+        }
+        return fixturePids;
+    }
+
+    [Fact]
     public void Missing_interpreter_is_a_named_spawn_failure()
     {
         WorkerRunOptions options = Options("ok");
@@ -189,7 +285,7 @@ public sealed class WorkerIpcTests
     }
 
     [Fact]
-    public void Real_worker_sends_spawn_started_on_stdout_and_shuts_down_cleanly()
+    public async Task Real_worker_sends_spawn_started_on_stdout_and_shuts_down_cleanly()
     {
         // The production worker redirects fd 1 to stderr before the analysis stack imports. The
         // protocol stream must pin the original stdout descriptor BEFORE that redirect, and the
@@ -201,21 +297,31 @@ public sealed class WorkerIpcTests
         using var job = JobObject.CreateKillOnClose();
         WinProcess.StartedChild child = WinProcess.StartSuspended(
             python,
-            $"-X utf8 \"{Path.Combine(scripts, "worker.py")}\"",
+            $"-I -X utf8 \"{Path.Combine(scripts, "worker.py")}\"",
             caseDirectory,
             WinProcess.MergedEnvironment(new Dictionary<string, string>()),
-            out IDisposable resume);
+            out WinProcess.ISuspendedChildResumer resume);
         using (child)
         {
             job.Assign(child.ProcessHandle);
-            resume.Dispose();
+            resume.Resume();
 
             using var stdout = new StreamReader(
                 new FileStream(
                     new Microsoft.Win32.SafeHandles.SafeFileHandle(child.StdoutReadHandle, ownsHandle: false),
                     FileAccess.Read, 4096, isAsync: false),
                 System.Text.Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 4096);
-            string? line = stdout.ReadLine();
+            string? line;
+            try
+            {
+                line = await stdout.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(60));
+            }
+            catch (TimeoutException)
+            {
+                child.Kill();
+                Assert.Fail("the real worker sent no started handshake within 60s");
+                return;
+            }
             WorkerProtocol.WorkerEvent? started = line is null ? null : WorkerProtocol.Parse(line);
             Assert.NotNull(started);
             Assert.Equal(WorkerProtocol.Version, started!.Protocol);

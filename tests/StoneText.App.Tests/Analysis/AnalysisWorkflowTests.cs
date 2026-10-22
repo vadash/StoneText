@@ -40,7 +40,11 @@ public sealed class AnalysisWorkflowTests
     /// The production seam with the bundled worker swapped for the deterministic attribution
     /// fixture worker: same client, same protocol, canned BookNLP output, no big model.
     /// </summary>
-    private static AnalysisResult FixtureAnalyze(AnalysisJob job, CancellationToken cancellation, IProgress<WorkerProtocol.AnalysisProgress>? progress)
+    private static AnalysisResult FixtureAnalyze(AnalysisJob job, CancellationToken cancellation, IProgress<WorkerProtocol.AnalysisProgress>? progress) =>
+        FixtureAnalyzeFrom("booknlp_output", job, cancellation, progress);
+
+    private static AnalysisResult FixtureAnalyzeFrom(
+        string cannedDirectory, AnalysisJob job, CancellationToken cancellation, IProgress<WorkerProtocol.AnalysisProgress>? progress)
     {
         (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
         using var jobObject = JobObject.CreateKillOnClose();
@@ -52,8 +56,7 @@ public sealed class AnalysisWorkflowTests
             WorkingDirectory = job.WorkRoot,
             ChildEnvironment = job.ChildEnvironment,
             InputFile = job.InputFile,
-            OutputDirectory = Path.Combine(
-                WorkPaths.RepoRoot, "tests", "fixtures", "analysis", "booknlp_output"),
+            OutputDirectory = Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "analysis", cannedDirectory),
             ResultFile = job.ResultFile,
             ModelsRoot = job.WorkRoot,
             HandshakeTimeout = TimeSpan.FromSeconds(60),
@@ -103,6 +106,67 @@ public sealed class AnalysisWorkflowTests
                 (character.CharacterId, character.DisplayName, character.PassageCount)).ToArray());
         // Mention-only Sylas (four mentions, zero passages) appears nowhere.
         Assert.DoesNotContain(workflow.CurrentAnalysis.Characters, character => character.CharacterId == "7");
+    }
+
+    [Fact]
+    public void Equal_counts_rank_by_numeric_identity_with_nonempty_aliases()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-ranking-numeric");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", AnalysisFixtures.RankingChapter1Body)
+            .AddChapter("Text/ch02.xhtml", AnalysisFixtures.RankingChapter2Body)
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
+            .Build(caseDirectory, "ranking.epub");
+        var workflow = new BookWorkflow(dataRoot, () => "22222222-2222-2222-2222-222222222222",
+            (job, token, progress) => FixtureAnalyzeFrom("booknlp_output_ranking", job, token, progress));
+        workflow.Import(epub);
+        workflow.Analyze();
+
+        // Counts descend (4, 2, 2, 2); equal counts break numerically (8, 23, 31), never
+        // lexicographically ("23" < "31" < "8"). Aliases flow through to the review.
+        Assert.Equal(
+            [("5", "Zoë", 4), ("8", "Annamary", 2), ("23", "Bea", 2), ("31", "Cy", 2)],
+            workflow.CurrentAnalysis!.Characters.Select(character =>
+                (character.CharacterId, character.DisplayName, character.PassageCount)).ToArray());
+        Assert.Equal(["Zoe Smith"], workflow.CurrentAnalysis.Characters[0].Aliases);
+        Assert.Equal(["Ana"], workflow.CurrentAnalysis.Characters[1].Aliases);
+        // Mention-only Mention Only (nine mentions, zero passages) outranks nothing.
+        Assert.DoesNotContain(workflow.CurrentAnalysis.Characters, character => character.CharacterId == "40");
+    }
+
+    [Fact]
+    public void Samples_are_exact_source_spans_across_nonascii_and_astral_text()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-samples-spans");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", AnalysisFixtures.RankingChapter1Body)
+            .AddChapter("Text/ch02.xhtml", AnalysisFixtures.RankingChapter2Body)
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
+            .Build(caseDirectory, "ranking.epub");
+        var workflow = new BookWorkflow(dataRoot, () => "33333333-3333-3333-3333-333333333333",
+            (job, token, progress) => FixtureAnalyzeFrom("booknlp_output_ranking", job, token, progress));
+        workflow.Import(epub);
+        workflow.Analyze();
+
+        CharacterReview zoe = workflow.CurrentAnalysis!.Characters.Single(character => character.CharacterId == "5");
+        // Four passages yield at most three samples (the visible cap); each is the exact source
+        // text of its mapped span: the astral emoji and the non-ASCII name survive as the book
+        // wrote them, not re-spaced token text.
+        Assert.Equal(3, zoe.Samples.Count);
+        Assert.Equal("\"Go 🌻 now!\"", zoe.Samples[0]);
+        Assert.Equal("\"Faster!\"", zoe.Samples[1]);
+        Assert.Equal("Zoë waved.", zoe.Samples[2]);
+        foreach ((SourceSpan span, string sample) in zoe.Spans.Zip(zoe.Samples))
+        {
+            Chapter chapter = workflow.CurrentImport!.Chapters.Single(candidate => candidate.SpineIndex == span.SpineIndex);
+            Assert.Equal(sample, chapter.Text[span.CharStart..span.CharEnd]);
+        }
+        Assert.Contains("🌻", zoe.Samples[0]);
+        Assert.Contains("Zoë", zoe.Samples[2]);
     }
 
     [Fact]
@@ -249,7 +313,10 @@ public sealed class AnalysisWorkflowTests
 
         Assert.Equal(2, model.ReviewRows.Count);
         Assert.Contains("Tom — 2 dialogue passages", model.ReviewRows[0].Summary, StringComparison.Ordinal);
-        Assert.Contains("\"Hello there. How are you?\"", model.ReviewRows[0].Summary, StringComparison.Ordinal);
+        // Samples render as their own source-span lines, up to three per row.
+        Assert.Equal(2, model.ReviewRows[0].Samples.Count);
+        Assert.Contains("\"Hello there. How are you?\"", model.ReviewRows[0].Samples[0], StringComparison.Ordinal);
+        Assert.Contains("\"Yes.\"", model.ReviewRows[0].Samples[1], StringComparison.Ordinal);
 
         // A failing analysis surfaces through the visible-failure event, never as rows.
         string? visible = null;

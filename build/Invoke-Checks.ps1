@@ -4,12 +4,16 @@
 
 .DESCRIPTION
     Every tool child runs with its caches, temp, and home redirected into the repository's
-    disposable .work root, set BEFORE any tool runs. Run this script from a background or hidden
-    CLI so nothing ever steals focus from the user's active window.
+    disposable .work root, set BEFORE any tool runs. Every child starts through
+    build/ProcessRunner.ps1 with a finite positive wall-clock deadline and kill-on-close job
+    ownership: expiry terminates the whole process tree and is a named failure — never a
+    success, a report, or a partial result. Run this script from a background or hidden CLI so
+    nothing ever steals focus from the user's active window.
 
     Modes:
       Verify  - restore, build, format verification, full regression suite (default)
-      Publish - self-contained win-x64 folder publish into .work/release/StoneText-win-x64
+      Publish - self-contained win-x64 folder publish into .work/release/StoneText-win-x64,
+                then staging and exact-path verification of the pinned worker bundle
 
 .EXAMPLE
     powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Checks.ps1 -Mode Verify
@@ -23,6 +27,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path -Parent $PSScriptRoot
 $work = Join-Path $repo '.work'
+
+. (Join-Path $PSScriptRoot 'ProcessRunner.ps1')
 
 # --- Containment: every tool environment variable is set before the first child runs. ---
 $temp = Join-Path $work 'tmp'
@@ -46,30 +52,137 @@ function Invoke-Step {
     param([string]$Name, [scriptblock]$Action)
     Write-Host "==> $Name"
     & $Action
-    if ($LASTEXITCODE -ne 0) {
-        throw "Step '$Name' failed with exit code $LASTEXITCODE."
+}
+
+# robocopy reports success with exit codes 0-7 (1 = files copied); only >= 8 is failure.
+function Invoke-RobocopyStep {
+    param([string]$Name, [string[]]$ArgumentList, [int]$DeadlineSeconds, [string]$WorkingDirectory)
+    Write-Host "==> $Name"
+    $result = Wait-TreeProcess -Handle (Start-TreeProcess -FilePath 'robocopy.exe' -ArgumentList $ArgumentList `
+            -WorkingDirectory $WorkingDirectory -DeadlineSeconds $DeadlineSeconds `
+            -StdoutFile (Join-Path $work "checks/$Name.out") -StderrFile (Join-Path $work "checks/$Name.err"))
+    if ($result.ExitCode -ge 8) {
+        $diagnostics = (Format-RunnerDiagnostics 'stdout' $result.StdOut) + (Format-RunnerDiagnostics 'stderr' $result.StdErr)
+        throw "Step '$Name' failed with robocopy exit $($result.ExitCode).$diagnostics`nCaptured output: $(Join-Path $work "checks/$Name.out") and $(Join-Path $work "checks/$Name.err")"
     }
 }
 
-$sdkActual = (& dotnet --version)
+# Runs one bounded child and fails the step on a nonzero exit. Deadline expiry throws the
+# runner's named deadline failure, which fails the step before any success path can run.
+# Stream capture is never optional here: a failing child must leave its real stdout/stderr on
+# disk under .work/checks and echoed into the failure message, or the console lies by silence.
+function Invoke-ToolStep {
+    param(
+        [string]$Name,
+        [string]$FilePath,
+        [string[]]$ArgumentList,
+        [int]$DeadlineSeconds,
+        [string]$WorkingDirectory,
+        [string]$StdoutFile,
+        [string]$StderrFile
+    )
+    if (-not $StdoutFile) { $StdoutFile = Join-Path $work "checks/$Name.out" }
+    if (-not $StderrFile) { $StderrFile = Join-Path $work "checks/$Name.err" }
+    Write-Host "==> $Name"
+    $result = Invoke-TreeProcess -FilePath $FilePath -ArgumentList $ArgumentList `
+        -WorkingDirectory $WorkingDirectory -DeadlineSeconds $DeadlineSeconds `
+        -StdoutFile:$StdoutFile -StderrFile:$StderrFile
+    if ($result.ExitCode -ne 0) {
+        $diagnostics = (Format-RunnerDiagnostics 'stdout' $result.StdOut) + (Format-RunnerDiagnostics 'stderr' $result.StdErr)
+        throw "Step '$Name' failed with exit code $($result.ExitCode).$diagnostics`nCaptured output: $StdoutFile and $StderrFile"
+    }
+    return $result
+}
+
+function Get-FileSha256 {
+    param([string]$Path)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try
+    {
+        $stream = [System.IO.File]::OpenRead($Path)
+        try
+        {
+            return ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant()
+        }
+        finally
+        {
+            $stream.Dispose()
+        }
+    }
+    finally
+    {
+        $sha.Dispose()
+    }
+}
+
+# Deep-verifies one vendored package against its RECORD: every listed file must be present at
+# its recorded size and urlsafe-base64 SHA-256. Patched files are excluded here; they are pinned
+# individually with their after-patch hashes.
+function Test-PackageRecord {
+    param([string]$PackagesRoot, [string]$DistInfoName, [string[]]$PatchedRelative)
+    $recordPath = Join-Path (Join-Path $PackagesRoot $DistInfoName) 'RECORD'
+    foreach ($line in @(Get-Content $recordPath)) {
+        if (-not $line.Trim()) { continue }
+        $fields = @(ConvertFrom-Csv -InputObject $line -Header 'relativePath', 'hash', 'size')
+        $relative = $fields[0].relativePath
+        $hashField = $fields[0].hash
+        $sizeField = $fields[0].size
+        if (-not $hashField) { continue }
+        if ($PatchedRelative -contains $relative) { continue }
+        # RECORD entries are relative to the installation root (the packages directory). For
+        # Windows --target console scripts pip records a venv-style relative path
+        # ("../../bin/normalizer.exe": two levels up to the prefix, then bin); with --target
+        # the prefix IS the root, so the leading parent segments denote the root itself.
+        # Strip exactly those segments; any remaining parent segment escapes and is refused.
+        $rootFull = [System.IO.Path]::GetFullPath($PackagesRoot)
+        $stripped = $relative -replace '^(?:[.][.][/\\])+', ''
+        if (($stripped -split '[\\/]') -contains '..') {
+            throw "vendored package $DistInfoName RECORD entry $relative escapes the vendored packages root."
+        }
+        $target = [System.IO.Path]::GetFullPath((Join-Path $rootFull $stripped))
+        if (-not (Test-Path $target)) {
+            throw "vendored package $DistInfoName is missing a recorded file: $relative."
+        }
+        if ($sizeField -and (Get-Item $target).Length -ne [int64]$sizeField) {
+            throw "vendored package $DistInfoName file $relative has size $((Get-Item $target).Length), RECORD records $sizeField."
+        }
+        if (-not $hashField.StartsWith('sha256=')) {
+            throw "vendored package $DistInfoName file $relative carries an unsupported RECORD hash: $hashField."
+        }
+        $base64 = $hashField.Substring(7).Replace('-', '+').Replace('_', '/')
+        switch ($base64.Length % 4) {
+            2 { $base64 += '==' }
+            3 { $base64 += '=' }
+        }
+        $expected = [System.BitConverter]::ToString([System.Convert]::FromBase64String($base64)).Replace('-', '').ToLowerInvariant()
+        $actual = Get-FileSha256 $target
+        if ($actual -ne $expected) {
+            throw "vendored package $DistInfoName file $relative has sha256 $actual, RECORD records $expected; the shipped package tree is corrupt."
+        }
+    }
+}
+
+Invoke-ToolStep -Name 'dotnet-version' -FilePath 'dotnet' -ArgumentList '--version' -DeadlineSeconds 120 -StdoutFile (Join-Path $work 'tmp/dotnet-version.out') | Out-Null
+$sdkActual = (Get-Content (Join-Path $work 'tmp/dotnet-version.out') -Raw).Trim()
 Write-Host "dotnet SDK: $sdkActual (pinned $($manifest.sdkVersion))"
+
+if ($Mode -ne 'Publish') {
+    # Permanent deadline proof: a fixture child/grandchild must die with the runner's deadline.
+    Invoke-Step 'process-tree-runner-selftest' { Invoke-TreeRunnerSelfTest }
+}
 
 if ($Mode -eq 'Publish') {
     if ($sdkActual -ne $manifest.sdkVersion) {
         throw "Pinned SDK $($manifest.sdkVersion) is required for Publish; found $sdkActual."
     }
     $release = Join-Path $repo $manifest.output
-    Invoke-Step 'publish' {
-        # A stale release folder must never masquerade as a fresh publish: wipe it first
-        # (dotnet publish has no --no-incremental switch).
-        if (Test-Path $release) { Remove-Item $release -Recurse -Force }
-        & dotnet publish (Join-Path $repo 'src/StoneText.App') `
-            -c $manifest.configuration `
-            -r $manifest.runtimeIdentifier `
-            --self-contained true `
-            "-p:RuntimeFrameworkVersion=$($manifest.runtimeVersion)" `
-            -o $release
-    }
+    Invoke-ToolStep -Name 'publish' -FilePath 'dotnet' -ArgumentList @(
+        'publish', (Join-Path $repo 'src/StoneText.App'),
+        '-c', $manifest.configuration,
+        '-r', $manifest.runtimeIdentifier,
+        '--self-contained', 'true',
+        "-p:RuntimeFrameworkVersion=$($manifest.runtimeVersion)",
+        '-o', $release) -DeadlineSeconds 1800 -WorkingDirectory $repo
     $exe = Join-Path $release 'StoneText.exe'
     if (-not (Test-Path $exe)) {
         throw "Publish did not produce $exe."
@@ -87,77 +200,63 @@ if ($Mode -eq 'Publish') {
     }
     $workerManifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
 
-    Invoke-Step 'verify-worker-bundle' {
-        # .NET SHA256 directly: Get-FileHash is a module function absent from stripped shells.
-        # Pins are matched by length + SHA-256 rather than by file name: the bundle ships the
-        # Hugging Face snapshots under their hub cache names, not the build-download names.
-        $sha256 = [System.Security.Cryptography.SHA256]::Create()
-        try {
-            $modelFiles = @(Get-ChildItem (Join-Path $bundle 'models') -Recurse -File)
-            foreach ($property in $workerManifest.models.PSObject.Properties) {
-                $pin = $property.Value
-                $candidates = @($modelFiles | Where-Object { $_.Length -eq $pin.bytes })
-                $matched = 0
-                foreach ($candidate in $candidates) {
-                    $actualHash = ([System.BitConverter]::ToString($sha256.ComputeHash([System.IO.File]::ReadAllBytes($candidate.FullName)))).Replace('-', '').ToLowerInvariant()
-                    if ($actualHash -eq $pin.sha256) { $matched++ }
-                }
-                if ($matched -lt 1) {
-                    throw "pinned model artifact $($property.Name) (sha256 $($pin.sha256), $($pin.bytes) bytes) is not present in the bundle. Identical pinned artifacts (the two BERT vocabs are byte-identical) may legitimately match more than one snapshot file."
-                }
-            }
-        } finally {
-            $sha256.Dispose()
-        }
-        $packages = Join-Path $bundleRuntime 'packages'
-        foreach ($property in $workerManifest.packages.PSObject.Properties) {
-            # dist-info directory names use the normalized distribution name (hyphens -> underscores).
-            $distInfo = Join-Path $packages ("{0}-{1}.dist-info" -f ($property.Name -replace '-', '_'), $property.Value)
-            if (-not (Test-Path $distInfo)) {
-                throw "pinned package $($property.Name) $($property.Value) is not vendored at $distInfo."
-            }
-        }
-        # Owned compatibility patches must be present in the shipped tree; a missing marker means
-        # the strict-load fix was lost and the checkpoints would fail to load.
-        foreach ($markerTarget in @(
-                    'booknlp/english/entity_tagger.py',
-                    'booknlp/english/bert_qa.py',
-                    'booknlp/english/litbank_coref.py')) {
-            $patched = Join-Path $packages $markerTarget
-            if (-not (Test-Path $patched)) { throw "patch target missing from the bundle: $markerTarget" }
-            $marker = Select-String -Path $patched -Pattern 'StoneText owned patch (build/patches/booknlp)' -SimpleMatch -Quiet
-            if (-not $marker) {
-                throw "owned patch marker missing in $markerTarget; the bundle would fail strict checkpoint loading."
-            }
-        }
+    Invoke-RobocopyStep -Name 'stage-worker-bundle' -ArgumentList @(
+        (Join-Path $bundle 'runtime'), (Join-Path $release 'runtime'),
+        '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800 -WorkingDirectory $work
+    Invoke-RobocopyStep -Name 'stage-worker-models' -ArgumentList @(
+        (Join-Path $bundle 'models'), (Join-Path $release 'models'),
+        '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800 -WorkingDirectory $work
+    Invoke-RobocopyStep -Name 'stage-worker-source' -ArgumentList @(
+        (Join-Path $repo 'workers'), (Join-Path $release 'workers'),
+        '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 900 -WorkingDirectory $repo
+    # The manifest is part of the shipped app: the runtime verification reads it from the
+    # application folder.
+    Copy-Item $manifestPath (Join-Path $release 'worker-manifest.json')
+    foreach ($required in @(
+            (Join-Path $release 'runtime/booknlp/python.exe'),
+            (Join-Path $release 'workers/booknlp/worker.py'),
+            (Join-Path $release 'models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model'),
+            (Join-Path $release 'models/booknlp/big/coref_google_bert_uncased_L-12_H-768_A-12-v1.0.model'),
+            (Join-Path $release 'models/booknlp/big/speaker_google_bert_uncased_L-12_H-768_A-12-v1.0.1.model'),
+            (Join-Path $release 'models/spacy/en_core_web_sm/config.cfg'),
+            (Join-Path $release 'worker-manifest.json'))) {
+        if (-not (Test-Path $required)) { throw "staged release is missing worker asset: $required" }
     }
 
-    Invoke-Step 'stage-worker-bundle' {
-        # runtime/ and models/ are pinned bundle artifacts staged from the verified bundle.
-        # workers/ is tracked repository source: it must be staged from the repo so the
-        # release always exercises the current worker code, never a stale bundle-time copy.
-        foreach ($area in @('runtime', 'models')) {
-            $robocopy = Start-Process -FilePath 'robocopy.exe' `
-                -ArgumentList @((Join-Path $bundle $area), (Join-Path $release $area), '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') `
-                -WindowStyle Hidden -Wait -PassThru
-            if ($robocopy.ExitCode -ge 8) {
-                throw "staging the worker bundle area '$area' failed with robocopy exit $($robocopy.ExitCode)."
+    Invoke-Step 'verify-worker-bundle' {
+        # Every manifest pin must hold at its EXACT production path in the staged release: right
+        # content at the right place. A hash that exists somewhere else in the tree satisfies
+        # nothing; a wrong file at the pinned name is a corrupt bundle.
+        $pins = @($workerManifest.pins)
+        if ($pins.Count -lt 1) { throw 'worker manifest pins no production assets.' }
+        foreach ($pin in $pins) {
+            $full = Join-Path $release ($pin.path -replace '/', '\')
+            if (-not (Test-Path $full)) {
+                throw "pinned asset missing at its exact production path: $($pin.path) ($($pin.what))."
+            }
+            $length = (Get-Item $full).Length
+            if ($length -ne $pin.bytes) {
+                throw "pinned asset $($pin.path) ($($pin.what)) is $length bytes, manifest pins $($pin.bytes)."
+            }
+            $actual = Get-FileSha256 $full
+            if ($actual -ne $pin.sha256) {
+                throw "pinned asset $($pin.path) ($($pin.what)) has sha256 $actual, manifest pins $($pin.sha256); the staged bundle is corrupt."
             }
         }
-        $robocopy = Start-Process -FilePath 'robocopy.exe' `
-            -ArgumentList @((Join-Path $repo 'workers'), (Join-Path $release 'workers'), '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') `
-            -WindowStyle Hidden -Wait -PassThru
-        if ($robocopy.ExitCode -ge 8) {
-            throw "staging the worker source failed with robocopy exit $($robocopy.ExitCode)."
+        # Deep verification: each vendored package's files must match its dist-info RECORD, and
+        # the runtime ._pth must never re-enable ambient site resolution.
+        $packages = Join-Path $release 'runtime/booknlp/packages'
+        $patchedRelative = @('booknlp/english/entity_tagger.py', 'booknlp/english/bert_qa.py', 'booknlp/english/litbank_coref.py')
+        foreach ($property in $workerManifest.packages.PSObject.Properties) {
+            $distInfoName = Split-Path -Leaf $property.Value.path
+            if (-not (Test-Path (Join-Path $packages $distInfoName))) {
+                throw "pinned package $($property.Value.distribution) $($property.Value.version) is not vendored at $($property.Value.path)."
+            }
+            Test-PackageRecord -PackagesRoot $packages -DistInfoName $distInfoName -PatchedRelative $patchedRelative
         }
-        foreach ($required in @(
-                (Join-Path $release 'runtime/booknlp/python.exe'),
-                (Join-Path $release 'workers/booknlp/worker.py'),
-                (Join-Path $release 'models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model'),
-                (Join-Path $release 'models/booknlp/big/coref_google_bert_uncased_L-12_H-768_A-12-v1.0.model'),
-                (Join-Path $release 'models/booknlp/big/speaker_google_bert_uncased_L-12_H-768_A-12-v1.0.1.model'),
-                (Join-Path $release 'models/spacy/en_core_web_sm/config.cfg'))) {
-            if (-not (Test-Path $required)) { throw "staged release is missing worker asset: $required" }
+        $pth = Get-Content (Join-Path $release 'runtime/booknlp/python312._pth') -Raw
+        if ($pth -match 'import\s+site') {
+            throw 'the shipped runtime ._pth re-enables ambient site resolution ("import site"); the bundle would import machine state.'
         }
     }
 
@@ -177,6 +276,8 @@ import importlib.metadata as metadata
 import torch, transformers, tokenizers, spacy, thinc, booknlp
 info = {
     "python": sys.version.split()[0],
+    "isolated": bool(sys.flags.isolated),
+    "site_imported": "site" in sys.modules,
     "torch": torch.__version__,
     "transformers": transformers.__version__,
     "tokenizers": tokenizers.__version__,
@@ -191,18 +292,30 @@ print(json.dumps(info))
         Set-Content -Path $proofFile -Value $proofSource -Encoding UTF8
         $env:HF_HUB_OFFLINE = '1'
         $env:TRANSFORMERS_OFFLINE = '1'
-        $proof = & (Join-Path $release 'runtime/booknlp/python.exe') $proofFile 2> (Join-Path $work 'tmp/self-containment-proof.err')
-        if ($LASTEXITCODE -ne 0 -or -not $proof) {
-            $stderr = Get-Content (Join-Path $work 'tmp/self-containment-proof.err') -Raw -ErrorAction SilentlyContinue
-            throw "the published runtime failed the non-OS native dependency check (system32 excluded from DLL search): $stderr"
+        $proof = Invoke-ToolStep -Name 'self-containment-proof' `
+            -FilePath (Join-Path $release 'runtime/booknlp/python.exe') `
+            -ArgumentList @('-I', $proofFile) `
+            -DeadlineSeconds 900 -WorkingDirectory $repo `
+            -StdoutFile (Join-Path $work 'tmp/self-containment-proof.out') `
+            -StderrFile (Join-Path $work 'tmp/self-containment-proof.err')
+        $proofJson = (Get-Content (Join-Path $work 'tmp/self-containment-proof.out') -Raw).Trim()
+        if (-not $proofJson) {
+            throw "the published runtime failed the non-OS native dependency check (system32 excluded from DLL search): $((Get-Content (Join-Path $work 'tmp/self-containment-proof.err') -Raw))"
         }
-        Write-Host "runtime self-containment: $proof"
+        $proofInfo = $proofJson | ConvertFrom-Json
+        # A vendored package importing site explicitly would still land in sys.modules; user
+        # site stays dead under -I (check_enableusersite refuses isolated mode), so the hard
+        # contract here is the flag itself.
+        if (-not $proofInfo.isolated) {
+            throw 'the published runtime did not boot in isolated mode (-I); ambient machine state could reach the worker.'
+        }
+        Write-Host "runtime self-containment: $proofJson"
         @{
             stagedAt = (Get-Date).ToString('o')
             manifest = $manifestPath
             bundle = $bundle
             release = $release
-            runtime = ($proof | ConvertFrom-Json)
+            runtime = ($proofJson | ConvertFrom-Json)
         } | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $work 'checks/worker-bundle-staging.json') -Encoding UTF8
     }
 
@@ -210,12 +323,11 @@ print(json.dumps(info))
     exit 0
 }
 
-Invoke-Step 'restore' { & dotnet restore $solution }
-Invoke-Step 'build' { & dotnet build $solution -c Debug --no-restore }
-Invoke-Step 'format' { & dotnet format $solution --verify-no-changes --no-restore }
-Invoke-Step 'test' {
-    & dotnet test $solution -c Debug --no-build `
-        --logger "trx;LogFileName=results.trx" `
-        --results-directory (Join-Path $work 'checks')
-}
+Invoke-ToolStep -Name 'restore' -FilePath 'dotnet' -ArgumentList @('restore', $solution) -DeadlineSeconds 1800 -WorkingDirectory $repo
+Invoke-ToolStep -Name 'build' -FilePath 'dotnet' -ArgumentList @('build', $solution, '-c', 'Debug', '--no-restore') -DeadlineSeconds 1800 -WorkingDirectory $repo
+Invoke-ToolStep -Name 'format' -FilePath 'dotnet' -ArgumentList @('format', $solution, '--verify-no-changes', '--no-restore') -DeadlineSeconds 1800 -WorkingDirectory $repo
+Invoke-ToolStep -Name 'test' -FilePath 'dotnet' -ArgumentList @(
+    'test', $solution, '-c', 'Debug', '--no-build',
+    '--logger', 'trx;LogFileName=results.trx',
+    '--results-directory', (Join-Path $work 'checks')) -DeadlineSeconds 3600 -WorkingDirectory $repo
 Write-Host "All checks passed. Results: $(Join-Path $work 'checks')"

@@ -15,6 +15,16 @@ internal static class AnalysisFixtures
     public const string Chapter1Text = "Ignored Heading" + Chapter1Body;
     public const string Chapter2Text = "Ignored Heading" + Chapter2Body;
 
+    // The equal-count ranking book: Zoë (3 passages) outranks the tied 8/23/31 pair whose
+    // lexicographic order ("23" < "31" < "8") differs from numeric identity order. Chapter 1
+    // carries a non-ASCII name and an astral emoji inside a quoted span.
+    public const string RankingChapter1Body = "Zoë said, \"Go 🌻 now!\" Later \"Faster!\" she cried.";
+    public const string RankingChapter2Body =
+        "Zoë waved. Zoë said, \"Third!\" Ana spoke, \"Yes.\" \"No.\" \"Maybe.\" \"Fine.\" \"Sure.\" \"Ok.\"";
+
+    public const string RankingChapter1Text = "Ignored Heading" + RankingChapter1Body;
+    public const string RankingChapter2Text = "Ignored Heading" + RankingChapter2Body;
+
     public static string InputJson() => JsonSerializer.Serialize(new
     {
         protocol_version = 1,
@@ -23,6 +33,17 @@ internal static class AnalysisFixtures
         {
             new { spine_index = 1, source_href = "Text/ch01.xhtml", text = Chapter1Text },
             new { spine_index = 2, source_href = "Text/ch02.xhtml", text = Chapter2Text },
+        },
+    });
+
+    public static string RankingInputJson() => JsonSerializer.Serialize(new
+    {
+        protocol_version = 1,
+        conversion_id = "fixture",
+        chapters = new object[]
+        {
+            new { spine_index = 1, source_href = "Text/ch01.xhtml", text = RankingChapter1Text },
+            new { spine_index = 2, source_href = "Text/ch02.xhtml", text = RankingChapter2Text },
         },
     });
 }

@@ -7,7 +7,9 @@ namespace StoneText.App.Analysis;
 public enum AnalysisFailureKind
 {
     AssetMissing,
+    AssetCorrupt,
     SpawnFailed,
+    JobAssignmentFailed,
     VersionMismatch,
     MalformedResponse,
     PrematureEof,
@@ -79,8 +81,12 @@ public sealed class AnalysisResult
             character.Aliases ?? [],
             character.Samples ?? [],
             (character.Spans ?? []).Select(span => new SourceSpan(span.SpineIndex, span.SourceHref ?? "", span.CharStart, span.CharEnd)).ToArray()))
-            // Ranking is canonical here: descending dialogue-passage count, stable identity tie-break.
+            // Ranking is canonical here: descending dialogue-passage count, stable identity
+            // tie-break. BookNLP identities are numeric cluster ids, so ties break numerically
+            // ("8" before "23" before "31"), never lexicographically; non-numeric ids sort
+            // after all numeric ones, then ordinally.
             .OrderByDescending(character => character.PassageCount)
+            .ThenBy(character => long.TryParse(character.CharacterId, out long numericId) ? numericId : long.MaxValue)
             .ThenBy(character => character.CharacterId, StringComparer.Ordinal)
             .ToArray();
         return new AnalysisResult(characters, raw.Measurements);

@@ -1,130 +1,540 @@
 ﻿{
-    "generatedAt":  "2026-10-22T15:33:46.6380869+03:00",
+    "generatedAt":  "2026-10-23T02:02:15.1842517+03:00",
     "interpreter":  {
                         "distribution":  "python-3.12.10-embed-amd64.zip",
                         "version":  "3.12.10",
                         "sha256":  "4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3",
                         "get_pip_sha256":  "f4448a01e3ab2914c65f4ca59d4cacba6b2dbde19a483fbac46587f8bbaff424",
-                        "launchArguments":  "-X utf8 worker.py",
+                        "launchArguments":  "-I -X utf8 worker.py",
                         "pth":  [
                                     "python312.zip",
                                     ".",
                                     "packages",
-                                    "../../workers/booknlp",
-                                    "import site"
-                                ]
+                                    "../../workers/booknlp"
+                                ],
+                        "pythonExePath":  "runtime/booknlp/python.exe",
+                        "pythonExeSha256":  "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+                        "pythonExeBytes":  104952,
+                        "pthPath":  "runtime/booknlp/python312._pth"
                     },
     "packages":  {
-                     "annotated-doc":  "0.0.5",
-                     "annotated-types":  "0.8.0",
-                     "anyio":  "4.15.1",
-                     "blis":  "1.3.3",
-                     "booknlp":  "1.0.8",
-                     "catalogue":  "2.0.10",
-                     "certifi":  "2026.10.19",
-                     "charset-normalizer":  "3.5.2",
-                     "click":  "8.5.0",
-                     "cloudpathlib":  "0.26.0",
-                     "colorama":  "0.4.6",
-                     "confection":  "1.3.3",
-                     "cymem":  "2.0.13",
-                     "filelock":  "4.2.4",
-                     "fsspec":  "2026.9.0",
-                     "h11":  "0.16.0",
-                     "hf-xet":  "1.7.0",
-                     "httpcore":  "1.0.9",
-                     "httpcore2":  "2.16.0",
-                     "httpx":  "0.28.1",
-                     "httpx2":  "2.16.0",
-                     "huggingface_hub":  "2.2.0",
-                     "idna":  "3.20",
-                     "Jinja2":  "3.1.6",
-                     "markdown-it-py":  "4.2.0",
-                     "MarkupSafe":  "3.0.4",
-                     "mdurl":  "0.1.2",
-                     "mpmath":  "1.3.0",
-                     "murmurhash":  "1.0.15",
-                     "networkx":  "3.7",
-                     "numpy":  "2.5.4",
-                     "packaging":  "26.3",
-                     "preshed":  "3.0.13",
-                     "pydantic":  "2.14.1",
-                     "pydantic_core":  "2.50.1",
-                     "Pygments":  "2.21.0",
-                     "PyYAML":  "6.0.3",
-                     "regex":  "2026.9.29",
-                     "requests":  "2.34.2",
-                     "rich":  "15.0.0",
-                     "safetensors":  "0.8.0",
-                     "setuptools":  "80.10.2",
-                     "shellingham":  "1.5.4",
-                     "smart_open":  "8.0.4",
-                     "spacy":  "3.8.16",
-                     "spacy-legacy":  "3.0.12",
-                     "spacy-loggers":  "1.0.5",
-                     "srsly":  "2.5.4",
-                     "sympy":  "1.14.0",
-                     "syntok":  "1.4.4",
-                     "thinc":  "8.3.13",
-                     "tokenizers":  "0.23.3",
-                     "torch":  "2.14.1",
-                     "tqdm":  "4.70.1",
-                     "transformers":  "5.20.2",
-                     "truststore":  "0.10.5",
-                     "typer":  "0.27.3",
-                     "typing-inspection":  "0.4.4",
-                     "typing_extensions":  "4.16.0",
-                     "urllib3":  "2.8.0",
-                     "wasabi":  "1.1.3",
-                     "weasel":  "1.0.0",
-                     "wrapt":  "2.5.1"
+                     "annotated_doc-0.0.5.dist-info":  {
+                                                           "distribution":  "annotated_doc",
+                                                           "version":  "0.0.5",
+                                                           "path":  "runtime/booknlp/packages/annotated_doc-0.0.5.dist-info",
+                                                           "recordSha256":  "fcf4349c991a1d7052ef1648bc52ac31cc9322856d65512cbd7c186844054185",
+                                                           "recordBytes":  868
+                                                       },
+                     "annotated_types-0.8.0.dist-info":  {
+                                                             "distribution":  "annotated_types",
+                                                             "version":  "0.8.0",
+                                                             "path":  "runtime/booknlp/packages/annotated_types-0.8.0.dist-info",
+                                                             "recordSha256":  "906944aac6c7f85a4ebedde03e8fc1fcc2e4b99ec400b60bc088c9ae321d2c82",
+                                                             "recordBytes":  802
+                                                         },
+                     "anyio-4.15.1.dist-info":  {
+                                                    "distribution":  "anyio",
+                                                    "version":  "4.15.1",
+                                                    "path":  "runtime/booknlp/packages/anyio-4.15.1.dist-info",
+                                                    "recordSha256":  "355dd9cacd66cf28a25030f5380ac56a5cb6cbd8086423ccf1a46433d420f763",
+                                                    "recordBytes":  6796
+                                                },
+                     "blis-1.3.3.dist-info":  {
+                                                  "distribution":  "blis",
+                                                  "version":  "1.3.3",
+                                                  "path":  "runtime/booknlp/packages/blis-1.3.3.dist-info",
+                                                  "recordSha256":  "61a09b6e1f2afd8e37511136bf75037ec0747b25bb298cee303e59bab1742150",
+                                                  "recordBytes":  2137
+                                              },
+                     "booknlp-1.0.8.dist-info":  {
+                                                     "distribution":  "booknlp",
+                                                     "version":  "1.0.8",
+                                                     "path":  "runtime/booknlp/packages/booknlp-1.0.8.dist-info",
+                                                     "recordSha256":  "ac33a4ed5d13edad7bbf104180d7ccc9e6541e3af62a42159e4354bdf148ed11",
+                                                     "recordBytes":  4299
+                                                 },
+                     "catalogue-2.0.10.dist-info":  {
+                                                        "distribution":  "catalogue",
+                                                        "version":  "2.0.10",
+                                                        "path":  "runtime/booknlp/packages/catalogue-2.0.10.dist-info",
+                                                        "recordSha256":  "542b8bcd602683315265b87ae3ed09ca8b99d7a6a0f3bb0181796eca4b34a0a9",
+                                                        "recordBytes":  1345
+                                                    },
+                     "certifi-2026.10.19.dist-info":  {
+                                                          "distribution":  "certifi",
+                                                          "version":  "2026.10.19",
+                                                          "path":  "runtime/booknlp/packages/certifi-2026.10.19.dist-info",
+                                                          "recordSha256":  "6f3a3a18211e24dab989773ffc250811934cec844767097dd41ec0443ce6c69b",
+                                                          "recordBytes":  1307
+                                                      },
+                     "charset_normalizer-3.5.2.dist-info":  {
+                                                                "distribution":  "charset_normalizer",
+                                                                "version":  "3.5.2",
+                                                                "path":  "runtime/booknlp/packages/charset_normalizer-3.5.2.dist-info",
+                                                                "recordSha256":  "652d3eb6a79ce74bd6214bcdfb80a6b352080b9e1b2482e847a538eb47513163",
+                                                                "recordBytes":  2765
+                                                            },
+                     "click-8.5.0.dist-info":  {
+                                                   "distribution":  "click",
+                                                   "version":  "8.5.0",
+                                                   "path":  "runtime/booknlp/packages/click-8.5.0.dist-info",
+                                                   "recordSha256":  "43d8bb1ce44dea5d9423b7eae1d6ba911974425b96acc170b036e1655a901e10",
+                                                   "recordBytes":  2533
+                                               },
+                     "cloudpathlib-0.26.0.dist-info":  {
+                                                           "distribution":  "cloudpathlib",
+                                                           "version":  "0.26.0",
+                                                           "path":  "runtime/booknlp/packages/cloudpathlib-0.26.0.dist-info",
+                                                           "recordSha256":  "668452fee59b96fc0f55f6d4918469067ff6e9d7e5b06cc0f1d27677fef952fa",
+                                                           "recordBytes":  4728
+                                                       },
+                     "colorama-0.4.6.dist-info":  {
+                                                      "distribution":  "colorama",
+                                                      "version":  "0.4.6",
+                                                      "path":  "runtime/booknlp/packages/colorama-0.4.6.dist-info",
+                                                      "recordSha256":  "24ecf55e9e177d90edaf7e688cc0d1944d32d35027e53f2c51d076cb9f4e103d",
+                                                      "recordBytes":  2174
+                                                  },
+                     "confection-1.3.3.dist-info":  {
+                                                        "distribution":  "confection",
+                                                        "version":  "1.3.3",
+                                                        "path":  "runtime/booknlp/packages/confection-1.3.3.dist-info",
+                                                        "recordSha256":  "fc7b6bebd5b6d43b199a5ee13e22cf2d8b6a9a639d9b028f41611aaf5db5b8c1",
+                                                        "recordBytes":  1855
+                                                    },
+                     "cymem-2.0.13.dist-info":  {
+                                                    "distribution":  "cymem",
+                                                    "version":  "2.0.13",
+                                                    "path":  "runtime/booknlp/packages/cymem-2.0.13.dist-info",
+                                                    "recordSha256":  "4443b572e8fe2d9daefb0e2e3ca35e430fdca842f0e2d03f2463db456a2f8d0b",
+                                                    "recordBytes":  1291
+                                                },
+                     "filelock-4.2.4.dist-info":  {
+                                                      "distribution":  "filelock",
+                                                      "version":  "4.2.4",
+                                                      "path":  "runtime/booknlp/packages/filelock-4.2.4.dist-info",
+                                                      "recordSha256":  "189080b8e2c4639557fc69fd64f862db4b09411db1840904b59b78819fa27295",
+                                                      "recordBytes":  3487
+                                                  },
+                     "fsspec-2026.9.0.dist-info":  {
+                                                       "distribution":  "fsspec",
+                                                       "version":  "2026.9.0",
+                                                       "path":  "runtime/booknlp/packages/fsspec-2026.9.0.dist-info",
+                                                       "recordSha256":  "ad06cc55ee7a2f52c7799fbd41788af9edbc1eba223e1df398998d44874924db",
+                                                       "recordBytes":  8457
+                                                   },
+                     "h11-0.16.0.dist-info":  {
+                                                  "distribution":  "h11",
+                                                  "version":  "0.16.0",
+                                                  "path":  "runtime/booknlp/packages/h11-0.16.0.dist-info",
+                                                  "recordSha256":  "ac020206998e31ee6a749a207c7746245805e64814bb88642302a572f557fb24",
+                                                  "recordBytes":  1830
+                                              },
+                     "hf_xet-1.7.0.dist-info":  {
+                                                    "distribution":  "hf_xet",
+                                                    "version":  "1.7.0",
+                                                    "path":  "runtime/booknlp/packages/hf_xet-1.7.0.dist-info",
+                                                    "recordSha256":  "f362d167a25c4495b30ed20ecfc193260da73e37308b0b84dc454f08ee15770a",
+                                                    "recordBytes":  701
+                                                },
+                     "httpcore-1.0.9.dist-info":  {
+                                                      "distribution":  "httpcore",
+                                                      "version":  "1.0.9",
+                                                      "path":  "runtime/booknlp/packages/httpcore-1.0.9.dist-info",
+                                                      "recordSha256":  "b2dabdfa67b814f4441d3ff8ccb37ffb2f6262970d605b49115641e382c9745f",
+                                                      "recordBytes":  4762
+                                                  },
+                     "httpcore2-2.16.0.dist-info":  {
+                                                        "distribution":  "httpcore2",
+                                                        "version":  "2.16.0",
+                                                        "path":  "runtime/booknlp/packages/httpcore2-2.16.0.dist-info",
+                                                        "recordSha256":  "24c15ca785e0a44066cad3ba9431c9f85a1e10b74e001cdf04113c7eedeee90e",
+                                                        "recordBytes":  4837
+                                                    },
+                     "httpx-0.28.1.dist-info":  {
+                                                    "distribution":  "httpx",
+                                                    "version":  "0.28.1",
+                                                    "path":  "runtime/booknlp/packages/httpx-0.28.1.dist-info",
+                                                    "recordSha256":  "36004769abbec8c71bf0875b2582c72d9d03c9d1c115f8f5b01d8db07ab765fd",
+                                                    "recordBytes":  3526
+                                                },
+                     "httpx2-2.16.0.dist-info":  {
+                                                     "distribution":  "httpx2",
+                                                     "version":  "2.16.0",
+                                                     "path":  "runtime/booknlp/packages/httpx2-2.16.0.dist-info",
+                                                     "recordSha256":  "300598a8b126071af2c64281459ab3083b8a859bc394ce549df0eb1975576dd0",
+                                                     "recordBytes":  4663
+                                                 },
+                     "huggingface_hub-2.2.0.dist-info":  {
+                                                             "distribution":  "huggingface_hub",
+                                                             "version":  "2.2.0",
+                                                             "path":  "runtime/booknlp/packages/huggingface_hub-2.2.0.dist-info",
+                                                             "recordSha256":  "b5923a6f480192eb99696cea772b2eabae2d0a70d9beca10d19b3be451d6950f",
+                                                             "recordBytes":  31793
+                                                         },
+                     "idna-3.20.dist-info":  {
+                                                 "distribution":  "idna",
+                                                 "version":  "3.20",
+                                                 "path":  "runtime/booknlp/packages/idna-3.20.dist-info",
+                                                 "recordSha256":  "c10ab7616f5ec7589ea43ba7a82eec51698eccd9248e5e197182ca0d8297b813",
+                                                 "recordBytes":  1789
+                                             },
+                     "jinja2-3.1.6.dist-info":  {
+                                                    "distribution":  "jinja2",
+                                                    "version":  "3.1.6",
+                                                    "path":  "runtime/booknlp/packages/jinja2-3.1.6.dist-info",
+                                                    "recordSha256":  "1bb3b46d00f55f63d24c3a34a7f955ef6692d4691217a53b15261769607f9f7c",
+                                                    "recordBytes":  3619
+                                                },
+                     "markdown_it_py-4.2.0.dist-info":  {
+                                                            "distribution":  "markdown_it_py",
+                                                            "version":  "4.2.0",
+                                                            "path":  "runtime/booknlp/packages/markdown_it_py-4.2.0.dist-info",
+                                                            "recordSha256":  "b703b111af01f3a72e8a9b6a3661e87eee8858951c7597d76d1975146875ba96",
+                                                            "recordBytes":  10851
+                                                        },
+                     "markupsafe-3.0.4.dist-info":  {
+                                                        "distribution":  "markupsafe",
+                                                        "version":  "3.0.4",
+                                                        "path":  "runtime/booknlp/packages/markupsafe-3.0.4.dist-info",
+                                                        "recordSha256":  "4fb848896dddbef0cb0421320e55ab2855fabfe2dc7d9667d3ecea106620e031",
+                                                        "recordBytes":  1104
+                                                    },
+                     "mdurl-0.1.2.dist-info":  {
+                                                   "distribution":  "mdurl",
+                                                   "version":  "0.1.2",
+                                                   "path":  "runtime/booknlp/packages/mdurl-0.1.2.dist-info",
+                                                   "recordSha256":  "a3797f66c73175d124fc5a6bee5088b8da9437dc3a71d54d407cf8812bac0de1",
+                                                   "recordBytes":  1152
+                                               },
+                     "mpmath-1.3.0.dist-info":  {
+                                                    "distribution":  "mpmath",
+                                                    "version":  "1.3.0",
+                                                    "path":  "runtime/booknlp/packages/mpmath-1.3.0.dist-info",
+                                                    "recordSha256":  "89869bb99d259b6078aa20ebadb44d921aa20595ffa58ab929e3082d7f3f5529",
+                                                    "recordBytes":  12686
+                                                },
+                     "murmurhash-1.0.15.dist-info":  {
+                                                         "distribution":  "murmurhash",
+                                                         "version":  "1.0.15",
+                                                         "path":  "runtime/booknlp/packages/murmurhash-1.0.15.dist-info",
+                                                         "recordSha256":  "83c34b4d83d111f802fd92b73b5c1f10b3744f616fe7a20e741ff33d9730d7eb",
+                                                         "recordBytes":  1723
+                                                     },
+                     "networkx-3.7.dist-info":  {
+                                                    "distribution":  "networkx",
+                                                    "version":  "3.7",
+                                                    "path":  "runtime/booknlp/packages/networkx-3.7.dist-info",
+                                                    "recordSha256":  "4bb484fd2163c6b74594a75cd0cf0092354e64218ca63b6ac4cab3a51399a22a",
+                                                    "recordBytes":  103014
+                                                },
+                     "numpy-2.5.4.dist-info":  {
+                                                   "distribution":  "numpy",
+                                                   "version":  "2.5.4",
+                                                   "path":  "runtime/booknlp/packages/numpy-2.5.4.dist-info",
+                                                   "recordSha256":  "fcc8c5715d4fba30602874fda708ee93565044a78c5d2795ff5b1e2832615ee4",
+                                                   "recordBytes":  113353
+                                               },
+                     "packaging-26.3.dist-info":  {
+                                                      "distribution":  "packaging",
+                                                      "version":  "26.3",
+                                                      "path":  "runtime/booknlp/packages/packaging-26.3.dist-info",
+                                                      "recordSha256":  "a2cd431afc6ca596c9bf35faf2b902709cad9c48a55d264a71c71e70c6cb2e7a",
+                                                      "recordBytes":  3581
+                                                  },
+                     "preshed-3.0.13.dist-info":  {
+                                                      "distribution":  "preshed",
+                                                      "version":  "3.0.13",
+                                                      "path":  "runtime/booknlp/packages/preshed-3.0.13.dist-info",
+                                                      "recordSha256":  "416047bd06dda84818ef510b33984dc22d57c799fe1bf44a43a1dc27ca720032",
+                                                      "recordBytes":  2395
+                                                  },
+                     "pydantic_core-2.50.1.dist-info":  {
+                                                            "distribution":  "pydantic_core",
+                                                            "version":  "2.50.1",
+                                                            "path":  "runtime/booknlp/packages/pydantic_core-2.50.1.dist-info",
+                                                            "recordSha256":  "10afb9068953441b6f6853b6304730dbccde63335605f723a9d789f292b7611a",
+                                                            "recordBytes":  1228
+                                                        },
+                     "pydantic-2.14.1.dist-info":  {
+                                                       "distribution":  "pydantic",
+                                                       "version":  "2.14.1",
+                                                       "path":  "runtime/booknlp/packages/pydantic-2.14.1.dist-info",
+                                                       "recordSha256":  "eb9328c2db6443ef3d83ad26b2499532d51fe7ae423c1f9b771183f5ab1fda45",
+                                                       "recordBytes":  15439
+                                                   },
+                     "pygments-2.21.0.dist-info":  {
+                                                       "distribution":  "pygments",
+                                                       "version":  "2.21.0",
+                                                       "path":  "runtime/booknlp/packages/pygments-2.21.0.dist-info",
+                                                       "recordSha256":  "bb5bf3456de579e9854ca99539ea58973fc482338b0d1ee2c9f78db3d56da577",
+                                                       "recordBytes":  48126
+                                                   },
+                     "pyyaml-6.0.3.dist-info":  {
+                                                    "distribution":  "pyyaml",
+                                                    "version":  "6.0.3",
+                                                    "path":  "runtime/booknlp/packages/pyyaml-6.0.3.dist-info",
+                                                    "recordSha256":  "ff25f9939487eaabf6e6da28b74a1e419aff9587664e2d17997cf3c207531b41",
+                                                    "recordBytes":  2693
+                                                },
+                     "regex-2026.9.29.dist-info":  {
+                                                       "distribution":  "regex",
+                                                       "version":  "2026.9.29",
+                                                       "path":  "runtime/booknlp/packages/regex-2026.9.29.dist-info",
+                                                       "recordSha256":  "b2e4a745311a052d0fe63df2d84546bc1b0de833319d6fd34e40c27f16f376a2",
+                                                       "recordBytes":  1101
+                                                   },
+                     "requests-2.34.2.dist-info":  {
+                                                       "distribution":  "requests",
+                                                       "version":  "2.34.2",
+                                                       "path":  "runtime/booknlp/packages/requests-2.34.2.dist-info",
+                                                       "recordSha256":  "9fe8a6fba6bb2091ccd8e5c3d279392ba36c03fc42e7854c792c74c98d5b3e91",
+                                                       "recordBytes":  3063
+                                                   },
+                     "rich-15.0.0.dist-info":  {
+                                                   "distribution":  "rich",
+                                                   "version":  "15.0.0",
+                                                   "path":  "runtime/booknlp/packages/rich-15.0.0.dist-info",
+                                                   "recordSha256":  "ee3acd23cbe4ef74867591cee90c13a5f90a59535d839b1cd66d1dd3e6ee50e2",
+                                                   "recordBytes":  13122
+                                               },
+                     "safetensors-0.8.0.dist-info":  {
+                                                         "distribution":  "safetensors",
+                                                         "version":  "0.8.0",
+                                                         "path":  "runtime/booknlp/packages/safetensors-0.8.0.dist-info",
+                                                         "recordSha256":  "8086ad128977617a43215a30c0d096b60f689a34e29221bd07c2a011488c8596",
+                                                         "recordBytes":  1693
+                                                     },
+                     "setuptools-84.2.1.dist-info":  {
+                                                         "distribution":  "setuptools",
+                                                         "version":  "84.2.1",
+                                                         "path":  "runtime/booknlp/packages/setuptools-84.2.1.dist-info",
+                                                         "recordSha256":  "f1e6ca44c82ea5cc815ac9b8be452e30a24ba5f713fce248f649fde1caf9eb2f",
+                                                         "recordBytes":  49541
+                                                     },
+                     "shellingham-1.5.4.dist-info":  {
+                                                         "distribution":  "shellingham",
+                                                         "version":  "1.5.4",
+                                                         "path":  "runtime/booknlp/packages/shellingham-1.5.4.dist-info",
+                                                         "recordSha256":  "4f601f28fc1b92239c2113210f513e3b9c74836511db4021d49c4ccf39aecdfe",
+                                                         "recordBytes":  1525
+                                                     },
+                     "smart_open-8.0.4.dist-info":  {
+                                                        "distribution":  "smart_open",
+                                                        "version":  "8.0.4",
+                                                        "path":  "runtime/booknlp/packages/smart_open-8.0.4.dist-info",
+                                                        "recordSha256":  "cb12d9a7f8c3fc385a31d10b8169ddc000c10f7645fba927c7f814039ca1b806",
+                                                        "recordBytes":  3037
+                                                    },
+                     "spacy_legacy-3.0.12.dist-info":  {
+                                                           "distribution":  "spacy_legacy",
+                                                           "version":  "3.0.12",
+                                                           "path":  "runtime/booknlp/packages/spacy_legacy-3.0.12.dist-info",
+                                                           "recordSha256":  "676862d0443efe6cb7d7727949b2c7bda1174385c02cc3741b5f37ce0afd8098",
+                                                           "recordBytes":  4476
+                                                       },
+                     "spacy_loggers-1.0.5.dist-info":  {
+                                                           "distribution":  "spacy_loggers",
+                                                           "version":  "1.0.5",
+                                                           "path":  "runtime/booknlp/packages/spacy_loggers-1.0.5.dist-info",
+                                                           "recordSha256":  "2e63640383450bb54de652cbedbff733418c7f22808b38e230fc8f5cfa04b2a0",
+                                                           "recordBytes":  2805
+                                                       },
+                     "spacy-3.8.16.dist-info":  {
+                                                    "distribution":  "spacy",
+                                                    "version":  "3.8.16",
+                                                    "path":  "runtime/booknlp/packages/spacy-3.8.16.dist-info",
+                                                    "recordSha256":  "899f6c260f8377c6c38bc83ad853488ba784a11f8ddf527d3f06d6cd08c4d7d2",
+                                                    "recordBytes":  148168
+                                                },
+                     "srsly-2.5.4.dist-info":  {
+                                                   "distribution":  "srsly",
+                                                   "version":  "2.5.4",
+                                                   "path":  "runtime/booknlp/packages/srsly-2.5.4.dist-info",
+                                                   "recordSha256":  "059d5d38c121cac4e6b9f31aac4f4ef692ad71a47cdb69d79caf53ba5707a3b5",
+                                                   "recordBytes":  20428
+                                               },
+                     "sympy-1.14.0.dist-info":  {
+                                                    "distribution":  "sympy",
+                                                    "version":  "1.14.0",
+                                                    "path":  "runtime/booknlp/packages/sympy-1.14.0.dist-info",
+                                                    "recordSha256":  "9ae0005cb20194756e726f091f26f38a9d5642e6a0dc6d59f5704752126b9b86",
+                                                    "recordBytes":  245587
+                                                },
+                     "syntok-1.4.4.dist-info":  {
+                                                    "distribution":  "syntok",
+                                                    "version":  "1.4.4",
+                                                    "path":  "runtime/booknlp/packages/syntok-1.4.4.dist-info",
+                                                    "recordSha256":  "15e2b991f47e723f4b035143f967960bc8dc99ecd221cc19cdc86478d69edda4",
+                                                    "recordBytes":  1341
+                                                },
+                     "thinc-8.3.13.dist-info":  {
+                                                    "distribution":  "thinc",
+                                                    "version":  "8.3.13",
+                                                    "path":  "runtime/booknlp/packages/thinc-8.3.13.dist-info",
+                                                    "recordSha256":  "a0e49fb681edcf27a7e2d5bd8c356675c1041ab0611f96ad181bc95ed2797b39",
+                                                    "recordBytes":  27138
+                                                },
+                     "tokenizers-0.23.3.dist-info":  {
+                                                         "distribution":  "tokenizers",
+                                                         "version":  "0.23.3",
+                                                         "path":  "runtime/booknlp/packages/tokenizers-0.23.3.dist-info",
+                                                         "recordSha256":  "a666e8b5a0fa05e280e5d23106a55a3772753e92fa6d6c7dc87ba039c3da07f3",
+                                                         "recordBytes":  4066
+                                                     },
+                     "torch-2.14.1.dist-info":  {
+                                                    "distribution":  "torch",
+                                                    "version":  "2.14.1",
+                                                    "path":  "runtime/booknlp/packages/torch-2.14.1.dist-info",
+                                                    "recordSha256":  "35e41c456b9815f4671c058e528889ad20bd60c055134489f7cffa3a6fccacfa",
+                                                    "recordBytes":  1469929
+                                                },
+                     "tqdm-4.70.1.dist-info":  {
+                                                   "distribution":  "tqdm",
+                                                   "version":  "4.70.1",
+                                                   "path":  "runtime/booknlp/packages/tqdm-4.70.1.dist-info",
+                                                   "recordSha256":  "b90d94279279cfc4baa5d690d1aaa9969d7ce65254ecaff48c8b8aff37ea3c6f",
+                                                   "recordBytes":  4547
+                                               },
+                     "transformers-5.20.2.dist-info":  {
+                                                           "distribution":  "transformers",
+                                                           "version":  "5.20.2",
+                                                           "path":  "runtime/booknlp/packages/transformers-5.20.2.dist-info",
+                                                           "recordSha256":  "551d46425a06381b0a2ab84e8162be7da8faadd248328787e587b3b7623cff32",
+                                                           "recordBytes":  520040
+                                                       },
+                     "truststore-0.10.5.dist-info":  {
+                                                         "distribution":  "truststore",
+                                                         "version":  "0.10.5",
+                                                         "path":  "runtime/booknlp/packages/truststore-0.10.5.dist-info",
+                                                         "recordSha256":  "72c2f04a4df5dc7d38b1f31a4459ec193563a5d4a5662d88c6aebb5b1af6e44e",
+                                                         "recordBytes":  1278
+                                                     },
+                     "typer-0.27.3.dist-info":  {
+                                                    "distribution":  "typer",
+                                                    "version":  "0.27.3",
+                                                    "path":  "runtime/booknlp/packages/typer-0.27.3.dist-info",
+                                                    "recordSha256":  "4c2060fa098e9d73a54463fb37a266b4e7732b8bb7d0b72061ab33c686dc42cf",
+                                                    "recordBytes":  4991
+                                                },
+                     "typing_extensions-4.16.0.dist-info":  {
+                                                                "distribution":  "typing_extensions",
+                                                                "version":  "4.16.0",
+                                                                "path":  "runtime/booknlp/packages/typing_extensions-4.16.0.dist-info",
+                                                                "recordSha256":  "78f74ed46a377d6e1debed78b3e994ff9cfe02a529d393d7c8ab80989bd25079",
+                                                                "recordBytes":  580
+                                                            },
+                     "typing_inspection-0.4.4.dist-info":  {
+                                                               "distribution":  "typing_inspection",
+                                                               "version":  "0.4.4",
+                                                               "path":  "runtime/booknlp/packages/typing_inspection-0.4.4.dist-info",
+                                                               "recordSha256":  "fdadfc73202e3db8d9a4683df0cb4b75e828e634b84374b7e99b899bc08652ab",
+                                                               "recordBytes":  1076
+                                                           },
+                     "urllib3-2.8.0.dist-info":  {
+                                                     "distribution":  "urllib3",
+                                                     "version":  "2.8.0",
+                                                     "path":  "runtime/booknlp/packages/urllib3-2.8.0.dist-info",
+                                                     "recordSha256":  "5d88c4832d0406a7fd3c000f924b00394c2d7f694b332bc441370d1a7f5fe392",
+                                                     "recordBytes":  5528
+                                                 },
+                     "wasabi-1.1.3.dist-info":  {
+                                                    "distribution":  "wasabi",
+                                                    "version":  "1.1.3",
+                                                    "path":  "runtime/booknlp/packages/wasabi-1.1.3.dist-info",
+                                                    "recordSha256":  "05b3bf38851fd4934f8c3f55d5525861fe5c9b0c7e6b9de7bed336182552a5ef",
+                                                    "recordBytes":  2584
+                                                },
+                     "weasel-1.0.0.dist-info":  {
+                                                    "distribution":  "weasel",
+                                                    "version":  "1.0.0",
+                                                    "path":  "runtime/booknlp/packages/weasel-1.0.0.dist-info",
+                                                    "recordSha256":  "da146b99bbe172bbd7de89797469db700a2ad06f29d6f3be0bb23413a2fdf6c4",
+                                                    "recordBytes":  5635
+                                                },
+                     "wrapt-2.5.1.dist-info":  {
+                                                   "distribution":  "wrapt",
+                                                   "version":  "2.5.1",
+                                                   "path":  "runtime/booknlp/packages/wrapt-2.5.1.dist-info",
+                                                   "recordSha256":  "a77419081a074b9261183edf0c5448645002118e6df51de59d7474e778926035",
+                                                   "recordBytes":  2443
+                                               }
                  },
     "patches":  [
-                    "build/patches/booknlp/strict_load_position_ids.py"
+                    {
+                        "source":  "build/patches/booknlp/strict_load_position_ids.py",
+                        "targets":  [
+                                        {
+                                            "path":  "runtime/booknlp/packages/booknlp/english/entity_tagger.py",
+                                            "sha256":  "f10124c7f58c310c10232294433437b1fe7567a36eb09c77ffaa34bc2ece8e6f",
+                                            "bytes":  6401
+                                        },
+                                        {
+                                            "path":  "runtime/booknlp/packages/booknlp/english/bert_qa.py",
+                                            "sha256":  "46c7ade49ac7cf89d643c2241790e04110d3bb3894724473d786e7deb0239774",
+                                            "bytes":  9980
+                                        },
+                                        {
+                                            "path":  "runtime/booknlp/packages/booknlp/english/litbank_coref.py",
+                                            "sha256":  "6f3bcc7635864d38db3fa55da40af30c1aac6b0725e73c2a90ca9f3b7c0a570d",
+                                            "bytes":  5386
+                                        }
+                                    ]
+                    }
                 ],
     "models":  {
                    "entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model":  {
+                                                                                  "path":  "models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model",
                                                                                   "sha256":  "c67654ac10b3b49371544ccaf8ed76d224f0d274d23f7f7ea09e74f173ddbe06",
                                                                                   "bytes":  311346637
                                                                               },
                    "coref_google_bert_uncased_L-12_H-768_A-12-v1.0.model":  {
+                                                                                "path":  "models/booknlp/big/coref_google_bert_uncased_L-12_H-768_A-12-v1.0.model",
                                                                                 "sha256":  "9b301a05eff4573d34ad2672f310110b716801759470044b07d1979a0dbb50d8",
                                                                                 "bytes":  446250373
                                                                             },
                    "speaker_google_bert_uncased_L-12_H-768_A-12-v1.0.1.model":  {
+                                                                                    "path":  "models/booknlp/big/speaker_google_bert_uncased_L-12_H-768_A-12-v1.0.1.model",
                                                                                     "sha256":  "5f3cdf9880f4f70b3aa0a88a5f4fea78aafaeff52b8f1a4a8712a47939bb1d0d",
                                                                                     "bytes":  438641129
                                                                                 },
+                   "hf_L6_pytorch_model.bin":  {
+                                                   "path":  "models/huggingface/hub/models--google--bert_uncased_L-6_H-768_A-12/snapshots/c132ecc85d3d73b460b741cc50aa9ed18446c335/pytorch_model.bin",
+                                                   "sha256":  "58058a678878a286bab61eb65b4df352a7a542358143f3518bb82d84e495d2d3",
+                                                   "bytes":  270341459
+                                               },
                    "hf_L6_config.json":  {
+                                             "path":  "models/huggingface/hub/models--google--bert_uncased_L-6_H-768_A-12/snapshots/c132ecc85d3d73b460b741cc50aa9ed18446c335/config.json",
                                              "sha256":  "701910395dc211b902e685089657ccb437ad4f8a7a6b3cae708f7030fc12ba73",
                                              "bytes":  384
                                          },
                    "hf_L6_vocab.txt":  {
+                                           "path":  "models/huggingface/hub/models--google--bert_uncased_L-6_H-768_A-12/snapshots/c132ecc85d3d73b460b741cc50aa9ed18446c335/vocab.txt",
                                            "sha256":  "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3",
                                            "bytes":  231508
                                        },
-                   "hf_L6_pytorch_model.bin":  {
-                                                   "sha256":  "58058a678878a286bab61eb65b4df352a7a542358143f3518bb82d84e495d2d3",
-                                                   "bytes":  270341459
-                                               },
+                   "hf_L12_pytorch_model.bin":  {
+                                                    "path":  "models/huggingface/hub/models--google--bert_uncased_L-12_H-768_A-12/snapshots/cc478efa3482fefe275eb2733363db9713d499ef/pytorch_model.bin",
+                                                    "sha256":  "874977abfe5eb5c3c1ce5156314da7ee75b00661556b94fc7167201860dd489a",
+                                                    "bytes":  440472395
+                                                },
                    "hf_L12_config.json":  {
+                                              "path":  "models/huggingface/hub/models--google--bert_uncased_L-12_H-768_A-12/snapshots/cc478efa3482fefe275eb2733363db9713d499ef/config.json",
                                               "sha256":  "887ee20f3594eacdd08318d1c096014389dca4672e3041892916abd17a80c90c",
                                               "bytes":  385
                                           },
                    "hf_L12_vocab.txt":  {
+                                            "path":  "models/huggingface/hub/models--google--bert_uncased_L-12_H-768_A-12/snapshots/cc478efa3482fefe275eb2733363db9713d499ef/vocab.txt",
                                             "sha256":  "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3",
                                             "bytes":  231508
-                                        },
-                   "hf_L12_pytorch_model.bin":  {
-                                                    "sha256":  "874977abfe5eb5c3c1ce5156314da7ee75b00661556b94fc7167201860dd489a",
-                                                    "bytes":  440472395
-                                                }
+                                        }
                },
     "spacyModel":  {
                        "name":  "en_core_web_sm-3.8.0",
                        "wheel":  "en_core_web_sm-3.8.0-py3-none-any.whl",
                        "sha256":  "1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85",
-                       "loadedVia":  "explicit model location models/spacy/en_core_web_sm"
+                       "loadedVia":  "explicit model location models/spacy/en_core_web_sm",
+                       "path":  "models/spacy/en_core_web_sm"
                    },
     "layout":  {
                    "runtime":  "runtime/booknlp (embeddable CPython, packages, native DLLs)",
@@ -132,5 +542,643 @@
                    "checkpoints":  "models/booknlp/big",
                    "huggingface":  "models/huggingface (offline refs/snapshots cache)",
                    "spacy":  "models/spacy/en_core_web_sm"
-               }
+               },
+    "pins":  [
+                 {
+                     "path":  "runtime/booknlp/python.exe",
+                     "bytes":  104952,
+                     "sha256":  "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+                     "what":  "interpreter python.exe"
+                 },
+                 {
+                     "path":  "runtime/booknlp/python312._pth",
+                     "bytes":  48,
+                     "sha256":  "3b21e8b93c2627038b7dadf40d49952f985c514ce043ab2c29c73901f5eda192",
+                     "what":  "interpreter ._pth (no import site)"
+                 },
+                 {
+                     "path":  "runtime/booknlp/vcruntime140.dll",
+                     "bytes":  120400,
+                     "sha256":  "052ad6a20d375957e82aa6a3c441ea548d89be0981516ca7eb306e063d5027f4",
+                     "what":  "native DLL vcruntime140.dll"
+                 },
+                 {
+                     "path":  "runtime/booknlp/vcruntime140_1.dll",
+                     "bytes":  49776,
+                     "sha256":  "6a99bc0128e0c7d6cbbf615fcc26909565e17d4ca3451b97f8987f9c6acbc6c8",
+                     "what":  "native DLL vcruntime140_1.dll"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/annotated_doc-0.0.5.dist-info/RECORD",
+                     "bytes":  868,
+                     "sha256":  "fcf4349c991a1d7052ef1648bc52ac31cc9322856d65512cbd7c186844054185",
+                     "what":  "package RECORD: annotated_doc 0.0.5"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/annotated_types-0.8.0.dist-info/RECORD",
+                     "bytes":  802,
+                     "sha256":  "906944aac6c7f85a4ebedde03e8fc1fcc2e4b99ec400b60bc088c9ae321d2c82",
+                     "what":  "package RECORD: annotated_types 0.8.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/anyio-4.15.1.dist-info/RECORD",
+                     "bytes":  6796,
+                     "sha256":  "355dd9cacd66cf28a25030f5380ac56a5cb6cbd8086423ccf1a46433d420f763",
+                     "what":  "package RECORD: anyio 4.15.1"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/blis-1.3.3.dist-info/RECORD",
+                     "bytes":  2137,
+                     "sha256":  "61a09b6e1f2afd8e37511136bf75037ec0747b25bb298cee303e59bab1742150",
+                     "what":  "package RECORD: blis 1.3.3"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/booknlp-1.0.8.dist-info/RECORD",
+                     "bytes":  4299,
+                     "sha256":  "ac33a4ed5d13edad7bbf104180d7ccc9e6541e3af62a42159e4354bdf148ed11",
+                     "what":  "package RECORD: booknlp 1.0.8"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/catalogue-2.0.10.dist-info/RECORD",
+                     "bytes":  1345,
+                     "sha256":  "542b8bcd602683315265b87ae3ed09ca8b99d7a6a0f3bb0181796eca4b34a0a9",
+                     "what":  "package RECORD: catalogue 2.0.10"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/certifi-2026.10.19.dist-info/RECORD",
+                     "bytes":  1307,
+                     "sha256":  "6f3a3a18211e24dab989773ffc250811934cec844767097dd41ec0443ce6c69b",
+                     "what":  "package RECORD: certifi 2026.10.19"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/charset_normalizer-3.5.2.dist-info/RECORD",
+                     "bytes":  2765,
+                     "sha256":  "652d3eb6a79ce74bd6214bcdfb80a6b352080b9e1b2482e847a538eb47513163",
+                     "what":  "package RECORD: charset_normalizer 3.5.2"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/click-8.5.0.dist-info/RECORD",
+                     "bytes":  2533,
+                     "sha256":  "43d8bb1ce44dea5d9423b7eae1d6ba911974425b96acc170b036e1655a901e10",
+                     "what":  "package RECORD: click 8.5.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/cloudpathlib-0.26.0.dist-info/RECORD",
+                     "bytes":  4728,
+                     "sha256":  "668452fee59b96fc0f55f6d4918469067ff6e9d7e5b06cc0f1d27677fef952fa",
+                     "what":  "package RECORD: cloudpathlib 0.26.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/colorama-0.4.6.dist-info/RECORD",
+                     "bytes":  2174,
+                     "sha256":  "24ecf55e9e177d90edaf7e688cc0d1944d32d35027e53f2c51d076cb9f4e103d",
+                     "what":  "package RECORD: colorama 0.4.6"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/confection-1.3.3.dist-info/RECORD",
+                     "bytes":  1855,
+                     "sha256":  "fc7b6bebd5b6d43b199a5ee13e22cf2d8b6a9a639d9b028f41611aaf5db5b8c1",
+                     "what":  "package RECORD: confection 1.3.3"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/cymem-2.0.13.dist-info/RECORD",
+                     "bytes":  1291,
+                     "sha256":  "4443b572e8fe2d9daefb0e2e3ca35e430fdca842f0e2d03f2463db456a2f8d0b",
+                     "what":  "package RECORD: cymem 2.0.13"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/filelock-4.2.4.dist-info/RECORD",
+                     "bytes":  3487,
+                     "sha256":  "189080b8e2c4639557fc69fd64f862db4b09411db1840904b59b78819fa27295",
+                     "what":  "package RECORD: filelock 4.2.4"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/fsspec-2026.9.0.dist-info/RECORD",
+                     "bytes":  8457,
+                     "sha256":  "ad06cc55ee7a2f52c7799fbd41788af9edbc1eba223e1df398998d44874924db",
+                     "what":  "package RECORD: fsspec 2026.9.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/h11-0.16.0.dist-info/RECORD",
+                     "bytes":  1830,
+                     "sha256":  "ac020206998e31ee6a749a207c7746245805e64814bb88642302a572f557fb24",
+                     "what":  "package RECORD: h11 0.16.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/hf_xet-1.7.0.dist-info/RECORD",
+                     "bytes":  701,
+                     "sha256":  "f362d167a25c4495b30ed20ecfc193260da73e37308b0b84dc454f08ee15770a",
+                     "what":  "package RECORD: hf_xet 1.7.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/httpcore-1.0.9.dist-info/RECORD",
+                     "bytes":  4762,
+                     "sha256":  "b2dabdfa67b814f4441d3ff8ccb37ffb2f6262970d605b49115641e382c9745f",
+                     "what":  "package RECORD: httpcore 1.0.9"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/httpcore2-2.16.0.dist-info/RECORD",
+                     "bytes":  4837,
+                     "sha256":  "24c15ca785e0a44066cad3ba9431c9f85a1e10b74e001cdf04113c7eedeee90e",
+                     "what":  "package RECORD: httpcore2 2.16.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/httpx-0.28.1.dist-info/RECORD",
+                     "bytes":  3526,
+                     "sha256":  "36004769abbec8c71bf0875b2582c72d9d03c9d1c115f8f5b01d8db07ab765fd",
+                     "what":  "package RECORD: httpx 0.28.1"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/httpx2-2.16.0.dist-info/RECORD",
+                     "bytes":  4663,
+                     "sha256":  "300598a8b126071af2c64281459ab3083b8a859bc394ce549df0eb1975576dd0",
+                     "what":  "package RECORD: httpx2 2.16.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/huggingface_hub-2.2.0.dist-info/RECORD",
+                     "bytes":  31793,
+                     "sha256":  "b5923a6f480192eb99696cea772b2eabae2d0a70d9beca10d19b3be451d6950f",
+                     "what":  "package RECORD: huggingface_hub 2.2.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/idna-3.20.dist-info/RECORD",
+                     "bytes":  1789,
+                     "sha256":  "c10ab7616f5ec7589ea43ba7a82eec51698eccd9248e5e197182ca0d8297b813",
+                     "what":  "package RECORD: idna 3.20"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/jinja2-3.1.6.dist-info/RECORD",
+                     "bytes":  3619,
+                     "sha256":  "1bb3b46d00f55f63d24c3a34a7f955ef6692d4691217a53b15261769607f9f7c",
+                     "what":  "package RECORD: jinja2 3.1.6"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/markdown_it_py-4.2.0.dist-info/RECORD",
+                     "bytes":  10851,
+                     "sha256":  "b703b111af01f3a72e8a9b6a3661e87eee8858951c7597d76d1975146875ba96",
+                     "what":  "package RECORD: markdown_it_py 4.2.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/markupsafe-3.0.4.dist-info/RECORD",
+                     "bytes":  1104,
+                     "sha256":  "4fb848896dddbef0cb0421320e55ab2855fabfe2dc7d9667d3ecea106620e031",
+                     "what":  "package RECORD: markupsafe 3.0.4"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/mdurl-0.1.2.dist-info/RECORD",
+                     "bytes":  1152,
+                     "sha256":  "a3797f66c73175d124fc5a6bee5088b8da9437dc3a71d54d407cf8812bac0de1",
+                     "what":  "package RECORD: mdurl 0.1.2"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/mpmath-1.3.0.dist-info/RECORD",
+                     "bytes":  12686,
+                     "sha256":  "89869bb99d259b6078aa20ebadb44d921aa20595ffa58ab929e3082d7f3f5529",
+                     "what":  "package RECORD: mpmath 1.3.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/murmurhash-1.0.15.dist-info/RECORD",
+                     "bytes":  1723,
+                     "sha256":  "83c34b4d83d111f802fd92b73b5c1f10b3744f616fe7a20e741ff33d9730d7eb",
+                     "what":  "package RECORD: murmurhash 1.0.15"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/networkx-3.7.dist-info/RECORD",
+                     "bytes":  103014,
+                     "sha256":  "4bb484fd2163c6b74594a75cd0cf0092354e64218ca63b6ac4cab3a51399a22a",
+                     "what":  "package RECORD: networkx 3.7"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/numpy-2.5.4.dist-info/RECORD",
+                     "bytes":  113353,
+                     "sha256":  "fcc8c5715d4fba30602874fda708ee93565044a78c5d2795ff5b1e2832615ee4",
+                     "what":  "package RECORD: numpy 2.5.4"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/packaging-26.3.dist-info/RECORD",
+                     "bytes":  3581,
+                     "sha256":  "a2cd431afc6ca596c9bf35faf2b902709cad9c48a55d264a71c71e70c6cb2e7a",
+                     "what":  "package RECORD: packaging 26.3"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/preshed-3.0.13.dist-info/RECORD",
+                     "bytes":  2395,
+                     "sha256":  "416047bd06dda84818ef510b33984dc22d57c799fe1bf44a43a1dc27ca720032",
+                     "what":  "package RECORD: preshed 3.0.13"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/pydantic_core-2.50.1.dist-info/RECORD",
+                     "bytes":  1228,
+                     "sha256":  "10afb9068953441b6f6853b6304730dbccde63335605f723a9d789f292b7611a",
+                     "what":  "package RECORD: pydantic_core 2.50.1"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/pydantic-2.14.1.dist-info/RECORD",
+                     "bytes":  15439,
+                     "sha256":  "eb9328c2db6443ef3d83ad26b2499532d51fe7ae423c1f9b771183f5ab1fda45",
+                     "what":  "package RECORD: pydantic 2.14.1"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/pygments-2.21.0.dist-info/RECORD",
+                     "bytes":  48126,
+                     "sha256":  "bb5bf3456de579e9854ca99539ea58973fc482338b0d1ee2c9f78db3d56da577",
+                     "what":  "package RECORD: pygments 2.21.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/pyyaml-6.0.3.dist-info/RECORD",
+                     "bytes":  2693,
+                     "sha256":  "ff25f9939487eaabf6e6da28b74a1e419aff9587664e2d17997cf3c207531b41",
+                     "what":  "package RECORD: pyyaml 6.0.3"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/regex-2026.9.29.dist-info/RECORD",
+                     "bytes":  1101,
+                     "sha256":  "b2e4a745311a052d0fe63df2d84546bc1b0de833319d6fd34e40c27f16f376a2",
+                     "what":  "package RECORD: regex 2026.9.29"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/requests-2.34.2.dist-info/RECORD",
+                     "bytes":  3063,
+                     "sha256":  "9fe8a6fba6bb2091ccd8e5c3d279392ba36c03fc42e7854c792c74c98d5b3e91",
+                     "what":  "package RECORD: requests 2.34.2"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/rich-15.0.0.dist-info/RECORD",
+                     "bytes":  13122,
+                     "sha256":  "ee3acd23cbe4ef74867591cee90c13a5f90a59535d839b1cd66d1dd3e6ee50e2",
+                     "what":  "package RECORD: rich 15.0.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/safetensors-0.8.0.dist-info/RECORD",
+                     "bytes":  1693,
+                     "sha256":  "8086ad128977617a43215a30c0d096b60f689a34e29221bd07c2a011488c8596",
+                     "what":  "package RECORD: safetensors 0.8.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/setuptools-84.2.1.dist-info/RECORD",
+                     "bytes":  49541,
+                     "sha256":  "f1e6ca44c82ea5cc815ac9b8be452e30a24ba5f713fce248f649fde1caf9eb2f",
+                     "what":  "package RECORD: setuptools 84.2.1"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/shellingham-1.5.4.dist-info/RECORD",
+                     "bytes":  1525,
+                     "sha256":  "4f601f28fc1b92239c2113210f513e3b9c74836511db4021d49c4ccf39aecdfe",
+                     "what":  "package RECORD: shellingham 1.5.4"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/smart_open-8.0.4.dist-info/RECORD",
+                     "bytes":  3037,
+                     "sha256":  "cb12d9a7f8c3fc385a31d10b8169ddc000c10f7645fba927c7f814039ca1b806",
+                     "what":  "package RECORD: smart_open 8.0.4"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/spacy_legacy-3.0.12.dist-info/RECORD",
+                     "bytes":  4476,
+                     "sha256":  "676862d0443efe6cb7d7727949b2c7bda1174385c02cc3741b5f37ce0afd8098",
+                     "what":  "package RECORD: spacy_legacy 3.0.12"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/spacy_loggers-1.0.5.dist-info/RECORD",
+                     "bytes":  2805,
+                     "sha256":  "2e63640383450bb54de652cbedbff733418c7f22808b38e230fc8f5cfa04b2a0",
+                     "what":  "package RECORD: spacy_loggers 1.0.5"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/spacy-3.8.16.dist-info/RECORD",
+                     "bytes":  148168,
+                     "sha256":  "899f6c260f8377c6c38bc83ad853488ba784a11f8ddf527d3f06d6cd08c4d7d2",
+                     "what":  "package RECORD: spacy 3.8.16"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/srsly-2.5.4.dist-info/RECORD",
+                     "bytes":  20428,
+                     "sha256":  "059d5d38c121cac4e6b9f31aac4f4ef692ad71a47cdb69d79caf53ba5707a3b5",
+                     "what":  "package RECORD: srsly 2.5.4"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/sympy-1.14.0.dist-info/RECORD",
+                     "bytes":  245587,
+                     "sha256":  "9ae0005cb20194756e726f091f26f38a9d5642e6a0dc6d59f5704752126b9b86",
+                     "what":  "package RECORD: sympy 1.14.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/syntok-1.4.4.dist-info/RECORD",
+                     "bytes":  1341,
+                     "sha256":  "15e2b991f47e723f4b035143f967960bc8dc99ecd221cc19cdc86478d69edda4",
+                     "what":  "package RECORD: syntok 1.4.4"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/thinc-8.3.13.dist-info/RECORD",
+                     "bytes":  27138,
+                     "sha256":  "a0e49fb681edcf27a7e2d5bd8c356675c1041ab0611f96ad181bc95ed2797b39",
+                     "what":  "package RECORD: thinc 8.3.13"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/tokenizers-0.23.3.dist-info/RECORD",
+                     "bytes":  4066,
+                     "sha256":  "a666e8b5a0fa05e280e5d23106a55a3772753e92fa6d6c7dc87ba039c3da07f3",
+                     "what":  "package RECORD: tokenizers 0.23.3"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/torch-2.14.1.dist-info/RECORD",
+                     "bytes":  1469929,
+                     "sha256":  "35e41c456b9815f4671c058e528889ad20bd60c055134489f7cffa3a6fccacfa",
+                     "what":  "package RECORD: torch 2.14.1"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/tqdm-4.70.1.dist-info/RECORD",
+                     "bytes":  4547,
+                     "sha256":  "b90d94279279cfc4baa5d690d1aaa9969d7ce65254ecaff48c8b8aff37ea3c6f",
+                     "what":  "package RECORD: tqdm 4.70.1"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/transformers-5.20.2.dist-info/RECORD",
+                     "bytes":  520040,
+                     "sha256":  "551d46425a06381b0a2ab84e8162be7da8faadd248328787e587b3b7623cff32",
+                     "what":  "package RECORD: transformers 5.20.2"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/truststore-0.10.5.dist-info/RECORD",
+                     "bytes":  1278,
+                     "sha256":  "72c2f04a4df5dc7d38b1f31a4459ec193563a5d4a5662d88c6aebb5b1af6e44e",
+                     "what":  "package RECORD: truststore 0.10.5"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/typer-0.27.3.dist-info/RECORD",
+                     "bytes":  4991,
+                     "sha256":  "4c2060fa098e9d73a54463fb37a266b4e7732b8bb7d0b72061ab33c686dc42cf",
+                     "what":  "package RECORD: typer 0.27.3"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/typing_extensions-4.16.0.dist-info/RECORD",
+                     "bytes":  580,
+                     "sha256":  "78f74ed46a377d6e1debed78b3e994ff9cfe02a529d393d7c8ab80989bd25079",
+                     "what":  "package RECORD: typing_extensions 4.16.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/typing_inspection-0.4.4.dist-info/RECORD",
+                     "bytes":  1076,
+                     "sha256":  "fdadfc73202e3db8d9a4683df0cb4b75e828e634b84374b7e99b899bc08652ab",
+                     "what":  "package RECORD: typing_inspection 0.4.4"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/urllib3-2.8.0.dist-info/RECORD",
+                     "bytes":  5528,
+                     "sha256":  "5d88c4832d0406a7fd3c000f924b00394c2d7f694b332bc441370d1a7f5fe392",
+                     "what":  "package RECORD: urllib3 2.8.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/wasabi-1.1.3.dist-info/RECORD",
+                     "bytes":  2584,
+                     "sha256":  "05b3bf38851fd4934f8c3f55d5525861fe5c9b0c7e6b9de7bed336182552a5ef",
+                     "what":  "package RECORD: wasabi 1.1.3"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/weasel-1.0.0.dist-info/RECORD",
+                     "bytes":  5635,
+                     "sha256":  "da146b99bbe172bbd7de89797469db700a2ad06f29d6f3be0bb23413a2fdf6c4",
+                     "what":  "package RECORD: weasel 1.0.0"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/wrapt-2.5.1.dist-info/RECORD",
+                     "bytes":  2443,
+                     "sha256":  "a77419081a074b9261183edf0c5448645002118e6df51de59d7474e778926035",
+                     "what":  "package RECORD: wrapt 2.5.1"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/booknlp/english/entity_tagger.py",
+                     "bytes":  6401,
+                     "sha256":  "f10124c7f58c310c10232294433437b1fe7567a36eb09c77ffaa34bc2ece8e6f",
+                     "what":  "owned patched file booknlp/english/entity_tagger.py"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/booknlp/english/bert_qa.py",
+                     "bytes":  9980,
+                     "sha256":  "46c7ade49ac7cf89d643c2241790e04110d3bb3894724473d786e7deb0239774",
+                     "what":  "owned patched file booknlp/english/bert_qa.py"
+                 },
+                 {
+                     "path":  "runtime/booknlp/packages/booknlp/english/litbank_coref.py",
+                     "bytes":  5386,
+                     "sha256":  "6f3bcc7635864d38db3fa55da40af30c1aac6b0725e73c2a90ca9f3b7c0a570d",
+                     "what":  "owned patched file booknlp/english/litbank_coref.py"
+                 },
+                 {
+                     "path":  "models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model",
+                     "bytes":  311346637,
+                     "sha256":  "c67654ac10b3b49371544ccaf8ed76d224f0d274d23f7f7ea09e74f173ddbe06",
+                     "what":  "BookNLP checkpoint entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model"
+                 },
+                 {
+                     "path":  "models/booknlp/big/coref_google_bert_uncased_L-12_H-768_A-12-v1.0.model",
+                     "bytes":  446250373,
+                     "sha256":  "9b301a05eff4573d34ad2672f310110b716801759470044b07d1979a0dbb50d8",
+                     "what":  "BookNLP checkpoint coref_google_bert_uncased_L-12_H-768_A-12-v1.0.model"
+                 },
+                 {
+                     "path":  "models/booknlp/big/speaker_google_bert_uncased_L-12_H-768_A-12-v1.0.1.model",
+                     "bytes":  438641129,
+                     "sha256":  "5f3cdf9880f4f70b3aa0a88a5f4fea78aafaeff52b8f1a4a8712a47939bb1d0d",
+                     "what":  "BookNLP checkpoint speaker_google_bert_uncased_L-12_H-768_A-12-v1.0.1.model"
+                 },
+                 {
+                     "path":  "models/huggingface/hub/models--google--bert_uncased_L-6_H-768_A-12/snapshots/c132ecc85d3d73b460b741cc50aa9ed18446c335/pytorch_model.bin",
+                     "bytes":  270341459,
+                     "sha256":  "58058a678878a286bab61eb65b4df352a7a542358143f3518bb82d84e495d2d3",
+                     "what":  "HF snapshot hf_L6_pytorch_model.bin"
+                 },
+                 {
+                     "path":  "models/huggingface/hub/models--google--bert_uncased_L-6_H-768_A-12/snapshots/c132ecc85d3d73b460b741cc50aa9ed18446c335/config.json",
+                     "bytes":  384,
+                     "sha256":  "701910395dc211b902e685089657ccb437ad4f8a7a6b3cae708f7030fc12ba73",
+                     "what":  "HF snapshot hf_L6_config.json"
+                 },
+                 {
+                     "path":  "models/huggingface/hub/models--google--bert_uncased_L-6_H-768_A-12/snapshots/c132ecc85d3d73b460b741cc50aa9ed18446c335/vocab.txt",
+                     "bytes":  231508,
+                     "sha256":  "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3",
+                     "what":  "HF snapshot hf_L6_vocab.txt"
+                 },
+                 {
+                     "path":  "models/huggingface/hub/models--google--bert_uncased_L-12_H-768_A-12/snapshots/cc478efa3482fefe275eb2733363db9713d499ef/pytorch_model.bin",
+                     "bytes":  440472395,
+                     "sha256":  "874977abfe5eb5c3c1ce5156314da7ee75b00661556b94fc7167201860dd489a",
+                     "what":  "HF snapshot hf_L12_pytorch_model.bin"
+                 },
+                 {
+                     "path":  "models/huggingface/hub/models--google--bert_uncased_L-12_H-768_A-12/snapshots/cc478efa3482fefe275eb2733363db9713d499ef/config.json",
+                     "bytes":  385,
+                     "sha256":  "887ee20f3594eacdd08318d1c096014389dca4672e3041892916abd17a80c90c",
+                     "what":  "HF snapshot hf_L12_config.json"
+                 },
+                 {
+                     "path":  "models/huggingface/hub/models--google--bert_uncased_L-12_H-768_A-12/snapshots/cc478efa3482fefe275eb2733363db9713d499ef/vocab.txt",
+                     "bytes":  231508,
+                     "sha256":  "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3",
+                     "what":  "HF snapshot hf_L12_vocab.txt"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/__init__.py",
+                     "bytes":  237,
+                     "sha256":  "c8eb57079c03fc4157c227f641781fbcb3e9d11439abe1bf0b72e4c0fa78a38d",
+                     "what":  "spaCy pipeline file __init__.py"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/accuracy.json",
+                     "bytes":  6341,
+                     "sha256":  "e7572d7f2f3c18e9921471f9d0b3424f8cf7f1a909ae484fa10b780a13f4c676",
+                     "what":  "spaCy pipeline file accuracy.json"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/attribute_ruler/patterns",
+                     "bytes":  14735,
+                     "sha256":  "f8b97f7ebef9b8536bba5f0fc1e73af6183563e96e2325bcbb021b8c6dbc6683",
+                     "what":  "spaCy pipeline file attribute_ruler/patterns"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/config.cfg",
+                     "bytes":  5527,
+                     "sha256":  "65c545ca2da5bd4b87b22d4917318605360b37dee6ed6b18516a036f87319f79",
+                     "what":  "spaCy pipeline file config.cfg"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/lemmatizer/lookups/lookups.bin",
+                     "bytes":  972893,
+                     "sha256":  "eb64f40c0f8396d1762730c0ddf4dad2a52d138f5a389f71a1a1d088173b7737",
+                     "what":  "spaCy pipeline file lemmatizer/lookups/lookups.bin"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/LICENSE",
+                     "bytes":  1056,
+                     "sha256":  "3933c176979b68bc6d0bcc902c7d6c130f1d127f476f17ba5cdba8d99cfd0012",
+                     "what":  "spaCy pipeline file LICENSE"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/LICENSES_SOURCES",
+                     "bytes":  2347,
+                     "sha256":  "20d9dfacd215112251f15341edd1a47b1f98bf393a212f10f194ffdc7ee98a90",
+                     "what":  "spaCy pipeline file LICENSES_SOURCES"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/meta.json",
+                     "bytes":  10106,
+                     "sha256":  "7456349002fa8cf31111051bd37fdbea67a1b7f7a0a60ce235466f98a6758125",
+                     "what":  "spaCy pipeline file meta.json"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/ner/cfg",
+                     "bytes":  221,
+                     "sha256":  "a7172edadafba9f472e9ac0f2660eec04b6405e471be9e20267b79c67288d22d",
+                     "what":  "spaCy pipeline file ner/cfg"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/ner/model",
+                     "bytes":  6154601,
+                     "sha256":  "cd93e9ca9126c69f1d10a1039ef67c3d9ec1223b44d079856705970f0f19ff4e",
+                     "what":  "spaCy pipeline file ner/model"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/ner/moves",
+                     "bytes":  1064,
+                     "sha256":  "d82b13473ebd33e0396004dd22f00c71fe3c1251742bf1f7c4554f23fd3b0af4",
+                     "what":  "spaCy pipeline file ner/moves"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/parser/cfg",
+                     "bytes":  222,
+                     "sha256":  "e2a240ef01f95e58f5dd4c9d6e90d61f597b8d998966570d3009dd81e8879780",
+                     "what":  "spaCy pipeline file parser/cfg"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/parser/model",
+                     "bytes":  319909,
+                     "sha256":  "e0098910535a863d430082ece57455d5fa071cd4ca3a0054e80582076c752b1e",
+                     "what":  "spaCy pipeline file parser/model"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/parser/moves",
+                     "bytes":  1571,
+                     "sha256":  "ec41318c32eb7f9e4d8f050b2e8466ee67954d2d3455c1aec73abf46c82dd67f",
+                     "what":  "spaCy pipeline file parser/moves"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/README.md",
+                     "bytes":  2587,
+                     "sha256":  "91b0ed1742ea0803034b4d769c4536e88d9d4da7808d833f2a804b6c54aae220",
+                     "what":  "spaCy pipeline file README.md"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/senter/cfg",
+                     "bytes":  23,
+                     "sha256":  "2a4db4a729b6469da1f87d71cc7cd3ed2a73360cc85326821e850836c4671103",
+                     "what":  "spaCy pipeline file senter/cfg"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/senter/model",
+                     "bytes":  197089,
+                     "sha256":  "b69e7174a0b6307739adec3c8053ac45fdbad7171c4d3d8bfcd9713ecbc01f8c",
+                     "what":  "spaCy pipeline file senter/model"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/tagger/cfg",
+                     "bytes":  615,
+                     "sha256":  "d484c3d9391f37bf9c727aa2eb4c477a24cb103020f95e52dc37842818b50118",
+                     "what":  "spaCy pipeline file tagger/cfg"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/tagger/model",
+                     "bytes":  19829,
+                     "sha256":  "1ec3d93f38cebe172f2b5c89d84be72856ce42c8f1a64f1699f1d98a771f36b7",
+                     "what":  "spaCy pipeline file tagger/model"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/tok2vec/cfg",
+                     "bytes":  4,
+                     "sha256":  "f8a5a26e3056eb6fb06deeb3dbccfd88ae74900200c98c70b5966bbb7ec9d4de",
+                     "what":  "spaCy pipeline file tok2vec/cfg"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/tok2vec/model",
+                     "bytes":  6269370,
+                     "sha256":  "e84fc06eb319c94d28e460fc334e292120b01f18baa5dc8b50c977459820a090",
+                     "what":  "spaCy pipeline file tok2vec/model"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/tokenizer",
+                     "bytes":  77066,
+                     "sha256":  "b014e8bba4958b120af2d0c1c63eabb7c00379f2bacaf10df7c5325efd2ea467",
+                     "what":  "spaCy pipeline file tokenizer"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/vocab/key2row",
+                     "bytes":  1,
+                     "sha256":  "76be8b528d0075f7aae98d6fa57a6d3c83ae480a8469e668d7b0af968995ac71",
+                     "what":  "spaCy pipeline file vocab/key2row"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/vocab/lookups.bin",
+                     "bytes":  70040,
+                     "sha256":  "fce9c883c56165f29573cc938c2a1c9d417ac61bd8f56b671dd5f7996de70682",
+                     "what":  "spaCy pipeline file vocab/lookups.bin"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/vocab/strings.json",
+                     "bytes":  1103983,
+                     "sha256":  "b1966d1f07a05b68576df07f43f40203b4e11124ad82cc839e8312ad8d7fdae7",
+                     "what":  "spaCy pipeline file vocab/strings.json"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/vocab/vectors",
+                     "bytes":  128,
+                     "sha256":  "14772b683e726436d5948ad3fff2b43d036ef2ebbe3458aafed6004e05a40706",
+                     "what":  "spaCy pipeline file vocab/vectors"
+                 },
+                 {
+                     "path":  "models/spacy/en_core_web_sm/vocab/vectors.cfg",
+                     "bytes":  22,
+                     "sha256":  "ff4359091952c8cd16f1f0482f5770fb82d1707368d5cca3c46aa501f552e3c5",
+                     "what":  "spaCy pipeline file vocab/vectors.cfg"
+                 }
+             ]
 }

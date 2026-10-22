@@ -27,6 +27,20 @@ class NormalizationError(Exception):
     pass
 
 
+def _identity_key(character):
+    """Rank key: descending passage count, then numeric identity ascending, then the id string.
+
+    BookNLP cluster ids are numbers, so ties must break numerically (8 before 23 before 31),
+    never lexicographically; non-numeric ids sort after every numeric one, then ordinally.
+    """
+    char_id = character["character_id"]
+    try:
+        numeric = int(char_id)
+    except ValueError:
+        return (1, 0, char_id)
+    return (0, numeric, "")
+
+
 def _read_tsv(path):
     with open(path, encoding="utf-8") as stream:
         return [line.rstrip("\n").split("\t") for line in stream if line.strip()]
@@ -95,7 +109,7 @@ def build_result(input_path, output_dir, book_id):
             continue  # header: quote_start quote_end mention_start mention_end mention_phrase char_id quote
         if len(row) < 7:
             raise NormalizationError("quotes row with %d columns: %r" % (len(row), row))
-        quote_start, quote_end, char_id, quote_text = row[0], row[1], row[5], row[6]
+        quote_start, quote_end, char_id = row[0], row[1], row[5]
         if char_id == UNATTRIBUTED:
             continue
         start = token_offsets[int(quote_start)][0]
@@ -114,7 +128,9 @@ def build_result(input_path, output_dir, book_id):
             "char_end": converters[chapter_index](local_end),
         })
         if len(samples[char_id]) < MAX_SAMPLES:
-            samples[char_id].append(quote_text)
+            # The sample is the exact source text of the mapped span, never the tokenizer's
+            # re-spaced quote column: readers see the book's own characters and spacing.
+            samples[char_id].append(texts[chapter_index][local_start:local_end])
 
     names = {}
     if os.path.isfile(book_path):
@@ -138,5 +154,5 @@ def build_result(input_path, output_dir, book_id):
             "spans": spans.get(char_id, []),
         })
 
-    characters.sort(key=lambda character: (-character["passage_count"], character["character_id"]))
+    characters.sort(key=_identity_key)
     return {"protocol_version": 1, "characters": characters}
