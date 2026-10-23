@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
 using Microsoft.Win32;
+using StoneText.App.Edge;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
 
@@ -11,26 +12,32 @@ public partial class MainWindow : Window
     private readonly MainWindowViewModel _model;
     private bool _drainingAnalysisForClose;
 
-    public MainWindow(BookWorkflow workflow)
+    public MainWindow(BookWorkflow workflow, EdgeProvider edgeProvider)
     {
         InitializeComponent();
-        _model = new MainWindowViewModel(workflow, action => Dispatcher.Invoke(action));
+        _model = new MainWindowViewModel(workflow, edgeProvider, action => Dispatcher.Invoke(action));
         _model.PickEpubPath = PickEpubPath;
         _model.ImportFailed += message =>
             MessageBox.Show(this, message, "StoneText", MessageBoxButton.OK, MessageBoxImage.Error);
         _model.AnalysisFailed += message =>
             MessageBox.Show(this, message, "StoneText", MessageBoxButton.OK, MessageBoxImage.Error);
+        _model.Casting.PreviewFailed += message =>
+            MessageBox.Show(this, message, "StoneText", MessageBoxButton.OK, MessageBoxImage.Error);
+        _model.Casting.RefreshFailed += message =>
+            MessageBox.Show(this, message, "StoneText", MessageBoxButton.OK, MessageBoxImage.Error);
         DataContext = _model;
     }
 
     /// <summary>
-    /// Graceful shutdown first: closing during an analysis cancels the worker and holds the
-    /// window open until the analysis has fully settled — the worker has exited and committed
+    /// Graceful shutdown first: closing stops any running preview — the player closes before its
+    /// file is deleted — and closing during an analysis cancels the worker and holds the window
+    /// open until the analysis has fully settled — the worker has exited and committed
     /// nothing — and only then lets the window (and the application) close.
     /// </summary>
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
+        _model.Casting.StopPreview();
         if (!_model.IsAnalyzing)
             return;
 

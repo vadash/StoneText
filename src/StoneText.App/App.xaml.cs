@@ -1,5 +1,6 @@
 using System.Windows;
 using StoneText.App.Bootstrap;
+using StoneText.App.Edge;
 using StoneText.App.Workflow;
 
 namespace StoneText.App;
@@ -23,7 +24,17 @@ public partial class App : Application
             return;
         }
 
-        var window = new MainWindow(new BookWorkflow(_bootstrap.Config.DataRoot));
+        var edgeProvider = new EdgeProvider(new EdgeProviderOptions
+        {
+            // The published bundle layout: interpreter, worker script, and vendored packages under
+            // the application folder; the bundle build stages exactly these paths.
+            PythonExecutable = Path.Combine(AppContext.BaseDirectory, "runtime", "edge", "python.exe"),
+            WorkerScript = Path.Combine(AppContext.BaseDirectory, "workers", "edge", "worker.py"),
+            WorkingDirectory = AppContext.BaseDirectory,
+            ConfiguredConcurrency = _bootstrap.Config.EdgeConcurrency,
+        });
+
+        var window = new MainWindow(new BookWorkflow(_bootstrap.Config.DataRoot), edgeProvider);
         window.Show();
     }
 

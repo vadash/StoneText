@@ -2,13 +2,14 @@ using System.Collections.ObjectModel;
 using System.Windows.Input;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
+using StoneText.App.Edge;
 using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// UI view model for the import control, chapter edge view, and the analysis review with its
-/// explicit rename/merge commands over selected rows.
+/// UI view model for the import control, chapter edge view, the analysis review with its
+/// explicit rename/merge commands over selected rows, and the casting picker.
 /// Import and analysis work runs off the dispatcher; rows and failure messages are marshalled
 /// back to the caller's context.
 /// </summary>
@@ -20,16 +21,35 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     private bool _analyzing;
     private CancellationTokenSource? _analysisCancellation;
 
-    public MainWindowViewModel(BookWorkflow workflow, Action<Action> marshal)
+    public MainWindowViewModel(BookWorkflow workflow, EdgeProvider edgeProvider, Action<Action> marshal)
     {
         _workflow = workflow;
         _marshal = marshal;
+        Casting = new CastingViewModel(workflow, edgeProvider, marshal, new MediaPlayerPreviewPlayer());
         ImportCommand = new RelayCommand(() => _ = ImportAsync(), () => !_importing && !_analyzing);
         AnalyzeCommand = new RelayCommand(() => _ = AnalyzeAsync(), () => CanAnalyze);
         CancelAnalysisCommand = new RelayCommand(CancelAnalysis, () => _analyzing);
         RenameCommand = new RelayCommand(RenameSelected, () => CanEditReview && SelectedCount == 1);
         MergeCommand = new RelayCommand(MergeSelected, () => CanEditReview && SelectedCount >= 2);
     }
+
+    /// <summary>
+    /// Convenience wiring for hosts that never cast: the casting provider resolves to one whose
+    /// worker assets are missing, so every casting operation fails visibly through the normal
+    /// provider contract instead of silently pretending to work.
+    /// </summary>
+    public MainWindowViewModel(BookWorkflow workflow, Action<Action> marshal)
+        : this(workflow, new EdgeProvider(new EdgeProviderOptions
+        {
+            PythonExecutable = "",
+            WorkerScript = "",
+            WorkingDirectory = "",
+        }), marshal)
+    {
+    }
+
+    /// <summary>The casting picker; it works on the live import because previews go to its preview area.</summary>
+    public CastingViewModel Casting { get; }
 
     /// <summary>
     /// One analysis attempt per conversion: the command runs only with a live import that has
@@ -291,6 +311,8 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
             Rows.Add(new ChapterRowViewModel(chapter));
         // A fresh import invalidates the previous analysis; the review area empties with it.
         ReplaceReviewRows(_workflow.CurrentAnalysis);
+        // The new conversion's preview area starts empty, so any running preview stops with it.
+        Casting.ResetForNewImport();
     }
 
     // Rows watched for selection changes; unsubscribed on every rebuild so retired rows cannot

@@ -33,12 +33,24 @@ public sealed record EdgeProviderOptions
 }
 
 /// <summary>
+/// The speech-provider seam the casting UI drives: the catalog and one synthesis operation.
+/// <see cref="EdgeProvider"/> is the production binding; tests bind recording or routing
+/// decorators over it.
+/// </summary>
+internal interface IEdgeSpeechProvider
+{
+    EdgeCatalogResult Catalog(CancellationToken cancellation);
+
+    EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation);
+}
+
+/// <summary>
 /// The application-facing Edge TTS provider: Describe, Catalog, and Synthesize over one-shot
 /// Edge worker processes. Voice identity is provider-qualified; settings beyond the provider
 /// defaults are rejected, never translated; every failure is a typed category that preserves
 /// the provider id and the native reason; cancellation is its own outcome.
 /// </summary>
-public sealed class EdgeProvider
+public sealed class EdgeProvider : IEdgeSpeechProvider
 {
     public const string ProviderId = "edge";
 

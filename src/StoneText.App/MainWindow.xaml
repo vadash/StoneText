@@ -56,6 +56,43 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+                <TextBlock Text="Casting" FontSize="16" FontWeight="Bold" Margin="0,12,0,4"
+                           AutomationProperties.AutomationId="CastingHeader" />
+                <Button Content="Refresh voices" Command="{Binding Casting.RefreshCommand}" Padding="16,4"
+                        HorizontalAlignment="Left" Margin="2,0,2,4"
+                        AutomationProperties.AutomationId="CastingRefreshButton" />
+                <TextBlock Text="{Binding Casting.StaleNotice}" TextWrapping="Wrap" Margin="2,0,2,4"
+                           AutomationProperties.AutomationId="CastingStaleNotice" />
+                <ItemsControl ItemsSource="{Binding Casting.Groups}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Margin="0,4,0,0">
+                                <TextBlock Text="{Binding Header}" FontWeight="SemiBold" Margin="2"
+                                           AutomationProperties.AutomationId="{Binding HeaderAutomationId}" />
+                                <ItemsControl ItemsSource="{Binding Rows}" Margin="8,0,0,0">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <!-- Label, not StackPanel: the row AutomationId needs a UIA peer. -->
+                                            <Label Margin="2" AutomationProperties.AutomationId="{Binding RowAutomationId}">
+                                                <StackPanel Orientation="Horizontal">
+                                                    <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                                              VerticalAlignment="Center" Margin="0,0,6,0"
+                                                              AutomationProperties.AutomationId="CastingRowSelect" />
+                                                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                    <TextBlock Text="{Binding AccentLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                    <TextBlock Text="{Binding ProblemText}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                                    <Button Content="Play" Command="{Binding PlayCommand}" Padding="10,2"
+                                                            VerticalAlignment="Center"
+                                                            AutomationProperties.AutomationId="CastingRowPlay" />
+                                                </StackPanel>
+                                            </Label>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
             </StackPanel>
         </ScrollViewer>
     </DockPanel>
