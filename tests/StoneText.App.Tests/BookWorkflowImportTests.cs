@@ -323,16 +323,19 @@ public sealed class BookWorkflowImportTests
         ImportFailedException corruptFailure = Assert.Throws<ImportFailedException>(
             () => new BookWorkflow(CreateDataRoot(caseDirectory)).Import(corrupt));
         Assert.Contains(corrupt, corruptFailure.Message, StringComparison.Ordinal);
+        Assert.Contains("Not a valid EPUB archive", corruptFailure.Message, StringComparison.Ordinal);
 
         string notEpub = EpubBuilder.Book().WithoutContainer().Build(caseDirectory, "no-container.epub");
         ImportFailedException containerFailure = Assert.Throws<ImportFailedException>(
             () => new BookWorkflow(CreateDataRoot(caseDirectory)).Import(notEpub));
         Assert.Contains(notEpub, containerFailure.Message, StringComparison.Ordinal);
+        Assert.Contains("container.xml", containerFailure.Message, StringComparison.Ordinal);
 
         string noSpine = EpubBuilder.Book().AddChapter("Text/ch.xhtml", "Body").WithoutSpine().Build(caseDirectory, "no-spine.epub");
         ImportFailedException spineFailure = Assert.Throws<ImportFailedException>(
             () => new BookWorkflow(CreateDataRoot(caseDirectory)).Import(noSpine));
         Assert.Contains(noSpine, spineFailure.Message, StringComparison.Ordinal);
+        Assert.Contains("spine is missing", spineFailure.Message, StringComparison.Ordinal);
 
         string zeroXhtml = EpubBuilder.Book()
             .AddResource("Styles/style.css", "text/css")
@@ -340,6 +343,7 @@ public sealed class BookWorkflowImportTests
         ImportFailedException zeroFailure = Assert.Throws<ImportFailedException>(
             () => new BookWorkflow(CreateDataRoot(caseDirectory)).Import(zeroXhtml));
         Assert.Contains(zeroXhtml, zeroFailure.Message, StringComparison.Ordinal);
+        Assert.Contains("no usable XHTML", zeroFailure.Message, StringComparison.Ordinal);
     }
 
     [Fact]

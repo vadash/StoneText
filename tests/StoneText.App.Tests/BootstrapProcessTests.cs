@@ -180,7 +180,8 @@ public sealed class BootstrapProcessTests : IDisposable
 
         using var desktop = DesktopSession.Create();
         using var app = desktop.Launch(BootstrapHelpers.AppExePath, workingDirectory: _caseDirectory);
-        await app.ReadStdErrLineAsync(TimeSpan.FromSeconds(20));
+        string message = await app.ReadStdErrLineAsync(TimeSpan.FromSeconds(20));
+        Assert.Contains("already locked", message, StringComparison.Ordinal);
 
         Assert.False(Directory.Exists(Path.Combine(dataRoot, "work")));
     }
