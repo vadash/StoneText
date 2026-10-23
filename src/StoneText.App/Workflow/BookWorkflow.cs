@@ -7,12 +7,17 @@ namespace StoneText.App.Workflow;
 /// The application-facing book workflow seam used by the UI. One workflow serves one book at a
 /// time: it imports a fresh EPUB into an owned work tree under the DATA root, holds the live
 /// chapter inclusion state, and runs the offline big-model analysis of the included chapters.
+/// Review edits operate on the live analysis: rename and explicit merge replace
+/// CurrentAnalysis with a new ranked result and never re-import or re-run the worker.
 /// Neither import nor analysis keeps persisted progress: an interrupted stage is a visible
 /// failure, and a new attempt begins at import with a fresh conversion identity.
 /// </summary>
 public sealed class BookWorkflow
 {
     private static readonly string[] WorkAreas = ["analysis", "native", "tmp", "preview"];
+
+    // Merged rows keep the worker's three-sample cap, so merged and unmerged rows read the same.
+    private const int MaxSamples = 3;
 
     private readonly string _dataRoot;
     private readonly Func<string> _newConversionId;
@@ -122,6 +127,83 @@ public sealed class BookWorkflow
         AnalysisResult result = _analyzeRun(job, cancellationToken, progress);
         CurrentAnalysis = result;
         return result;
+    }
+
+    /// <summary>
+    /// Renames one review character's display name. The stable identity, aliases, passage
+    /// count, samples, and chapter spans stay unchanged, and the canonical ranking orders by
+    /// identity, so a rename reorders nothing. An unknown id is refused and leaves the review
+    /// state untouched; narrator and unknown-speaker roles are not review characters.
+    /// </summary>
+    public AnalysisResult RenameCharacter(string characterId, string displayName)
+    {
+        CharacterReview character = RequireCharacter(characterId);
+        CurrentAnalysis = CurrentAnalysis!.WithCharacters(
+            CurrentAnalysis.Characters.Select(row =>
+                row.CharacterId == characterId ? character with { DisplayName = displayName } : row));
+        return CurrentAnalysis;
+    }
+
+    /// <summary>
+    /// Explicitly combines two or more review characters the user recognizes as one. The
+    /// surviving identity is the smallest original identity; the merged row unites the aliases,
+    /// sums the dialogue-passage counts recounted from the already-mapped passages, keeps every
+    /// source span, and records every original identity in OriginalIds so the later snapshot
+    /// knows what was combined. Member unions follow stable-identity order, so call order is
+    /// irrelevant. Refusals (fewer than two distinct ids, or an id that is not a current
+    /// review character) leave the review state untouched.
+    /// </summary>
+    public AnalysisResult MergeCharacters(params string[]? characterIds)
+    {
+        AnalysisResult analysis = CurrentAnalysis
+            ?? throw new ArgumentException("Nothing to merge: analysis has not run for this conversion.", nameof(characterIds));
+        var ids = new HashSet<string>(characterIds ?? []);
+        Dictionary<string, CharacterReview> rowsById = analysis.Characters.ToDictionary(row => row.CharacterId);
+        if (ids.Count < 2 || ids.Any(id => !rowsById.ContainsKey(id)))
+            throw new ArgumentException(
+                "A merge needs two or more distinct ids of current review characters; narrator and unknown-speaker roles are not review rows.",
+                nameof(characterIds));
+
+        CharacterReview[] members = ids
+            .Select(id => rowsById[id])
+            .OrderBy(row => long.TryParse(row.CharacterId, out long numericId) ? numericId : long.MaxValue)
+            .ThenBy(row => row.CharacterId, StringComparer.Ordinal)
+            .ToArray();
+        CharacterReview survivor = members[0];
+        var aliases = new List<string>();
+        var originalIds = new List<string>();
+        var spans = new List<SourceSpan>();
+        foreach (CharacterReview member in members)
+        {
+            originalIds.AddRange(member.OriginalIds);
+            aliases.AddRange(member.Aliases);
+            spans.AddRange(member.Spans);
+        }
+        var merged = new CharacterReview(
+            survivor.CharacterId,
+            survivor.DisplayName,
+            members.Sum(member => member.PassageCount),
+            DistinctInOrder(aliases),
+            members.SelectMany(member => member.Samples).Take(MaxSamples).ToArray(),
+            spans,
+            DistinctInOrder(originalIds));
+        CurrentAnalysis = analysis.WithCharacters(
+            analysis.Characters.Where(row => !ids.Contains(row.CharacterId)).Append(merged));
+        return CurrentAnalysis;
+    }
+
+    private CharacterReview RequireCharacter(string characterId)
+    {
+        AnalysisResult analysis = CurrentAnalysis
+            ?? throw new ArgumentException("No review characters: analysis has not run for this conversion.", nameof(characterId));
+        return analysis.Characters.SingleOrDefault(row => row.CharacterId == characterId)
+            ?? throw new ArgumentException($"Not a current review character: {characterId}.");
+    }
+
+    private static string[] DistinctInOrder(IEnumerable<string> values)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return values.Where(value => seen.Add(value)).ToArray();
     }
 }
 

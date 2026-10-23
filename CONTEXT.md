@@ -34,6 +34,10 @@ The speaking role for dialogue not attributed to a character. Its voice is chose
 A span of text identified as spoken dialogue, attributed to a character or left with an unknown speaker.
 _Avoid_: Dialogue line
 
+**Manual merge**:
+The user's explicit combining of two or more analyzed characters into one review row. The combined row unites the aliases, adds the dialogue-passage counts, and keeps every original character identity recorded. Names alone never merge characters, and a mistaken merge is not split or corrected per line.
+_Avoid_: Automatic merge
+
 **Synthesis chunk**:
 A contiguous part of an included chapter spoken with one voice. A longer narration or dialogue passage may contain several synthesis chunks.
 
