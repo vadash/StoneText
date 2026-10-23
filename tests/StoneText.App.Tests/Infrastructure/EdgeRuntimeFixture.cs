@@ -52,28 +52,20 @@ internal static class EdgeRuntimeFixture
                 File.WriteAllText(Path.Combine(runtime, "python312._pth"), "python312.zip\n.\npackages\n", new UTF8Encoding(false));
             }
 
-            // The vendored packages and the worker source refresh on every run so tests
-            // exercise the current bundle patch state and worker source.
+            // Packages and worker scripts are refreshed in place only when their sources
+            // changed; unchanged runs re-copy nothing, and SyncTree also deletes staged
+            // files a rebuilt bundle no longer ships.
             string packages = Path.Combine(runtime, "packages");
-            if (Directory.Exists(packages))
-                Directory.Delete(packages, recursive: true);
-            CopyTree(bundlePackages, packages);
+            StagedCopy.SyncTree(bundlePackages, packages);
 
             string scripts = Path.Combine(runtime, "scripts");
             Directory.CreateDirectory(scripts);
             foreach (string source in Directory.GetFiles(Path.Combine(WorkPaths.RepoRoot, "workers", "edge"), "*.py"))
-                File.Copy(source, Path.Combine(scripts, Path.GetFileName(source)), overwrite: true);
+                StagedCopy.CopyFile(source, Path.Combine(scripts, Path.GetFileName(source)));
 
             _staged = (python, Path.Combine(scripts, "worker.py"), packages);
             return _staged.Value;
         }
     }
 
-    private static void CopyTree(string source, string target)
-    {
-        foreach (string directory in Directory.GetDirectories(source, "*", SearchOption.AllDirectories))
-            Directory.CreateDirectory(directory.Replace(source, target, StringComparison.Ordinal));
-        foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
-            File.Copy(file, file.Replace(source, target, StringComparison.Ordinal), overwrite: true);
-    }
 }

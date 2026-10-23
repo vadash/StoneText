@@ -47,19 +47,19 @@ internal static class WorkerRuntimeFixture
                 File.WriteAllText(Path.Combine(runtime, "python312._pth"), "python312.zip\n.\n", new UTF8Encoding(false));
             }
 
-            // Worker and fixture scripts refresh on every run so tests exercise current source.
+            // Worker and fixture scripts are refreshed in place only when their sources
+            // changed, so an unchanged run re-copies nothing while edits still propagate.
             string scripts = Path.Combine(runtime, "scripts");
             Directory.CreateDirectory(scripts);
             foreach (string source in Directory.GetFiles(Path.Combine(WorkPaths.RepoRoot, "workers", "booknlp"), "*.py"))
-                File.Copy(source, Path.Combine(scripts, Path.GetFileName(source)), overwrite: true);
+                StagedCopy.CopyFile(source, Path.Combine(scripts, Path.GetFileName(source)));
             // The edge fixture must speak the edge protocol module, not the booknlp one that
             // owns the generic name "protocol.py" in this shared scripts directory.
-            File.Copy(
+            StagedCopy.CopyFile(
                 Path.Combine(WorkPaths.RepoRoot, "workers", "edge", "protocol.py"),
-                Path.Combine(scripts, "edge_protocol.py"),
-                overwrite: true);
+                Path.Combine(scripts, "edge_protocol.py"));
             foreach (string source in Directory.GetFiles(Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "workers"), "*.py"))
-                File.Copy(source, Path.Combine(scripts, Path.GetFileName(source)), overwrite: true);
+                StagedCopy.CopyFile(source, Path.Combine(scripts, Path.GetFileName(source)));
 
             _pythonExecutable = python;
             _scriptsDirectory = scripts;

@@ -5,8 +5,9 @@ using StoneText.App.Tests.Infrastructure;
 namespace StoneText.App.Tests.Fixtures;
 
 /// <summary>
-/// A small console program, materialized and built once per test run under the disposable .work
-/// root, that drives the public workflow and session-mutex seam from a separate real process:
+/// A small console program, materialized under the disposable .work root and rebuilt only
+/// when its generated sources or the referenced app code change, that drives the public
+/// workflow and session-mutex seam from a separate real process:
 /// it can import one EPUB repeatedly (tests terminate it mid-flight) and it can hold or merely
 /// open the session mutex. It references the app project through the normal public API — no
 /// production flag or hook is involved — and leaves no build or runtime artifact outside .work.
@@ -26,17 +27,14 @@ internal static class WorkflowChildFixture
                 return (_hostPath, _childDllPath);
 
             string root = Path.Combine(WorkPaths.TestRunRoot, "workflow-child");
-            if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
             string projectDirectory = Path.Combine(root, "child");
-            Directory.CreateDirectory(projectDirectory);
             string projectPath = Path.Combine(projectDirectory, "StoneText.TestChild.csproj");
-            File.WriteAllText(projectPath, ProjectFile.Replace("$appProject$", AppProjectPath));
-            File.WriteAllText(Path.Combine(projectDirectory, "Directory.Build.props"), PropsFile);
-            File.WriteAllText(
-                Path.Combine(projectDirectory, "Program.cs"),
-                ProgramFile,
-                new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            // Generated sources are rewritten only when their content changes, so unchanged
+            // files keep their mtimes and MSBuild's up-to-date check turns the next run into
+            // an incremental no-op instead of a from-scratch rebuild.
+            WriteIfChanged(projectPath, ProjectFile.Replace("$appProject$", AppProjectPath));
+            WriteIfChanged(Path.Combine(projectDirectory, "Directory.Build.props"), PropsFile);
+            WriteIfChanged(Path.Combine(projectDirectory, "Program.cs"), ProgramFile);
 
             // Contained tool environment: build caches and temp never leave the .work root,
             // regardless of the ambient environment the test host happens to run in.
@@ -99,6 +97,14 @@ internal static class WorkflowChildFixture
                 return Path.Combine(dotnetRoot, "dotnet.exe");
             return "dotnet";
         }
+    }
+
+    private static void WriteIfChanged(string path, string content)
+    {
+        if (File.Exists(path) && File.ReadAllText(path) == content)
+            return;
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
     private static string AppProjectPath => Path.Combine(
