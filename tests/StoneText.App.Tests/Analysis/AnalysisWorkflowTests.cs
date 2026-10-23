@@ -447,9 +447,9 @@ public sealed class AnalysisWorkflowTests
         string[] aliasesBefore = model.ReviewRows.Select(review => review.Aliases).ToArray();
         model.RenameCommand.Execute(null);
 
-        // Only the display name moved. The workflow seam owns the full attribution contract
-        // (ReviewWorkflowTests), so this asserts the visible row surface: the stable identity,
-        // count, and aliases keep their ranked places while the name changes.
+        // Only the display name moved. The pure CharacterReviewTests own the full rename
+        // contract, so this asserts the visible row surface: the stable identity, count, and
+        // aliases keep their ranked places while the name changes.
         CharacterReview tom = workflow.CurrentAnalysis!.Characters.Single(character => character.CharacterId == "0");
         Assert.Equal("Uncle Tom", tom.DisplayName);
         Assert.Equal(
@@ -478,8 +478,8 @@ public sealed class AnalysisWorkflowTests
 
         // Exactly the two selected characters merged: the stable smaller identity survives,
         // the merged row outranks Tom on the summed count, and the row carries the merge
-        // membership. The recount and alias-union contract is owned by ReviewWorkflowTests;
-        // these are the same facts read off the user-visible rows.
+        // membership. The recount and alias-union contract is owned by the pure
+        // CharacterReviewTests; these are the same facts read off the user-visible rows.
         Assert.Equal(2, model.ReviewRows.Count);
         Assert.Equal(
             [(1, "12", "Anna", 4, "Annette, Mary Ann"), (2, "3", "Tom", 2, "Tommy")],
