@@ -21,6 +21,9 @@
     Owned narrow compatibility patches from build/patches/booknlp are applied to the vendored
     BookNLP copy; each patch verifies its target snippet matches exactly once.
 
+    Pass -CleanVendor to discard .work/build/vendor before resolving, e.g. after a resolution
+    pulled unwanted distributions that pip --target would otherwise keep in the tree.
+
     The manifest pins every shipped asset at its exact production-relative path with bytes and
     SHA-256 (interpreter, ._pth, package RECORDs, patched files, checkpoints, HF snapshot files,
     the spaCy pipeline tree). "Anywhere hash-match" is never accepted: a pin is satisfied only
@@ -31,7 +34,13 @@
 #>
 [CmdletBinding()]
 param(
-    [switch]$ForceResolve
+    [switch]$ForceResolve,
+
+    # Drops the vendored .work/build/vendor tree before resolving. pip install --target never
+    # uninstalls distributions an earlier resolution left behind, so a re-resolve into a used
+    # tree silently keeps unwanted extras; a clean re-resolve must start from an empty tree.
+    # Removal is limited to this build-time, untracked .work path - never repo source.
+    [switch]$CleanVendor
 )
 
 $ErrorActionPreference = 'Stop'
@@ -46,6 +55,11 @@ $bundle = Join-Path $work 'worker-bundle'
 # --- Containment before any child runs. ---
 foreach ($directory in @($work, (Join-Path $work 'tmp'), $downloads, $vendor, (Join-Path $work 'cache/pip'))) {
     New-Item -ItemType Directory -Force -Path $directory | Out-Null
+}
+if ($CleanVendor) {
+    Write-Host 'removing .work/build/vendor (clean vendored resolve requested)'
+    Remove-Item $vendor -Recurse -Force
+    New-Item -ItemType Directory -Force -Path $vendor | Out-Null
 }
 $env:TEMP = Join-Path $work 'tmp'
 $env:TMP = $env:TEMP
@@ -128,8 +142,11 @@ if (-not (Test-Path $buildPython)) {
 }
 
 # --- Vendored packages: pinned set without BookNLP's never-imported tensorflow dependency. ---
+# booknlp==1.0.8 is deliberately NOT resolved with dependencies here: its own package metadata
+# requires tensorflow (>=1.15), which drags the whole TensorFlow/Keras stack (tensorflow, keras,
+# grpcio, h5py, ... 18 extra distributions) into the offline bundle. BookNLP never imports
+# tensorflow; booknlp itself is vendored with --no-deps by the install below.
 $packagePins = @(
-    'booknlp==1.0.8'
     'spacy>=3.8,<3.9'
     'syntok==1.4.4'
     'torch==2.14.1'
