@@ -17,6 +17,8 @@
       .work/worker-bundle/models/booknlp/big/  three big checkpoints
       .work/worker-bundle/models/huggingface/  pinned offline HF snapshots
       .work/worker-bundle/models/spacy/        en_core_web_sm pipeline extracted from its wheel
+      .work/worker-bundle/runtime/edge/        embeddable CPython + vendored edge-tts (+ ._pth)
+      .work/worker-bundle/workers/edge/        Edge worker source
 
     Owned narrow compatibility patches from build/patches/booknlp are applied to the vendored
     BookNLP copy; each patch verifies its target snippet matches exactly once.
@@ -104,6 +106,20 @@ $pins = @(
     @{ name = 'hf_L12_config.json'; url = 'https://huggingface.co/google/bert_uncased_L-12_H-768_A-12/resolve/main/config.json'; sha256 = '887ee20f3594eacdd08318d1c096014389dca4672e3041892916abd17a80c90c' }
     @{ name = 'hf_L12_vocab.txt'; url = 'https://huggingface.co/google/bert_uncased_L-12_H-768_A-12/resolve/main/vocab.txt'; sha256 = '07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3' }
     @{ name = 'hf_L12_pytorch_model.bin'; url = 'https://huggingface.co/google/bert_uncased_L-12_H-768_A-12/resolve/main/pytorch_model.bin'; sha256 = '874977abfe5eb5c3c1ce5156314da7ee75b00661556b94fc7167201860dd489a' }
+    # --- Edge worker bundle: pinned edge-tts and its full dependency closure (wheels only). ---
+    @{ name = 'edge_tts-7.3.1-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/35/86/3b97d755992777d5a9ca0e45a8ec96cc9858b2d6dd8f65f3f688d60e8709/edge_tts-7.3.1-py3-none-any.whl';; sha256 = '2a3c79d6235a7a736d681233823ce5492e829b43eb47beae49aa181237a8f9a4' }
+    @{ name = 'aiohttp-3.14.5-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/ae/ce/1f08114679d49655b30a6e0a29858375c94b82c1de1a0bd0a20c2fee8b02/aiohttp-3.14.5-cp312-cp312-win_amd64.whl';; sha256 = '2cc38a4f2b516bef1714e690df87a0e043faf1a7693c82d860091684453d5111' }
+    @{ name = 'aiohappyeyeballs-2.7.1-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/71/43/1947f06babed6b3f1d7f38b0c767f52df66bfb2bc10b468c4a7de9eceff2/aiohappyeyeballs-2.7.1-py3-none-any.whl';; sha256 = '9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472' }
+    @{ name = 'aiosignal-1.4.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/fb/76/641ae371508676492379f16e2fa48f4e2c11741bd63c48be4b12a6b09cba/aiosignal-1.4.0-py3-none-any.whl';; sha256 = '053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e' }
+    @{ name = 'attrs-26.1.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl';; sha256 = 'c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309' }
+    @{ name = 'certifi-2026.10.19-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/c4/51/29046e48f693c54e5b7412216d447a1d8362c9653148d98c02cdf65fa733/certifi-2026.10.19-py3-none-any.whl';; sha256 = '42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b' }
+    @{ name = 'frozenlist-1.8.0-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/b8/af/38e51a553dd66eb064cdf193841f16f077585d4d28394c2fa6235cb41765/frozenlist-1.8.0-cp312-cp312-win_amd64.whl';; sha256 = '34187385b08f866104f0c0617404c8eb08165ab1272e884abc89c112e9c00746' }
+    @{ name = 'idna-3.20-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl';; sha256 = 'ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c' }
+    @{ name = 'multidict-7.1.0-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/61/0a/11240e5e7d2e986e288f4a6090f569ad00225b7c2c513d4096b36643f9ab/multidict-7.1.0-cp312-cp312-win_amd64.whl';; sha256 = '10202ba98cfb3f7eb60da7ca87a2c458a69b7d0d6e4d4388cd6773ebbce89085' }
+    @{ name = 'propcache-0.5.4-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/58/7b/6e8ef26f6d510a7916064fec68d55fcbfbdf7eb01e377480d66a122152d8/propcache-0.5.4-cp312-cp312-win_amd64.whl';; sha256 = '98914de2c4d7f0f9f4a8c6ea4bf05841f4175796941e3ef7d47eb718f22311fb' }
+    @{ name = 'tabulate-0.10.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/99/55/db07de81b5c630da5cbf5c7df646580ca26dfaefa593667fc6f2fe016d2e/tabulate-0.10.0-py3-none-any.whl';; sha256 = 'f0b0622e567335c8fabaaa659f1b33bcb6ddfe2e496071b743aa113f8774f2d3' }
+    @{ name = 'typing_extensions-4.16.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl';; sha256 = '481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8' }
+    @{ name = 'yarl-1.25.1-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/bb/cc/51a7b4abf4ac593b8e7eb3794b28e5a35ae26eed8bc04787628d215af82f/yarl-1.25.1-cp312-cp312-win_amd64.whl';; sha256 = '7d575b54cb3863ef9bc290ea4b009999d55dc237326131e4853cf33e888fee03' }
 )
 
 function Get-PinnedArtifact {
@@ -278,6 +294,99 @@ if (-not (Test-Path (Join-Path $stagedModel 'config.cfg'))) {
 }
 if (-not (Test-Path (Join-Path $stagedModel 'config.cfg'))) { throw 'staged spaCy model lacks config.cfg.' }
 
+# --- Edge worker bundle: pinned edge-tts vendored into its own isolated runtime. ---
+$vendorEdge = Join-Path $work 'build/vendor-edge'
+New-Item -ItemType Directory -Force -Path $vendorEdge | Out-Null
+# Fully pinned resolve: every wheel is hash-checked in $pins and installed --no-index from
+# .work/downloads, so the vendored tree reproduces from the pinned artifacts alone.
+$edgePackagePins = @(
+    'edge-tts==7.3.1'
+    'aiohttp==3.14.5'
+    'aiohappyeyeballs==2.7.1'
+    'aiosignal==1.4.0'
+    'attrs==26.1.0'
+    'certifi==2026.10.19'
+    'frozenlist==1.8.0'
+    'idna==3.20'
+    'multidict==7.1.0'
+    'propcache==0.5.4'
+    'tabulate==0.10.0'
+    'typing-extensions==4.16.0'
+    'yarl==1.25.1'
+)
+if ($ForceResolve -or -not (Test-Path (Join-Path $vendorEdge 'edge_tts'))) {
+    Write-Host 'resolving vendored edge packages into .work/build/vendor-edge'
+    $edgeResolve = Invoke-TreeProcess -FilePath $buildPython `
+        -ArgumentList (@('-m', 'pip', 'install', '--no-index', '--find-links', $downloads, '--target', $vendorEdge) + $edgePackagePins) `
+        -WorkingDirectory $work -DeadlineSeconds 900 `
+        -StdoutFile (Join-Path $work 'tmp/pip-edge.out') -StderrFile (Join-Path $work 'tmp/pip-edge.err')
+    if ($edgeResolve.ExitCode -ne 0) { throw "edge vendored package resolution failed (exit $($edgeResolve.ExitCode)): $($edgeResolve.StdErr)" }
+    Get-Content (Join-Path $work 'tmp/pip-edge.out') -Tail 3 | Write-Host
+}
+
+# Owned narrow output-format patch: selects the native audio-24khz-96kbitrate-mono-mp3
+# output (format string, bitrate constant, dependent arithmetic/comments) and nothing else.
+$edgePatchRun = Invoke-TreeProcess -FilePath $buildPython -ArgumentList @('-c', @"
+import sys
+sys.path.insert(0, r'$repo/build/patches/edge')
+import select_96kbps_output
+print('\n'.join(select_96kbps_output.apply(r'$vendorEdge')))
+"@) `
+    -WorkingDirectory $work -DeadlineSeconds 300 `
+    -StdoutFile (Join-Path $work 'tmp/patch-edge.out') -StderrFile (Join-Path $work 'tmp/patch-edge.err')
+if ($edgePatchRun.ExitCode -ne 0) { throw "owned edge output-format patch failed (exit $($edgePatchRun.ExitCode)): $($edgePatchRun.StdErr)" }
+Write-Host "applied edge patches:`n$(Get-Content (Join-Path $work 'tmp/patch-edge.out') -Raw)"
+
+# Assemble runtime/edge and workers/edge beside the BookNLP bundle; the production-relative
+# layout mirrors the portable app folder.
+$edgeRuntime = Join-Path $bundle 'runtime/edge'
+$edgeWorkers = Join-Path $bundle 'workers/edge'
+Remove-Item $edgeRuntime, $edgeWorkers -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force -Path $edgeRuntime, $edgeWorkers | Out-Null
+$edgePthLines = @('python312.zip', '.', 'packages', '../../workers/edge')
+Expand-Archive -Force (Join-Path $downloads 'python-3.12.10-embed-amd64.zip') $edgeRuntime
+Set-Content -Path (Join-Path $edgeRuntime 'python312._pth') -Value ($edgePthLines -join "`n") -Encoding ASCII
+$edgeRobocopy = Invoke-TreeProcess -FilePath 'robocopy.exe' `
+    -ArgumentList @($vendorEdge, (Join-Path $edgeRuntime 'packages'), '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD', '__pycache__') `
+    -WorkingDirectory $work -DeadlineSeconds 600
+if ($edgeRobocopy.ExitCode -ge 8) { throw "edge vendored package copy failed with robocopy exit $($edgeRobocopy.ExitCode)." }
+foreach ($dll in @('vcruntime140.dll', 'vcruntime140_1.dll')) {
+    if (-not (Test-Path (Join-Path $edgeRuntime $dll))) { throw "edge embeddable runtime is missing $dll." }
+}
+$edgeMsvcp = Get-ChildItem -Path (Join-Path $edgeRuntime 'packages') -Filter 'msvcp140.dll' -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($edgeMsvcp -and -not (Test-Path (Join-Path $edgeRuntime 'msvcp140.dll'))) {
+    Copy-Item $edgeMsvcp.FullName (Join-Path $edgeRuntime 'msvcp140.dll')
+}
+Copy-Item (Join-Path $repo 'workers/edge/*.py') $edgeWorkers
+
+# The patched vendored tree must compile before the bundle is declared done.
+$edgeCompileRun = Invoke-TreeProcess -FilePath $buildPython -ArgumentList @('-c', @"
+import py_compile
+files = [
+    r'$edgeWorkers/worker.py',
+    r'$edgeWorkers/protocol.py',
+    r'$vendorEdge/edge_tts/communicate.py',
+    r'$vendorEdge/edge_tts/constants.py',
+]
+for f in files:
+    py_compile.compile(f, doraise=True)
+print('edge patched tree compiles: %d files' % len(files))
+"@) `
+    -WorkingDirectory $work -DeadlineSeconds 300 `
+    -StdoutFile (Join-Path $work 'tmp/compile-edge.out') -StderrFile (Join-Path $work 'tmp/compile-edge.err')
+if ($edgeCompileRun.ExitCode -ne 0) { throw "patched edge files do not compile (exit $($edgeCompileRun.ExitCode)): $($edgeCompileRun.StdErr)" }
+Write-Host (Get-Content (Join-Path $work 'tmp/compile-edge.out') -Raw)
+
+# The edge runtime must boot isolated (-I + ._pth, no site) and pass the worker's stdlib
+# frame-walk self-check: no network, no models.
+$edgeSelfCheck = Invoke-TreeProcess -FilePath (Join-Path $edgeRuntime 'python.exe') `
+    -ArgumentList @('-I', '-X', 'utf8', (Join-Path $edgeWorkers 'worker.py'), '--self-check') `
+    -WorkingDirectory $work -DeadlineSeconds 300 `
+    -StdoutFile (Join-Path $work 'tmp/edge-self-check.out') -StderrFile (Join-Path $work 'tmp/edge-self-check.err')
+if ($edgeSelfCheck.ExitCode -ne 0) { throw "edge worker self-check failed (exit $($edgeSelfCheck.ExitCode)): $($edgeSelfCheck.StdErr)" }
+Write-Host (Get-Content (Join-Path $work 'tmp/edge-self-check.out') -Raw)
+$edgePatchTargets = @('edge_tts/communicate.py', 'edge_tts/constants.py')
+
 # --- Runtime isolation probe: strict, hostile, and contained in .work. ---
 # The shipped interpreter must boot without site, refuse a user-site sentinel placed where the
 # Windows user site would live (APPDATA redirected into .work for the probe), and refuse a
@@ -380,9 +489,26 @@ $manifest = [ordered]@{
         pthPath = 'runtime/booknlp/python312._pth'
     }
     packages = [ordered]@{}
+    edgePackages = [ordered]@{}
+    edge = [ordered]@{
+        provider = 'edge'
+        distribution = 'edge-tts==7.3.1'
+        outputFormat = 'audio-24khz-96kbitrate-mono-mp3'
+        outputPatch = 'build/patches/edge/select_96kbps_output.py'
+        launchArguments = '-I -X utf8 worker.py'
+        pth = $edgePthLines
+        pythonExePath = 'runtime/edge/python.exe'
+        pythonExeSha256 = Get-FileSha256 (Join-Path $edgeRuntime 'python.exe')
+        pythonExeBytes = (Get-Item (Join-Path $edgeRuntime 'python.exe')).Length
+        pthPath = 'runtime/edge/python312._pth'
+    }
     patches = @(
         [ordered]@{
             source = 'build/patches/booknlp/strict_load_position_ids.py'
+            targets = @()
+        }
+        [ordered]@{
+            source = 'build/patches/edge/select_96kbps_output.py'
             targets = @()
         }
     )
@@ -400,6 +526,7 @@ $manifest = [ordered]@{
         checkpoints = 'models/booknlp/big'
         huggingface = 'models/huggingface (offline refs/snapshots cache)'
         spacy = 'models/spacy/en_core_web_sm'
+        edge = 'runtime/edge (embeddable CPython, vendored edge-tts) + workers/edge'
     }
 }
 
@@ -442,6 +569,43 @@ foreach ($target in $patchTargets) {
         bytes = (Get-Item $source).Length
     }
     Add-ManifestPin -Path "runtime/booknlp/packages/$target" -File $source -What "owned patched file $target"
+}
+
+# Edge interpreter pins: the executable and the ._pth at their production paths.
+Add-ManifestPin -Path 'runtime/edge/python.exe' -File (Join-Path $edgeRuntime 'python.exe') -What 'edge interpreter python.exe'
+Add-ManifestPin -Path 'runtime/edge/python312._pth' -File (Join-Path $edgeRuntime 'python312._pth') -What 'edge interpreter ._pth (no import site)'
+foreach ($dll in @('vcruntime140.dll', 'vcruntime140_1.dll') + $(if ($edgeMsvcp) { @('msvcp140.dll') } else { @() })) {
+    Add-ManifestPin -Path "runtime/edge/$dll" -File (Join-Path $edgeRuntime $dll) -What "edge native DLL $dll"
+}
+
+# Edge package pins: every vendored edge distribution pins its dist-info RECORD; the publish
+# step deep-verifies the RECORD entries against the shipped tree.
+foreach ($distInfo in @(Get-ChildItem $vendorEdge -Directory -Filter '*.dist-info' | Sort-Object Name)) {
+    $record = Join-Path $distInfo.FullName 'RECORD'
+    if (-not (Test-Path $record)) { throw "vendored edge distribution $($distInfo.Name) has no RECORD." }
+    $parts = ($distInfo.Name -replace '\.dist-info$', '') -split '-'
+    $distribution = $parts[0..($parts.Count - 2)] -join '-'
+    $version = $parts[-1]
+    $manifest.edgePackages[$distInfo.Name] = [ordered]@{
+        distribution = $distribution
+        version = $version
+        path = "runtime/edge/packages/$($distInfo.Name)"
+        recordSha256 = Get-FileSha256 $record
+        recordBytes = (Get-Item $record).Length
+    }
+    Add-ManifestPin -Path "runtime/edge/packages/$($distInfo.Name)/RECORD" -File $record -What "edge package RECORD: $distribution $version"
+}
+
+# Edge owned patch targets: the after-patch file hashes at their production paths.
+foreach ($target in $edgePatchTargets) {
+    $source = Join-Path $vendorEdge $target
+    if (-not (Test-Path $source)) { throw "edge patch target missing from the vendored tree: $target" }
+    $manifest.patches[1].targets += [ordered]@{
+        path = "runtime/edge/packages/$($target -replace '\\', '/')"
+        sha256 = Get-FileSha256 $source
+        bytes = (Get-Item $source).Length
+    }
+    Add-ManifestPin -Path "runtime/edge/packages/$target" -File $source -What "edge owned patched file $target"
 }
 
 # Model pins: exact production paths, including the HF snapshot layout.

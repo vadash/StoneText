@@ -1,5 +1,5 @@
 ﻿{
-    "generatedAt":  "2026-10-23T05:58:28.0127415+03:00",
+    "generatedAt":  "2026-10-23T14:32:16.2897042+03:00",
     "interpreter":  {
                         "distribution":  "python-3.12.10-embed-amd64.zip",
                         "version":  "3.12.10",
@@ -460,6 +460,116 @@
                                                    "recordBytes":  2443
                                                }
                  },
+    "edgePackages":  {
+                         "aiohappyeyeballs-2.7.1.dist-info":  {
+                                                                  "distribution":  "aiohappyeyeballs",
+                                                                  "version":  "2.7.1",
+                                                                  "path":  "runtime/edge/packages/aiohappyeyeballs-2.7.1.dist-info",
+                                                                  "recordSha256":  "aadaf6a35520b3b2997a1d3bafe845195489faeed73759cbe790ce9107131eca",
+                                                                  "recordBytes":  1315
+                                                              },
+                         "aiohttp-3.14.5.dist-info":  {
+                                                          "distribution":  "aiohttp",
+                                                          "version":  "3.14.5",
+                                                          "path":  "runtime/edge/packages/aiohttp-3.14.5.dist-info",
+                                                          "recordSha256":  "6a4904fce3336dd5abdfc4031f330b017d652faff350127c08c2d049cbe4705e",
+                                                          "recordBytes":  8986
+                                                      },
+                         "aiosignal-1.4.0.dist-info":  {
+                                                           "distribution":  "aiosignal",
+                                                           "version":  "1.4.0",
+                                                           "path":  "runtime/edge/packages/aiosignal-1.4.0.dist-info",
+                                                           "recordSha256":  "48fc3ef2f3636e3270ea8fd0085c44514ebf920e249f320ce933c7a53ecdbef3",
+                                                           "recordBytes":  793
+                                                       },
+                         "attrs-26.1.0.dist-info":  {
+                                                        "distribution":  "attrs",
+                                                        "version":  "26.1.0",
+                                                        "path":  "runtime/edge/packages/attrs-26.1.0.dist-info",
+                                                        "recordSha256":  "2ee46bdceec39649a98fff1ed8c58f90bff1082abf96db5a2b1691608bcb602f",
+                                                        "recordBytes":  3643
+                                                    },
+                         "certifi-2026.10.19.dist-info":  {
+                                                              "distribution":  "certifi",
+                                                              "version":  "2026.10.19",
+                                                              "path":  "runtime/edge/packages/certifi-2026.10.19.dist-info",
+                                                              "recordSha256":  "fc9e47b66b0cbfc88a6c5b07400bffdb5ca6b4dfd10713c263b77ac4374ff1a8",
+                                                              "recordBytes":  1400
+                                                          },
+                         "edge_tts-7.3.1.dist-info":  {
+                                                          "distribution":  "edge_tts",
+                                                          "version":  "7.3.1",
+                                                          "path":  "runtime/edge/packages/edge_tts-7.3.1.dist-info",
+                                                          "recordSha256":  "1dcd2bf9bee1f1fd6192f7006f74d7ed2cbd0ee9959082aac842fda279119109",
+                                                          "recordBytes":  3325
+                                                      },
+                         "frozenlist-1.8.0.dist-info":  {
+                                                            "distribution":  "frozenlist",
+                                                            "version":  "1.8.0",
+                                                            "path":  "runtime/edge/packages/frozenlist-1.8.0.dist-info",
+                                                            "recordSha256":  "135578d7d7ec7c93f5387bd39e3f744441102ed319d339fd3da3f0f811081c66",
+                                                            "recordBytes":  1071
+                                                        },
+                         "idna-3.20.dist-info":  {
+                                                     "distribution":  "idna",
+                                                     "version":  "3.20",
+                                                     "path":  "runtime/edge/packages/idna-3.20.dist-info",
+                                                     "recordSha256":  "ce1b98b2f19c90efe53a326bd1466af4526c7f5dd1d0077c024110123c1a1467",
+                                                     "recordBytes":  1873
+                                                 },
+                         "multidict-7.1.0.dist-info":  {
+                                                           "distribution":  "multidict",
+                                                           "version":  "7.1.0",
+                                                           "path":  "runtime/edge/packages/multidict-7.1.0.dist-info",
+                                                           "recordSha256":  "043516746739824360b1bb75fd7ef0edefdbe54fff6ae2b6eceb5319aa705e60",
+                                                           "recordBytes":  1636
+                                                       },
+                         "propcache-0.5.4.dist-info":  {
+                                                           "distribution":  "propcache",
+                                                           "version":  "0.5.4",
+                                                           "path":  "runtime/edge/packages/propcache-0.5.4.dist-info",
+                                                           "recordSha256":  "5fe336052fad4dde8ea054ae554188f44bd530ae77bc56c6b8e1afd91d946bb2",
+                                                           "recordBytes":  1456
+                                                       },
+                         "tabulate-0.10.0.dist-info":  {
+                                                           "distribution":  "tabulate",
+                                                           "version":  "0.10.0",
+                                                           "path":  "runtime/edge/packages/tabulate-0.10.0.dist-info",
+                                                           "recordSha256":  "2246a934df25dee6c8fa1ce56d062632dc666e5bb8244fdbe9e2f558dd29a239",
+                                                           "recordBytes":  899
+                                                       },
+                         "typing_extensions-4.16.0.dist-info":  {
+                                                                    "distribution":  "typing_extensions",
+                                                                    "version":  "4.16.0",
+                                                                    "path":  "runtime/edge/packages/typing_extensions-4.16.0.dist-info",
+                                                                    "recordSha256":  "9861cb1104df8ec0ce0e5de06999ed8540a156766893cf404a41e9adb275afff",
+                                                                    "recordBytes":  679
+                                                                },
+                         "yarl-1.25.1.dist-info":  {
+                                                       "distribution":  "yarl",
+                                                       "version":  "1.25.1",
+                                                       "path":  "runtime/edge/packages/yarl-1.25.1.dist-info",
+                                                       "recordSha256":  "376bc01c44762b03914b426739575a994636b7c452b6d0f293f4c430eb7cf248",
+                                                       "recordBytes":  1836
+                                                   }
+                     },
+    "edge":  {
+                 "provider":  "edge",
+                 "distribution":  "edge-tts==7.3.1",
+                 "outputFormat":  "audio-24khz-96kbitrate-mono-mp3",
+                 "outputPatch":  "build/patches/edge/select_96kbps_output.py",
+                 "launchArguments":  "-I -X utf8 worker.py",
+                 "pth":  [
+                             "python312.zip",
+                             ".",
+                             "packages",
+                             "../../workers/edge"
+                         ],
+                 "pythonExePath":  "runtime/edge/python.exe",
+                 "pythonExeSha256":  "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+                 "pythonExeBytes":  104952,
+                 "pthPath":  "runtime/edge/python312._pth"
+             },
     "patches":  [
                     {
                         "source":  "build/patches/booknlp/strict_load_position_ids.py",
@@ -478,6 +588,21 @@
                                             "path":  "runtime/booknlp/packages/booknlp/english/litbank_coref.py",
                                             "sha256":  "6f3bcc7635864d38db3fa55da40af30c1aac6b0725e73c2a90ca9f3b7c0a570d",
                                             "bytes":  5386
+                                        }
+                                    ]
+                    },
+                    {
+                        "source":  "build/patches/edge/select_96kbps_output.py",
+                        "targets":  [
+                                        {
+                                            "path":  "runtime/edge/packages/edge_tts/communicate.py",
+                                            "sha256":  "998c1982be51abd0d9b23a4970af6a4a8e3cd7d3881128721213b9643d8dcf05",
+                                            "bytes":  24696
+                                        },
+                                        {
+                                            "path":  "runtime/edge/packages/edge_tts/constants.py",
+                                            "sha256":  "367b711877cf892ac3223685c78aa7808e687edc571bf0ef7b34bd84f65597c1",
+                                            "bytes":  1822
                                         }
                                     ]
                     }
@@ -541,7 +666,8 @@
                    "workers":  "workers/booknlp (worker.py, protocol.py, analysis.py, booknlp_result.py)",
                    "checkpoints":  "models/booknlp/big",
                    "huggingface":  "models/huggingface (offline refs/snapshots cache)",
-                   "spacy":  "models/spacy/en_core_web_sm"
+                   "spacy":  "models/spacy/en_core_web_sm",
+                   "edge":  "runtime/edge (embeddable CPython, vendored edge-tts) + workers/edge"
                },
     "pins":  [
                  {
@@ -963,6 +1089,120 @@
                      "bytes":  5386,
                      "sha256":  "6f3bcc7635864d38db3fa55da40af30c1aac6b0725e73c2a90ca9f3b7c0a570d",
                      "what":  "owned patched file booknlp/english/litbank_coref.py"
+                 },
+                 {
+                     "path":  "runtime/edge/python.exe",
+                     "bytes":  104952,
+                     "sha256":  "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+                     "what":  "edge interpreter python.exe"
+                 },
+                 {
+                     "path":  "runtime/edge/python312._pth",
+                     "bytes":  45,
+                     "sha256":  "7ec480e52c82a5c23f1008241469e3309d48a66a7a56dd63f7b65d747beea46c",
+                     "what":  "edge interpreter ._pth (no import site)"
+                 },
+                 {
+                     "path":  "runtime/edge/vcruntime140.dll",
+                     "bytes":  120400,
+                     "sha256":  "052ad6a20d375957e82aa6a3c441ea548d89be0981516ca7eb306e063d5027f4",
+                     "what":  "edge native DLL vcruntime140.dll"
+                 },
+                 {
+                     "path":  "runtime/edge/vcruntime140_1.dll",
+                     "bytes":  49776,
+                     "sha256":  "6a99bc0128e0c7d6cbbf615fcc26909565e17d4ca3451b97f8987f9c6acbc6c8",
+                     "what":  "edge native DLL vcruntime140_1.dll"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/aiohappyeyeballs-2.7.1.dist-info/RECORD",
+                     "bytes":  1315,
+                     "sha256":  "aadaf6a35520b3b2997a1d3bafe845195489faeed73759cbe790ce9107131eca",
+                     "what":  "edge package RECORD: aiohappyeyeballs 2.7.1"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/aiohttp-3.14.5.dist-info/RECORD",
+                     "bytes":  8986,
+                     "sha256":  "6a4904fce3336dd5abdfc4031f330b017d652faff350127c08c2d049cbe4705e",
+                     "what":  "edge package RECORD: aiohttp 3.14.5"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/aiosignal-1.4.0.dist-info/RECORD",
+                     "bytes":  793,
+                     "sha256":  "48fc3ef2f3636e3270ea8fd0085c44514ebf920e249f320ce933c7a53ecdbef3",
+                     "what":  "edge package RECORD: aiosignal 1.4.0"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/attrs-26.1.0.dist-info/RECORD",
+                     "bytes":  3643,
+                     "sha256":  "2ee46bdceec39649a98fff1ed8c58f90bff1082abf96db5a2b1691608bcb602f",
+                     "what":  "edge package RECORD: attrs 26.1.0"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/certifi-2026.10.19.dist-info/RECORD",
+                     "bytes":  1400,
+                     "sha256":  "fc9e47b66b0cbfc88a6c5b07400bffdb5ca6b4dfd10713c263b77ac4374ff1a8",
+                     "what":  "edge package RECORD: certifi 2026.10.19"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/edge_tts-7.3.1.dist-info/RECORD",
+                     "bytes":  3325,
+                     "sha256":  "1dcd2bf9bee1f1fd6192f7006f74d7ed2cbd0ee9959082aac842fda279119109",
+                     "what":  "edge package RECORD: edge_tts 7.3.1"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/frozenlist-1.8.0.dist-info/RECORD",
+                     "bytes":  1071,
+                     "sha256":  "135578d7d7ec7c93f5387bd39e3f744441102ed319d339fd3da3f0f811081c66",
+                     "what":  "edge package RECORD: frozenlist 1.8.0"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/idna-3.20.dist-info/RECORD",
+                     "bytes":  1873,
+                     "sha256":  "ce1b98b2f19c90efe53a326bd1466af4526c7f5dd1d0077c024110123c1a1467",
+                     "what":  "edge package RECORD: idna 3.20"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/multidict-7.1.0.dist-info/RECORD",
+                     "bytes":  1636,
+                     "sha256":  "043516746739824360b1bb75fd7ef0edefdbe54fff6ae2b6eceb5319aa705e60",
+                     "what":  "edge package RECORD: multidict 7.1.0"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/propcache-0.5.4.dist-info/RECORD",
+                     "bytes":  1456,
+                     "sha256":  "5fe336052fad4dde8ea054ae554188f44bd530ae77bc56c6b8e1afd91d946bb2",
+                     "what":  "edge package RECORD: propcache 0.5.4"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/tabulate-0.10.0.dist-info/RECORD",
+                     "bytes":  899,
+                     "sha256":  "2246a934df25dee6c8fa1ce56d062632dc666e5bb8244fdbe9e2f558dd29a239",
+                     "what":  "edge package RECORD: tabulate 0.10.0"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/typing_extensions-4.16.0.dist-info/RECORD",
+                     "bytes":  679,
+                     "sha256":  "9861cb1104df8ec0ce0e5de06999ed8540a156766893cf404a41e9adb275afff",
+                     "what":  "edge package RECORD: typing_extensions 4.16.0"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/yarl-1.25.1.dist-info/RECORD",
+                     "bytes":  1836,
+                     "sha256":  "376bc01c44762b03914b426739575a994636b7c452b6d0f293f4c430eb7cf248",
+                     "what":  "edge package RECORD: yarl 1.25.1"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/edge_tts/communicate.py",
+                     "bytes":  24696,
+                     "sha256":  "998c1982be51abd0d9b23a4970af6a4a8e3cd7d3881128721213b9643d8dcf05",
+                     "what":  "edge owned patched file edge_tts/communicate.py"
+                 },
+                 {
+                     "path":  "runtime/edge/packages/edge_tts/constants.py",
+                     "bytes":  1822,
+                     "sha256":  "367b711877cf892ac3223685c78aa7808e687edc571bf0ef7b34bd84f65597c1",
+                     "what":  "edge owned patched file edge_tts/constants.py"
                  },
                  {
                      "path":  "models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model",

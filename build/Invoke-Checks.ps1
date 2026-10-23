@@ -215,6 +215,8 @@ if ($Mode -eq 'Publish') {
     foreach ($required in @(
             (Join-Path $release 'runtime/booknlp/python.exe'),
             (Join-Path $release 'workers/booknlp/worker.py'),
+            (Join-Path $release 'runtime/edge/python.exe'),
+            (Join-Path $release 'workers/edge/worker.py'),
             (Join-Path $release 'models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model'),
             (Join-Path $release 'models/booknlp/big/coref_google_bert_uncased_L-12_H-768_A-12-v1.0.model'),
             (Join-Path $release 'models/booknlp/big/speaker_google_bert_uncased_L-12_H-768_A-12-v1.0.1.model'),
@@ -257,6 +259,22 @@ if ($Mode -eq 'Publish') {
         $pth = Get-Content (Join-Path $release 'runtime/booknlp/python312._pth') -Raw
         if ($pth -match 'import\s+site') {
             throw 'the shipped runtime ._pth re-enables ambient site resolution ("import site"); the bundle would import machine state.'
+        }
+        # Edge deep verification: the same exact-path RECORD discipline for the vendored
+        # edge-tts runtime, with the edge patch targets excluded from the RECORD check because
+        # they are pinned individually with their after-patch hashes.
+        $edgePackages = Join-Path $release 'runtime/edge/packages'
+        $edgePatchedRelative = @('edge_tts/communicate.py', 'edge_tts/constants.py')
+        foreach ($property in $workerManifest.edgePackages.PSObject.Properties) {
+            $distInfoName = Split-Path -Leaf $property.Value.path
+            if (-not (Test-Path (Join-Path $edgePackages $distInfoName))) {
+                throw "pinned edge package $($property.Value.distribution) $($property.Value.version) is not vendored at $($property.Value.path)."
+            }
+            Test-PackageRecord -PackagesRoot $edgePackages -DistInfoName $distInfoName -PatchedRelative $edgePatchedRelative
+        }
+        $edgePth = Get-Content (Join-Path $release 'runtime/edge/python312._pth') -Raw
+        if ($edgePth -match 'import\s+site') {
+            throw 'the shipped edge runtime ._pth re-enables ambient site resolution ("import site"); the bundle would import machine state.'
         }
     }
 

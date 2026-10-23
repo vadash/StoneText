@@ -1,0 +1,104 @@
+using StoneText.App.Edge;
+using StoneText.App.Tests.Infrastructure;
+using Xunit;
+
+namespace StoneText.App.Tests.Edge;
+
+/// <summary>
+/// v1 supports provider defaults only: any non-default setting is a typed invalid request
+/// rejected before any worker starts — never ignored, never translated into an invented
+/// equivalent. Valid requests synthesize through the real fixture worker.
+/// </summary>
+[Collection("WorkerProcesses")]
+public sealed class EdgeSettingsTests
+{
+    private static EdgeSynthesisRequest Request(EdgeProviderOptions options) => new(
+        new VoiceReference("edge", "en-US-AriaNeural"),
+        "Hello.",
+        Path.Combine(options.WorkingDirectory, "chunk.mp3"));
+
+    [Fact]
+    public void Non_default_settings_are_rejected_as_invalid_requests()
+    {
+        EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
+        // A missing interpreter would fail the run with a spawn failure; the typed invalid
+        // request below therefore proves rejection happens before any worker starts.
+        options = options with { PythonExecutable = Path.Combine(options.WorkingDirectory, "absent", "python.exe") };
+        var provider = new EdgeProvider(options);
+        var settings = new EdgeSynthesisSettings { Rate = "+10%" };
+
+        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
+            () => provider.Synthesize(Request(options), settings, CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
+        Assert.Contains("+10%", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Foreign_voice_references_are_rejected_as_invalid_requests()
+    {
+        EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
+        var provider = new EdgeProvider(options);
+        var request = new EdgeSynthesisRequest(
+            new VoiceReference("other-provider", "some-voice"), "Hello.", Path.Combine(options.WorkingDirectory, "chunk.mp3"));
+
+        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
+            () => provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
+        Assert.Contains("other-provider", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Empty_chunks_are_rejected_as_invalid_requests(string text)
+    {
+        EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
+        var provider = new EdgeProvider(options);
+        var request = new EdgeSynthesisRequest(
+            new VoiceReference("edge", "en-US-AriaNeural"), text, Path.Combine(options.WorkingDirectory, "chunk.mp3"));
+
+        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
+            () => provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
+    }
+
+    [Fact]
+    public void Chunks_beyond_the_limit_are_rejected_as_invalid_requests()
+    {
+        EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
+        var provider = new EdgeProvider(options);
+        var request = new EdgeSynthesisRequest(
+            new VoiceReference("edge", "en-US-AriaNeural"),
+            new string('a', EdgeProvider.ChunkLimitCharacters + 1),
+            Path.Combine(options.WorkingDirectory, "chunk.mp3"));
+
+        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
+            () => provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
+        Assert.Contains("2001", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Default_settings_synthesize_over_real_ipc_and_declare_the_native_format()
+    {
+        EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
+        var provider = new EdgeProvider(options);
+        var request = Request(options);
+
+        EdgeSynthesisResult result = provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None);
+
+        Assert.Equal("edge", result.Voice.Provider);
+        Assert.Equal("en-US-AriaNeural", result.Voice.VoiceId);
+        Assert.Equal(request.DestinationPath, result.OutputPath);
+        Assert.Equal("mp3", result.Container);
+        Assert.Equal(24000, result.SampleRateHz);
+        Assert.Equal(1, result.Channels);
+        Assert.Equal(96000, result.TargetBitrateBps);
+        Assert.Equal(1.5, result.DurationSeconds);
+        Assert.True(File.Exists(request.DestinationPath));
+    }
+}

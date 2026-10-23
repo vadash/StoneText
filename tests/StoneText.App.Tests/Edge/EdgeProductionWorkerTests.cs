@@ -1,0 +1,106 @@
+using System.Text;
+using System.Text.Json;
+using Microsoft.Win32.SafeHandles;
+using StoneText.App.Edge;
+using StoneText.App.ProcessControl;
+using StoneText.App.Tests.Infrastructure;
+using Xunit;
+
+namespace StoneText.App.Tests.Edge;
+
+/// <summary>
+/// The production workers/edge/worker.py running in the staged embeddable runtime with the
+/// vendored, patched edge-tts tree — offline-safe. Proves the pinned 96 kbps output-format
+/// patch resolves in the vendored tree and that a forced outage surfaces as a typed
+/// ProviderUnavailable with no committed output. Live-service proof belongs to the smoke slice.
+/// </summary>
+[Collection("WorkerProcesses")]
+public sealed class EdgeProductionWorkerTests
+{
+    [Fact]
+    public void Staged_edge_runtime_pins_the_96kbps_output_format()
+    {
+        (string python, _, _) = EdgeRuntimeFixture.EnsureStaged();
+        const string probe = """
+            import inspect, json
+            import edge_tts
+            import edge_tts.communicate as communicate
+            import edge_tts.constants as constants
+            print(json.dumps({
+                "bitrate": constants.MP3_BITRATE_BPS,
+                "format": "audio-24khz-96kbitrate-mono-mp3" in inspect.getsource(communicate),
+            }))
+            """;
+        string caseDirectory = WorkPaths.NewCaseDirectory("edge-probe");
+        string probeFile = Path.Combine(caseDirectory, "probe.py");
+        File.WriteAllText(probeFile, probe, new UTF8Encoding(false));
+
+        (string stdout, int exitCode) = RunCaptured(python, $"-I -X utf8 \"{probeFile}\"", caseDirectory);
+
+        Assert.Equal(0, exitCode);
+        var probeInfo = JsonSerializer.Deserialize<JsonElement>(stdout.Trim());
+        Assert.Equal(96000, probeInfo.GetProperty("bitrate").GetInt32());
+        Assert.True(probeInfo.GetProperty("format").GetBoolean(), "the vendored communicate module must carry the pinned 96 kbps format string");
+    }
+
+    [Fact]
+    public void Offline_synthethize_surfaces_typed_provider_unavailable_and_discards_output()
+    {
+        (string python, string worker, _) = EdgeRuntimeFixture.EnsureStaged();
+        string caseDirectory = WorkPaths.NewCaseDirectory("edge-production-offline");
+        string temp = Path.Combine(caseDirectory, "tmp");
+        Directory.CreateDirectory(temp);
+        // The worker's test-only outage hooks point both service endpoints at an unroutable
+        // local port: the offline ProviderUnavailable is deterministic with no network work.
+        var provider = new EdgeProvider(new EdgeProviderOptions
+        {
+            PythonExecutable = python,
+            WorkerScript = worker,
+            WorkingDirectory = caseDirectory,
+            ChildEnvironment = new Dictionary<string, string>
+            {
+                ["TEMP"] = temp,
+                ["TMP"] = temp,
+                ["STONETEXT_EDGE_WSS_URL"] = "wss://127.0.0.1:9/edge/v1",
+                ["STONETEXT_EDGE_VOICE_LIST"] = "https://127.0.0.1:9/voices/list",
+            },
+            ConfiguredConcurrency = 5,
+            HandshakeTimeout = TimeSpan.FromSeconds(60),
+            TotalTimeout = TimeSpan.FromMinutes(3),
+        });
+        string destination = Path.Combine(caseDirectory, "chunk.mp3");
+        var request = new EdgeSynthesisRequest(new VoiceReference("edge", "en-US-AriaNeural"), "Hello.", destination);
+
+        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
+            () => provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
+        Assert.Equal("edge", failure.ProviderId);
+        // The native reason is preserved without leaking a package traceback as the contract.
+        Assert.DoesNotContain("Traceback", failure.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(destination));
+        Assert.False(File.Exists(destination + ".part"));
+    }
+
+    private static (string StdOut, int ExitCode) RunCaptured(string executable, string arguments, string workingDirectory)
+    {
+        using var job = JobObject.CreateKillOnClose();
+        WinProcess.StartedChild child = WinProcess.StartSuspended(
+            executable,
+            arguments,
+            workingDirectory,
+            WinProcess.MergedEnvironment(new Dictionary<string, string>()),
+            out WinProcess.ISuspendedChildResumer resume);
+        using (child)
+        {
+            job.Assign(child.ProcessHandle);
+            resume.Resume();
+            using var stdout = new StreamReader(
+                new FileStream(new SafeFileHandle(child.StdoutReadHandle, ownsHandle: false), FileAccess.Read, 4096, isAsync: false),
+                Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 4096);
+            string stdoutText = stdout.ReadToEnd();
+            Assert.True(child.WaitForExit(60_000), "the probe process must finish within 60s");
+            return (stdoutText, child.ExitCode);
+        }
+    }
+}
