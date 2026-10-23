@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Real-application smoke scenarios for StoneText, run entirely on an isolated Windows desktop.
 
@@ -17,7 +17,11 @@
     Analysis scenarios run the published app with its staged worker bundle on a relocated
     (spaces + non-ASCII) application path, with the current directory elsewhere, over a
     representative public-domain book (tome 1 of Project Gutenberg #11, minutes-scale on the
-    big model). The worker runs the production offline path (HF_HUB_OFFLINE=1 et al.); the
+    big model). BookAnalysis also drives the real WPF review controls once the result
+    stabilizes: it selects one row, renames it through the name editor (ValuePattern), merges
+    the two top-ranked rows through the selection checkboxes, and records before/after row
+    state, alias unions, ranks, action gating, screenshots, and the worker-stayed-exited proof.
+    The worker runs the production offline path (HF_HUB_OFFLINE=1 et al.); the
     kernel-enforced network-block proof (no-capability AppContainer) is the opt-in
     ContainerProbe scenario, which needs elevated traverse grants on this repo layout (see
     AGENTS.md, "AppContainer network-block").
@@ -1288,6 +1292,119 @@ namespace StoneTextSmoke
         return ,$names
     }
 
+    # Full user-visible state of every review row: the 'ReviewRow:{CharacterId}' container, its
+    # selection checkbox, its name editor value, and the ranked summary parsed into fields so the
+    # parent can gate on consumer behavior (rename moved only the name, merge kept the count sum
+    # and alias union) instead of raw substrings. Rows are read in document order, which is rank
+    # order; every call re-fetches from the window handle because each edit rebuilds all rows.
+    function Read-ReviewRowState {
+        param([IntPtr]$MainHwnd)
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
+        $textCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+        $selectCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ReviewRowSelect')
+        $nameCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ReviewRowName')
+        $rows = @()
+        $seen = @()
+        foreach ($element in $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+            $rowId = [string]$element.Current.AutomationId
+            if ($rowId -notlike 'ReviewRow:*' -or $seen -contains $rowId) { continue }
+            $seen += $rowId
+            $summary = ''
+            foreach ($text in $element.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) {
+                if ($text.Current.Name -match '^\d+\. ') { $summary = $text.Current.Name; break }
+            }
+            $parsed = $null
+            if ($summary -match '^(\d+)\. (.+?) — (\d+) dialogue passages?(?: — aliases: (.*))?$') {
+                # Statement-valued hashtable members unroll in PS 5.1: a single-element array
+                # collapses to its scalar and an empty one becomes $null (serialized as {}),
+                # which the parent's alias-union gate then reads as junk. Build the array in a
+                # variable first so it survives serialization as a real array.
+                $aliasList = @()
+                if ($Matches[4]) { $aliasList = @($Matches[4] -split ', ') }
+                $parsed = @{
+                    rank = [int]$Matches[1]
+                    name = $Matches[2]
+                    count = [int]$Matches[3]
+                    aliases = $aliasList
+                }
+            }
+            $checkbox = $element.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
+            $editor = $element.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
+            $rows += [ordered]@{
+                rowId = $rowId
+                characterId = $rowId.Substring('ReviewRow:'.Length)
+                summary = $summary
+                parsed = $parsed
+                selected = ($null -ne $checkbox -and [string]($checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState) -eq 'On')
+                proposedName = $(if ($null -ne $editor) { $editor.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } else { '' })
+            }
+        }
+        return ,$rows
+    }
+
+    function Get-ReviewRowContainer {
+        param([IntPtr]$MainHwnd, [string]$RowId)
+        $window = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
+        $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $RowId)
+        $container = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        if ($null -eq $container) { throw "review row not found: $RowId" }
+        return $container
+    }
+
+    function Set-ReviewRowSelected {
+        param([IntPtr]$MainHwnd, [string]$RowId, [bool]$Want)
+        $selectCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ReviewRowSelect')
+        $checkbox = (Get-ReviewRowContainer $MainHwnd $RowId).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
+        if ($null -eq $checkbox) { throw "selection checkbox not found in $RowId" }
+        $toggle = $checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+        if (([string]$toggle.Current.ToggleState -eq 'On') -ne $Want) { $toggle.Toggle() }
+    }
+
+    # The name editor is driven through the ValuePattern like a real typist's result; the
+    # PropertyChanged binding carries the text into the row's ProposedName immediately.
+    function Set-ReviewRowProposedName {
+        param([IntPtr]$MainHwnd, [string]$RowId, [string]$Value)
+        $nameCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ReviewRowName')
+        $editor = (Get-ReviewRowContainer $MainHwnd $RowId).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
+        if ($null -eq $editor) { throw "name editor not found in $RowId" }
+        ($editor.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)).SetValue($Value)
+    }
+
+    function Test-EditButtonEnabled {
+        param([IntPtr]$MainHwnd, [string]$AutomationId)
+        try {
+            $window = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
+            $button = Get-AppButton $window $AutomationId
+            return [bool]$button.Current.IsEnabled
+        } catch { return $false }
+    }
+
+    # The edit gates requery through the dispatcher's CommandManager after a selection change;
+    # poll briefly so the evidence reads the settled state instead of a pre-requery sample.
+    function Wait-EditButtonState {
+        param([IntPtr]$MainHwnd, [bool]$RenameWant, [bool]$MergeWant, [int]$Seconds = 5)
+        $until = [DateTime]::UtcNow.AddSeconds($Seconds)
+        do {
+            $renameEnabled = Test-EditButtonEnabled $MainHwnd 'RenameReviewButton'
+            $mergeEnabled = Test-EditButtonEnabled $MainHwnd 'MergeReviewButton'
+            if ($renameEnabled -eq $RenameWant -and $mergeEnabled -eq $MergeWant) { break }
+            Start-Sleep -Milliseconds 250
+        } while ([DateTime]::UtcNow -lt $until)
+        return @{ renameEnabled = $renameEnabled; mergeEnabled = $mergeEnabled }
+    }
+
+    # Bounded poll until the re-read rows satisfy the predicate; every edit rebuilds the rows,
+    # so the predicate always reads a fresh snapshot instead of stale element references.
+    function Wait-ReviewRows {
+        param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
+        while ([DateTime]::UtcNow -lt $deadline) {
+            $rows = Read-ReviewRowState $MainHwnd
+            if (& $Predicate $rows) { return ,$rows }
+            Start-Sleep -Milliseconds 250
+        }
+        throw 'Review rows never reached the expected post-edit state.'
+    }
+
 
     try {
         switch ($job.Scenario) {
@@ -1519,6 +1636,47 @@ namespace StoneTextSmoke
                 # valid result. No repeat click can start a second worker on this conversion.
                 $steps.Add(@{ step = 'analyze-gated-after-success'; gated = (Wait-ButtonDisabled ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton') })
 
+                # --- Review edits through the real WPF controls: rename one row, then merge two. ---
+                # Deterministic targets: rename the top-ranked row, then merge the two top-ranked
+                # rows of the rebuilt list (rank order is deterministic for identical inputs).
+                $before = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -ge 2 }
+                $steps.Add(@{ step = 'review-before'; rows = $before })
+                $gates = Wait-EditButtonState $mainHwnd $false $false
+                $steps.Add(@{ step = 'edit-gates-no-selection'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
+
+                $renameTarget = $before[0]
+                $newName = 'Renamed By Smoke'
+                Set-ReviewRowSelected $mainHwnd $renameTarget.rowId $true
+                $gates = Wait-EditButtonState $mainHwnd $true $false
+                $oneSelected = Read-ReviewRowState $mainHwnd
+                $steps.Add(@{ step = 'edit-gates-one-selected'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled; selectedIds = @($oneSelected | Where-Object { $_.selected } | ForEach-Object { $_.characterId }) })
+
+                Set-ReviewRowProposedName $mainHwnd $renameTarget.rowId $newName
+                Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'RenameReviewButton'
+                $afterRename = Wait-ReviewRows $mainHwnd { param($rows) @($rows | Where-Object { $_.rowId -eq $renameTarget.rowId -and $_.parsed -and $_.parsed.name -eq $newName }).Count -eq 1 }
+                $steps.Add(@{ step = 'review-after-rename'; renamedId = $renameTarget.characterId; newName = $newName; rows = $afterRename })
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'review-after-rename'
+
+                $beforeMerge = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -ge 2 }
+                $steps.Add(@{ step = 'review-before-merge'; rows = $beforeMerge })
+                $mergeRowIds = @($beforeMerge[0].rowId, $beforeMerge[1].rowId)
+                Set-ReviewRowSelected $mainHwnd $mergeRowIds[0] $true
+                Set-ReviewRowSelected $mainHwnd $mergeRowIds[1] $true
+                $gates = Wait-EditButtonState $mainHwnd $false $true
+                $twoSelected = Read-ReviewRowState $mainHwnd
+                $steps.Add(@{ step = 'edit-gates-two-selected'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled; selectedIds = @($twoSelected | Where-Object { $_.selected } | ForEach-Object { $_.characterId }) })
+
+                Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'MergeReviewButton'
+                $afterMerge = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -eq ($beforeMerge.Count - 1) }
+                $steps.Add(@{ step = 'review-after-merge'; mergedIds = @($beforeMerge[0].characterId, $beforeMerge[1].characterId); rows = $afterMerge })
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'review-after-merge'
+                $gates = Wait-EditButtonState $mainHwnd $false $false
+                $steps.Add(@{ step = 'edit-gates-after-merge'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
+
+                # Review edits must never re-run the NLP worker: it exited before the review
+                # appeared, and it must still be gone after rename and merge touched the rows.
+                $steps.Add(@{ step = 'no-rerun-after-edits'; workerGone = (Wait-WorkerPythonGone 15) })
+
                 ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
                 $steps.Add(@{ step = 'window-closed' })
             }
@@ -1640,9 +1798,9 @@ namespace StoneTextSmoke
                 }
             }
         }
-        @{ ok = $true; steps = $steps } | ConvertTo-Json -Depth 6 | Set-Content -Path $job.ResultFile -Encoding UTF8
+        @{ ok = $true; steps = $steps } | ConvertTo-Json -Depth 10 | Set-Content -Path $job.ResultFile -Encoding UTF8
     } catch {
-        @{ ok = $false; error = [string]$_; steps = $steps } | ConvertTo-Json -Depth 6 | Set-Content -Path $job.ResultFile -Encoding UTF8
+        @{ ok = $false; error = [string]$_; steps = $steps } | ConvertTo-Json -Depth 10 | Set-Content -Path $job.ResultFile -Encoding UTF8
         exit 1
     }
     exit 0
@@ -1681,6 +1839,60 @@ $scenarios = if ($Scenario -eq 'All') {
 } else { @($Scenario) }
 $script:containerUsed = $false
 $workerScript = $PSCommandPath
+
+# PS 5.1's ConvertFrom-Json builds a case-insensitive PSCustomObject and rejects
+# case-differing duplicate keys; the analysis result's raw pronoun counts keep
+# their surface casing and legitimately hold both 'ME' and 'me'. The in-box
+# JavaScriptSerializer is case-sensitive and throws on malformed JSON; exact
+# duplicate keys take the last value, which the app's Dictionary-backed writer
+# cannot emit.
+function ConvertFrom-JsonCaseSensitive {
+    param([Parameter(Mandatory = $true, ValueFromPipeline = $true)] [string]$Json)
+    if (-not ('System.Web.Script.Serialization.JavaScriptSerializer' -as [type])) {
+        Add-Type -AssemblyName System.Web.Extensions
+    }
+    $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+    $serializer.MaxJsonLength = [int]::MaxValue
+    return $serializer.DeserializeObject($Json)
+}
+
+# Review-edit evidence helpers: identity order is numeric-then-ordinal, matching the workflow's
+# stable identity comparator; alias unions and row fingerprints compare as sets so evidence
+# ordering cannot flip a gate.
+function Get-SmallerIdentityId {
+    param([string]$Left, [string]$Right)
+    $leftNumber = [long]0
+    $rightNumber = [long]0
+    $leftIsNumeric = [long]::TryParse($Left, [ref]$leftNumber)
+    $rightIsNumeric = [long]::TryParse($Right, [ref]$rightNumber)
+    if ($leftIsNumeric -and -not $rightIsNumeric) { return $Left }
+    if ($rightIsNumeric -and -not $leftIsNumeric) { return $Right }
+    if ($leftIsNumeric -and $rightIsNumeric -and $leftNumber -ne $rightNumber) {
+        if ($leftNumber -lt $rightNumber) { return $Left } else { return $Right }
+    }
+    if ([string]::CompareOrdinal($Left, $Right) -le 0) { return $Left } else { return $Right }
+}
+
+function Get-AliasKey {
+    param([object]$Row)
+    $aliases = @()
+    if ($null -ne $Row -and $null -ne $Row.parsed -and $null -ne $Row.parsed.aliases) { $aliases = @($Row.parsed.aliases) }
+    return (@($aliases | Sort-Object) -join ';')
+}
+
+function Get-RowContentKey {
+    # Row identity without the rank: a merge removes a member row, so the surviving rows'
+    # ranks renumber densely while their content must not move.
+    param([object]$Row)
+    if ($null -eq $Row -or $null -eq $Row.parsed) { return '<unparsed>' }
+    return ("{0}|{1}|{2}" -f $Row.parsed.name, $Row.parsed.count, (Get-AliasKey $Row))
+}
+
+function Get-RowFingerprint {
+    param([object]$Row)
+    if ($null -eq $Row -or $null -eq $Row.parsed) { return '<unparsed>' }
+    return ("{0}|{1}" -f $Row.parsed.rank, (Get-RowContentKey $Row))
+}
 
 function Invoke-WorkerOnDesktop {
     param([hashtable]$WorkerArgs, [string]$DesktopName)
@@ -1901,11 +2113,14 @@ foreach ($scenario in $scenarios) {
 
                     $workTree = @(Get-ChildItem (Join-Path $dataRoot 'work') -Directory)[0]
                     $analysisArea = Join-Path $workTree.FullName 'analysis'
-                    $inputJson = Get-Content (Join-Path $analysisArea 'input.json') -Raw | ConvertFrom-Json
-                    $resultJson = Get-Content (Join-Path $analysisArea 'result.json') -Raw | ConvertFrom-Json
+                    $inputJson = Get-Content (Join-Path $analysisArea 'input.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+                    # Keys inside characters.pronouns keep raw pronoun casing ('ME' and 'me'),
+                    # so the result parses through the case-sensitive reader; only the fields
+                    # the gates consume are read from it.
+                    $resultJson = Get-Content (Join-Path $analysisArea 'result.json') -Raw -Encoding UTF8 | ConvertFrom-JsonCaseSensitive
                     $excludedInInput = @($inputJson.chapters | Where-Object { $_.spine_index -eq 1 })
-                    $spansHitExcluded = @($resultJson.characters | ForEach-Object { $_.spans } | Where-Object { $_.spine_index -eq 1 })
-                    $bookTxt = Get-Content (Join-Path $analysisArea 'output/book.txt') -Raw
+                    $spansHitExcluded = @($resultJson['characters'] | ForEach-Object { $_['spans'] } | Where-Object { $_['spine_index'] -eq 1 })
+                    $bookTxt = Get-Content (Join-Path $analysisArea 'output/book.txt') -Raw -Encoding UTF8
                     $bookTxtLacksExcluded = -not $bookTxt.Contains($bookInfo.excludedChapterProbe)
 
                     $exitStep = @($job.steps | Where-Object { $_.step -eq 'worker-exited-before-review' })[0]
@@ -1914,6 +2129,102 @@ foreach ($scenario in $scenarios) {
                     $sampleStep = @($job.steps | Where-Object { $_.step -eq 'review-samples' })[0]
                     $limitationStep = @($job.steps | Where-Object { $_.step -eq 'attribution-limitation' })[0]
                     $gateStep = @($job.steps | Where-Object { $_.step -eq 'analyze-gated-after-success' })[0]
+                    $beforeEditStep = @($job.steps | Where-Object { $_.step -eq 'review-before' })[0]
+                    $afterRenameStep = @($job.steps | Where-Object { $_.step -eq 'review-after-rename' })[0]
+                    $beforeMergeStep = @($job.steps | Where-Object { $_.step -eq 'review-before-merge' })[0]
+                    $afterMergeStep = @($job.steps | Where-Object { $_.step -eq 'review-after-merge' })[0]
+                    $gatesNoSelection = @($job.steps | Where-Object { $_.step -eq 'edit-gates-no-selection' })[0]
+                    $gatesOneSelected = @($job.steps | Where-Object { $_.step -eq 'edit-gates-one-selected' })[0]
+                    $gatesTwoSelected = @($job.steps | Where-Object { $_.step -eq 'edit-gates-two-selected' })[0]
+                    $gatesAfterMerge = @($job.steps | Where-Object { $_.step -eq 'edit-gates-after-merge' })[0]
+                    $noRerunStep = @($job.steps | Where-Object { $_.step -eq 'no-rerun-after-edits' })[0]
+
+                    # Gate the review edits on consumer behavior, computed from the recorded row
+                    # state rather than substrings: rename moved only the renamed row's display
+                    # name; the merge kept the count sum and the alias union on the smallest-id
+                    # survivor; the gates follow selection; the worker never ran again.
+                    $beforeRows = @($beforeEditStep.rows)
+                    $renamedId = [string]$afterRenameStep.renamedId
+                    $newName = [string]$afterRenameStep.newName
+                    $renamedBefore = @($beforeRows | Where-Object { $_.characterId -eq $renamedId })[0]
+                    $renamedAfter = @(@($afterRenameStep.rows) | Where-Object { $_.characterId -eq $renamedId })[0]
+                    $renameOtherUnchanged = (@($beforeRows | Where-Object { $_.characterId -ne $renamedId }).Count -eq (@(@($afterRenameStep.rows) | Where-Object { $_.characterId -ne $renamedId }).Count))
+                    if ($renameOtherUnchanged) {
+                        foreach ($otherBefore in @($beforeRows | Where-Object { $_.characterId -ne $renamedId })) {
+                            $otherAfter = @(@($afterRenameStep.rows) | Where-Object { $_.characterId -eq [string]$otherBefore.characterId })[0]
+                            if ((Get-RowFingerprint $otherBefore) -ne (Get-RowFingerprint $otherAfter)) { $renameOtherUnchanged = $false; break }
+                        }
+                    }
+
+                    $mergedRowIds = @()
+                    foreach ($raw in @($afterMergeStep.mergedIds)) { $mergedRowIds += [string]$raw }
+                    $survivorId = if ($mergedRowIds.Count -gt 0) { $mergedRowIds[0] } else { '' }
+                    foreach ($candidate in $mergedRowIds) { $survivorId = Get-SmallerIdentityId $survivorId $candidate }
+                    $beforeMergeRows = @($beforeMergeStep.rows)
+                    $afterMergeRows = @($afterMergeStep.rows)
+                    $memberRows = @($beforeMergeRows | Where-Object { $mergedRowIds -contains [string]$_.characterId })
+                    $survivorRow = @($afterMergeRows | Where-Object { [string]$_.characterId -eq $survivorId })[0]
+                    $memberCountSum = 0
+                    foreach ($member in $memberRows) { $memberCountSum += [int]$member.parsed.count }
+                    $survivorCount = if ($null -ne $survivorRow -and $null -ne $survivorRow.parsed) { [int]$survivorRow.parsed.count } else { -1 }
+                    $unionAliases = @()
+                    foreach ($member in $memberRows) {
+                        if ($null -ne $member.parsed -and $null -ne $member.parsed.aliases) { $unionAliases += @($member.parsed.aliases) }
+                    }
+                    $unionKey = (@($unionAliases | Select-Object -Unique | Sort-Object) -join ';')
+                    $survivorBefore = @($memberRows | Where-Object { [string]$_.characterId -eq $survivorId })[0]
+                    $survivorRankBefore = if ($null -ne $survivorBefore -and $null -ne $survivorBefore.parsed) { [int]$survivorBefore.parsed.rank } else { -1 }
+                    $survivorRankAfter = if ($null -ne $survivorRow -and $null -ne $survivorRow.parsed) { [int]$survivorRow.parsed.rank } else { -1 }
+                    $mergeOtherUnchanged = (@($beforeMergeRows | Where-Object { ($mergedRowIds -notcontains [string]$_.characterId) -and ([string]$_.characterId -ne $survivorId) }).Count -eq @($afterMergeRows | Where-Object { ($mergedRowIds -notcontains [string]$_.characterId) -and ([string]$_.characterId -ne $survivorId) }).Count)
+                    if ($mergeOtherUnchanged) {
+                        foreach ($otherBefore in @($beforeMergeRows | Where-Object { ($mergedRowIds -notcontains [string]$_.characterId) -and ([string]$_.characterId -ne $survivorId) })) {
+                            $otherAfter = @($afterMergeRows | Where-Object { [string]$_.characterId -eq [string]$otherBefore.characterId })[0]
+                            if ((Get-RowContentKey $otherBefore) -ne (Get-RowContentKey $otherAfter)) { $mergeOtherUnchanged = $false; break }
+                        }
+                    }
+                    # The merge renumbers the surviving rows: document order is rank order and
+                    # the ranks stay a dense 1..N, so no row can hide outside the ranking.
+                    if ($mergeOtherUnchanged) {
+                        $expectedRank = 1
+                        foreach ($mergedRow in $afterMergeRows) {
+                            if (-not $mergedRow.parsed -or ([int]$mergedRow.parsed.rank -ne $expectedRank)) { $mergeOtherUnchanged = $false; break }
+                            $expectedRank++
+                        }
+                    }
+
+                    $reviewEdits = [ordered]@{
+                        rename = [ordered]@{
+                            renamedId = $renamedId
+                            newName = $newName
+                            applied = ($null -ne $renamedAfter -and $null -ne $renamedAfter.parsed -and ([string]$renamedAfter.parsed.name -eq $newName))
+                            countUnchanged = ($null -ne $renamedBefore -and $null -ne $renamedAfter -and ([int]$renamedBefore.parsed.count -eq [int]$renamedAfter.parsed.count))
+                            aliasesUnchanged = ((Get-AliasKey $renamedBefore) -eq (Get-AliasKey $renamedAfter))
+                            rankUnchanged = ($null -ne $renamedBefore -and $null -ne $renamedAfter -and ([int]$renamedBefore.parsed.rank -eq [int]$renamedAfter.parsed.rank))
+                            otherRowsUnchanged = $renameOtherUnchanged
+                        }
+                        merge = [ordered]@{
+                            mergedRowIds = $mergedRowIds
+                            survivorId = $survivorId
+                            rowCountBefore = $beforeMergeRows.Count
+                            rowCountAfter = $afterMergeRows.Count
+                            rowCountReduced = ($beforeMergeRows.Count - $afterMergeRows.Count -eq ($mergedRowIds.Count - 1))
+                            mergedRowsGone = (@($afterMergeRows | Where-Object { ($mergedRowIds -contains [string]$_.characterId) -and ([string]$_.characterId -ne $survivorId) }).Count -eq 0)
+                            countSumPreserved = ($survivorCount -eq $memberCountSum)
+                            aliasUnionMatched = ((Get-AliasKey $survivorRow) -eq $unionKey)
+                            survivorIsSmallestId = ($null -ne $survivorRow)
+                            rankBefore = $survivorRankBefore
+                            rankAfter = $survivorRankAfter
+                            rankNotWorse = ($survivorRankAfter -le $survivorRankBefore -and $survivorRankBefore -ge 1)
+                            otherRowsUnchanged = $mergeOtherUnchanged
+                        }
+                        gates = [ordered]@{
+                            noSelectionEditsDisabled = ((-not [bool]$gatesNoSelection.renameEnabled) -and (-not [bool]$gatesNoSelection.mergeEnabled))
+                            oneSelectedRenameOnly = (([bool]$gatesOneSelected.renameEnabled) -and (-not [bool]$gatesOneSelected.mergeEnabled) -and (@($gatesOneSelected.selectedIds).Count -eq 1))
+                            twoSelectedMergeOnly = ((-not [bool]$gatesTwoSelected.renameEnabled) -and ([bool]$gatesTwoSelected.mergeEnabled) -and (@($gatesTwoSelected.selectedIds).Count -eq 2))
+                            clearedAfterMerge = ((-not [bool]$gatesAfterMerge.renameEnabled) -and (-not [bool]$gatesAfterMerge.mergeEnabled))
+                        }
+                        noRerunAfterEdits = [bool]$noRerunStep.workerGone
+                    }
 
                     $versions = Invoke-RuntimeProbe -RuntimeDir (Join-Path $appDir 'runtime/booknlp') `
                         -Script $versionsProbeSource -ScriptName 'versions' `
@@ -1936,13 +2247,14 @@ foreach ($scenario in $scenarios) {
                         reviewRows = $rowStep.rows
                         workerExitedBeforeReview = [bool]$exitStep.workerGone
                         analyzeGatedAfterSuccess = [bool]$gateStep.gated
+                        reviewEdits = $reviewEdits
                         excludedChapter = [ordered]@{
                             absentFromInput = ($excludedInInput.Count -eq 0)
                             absentFromSpans = ($spansHitExcluded.Count -eq 0)
                             absentFromModelInput = $bookTxtLacksExcluded
                             probe = $bookInfo.excludedChapterProbe
                         }
-                        measurements = $resultJson.measurements
+                        measurements = $resultJson['measurements']
                         # Actual sampled peak over the run plus the end size, recorded separately.
                         peakAnalysisWorkDiskBytes = $diskStep.peakBytes
                         endAnalysisWorkDiskBytes = $diskStep.endBytes
@@ -2113,7 +2425,7 @@ if ($script:containerUsed) {
     try { [StoneTextSmoke.Container]::DeleteProfile($script:containerName) } catch { }
 }
 
-$report | ConvertTo-Json -Depth 8 | Set-Content -Path (Join-Path $SmokeRoot 'smoke-report.json') -Encoding UTF8
+$report | ConvertTo-Json -Depth 12 | Set-Content -Path (Join-Path $SmokeRoot 'smoke-report.json') -Encoding UTF8
 
 Write-Host "Focus preserved: $($report.focusPreserved)"
 $failed = -not $report.focusPreserved
@@ -2126,6 +2438,7 @@ foreach ($key in $report.scenarios.Keys) {
         'ImportInteraction' { $ok = $data.worker.ok -and $data.exitCode -eq 0 }
         'ContainerProbe' { $ok = $data.deniedInside -and $data.controlOutsideConnected }
         'BookAnalysis' {
+            $edits = $data.reviewEdits
             $ok = $data.worker.ok -and $data.exitCode -eq 0 `
                 -and $data.workerExitedBeforeReview `
                 -and $data.analyzeGatedAfterSuccess `
@@ -2134,7 +2447,17 @@ foreach ($key in $report.scenarios.Keys) {
                 -and (@($data.reviewRows).Count -ge 1) -and $data.noOrphanWorkers `
                 -and $data.peakAnalysisWorkDiskBytes -gt 0 `
                 -and $data.reviewSampleCount -ge 2 `
-                -and $data.attributionLimitation.present
+                -and $data.attributionLimitation.present `
+                -and $edits.rename.applied -and $edits.rename.countUnchanged `
+                -and $edits.rename.aliasesUnchanged -and $edits.rename.rankUnchanged `
+                -and $edits.rename.otherRowsUnchanged `
+                -and $edits.merge.rowCountReduced -and $edits.merge.mergedRowsGone `
+                -and $edits.merge.countSumPreserved -and $edits.merge.aliasUnionMatched `
+                -and $edits.merge.survivorIsSmallestId -and $edits.merge.rankNotWorse `
+                -and $edits.merge.otherRowsUnchanged `
+                -and $edits.gates.noSelectionEditsDisabled -and $edits.gates.oneSelectedRenameOnly `
+                -and $edits.gates.twoSelectedMergeOnly -and $edits.gates.clearedAfterMerge `
+                -and $edits.noRerunAfterEdits
         }
         'AnalysisAssets' {
             $ok = $data.missing.worker.ok -and $data.missing.failureText -match 'Missing worker bundle assets' `

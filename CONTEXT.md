@@ -34,6 +34,10 @@ The speaking role for dialogue not attributed to a character. Its voice is chose
 A span of text identified as spoken dialogue, attributed to a character or left with an unknown speaker.
 _Avoid_: Dialogue line
 
+**Review row**:
+The ranked line for one analyzed character in the review list, carrying the display name, the dialogue-passage count, the aliases, and samples. Renaming changes the display name only, explicit merges combine selected rows into one row, and a merged row is never split.
+_Avoid_: Character editor
+
 **Manual merge**:
 The user's explicit combining of two or more analyzed characters into one review row. The combined row unites the aliases, adds the dialogue-passage counts, and keeps every original character identity recorded. Names alone never merge characters, and a mistaken merge is not split or corrected per line.
 _Avoid_: Automatic merge

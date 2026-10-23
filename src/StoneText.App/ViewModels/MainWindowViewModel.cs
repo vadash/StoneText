@@ -7,7 +7,8 @@ using StoneText.App.Workflow;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// UI view model for the import control, chapter edge view, and the read-only analysis review.
+/// UI view model for the import control, chapter edge view, and the analysis review with its
+/// explicit rename/merge commands over selected rows.
 /// Import and analysis work runs off the dispatcher; rows and failure messages are marshalled
 /// back to the caller's context.
 /// </summary>
@@ -26,6 +27,8 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         ImportCommand = new RelayCommand(() => _ = ImportAsync(), () => !_importing && !_analyzing);
         AnalyzeCommand = new RelayCommand(() => _ = AnalyzeAsync(), () => CanAnalyze);
         CancelAnalysisCommand = new RelayCommand(CancelAnalysis, () => _analyzing);
+        RenameCommand = new RelayCommand(RenameSelected, () => CanEditReview && SelectedCount == 1);
+        MergeCommand = new RelayCommand(MergeSelected, () => CanEditReview && SelectedCount >= 2);
     }
 
     /// <summary>
@@ -39,6 +42,16 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         && _workflow.CurrentImport is not null
         && !_workflow.AnalysisAttempted;
 
+    /// <summary>
+    /// Review edits operate on the live analysis: they gate during import and analysis work and
+    /// whenever no successful result is committed (unanalysed, cancelled, failed, or after a
+    /// fresh import cleared the review).
+    /// </summary>
+    private bool CanEditReview => !_importing && !_analyzing && _workflow.CurrentAnalysis is not null;
+
+    /// <summary>Selected rows drive both edit commands: rename needs exactly one, merge two or more.</summary>
+    private int SelectedCount => ReviewRows.Count(row => row.IsSelected);
+
     public ObservableCollection<ChapterRowViewModel> Rows { get; } = [];
 
     public ObservableCollection<CharacterReviewRowViewModel> ReviewRows { get; } = [];
@@ -48,6 +61,10 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     public ICommand AnalyzeCommand { get; }
 
     public ICommand CancelAnalysisCommand { get; }
+
+    public ICommand RenameCommand { get; }
+
+    public ICommand MergeCommand { get; }
 
     /// <summary>True while an analysis run owns the worker; gates Analyze and enables Cancel.</summary>
     public bool IsAnalyzing
@@ -79,11 +96,13 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
 
     /// <summary>
     /// The attribution limitation, stated plainly next to the review it qualifies: BookNLP's
-    /// speaker attribution is best-effort and the rows below can be wrong or incomplete.
+    /// speaker attribution is best-effort, the rows below can be wrong or incomplete, a rename
+    /// moves the display name only, and a merged row cannot be split back apart.
     /// </summary>
     public string AttributionLimitation { get; } =
         "Character attribution is automatic and best-effort: names, aliases, and the dialogue "
-        + "samples below may be wrong, incomplete, or missing. Review them before use.";
+        + "samples below may be wrong, incomplete, or missing. Review them before use. Renaming "
+        + "changes the display name only, and a merged row cannot be split apart.";
 
     /// <summary>The worker's current phase label; a live UI line while the model works.</summary>
     public string AnalysisStage
@@ -233,6 +252,36 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     /// <summary>Graceful-first cancellation of the running analysis; a no-op when idle.</summary>
     public void CancelAnalysis() => _analysisCancellation?.Cancel();
 
+    /// <summary>
+    /// Commits the single selected row's proposed name through the workflow and rebuilds the
+    /// ranked review from the new result. Only the display name moves; the workflow owns the
+    /// attribution invariants. The rebuild drops the selection, so rename gates again.
+    /// </summary>
+    private void RenameSelected()
+    {
+        CharacterReviewRowViewModel row = ReviewRows.Single(candidate => candidate.IsSelected);
+        _workflow.RenameCharacter(row.CharacterId, row.ProposedName);
+        ReplaceReviewRows(_workflow.CurrentAnalysis);
+    }
+
+    /// <summary>
+    /// Merges the two or more selected rows through the workflow and rebuilds the ranked review
+    /// from the new result. The workflow owns identity/alias/count retention; the rebuild drops
+    /// the selection, so merge gates again.
+    /// </summary>
+    private void MergeSelected()
+    {
+        _workflow.MergeCharacters(ReviewRows.Where(row => row.IsSelected).Select(row => row.CharacterId).ToArray());
+        ReplaceReviewRows(_workflow.CurrentAnalysis);
+    }
+
+    /// <summary>Selection changes requery the gates; name edits gate nothing, so only selection matters.</summary>
+    private void OnReviewRowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(CharacterReviewRowViewModel.IsSelected))
+            NotifyCommands();
+    }
+
     private void NotifyCommands() => CommandManager.InvalidateRequerySuggested();
 
     private void ReplaceRows(ImportResult result)
@@ -244,13 +293,31 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         ReplaceReviewRows(_workflow.CurrentAnalysis);
     }
 
+    // Rows watched for selection changes; unsubscribed on every rebuild so retired rows cannot
+    // keep the view model alive through the PropertyChanged handler.
+    private readonly List<CharacterReviewRowViewModel> _observedRows = [];
+
     private void ReplaceReviewRows(AnalysisResult? result)
     {
+        foreach (CharacterReviewRowViewModel row in _observedRows)
+            row.PropertyChanged -= OnReviewRowChanged;
+        _observedRows.Clear();
         ReviewRows.Clear();
         if (result is null)
+        {
+            // The rebuild resets selection without a row PropertyChanged, so the gates must be
+            // requeried here or the buttons keep the pre-rebuild enabled state.
+            NotifyCommands();
             return;
+        }
         int rank = 1;
         foreach (CharacterReview character in result.Characters)
-            ReviewRows.Add(new CharacterReviewRowViewModel(character, rank++));
+        {
+            var row = new CharacterReviewRowViewModel(character, rank++);
+            row.PropertyChanged += OnReviewRowChanged;
+            _observedRows.Add(row);
+            ReviewRows.Add(row);
+        }
+        NotifyCommands();
     }
 }

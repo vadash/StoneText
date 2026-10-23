@@ -13,7 +13,8 @@ namespace StoneText.App.Tests.Analysis;
 /// <summary>
 /// Analysis behavior at the public BookWorkflow seam on deterministic fixtures: included-only
 /// input, quotation-record counts with stable ranking, aliases/samples, included-chapter source
-/// spans, visible failures, worker exit before review, and the import-restart rule.
+/// spans, visible failures, worker exit before review, the import-restart rule, and the
+/// review-edit commands over selected rows in the view model.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class AnalysisWorkflowTests
@@ -312,7 +313,8 @@ public sealed class AnalysisWorkflowTests
         await model.AnalyzeAsync();
 
         Assert.Equal(2, model.ReviewRows.Count);
-        Assert.Contains("Tom — 2 dialogue passages", model.ReviewRows[0].Summary, StringComparison.Ordinal);
+        Assert.Equal("Tom", model.ReviewRows[0].Name);
+        Assert.Equal(2, model.ReviewRows[0].PassageCount);
         // Samples render as their own source-span lines, up to three per row.
         Assert.Equal(2, model.ReviewRows[0].Samples.Count);
         Assert.Contains("\"Hello there. How are you?\"", model.ReviewRows[0].Samples[0], StringComparison.Ordinal);
@@ -378,7 +380,8 @@ public sealed class AnalysisWorkflowTests
         // produced, with no second worker run behind a repeat click.
         Assert.False(model.AnalyzeCommand.CanExecute(null));
         Assert.Equal(2, model.ReviewRows.Count);
-        Assert.Contains("Tom — 2 dialogue passages", model.ReviewRows[0].Summary, StringComparison.Ordinal);
+        Assert.Equal("Tom", model.ReviewRows[0].Name);
+        Assert.Equal(2, model.ReviewRows[0].PassageCount);
 
         // A fresh import is the only reset: new conversion identity, review cleared, Analyze
         // runnable again. The fresh import's chapters start fully included, so the cover is
@@ -424,6 +427,184 @@ public sealed class AnalysisWorkflowTests
         Assert.Equal(1, settled);
         Assert.Contains("cancelled", visible ?? "", StringComparison.OrdinalIgnoreCase);
         Assert.Empty(model.ReviewRows);
+    }
+
+    // The manual-merge fixture book: two near-identically named clusters (Anna/Annamary) only a
+    // user may combine, every character two passages, each with an alias the ranked row shows.
+    // Chapter texts line up with the canned offsets in booknlp_output_merge.
+    private const string MergeChapter1Body =
+        "Tom said, \"Where is Anna?\" Annamary answered, \"She left.\" Anna spoke, \"Here.\"";
+    private const string MergeChapter2Body =
+        "Tom left, \"Bye.\" \"Why?\" asked Anna. Annamary said, \"Goodbye now.\" \"Quiet,\" whispered Annamary.";
+
+    private static string MergeEpub(string caseDirectory)
+    {
+        return EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", MergeChapter1Body)
+            .AddChapter("Text/ch02.xhtml", MergeChapter2Body)
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
+            .Build(caseDirectory, "review.epub");
+    }
+
+    private static async Task<(BookWorkflow Workflow, MainWindowViewModel Model)> AnalyzedReviewModelAsync(
+        string caseDirectory)
+    {
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = MergeEpub(caseDirectory);
+        var workflow = new BookWorkflow(dataRoot, () => "88888888-8888-8888-8888-888888888888",
+            (job, cancellation, progress) => FixtureAnalyzeFrom("booknlp_output_merge", job, cancellation, progress));
+        var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
+        await model.ImportAsync();
+        await model.AnalyzeAsync();
+        return (workflow, model);
+    }
+
+    [Fact]
+    public async Task Rename_command_applies_the_proposed_name_and_keeps_the_attribution()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-vm-rename");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        var workflow = NewWorkflow(dataRoot);
+        var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
+        await model.ImportAsync();
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        await model.AnalyzeAsync();
+
+        CharacterReviewRowViewModel row = model.ReviewRows[0];
+        row.IsSelected = true;
+        row.ProposedName = "Uncle Tom";
+        string[] aliasesBefore = model.ReviewRows.Select(review => review.Aliases).ToArray();
+        model.RenameCommand.Execute(null);
+
+        // Only the display name moved. The workflow seam owns the full attribution contract
+        // (ReviewWorkflowTests), so this asserts the visible row surface: the stable identity,
+        // count, and aliases keep their ranked places while the name changes.
+        CharacterReview tom = workflow.CurrentAnalysis!.Characters.Single(character => character.CharacterId == "0");
+        Assert.Equal("Uncle Tom", tom.DisplayName);
+        Assert.Equal(
+            [(1, "0", "Uncle Tom", 2), (2, "1", "Anna", 2)],
+            model.ReviewRows.Select(review => (review.Rank, review.CharacterId, review.Name, review.PassageCount)).ToArray());
+        Assert.Equal(aliasesBefore, model.ReviewRows.Select(review => review.Aliases).ToArray());
+        // The rebuilt review drops the stale selection, re-syncs the proposed name, and gates
+        // rename until a row is selected again.
+        Assert.All(model.ReviewRows, rebuilt => Assert.False(rebuilt.IsSelected));
+        Assert.Equal("Uncle Tom", model.ReviewRows[0].ProposedName);
+        Assert.False(model.RenameCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Merge_command_combines_the_selected_rows_into_one_ranked_review_row()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-vm-merge");
+        var (workflow, model) = await AnalyzedReviewModelAsync(caseDirectory);
+        Assert.Equal(
+            ["Tom", "Anna", "Annamary"],
+            model.ReviewRows.Select(review => review.Name).ToArray());
+
+        model.ReviewRows[1].IsSelected = true;
+        model.ReviewRows[2].IsSelected = true;
+        model.MergeCommand.Execute(null);
+
+        // Exactly the two selected characters merged: the stable smaller identity survives,
+        // the merged row outranks Tom on the summed count, and the row carries the merge
+        // membership. The recount and alias-union contract is owned by ReviewWorkflowTests;
+        // these are the same facts read off the user-visible rows.
+        Assert.Equal(2, model.ReviewRows.Count);
+        Assert.Equal(
+            [(1, "12", "Anna", 4, "Annette, Mary Ann"), (2, "3", "Tom", 2, "Tommy")],
+            model.ReviewRows.Select(review => (review.Rank, review.CharacterId, review.Name, review.PassageCount, review.Aliases)).ToArray());
+        Assert.Equal(["12", "15"], model.ReviewRows[0].OriginalIds);
+        Assert.Equal(["3"], model.ReviewRows[1].OriginalIds);
+        Assert.All(model.ReviewRows, review => Assert.False(review.IsSelected));
+        // The rebuild clears the selection, so both edit commands gate again.
+        Assert.False(model.RenameCommand.CanExecute(null));
+        Assert.False(model.MergeCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Rename_and_merge_commands_follow_selection_and_gate_every_unavailable_state()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-vm-edit-gates");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        var workflow = new BookWorkflow(dataRoot, () => "99999999-9999-9999-9999-999999999999",
+            (job, token, _) =>
+            {
+                while (!token.IsCancellationRequested)
+                    Thread.Sleep(10);
+                throw new AnalysisFailedException("Analysis was cancelled; no result was committed.", AnalysisFailureKind.Cancelled);
+            });
+        var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
+
+        // Unanalysed: no import, then a live import — neither offers review rows to edit.
+        Assert.False(model.RenameCommand.CanExecute(null));
+        Assert.False(model.MergeCommand.CanExecute(null));
+        await model.ImportPathAsync(epub);
+        Assert.False(model.RenameCommand.CanExecute(null));
+        Assert.False(model.MergeCommand.CanExecute(null));
+
+        // Busy: while the worker runs, row edits gate like every other command.
+        Task run = model.AnalyzeAsync();
+        Assert.True(model.IsAnalyzing);
+        Assert.False(model.RenameCommand.CanExecute(null));
+        Assert.False(model.MergeCommand.CanExecute(null));
+        model.CancelAnalysisCommand.Execute(null);
+        await run;
+        Assert.Empty(model.ReviewRows);
+        Assert.False(model.RenameCommand.CanExecute(null));
+        Assert.False(model.MergeCommand.CanExecute(null));
+
+        // Failed: the visible failure leaves no partial review to edit.
+        var failingWorkflow = new BookWorkflow(dataRoot, () => "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", (job, token, _) =>
+        {
+            (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
+            using var jobObject = JobObject.CreateKillOnClose();
+            var client = new BookNlpWorkerClient(jobObject);
+            client.Run(new WorkerRunOptions
+            {
+                PythonExecutable = python,
+                WorkerScript = Path.Combine(scripts, "fault_worker.py"),
+                WorkerArguments = "--mode malformed",
+                WorkingDirectory = job.WorkRoot,
+                ChildEnvironment = job.ChildEnvironment,
+                InputFile = job.InputFile,
+                OutputDirectory = job.WorkRoot,
+                ResultFile = job.ResultFile,
+                ModelsRoot = job.WorkRoot,
+            }, token);
+            throw new InvalidOperationException("unreachable");
+        });
+        var failingModel = new MainWindowViewModel(failingWorkflow, action => action());
+        string? visible = null;
+        failingModel.AnalysisFailed += message => visible = message;
+        await failingModel.ImportPathAsync(epub);
+        failingWorkflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        await failingModel.AnalyzeAsync();
+        Assert.NotNull(visible);
+        Assert.Empty(failingModel.ReviewRows);
+        Assert.False(failingModel.RenameCommand.CanExecute(null));
+        Assert.False(failingModel.MergeCommand.CanExecute(null));
+
+        // Completed: availability follows the selection rules — rename needs exactly one
+        // selected row, merge needs two or more.
+        var doneWorkflow = new BookWorkflow(dataRoot, () => "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", FixtureAnalyze);
+        var doneModel = new MainWindowViewModel(doneWorkflow, action => action()) { PickEpubPath = () => epub };
+        await doneModel.ImportPathAsync(epub);
+        doneWorkflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        await doneModel.AnalyzeAsync();
+        Assert.Equal(2, doneModel.ReviewRows.Count);
+        Assert.False(doneModel.RenameCommand.CanExecute(null));
+        Assert.False(doneModel.MergeCommand.CanExecute(null));
+        doneModel.ReviewRows[0].IsSelected = true;
+        Assert.True(doneModel.RenameCommand.CanExecute(null));
+        Assert.False(doneModel.MergeCommand.CanExecute(null));
+        doneModel.ReviewRows[1].IsSelected = true;
+        Assert.False(doneModel.RenameCommand.CanExecute(null));
+        Assert.True(doneModel.MergeCommand.CanExecute(null));
     }
 
     private static BookWorkflow AnalyzedWorkflow(string caseDirectory)
