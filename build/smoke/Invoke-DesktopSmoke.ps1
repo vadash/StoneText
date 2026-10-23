@@ -651,12 +651,14 @@ function Invoke-RuntimeProbe {
     Set-Content -Path $probeFile -Value $Script -Encoding UTF8
     foreach ($key in $Environment.Keys) { Set-Item -Path "env:$key" -Value $Environment[$key] }
     try {
-        $output = & (Join-Path $RuntimeDir 'python.exe') $probeFile 2> "$probeFile.err"
-        if ($LASTEXITCODE -ne 0 -or -not $output) {
-            $stderr = Read-Log "$probeFile.err"
-            throw "runtime probe '$ScriptName' failed (exit $LASTEXITCODE): $stderr"
+        $result = Invoke-TreeProcess -FilePath (Join-Path $RuntimeDir 'python.exe') `
+            -ArgumentList @($probeFile) -DeadlineSeconds 600 `
+            -StdoutFile "$probeFile.out" -StderrFile "$probeFile.err"
+        if ($result.ExitCode -ne 0 -or -not $result.StdOut) {
+            throw "runtime probe '$ScriptName' failed (exit $($result.ExitCode)): $(Read-Log "$probeFile.err")"
         }
-        return ($output | Select-Object -Last 1 | ConvertFrom-Json)
+        $lastLine = ($result.StdOut.TrimEnd() -split "`r?`n") | Select-Object -Last 1
+        return ($lastLine | ConvertFrom-Json)
     } finally {
         foreach ($key in $Environment.Keys) { Remove-Item "env:$key" -ErrorAction SilentlyContinue }
     }
@@ -668,13 +670,18 @@ function Invoke-SocketProbe {
     $runtime = Join-Path $AppDir 'runtime/booknlp'
     $probeFile = Join-Path $SmokeRoot "tmp/socket-probe-$Mode-$PID.py"
     Set-Content -Path $probeFile -Value $socketProbeSource -Encoding UTF8
+    $lastLine = $null
     if ($Mode -eq 'out') {
         $env:HF_HOME = Join-Path $SmokeRoot 'cache/hf-control'
         try {
-            $output = & (Join-Path $runtime 'python.exe') $probeFile out 2> "$probeFile.err"
+            $result = Invoke-TreeProcess -FilePath (Join-Path $runtime 'python.exe') `
+                -ArgumentList @($probeFile, 'out') -DeadlineSeconds 600 `
+                -StdoutFile "$probeFile.out" -StderrFile "$probeFile.err"
         } finally {
             Remove-Item env:HF_HOME -ErrorAction SilentlyContinue
         }
+        if ($result.ExitCode -ne 0) { throw "socket probe out failed: $(Read-Log "$probeFile.err")" }
+        $lastLine = ($result.StdOut.TrimEnd() -split "`r?`n") | Select-Object -Last 1
     } else {
         # The containerized interpreter inherits this environment: point its HF cache inside the
         # granted smoke temp so a denial can only come from the network block, never from a
@@ -687,27 +694,43 @@ function Invoke-SocketProbe {
             "`"$probeFile`" in",
             $SmokeRoot,
             "$probeFile.out.log", "$probeFile.err.log", '')
-        $deadline = [DateTime]::UtcNow.AddSeconds(120)
-        while ([DateTime]::UtcNow -lt $deadline -and $null -eq [StoneTextSmoke.Launcher]::ExitCode($handles[0])) {
-            Start-Sleep -Milliseconds 500
+        try {
+            $deadline = [DateTime]::UtcNow.AddSeconds(120)
+            while ([DateTime]::UtcNow -lt $deadline -and $null -eq [StoneTextSmoke.Launcher]::ExitCode($handles[0])) {
+                Start-Sleep -Milliseconds 500
+            }
+            $exitCode = [StoneTextSmoke.Launcher]::ExitCode($handles[0])
+            if ($null -eq $exitCode) {
+                # Deadline expired: the owned containerized probe is terminated and reaped BEFORE
+                # its handle closes, and the timeout is a named failure, never a result.
+                [StoneTextSmoke.Launcher]::Kill($handles[0])
+                $reapDeadline = [DateTime]::UtcNow.AddSeconds(10)
+                while ([DateTime]::UtcNow -lt $reapDeadline -and $null -eq [StoneTextSmoke.Launcher]::ExitCode($handles[0])) {
+                    Start-Sleep -Milliseconds 200
+                }
+                throw 'in-container socket probe exceeded its 120s deadline and was terminated.'
+            }
+            if ($exitCode -ne 0) { throw "socket probe in failed (exit $exitCode): $(Read-Log "$probeFile.err.log")" }
+        } finally {
+            [StoneTextSmoke.Launcher]::Close($handles[0])
+            Remove-Item env:HF_HOME -ErrorAction SilentlyContinue
         }
-        [StoneTextSmoke.Launcher]::Close($handles[0])
-        Remove-Item env:HF_HOME -ErrorAction SilentlyContinue
-        $output = Get-Content "$probeFile.out.log" -ErrorAction SilentlyContinue
-        if (-not $output) { throw "in-container socket probe produced no output: $(Read-Log "$probeFile.err.log")" }
+        $lines = @(Get-Content "$probeFile.out.log" -ErrorAction SilentlyContinue)
+        if (-not $lines) { throw "in-container socket probe produced no output: $(Read-Log "$probeFile.err.log")" }
+        $lastLine = $lines | Select-Object -Last 1
     }
-    if ($LASTEXITCODE -ne 0) {
-        $log = Read-Log "$probeFile.err.log"
-        if ($log) { throw "socket probe $Mode failed: $log" }
-    }
-    return ($output | Select-Object -Last 1 | ConvertFrom-Json)
+    return ($lastLine | ConvertFrom-Json)
 }
 
 function Grant-ContainerAccess {
     param([string]$Sid, [string[]]$Paths)
     foreach ($path in $Paths) {
-        $result = & icacls $path /grant "*${Sid}:(OI)(CI)M" 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "icacls grant failed for ${path}: $result" }
+        $result = Invoke-TreeProcess -FilePath 'icacls.exe' `
+            -ArgumentList @($path, '/grant', "*${Sid}:(OI)(CI)M") -DeadlineSeconds 120
+        if ($result.ExitCode -ne 0) {
+            $detail = (($result.StdOut, $result.StdErr) -join ' ').Trim()
+            throw "icacls grant failed for ${path}: $detail"
+        }
     }
 }
 
@@ -1189,18 +1212,19 @@ namespace StoneTextSmoke
         return $lines
     }
 
-    # Post-failure the app settles asynchronously (modal dismisses, catch runs, commands
-    # requery); poll the enabled state bounded instead of sampling once.
-    function Wait-ButtonEnabled {
+    # One analysis attempt per conversion: after the attempt settles (success, failure, or
+    # cancellation) the Analyze command stays gated until a fresh import. Bounded poll of the
+    # gated (disabled) state so the settle cannot hang the worker.
+    function Wait-ButtonDisabled {
         param([System.Windows.Automation.AutomationElement]$Window, [string]$AutomationId, [int]$Seconds = 10)
         $until = [DateTime]::UtcNow.AddSeconds($Seconds)
-        $last = $false
+        $last = $true
         while ([DateTime]::UtcNow -lt $until) {
             try {
                 $button = Get-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Window.Current.NativeWindowHandle)) $AutomationId
                 $last = $button.Current.IsEnabled
-            } catch { $last = $false }
-            if ($last) { return $true }
+            } catch { $last = $true }
+            if (-not $last) { return $true }
             Start-Sleep -Milliseconds 250
         }
         return $false
@@ -1490,6 +1514,11 @@ namespace StoneTextSmoke
                 $workerGone = Wait-WorkerPythonGone 90
                 $steps.Add(@{ step = 'worker-exited-before-review'; workerGone = $workerGone })
 
+                # One analysis attempt per conversion: after the completed run the Analyze
+                # command stays gated until a fresh import; the review rows above remain the
+                # valid result. No repeat click can start a second worker on this conversion.
+                $steps.Add(@{ step = 'analyze-gated-after-success'; gated = (Wait-ButtonDisabled ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton') })
+
                 ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
                 $steps.Add(@{ step = 'window-closed' })
             }
@@ -1537,8 +1566,10 @@ namespace StoneTextSmoke
                 }
                 if ([StoneTextSmoke.DialogNative]::IsWindow($dialogHwnd)) { throw ('Dialog did not dismiss after OK; pidWindows:`n' + [StoneTextSmoke.DialogNative]::DumpProcessWindows([uint32]$job.ProcessId)) }
 
-                # After the visible failure the Analyze button is enabled again (no partial state).
-                $steps.Add(@{ step = 'analyze-re-enabled'; enabled = (Wait-ButtonEnabled $window 'AnalyzeButton') })
+                # The failed attempt consumed this conversion's one analysis: the Analyze
+                # command stays gated until a fresh import, exactly like success and
+                # cancellation (no partial state, and no second attempt on a spent conversion).
+                $steps.Add(@{ step = 'analyze-gated-after-failure'; gated = (Wait-ButtonDisabled $window 'AnalyzeButton') })
                 ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
                 $steps.Add(@{ step = 'window-closed' })
             }
@@ -1581,7 +1612,8 @@ namespace StoneTextSmoke
                         if ([StoneTextSmoke.DialogNative]::IsWindow($cancelHwnd)) { throw 'Cancel dialog did not dismiss.' }
                         $steps.Add(@{ step = 'cancel-dialog'; text = ($lines -join ' | ') })
 
-                        # No review rows may exist, and Analyze is available again for a fresh import.
+                        # No review rows may exist, and the spent conversion keeps Analyze
+                        # gated until a fresh import (the cancelled attempt was the one attempt).
                         $textCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
                         $rowCount = 0
                         $live = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.Current.NativeWindowHandle)
@@ -1590,8 +1622,7 @@ namespace StoneTextSmoke
                                 if ($element.Current.Name -match '^\d+\. .+ dialogue passages?') { $rowCount++ }
                             }
                         }
-                        $analyze = Get-AppButton $live 'AnalyzeButton'
-                        $steps.Add(@{ step = 'settled'; reviewRowCount = $rowCount; analyzeEnabled = $analyze.Current.IsEnabled })
+                        $steps.Add(@{ step = 'settled'; reviewRowCount = $rowCount; analyzeGated = (Wait-ButtonDisabled $live 'AnalyzeButton') })
                         $steps.Add(@{ step = 'worker-gone'; workerGone = (Wait-WorkerPythonGone 90) })
                         ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
                         $steps.Add(@{ step = 'window-closed' })
@@ -1882,6 +1913,7 @@ foreach ($scenario in $scenarios) {
                     $diskStep = @($job.steps | Where-Object { $_.step -eq 'work-disk' })[0]
                     $sampleStep = @($job.steps | Where-Object { $_.step -eq 'review-samples' })[0]
                     $limitationStep = @($job.steps | Where-Object { $_.step -eq 'attribution-limitation' })[0]
+                    $gateStep = @($job.steps | Where-Object { $_.step -eq 'analyze-gated-after-success' })[0]
 
                     $versions = Invoke-RuntimeProbe -RuntimeDir (Join-Path $appDir 'runtime/booknlp') `
                         -Script $versionsProbeSource -ScriptName 'versions' `
@@ -1903,6 +1935,7 @@ foreach ($scenario in $scenarios) {
                         exitCode = $exitCode
                         reviewRows = $rowStep.rows
                         workerExitedBeforeReview = [bool]$exitStep.workerGone
+                        analyzeGatedAfterSuccess = [bool]$gateStep.gated
                         excludedChapter = [ordered]@{
                             absentFromInput = ($excludedInInput.Count -eq 0)
                             absentFromSpans = ($spansHitExcluded.Count -eq 0)
@@ -1962,10 +1995,12 @@ foreach ($scenario in $scenarios) {
                         } -DesktopName ''
                         $exitCode = Wait-Exit -App $app -TimeoutSeconds 30
                         $dialogStep = @($job.steps | Where-Object { $_.step -eq 'failure-dialog' })[0]
+                        $gateStep = @($job.steps | Where-Object { $_.step -eq 'analyze-gated-after-failure' })[0]
                         $results[$variant.tag] = [ordered]@{
                             worker = $job
                             exitCode = $exitCode
                             failureText = $dialogStep.text
+                            analyzeGated = [bool]$gateStep.gated
                         }
                     } finally {
                         Stop-App $app
@@ -2038,6 +2073,9 @@ foreach ($scenario in $scenarios) {
                             $exitCode = Wait-Exit -App $app -TimeoutSeconds $timeoutSeconds
                             $orphans = @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
                             $committed = @(Get-ChildItem (Join-Path $dataRoot 'work') -Recurse -Filter 'result.json' -ErrorAction SilentlyContinue)
+                            # Cancel is one of the attempt-consuming outcomes: with a live worker
+                            # cancelled, Analyze must read gated until a fresh import.
+                            $settledStep = @($job.steps | Where-Object { $_.step -eq 'settled' })[0]
                             $results[$phase] = [ordered]@{
                                 worker = $job
                                 appPid = $app.Pid
@@ -2046,6 +2084,7 @@ foreach ($scenario in $scenarios) {
                                 exitCode = $exitCode
                                 workerExited = ($orphans.Count -eq 0)
                                 noCommittedResult = ($committed.Count -eq 0)
+                                analyzeGated = [bool]$settledStep.analyzeGated
                             }
                         }
                     } finally {
@@ -2089,6 +2128,7 @@ foreach ($key in $report.scenarios.Keys) {
         'BookAnalysis' {
             $ok = $data.worker.ok -and $data.exitCode -eq 0 `
                 -and $data.workerExitedBeforeReview `
+                -and $data.analyzeGatedAfterSuccess `
                 -and $data.excludedChapter.absentFromInput -and $data.excludedChapter.absentFromSpans `
                 -and $data.excludedChapter.absentFromModelInput `
                 -and (@($data.reviewRows).Count -ge 1) -and $data.noOrphanWorkers `
@@ -2098,10 +2138,12 @@ foreach ($key in $report.scenarios.Keys) {
         }
         'AnalysisAssets' {
             $ok = $data.missing.worker.ok -and $data.missing.failureText -match 'Missing worker bundle assets' `
-                -and $data.corrupt.worker.ok -and $data.corrupt.failureText -match 'failed verification'
+                -and $data.missing.analyzeGated `
+                -and $data.corrupt.worker.ok -and $data.corrupt.failureText -match 'failed verification' `
+                -and $data.corrupt.analyzeGated
         }
         'AnalysisInterrupt' {
-            $ok = $data.cancel.worker.ok -and $data.cancel.workerSeen -and $data.cancel.workerExited -and $data.cancel.noCommittedResult `
+            $ok = $data.cancel.worker.ok -and $data.cancel.workerSeen -and $data.cancel.workerExited -and $data.cancel.noCommittedResult -and $data.cancel.analyzeGated `
                 -and $data.kill.worker.ok -and $data.kill.workerSeen `
                 -and $data.kill.killIssued -and $data.kill.appExitConfirmed -and -not $data.kill.alreadyExitedBeforeKill `
                 -and $data.kill.workerExited -and $data.kill.noLateResult `

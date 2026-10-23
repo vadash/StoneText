@@ -119,27 +119,42 @@ public sealed class BookNlpWorkerClient
                 resume.Dispose();
             }
 
-            var stderrThread = new Thread(() => DrainStdErr(child, stderrTail)) { IsBackground = true };
-            stderrThread.Start();
-
-            using var stdoutStream = new StreamReader(
-                new FileStream(new SafeFileHandle(child.StdoutReadHandle, ownsHandle: false), FileAccess.Read, 4096, isAsync: false),
-                Encoding.UTF8,
-                detectEncodingFromByteOrderMarks: false,
-                bufferSize: 4096);
-            var stdout = new LineReader(stdoutStream);
-
             try
             {
-                return RunCore(options, cancellation, child, stdout, stderrTail, correlationId);
+                var stderrThread = new Thread(() => DrainStdErr(child, stderrTail)) { IsBackground = true };
+                stderrThread.Start();
+
+                using var stdoutStream = new StreamReader(
+                    new FileStream(new SafeFileHandle(child.StdoutReadHandle, ownsHandle: false), FileAccess.Read, 4096, isAsync: false),
+                    Encoding.UTF8,
+                    detectEncodingFromByteOrderMarks: false,
+                    bufferSize: 4096);
+                var stdout = new LineReader(stdoutStream);
+
+                try
+                {
+                    return RunCore(options, cancellation, child, stdout, stderrTail, correlationId);
+                }
+                finally
+                {
+                    if (!child.WaitForExit(0))
+                    {
+                        child.Kill();
+                        child.WaitForExit(10_000);
+                    }
+                }
             }
-            finally
+            catch
             {
+                // A failure between Resume and RunCore's own cleanup (stderr thread or stdout
+                // stream construction) leaves the worker running: terminate and reap it here so
+                // a failed run never outlives the run method, then let the cause propagate.
                 if (!child.WaitForExit(0))
                 {
                     child.Kill();
                     child.WaitForExit(10_000);
                 }
+                throw;
             }
         }
     }

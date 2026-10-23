@@ -24,9 +24,20 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         _workflow = workflow;
         _marshal = marshal;
         ImportCommand = new RelayCommand(() => _ = ImportAsync(), () => !_importing && !_analyzing);
-        AnalyzeCommand = new RelayCommand(() => _ = AnalyzeAsync(), () => !_importing && !_analyzing);
+        AnalyzeCommand = new RelayCommand(() => _ = AnalyzeAsync(), () => CanAnalyze);
         CancelAnalysisCommand = new RelayCommand(CancelAnalysis, () => _analyzing);
     }
+
+    /// <summary>
+    /// One analysis attempt per conversion: the command runs only with a live import that has
+    /// not started its attempt yet. Success, failure, and cancellation all keep it disabled
+    /// until the next import resets the conversion, so a repeat click can never surface the
+    /// workflow's already-ran failure after a completed review.
+    /// </summary>
+    private bool CanAnalyze =>
+        !_importing && !_analyzing
+        && _workflow.CurrentImport is not null
+        && !_workflow.AnalysisAttempted;
 
     public ObservableCollection<ChapterRowViewModel> Rows { get; } = [];
 
@@ -140,6 +151,9 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         finally
         {
             _importing = false;
+            // A fresh import resets the one-attempt gate: requery so Analyze enables promptly
+            // instead of waiting for an ambient CommandManager requery.
+            NotifyCommands();
         }
     }
 

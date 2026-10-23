@@ -40,6 +40,13 @@ public sealed class BookWorkflow
 
     public AnalysisResult? CurrentAnalysis { get; private set; }
 
+    /// <summary>
+    /// True once this conversion's single analysis attempt has started. Success, failure, and
+    /// cancellation all keep it true until the next Import resets it, so the UI can gate the
+    /// Analyze command on the same truth the workflow enforces.
+    /// </summary>
+    public bool AnalysisAttempted => _analysisAttempted;
+
     public ImportResult Import(string epubPath)
     {
         if (!File.Exists(epubPath))
@@ -94,8 +101,13 @@ public sealed class BookWorkflow
             ?? throw new AnalysisFailedException("Nothing to analyze: import an EPUB first.", AnalysisFailureKind.WorkerReported);
         if (_analysisAttempted)
         {
+            // The UI gates this state out before the click; this guard is the seam backstop and
+            // must not call a completed analysis unclean.
+            string outcome = CurrentAnalysis is null
+                ? "did not complete cleanly"
+                : "completed; its review stays until a fresh import";
             throw new AnalysisFailedException(
-                $"Analysis already ran for conversion {import.ConversionId} and did not complete cleanly; import again for a fresh conversion identity.",
+                $"Analysis already ran for conversion {import.ConversionId} and {outcome}; import again for a fresh conversion identity.",
                 AnalysisFailureKind.WorkerReported);
         }
         IReadOnlyList<Chapter> included = GetIncludedChapters();

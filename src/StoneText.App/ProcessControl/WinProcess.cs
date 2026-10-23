@@ -266,8 +266,12 @@ public static class WinProcess
             }
             else if (resume is null)
             {
-                // The resumer could not be created: dispose the child (which never resumes) and
-                // close the three child-side pipe ends it does not own.
+                // The resumer could not be created: the child is still suspended, so terminate
+                // and reap it BEFORE any handle closes, because after Dispose there is no handle
+                // left to kill it with and a live suspended process would be stranded forever.
+                // It never resumes: a child outside its job must not run.
+                child.Kill();
+                child.WaitForExit(5_000);
                 child.Dispose();
                 CloseHandle(stdinRead);
                 CloseHandle(stdoutWrite);

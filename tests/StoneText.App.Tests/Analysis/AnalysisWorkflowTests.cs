@@ -348,6 +348,49 @@ public sealed class AnalysisWorkflowTests
         Assert.NotNull(visible);
         Assert.Contains("Malformed worker response", visible, StringComparison.Ordinal);
         Assert.Empty(failingModel.ReviewRows);
+        // The failed attempt spent the conversion's one analysis: the command gates until a
+        // fresh import, so no repeat click can re-enter the workflow's already-ran guard.
+        Assert.False(failingModel.AnalyzeCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Analyze_command_gates_after_a_completed_attempt_until_fresh_import()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-vm-gate");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        // A fresh conversion identity per import: the workflow must allow the retry only as a
+        // new conversion, never on the spent one.
+        var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"), FixtureAnalyze);
+        var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
+
+        // No import yet: nothing to analyze.
+        Assert.False(model.AnalyzeCommand.CanExecute(null));
+
+        await model.ImportPathAsync(epub);
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        Assert.True(model.AnalyzeCommand.CanExecute(null));
+
+        await model.AnalyzeAsync();
+
+        // Success spends the attempt: the command gates and the review rows stay exactly as
+        // produced, with no second worker run behind a repeat click.
+        Assert.False(model.AnalyzeCommand.CanExecute(null));
+        Assert.Equal(2, model.ReviewRows.Count);
+        Assert.Contains("Tom — 2 dialogue passages", model.ReviewRows[0].Summary, StringComparison.Ordinal);
+
+        // A fresh import is the only reset: new conversion identity, review cleared, Analyze
+        // runnable again. The fresh import's chapters start fully included, so the cover is
+        // excluded again for the fixture's canned spans, and the second run completes with its
+        // own gated end state.
+        await model.ImportPathAsync(epub);
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        Assert.True(model.AnalyzeCommand.CanExecute(null));
+        Assert.Empty(model.ReviewRows);
+        await model.AnalyzeAsync();
+        Assert.False(model.AnalyzeCommand.CanExecute(null));
+        Assert.Equal(2, model.ReviewRows.Count);
     }
 
     [Fact]
