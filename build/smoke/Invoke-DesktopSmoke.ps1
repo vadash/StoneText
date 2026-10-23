@@ -2287,6 +2287,7 @@ print(json.dumps({
                 } finally {
                     $wavPlayer.Close()
                     Remove-Item $wavCopy -Force -ErrorAction SilentlyContinue
+                    $script:wavCopyReleased = (-not (Test-Path $wavCopy))
                 }
                 $steps.Add(@{
                     step = 'wav-playback'
@@ -2295,6 +2296,7 @@ print(json.dumps({
                     maxPositionSeconds = $maxPosition.TotalSeconds
                     positionAdvanced = ($maxPosition.Ticks -gt 0)
                     mediaFailed = $script:wavFailed
+                    copyReleasedAfterClose = $script:wavCopyReleased
                     playerHost = 'smoke worker process hosting System.Windows.Media.MediaPlayer (the production preview player class)'
                     fixture = 'tests/fixtures/audio/preview-fixture.wav (24 kHz mono 16-bit PCM), copied into the smoke temp'
                 })
@@ -3006,6 +3008,7 @@ foreach ($scenario in $scenarios) {
                                 positionAdvanced = [bool]$wavStep.positionAdvanced
                                 maxPositionSeconds = [double]$wavStep.maxPositionSeconds
                                 mediaFailed = [string]$wavStep.mediaFailed
+                                copyReleasedAfterClose = [bool]$wavStep.copyReleasedAfterClose
                                 playerHost = [string]$wavStep.playerHost
                                 audibleDeviceSituation = $wavAudibleSituation
                             }
@@ -3115,6 +3118,7 @@ foreach ($key in $report.scenarios.Keys) {
                 -and $data.release.newFileCommitted `
                 -and ($mp3Bytes -gt 0) `
                 -and $data.playback.wav.mediaOpened -and ($data.playback.wav.durationSeconds -gt 0) -and $data.playback.wav.positionAdvanced `
+                -and $data.playback.wav.copyReleasedAfterClose `
                 -and ($format.frames -gt 0) -and ($format.headerSampleRateHz -eq 24000) `
                 -and ($format.headerChannelMode -eq 'mono') -and ($format.headerBitrateBps -eq 96000) `
                 -and ($format.arithmeticBitrateBps -ge 94000) -and ($format.arithmeticBitrateBps -le 98000) `

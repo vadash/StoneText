@@ -13,6 +13,7 @@ namespace StoneText.App.Tests.Analysis;
 /// output. Graceful cancel is attempted first through the client.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Slow")]
 public sealed class WorkerLifetimeTests
 {
     [Fact]

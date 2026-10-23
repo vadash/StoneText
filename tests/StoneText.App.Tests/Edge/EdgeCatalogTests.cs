@@ -8,7 +8,9 @@ namespace StoneText.App.Tests.Edge;
 /// Catalog normalization at the provider seam: a real fixture worker returns raw
 /// edge-tts-shaped voices and the provider maps them onto the normalized record — provider
 /// "edge", en-US→US / en-GB→UK with unknown accents preserved, metadata gender, no age,
-/// provenance, and group names never read as accents.
+/// provenance, and group names never read as accents. A refresh outage surfaces as a visible
+/// typed failure, and the last-successful catalog carries caller-side stale state without
+/// changing any record.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class EdgeCatalogTests
@@ -71,6 +73,36 @@ public sealed class EdgeCatalogTests
         VoiceCatalogRecord sonia = ById(catalog, "en-GB-SoniaNeural");
         Assert.False(sonia.Available);
         Assert.Contains("Deprecated", sonia.ProblemReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Catalog_outage_is_a_visible_typed_failure()
+    {
+        var provider = new EdgeProvider(Options("catalog-outage"));
+        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
+            () => provider.Catalog(CancellationToken.None));
+
+        Assert.Equal(EdgeFailureKind.WorkerReported, failure.Kind);
+        Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
+        Assert.Equal("edge", failure.ProviderId);
+        Assert.Contains("voice list endpoint was unreachable", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Stale_marking_keeps_records_and_does_not_establish_availability()
+    {
+        var provider = new EdgeProvider(Options("catalog-ok"));
+        EdgeCatalogResult fresh = provider.Catalog(CancellationToken.None);
+        Assert.False(fresh.IsStale);
+
+        EdgeCatalogResult stale = fresh.AsStale();
+        Assert.True(stale.IsStale);
+        Assert.Equal(fresh.Records, stale.Records);
+        Assert.Equal(fresh.SourceRevision, stale.SourceRevision);
+        Assert.Equal(fresh.RetrievedAt, stale.RetrievedAt);
+        // Staleness changes no record: availability statements stay exactly as retrieved, and
+        // a stale catalog never certifies the online service.
+        Assert.All(stale.Records, record => Assert.Equal("edge", record.Reference.Provider));
     }
 
     private static VoiceCatalogRecord ById(EdgeCatalogResult catalog, string voiceId) =>

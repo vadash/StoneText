@@ -431,6 +431,7 @@ public sealed class BookWorkflowImportTests
     }
 
     [Fact]
+    [Trait("Tier", "Slow")]
     public async Task Killing_a_real_import_process_leaves_no_resume_records_and_reopen_starts_fresh()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("interrupt");

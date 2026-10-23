@@ -18,6 +18,7 @@ public sealed class BootstrapProcessCollection
 }
 
 [Collection("BootstrapProcesses")]
+[Trait("Tier", "Slow")]
 public sealed class BootstrapProcessTests : IDisposable
 {
     private readonly string _caseDirectory = WorkPaths.NewCaseDirectory("bootstrap");

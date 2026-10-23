@@ -99,6 +99,7 @@ public sealed class WorkerIpcTests
     }
 
     [Fact]
+    [Trait("Tier", "Slow")]
     public void Premature_eof_without_any_event_is_a_visible_failure()
     {
         WorkerRunOptions options = Options("eof");
@@ -110,6 +111,7 @@ public sealed class WorkerIpcTests
     }
 
     [Fact]
+    [Trait("Tier", "Slow")]
     public void Worker_exit_after_handshake_is_a_visible_failure()
     {
         WorkerRunOptions options = Options("exit-after-start");
@@ -134,6 +136,7 @@ public sealed class WorkerIpcTests
     }
 
     [Fact]
+    [Trait("Tier", "Slow")]
     public void Unresponsive_worker_is_terminated_on_cancel_with_no_late_result()
     {
         WorkerRunOptions options = Options("hang") with { CancelGracePeriod = TimeSpan.FromSeconds(3) };
@@ -285,6 +288,7 @@ public sealed class WorkerIpcTests
     }
 
     [Fact]
+    [Trait("Tier", "Slow")]
     public async Task Real_worker_sends_spawn_started_on_stdout_and_shuts_down_cleanly()
     {
         // The production worker redirects fd 1 to stderr before the analysis stack imports. The

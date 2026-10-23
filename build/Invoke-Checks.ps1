@@ -11,7 +11,8 @@
     nothing ever steals focus from the user's active window.
 
     Modes:
-      Verify  - restore, build, format verification, full regression suite (default)
+      Verify  - restore, build, format verification, fast test tier (Tier!=Slow);
+              - pass -Slow to also run the slow tier (Tier=Slow) after the fast tier
       Publish - self-contained win-x64 folder publish into .work/release/StoneText-win-x64,
                 then staging and exact-path verification of the pinned worker bundle
 
@@ -21,7 +22,8 @@
 [CmdletBinding()]
 param(
     [ValidateSet('Verify', 'Publish')]
-    [string]$Mode = 'Verify'
+    [string]$Mode = 'Verify',
+    [switch]$Slow
 )
 
 $ErrorActionPreference = 'Stop'
@@ -345,7 +347,13 @@ Invoke-ToolStep -Name 'restore' -FilePath 'dotnet' -ArgumentList @('restore', $s
 Invoke-ToolStep -Name 'build' -FilePath 'dotnet' -ArgumentList @('build', $solution, '-c', 'Debug', '--no-restore') -DeadlineSeconds 1800 -WorkingDirectory $repo
 Invoke-ToolStep -Name 'format' -FilePath 'dotnet' -ArgumentList @('format', $solution, '--verify-no-changes', '--no-restore') -DeadlineSeconds 1800 -WorkingDirectory $repo
 Invoke-ToolStep -Name 'test' -FilePath 'dotnet' -ArgumentList @(
-    'test', $solution, '-c', 'Debug', '--no-build',
+    'test', $solution, '-c', 'Debug', '--no-build', '--filter', 'Tier!=Slow',
     '--logger', 'trx;LogFileName=results.trx',
     '--results-directory', (Join-Path $work 'checks')) -DeadlineSeconds 3600 -WorkingDirectory $repo
+if ($Slow) {
+    Invoke-ToolStep -Name 'test-slow' -FilePath 'dotnet' -ArgumentList @(
+        'test', $solution, '-c', 'Debug', '--no-build', '--filter', 'Tier=Slow',
+        '--logger', 'trx;LogFileName=results-slow.trx',
+        '--results-directory', (Join-Path $work 'checks')) -DeadlineSeconds 3600 -WorkingDirectory $repo
+}
 Write-Host "All checks passed. Results: $(Join-Path $work 'checks')"

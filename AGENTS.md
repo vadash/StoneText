@@ -28,6 +28,10 @@ once-and-done: the Edge voice list refreshes about monthly and old voices keep w
 for years, so a scenario that already proved the live path is not re-run unless the code
 it exercises changed.
 
+Tests run in two tiers: default checks run the fast tier only (`Tier!=Slow`). Run the
+slow tier (`build/Invoke-Checks.ps1 -Slow`) when changing process lifetime, bootstrap,
+or worker-runtime code.
+
 ## AppContainer network-block (issue #17 smoke): known state, do not re-debug
 
 The opt-in smoke scenario `build/smoke/Invoke-DesktopSmoke.ps1 -Scenario ContainerProbe` proves

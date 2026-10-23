@@ -15,6 +15,7 @@ namespace StoneText.App.Tests.Edge;
 /// ProviderUnavailable with no committed output. Live-service proof belongs to the smoke slice.
 /// </summary>
 [Collection("WorkerProcesses")]
+[Trait("Tier", "Slow")]
 public sealed class EdgeProductionWorkerTests
 {
     [Fact]
