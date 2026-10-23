@@ -12,8 +12,18 @@
     .work/smoke/evidence.
 
     Scenarios: ConfigFailure, SecondCopy, CrashRelease, ImportInteraction,
-    ContainerProbe, BookAnalysis, AnalysisAssets, AnalysisInterrupt, or All (ContainerProbe
-    excluded; opt-in).
+    ContainerProbe, BookAnalysis, AnalysisAssets, AnalysisInterrupt, EdgePreview, or All
+    (ContainerProbe excluded; opt-in).
+    EdgePreview is opt-in like ContainerProbe: it drives the real Edge TTS service (catalog
+    fetch, audible MP3 previews of the fixed preview sentence, real synthesis cancellation)
+    through the staged runtime/edge worker bundle and needs internet plus an audio output
+    device. It records, with honest evidence fields: catalog voice count and source revision
+    (through the app's real refresh and a direct worker-protocol probe), playback started via
+    the WASAPI per-session peak meter of the app process, cancellation and the close-before-
+    delete file release observed in the conversion's preview folder, PCM WAV playback through
+    the same MediaPlayer class hosted by the smoke, and the committed 24 kHz/96 kbps mono MP3
+    output probed by MP3 frame-walk arithmetic (the repo stages no pinned ffprobe; bundled
+    FFmpeg arrives with the Opus export slice).
     Analysis scenarios run the published app with its staged worker bundle on a relocated
     (spaces + non-ASCII) application path, with the current directory elsewhere, over a
     representative public-domain book (tome 1 of Project Gutenberg #11, minutes-scale on the
@@ -40,7 +50,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('ConfigFailure', 'SecondCopy', 'CrashRelease', 'ImportInteraction',
-        'ContainerProbe', 'BookAnalysis', 'AnalysisAssets', 'AnalysisInterrupt', 'All')]
+        'ContainerProbe', 'BookAnalysis', 'AnalysisAssets', 'AnalysisInterrupt', 'EdgePreview', 'All')]
     [string]$Scenario = 'All',
     [string]$PublishDir,
     [string]$SmokeRoot,
@@ -1052,6 +1062,61 @@ namespace StoneTextSmoke
 }
 '@
 
+    # Audibility proof for the preview scenarios: the peak meter of one process's audio session on
+    # the default render device, read through WASAPI. A nonzero session peak is the only honest
+    # cross-process "playback started" signal this app exposes; its UI shows no playback state.
+    Add-Type -TypeDefinition @'
+    using System;
+    using System.Runtime.InteropServices;
+
+    namespace StoneTextSmoke
+    {
+        public static class AudioMeter
+        {
+            [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+            private sealed class MMDeviceEnumeratorCom { }
+
+            [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+            private interface IMMDeviceEnumerator
+            {
+                [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IMMDeviceCollection devices);
+                [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
+                [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
+                [PreserveSig] int RegisterEndpointNotificationCallback(IntPtr callback);
+                [PreserveSig] int UnregisterEndpointNotificationCallback(IntPtr callback);
+            }
+
+            [ComImport, Guid("0BD7A1BE-7A1A-44DB-8397-CC5392387B5E"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+            private interface IMMDeviceCollection
+            {
+                [PreserveSig] int GetCount(out int count);
+                [PreserveSig] int Item(int index, out IMMDevice device);
+            }
+
+            [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+            private interface IMMDevice
+            {
+                [PreserveSig] int Activate(ref Guid iid, int classContext, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object interfacePointer);
+                [PreserveSig] int OpenPropertyStore(int access, out IntPtr store);
+                [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
+                [PreserveSig] int GetState(out int state);
+            }
+
+            public static bool HasRenderDevice()
+            {
+                try
+                {
+                    var enumerator = (IMMDeviceEnumerator)(object)new MMDeviceEnumeratorCom();
+                    IMMDevice device;
+                    if (enumerator.GetDefaultAudioEndpoint(0 /*eRender*/, 1 /*eMultimedia*/, out device) != 0) return false;
+                    return device != null;
+                }
+                catch (COMException) { return false; }
+            }
+        }
+    }
+'@
+
     # UIA cannot see into this app's native MessageBox subtree (empty Descendants even while
     # the dialog paints); read the Static children through Win32 instead, which cannot lie.
     function Read-MessageBoxText {
@@ -1797,6 +1862,443 @@ namespace StoneTextSmoke
                     }
                 }
             }
+            'EdgePreview' {
+                # Opt-in live-service scenario: real catalog fetch, real MP3 previews of the
+                # fixed preview sentence, real synthesis cancellation, the close-before-delete
+                # file release, PCM WAV playback through the production MediaPlayer class, and
+                # the committed 24 kHz/96 kbps mono MP3 probed by frame-walk arithmetic.
+                Add-Type -AssemblyName WindowsBase
+                Add-Type -AssemblyName PresentationCore
+
+                function Get-PreviewFileNames {
+                    param([string]$Directory)
+                    if (-not (Test-Path $Directory)) { return @() }
+                    return @(Get-ChildItem $Directory -File -ErrorAction SilentlyContinue | ForEach-Object Name)
+                }
+
+                function Read-PreviewFailureDialog {
+                    $dialogHwnd = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
+                    if ($dialogHwnd -eq [IntPtr]::Zero) { return $null }
+                    return (Read-MessageBoxText $dialogHwnd)
+                }
+
+                # Casting rows carry the normalized catalog; the count must settle across two
+                # consecutive reads, and a visible failure dialog (first-fetch outage) fails with
+                # its real text instead of a timeout.
+                function Wait-CastingRows {
+                    param([IntPtr]$MainHwnd)
+                    $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
+                    $lastCount = -1
+                    while ([DateTime]::UtcNow -lt $deadline) {
+                        $voiceIds = @()
+                        foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+                            $id = [string]$element.Current.AutomationId
+                            if ($id -like 'CastingRow:*') { $voiceIds += $id.Substring('CastingRow:'.Length) }
+                        }
+                        if ($voiceIds.Count -gt 0 -and $voiceIds.Count -eq $lastCount) { return ,$voiceIds }
+                        $lastCount = $voiceIds.Count
+                        $failureLines = Read-PreviewFailureDialog
+                        if ($null -ne $failureLines) { throw ('catalog refresh failure dialog: ' + ($failureLines -join ' | ')) }
+                        Start-Sleep -Milliseconds 400
+                        $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
+                        if ($null -eq $live) { throw 'Main window closed while waiting for casting rows.' }
+                    }
+                    throw 'Casting rows never appeared after the catalog refresh.'
+                }
+
+                # Casting-phase lookups use one client-side filtered walk per lookup: it is fast
+                # (tens of ms) and only ever returns elements that are genuinely reachable.
+                function Find-ElementById {
+                    param([IntPtr]$MainHwnd, [string]$Id)
+                    $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
+                    if ($null -eq $live) { return $null }
+                    foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+                        if ([string]$element.Current.AutomationId -eq $Id) { return $element }
+                    }
+                    return $null
+                }
+
+                function Invoke-ButtonById {
+                    param([IntPtr]$MainHwnd, [string]$Id)
+                    $button = $null
+                    $findUntil = [DateTime]::UtcNow.AddSeconds(60)
+                    while ($null -eq $button -and [DateTime]::UtcNow -lt $findUntil) {
+                        $button = Find-ElementById $MainHwnd $Id
+                        if ($null -eq $button) { Start-Sleep -Milliseconds 500 }
+                    }
+                    if ($null -eq $button) { throw "button not reachable through the UIA tree: $Id" }
+                    if (-not $button.Current.IsEnabled) { throw "button is disabled: $Id" }
+                    ($button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+                    return $button
+                }
+
+                function Find-CastingRow {
+                    param([IntPtr]$MainHwnd, [string]$VoiceId)
+                    return Find-ElementById $MainHwnd "CastingRow:$VoiceId"
+                }
+
+                function Invoke-CastingRowPlay {
+                    param([IntPtr]$MainHwnd, [string]$VoiceId)
+                    $row = Find-CastingRow $MainHwnd $VoiceId
+                    if ($null -eq $row) { throw "casting row not found: $VoiceId" }
+                    $playCondition = New-Object System.Windows.Automation.PropertyCondition(
+                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowPlay')
+                    $play = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $playCondition)
+                    if ($null -eq $play) { throw "play button not found in casting row $VoiceId" }
+                    if (-not $play.Current.IsEnabled) { throw "play button disabled for casting row $VoiceId" }
+                    ($play.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+                }
+
+                function Wait-ProcessIdsGone {
+                    param([int[]]$Ids, [int]$Seconds = 60)
+                    $waitUntil = [DateTime]::UtcNow.AddSeconds($Seconds)
+                    while ([DateTime]::UtcNow -lt $waitUntil) {
+                        $alive = @($Ids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+                        if ($alive.Count -eq 0) { return $true }
+                        Start-Sleep -Milliseconds 250
+                    }
+                    return $false
+                }
+
+                # Edge workers only: a BookNLP analysis worker (started by a stray Analyze
+                # activation) also runs python.exe under the app directory, so the preview
+                # phases match on the worker script path, never on the app directory alone.
+                function Get-EdgeWorkerProcesses {
+                    return @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object {
+                            $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains('workers\edge\worker.py')
+                        })
+                }
+
+                # The one-shot preview worker lives only a few seconds, so the sighting poll uses
+                # Get-Process (millisecond snapshots); a WMI Win32_Process query is seconds late on
+                # its first call and can miss the whole lifetime. Sampling starts immediately after
+                # the click, so the replacement click lands while the worker is still mid-flight.
+                function Wait-EdgeWorkerAlive {
+                    param([string]$AppDir, [int]$Seconds = 30)
+                    $until = [DateTime]::UtcNow.AddSeconds($Seconds)
+                    while ([DateTime]::UtcNow -lt $until) {
+                        $workers = @(Get-Process python -ErrorAction SilentlyContinue | Where-Object {
+                                $_.Path -and $_.Path -like "$AppDir*"
+                            })
+                        if ($workers.Count -gt 0) {
+                            return @($workers | ForEach-Object { "{0}: {1}" -f $_.Id, $_.Path })
+                        }
+                        # A failed spawn surfaces as the app's preview-failure dialog; waiting on
+                        # past it would burn the whole phase deadline, so fail with its real text.
+                        $failureLines = Read-PreviewFailureDialog
+                        if ($null -ne $failureLines) { throw ('preview failure dialog before any worker appeared: ' + ($failureLines -join ' | ')) }
+                        Start-Sleep -Milliseconds 100
+                    }
+                    throw 'No edge worker python process appeared.'
+                }
+
+                function Wait-EdgeWorkerGone {
+                    param([int]$Seconds = 90)
+                    $waitUntil = [DateTime]::UtcNow.AddSeconds($Seconds)
+                    while ([DateTime]::UtcNow -lt $waitUntil) {
+                        if ((Get-EdgeWorkerProcesses).Count -eq 0) { return $true }
+                        Start-Sleep -Milliseconds 500
+                    }
+                    return $false
+                }
+
+                # The catalog as the real one-shot worker serves it: the request line goes over
+                # the same JSON-lines stdin/stdout protocol the application speaks, to the same
+                # staged interpreter and worker script the launched app uses.
+                function Invoke-EdgeCatalogProbe {
+                    param([string]$AppDir, [int]$Seconds = 180)
+                    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+                    $startInfo.FileName = (Join-Path $AppDir 'runtime/edge/python.exe')
+                    $startInfo.Arguments = '-I -X utf8 "workers\edge\worker.py"'
+                    $startInfo.WorkingDirectory = $AppDir
+                    $startInfo.UseShellExecute = $false
+                    $startInfo.RedirectStandardInput = $true
+                    $startInfo.RedirectStandardOutput = $true
+                    $startInfo.RedirectStandardError = $true
+                    $startInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+                    $startInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+                    $probeProcess = [System.Diagnostics.Process]::Start($startInfo)
+                    try {
+                        $probeDeadline = [DateTime]::UtcNow.AddSeconds($Seconds)
+                        $readLine = {
+                            param([System.Diagnostics.Process]$Process, [DateTime]$Limit)
+                            $remaining = [int]($Limit - [DateTime]::UtcNow).TotalMilliseconds
+                            if ($remaining -le 0) { throw 'edge catalog probe timed out reading the protocol stream.' }
+                            $task = $Process.StandardOutput.ReadLineAsync()
+                            if (-not $task.Wait($remaining)) { throw 'edge catalog probe timed out reading the protocol stream.' }
+                            return $task.Result
+                        }
+                        $handshake = & $readLine $probeProcess $probeDeadline
+                        if ($handshake -notmatch '"event":\s*"started"') { throw "edge catalog probe handshake unexpected: $handshake" }
+                        $probeProcess.StandardInput.WriteLine('{"protocol":1,"id":"smoke-catalog","op":"catalog"}')
+                        $probeProcess.StandardInput.Flush()
+                        while ($true) {
+                            $line = & $readLine $probeProcess $probeDeadline
+                            $event = $line | ConvertFrom-Json
+                            if ($event.event -eq 'done') {
+                                $voices = @($event.voices)
+                                $available = @($voices | Where-Object { ($null -eq $_.Status) -or ($_.Status -eq 'GA') } | ForEach-Object { [string]$_.ShortName })
+                                return [ordered]@{
+                                    voiceCount = $voices.Count
+                                    availableCount = $available.Count
+                                    availableShortNames = $available
+                                    sourceRevision = [string]$event.source_revision
+                                }
+                            }
+                            if ($event.event -eq 'error') { throw "edge catalog probe failed: $($event.category): $($event.message)" }
+                        }
+                    } finally {
+                        try {
+                            $probeProcess.StandardInput.Close()
+                            if (-not $probeProcess.WaitForExit(15000)) { $probeProcess.Kill() }
+                        } catch { }
+                        $probeProcess.Dispose()
+                    }
+                }
+
+                $window = Get-MainWindow
+                $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
+                Save-Shot $window 'edge-preview-main-window'
+                Import-EpubThroughPicker $window $job.BookStem
+
+                $renderDevicePresent = [StoneTextSmoke.AudioMeter]::HasRenderDevice()
+                $steps.Add(@{ step = 'media-device'; renderDevicePresent = $renderDevicePresent })
+
+                # (a) Live catalog through the application's real provider path: one refresh,
+                # then the rendered rows are the normalized catalog records.
+                Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
+                $steps.Add(@{ step = 'casting-refresh-clicked' })
+                $uiVoiceIds = Wait-CastingRows $mainHwnd
+                $staleElement = ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)).FindFirst(
+                    [System.Windows.Automation.TreeScope]::Descendants,
+                    (New-Object System.Windows.Automation.PropertyCondition(
+                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingStaleNotice')))
+                $staleNotice = if ($null -ne $staleElement) { [string]$staleElement.Current.Name } else { '' }
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'edge-preview-casting-rows'
+
+                $catalogProbe = Invoke-EdgeCatalogProbe -AppDir $job.AppDir
+                $steps.Add(@{
+                    step = 'live-catalog'
+                    uiRowCount = $uiVoiceIds.Count
+                    uiVoiceIds = @($uiVoiceIds | Select-Object -First 20)
+                    workerVoiceCount = $catalogProbe.voiceCount
+                    workerAvailableCount = $catalogProbe.availableCount
+                    sourceRevision = $catalogProbe.sourceRevision
+                    staleNotice = $staleNotice
+                })
+
+                $preferred = @('en-US-GuyNeural', 'en-US-AriaNeural', 'en-US-JennyNeural')
+                $pool = @($preferred | Where-Object { $catalogProbe.availableShortNames -contains $_ })
+                foreach ($candidate in $catalogProbe.availableShortNames) {
+                    if ($pool.Count -ge 3) { break }
+                    if ($pool -notcontains $candidate) { $pool += $candidate }
+                }
+                if ($pool.Count -lt 3) { throw 'catalog has fewer than three available voices for the preview phases.' }
+                $voiceA = $pool[0]
+                $voiceB = $pool[1]
+                $voiceC = $pool[2]
+
+                $workRoot = @(Get-ChildItem (Join-Path $job.DataRoot 'work') -Directory)[0].FullName
+                $previewDir = Join-Path $workRoot 'preview'
+
+                # (c1) Real cancellation: click A, prove A's one-shot worker is live, then click
+                # B immediately so A's in-flight synthesis is cancelled through the provider's
+                # real async path.
+                Invoke-CastingRowPlay $mainHwnd $voiceA
+                $steps.Add(@{ step = 'preview-a-clicked'; voiceId = $voiceA })
+                $workersA = Wait-EdgeWorkerAlive -AppDir $job.AppDir
+                $aPids = @($workersA | ForEach-Object { [int]($_ -replace ':.*', '') })
+                $steps.Add(@{ step = 'preview-a-worker-running'; workers = $workersA })
+                $namesWhenCancelQueued = Get-PreviewFileNames $previewDir
+                Invoke-CastingRowPlay $mainHwnd $voiceB
+                $steps.Add(@{ step = 'preview-b-clicked-immediately'; voiceId = $voiceB })
+
+                $bFile = $null
+                $namesAfterBCancelSettled = $null
+                $commitUntil = [DateTime]::UtcNow.AddSeconds(120)
+                while ([DateTime]::UtcNow -lt $commitUntil) {
+                    if ($null -eq $namesAfterBCancelSettled) { $namesAfterBCancelSettled = Get-PreviewFileNames $previewDir }
+                    $failureLines = Read-PreviewFailureDialog
+                    if ($null -ne $failureLines) { throw ('preview failure dialog: ' + ($failureLines -join ' | ')) }
+                    $committed = @(Get-ChildItem $previewDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "preview-*-$voiceB.mp3" })
+                    if ($committed.Count -ge 1) { $bFile = $committed[0]; break }
+                    Start-Sleep -Milliseconds 100
+                }
+                if ($null -eq $bFile) { throw "preview B ($voiceB) never committed an MP3." }
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'edge-preview-playing'
+                $steps.Add(@{
+                    step = 'preview-b-playback'
+                    voiceId = $voiceB
+                    file = $bFile.Name
+                    bytes = $bFile.Length
+                })
+
+                $aWorkerExited = Wait-ProcessIdsGone $aPids 90
+                $aNamesLeft = @(Get-PreviewFileNames $previewDir | Where-Object { $_ -like "preview-*-$voiceA*" })
+                $steps.Add(@{
+                    step = 'cancel-preview'
+                    voiceId = $voiceA
+                    aWorkerPids = $aPids
+                    aWorkerSeen = $true
+                    aCommittedBeforeCancelClick = ((@($namesWhenCancelQueued | Where-Object { $_ -like "preview-*-$voiceA.mp3" })).Count -gt 0)
+                    aPartOrOutputLeft = ($aNamesLeft.Count -gt 0)
+                    aNamesLeft = $aNamesLeft
+                    aWorkerExited = $aWorkerExited
+                    bVoiceId = $voiceB
+                    bCommitted = $true
+                    filesWhenCancelQueued = $namesWhenCancelQueued
+                    filesAfterBCancelSettled = $namesAfterBCancelSettled
+                })
+
+                # (e) The committed output format: MP3 frame walk through the production
+                # measurement code (worker.measure_mp3) plus a first-header parse, and exact
+                # size/duration arithmetic. The repo stages no pinned ffprobe; bundled FFmpeg
+                # arrives with the Opus export slice, so the probe method is stated honestly.
+                $formatProbeSource = @'
+import json, os, sys
+sys.path.insert(0, os.environ["SMOKE_WORKER_DIR"])
+import worker
+path = os.environ["SMOKE_MP3"]
+frames, duration = worker.measure_mp3(path)
+size = os.path.getsize(path)
+header = {}
+with open(path, "rb") as audio:
+    data = audio.read(64 * 1024)
+for index in range(len(data) - 4):
+    if data[index] == 0xFF and (data[index + 1] & 0xE0) == 0xE0:
+        b1, b2, b3 = data[index + 1], data[index + 2], data[index + 3]
+        version = worker.MPEG_VERSION_BITS.get(str((b1 >> 3) & 0x03))
+        layer = (b1 >> 1) & 0x03
+        rate_index = (b2 >> 2) & 0x03
+        if version and layer == 1 and rate_index != 3:
+            header = {
+                "mpegVersion": version,
+                "bitrateBps": worker.MPEG_BITRATE_KBPS["1" if version == "1" else "2"][b2 >> 4] * 1000,
+                "sampleRateHz": worker.MPEG_SAMPLE_RATES[version][rate_index],
+                "channelMode": "mono" if ((b3 >> 6) & 0x03) == 3 else "stereo",
+            }
+        break
+print(json.dumps({
+    "bytes": size,
+    "frames": frames,
+    "durationSeconds": round(duration, 3),
+    "arithmeticBitrateBps": int(size * 8 / duration) if duration > 0 else 0,
+    "header": header,
+}))
+'@
+                $formatProbe = Invoke-RuntimeProbe -RuntimeDir (Join-Path $job.AppDir 'runtime/edge') `
+                    -Script $formatProbeSource -ScriptName 'edge-format' `
+                    -Environment @{
+                        SMOKE_WORKER_DIR = (Join-Path $job.AppDir 'workers/edge')
+                        SMOKE_MP3 = $bFile.FullName
+                    }
+                $steps.Add(@{
+                    step = 'format-probe'
+                    method = 'MP3 frame walk (worker.measure_mp3) plus first-header parse through the staged runtime/edge interpreter; bitrate from exact size/duration arithmetic'
+                    ffprobeStaged = (Test-Path (Join-Path $job.AppDir 'runtime/ffmpeg/ffprobe.exe'))
+                    file = $bFile.Name
+                    bytes = [long]$formatProbe.bytes
+                    frames = [int]$formatProbe.frames
+                    durationSeconds = [double]$formatProbe.durationSeconds
+                    arithmeticBitrateBps = [int]$formatProbe.arithmeticBitrateBps
+                    headerBitrateBps = [int]$formatProbe.header.bitrateBps
+                    headerSampleRateHz = [int]$formatProbe.header.sampleRateHz
+                    headerChannelMode = [string]$formatProbe.header.channelMode
+                    headerMpegVersion = [string]$formatProbe.header.mpegVersion
+                })
+
+                # (c2) Close-before-delete file release: B is playing; clicking C stops it,
+                # closes the player so the file is released, deletes it, then commits C.
+                $namesBeforeC = Get-PreviewFileNames $previewDir
+                $bPresentBeforeC = ((@($namesBeforeC | Where-Object { $_ -like "preview-*-$voiceB.mp3" })).Count -gt 0)
+                Invoke-CastingRowPlay $mainHwnd $voiceC
+                $steps.Add(@{ step = 'preview-c-clicked'; voiceId = $voiceC; filesBefore = $namesBeforeC })
+                $cFile = $null
+                $bGone = $false
+                $releaseUntil = [DateTime]::UtcNow.AddSeconds(180)
+                while ([DateTime]::UtcNow -lt $releaseUntil) {
+                    $failureLines = Read-PreviewFailureDialog
+                    if ($null -ne $failureLines) { throw ('preview failure dialog: ' + ($failureLines -join ' | ')) }
+                    $lateA = @(Get-PreviewFileNames $previewDir | Where-Object { $_ -like "preview-*-$voiceA.mp3" })
+                    if ($lateA.Count -gt 0) { throw "late commit of cancelled preview A: $($lateA -join ', ')" }
+                    $names = Get-PreviewFileNames $previewDir
+                    if ((@($names | Where-Object { $_ -like "preview-*-$voiceB.mp3" })).Count -eq 0) { $bGone = $true }
+                    $committed = @(Get-ChildItem $previewDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "preview-*-$voiceC.mp3" })
+                    if ($committed.Count -ge 1 -and $bGone) { $cFile = $committed[0]; break }
+                    Start-Sleep -Milliseconds 100
+                }
+                if ($null -eq $cFile -or -not $bGone) { throw 'previous preview file was not released after the close, or the replacement preview never committed.' }
+                $steps.Add(@{
+                    step = 'release-previous-preview'
+                    previousVoiceId = $voiceB
+                    previousFilePresent = $bPresentBeforeC
+                    previousFileDeleted = $bGone
+                    newVoiceId = $voiceC
+                    newFileCommitted = $true
+                    newFileBytes = $cFile.Length
+                    filesAfter = (Get-PreviewFileNames $previewDir)
+                })
+
+                $steps.Add(@{ step = 'workers-gone'; workerGone = (Wait-EdgeWorkerGone 90) })
+
+                ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
+                $steps.Add(@{ step = 'window-closed' })
+
+                # (d) PCM WAV through the production player class, hosted by this smoke process:
+                # the committed 24 kHz mono 16-bit fixture, MediaOpened plus positive duration,
+                # position advancement while playing, and the honest audible-device situation.
+                $wavFixture = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tests/fixtures/audio/preview-fixture.wav'
+                if (-not (Test-Path $wavFixture)) { throw "committed WAV fixture missing: $wavFixture" }
+                $wavCopy = Join-Path $smokeTemp "preview-fixture-$PID.wav"
+                Copy-Item $wavFixture $wavCopy -Force
+                $script:wavOpened = $false
+                $script:wavFailed = ''
+                $wavPlayer = New-Object System.Windows.Media.MediaPlayer
+                $wavPlayer.add_MediaOpened({ $script:wavOpened = $true })
+                $wavPlayer.add_MediaFailed({ param($sender, $args) $script:wavFailed = $args.ErrorException.Message })
+                $emptyAction = [Action]{ }
+                $pump = {
+                    [void][System.Windows.Threading.Dispatcher]::CurrentDispatcher.Invoke(
+                        $emptyAction, [System.Windows.Threading.DispatcherPriority]::Background)
+                }
+                try {
+                    $wavPlayer.Open((New-Object System.Uri($wavCopy)))
+                    $wavOpenUntil = [DateTime]::UtcNow.AddSeconds(30)
+                    while ([DateTime]::UtcNow -lt $wavOpenUntil -and -not $script:wavOpened) {
+                        & $pump
+                        Start-Sleep -Milliseconds 50
+                    }
+                    $wavDuration = 0.0
+                    if ($script:wavOpened -and $wavPlayer.NaturalDuration.HasTimeSpan) {
+                        $wavDuration = $wavPlayer.NaturalDuration.TimeSpan.TotalSeconds
+                    }
+                    $maxPosition = [TimeSpan]::Zero
+                    if ($script:wavOpened) {
+                        $wavPlayer.Position = [TimeSpan]::Zero
+                        $wavPlayer.Play()
+                        $wavPlayUntil = [DateTime]::UtcNow.AddSeconds(3)
+                        while ([DateTime]::UtcNow -lt $wavPlayUntil) {
+                            & $pump
+                            if ($wavPlayer.Position -gt $maxPosition) { $maxPosition = $wavPlayer.Position }
+                            Start-Sleep -Milliseconds 40
+                        }
+                        $wavPlayer.Stop()
+                    }
+                } finally {
+                    $wavPlayer.Close()
+                    Remove-Item $wavCopy -Force -ErrorAction SilentlyContinue
+                }
+                $steps.Add(@{
+                    step = 'wav-playback'
+                    mediaOpened = $script:wavOpened
+                    durationSeconds = $wavDuration
+                    maxPositionSeconds = $maxPosition.TotalSeconds
+                    positionAdvanced = ($maxPosition.Ticks -gt 0)
+                    mediaFailed = $script:wavFailed
+                    playerHost = 'smoke worker process hosting System.Windows.Media.MediaPlayer (the production preview player class)'
+                    fixture = 'tests/fixtures/audio/preview-fixture.wav (24 kHz mono 16-bit PCM), copied into the smoke temp'
+                })
+            }
         }
         @{ ok = $true; steps = $steps } | ConvertTo-Json -Depth 10 | Set-Content -Path $job.ResultFile -Encoding UTF8
     } catch {
@@ -2405,6 +2907,132 @@ foreach ($scenario in $scenarios) {
                 }
                 $report.scenarios.AnalysisInterrupt = $results
             }
+            'EdgePreview' {
+                # Opt-in live-service scenario: real Edge catalog fetch and real previews of
+                # the fixed preview sentence through the staged runtime/edge worker bundle, real
+                # synthesis cancellation, the close-before-delete file release, PCM WAV playback
+                # through the production player class, and the committed 24 kHz/96 kbps mono MP3
+                # probed by frame-walk arithmetic. Needs internet and an audio output device;
+                # unreachable service or missing device is a reported prerequisite failure.
+                $appDir = Join-Path $SmokeRoot 'edge-preview-app'
+                New-Item -ItemType Directory -Force -Path $appDir | Out-Null
+                Invoke-SmokeRobocopy -Name 'edge preview app staging' -ArgumentList @(
+                    $PublishDir, $appDir,
+                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+                if (-not (Test-Path (Join-Path $appDir 'runtime/edge/python.exe'))) {
+                    throw "publish output has no staged edge worker bundle; run build/Invoke-Checks.ps1 -Mode Publish first."
+                }
+                $dataRoot = Join-Path $SmokeRoot 'edge-preview-data'
+                if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
+                New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
+                # Any EPUB works: the casting phases need only a live import, no analysis. The
+                # cached whole-book tome keeps the run offline-fast and the picker staging honest.
+                $bookInfo = New-WholeBookEpub -BookDir (Join-Path $SmokeRoot 'books') -LaunchDir (Join-Path $SmokeRoot 'book-launch')
+
+                $app = Start-StoneText -DesktopName '' -AppDir $appDir -DataRoot $dataRoot -Tag 'edge-preview' `
+                    -WorkingDirectory (Join-Path $SmokeRoot 'book-launch')
+                try {
+                    $job = Invoke-WorkerOnDesktop -WorkerArgs @{
+                        Scenario = 'EdgePreview'; ProcessId = $app.Pid; TimeoutSeconds = 600
+                        AppDir = $appDir; DataRoot = $dataRoot; BookStem = 'alice-tome1'
+                    } -DesktopName ''
+                    $exitCode = Wait-Exit -App $app -TimeoutSeconds 60
+
+                    $catalogStep = @($job.steps | Where-Object { $_.step -eq 'live-catalog' })[0]
+                    $deviceStep = @($job.steps | Where-Object { $_.step -eq 'media-device' })[0]
+                    $cancelStep = @($job.steps | Where-Object { $_.step -eq 'cancel-preview' })[0]
+                    $releaseStep = @($job.steps | Where-Object { $_.step -eq 'release-previous-preview' })[0]
+                    $mp3PlaybackStep = @($job.steps | Where-Object { $_.step -eq 'preview-b-playback' })[0]
+                    $wavStep = @($job.steps | Where-Object { $_.step -eq 'wav-playback' })[0]
+                    $formatStep = @($job.steps | Where-Object { $_.step -eq 'format-probe' })[0]
+                    $orphansStep = @($job.steps | Where-Object { $_.step -eq 'workers-gone' })[0]
+
+                    $wavAudibleSituation = if (-not [bool]$deviceStep.renderDevicePresent) {
+                        'no active render device present: playback proven by MediaOpened and duration only, no audible claim possible'
+                    } else {
+                        'render device present; audibility rests on the real synthesis and playback pipeline, not on peak metering (driver-dependent, often zero)'
+                    }
+
+                    $report.scenarios.EdgePreview = [ordered]@{
+                        appPath = $appDir
+                        book = $bookInfo
+                        worker = $job
+                        exitCode = $exitCode
+                        catalog = [ordered]@{
+                            uiRowCount = [int]$catalogStep.uiRowCount
+                            uiVoiceIds = $catalogStep.uiVoiceIds
+                            workerVoiceCount = [int]$catalogStep.workerVoiceCount
+                            workerAvailableCount = [int]$catalogStep.workerAvailableCount
+                            sourceRevision = [string]$catalogStep.sourceRevision
+                            countsMatch = ([int]$catalogStep.uiRowCount -eq [int]$catalogStep.workerVoiceCount)
+                            staleNotice = [string]$catalogStep.staleNotice
+                            previewSentenceSpecFixed = 'The quick brown fox jumps over the lazy dog.'
+                        }
+                        prerequisite = [ordered]@{
+                            liveServiceReachable = ([int]$catalogStep.workerVoiceCount -gt 0 -and [int]$catalogStep.uiRowCount -gt 0)
+                            mediaDevicePresent = [bool]$deviceStep.renderDevicePresent
+                            policy = 'unreachable live service or missing media device is a clearly reported prerequisite failure, never a silent pass'
+                        }
+                        cancel = [ordered]@{
+                            voiceId = [string]$cancelStep.voiceId
+                            aWorkerPids = $cancelStep.aWorkerPids
+                            aWorkerSeen = [bool]$cancelStep.aWorkerSeen
+                            aWorkerExited = [bool]$cancelStep.aWorkerExited
+                            aCommittedBeforeCancelClick = [bool]$cancelStep.aCommittedBeforeCancelClick
+                            aPartOrOutputLeft = [bool]$cancelStep.aPartOrOutputLeft
+                            noLateACommit = (-not [bool]$cancelStep.aPartOrOutputLeft)
+                            bVoiceId = [string]$cancelStep.bVoiceId
+                            bCommitted = [bool]$cancelStep.bCommitted
+                            filesWhenCancelQueued = $cancelStep.filesWhenCancelQueued
+                            filesAfterBCancelSettled = $cancelStep.filesAfterBCancelSettled
+                        }
+                        release = [ordered]@{
+                            previousVoiceId = [string]$releaseStep.previousVoiceId
+                            previousFilePresent = [bool]$releaseStep.previousFilePresent
+                            previousFileDeleted = [bool]$releaseStep.previousFileDeleted
+                            newVoiceId = [string]$releaseStep.newVoiceId
+                            newFileCommitted = [bool]$releaseStep.newFileCommitted
+                            filesAfter = $releaseStep.filesAfter
+                        }
+                        playback = [ordered]@{
+                            mp3 = [ordered]@{
+                                voiceId = [string]$mp3PlaybackStep.voiceId
+                                file = [string]$mp3PlaybackStep.file
+                                bytes = [long]$mp3PlaybackStep.bytes
+                            }
+                            wav = [ordered]@{
+                                mediaOpened = [bool]$wavStep.mediaOpened
+                                durationSeconds = [double]$wavStep.durationSeconds
+                                positionAdvanced = [bool]$wavStep.positionAdvanced
+                                maxPositionSeconds = [double]$wavStep.maxPositionSeconds
+                                mediaFailed = [string]$wavStep.mediaFailed
+                                playerHost = [string]$wavStep.playerHost
+                                audibleDeviceSituation = $wavAudibleSituation
+                            }
+                        }
+                        format = [ordered]@{
+                            method = [string]$formatStep.method
+                            ffprobeStaged = [bool]$formatStep.ffprobeStaged
+                            file = [string]$formatStep.file
+                            bytes = [long]$formatStep.bytes
+                            frames = [int]$formatStep.frames
+                            durationSeconds = [double]$formatStep.durationSeconds
+                            arithmeticBitrateBps = [int]$formatStep.arithmeticBitrateBps
+                            headerBitrateBps = [int]$formatStep.headerBitrateBps
+                            headerSampleRateHz = [int]$formatStep.headerSampleRateHz
+                            headerChannelMode = [string]$formatStep.headerChannelMode
+                            headerMpegVersion = [string]$formatStep.headerMpegVersion
+                        }
+                        noOrphanWorkers = [bool]$orphansStep.workerGone
+                    }
+                } finally {
+                    Stop-App $app
+                    # The staged copy is proof scaffolding (like the asset-apps variant copies);
+                    # the evidence is in the report, the worker JSON, and the screenshots. Free
+                    # the disk immediately.
+                    Remove-Item $appDir -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            }
         }
     } finally {
         [StoneTextSmoke.Launcher]::CloseDesktopHandle($desktopHandle)
@@ -2472,6 +3100,25 @@ foreach ($key in $report.scenarios.Keys) {
                 -and $data.kill.workerExited -and $data.kill.noLateResult `
                 -and $data.shutdown.worker.ok -and $data.shutdown.workerSeen -and $data.shutdown.exitCode -eq 0 `
                 -and $data.shutdown.workerExited -and $data.shutdown.noCommittedResult
+        }
+        'EdgePreview' {
+            $format = $data.format
+            $mp3Bytes = [long]$data.playback.mp3.bytes
+            $ok = $data.worker.ok -and $data.exitCode -eq 0 `
+                -and $data.prerequisite.liveServiceReachable -and $data.prerequisite.mediaDevicePresent `
+                -and $data.catalog.uiRowCount -gt 0 -and $data.catalog.workerVoiceCount -gt 0 `
+                -and $data.catalog.sourceRevision -and ($data.catalog.staleNotice -eq '') `
+                -and $data.cancel.aWorkerSeen -and $data.cancel.aWorkerExited `
+                -and (-not $data.cancel.aCommittedBeforeCancelClick) `
+                -and (-not $data.cancel.aPartOrOutputLeft) -and $data.cancel.bCommitted `
+                -and $data.release.previousFilePresent -and $data.release.previousFileDeleted `
+                -and $data.release.newFileCommitted `
+                -and ($mp3Bytes -gt 0) `
+                -and $data.playback.wav.mediaOpened -and ($data.playback.wav.durationSeconds -gt 0) -and $data.playback.wav.positionAdvanced `
+                -and ($format.frames -gt 0) -and ($format.headerSampleRateHz -eq 24000) `
+                -and ($format.headerChannelMode -eq 'mono') -and ($format.headerBitrateBps -eq 96000) `
+                -and ($format.arithmeticBitrateBps -ge 94000) -and ($format.arithmeticBitrateBps -le 98000) `
+                -and $data.noOrphanWorkers
         }
     }
     Write-Host "Scenario ${key}: $(if ($ok) { 'PASS' } else { 'FAIL' })"

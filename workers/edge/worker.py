@@ -229,6 +229,10 @@ async def run_synthesize(request, correlation_id, protocol_stream):
             # One classifier for everything the stream can raise: connect/refusal errors are
             # OSError subclasses, so the classifier — not this handler — decides the category.
             raise classify_package_failure(error) from None
+        # The writer must close before anything else reads the file: Python's buffered writer
+        # holds the tail back from measure_mp3, and Windows refuses to rename an open file.
+        # The close in the handlers below and the finally is idempotent.
+        audio.close()
         frames, duration = measure_mp3(part)
         if frames == 0:
             raise OperationFailure("synthesis", "no valid MP3 audio in %d received bytes" % written)
