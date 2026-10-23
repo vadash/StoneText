@@ -58,6 +58,10 @@ _Avoid_: Shuffle
 **Casting preference**:
 A character's male, female, or unrestricted voice preference for automatic casting. It is not a claim about the character's gender identity.
 
+**Evidence suggestion**:
+The male, female, or unrestricted preference that a character's BookNLP referential pronoun evidence points to before any explicit user choice. Mixed, tied, other-pronoun, or absent evidence suggests unrestricted, and merged characters with disagreeing suggestions conflict to unrestricted. Evidence is a count, never a confidence score.
+_Avoid_: Gender classifier
+
 **Reserved voice**:
 A voice chosen by the user for the narrator, the unknown speaker, or a character. It is unavailable for assignment to another role by automatic casting.
 

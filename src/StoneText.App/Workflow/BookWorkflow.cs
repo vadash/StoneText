@@ -7,8 +7,9 @@ namespace StoneText.App.Workflow;
 /// The application-facing book workflow seam used by the UI. One workflow serves one book at a
 /// time: it imports a fresh EPUB into an owned work tree under the DATA root, holds the live
 /// chapter inclusion state, and runs the offline big-model analysis of the included chapters.
-/// Review edits operate on the live analysis: rename and explicit merge replace
-/// CurrentAnalysis with a new ranked result and never re-import or re-run the worker.
+/// Review edits operate on the live analysis: rename, explicit merge, and casting-preference
+/// edits replace CurrentAnalysis with a new ranked result and never re-import or re-run the
+/// worker.
 /// Neither import nor analysis keeps persisted progress: an interrupted stage is a visible
 /// failure, and a new attempt begins at import with a fresh conversion identity.
 /// </summary>
@@ -147,11 +148,13 @@ public sealed class BookWorkflow
     /// <summary>
     /// Explicitly combines two or more review characters the user recognizes as one. The
     /// surviving identity is the smallest original identity; the merged row unites the aliases,
-    /// sums the dialogue-passage counts recounted from the already-mapped passages, keeps every
-    /// source span, and records every original identity in OriginalIds so the later snapshot
-    /// knows what was combined. Member unions follow stable-identity order, so call order is
-    /// irrelevant. Refusals (fewer than two distinct ids, or an id that is not a current
-    /// review character) leave the review state untouched.
+    /// sums the members' dialogue-passage counts (already-mapped passages are never recounted),
+    /// keeps every source span, and records every original identity in OriginalIds so the later
+    /// snapshot knows what was combined. Each original's raw pronoun evidence and explicit
+    /// override stay recorded, so disagreeing suggestions and override collisions remain
+    /// visible and one deliberate choice can still replace them. Member unions follow
+    /// stable-identity order, so call order is irrelevant. Refusals (fewer than two distinct
+    /// ids, or an id that is not a current review character) leave the review state untouched.
     /// </summary>
     public AnalysisResult MergeCharacters(params string[]? characterIds)
     {
@@ -166,18 +169,28 @@ public sealed class BookWorkflow
 
         CharacterReview[] members = ids
             .Select(id => rowsById[id])
-            .OrderBy(row => long.TryParse(row.CharacterId, out long numericId) ? numericId : long.MaxValue)
+            .OrderBy(AnalysisResult.IdentityRank)
             .ThenBy(row => row.CharacterId, StringComparer.Ordinal)
             .ToArray();
         CharacterReview survivor = members[0];
         var aliases = new List<string>();
         var originalIds = new List<string>();
         var spans = new List<SourceSpan>();
+        // Original ids partition across members, so these per-id unions never collide.
+        var pronouns = new Dictionary<string, IReadOnlyDictionary<string, int>>();
+        var overrides = new Dictionary<string, CastingPreference>();
         foreach (CharacterReview member in members)
         {
             originalIds.AddRange(member.OriginalIds);
             aliases.AddRange(member.Aliases);
             spans.AddRange(member.Spans);
+            foreach (string originalId in member.OriginalIds)
+            {
+                if (member.PronounsByOriginalId.TryGetValue(originalId, out IReadOnlyDictionary<string, int>? counts))
+                    pronouns[originalId] = counts;
+                if (member.Overrides.TryGetValue(originalId, out CastingPreference preference))
+                    overrides[originalId] = preference;
+            }
         }
         var merged = new CharacterReview(
             survivor.CharacterId,
@@ -186,9 +199,30 @@ public sealed class BookWorkflow
             DistinctInOrder(aliases),
             members.SelectMany(member => member.Samples).Take(MaxSamples).ToArray(),
             spans,
-            DistinctInOrder(originalIds));
+            DistinctInOrder(originalIds),
+            pronouns,
+            overrides);
         CurrentAnalysis = analysis.WithCharacters(
             analysis.Characters.Where(row => !ids.Contains(row.CharacterId)).Append(merged));
+        return CurrentAnalysis;
+    }
+
+    /// <summary>
+    /// Records or clears one review row's explicit casting preference. Both are whole-row
+    /// decisions: setting replaces every per-original override the row carries with one
+    /// row-wide value, and clearing removes every active override, including member overrides
+    /// inherited through a merge, so the retained evidence speaks again. Raw evidence and the
+    /// suggestion it implies are never rewritten. Refusals leave the review state untouched.
+    /// </summary>
+    public AnalysisResult SetCastingPreference(string characterId, CastingPreference? preference)
+    {
+        CharacterReview character = RequireCharacter(characterId);
+        var overrides = new Dictionary<string, CastingPreference>();
+        if (preference is not null)
+            overrides[characterId] = preference.Value;
+        CurrentAnalysis = CurrentAnalysis!.WithCharacters(
+            CurrentAnalysis.Characters.Select(row =>
+                row.CharacterId == characterId ? character with { Overrides = overrides } : row));
         return CurrentAnalysis;
     }
 

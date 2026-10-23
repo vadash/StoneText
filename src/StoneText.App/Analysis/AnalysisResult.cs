@@ -27,8 +27,32 @@ public sealed class AnalysisFailedException(string message, AnalysisFailureKind 
 public sealed record SourceSpan(int SpineIndex, string SourceHref, int CharStart, int CharEnd);
 
 /// <summary>
+/// A character's voice-suitability preference for automatic casting: male, female, or
+/// unrestricted. It is never a claim about the character's gender identity.
+/// </summary>
+public enum CastingPreference
+{
+    Male,
+    Female,
+    Unrestricted,
+}
+
+/// <summary>The shape of a row's raw referential pronoun evidence.</summary>
+public enum EvidenceStatus
+{
+    Absent,
+    Other,
+    Consistent,
+    Tied,
+    Conflicting,
+}
+
+/// <summary>
 /// One reviewed character: stable identity, dialogue-passage count, aliases, samples, spans,
 /// and every original identity retained across manual merges (an unmerged row lists only its own).
+/// PronounsByOriginalId keeps each original's raw referential pronoun counts and Overrides the
+/// explicit per-original casting preferences; the evidence status, suggestion, and effective
+/// preference derive from them on read.
 /// </summary>
 public sealed record CharacterReview(
     string CharacterId,
@@ -37,7 +61,109 @@ public sealed record CharacterReview(
     IReadOnlyList<string> Aliases,
     IReadOnlyList<string> Samples,
     IReadOnlyList<SourceSpan> Spans,
-    IReadOnlyList<string> OriginalIds);
+    IReadOnlyList<string> OriginalIds,
+    IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> PronounsByOriginalId,
+    IReadOnlyDictionary<string, CastingPreference> Overrides)
+{
+    private static readonly HashSet<string> MalePronouns = new(StringComparer.OrdinalIgnoreCase) { "he", "him", "his" };
+    private static readonly HashSet<string> FemalePronouns = new(StringComparer.OrdinalIgnoreCase) { "she", "her" };
+
+    // he/him/his and she/her are the only evidence families; "hers" is deliberately excluded,
+    // matching the literal evidence contract that names the female family she/her only. The
+    // worker surfaces pronouns in raw source case ("He", "SHE"), so families match
+    // case-insensitively while the raw surfaces stay recorded exactly as they arrived.
+    // Counts decide presence only, never confidence: any other surface, a tie, or a mixed
+    // count leaves the row unrestricted.
+    private static (EvidenceStatus Status, CastingPreference Family) Classify(IReadOnlyDictionary<string, int> counts)
+    {
+        int male = 0;
+        int female = 0;
+        bool other = false;
+        foreach ((string surface, int count) in counts)
+        {
+            if (count <= 0)
+                continue;
+            if (MalePronouns.Contains(surface))
+                male += count;
+            else if (FemalePronouns.Contains(surface))
+                female += count;
+            else
+                other = true;
+        }
+        if (other)
+            return (EvidenceStatus.Other, CastingPreference.Unrestricted);
+        if (male > 0 && female > 0)
+            return (male == female ? EvidenceStatus.Tied : EvidenceStatus.Conflicting, CastingPreference.Unrestricted);
+        if (male > 0)
+            return (EvidenceStatus.Consistent, CastingPreference.Male);
+        if (female > 0)
+            return (EvidenceStatus.Consistent, CastingPreference.Female);
+        return (EvidenceStatus.Absent, CastingPreference.Unrestricted);
+    }
+
+    /// <summary>
+    /// The merged evidence: the one evidence class when every original's evidence agrees,
+    /// otherwise conflicting. Merged originals disagree whenever any class differs, so a
+    /// male-suggested and an evidence-absent original are already conflicting.
+    /// </summary>
+    public EvidenceStatus Evidence
+    {
+        get
+        {
+            (EvidenceStatus Status, CastingPreference Family)? agreed = null;
+            foreach (IReadOnlyDictionary<string, int> counts in PronounsByOriginalId.Values)
+            {
+                (EvidenceStatus, CastingPreference) current = Classify(counts);
+                if (agreed is null)
+                    agreed = current;
+                else if (agreed.Value != current)
+                    return EvidenceStatus.Conflicting;
+            }
+            return agreed?.Status ?? EvidenceStatus.Absent;
+        }
+    }
+
+    /// <summary>The evidence suggestion: a family only when every original's evidence agrees on it.</summary>
+    public CastingPreference Suggestion
+    {
+        get
+        {
+            CastingPreference? family = null;
+            foreach (IReadOnlyDictionary<string, int> counts in PronounsByOriginalId.Values)
+            {
+                (EvidenceStatus status, CastingPreference current) = Classify(counts);
+                if (status != EvidenceStatus.Consistent)
+                    return CastingPreference.Unrestricted;
+                if (family is null)
+                    family = current;
+                else if (family != current)
+                    return CastingPreference.Unrestricted;
+            }
+            return family ?? CastingPreference.Unrestricted;
+        }
+    }
+
+    /// <summary>
+    /// The effective preference: the explicit override when the originals carry exactly one
+    /// distinct value, unrestricted when distinct explicit overrides collide, otherwise the
+    /// evidence suggestion.
+    /// </summary>
+    public CastingPreference Preference
+    {
+        get
+        {
+            CastingPreference? single = null;
+            foreach (CastingPreference value in Overrides.Values)
+            {
+                if (single is null)
+                    single = value;
+                else if (single != value)
+                    return CastingPreference.Unrestricted;
+            }
+            return single ?? Suggestion;
+        }
+    }
+}
 
 public sealed record WorkerMeasurements(long? PeakWorkingSetBytes, double? ElapsedSeconds);
 
@@ -73,9 +199,13 @@ public sealed class AnalysisResult
     internal static IReadOnlyList<CharacterReview> Ranked(IEnumerable<CharacterReview> characters) =>
         characters
             .OrderByDescending(character => character.PassageCount)
-            .ThenBy(character => long.TryParse(character.CharacterId, out long numericId) ? numericId : long.MaxValue)
+            .ThenBy(IdentityRank)
             .ThenBy(character => character.CharacterId, StringComparer.Ordinal)
             .ToArray();
+
+    /// <summary>The stable-identity tie-break key: numeric ids in numeric order, the rest after.</summary>
+    internal static long IdentityRank(CharacterReview character) =>
+        long.TryParse(character.CharacterId, out long numericId) ? numericId : long.MaxValue;
 
     /// <summary>A re-ranked copy of this result with the given rows; measurements are kept.</summary>
     internal AnalysisResult WithCharacters(IEnumerable<CharacterReview> characters) =>
@@ -107,7 +237,12 @@ public sealed class AnalysisResult
                 character.Aliases ?? [],
                 character.Samples ?? [],
                 (character.Spans ?? []).Select(span => new SourceSpan(span.SpineIndex, span.SourceHref ?? "", span.CharStart, span.CharEnd)).ToArray(),
-                [characterId]));
+                [characterId],
+                new Dictionary<string, IReadOnlyDictionary<string, int>>
+                {
+                    [characterId] = character.Pronouns ?? new Dictionary<string, int>(),
+                },
+                new Dictionary<string, CastingPreference>()));
         }
         return new AnalysisResult(Ranked(characters), raw.Measurements);
     }
@@ -140,6 +275,9 @@ public sealed class AnalysisResult
 
         [JsonPropertyName("spans")]
         public RawSpan[]? Spans { get; set; }
+
+        [JsonPropertyName("pronouns")]
+        public Dictionary<string, int>? Pronouns { get; set; }
     }
 
     private sealed class RawSpan

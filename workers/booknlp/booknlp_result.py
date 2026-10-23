@@ -143,6 +143,11 @@ def build_result(input_path, output_dir, book_id):
         mentions = names.get(char_id, {})
         proper = [entry["n"] for entry in mentions.get("proper", [])]
         common = [entry["n"] for entry in mentions.get("common", [])]
+        # Raw referential pronoun counts, summed per surface form. The g classifier stays
+        # dropped: C# derives suggestions from these counts only, never from a gender label.
+        pronouns = Counter()
+        for entry in mentions.get("pronoun", []):
+            pronouns[entry["n"]] += entry["c"]
         display = proper[0] if proper else (common[0] if common else "Unknown (%s)" % char_id)
         aliases = (proper[1:] if proper else common[1:])[:MAX_ALIASES]
         characters.append({
@@ -152,6 +157,7 @@ def build_result(input_path, output_dir, book_id):
             "aliases": aliases,
             "samples": samples.get(char_id, []),
             "spans": spans.get(char_id, []),
+            "pronouns": {name: pronouns[name] for name in sorted(pronouns)},
         })
 
     characters.sort(key=_identity_key)
