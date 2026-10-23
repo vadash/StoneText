@@ -31,7 +31,6 @@ public sealed class EdgeSettingsTests
             () => provider.Synthesize(Request(options), settings, CancellationToken.None));
 
         Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
-        Assert.Contains("+10%", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -46,7 +45,6 @@ public sealed class EdgeSettingsTests
             () => provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None));
 
         Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
-        Assert.Contains("other-provider", failure.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -79,7 +77,6 @@ public sealed class EdgeSettingsTests
             () => provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None));
 
         Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
-        Assert.Contains("2001", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]

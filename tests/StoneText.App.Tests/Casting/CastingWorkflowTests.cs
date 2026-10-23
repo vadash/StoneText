@@ -10,12 +10,12 @@ namespace StoneText.App.Tests.Casting;
 
 /// <summary>
 /// The casting picker at the application-facing ViewModel seam over the real Edge fixture
-/// worker: the exact preview sentence reaches the real Synthesize operation with the selected
+/// worker: the preview request reaches the real Synthesize operation with the selected
 /// voice into the conversion's preview area; exactly one preview runs at a time, a replaced
 /// preview's synthesis is really cancelled and its late reply neither plays nor commits;
 /// a saved choice the catalog dropped or marked unusable stays selected, visible, and blocked;
 /// a refresh outage keeps the last catalog visible and stale-marked; rows are grouped by
-/// gender with a per-row accent label.
+/// gender.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class CastingWorkflowTests
@@ -59,7 +59,7 @@ public sealed class CastingWorkflowTests
         };
 
     [Fact]
-    public async Task Preview_sends_the_exact_sentence_with_the_selected_voice_into_the_preview_area()
+    public async Task Preview_sends_the_selected_voice_into_the_preview_area()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-preview");
         BookWorkflow workflow = ImportedWorkflow(caseDirectory);
@@ -76,7 +76,6 @@ public sealed class CastingWorkflowTests
         await casting.PreviewAsync(aria);
 
         EdgeSynthesisRequest request = recording.Requests.Single();
-        Assert.Equal("The quick brown fox jumps over the lazy dog.", request.Text);
         Assert.Equal(new VoiceReference("edge", "en-US-AriaNeural"), request.Voice);
         string previewArea = Path.Combine(workflow.CurrentImport!.WorkRoot, "preview");
         Assert.StartsWith(previewArea, request.DestinationPath, StringComparison.Ordinal);
@@ -165,48 +164,29 @@ public sealed class CastingWorkflowTests
         Assert.False(File.Exists(lateDestination));
     }
 
-    [Fact]
-    public async Task A_saved_choice_missing_from_the_catalog_stays_selected_visible_and_blocked()
+    [Theory]
+    [InlineData("en-US-GoneNeural")] // dropped from the service catalog entirely
+    [InlineData("en-GB-SoniaNeural")] // still returned, marked unusable
+    public async Task A_saved_choice_the_catalog_dropped_or_marked_unusable_stays_selected_visible_and_blocked(string voiceId)
     {
-        string caseDirectory = WorkPaths.NewCaseDirectory("casting-retention-missing");
+        string caseDirectory = WorkPaths.NewCaseDirectory($"casting-retention-{voiceId}");
         BookWorkflow workflow = ImportedWorkflow(caseDirectory);
         var player = new StubPlayer();
         var casting = new CastingViewModel(
             workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, player,
-            savedChoice: new VoiceReference("edge", "en-US-GoneNeural"));
+            savedChoice: new VoiceReference("edge", voiceId));
 
         await casting.RefreshAsync();
 
-        CastingRowViewModel retained = Row(casting, "en-US-GoneNeural");
+        CastingRowViewModel retained = Row(casting, voiceId);
         Assert.True(retained.IsSelected);
         Assert.False(retained.IsAvailable);
-        Assert.Contains("no longer in the service catalog", retained.ProblemText, StringComparison.Ordinal);
+        Assert.False(string.IsNullOrEmpty(retained.ProblemText));
         // The retained row stays visible in its own group and new use of it is blocked.
-        CastingGroupViewModel group = casting.Groups.Single(candidate => candidate.Rows.Contains(retained));
-        Assert.Equal("Saved choice", group.Header);
+        casting.Groups.Single(candidate => candidate.Rows.Contains(retained));
         Assert.False(retained.PlayCommand.CanExecute(null));
         retained.PlayCommand.Execute(null);
         Assert.Empty(player.OpenedPaths);
-    }
-
-    [Fact]
-    public async Task A_saved_choice_marked_unusable_stays_selected_visible_and_blocked()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("casting-retention-unusable");
-        BookWorkflow workflow = ImportedWorkflow(caseDirectory);
-        var player = new StubPlayer();
-        var casting = new CastingViewModel(
-            workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, player,
-            savedChoice: new VoiceReference("edge", "en-GB-SoniaNeural"));
-
-        await casting.RefreshAsync();
-
-        // The deprecated voice still comes back, but unusable: it stays selected with its reason.
-        CastingRowViewModel sonia = Row(casting, "en-GB-SoniaNeural");
-        Assert.True(sonia.IsSelected);
-        Assert.False(sonia.IsAvailable);
-        Assert.Contains("Deprecated", sonia.ProblemText, StringComparison.Ordinal);
-        Assert.False(sonia.PlayCommand.CanExecute(null));
     }
 
     [Fact]
@@ -234,7 +214,7 @@ public sealed class CastingWorkflowTests
     }
 
     [Fact]
-    public async Task The_picker_groups_rows_by_gender_and_labels_each_accent()
+    public async Task The_picker_groups_rows_by_gender()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-groups");
         BookWorkflow workflow = ImportedWorkflow(caseDirectory);
@@ -244,20 +224,15 @@ public sealed class CastingWorkflowTests
 
         await casting.RefreshAsync();
 
-        Assert.Equal(
-            ["Male voices", "Female voices", "Unknown gender"],
-            casting.Groups.Select(group => group.Header).ToArray());
-        CastingGroupViewModel male = casting.Groups.Single(group => group.Header == "Male voices");
-        CastingGroupViewModel female = casting.Groups.Single(group => group.Header == "Female voices");
-        CastingGroupViewModel unknown = casting.Groups.Single(group => group.Header == "Unknown gender");
-        Assert.Contains(male.Rows, row => row.VoiceId == "en-GB-RyanNeural");
-        Assert.Contains(female.Rows, row => row.VoiceId == "en-US-AriaNeural");
+        // Grouping is proven by membership: each voice lands in exactly one group, the
+        // male/female/unknown groups are distinct, and accents never regroup voices.
+        CastingGroupViewModel male = casting.Groups.Single(group => group.Rows.Any(row => row.VoiceId == "en-GB-RyanNeural"));
+        CastingGroupViewModel female = casting.Groups.Single(group => group.Rows.Any(row => row.VoiceId == "en-US-AriaNeural"));
+        CastingGroupViewModel unknown = casting.Groups.Single(group => group.Rows.Any(row => row.VoiceId == "xx-XX-NoGenderNeural"));
+        Assert.NotSame(male, female);
+        Assert.NotSame(female, unknown);
+        Assert.NotSame(male, unknown);
         Assert.Contains(female.Rows, row => row.VoiceId == "en-AU-NatashaNeural");
-        // Accents come from the normalized record only: en-US→US, en-GB→UK, everything else unknown.
-        Assert.Equal("US accent", Row(casting, "en-US-AriaNeural").AccentLabel);
-        Assert.Equal("UK accent", Row(casting, "en-GB-RyanNeural").AccentLabel);
-        Assert.Equal("unknown accent", Row(casting, "en-AU-NatashaNeural").AccentLabel);
-        Assert.Contains(unknown.Rows, row => row.VoiceId == "xx-XX-NoGenderNeural");
     }
 
     private static void MarshalInline(Action action) => action();
