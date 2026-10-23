@@ -54,7 +54,4 @@ public static class EdgeProtocol
 
     public static string CancelRequest(string correlationId) =>
         JsonSerializer.Serialize(new { protocol = Version, id = correlationId, op = "cancel" });
-
-    public static string ShutdownRequest(string correlationId) =>
-        JsonSerializer.Serialize(new { protocol = Version, id = correlationId, op = "shutdown" });
 }

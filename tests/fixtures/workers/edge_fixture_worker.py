@@ -24,7 +24,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import protocol
+import edge_protocol
 
 
 SOURCE_REVISION = "fixture-edge-tts 1.0"
@@ -197,7 +197,7 @@ def main():
     if mode == "eof":
         return 0
 
-    stream = protocol.ProtocolStream()
+    stream = edge_protocol.ProtocolStream()
 
     if mode == "wrong-version":
         sys.stdout.write(json.dumps({"protocol": 99, "id": "unknown", "event": "started"}) + "\n")

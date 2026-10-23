@@ -52,6 +52,12 @@ internal static class WorkerRuntimeFixture
             Directory.CreateDirectory(scripts);
             foreach (string source in Directory.GetFiles(Path.Combine(WorkPaths.RepoRoot, "workers", "booknlp"), "*.py"))
                 File.Copy(source, Path.Combine(scripts, Path.GetFileName(source)), overwrite: true);
+            // The edge fixture must speak the edge protocol module, not the booknlp one that
+            // owns the generic name "protocol.py" in this shared scripts directory.
+            File.Copy(
+                Path.Combine(WorkPaths.RepoRoot, "workers", "edge", "protocol.py"),
+                Path.Combine(scripts, "edge_protocol.py"),
+                overwrite: true);
             foreach (string source in Directory.GetFiles(Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "workers"), "*.py"))
                 File.Copy(source, Path.Combine(scripts, Path.GetFileName(source)), overwrite: true);
 

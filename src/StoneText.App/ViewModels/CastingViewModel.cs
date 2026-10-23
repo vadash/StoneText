@@ -31,7 +31,7 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     private readonly Action<Action> _marshal;
     private readonly IPreviewPlayer _player;
 
-    /// <summary>The session's saved voice choice; assignment persistence is a later ticket.</summary>
+    /// <summary>The saved voice assignment; assignment persistence is a later ticket.</summary>
     private readonly VoiceReference? _savedChoice;
 
     // Rows watched for selection changes; unsubscribed on every rebuild so retired rows cannot

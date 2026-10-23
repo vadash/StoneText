@@ -6,7 +6,7 @@ a private descriptor for protocol writes, so library prints never corrupt the st
 
 Requests: {"protocol":1,"id":"<correlation>","op":"catalog"} and
 {"protocol":1,"id":"<correlation>","op":"synthesize","voice":"<ShortName>","text":"<chunk>",
-"dest":"<path>"} plus {"op":"cancel"} / {"op":"shutdown"}.
+"dest":"<path>"} plus {"op":"cancel"}.
 Events:   {"protocol":1,"id":"<correlation>","event":"started"|"done"|"error"|"cancelled", ...}.
 A done event carries the operation result: catalog returns "voices" (raw edge-tts entries) and
 "source_revision"; synthesize returns "result" (committed path), "duration_seconds",
@@ -67,6 +67,6 @@ def parse_request(line):
         raise ProtocolError("protocol version mismatch: expected %d, got %r" % (PROTOCOL_VERSION, version))
     if not isinstance(request.get("id"), str):
         raise ProtocolError("request must carry a string correlation id")
-    if request.get("op") not in ("catalog", "synthesize", "cancel", "shutdown"):
+    if request.get("op") not in ("catalog", "synthesize", "cancel"):
         raise ProtocolError("unknown op: %r" % (request.get("op"),))
     return request

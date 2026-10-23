@@ -289,9 +289,6 @@ def main(protocol_stream):
                 if dispatch is not None:
                     dispatch()
                 continue
-            if op == "shutdown":
-                requests.put(None)
-                return
             requests.put(line)
         requests.put(None)  # EOF
 
