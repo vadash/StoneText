@@ -176,10 +176,11 @@ public sealed class CastingWorkflowTests
         string caseDirectory = WorkPaths.NewCaseDirectory($"casting-retention-{voiceId}");
         var provider = new EdgeProvider(FixtureOptions("catalog-ok"));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
+        // The narrator holds the choice before the picker ever refreshes; assignments are the
+        // workflow's, so retention follows them.
+        workflow.AssignVoice(workflow.CastRoles[0], new VoiceReference("edge", voiceId));
         var player = new StubPlayer();
-        var casting = new CastingViewModel(
-            workflow, provider, MarshalInline, player,
-            savedChoice: new VoiceReference("edge", voiceId));
+        var casting = new CastingViewModel(workflow, provider, MarshalInline, player);
 
         await casting.RefreshAsync();
 
@@ -229,6 +230,9 @@ public sealed class CastingWorkflowTests
         var casting = new CastingViewModel(workflow, provider, MarshalInline, player);
 
         await casting.RefreshAsync();
+        // The unknown-accent voices are behind the explicit broadening; grouping is over every
+        // offered row.
+        casting.IsOtherAccentsEnabled = true;
 
         // Grouping is presentation over the flat rows: each voice lands exactly once and
         // carries the gender the view groups on, accents never regroup voices, and the fixed

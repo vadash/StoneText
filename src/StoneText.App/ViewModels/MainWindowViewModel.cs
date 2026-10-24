@@ -304,5 +304,8 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         int rank = 1;
         foreach (CharacterReview character in result.Characters)
             ReviewRows.Add(new CharacterReviewRowViewModel(character, rank++));
+        // The cast roles follow the live analysis: new, renamed, and merged rows replace the
+        // role list; assignments and readiness re-read from the workflow.
+        Casting.RefreshRoles();
     }
 }

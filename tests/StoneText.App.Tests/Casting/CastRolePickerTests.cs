@@ -1,0 +1,378 @@
+using StoneText.App.Analysis;
+using StoneText.App.BookProcessing;
+using StoneText.App.Edge;
+using StoneText.App.ProcessControl;
+using StoneText.App.Tests.Analysis;
+using StoneText.App.Tests.Edge;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Casting;
+
+/// <summary>
+/// The role-centric casting screen at the ViewModel seam over the real fixture workers: the
+/// narrator and unknown speaker lead the role rows with a separation marker before the ranked
+/// characters; the per-role picker offers US + UK accents by default behind an explicit
+/// broadening toggle; a voice reserved by another role is crossed out and unselectable while
+/// its owner keeps it selectable; manual picks alone flip the workflow's readiness status and
+/// name the deficient roles; narrowing the filter or losing the catalog never erases a saved
+/// choice; a casting-preference edit never rewrites a voice assignment.
+/// </summary>
+[Collection("WorkerProcesses")]
+public sealed class CastRolePickerTests
+{
+    // Same canned book as the cast-state round trip: Tom (male evidence), Anna (she/her), and
+    // Annamary (absent evidence) at two dialogue passages each.
+    private const string MergeChapter1Body =
+        "Tom said, \"Where is Anna?\" Annamary answered, \"She left.\" Anna spoke, \"Here.\"";
+    private const string MergeChapter2Body =
+        "Tom left, \"Bye.\" \"Why?\" asked Anna. Annamary said, \"Goodbye now.\" \"Quiet,\" whispered Annamary.";
+
+    private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");
+    private static readonly VoiceReference Ryan = new("edge", "en-GB-RyanNeural");
+    private static readonly VoiceReference Katja = new("edge", "de-DE-KatjaNeural");
+
+    /// <summary>Canned fixture operations finish in about a second; tight IPC budgets turn any
+    /// wedged worker into a fast typed failure naming the worker's own stderr instead of a hang.</summary>
+    private static EdgeProviderOptions FixtureOptions(string mode) =>
+        EdgeCatalogTests.Options(mode) with
+        {
+            HandshakeTimeout = TimeSpan.FromSeconds(20),
+            TotalTimeout = TimeSpan.FromSeconds(45),
+        };
+
+    private static AnalysisResult FixtureAnalyze(
+        AnalysisJob job, CancellationToken cancellation, IProgress<WorkerProtocol.AnalysisProgress>? progress)
+    {
+        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
+        using var jobObject = JobObject.CreateKillOnClose();
+        var client = new BookNlpWorkerClient(jobObject);
+        client.Run(new WorkerRunOptions
+        {
+            PythonExecutable = python,
+            WorkerScript = Path.Combine(scripts, "attribution_worker.py"),
+            WorkingDirectory = job.WorkRoot,
+            ChildEnvironment = job.ChildEnvironment,
+            InputFile = job.InputFile,
+            OutputDirectory = Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "analysis", "booknlp_output_merge"),
+            ResultFile = job.ResultFile,
+            ModelsRoot = job.WorkRoot,
+            HandshakeTimeout = TimeSpan.FromSeconds(60),
+            TotalTimeout = TimeSpan.FromMinutes(5),
+        }, cancellation);
+        return AnalysisResult.FromJson(File.ReadAllText(job.ResultFile), job.ResultFile);
+    }
+
+    private static string MergeEpub(string caseDirectory, string fileName = "cast.epub") =>
+        EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", MergeChapter1Body)
+            .AddChapter("Text/ch02.xhtml", MergeChapter2Body)
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
+            .Build(caseDirectory, fileName);
+
+    private static BookWorkflow AnalyzedWorkflow(string caseDirectory, IEdgeSpeechProvider? edge = null)
+    {
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"), FixtureAnalyze, edge);
+        workflow.Import(MergeEpub(caseDirectory));
+        workflow.Analyze();
+        return workflow;
+    }
+
+    private static CastRole CharacterRole(BookWorkflow workflow, string characterId) =>
+        workflow.CastRoles.Single(role => role.CharacterId == characterId);
+
+    private static CastRoleRowViewModel RoleRow(CastingViewModel casting, CastRoleKind kind, string? characterId = null) =>
+        casting.RoleRows.Single(row => row.Kind == kind && row.Role.CharacterId == characterId);
+
+    private static CastingRowViewModel Row(CastingViewModel casting, string voiceId) =>
+        casting.Rows.Single(row => row.VoiceId == voiceId);
+
+    private static void MarshalInline(Action action) => action();
+
+    [Fact]
+    public void Role_rows_lead_with_narrator_and_unknown_speaker_then_separated_characters()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-role-rows");
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new EdgeProvider(FixtureOptions("catalog-ok")));
+        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+
+        Assert.Equal(
+            [
+                (CastRoleKind.Narrator, null, 0),
+                (CastRoleKind.UnknownSpeaker, null, 0),
+                (CastRoleKind.Character, "3", 2),
+                (CastRoleKind.Character, "12", 2),
+                (CastRoleKind.Character, "15", 2),
+            ],
+            casting.RoleRows.Select(row => (row.Kind, row.Role.CharacterId, row.PassageCount)).ToArray());
+        Assert.Equal("CastingRoleRow:narrator", casting.RoleRows[0].RoleAutomationId);
+        Assert.Equal("CastingRoleRow:unknown-speaker", casting.RoleRows[1].RoleAutomationId);
+        Assert.Equal("CastingRoleRow:3", casting.RoleRows[2].RoleAutomationId);
+        // Only the first character row carries the separation marker from the built-in roles.
+        Assert.Equal([false, false, true, false, false], casting.RoleRows.Select(row => row.IsFirstCharacter).ToArray());
+        // The casting preference editor exists on character roles only.
+        Assert.False(casting.RoleRows[0].IsPreferenceEditable);
+        Assert.False(casting.RoleRows[1].IsPreferenceEditable);
+        Assert.All(casting.RoleRows.Skip(2), row => Assert.True(row.IsPreferenceEditable));
+        Assert.Contains("2 dialogue passages", casting.RoleRows[2].Summary, StringComparison.Ordinal);
+        // An untouched role reads as not chosen, and the narrator is the active role.
+        Assert.All(casting.RoleRows, row => Assert.Equal("not chosen", row.AssignmentText));
+        Assert.Same(casting.RoleRows[0], casting.SelectedRoleRow);
+        // Readiness is a status naming the deficient roles, never a button or a gate of its own.
+        Assert.False(casting.IsReady);
+        Assert.StartsWith("Not ready: Narrator, Unknown speaker", casting.ReadinessText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task The_picker_offers_US_and_UK_voices_by_default_and_broadening_enables_unknown_accents()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-accent-filter");
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new EdgeProvider(FixtureOptions("catalog-ok")));
+        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+
+        await casting.RefreshAsync();
+
+        // Default filter is US + UK: the German voice, the Australian voice, and the
+        // no-locale voice are not offered.
+        Assert.Equal(
+            ["en-GB-RyanNeural", "en-US-AriaNeural", "en-GB-SoniaNeural"],
+            casting.Rows.Select(row => row.VoiceId).ToArray());
+
+        casting.IsOtherAccentsEnabled = true;
+
+        Assert.Contains(Row(casting, "en-AU-NatashaNeural"), casting.Rows);
+        // The German voice is offered only inside the explicit unknown-accent broadening,
+        // grouped by its real metadata gender; no accent or gender is inferred from its name
+        // or its "Characters" content category.
+        CastingRowViewModel katja = Row(casting, "de-DE-KatjaNeural");
+        Assert.Equal("Female voices", katja.GroupHeader);
+        Assert.Equal("unknown accent", katja.AccentLabel);
+        CastingRowViewModel noGender = Row(casting, "xx-XX-NoGenderNeural");
+        Assert.Equal("Unknown gender", noGender.GroupHeader);
+    }
+
+    [Fact]
+    public async Task A_metadata_unknown_gender_voice_is_selectable_and_counts_toward_readiness()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-unknown-gender");
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new EdgeProvider(FixtureOptions("catalog-ok")));
+        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+        await casting.RefreshAsync();
+        casting.IsOtherAccentsEnabled = true;
+        int problemsBefore = workflow.Readiness.Problems.Count;
+
+        CastingRowViewModel noGender = Row(casting, "xx-XX-NoGenderNeural");
+        Assert.True(noGender.IsSelectable);
+        casting.SelectedRow = noGender;
+
+        Assert.Equal(new VoiceReference("edge", "xx-XX-NoGenderNeural"), workflow.Assignment(workflow.CastRoles[0])!.Voice);
+        Assert.True(noGender.IsCurrentChoice);
+        Assert.Same(noGender, casting.SelectedRow);
+        Assert.Equal(problemsBefore - 1, workflow.Readiness.Problems.Count);
+    }
+
+    [Fact]
+    public async Task A_reserved_voice_is_crossed_out_in_other_pickers_and_kept_by_its_owner()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-reserved");
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new EdgeProvider(FixtureOptions("catalog-ok")));
+        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+        await casting.RefreshAsync();
+        casting.SelectedRow = Row(casting, "en-US-AriaNeural");
+        Assert.Equal(Aria, workflow.Assignment(workflow.CastRoles[0])!.Voice);
+
+        casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.UnknownSpeaker);
+        CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
+        Assert.True(aria.IsReservedByOther);
+        Assert.False(aria.IsSelectable);
+        // The reserved voice stays previewable and its row stays visible.
+        Assert.True(aria.PlayCommand.CanExecute(null));
+        casting.SelectedRow = aria;
+
+        // The pick is refused: the unknown speaker keeps no assignment and the selection
+        // falls back to that role's current choice.
+        Assert.Null(workflow.Assignment(workflow.CastRoles[1]));
+        Assert.NotSame(aria, casting.SelectedRow);
+
+        casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.Narrator);
+        CastingRowViewModel owned = Row(casting, "en-US-AriaNeural");
+        Assert.False(owned.IsReservedByOther);
+        Assert.True(owned.IsCurrentChoice);
+        Assert.Same(owned, casting.SelectedRow);
+        Assert.True(owned.PlayCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Manual_picks_alone_flip_readiness_complete_and_partial_names_exactly_missing_roles()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-readiness");
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new EdgeProvider(FixtureOptions("catalog-ok")));
+        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+        await casting.RefreshAsync();
+        casting.IsOtherAccentsEnabled = true;
+
+        casting.SelectedRow = Row(casting, "en-US-AriaNeural");
+        casting.SelectedRoleRow = casting.RoleRows[1];
+        casting.SelectedRow = Row(casting, "en-GB-RyanNeural");
+
+        Assert.False(casting.IsReady);
+        string partial = casting.ReadinessText;
+        Assert.StartsWith("Not ready: ", partial, StringComparison.Ordinal);
+        foreach (CastRoleRowViewModel character in casting.RoleRows.Skip(2))
+            Assert.Contains(character.DisplayName, partial, StringComparison.Ordinal);
+        Assert.DoesNotContain("Narrator", partial, StringComparison.Ordinal);
+        Assert.DoesNotContain("Unknown speaker", partial, StringComparison.Ordinal);
+
+        // Every remaining role is filled by an explicit manual pick; the fixture catalog has
+        // exactly five usable voices.
+        string[] remainingVoices = ["en-AU-NatashaNeural", "xx-XX-NoGenderNeural", "de-DE-KatjaNeural"];
+        int index = 0;
+        foreach (CastRoleRowViewModel character in casting.RoleRows.Skip(2))
+        {
+            casting.SelectedRoleRow = character;
+            casting.SelectedRow = Row(casting, remainingVoices[index++]);
+        }
+
+        Assert.True(casting.IsReady);
+        Assert.Equal("The cast is ready.", casting.ReadinessText);
+        Assert.Empty(workflow.Readiness.Problems);
+    }
+
+    [Fact]
+    public async Task Narrowing_the_filter_keeps_an_out_of_filter_saved_choice_selected_and_counting()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-narrow-filter");
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new EdgeProvider(FixtureOptions("catalog-ok")));
+        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+        await casting.RefreshAsync();
+        casting.IsOtherAccentsEnabled = true;
+        casting.SelectedRow = Row(casting, "en-AU-NatashaNeural");
+        Assert.DoesNotContain(workflow.Readiness.Problems, problem => problem.Role.Kind == CastRoleKind.Narrator);
+
+        casting.IsOtherAccentsEnabled = false;
+
+        // The out-of-filter choice stays visible, selected, available, and counted toward
+        // readiness; the filter governs the offered rows only.
+        CastingRowViewModel natasha = Row(casting, "en-AU-NatashaNeural");
+        Assert.Same(natasha, casting.SelectedRow);
+        Assert.True(natasha.IsCurrentChoice);
+        Assert.True(natasha.IsAvailable);
+        Assert.DoesNotContain(workflow.Readiness.Problems, problem => problem.Role.Kind == CastRoleKind.Narrator);
+        Assert.DoesNotContain(casting.Rows, row => row.VoiceId == "de-DE-KatjaNeural");
+    }
+
+    [Fact]
+    public async Task A_stale_outage_keeps_choices_and_blocks_readiness()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-stale");
+        var scripted = new ScriptedCatalog(
+            new EdgeProvider(FixtureOptions("catalog-ok")),
+            new EdgeProvider(FixtureOptions("catalog-outage")));
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, scripted);
+        var casting = new CastingViewModel(workflow, scripted, MarshalInline, new NeverPlayer());
+        await casting.RefreshAsync();
+        casting.SelectedRow = Row(casting, "en-US-AriaNeural");
+        casting.SelectedRoleRow = casting.RoleRows[1];
+        casting.SelectedRow = Row(casting, "en-GB-RyanNeural");
+        Assert.DoesNotContain(workflow.Readiness.Problems, problem => problem.Kind != CastProblemKind.Unassigned);
+
+        await casting.RefreshAsync();
+
+        Assert.True(casting.IsStale);
+        Assert.NotEmpty(casting.StaleNotice);
+        // Both choices survive the outage, still selected, and the stale catalog never
+        // verifies availability, so readiness stays blocked with the per-role reason.
+        Assert.Same(Row(casting, "en-GB-RyanNeural"), casting.SelectedRow);
+        Assert.True(Row(casting, "en-GB-RyanNeural").IsCurrentChoice);
+        Assert.False(casting.IsReady);
+        Assert.Contains("could not be checked", RoleRow(casting, CastRoleKind.Narrator).ProblemText, StringComparison.Ordinal);
+        Assert.Contains("could not be checked", RoleRow(casting, CastRoleKind.UnknownSpeaker).ProblemText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task A_preference_edit_leaves_the_assignment_untouched()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-preference");
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new EdgeProvider(FixtureOptions("catalog-ok")));
+        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+        await casting.RefreshAsync();
+        CastRoleRowViewModel tom = RoleRow(casting, CastRoleKind.Character, "3");
+        // The editor starts from the workflow's evidence suggestion.
+        Assert.Equal(CastingPreference.Male, tom.Preference);
+
+        casting.SelectedRow = Row(casting, "en-US-AriaNeural");
+        casting.SelectedRoleRow = tom;
+        casting.SelectedRow = Row(casting, "en-GB-RyanNeural");
+
+        tom.Preference = CastingPreference.Female;
+
+        Assert.Equal(CastingPreference.Female, CharacterRole(workflow, "3").Preference);
+        Assert.Equal(Ryan, workflow.Assignment(CharacterRole(workflow, "3"))!.Voice);
+        Assert.Equal(Aria, workflow.Assignment(workflow.CastRoles[0])!.Voice);
+    }
+
+    [Fact]
+    public async Task A_fresh_import_resets_the_casting_screen()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-import-reset");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"), FixtureAnalyze,
+            new EdgeProvider(FixtureOptions("catalog-ok")));
+        workflow.Import(MergeEpub(caseDirectory, "first.epub"));
+        workflow.Analyze();
+        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+        await casting.RefreshAsync();
+        casting.IsOtherAccentsEnabled = true;
+        casting.SelectedRow = Row(casting, "en-US-AriaNeural");
+
+        workflow.Import(MergeEpub(caseDirectory, "second.epub"));
+        casting.ResetForNewImport();
+
+        Assert.Equal(2, casting.RoleRows.Count);
+        Assert.Null(workflow.Assignment(workflow.CastRoles[0]));
+        Assert.Null(workflow.Assignment(workflow.CastRoles[1]));
+        Assert.Empty(casting.Rows);
+        Assert.False(casting.IsStale);
+        Assert.Empty(casting.StaleNotice);
+        Assert.False(casting.IsOtherAccentsEnabled);
+        Assert.Same(casting.RoleRows[0], casting.SelectedRoleRow);
+        Assert.False(casting.IsReady);
+    }
+
+    /// <summary>Returns each step's catalog in order and keeps repeating the last one, so a test
+    /// scripts a success and an outage without polling call counts.</summary>
+    private sealed class ScriptedCatalog(params IEdgeSpeechProvider[] steps) : IEdgeSpeechProvider
+    {
+        private int _step;
+
+        public EdgeCatalogResult Catalog(CancellationToken cancellation) =>
+            steps[Math.Min(_step++, steps.Length - 1)].Catalog(cancellation);
+
+        public EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation) =>
+            throw new NotSupportedException("Role-picker tests never synthesize.");
+    }
+
+    /// <summary>The playback seam stub for tests that never preview.</summary>
+    private sealed class NeverPlayer : IPreviewPlayer
+    {
+        public event Action<string>? OpenFailed;
+
+        public void FailOpen(string message) => OpenFailed?.Invoke(message);
+
+        public void Open(string path) => throw new NotSupportedException("Role-picker tests never preview.");
+
+        public void Play()
+        {
+        }
+
+        public void Close()
+        {
+        }
+    }
+}

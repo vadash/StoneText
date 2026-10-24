@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows.Input;
+using StoneText.App.Analysis;
 using StoneText.App.Edge;
 using StoneText.App.Workspace;
 using StoneText.App.Workflow;
@@ -8,12 +9,19 @@ using StoneText.App.Workflow;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// The casting picker over the workflow-held Edge catalog: flat rows in fixed gender order that
-/// the view's grouped ListBox presents, one refresh operation whose outage keeps the last
-/// catalog visible and stale-marked (the workflow keeps the result), and saved-choice retention.
-/// Preview is strictly one at a time: starting a new preview cancels the previous synthesis
-/// request through the real provider cancellation and stops its playback, and a late reply from
-/// a cancelled preview neither plays nor commits anything. Preview never alters casting state.
+/// The role-centric casting screen over the workflow's cast state. Role rows read the
+/// workflow's roles, assignments, and readiness gate; the per-role picker offers the
+/// workflow-held catalog grouped by metadata gender, narrowed by the accent filter (US + UK on
+/// by default, unknown accents off until broadened). Selecting an offered voice assigns it to
+/// the active role through the workflow, which enforces the reserved-voice rule: a voice
+/// another role chose is crossed out and unselectable in this picker, while the owning role
+/// keeps it selectable. The filter governs offered rows only — the active role's own choice and
+/// every reserved voice stay visible, and a choice the catalog dropped or marked unusable stays
+/// selected with its reason, never erased. Refresh keeps the last catalog stale-marked during
+/// an outage. Readiness is a status read from the workflow, never a button. Preview is strictly
+/// one at a time: starting a new preview cancels the previous synthesis request and stops its
+/// playback, and a late reply from a cancelled preview neither plays nor commits anything.
+/// Preview never alters casting state.
 /// </summary>
 internal sealed class CastingViewModel : INotifyPropertyChanged
 {
@@ -30,13 +38,17 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     private readonly Action<Action> _marshal;
     private readonly IPreviewPlayer _player;
 
-    /// <summary>The saved voice assignment; assignment persistence is a later ticket.</summary>
-    private readonly VoiceReference? _savedChoice;
-
     private bool _refreshing;
     private bool _isStale;
     private string _staleNotice = "";
+    private CastRoleRowViewModel? _selectedRoleRow;
     private CastingRowViewModel? _selectedRow;
+    private bool _isUsAccentEnabled = true;
+    private bool _isUkAccentEnabled = true;
+    private bool _isOtherAccentsEnabled;
+    private bool _isReady;
+    private string _readinessText = "";
+    private string _pickerTitle = "";
     private CancellationTokenSource? _previewCancellation;
     private int _previewGeneration;
     private string? _previewFilePath;
@@ -45,30 +57,52 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         BookWorkflow workflow,
         IEdgeSpeechProvider provider,
         Action<Action> marshal,
-        IPreviewPlayer player,
-        VoiceReference? savedChoice = null)
+        IPreviewPlayer player)
     {
         _workflow = workflow;
         _provider = provider;
         _marshal = marshal;
         _player = player;
-        _savedChoice = savedChoice;
         _player.OpenFailed += message =>
             _marshal(() => PreviewFailed?.Invoke($"Voice preview playback failed: {message}"));
         RefreshCommand = new RelayCommand(
             () => _ = RefreshAsync(),
             () => !_refreshing && HasImport);
+        RefreshRoles();
     }
 
     /// <summary>The live import's presence is the workflow's truth; every casting gate reads it here.</summary>
     private bool HasImport => _workflow.CurrentImport is not null;
 
+    /// <summary>The speaking roles: narrator and unknown speaker first, then the ranked characters.</summary>
+    public ObservableCollection<CastRoleRowViewModel> RoleRows { get; } = [];
+
+    /// <summary>The active role's picker rows: offered voices, its own choice, and reserved voices.</summary>
     public ObservableCollection<CastingRowViewModel> Rows { get; } = [];
 
     /// <summary>
-    /// The view's single ListBox selection, bound TwoWay to SelectedItem: WPF owns exclusivity
-    /// and deselection. Retention assigns it after every rebuild, so a saved choice the catalog
-    /// dropped or marked unusable stays the selected row, never by user action.
+    /// The active role row, bound TwoWay to the role list's native selection: picking a role
+    /// swaps the picker to that role's view of the catalog.
+    /// </summary>
+    public CastRoleRowViewModel? SelectedRoleRow
+    {
+        get => _selectedRoleRow;
+        set
+        {
+            if (_selectedRoleRow == value)
+                return;
+            _selectedRoleRow = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
+            PickerTitle = value is null ? "" : $"Voice picker — {value.DisplayName}";
+            RebuildPickerRows();
+        }
+    }
+
+    /// <summary>
+    /// The view's single picker selection, bound TwoWay to SelectedItem: WPF owns exclusivity.
+    /// Setting it assigns the voice to the active role through the workflow; a reserved or
+    /// unusable voice is refused, and deselection is not unassignment, so the selection falls
+    /// back to the role's current choice in those cases.
     /// </summary>
     public CastingRowViewModel? SelectedRow
     {
@@ -77,8 +111,97 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         {
             if (_selectedRow == value)
                 return;
+            if (value is null || _selectedRoleRow is null || !value.IsSelectable)
+            {
+                RestoreSelection();
+                return;
+            }
+            try
+            {
+                _workflow.AssignVoice(_selectedRoleRow.Role, value.Reference);
+            }
+            catch (ArgumentException)
+            {
+                // The workflow's reserved-voice guard refused: nothing changed.
+                RestoreSelection();
+                return;
+            }
             _selectedRow = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
+            SyncFromWorkflow();
+        }
+    }
+
+    /// <summary>The offered voices' accent filter: US and UK are on by default; the unknown-accent
+    /// bucket (everything en-US/en-GB does not map to) stays off until broadened.</summary>
+    public bool IsUsAccentEnabled
+    {
+        get => _isUsAccentEnabled;
+        set
+        {
+            if (_isUsAccentEnabled == value) return;
+            _isUsAccentEnabled = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUsAccentEnabled)));
+            RebuildPickerRows();
+        }
+    }
+
+    public bool IsUkAccentEnabled
+    {
+        get => _isUkAccentEnabled;
+        set
+        {
+            if (_isUkAccentEnabled == value) return;
+            _isUkAccentEnabled = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUkAccentEnabled)));
+            RebuildPickerRows();
+        }
+    }
+
+    public bool IsOtherAccentsEnabled
+    {
+        get => _isOtherAccentsEnabled;
+        set
+        {
+            if (_isOtherAccentsEnabled == value) return;
+            _isOtherAccentsEnabled = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsOtherAccentsEnabled)));
+            RebuildPickerRows();
+        }
+    }
+
+    /// <summary>The active picker's title, naming the role whose voices are offered.</summary>
+    public string PickerTitle
+    {
+        get => _pickerTitle;
+        private set
+        {
+            if (_pickerTitle == value) return;
+            _pickerTitle = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PickerTitle)));
+        }
+    }
+
+    /// <summary>The workflow readiness gate as a status: the deficient roles by name, or ready.</summary>
+    public bool IsReady
+    {
+        get => _isReady;
+        private set
+        {
+            if (_isReady == value) return;
+            _isReady = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsReady)));
+        }
+    }
+
+    public string ReadinessText
+    {
+        get => _readinessText;
+        private set
+        {
+            if (_readinessText == value) return;
+            _readinessText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ReadinessText)));
         }
     }
 
@@ -131,9 +254,40 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>
+    /// Rebuilds the role rows from the workflow's cast state and re-syncs readiness. Called
+    /// when the workflow's role list changes: after the analysis lands, after review edits, and
+    /// on a fresh import. The active role stays the same role where it still exists.
+    /// </summary>
+    public void RefreshRoles()
+    {
+        (CastRoleKind kind, string? characterId) = _selectedRoleRow is null
+            ? default
+            : (_selectedRoleRow.Kind, _selectedRoleRow.Role.CharacterId);
+        RoleRows.Clear();
+        bool firstCharacter = true;
+        foreach (CastRole role in _workflow.CastRoles)
+        {
+            bool isCharacter = role.Kind == CastRoleKind.Character;
+            RoleRows.Add(new CastRoleRowViewModel(
+                role, _workflow.Assignment(role), ProblemFor(role, _workflow.Readiness),
+                isCharacter && firstCharacter,
+                (row, preference) => SetPreference(row, preference)));
+            if (isCharacter)
+                firstCharacter = false;
+        }
+        _selectedRoleRow =
+            RoleRows.FirstOrDefault(row => row.Kind == kind && row.Role.CharacterId == characterId)
+            ?? RoleRows.FirstOrDefault();
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
+        PickerTitle = _selectedRoleRow is null ? "" : $"Voice picker — {_selectedRoleRow.DisplayName}";
+        RebuildPickerRows();
+        SyncFromWorkflow();
+    }
+
+    /// <summary>
     /// Refresh is the same Catalog operation every time, run by the workflow: it returns whether
     /// a fresh catalog arrived, the last success was kept stale-marked, or nothing could be kept.
-    /// The rows always rebuild from the workflow-held result.
+    /// The picker always rebuilds from the workflow-held result.
     /// </summary>
     public async Task RefreshAsync()
     {
@@ -162,7 +316,8 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
                     IsStale = false;
                     StaleNotice = "";
                 }
-                RebuildRows(_workflow.CurrentCatalog!.Records);
+                RebuildPickerRows();
+                SyncFromWorkflow();
             });
         }
         finally
@@ -247,15 +402,160 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         DeletePreviewFile(path);
     }
 
-    /// <summary>A fresh import owns a new conversion whose preview area starts empty; the
-    /// workflow has already reset the cast and the held catalog with the import.</summary>
+    /// <summary>
+    /// A fresh import owns a new conversion whose preview area starts empty and whose cast and
+    /// catalog the workflow already reset; the screen follows: default filters, no picker rows,
+    /// and the narrator active again.
+    /// </summary>
     public void ResetForNewImport()
     {
         StopPreview();
-        Rows.Clear();
-        SelectedRow = null;
+        _isUsAccentEnabled = true;
+        _isUkAccentEnabled = true;
+        _isOtherAccentsEnabled = false;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUsAccentEnabled)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUkAccentEnabled)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsOtherAccentsEnabled)));
+        _selectedRow = null;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
         IsStale = false;
         StaleNotice = "";
+        RefreshRoles();
+    }
+
+    private void SetPreference(CastRoleRowViewModel row, CastingPreference preference)
+    {
+        if (row.Role.CharacterId is null)
+            return;
+        _workflow.SetCastingPreference(row.Role.CharacterId, preference);
+        SyncFromWorkflow();
+    }
+
+    private void RestoreSelection()
+    {
+        CastingRowViewModel? current = Rows.FirstOrDefault(row => row.IsCurrentChoice);
+        if (_selectedRow == current)
+            return;
+        _selectedRow = current;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
+    }
+
+    private static string? ProblemFor(CastRole role, CastReadiness readiness) =>
+        readiness.Problems.FirstOrDefault(problem => problem.Role.RoleKey == role.RoleKey)?.Reason;
+
+    /// <summary>
+    /// Re-syncs every mirrored value from the workflow without mutating any collection: role
+    /// assignments and problems, the readiness status, and the picker's reserved/current flags.
+    /// Safe inside selection and preference callbacks, where a rebuild would re-enter the view.
+    /// </summary>
+    private void SyncFromWorkflow()
+    {
+        CastReadiness readiness = _workflow.Readiness;
+        foreach (CastRoleRowViewModel row in RoleRows)
+            row.Sync(_workflow.Assignment(row.Role), ProblemFor(row.Role, readiness));
+        IsReady = readiness.Complete;
+        ReadinessText = readiness.Complete
+            ? "The cast is ready."
+            : "Not ready: " + string.Join(", ", readiness.Problems.Select(problem => problem.Role.DisplayName));
+        CastRole? activeRole = _selectedRoleRow?.Role;
+        CastAssignment? activeAssignment = activeRole is null ? null : _workflow.Assignment(activeRole);
+        foreach (CastingRowViewModel row in Rows)
+        {
+            row.IsReservedByOther = activeRole is not null && _workflow.IsVoiceReserved(row.Reference, activeRole);
+            row.IsCurrentChoice = activeAssignment is not null && activeAssignment.Voice == row.Reference;
+        }
+    }
+
+    /// <summary>
+    /// Rebuilds the picker rows for the active role from the workflow-held catalog. Offered rows
+    /// pass the accent filter; the active role's own choice and every voice reserved by another
+    /// role stay visible even out of filter, and a needed voice the catalog no longer lists
+    /// stays as a retained row with its reason — never erased. The active role's current choice
+    /// is the selection.
+    /// </summary>
+    private void RebuildPickerRows()
+    {
+        Rows.Clear();
+        EdgeCatalogResult? catalog = _workflow.CurrentCatalog;
+        CastRole? activeRole = _selectedRoleRow?.Role;
+        if (catalog is not null && activeRole is not null)
+        {
+            VoiceReference? ownChoice = _workflow.Assignment(activeRole)?.Voice;
+            var offered = new List<CastingRowViewModel>();
+            var held = new List<CastingRowViewModel>();
+            var listed = new HashSet<VoiceReference>();
+            foreach (VoiceCatalogRecord record in catalog.Records)
+            {
+                CastingRowViewModel row = CreateRow(record);
+                listed.Add(record.Reference);
+                bool reserved = _workflow.IsVoiceReserved(record.Reference, activeRole);
+                bool own = ownChoice == record.Reference;
+                row.IsReservedByOther = reserved;
+                row.IsCurrentChoice = own;
+                if (PassesAccentFilter(row) || own || reserved)
+                {
+                    if (PassesAccentFilter(row))
+                        offered.Add(row);
+                    else
+                        held.Add(row);
+                }
+            }
+            // Voices the catalog dropped keep their place: the active role's own choice and
+            // any other role's reserved voice stay visible with the reason new use is blocked.
+            foreach (CastRole holder in _workflow.CastRoles)
+            {
+                VoiceReference? voice = _workflow.Assignment(holder)?.Voice;
+                if (voice is null || listed.Contains(voice))
+                    continue;
+                bool own = holder.RoleKey == activeRole.RoleKey;
+                CastingRowViewModel retained = CreateRetainedRow(voice,
+                    own
+                        ? "The saved voice is no longer in the service catalog."
+                        : $"{voice.VoiceId} is the reserved voice of {holder.DisplayName} and no longer in the service catalog.");
+                retained.IsCurrentChoice = own;
+                retained.IsReservedByOther = !own;
+                held.Add(retained);
+            }
+
+            foreach (VoiceGender gender in GenderOrder)
+                foreach (CastingRowViewModel row in offered.Where(row => row.Gender == gender))
+                    Rows.Add(row);
+            foreach (CastingRowViewModel row in held)
+                Rows.Add(row);
+        }
+        _selectedRow = Rows.FirstOrDefault(row => row.IsCurrentChoice);
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
+    }
+
+    private bool PassesAccentFilter(CastingRowViewModel row) => row.Accent switch
+    {
+        VoiceAccent.Us => _isUsAccentEnabled,
+        VoiceAccent.Uk => _isUkAccentEnabled,
+        _ => _isOtherAccentsEnabled,
+    };
+
+    private CastingRowViewModel CreateRow(VoiceCatalogRecord record)
+    {
+        // The row command references the row itself; the lambdas run only after assignment.
+        CastingRowViewModel row = null!;
+        row = new CastingRowViewModel(
+            record.Reference, record.DisplayName, record.Gender, record.Accent,
+            record.Available, record.ProblemReason, null,
+            play: () => _ = PreviewAsync(row),
+            canPlay: () => row.IsAvailable && HasImport);
+        return row;
+    }
+
+    private CastingRowViewModel CreateRetainedRow(VoiceReference voice, string reason)
+    {
+        // The row command references the row itself; the lambdas run only after assignment.
+        CastingRowViewModel row = null!;
+        row = new CastingRowViewModel(
+            voice, voice.VoiceId, VoiceGender.Unknown, VoiceAccent.Unknown,
+            isAvailable: false, problemReason: reason, groupHeaderOverride: "Saved choice",
+            play: () => _ = PreviewAsync(row),
+            canPlay: () => row.IsAvailable && HasImport);
+        return row;
     }
 
     private void DeletePreviewFile(string path)
@@ -269,48 +569,5 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         {
             _marshal(() => PreviewFailed?.Invoke($"Could not delete the preview file: {failure.Message}"));
         }
-    }
-
-    /// <summary>
-    /// Rebuilds the flat rows: the catalog order inside each fixed gender block, plus the
-    /// retained saved-choice row last, so the view's grouping reproduces the fixed gender
-    /// headers with "Saved choice" appended. The selection survives every refresh; a saved
-    /// choice the catalog dropped or marked unusable stays selected and visible with its
-    /// reason, and new use of it stays blocked — never erased.
-    /// </summary>
-    private void RebuildRows(IReadOnlyList<VoiceCatalogRecord> records)
-    {
-        VoiceReference? keep = _selectedRow?.Reference ?? _savedChoice;
-        List<CastingRowViewModel> rows = records.Select(record => CreateRow(record)).ToList();
-        CastingRowViewModel? selected = rows.FirstOrDefault(row => row.Reference == keep);
-        CastingRowViewModel? retained = null;
-        if (keep is not null && selected is null)
-        {
-            retained = CreateRow(new VoiceCatalogRecord(
-                keep, BuiltIn: false, DisplayName: keep.VoiceId, Description: null,
-                VoiceGender.Unknown, VoiceAccent.Unknown, SourceRevision: null,
-                Available: false, ProblemReason: "The saved voice is no longer in the service catalog."),
-                groupHeaderOverride: "Saved choice");
-        }
-
-        Rows.Clear();
-        foreach (VoiceGender gender in GenderOrder)
-            foreach (CastingRowViewModel row in rows.Where(row => row.Gender == gender))
-                Rows.Add(row);
-        if (retained is not null)
-            Rows.Add(retained);
-        SelectedRow = selected ?? retained;
-    }
-
-    private CastingRowViewModel CreateRow(VoiceCatalogRecord record, string? groupHeaderOverride = null)
-    {
-        // The row command references the row itself; the lambdas run only after assignment.
-        CastingRowViewModel row = null!;
-        row = new CastingRowViewModel(
-            record.Reference, record.DisplayName, record.Gender, record.Accent,
-            record.Available, record.ProblemReason, groupHeaderOverride,
-            play: () => _ = PreviewAsync(row),
-            canPlay: () => row.IsAvailable && HasImport);
-        return row;
     }
 }

@@ -8,6 +8,10 @@
                 <PropertyGroupDescription PropertyName="GroupHeader" />
             </CollectionViewSource.GroupDescriptions>
         </CollectionViewSource>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+        <TextDecorationCollection x:Key="ReservedStrike">
+            <TextDecoration Location="Strikethrough" />
+        </TextDecorationCollection>
     </Window.Resources>
     <DockPanel>
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8">
@@ -90,8 +94,70 @@
                         AutomationProperties.AutomationId="CastingRefreshButton" />
                 <TextBlock Text="{Binding Casting.StaleNotice}" TextWrapping="Wrap" Margin="2,0,2,4"
                            AutomationProperties.AutomationId="CastingStaleNotice" />
+                <!-- Readiness is a status read from the workflow, never a button. -->
+                <TextBlock Text="{Binding Casting.ReadinessText}" FontWeight="SemiBold" Margin="2,0,2,4"
+                           AutomationProperties.AutomationId="CastingReadiness" />
+                <!-- The accent filter governs the offered picker rows only; US + UK are the default. -->
+                <StackPanel Orientation="Horizontal" Margin="2,0,2,4">
+                    <CheckBox Content="US accent" Margin="0,0,12,0"
+                              IsChecked="{Binding Casting.IsUsAccentEnabled, Mode=TwoWay}"
+                              AutomationProperties.AutomationId="CastingFilterUsAccent" />
+                    <CheckBox Content="UK accent" Margin="0,0,12,0"
+                              IsChecked="{Binding Casting.IsUkAccentEnabled, Mode=TwoWay}"
+                              AutomationProperties.AutomationId="CastingFilterUkAccent" />
+                    <CheckBox Content="Other accents"
+                              IsChecked="{Binding Casting.IsOtherAccentsEnabled, Mode=TwoWay}"
+                              AutomationProperties.AutomationId="CastingFilterOtherAccents" />
+                </StackPanel>
+                <!-- The speaking roles: narrator and unknown speaker first, then the ranked
+                     characters behind the separation marker. Selecting a role swaps the picker
+                     below to that role. -->
+                <ListBox ItemsSource="{Binding Casting.RoleRows}" SelectionMode="Single"
+                         BorderThickness="0" Background="Transparent" Padding="0"
+                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                         SelectedItem="{Binding Casting.SelectedRoleRow, Mode=TwoWay}">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <ContentPresenter />
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <!-- Label, not StackPanel: the role AutomationId needs a UIA peer. -->
+                            <Label Margin="2" AutomationProperties.AutomationId="{Binding RoleAutomationId}">
+                                <StackPanel>
+                                    <!-- The narrator/unknown-speaker separation from the character list. -->
+                                    <Label Content="Characters" FontWeight="SemiBold" Margin="0,8,0,0"
+                                           Visibility="{Binding IsFirstCharacter, Converter={StaticResource BoolToVisibility}}"
+                                           AutomationProperties.AutomationId="CastingCharacterRoleSeparator" />
+                                    <StackPanel Orientation="Horizontal">
+                                        <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                        <TextBlock Text="{Binding AssignmentText}" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                   AutomationProperties.AutomationId="CastingRoleAssignment" />
+                                        <TextBlock Text="{Binding ProblemText}" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                   AutomationProperties.AutomationId="CastingRoleProblem" />
+                                        <ComboBox ItemsSource="{Binding PreferenceOptions}"
+                                                  SelectedItem="{Binding Preference, Mode=TwoWay}" Width="130"
+                                                  VerticalAlignment="Center"
+                                                  Visibility="{Binding IsPreferenceEditable, Converter={StaticResource BoolToVisibility}}"
+                                                  AutomationProperties.AutomationId="CastingRolePreference" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Label>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <TextBlock Text="{Binding Casting.PickerTitle}" FontWeight="SemiBold" Margin="2,8,2,4"
+                           AutomationProperties.AutomationId="CastingPickerTitle" />
                 <!-- Single native selection owns exclusivity; the checkbox toggles the item
-                     container's selection, and Casting.SelectedRow carries it TwoWay. Chrome is
+                     container's selection, and Casting.SelectedRow carries it TwoWay — selecting
+                     assigns the voice to the active role through the workflow. Chrome is
                      neutralized like the review list: the list reads as a plain grouped row
                      stack. -->
                 <ListBox ItemsSource="{Binding Source={StaticResource CastingRows}}" SelectionMode="Single"
@@ -124,7 +190,9 @@
                             </Setter>
                             <Style.Triggers>
                                 <!-- An unavailable voice takes no mouse or keyboard interaction;
-                                     Play stays disabled with it. -->
+                                     Play stays disabled with it. Reserved-but-available voices
+                                     stay interactive: they remain visible and previewable, only
+                                     their select control is disabled. -->
                                 <DataTrigger Binding="{Binding IsAvailable}" Value="False">
                                     <Setter Property="Focusable" Value="False" />
                                     <Setter Property="IsHitTestVisible" Value="False" />
@@ -137,14 +205,26 @@
                             <!-- Label, not StackPanel: the row AutomationId needs a UIA peer. -->
                             <Label Margin="2" AutomationProperties.AutomationId="{Binding RowAutomationId}">
                                 <StackPanel Orientation="Horizontal">
-                                    <!-- Two-way to the item container: the checkbox toggles native selection.
-                                         Unavailable rows keep the box out of keyboard focus, so tab+space
+                                    <!-- Two-way to the item container: the checkbox toggles native
+                                         selection. A reserved voice is not selectable; unavailable
+                                         rows keep the box out of keyboard focus, so tab+space
                                          cannot select what the container refuses. -->
                                     <CheckBox IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
-                                              Focusable="{Binding IsAvailable}"
+                                              IsEnabled="{Binding IsSelectable}"
                                               VerticalAlignment="Center" Margin="0,0,6,0"
                                               AutomationProperties.AutomationId="CastingRowSelect" />
-                                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" Margin="0,0,6,0">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Style.Triggers>
+                                                    <!-- A voice another role chose reads crossed out. -->
+                                                    <DataTrigger Binding="{Binding IsReservedByOther}" Value="True">
+                                                        <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
                                     <TextBlock Text="{Binding AccentLabel}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                     <TextBlock Text="{Binding ProblemText}" VerticalAlignment="Center" Margin="0,0,6,0" />
                                     <Button Content="Play" Command="{Binding PlayCommand}" Padding="10,2"

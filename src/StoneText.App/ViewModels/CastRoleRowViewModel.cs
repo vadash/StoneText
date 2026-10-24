@@ -1,0 +1,125 @@
+using StoneText.App.Analysis;
+using StoneText.App.Workflow;
+
+namespace StoneText.App.ViewModels;
+
+/// <summary>
+/// One speaking role on the casting screen: the narrator and the unknown speaker first, then
+/// the ranked characters with their dialogue-passage counts. The row mirrors the workflow's
+/// state — its current manual voice assignment and its readiness problem — and holds no casting
+/// policy of its own. Character rows carry the casting preference editor, which commits through
+/// the workflow and never rewrites assignments. Rows are rebuilt when the workflow's role list
+/// changes; assignment and problem updates arrive through <see cref="Sync"/> so an assignment
+/// never rebuilds the collections a view is iterating.
+/// </summary>
+internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyPropertyChanged
+{
+    /// <summary>The preference choices the editor offers, in display order.</summary>
+    public static readonly CastingPreference[] PreferenceChoices =
+        [CastingPreference.Male, CastingPreference.Female, CastingPreference.Unrestricted];
+
+    /// <summary>Instance view of the choices for the row template's ItemsSource binding.</summary>
+    public IReadOnlyList<CastingPreference> PreferenceOptions { get; } = PreferenceChoices;
+
+    private readonly Action<CastRoleRowViewModel, CastingPreference> _setPreference;
+
+    private string _assignmentText;
+    private string _problemText;
+    private CastingPreference _preference;
+
+    public CastRoleRowViewModel(
+        CastRole role,
+        CastAssignment? assignment,
+        string? problemText,
+        bool isFirstCharacter,
+        Action<CastRoleRowViewModel, CastingPreference> setPreference)
+    {
+        Role = role;
+        _assignmentText = assignment is null
+            ? "not chosen"
+            : $"{assignment.Voice.VoiceId} ({assignment.Voice.Provider})";
+        _problemText = problemText ?? "";
+        _preference = role.Preference ?? CastingPreference.Unrestricted;
+        IsFirstCharacter = isFirstCharacter;
+        _setPreference = setPreference;
+    }
+
+    public CastRole Role { get; }
+
+    public CastRoleKind Kind => Role.Kind;
+
+    public bool IsCharacter => Role.Kind == CastRoleKind.Character;
+
+    public bool IsPreferenceEditable => IsCharacter;
+
+    /// <summary>True on the first character row, which visually separates the ranked characters
+    /// from the narrator and unknown speaker above them.</summary>
+    public bool IsFirstCharacter { get; }
+
+    public string DisplayName => Role.DisplayName;
+
+    public int PassageCount => Role.PassageCount;
+
+    public string Summary => IsCharacter
+        ? $"{Role.DisplayName} — {Role.PassageCount} {(Role.PassageCount == 1 ? "dialogue passage" : "dialogue passages")}"
+        : Role.DisplayName;
+
+    /// <summary>Stable per-role UIA identity, so automation and assistive tools address one role exactly.</summary>
+    public string RoleAutomationId => Role.Kind switch
+    {
+        CastRoleKind.Narrator => "CastingRoleRow:narrator",
+        CastRoleKind.UnknownSpeaker => "CastingRoleRow:unknown-speaker",
+        _ => $"CastingRoleRow:{Role.CharacterId}",
+    };
+
+    /// <summary>The current voice assignment's display name with its provider-qualified identity, or "not chosen".</summary>
+    public string AssignmentText
+    {
+        get => _assignmentText;
+        private set
+        {
+            if (_assignmentText == value) return;
+            _assignmentText = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(AssignmentText)));
+        }
+    }
+
+    /// <summary>The role's readiness problem reason from the workflow, or empty when the role is valid.</summary>
+    public string ProblemText
+    {
+        get => _problemText;
+        private set
+        {
+            if (_problemText == value) return;
+            _problemText = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ProblemText)));
+        }
+    }
+
+    /// <summary>
+    /// The casting preference the editor shows; character roles start from the workflow's
+    /// evidence suggestion. Setting it commits through the workflow and never touches assignments.
+    /// </summary>
+    public CastingPreference Preference
+    {
+        get => _preference;
+        set
+        {
+            if (_preference == value) return;
+            _preference = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Preference)));
+            _setPreference(this, value);
+        }
+    }
+
+    /// <summary>Re-syncs the mirrored assignment and readiness state from the workflow.</summary>
+    public void Sync(CastAssignment? assignment, string? problemText)
+    {
+        AssignmentText = assignment is null
+            ? "not chosen"
+            : $"{assignment.Voice.VoiceId} ({assignment.Voice.Provider})";
+        ProblemText = problemText ?? "";
+    }
+
+    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+}
