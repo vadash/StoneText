@@ -19,7 +19,6 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     private readonly BookWorkflow _workflow;
     private readonly Action<Action> _marshal;
     private bool _importing;
-    private bool _analyzing;
     private ConversionWorkspace.AnalysisRunScope? _analysisRun;
 
     public MainWindowViewModel(BookWorkflow workflow, EdgeProvider edgeProvider, Action<Action> marshal)
@@ -27,11 +26,11 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         _workflow = workflow;
         _marshal = marshal;
         Casting = new CastingViewModel(workflow, edgeProvider, marshal, new MediaPlayerPreviewPlayer());
-        ImportCommand = new RelayCommand(() => _ = ImportAsync(), () => !_importing && !_analyzing);
+        ImportCommand = new RelayCommand(() => _ = ImportAsync(), () => !_importing && !_workflow.IsAnalysisInFlight);
         AnalyzeCommand = new RelayCommand(() => _ = AnalyzeAsync(), () => CanAnalyze);
-        CancelAnalysisCommand = new RelayCommand(CancelAnalysis, () => _analyzing);
-        RenameCommand = new RelayCommand(RenameSelected, () => CanEditReview && SelectedCount == 1);
-        MergeCommand = new RelayCommand(MergeSelected, () => CanEditReview && SelectedCount >= 2);
+        CancelAnalysisCommand = new RelayCommand(() => _workflow.CancelAnalysis(), () => IsAnalyzing);
+        RenameCommand = new RelayCommand(RenameSelected, parameter => CanEditReview && SelectedRows(parameter).Count() == 1);
+        MergeCommand = new RelayCommand(MergeSelected, parameter => CanEditReview && SelectedRows(parameter).Count() >= 2);
     }
 
     /// <summary>
@@ -59,7 +58,7 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     /// workflow's already-ran failure after a completed review.
     /// </summary>
     private bool CanAnalyze =>
-        !_importing && !_analyzing
+        !_importing && !_workflow.IsAnalysisInFlight
         && _workflow.CurrentImport is not null
         && !_workflow.AnalysisAttempted;
 
@@ -68,10 +67,7 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     /// whenever no successful result is committed (unanalysed, cancelled, failed, or after a
     /// fresh import cleared the review).
     /// </summary>
-    private bool CanEditReview => !_importing && !_analyzing && _workflow.CurrentAnalysis is not null;
-
-    /// <summary>Selected rows drive both edit commands: rename needs exactly one, merge two or more.</summary>
-    private int SelectedCount => ReviewRows.Count(row => row.IsSelected);
+    private bool CanEditReview => !_importing && !_workflow.IsAnalysisInFlight && _workflow.CurrentAnalysis is not null;
 
     public ObservableCollection<ChapterRowViewModel> Rows { get; } = [];
 
@@ -88,16 +84,7 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     public ICommand MergeCommand { get; }
 
     /// <summary>True while an analysis run owns the worker; gates Analyze and enables Cancel.</summary>
-    public bool IsAnalyzing
-    {
-        get => _analyzing;
-        private set
-        {
-            if (_analyzing == value) return;
-            _analyzing = value;
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsAnalyzing)));
-        }
-    }
+    public bool IsAnalyzing => _workflow.IsAnalysisInFlight;
 
     private int _analysisPercent;
 
@@ -145,9 +132,6 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     /// </summary>
     public bool SuppressAnalysisFailures { get; set; }
 
-    /// <summary>Raised on the caller's context once a started analysis has fully settled.</summary>
-    public event Action? AnalysisSettled;
-
     /// <summary>Set by the view; returns the picked EPUB path or null when cancelled.</summary>
     public Func<string?>? PickEpubPath { get; set; }
 
@@ -193,7 +177,7 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
             _importing = false;
             // A fresh import resets the one-attempt gate: requery so Analyze enables promptly
             // instead of waiting for an ambient CommandManager requery.
-            NotifyCommands();
+            CommandManager.InvalidateRequerySuggested();
         }
     }
 
@@ -205,14 +189,14 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     /// </summary>
     public async Task AnalyzeAsync()
     {
-        if (_analyzing || _importing)
+        if (_workflow.IsAnalysisInFlight || _importing)
             return;
 
-        IsAnalyzing = true;
         _analysisRun = _workflow.BeginAnalysisRun();
         AnalysisPercent = 0;
         AnalysisStage = "starting worker";
-        NotifyCommands();
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsAnalyzing)));
+        CommandManager.InvalidateRequerySuggested();
         try
         {
             // Progress<T> captures the dispatcher's context at construction: worker phase
@@ -259,28 +243,26 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         }
         finally
         {
-            IsAnalyzing = false;
             _analysisRun.Dispose();
             _analysisRun = null;
             _marshal(() =>
             {
-                NotifyCommands();
-                AnalysisSettled?.Invoke();
+                // The run settled in Dispose; publish the flight change to the bindings and
+                // requery the gates it moved.
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsAnalyzing)));
+                CommandManager.InvalidateRequerySuggested();
             });
         }
     }
 
-    /// <summary>Graceful-first cancellation of the running analysis; a no-op when idle.</summary>
-    public void CancelAnalysis() => _workflow.CancelAnalysis();
-
     /// <summary>
     /// Commits the single selected row's proposed name through the workflow and rebuilds the
     /// ranked review from the new result. Only the display name moves; the workflow owns the
-    /// attribution invariants. The rebuild drops the selection, so rename gates again.
+    /// attribution invariants. The rebuild drops the view's selection, so rename gates again.
     /// </summary>
-    private void RenameSelected()
+    private void RenameSelected(object? parameter)
     {
-        CharacterReviewRowViewModel row = ReviewRows.Single(candidate => candidate.IsSelected);
+        CharacterReviewRowViewModel row = SelectedRows(parameter).Single();
         _workflow.RenameCharacter(row.CharacterId, row.ProposedName);
         ReplaceReviewRows(_workflow.CurrentAnalysis);
     }
@@ -288,22 +270,20 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     /// <summary>
     /// Merges the two or more selected rows through the workflow and rebuilds the ranked review
     /// from the new result. The workflow owns identity/alias/count retention; the rebuild drops
-    /// the selection, so merge gates again.
+    /// the view's selection, so merge gates again.
     /// </summary>
-    private void MergeSelected()
+    private void MergeSelected(object? parameter)
     {
-        _workflow.MergeCharacters(ReviewRows.Where(row => row.IsSelected).Select(row => row.CharacterId).ToArray());
+        _workflow.MergeCharacters(SelectedRows(parameter).Select(row => row.CharacterId).ToArray());
         ReplaceReviewRows(_workflow.CurrentAnalysis);
     }
 
-    /// <summary>Selection changes requery the gates; name edits gate nothing, so only selection matters.</summary>
-    private void OnReviewRowChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(CharacterReviewRowViewModel.IsSelected))
-            NotifyCommands();
-    }
-
-    private void NotifyCommands() => CommandManager.InvalidateRequerySuggested();
+    /// <summary>
+    /// The rename/merge commands receive the view's selected review rows as their command
+    /// parameter (an IList of row view models); anything else reads as no selection.
+    /// </summary>
+    private static IEnumerable<CharacterReviewRowViewModel> SelectedRows(object? parameter) =>
+        parameter is System.Collections.IList rows ? rows.Cast<CharacterReviewRowViewModel>() : [];
 
     private void ReplaceRows(ImportResult result)
     {
@@ -316,31 +296,13 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         Casting.ResetForNewImport();
     }
 
-    // Rows watched for selection changes; unsubscribed on every rebuild so retired rows cannot
-    // keep the view model alive through the PropertyChanged handler.
-    private readonly List<CharacterReviewRowViewModel> _observedRows = [];
-
     private void ReplaceReviewRows(AnalysisResult? result)
     {
-        foreach (CharacterReviewRowViewModel row in _observedRows)
-            row.PropertyChanged -= OnReviewRowChanged;
-        _observedRows.Clear();
         ReviewRows.Clear();
         if (result is null)
-        {
-            // The rebuild resets selection without a row PropertyChanged, so the gates must be
-            // requeried here or the buttons keep the pre-rebuild enabled state.
-            NotifyCommands();
             return;
-        }
         int rank = 1;
         foreach (CharacterReview character in result.Characters)
-        {
-            var row = new CharacterReviewRowViewModel(character, rank++);
-            row.PropertyChanged += OnReviewRowChanged;
-            _observedRows.Add(row);
-            ReviewRows.Add(row);
-        }
-        NotifyCommands();
+            ReviewRows.Add(new CharacterReviewRowViewModel(character, rank++));
     }
 }

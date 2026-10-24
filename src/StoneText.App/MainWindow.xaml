@@ -7,8 +7,10 @@
             <Button Content="Import EPUB…" AutomationProperties.AutomationId="ImportButton" Command="{Binding ImportCommand}" Padding="16,4" />
             <Button Content="Analyze" AutomationProperties.AutomationId="AnalyzeButton" Command="{Binding AnalyzeCommand}" Padding="16,4" Margin="16,0,0,0" />
             <Button Content="Cancel analysis" AutomationProperties.AutomationId="CancelAnalysisButton" Command="{Binding CancelAnalysisCommand}" Padding="16,4" Margin="16,0,0,0" />
-            <Button Content="Rename selected" AutomationProperties.AutomationId="RenameReviewButton" Command="{Binding RenameCommand}" Padding="16,4" Margin="16,0,0,0" />
-            <Button Content="Merge selected" AutomationProperties.AutomationId="MergeReviewButton" Command="{Binding MergeCommand}" Padding="16,4" Margin="16,0,0,0" />
+            <Button Content="Rename selected" AutomationProperties.AutomationId="RenameReviewButton" Command="{Binding RenameCommand}"
+                    CommandParameter="{Binding SelectedItems, ElementName=ReviewList}" Padding="16,4" Margin="16,0,0,0" />
+            <Button Content="Merge selected" AutomationProperties.AutomationId="MergeReviewButton" Command="{Binding MergeCommand}"
+                    CommandParameter="{Binding SelectedItems, ElementName=ReviewList}" Padding="16,4" Margin="16,0,0,0" />
         </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="8,0,8,8">
@@ -27,15 +29,33 @@
                 <TextBlock Text="Review" FontSize="16" FontWeight="Bold" Margin="0,12,0,4" />
                 <TextBlock Text="{Binding AttributionLimitation}" Margin="2,0,2,4" TextWrapping="Wrap"
                            AutomationProperties.AutomationId="AttributionLimitation" />
-                <ItemsControl ItemsSource="{Binding ReviewRows}">
-                    <ItemsControl.ItemTemplate>
+                <!-- Selection chrome is neutralized (no border, background, row highlight, or
+                     inner scrollbar): the list must read exactly like the plain row stack it
+                     replaced, with native multi-select underneath. -->
+                <ListBox x:Name="ReviewList" ItemsSource="{Binding ReviewRows}" SelectionMode="Extended"
+                         BorderThickness="0" Background="Transparent" Padding="0"
+                         ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                         SelectionChanged="OnReviewListSelectionChanged">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <ContentPresenter />
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
                         <DataTemplate>
                             <!-- Label, not StackPanel: plain panels have no UIA peer, so the row
                                  AutomationId would be invisible to automation and assistive tools. -->
                             <Label Margin="2" AutomationProperties.AutomationId="{Binding RowAutomationId}">
                                 <StackPanel>
                                     <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
-                                        <CheckBox IsChecked="{Binding IsSelected, Mode=TwoWay}"
+                                        <!-- Two-way to the item container: the checkbox toggles native selection. -->
+                                        <CheckBox IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
                                                   VerticalAlignment="Center" Margin="0,0,6,0"
                                                   AutomationProperties.AutomationId="ReviewRowSelect" />
                                         <TextBox Text="{Binding ProposedName, UpdateSourceTrigger=PropertyChanged}"
@@ -54,8 +74,8 @@
                                 </StackPanel>
                             </Label>
                         </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                    </ListBox.ItemTemplate>
+                </ListBox>
                 <TextBlock Text="Casting" FontSize="16" FontWeight="Bold" Margin="0,12,0,4"
                            AutomationProperties.AutomationId="CastingHeader" />
                 <Button Content="Refresh voices" Command="{Binding Casting.RefreshCommand}" Padding="16,4"

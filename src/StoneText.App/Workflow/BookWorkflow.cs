@@ -51,11 +51,21 @@ public sealed class BookWorkflow
     /// </summary>
     public bool AnalysisAttempted => _workspace.AnalysisAttempted;
 
+    /// <summary>True strictly between BeginAnalysisRun and the run's settle; the UI's Analyze/Cancel gates read it.</summary>
+    public bool IsAnalysisInFlight => _workspace.IsAnalysisInFlight;
+
     /// <summary>Starts the single-flight analysis run owned by the workspace.</summary>
     internal ConversionWorkspace.AnalysisRunScope BeginAnalysisRun() => _workspace.BeginAnalysisRun();
 
     /// <summary>Graceful-first cancellation of the running analysis; a no-op when idle.</summary>
     public void CancelAnalysis() => _workspace.CancelAnalysis();
+
+    /// <summary>Raised on the run-settling thread once a started analysis has fully settled.</summary>
+    public event Action? AnalysisSettled
+    {
+        add => _workspace.AnalysisSettled += value;
+        remove => _workspace.AnalysisSettled -= value;
+    }
 
     public ImportResult Import(string epubPath)
     {

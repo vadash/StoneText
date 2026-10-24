@@ -14,7 +14,7 @@ namespace StoneText.App.Tests.Analysis;
 /// Analysis behavior at the public BookWorkflow seam on deterministic fixtures: included-only
 /// input, quotation-record counts with stable ranking, aliases/samples, included-chapter source
 /// spans, visible failures, worker exit before review, the import-restart rule, and the
-/// review-edit commands over selected rows in the view model.
+/// review-edit commands driven by their selection parameter in the view model.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class AnalysisWorkflowTests
@@ -381,7 +381,7 @@ public sealed class AnalysisWorkflowTests
         string? visible = null;
         model.AnalysisFailed += message => visible = message;
         int settled = 0;
-        model.AnalysisSettled += () => settled++;
+        workflow.AnalysisSettled += () => settled++;
         await model.ImportPathAsync(epub);
 
         Task run = model.AnalyzeAsync();
@@ -442,10 +442,9 @@ public sealed class AnalysisWorkflowTests
         await model.AnalyzeAsync();
 
         CharacterReviewRowViewModel row = model.ReviewRows[0];
-        row.IsSelected = true;
         row.ProposedName = "Uncle Tom";
         string[] aliasesBefore = model.ReviewRows.Select(review => review.Aliases).ToArray();
-        model.RenameCommand.Execute(null);
+        model.RenameCommand.Execute(new[] { row });
 
         // Only the display name moved. The pure CharacterReviewTests own the full rename
         // contract, so this asserts the visible row surface: the stable identity, count, and
@@ -456,11 +455,11 @@ public sealed class AnalysisWorkflowTests
             [(1, "0", "Uncle Tom", 2), (2, "1", "Anna", 2)],
             model.ReviewRows.Select(review => (review.Rank, review.CharacterId, review.Name, review.PassageCount)).ToArray());
         Assert.Equal(aliasesBefore, model.ReviewRows.Select(review => review.Aliases).ToArray());
-        // The rebuilt review drops the stale selection, re-syncs the proposed name, and gates
-        // rename until a row is selected again.
-        Assert.All(model.ReviewRows, rebuilt => Assert.False(rebuilt.IsSelected));
+        // The rebuilt review re-syncs the proposed name, and rename gates until a selection
+        // arrives again as the command parameter.
         Assert.Equal("Uncle Tom", model.ReviewRows[0].ProposedName);
         Assert.False(model.RenameCommand.CanExecute(null));
+        Assert.False(model.RenameCommand.CanExecute(Array.Empty<CharacterReviewRowViewModel>()));
     }
 
     [Fact]
@@ -472,9 +471,7 @@ public sealed class AnalysisWorkflowTests
             ["Tom", "Anna", "Annamary"],
             model.ReviewRows.Select(review => review.Name).ToArray());
 
-        model.ReviewRows[1].IsSelected = true;
-        model.ReviewRows[2].IsSelected = true;
-        model.MergeCommand.Execute(null);
+        model.MergeCommand.Execute(new[] { model.ReviewRows[1], model.ReviewRows[2] });
 
         // Exactly the two selected characters merged: the stable smaller identity survives,
         // the merged row outranks Tom on the summed count, and the row carries the merge
@@ -486,8 +483,7 @@ public sealed class AnalysisWorkflowTests
             model.ReviewRows.Select(review => (review.Rank, review.CharacterId, review.Name, review.PassageCount, review.Aliases)).ToArray());
         Assert.Equal(["12", "15"], model.ReviewRows[0].OriginalIds);
         Assert.Equal(["3"], model.ReviewRows[1].OriginalIds);
-        Assert.All(model.ReviewRows, review => Assert.False(review.IsSelected));
-        // The rebuild clears the selection, so both edit commands gate again.
+        // The rebuild leaves no selection behind, so both edit commands gate again.
         Assert.False(model.RenameCommand.CanExecute(null));
         Assert.False(model.MergeCommand.CanExecute(null));
     }
@@ -557,8 +553,8 @@ public sealed class AnalysisWorkflowTests
         Assert.False(failingModel.RenameCommand.CanExecute(null));
         Assert.False(failingModel.MergeCommand.CanExecute(null));
 
-        // Completed: availability follows the selection rules — rename needs exactly one
-        // selected row, merge needs two or more.
+        // Completed: availability follows the selection rules carried by the command parameter —
+        // rename needs exactly one selected row, merge needs two or more.
         var doneWorkflow = new BookWorkflow(dataRoot, () => "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", FixtureAnalyze);
         var doneModel = new MainWindowViewModel(doneWorkflow, action => action()) { PickEpubPath = () => epub };
         await doneModel.ImportPathAsync(epub);
@@ -567,12 +563,12 @@ public sealed class AnalysisWorkflowTests
         Assert.Equal(2, doneModel.ReviewRows.Count);
         Assert.False(doneModel.RenameCommand.CanExecute(null));
         Assert.False(doneModel.MergeCommand.CanExecute(null));
-        doneModel.ReviewRows[0].IsSelected = true;
-        Assert.True(doneModel.RenameCommand.CanExecute(null));
-        Assert.False(doneModel.MergeCommand.CanExecute(null));
-        doneModel.ReviewRows[1].IsSelected = true;
-        Assert.False(doneModel.RenameCommand.CanExecute(null));
-        Assert.True(doneModel.MergeCommand.CanExecute(null));
+        CharacterReviewRowViewModel[] firstOnly = [doneModel.ReviewRows[0]];
+        Assert.True(doneModel.RenameCommand.CanExecute(firstOnly));
+        Assert.False(doneModel.MergeCommand.CanExecute(firstOnly));
+        CharacterReviewRowViewModel[] both = [doneModel.ReviewRows[0], doneModel.ReviewRows[1]];
+        Assert.False(doneModel.RenameCommand.CanExecute(both));
+        Assert.True(doneModel.MergeCommand.CanExecute(both));
     }
 
     private static BookWorkflow AnalyzedWorkflow(string caseDirectory)

@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
 using Microsoft.Win32;
 using StoneText.App.Edge;
 using StoneText.App.ViewModels;
@@ -9,12 +11,14 @@ namespace StoneText.App;
 
 public partial class MainWindow : Window
 {
+    private readonly BookWorkflow _workflow;
     private readonly MainWindowViewModel _model;
     private bool _drainingAnalysisForClose;
 
     public MainWindow(BookWorkflow workflow, EdgeProvider edgeProvider)
     {
         InitializeComponent();
+        _workflow = workflow;
         _model = new MainWindowViewModel(workflow, edgeProvider, action => Dispatcher.Invoke(action));
         _model.PickEpubPath = PickEpubPath;
         _model.ImportFailed += message =>
@@ -49,15 +53,19 @@ public partial class MainWindow : Window
 
         _drainingAnalysisForClose = true;
         _model.SuppressAnalysisFailures = true;
-        _model.AnalysisSettled += OnAnalysisSettledForClose;
-        _model.CancelAnalysis();
+        _workflow.AnalysisSettled += OnAnalysisSettledForClose;
+        _workflow.CancelAnalysis();
     }
 
     private void OnAnalysisSettledForClose()
     {
-        _model.AnalysisSettled -= OnAnalysisSettledForClose;
+        _workflow.AnalysisSettled -= OnAnalysisSettledForClose;
         Dispatcher.BeginInvoke(Close);
     }
+
+    /// <summary>Selection is the view's, so the view requeries the parameter-driven command gates.</summary>
+    private void OnReviewListSelectionChanged(object sender, SelectionChangedEventArgs e) =>
+        CommandManager.InvalidateRequerySuggested();
 
     private string? PickEpubPath()
     {
