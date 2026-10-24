@@ -1,5 +1,6 @@
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
+using StoneText.App.Edge;
 using StoneText.App.Workspace;
 
 namespace StoneText.App.Workflow;
@@ -7,7 +8,9 @@ namespace StoneText.App.Workflow;
 /// <summary>
 /// The application-facing book workflow seam used by the UI. One workflow serves one book at a
 /// time: it imports a fresh EPUB into an owned work tree under the DATA root, holds the live
-/// chapter inclusion state, and runs the offline big-model analysis of the included chapters.
+/// chapter inclusion state, runs the offline big-model analysis of the included chapters, and
+/// owns the cast state: the ordered speaking roles, their manual voice assignments, the
+/// reserved-voice rule, and the readiness gate over the current non-stale voice catalog.
 /// Review edits operate on the live analysis: rename, explicit merge, and casting-preference
 /// edits replace CurrentAnalysis with a new ranked result and never re-import or re-run the
 /// worker.
@@ -22,27 +25,45 @@ public sealed class BookWorkflow
     private readonly ConversionWorkspace _workspace;
     private readonly Func<string> _newConversionId;
     private readonly AnalyzeRun _analyzeRun;
+    private readonly IEdgeSpeechProvider? _edge;
 
-    public BookWorkflow(string dataRoot)
-        : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze)
+    // Keyed by role key, so a rename or preference edit never orphans an assignment; entries of
+    // merged-away members are simply never consulted again.
+    private readonly Dictionary<string, CastAssignment> _assignments = new(StringComparer.Ordinal);
+
+    public BookWorkflow(string dataRoot, IEdgeSpeechProvider edge)
+        : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, edge)
+    {
+    }
+
+    internal BookWorkflow(string dataRoot)
+        : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, null)
     {
     }
 
     internal BookWorkflow(string dataRoot, Func<string> newConversionId)
-        : this(dataRoot, newConversionId, new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze)
+        : this(dataRoot, newConversionId, new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, null)
     {
     }
 
-    internal BookWorkflow(string dataRoot, Func<string> newConversionId, AnalyzeRun analyzeRun)
+    internal BookWorkflow(string dataRoot, Func<string> newConversionId, AnalyzeRun analyzeRun, IEdgeSpeechProvider? edge = null)
     {
         _workspace = new ConversionWorkspace(dataRoot);
         _newConversionId = newConversionId;
         _analyzeRun = analyzeRun;
+        _edge = edge;
     }
 
     public ImportResult? CurrentImport { get; private set; }
 
     public AnalysisResult? CurrentAnalysis { get; private set; }
+
+    /// <summary>
+    /// The current voice catalog: the last successful retrieval, stale-marked by a failed refresh
+    /// that had a success to keep. Null before the first success and after a fresh import.
+    /// Staleness never establishes online availability.
+    /// </summary>
+    public EdgeCatalogResult? CurrentCatalog { get; private set; }
 
     /// <summary>
     /// True once this conversion's single analysis attempt has started. Success, failure, and
@@ -85,6 +106,10 @@ public sealed class BookWorkflow
         // Analysis belongs to one conversion: a fresh import drops the previous result; the
         // workspace resets the attempt gate when the fresh work tree is created.
         CurrentAnalysis = null;
+        // The cast belongs to one conversion too: choices, roles, and the held catalog reset
+        // with the analysis state they were built from.
+        CurrentCatalog = null;
+        _assignments.Clear();
         return result;
     }
 
@@ -216,6 +241,172 @@ public sealed class BookWorkflow
                 row.CharacterId == characterId ? character with { Overrides = overrides } : row));
         return CurrentAnalysis;
     }
+
+    /// <summary>
+    /// Refreshes the voice catalog through the provider; the same Catalog operation every time.
+    /// On an outage the last success stays current and is stale-marked; with no prior success the
+    /// failure is reported without a catalog.
+    /// </summary>
+    public CatalogRefreshResult RefreshCatalog(CancellationToken cancellation)
+    {
+        _ = _edge ?? throw new InvalidOperationException("No Edge provider is wired into the workflow for catalog refresh.");
+        try
+        {
+            CurrentCatalog = _edge.Catalog(cancellation);
+            return new CatalogRefreshResult(CatalogRefreshOutcome.Fresh, null);
+        }
+        catch (EdgeFailedException failure)
+        {
+            if (CurrentCatalog is null)
+                return new CatalogRefreshResult(CatalogRefreshOutcome.Failed, failure.Message);
+            CurrentCatalog = CurrentCatalog.AsStale();
+            return new CatalogRefreshResult(CatalogRefreshOutcome.KeptStale, failure.Message);
+        }
+    }
+
+    /// <summary>
+    /// The ordered cast roles: the narrator, the one unknown speaker, then the ranked characters
+    /// of the live analysis with their dialogue-passage counts and current casting preference.
+    /// </summary>
+    public IReadOnlyList<CastRole> CastRoles
+    {
+        get
+        {
+            var roles = new List<CastRole>
+            {
+                new(CastRoleKind.Narrator, null, "Narrator", 0, null),
+                new(CastRoleKind.UnknownSpeaker, null, "Unknown speaker", 0, null),
+            };
+            if (CurrentAnalysis is not null)
+            {
+                roles.AddRange(CurrentAnalysis.Characters.Select(character => new CastRole(
+                    CastRoleKind.Character, character.CharacterId, character.DisplayName,
+                    character.PassageCount, character.Preference)));
+            }
+            return roles;
+        }
+    }
+
+    /// <summary>The manual voice assignment held for the role, or null when the role is still empty.</summary>
+    public CastAssignment? Assignment(CastRole role)
+    {
+        RequireRole(role);
+        return AssignmentOrNull(role);
+    }
+
+    /// <summary>
+    /// Whether the voice is a reserved voice of a role other than the given one: a user-chosen
+    /// voice is unavailable to every other role.
+    /// </summary>
+    public bool IsVoiceReserved(VoiceReference voice, CastRole forRole)
+    {
+        RequireRole(forRole);
+        return CastRoles.Any(other => other.RoleKey != forRole.RoleKey
+            && AssignmentOrNull(other)?.Voice == voice);
+    }
+
+    /// <summary>
+    /// Records the manual voice assignment for one role. A voice reserved by another role is
+    /// refused without any state change, and a role that is not a current cast role is refused.
+    /// </summary>
+    public void AssignVoice(CastRole role, VoiceReference voice)
+    {
+        RequireRole(role);
+        if (IsVoiceReserved(voice, role))
+            throw new ArgumentException(
+                $"The voice {voice.Provider}/{voice.VoiceId} is a reserved voice of another role.", nameof(voice));
+        _assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
+    }
+
+    /// <summary>
+    /// Forces an assignment past the reservation guard so readiness's independent conflict
+    /// re-check stays observable; production callers always go through AssignVoice.
+    /// </summary>
+    internal void ForceAssignment(CastRole role, VoiceReference voice)
+    {
+        RequireRole(role);
+        _assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
+    }
+
+    /// <summary>
+    /// The readiness gate over all roles: complete only when every role holds an assignment that
+    /// is available in the current non-stale catalog and pairwise distinct. Problems name exactly
+    /// the deficient roles, one each, in cast order; a conflict outranks an availability problem,
+    /// because either way the role needs a new voice. Distinctness is re-checked here
+    /// independently of the AssignVoice guard, so a stored duplicate can never read as ready.
+    /// </summary>
+    public CastReadiness Readiness
+    {
+        get
+        {
+            IReadOnlyList<CastRole> roles = CastRoles;
+            bool availabilityVerified = CurrentCatalog is { IsStale: false };
+            var problemByRole = new Dictionary<string, CastRoleProblem>();
+            var assigned = new List<(CastRole Role, VoiceReference Voice)>();
+            foreach (CastRole role in roles)
+            {
+                CastAssignment? assignment = AssignmentOrNull(role);
+                if (assignment is null)
+                    problemByRole[role.RoleKey] = new CastRoleProblem(
+                        role, CastProblemKind.Unassigned, $"{role.DisplayName} has no voice chosen yet.");
+                else
+                    assigned.Add((role, assignment.Voice));
+            }
+
+            foreach (IGrouping<VoiceReference, (CastRole Role, VoiceReference Voice)> duplicate
+                in assigned.GroupBy(entry => entry.Voice).Where(group => group.Count() > 1))
+            {
+                foreach (CastRole role in duplicate.Select(entry => entry.Role))
+                {
+                    string other = duplicate.First(entry => entry.Role.RoleKey != role.RoleKey).Role.DisplayName;
+                    problemByRole[role.RoleKey] = new CastRoleProblem(
+                        role, CastProblemKind.Conflict,
+                        $"{duplicate.Key.VoiceId} is also the reserved voice of {other}.");
+                }
+            }
+
+            foreach ((CastRole role, VoiceReference voice) in assigned)
+            {
+                if (problemByRole.ContainsKey(role.RoleKey))
+                    continue;
+                if (!availabilityVerified)
+                {
+                    problemByRole[role.RoleKey] = new CastRoleProblem(
+                        role, CastProblemKind.AvailabilityUnverified,
+                        $"{voice.VoiceId} could not be checked against a current voice catalog.");
+                    continue;
+                }
+                VoiceCatalogRecord? record = CurrentCatalog!.Records
+                    .FirstOrDefault(candidate => candidate.Reference == voice);
+                if (record is null)
+                {
+                    problemByRole[role.RoleKey] = new CastRoleProblem(
+                        role, CastProblemKind.VoiceUnavailable,
+                        $"{voice.VoiceId} is no longer in the service catalog.");
+                }
+                else if (!record.Available)
+                {
+                    problemByRole[role.RoleKey] = new CastRoleProblem(
+                        role, CastProblemKind.VoiceUnavailable,
+                        record.ProblemReason ?? $"{voice.VoiceId} is not usable.");
+                }
+            }
+
+            CastRoleProblem[] problems = roles
+                .SelectMany(role => problemByRole.TryGetValue(role.RoleKey, out CastRoleProblem? problem)
+                    ? [problem]
+                    : Array.Empty<CastRoleProblem>())
+                .ToArray();
+            return new CastReadiness(problems.Length == 0, problems);
+        }
+    }
+
+    private CastAssignment? AssignmentOrNull(CastRole role) =>
+        _assignments.TryGetValue(role.RoleKey, out CastAssignment? assignment) ? assignment : null;
+
+    private CastRole RequireRole(CastRole role) =>
+        CastRoles.SingleOrDefault(candidate => candidate.RoleKey == role.RoleKey)
+        ?? throw new ArgumentException($"Not a current cast role: {role.DisplayName}.");
 
     private CharacterReview RequireCharacter(string characterId)
     {

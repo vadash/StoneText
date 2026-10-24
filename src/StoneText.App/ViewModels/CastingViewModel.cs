@@ -8,12 +8,12 @@ using StoneText.App.Workflow;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// The casting picker over the Edge catalog: flat rows in fixed gender order that the view's
-/// grouped ListBox presents, one refresh operation whose outage keeps the last catalog visible
-/// and stale-marked, and saved-choice retention. Preview is strictly one at a time: starting a
-/// new preview cancels the previous synthesis request through the real provider cancellation
-/// and stops its playback, and a late reply from a cancelled preview neither plays nor commits
-/// anything. Preview never alters casting state.
+/// The casting picker over the workflow-held Edge catalog: flat rows in fixed gender order that
+/// the view's grouped ListBox presents, one refresh operation whose outage keeps the last
+/// catalog visible and stale-marked (the workflow keeps the result), and saved-choice retention.
+/// Preview is strictly one at a time: starting a new preview cancels the previous synthesis
+/// request through the real provider cancellation and stops its playback, and a late reply from
+/// a cancelled preview neither plays nor commits anything. Preview never alters casting state.
 /// </summary>
 internal sealed class CastingViewModel : INotifyPropertyChanged
 {
@@ -36,7 +36,6 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     private bool _refreshing;
     private bool _isStale;
     private string _staleNotice = "";
-    private bool _hasCatalog;
     private CastingRowViewModel? _selectedRow;
     private CancellationTokenSource? _previewCancellation;
     private int _previewGeneration;
@@ -132,8 +131,9 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>
-    /// Refresh is the same Catalog operation every time. On an outage the last success stays
-    /// visible and stale-marked; with no prior success the failure is visible instead.
+    /// Refresh is the same Catalog operation every time, run by the workflow: it returns whether
+    /// a fresh catalog arrived, the last success was kept stale-marked, or nothing could be kept.
+    /// The rows always rebuild from the workflow-held result.
     /// </summary>
     public async Task RefreshAsync()
     {
@@ -142,28 +142,27 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         IsRefreshing = true;
         try
         {
-            EdgeCatalogResult catalog = await Task.Run(
-                () => _provider.Catalog(CancellationToken.None)).ConfigureAwait(true);
+            CatalogRefreshResult outcome = await Task.Run(
+                () => _workflow.RefreshCatalog(CancellationToken.None)).ConfigureAwait(true);
             _marshal(() =>
             {
-                _hasCatalog = true;
-                IsStale = false;
-                StaleNotice = "";
-                RebuildRows(catalog.Records);
-            });
-        }
-        catch (EdgeFailedException failure)
-        {
-            _marshal(() =>
-            {
-                if (!_hasCatalog)
+                if (outcome.Outcome == CatalogRefreshOutcome.Failed)
                 {
-                    RefreshFailed?.Invoke($"The voice catalog could not be retrieved: {failure.Message}");
+                    RefreshFailed?.Invoke($"The voice catalog could not be retrieved: {outcome.FailureMessage}");
                     return;
                 }
-                IsStale = true;
-                StaleNotice = "The voice catalog could not be refreshed; the list below is the last retrieved catalog. "
-                    + failure.Message;
+                if (outcome.Outcome == CatalogRefreshOutcome.KeptStale)
+                {
+                    IsStale = true;
+                    StaleNotice = "The voice catalog could not be refreshed; the list below is the last retrieved catalog. "
+                        + outcome.FailureMessage;
+                }
+                else
+                {
+                    IsStale = false;
+                    StaleNotice = "";
+                }
+                RebuildRows(_workflow.CurrentCatalog!.Records);
             });
         }
         finally
@@ -248,13 +247,13 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         DeletePreviewFile(path);
     }
 
-    /// <summary>A fresh import owns a new conversion whose preview area starts empty.</summary>
+    /// <summary>A fresh import owns a new conversion whose preview area starts empty; the
+    /// workflow has already reset the cast and the held catalog with the import.</summary>
     public void ResetForNewImport()
     {
         StopPreview();
         Rows.Clear();
         SelectedRow = null;
-        _hasCatalog = false;
         IsStale = false;
         StaleNotice = "";
     }

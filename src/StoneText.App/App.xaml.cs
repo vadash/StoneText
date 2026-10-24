@@ -34,7 +34,7 @@ public partial class App : Application
             ConfiguredConcurrency = _bootstrap.Config.EdgeConcurrency,
         });
 
-        var window = new MainWindow(new BookWorkflow(_bootstrap.Config.DataRoot), edgeProvider);
+        var window = new MainWindow(new BookWorkflow(_bootstrap.Config.DataRoot, edgeProvider), edgeProvider);
         window.Show();
     }
 

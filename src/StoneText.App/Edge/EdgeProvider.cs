@@ -37,7 +37,7 @@ public sealed record EdgeProviderOptions
 /// <see cref="EdgeProvider"/> is the production binding; tests bind recording or routing
 /// decorators over it.
 /// </summary>
-internal interface IEdgeSpeechProvider
+public interface IEdgeSpeechProvider
 {
     EdgeCatalogResult Catalog(CancellationToken cancellation);
 

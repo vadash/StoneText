@@ -20,12 +20,12 @@ namespace StoneText.App.Tests.Casting;
 [Collection("WorkerProcesses")]
 public sealed class CastingWorkflowTests
 {
-    private static BookWorkflow ImportedWorkflow(string caseDirectory)
+    private static BookWorkflow ImportedWorkflow(string caseDirectory, IEdgeSpeechProvider edge)
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = new BookWorkflow(dataRoot, () => "55555555-5555-5555-5555-555555555555",
-            (_, _, _) => throw new InvalidOperationException("the casting slice never runs the analysis"));
+            (_, _, _) => throw new InvalidOperationException("the casting slice never runs the analysis"), edge);
         string epub = EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
             .Build(caseDirectory, "casting.epub");
@@ -68,10 +68,10 @@ public sealed class CastingWorkflowTests
     public async Task Preview_sends_the_selected_voice_into_the_preview_area()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-preview");
-        BookWorkflow workflow = ImportedWorkflow(caseDirectory);
         var recording = new RecordingProvider(
             catalog: new EdgeProvider(FixtureOptions("catalog-ok")),
             synth: new EdgeProvider(FixtureOptions("synthesize-ok")));
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, recording);
         var player = new StubPlayer();
         var casting = new CastingViewModel(workflow, recording, MarshalInline, player);
 
@@ -99,7 +99,6 @@ public sealed class CastingWorkflowTests
     public async Task Starting_a_second_preview_cancels_the_first_which_neither_plays_nor_commits()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-duel");
-        BookWorkflow workflow = ImportedWorkflow(caseDirectory);
         // The first voice routes to a real cancellable worker; every other voice completes at once.
         var recording = new RecordingProvider(
             catalog: new EdgeProvider(FixtureOptions("catalog-ok")),
@@ -107,6 +106,7 @@ public sealed class CastingWorkflowTests
                 "en-US-AriaNeural",
                 firstVoice: new EdgeProvider(FixtureOptions("cancel-real")),
                 rest: new EdgeProvider(FixtureOptions("synthesize-ok"))));
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, recording);
         var player = new StubPlayer();
         var casting = new CastingViewModel(workflow, recording, MarshalInline, player);
 
@@ -137,13 +137,13 @@ public sealed class CastingWorkflowTests
     public async Task A_late_successful_preview_reply_neither_plays_nor_commits()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-late-reply");
-        BookWorkflow workflow = ImportedWorkflow(caseDirectory);
         // The first voice's reply is held until released, then completes successfully, so the
         // casting seam receives a genuinely late successful reply for a replaced preview.
         var gated = new GatedFirstSynthesis(
             gatedVoiceId: "en-US-AriaNeural",
             catalog: new EdgeProvider(FixtureOptions("catalog-ok")),
             synth: new EdgeProvider(FixtureOptions("synthesize-ok")));
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, gated);
         var player = new StubPlayer();
         var casting = new CastingViewModel(workflow, gated, MarshalInline, player);
 
@@ -174,10 +174,11 @@ public sealed class CastingWorkflowTests
     public async Task A_saved_choice_the_catalog_dropped_or_marked_unusable_stays_selected_visible_and_blocked(string voiceId)
     {
         string caseDirectory = WorkPaths.NewCaseDirectory($"casting-retention-{voiceId}");
-        BookWorkflow workflow = ImportedWorkflow(caseDirectory);
+        var provider = new EdgeProvider(FixtureOptions("catalog-ok"));
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         var player = new StubPlayer();
         var casting = new CastingViewModel(
-            workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, player,
+            workflow, provider, MarshalInline, player,
             savedChoice: new VoiceReference("edge", voiceId));
 
         await casting.RefreshAsync();
@@ -198,11 +199,11 @@ public sealed class CastingWorkflowTests
     public async Task A_refresh_outage_keeps_the_last_catalog_visible_and_marks_it_stale()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-outage");
-        BookWorkflow workflow = ImportedWorkflow(caseDirectory);
         var player = new StubPlayer();
         var switching = new SwitchingCatalog(
             new EdgeProvider(FixtureOptions("catalog-ok")),
             new EdgeProvider(FixtureOptions("catalog-outage")));
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, switching);
         var casting = new CastingViewModel(workflow, switching, MarshalInline, player);
 
         await casting.RefreshAsync();
@@ -222,10 +223,10 @@ public sealed class CastingWorkflowTests
     public async Task The_picker_groups_rows_by_gender()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-groups");
-        BookWorkflow workflow = ImportedWorkflow(caseDirectory);
+        var provider = new EdgeProvider(FixtureOptions("catalog-ok"));
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         var player = new StubPlayer();
-        var casting = new CastingViewModel(
-            workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, player);
+        var casting = new CastingViewModel(workflow, provider, MarshalInline, player);
 
         await casting.RefreshAsync();
 
