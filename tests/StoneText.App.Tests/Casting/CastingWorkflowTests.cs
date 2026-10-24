@@ -14,8 +14,8 @@ namespace StoneText.App.Tests.Casting;
 /// voice into the conversion's preview area; exactly one preview runs at a time, a replaced
 /// preview's synthesis is really cancelled and its late reply neither plays nor commits;
 /// a saved choice the catalog dropped or marked unusable stays selected, visible, and blocked;
-/// a refresh outage keeps the last catalog visible and stale-marked; rows are grouped by
-/// gender.
+/// a refresh outage keeps the last catalog visible and stale-marked; rows carry the gender the
+/// view groups on.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class CastingWorkflowTests
@@ -34,20 +34,7 @@ public sealed class CastingWorkflowTests
     }
 
     private static CastingRowViewModel Row(CastingViewModel casting, string voiceId) =>
-        casting.Groups.SelectMany(group => group.Rows).Single(row => row.VoiceId == voiceId);
-
-    private static async Task WaitUntilAsync(Func<bool> condition, string what)
-    {
-        var deadline = TimeSpan.FromSeconds(20);
-        var started = DateTimeOffset.UtcNow;
-        while (DateTimeOffset.UtcNow - started < deadline)
-        {
-            if (condition())
-                return;
-            await Task.Delay(25);
-        }
-        throw new TimeoutException($"Timed out waiting for {what}.");
-    }
+        casting.Rows.Single(row => row.VoiceId == voiceId);
 
     /// <summary>Canned fixture operations finish in about a second; tight IPC budgets turn any
     /// wedged worker into a fast typed failure naming the worker's own stderr instead of a hang.</summary>
@@ -57,6 +44,25 @@ public sealed class CastingWorkflowTests
             HandshakeTimeout = TimeSpan.FromSeconds(20),
             TotalTimeout = TimeSpan.FromSeconds(45),
         };
+
+    /// <summary>Waits for the real cancellable worker's partial output: an external process's
+    /// progress has no in-process signal, so the deterministic observation is the file-system
+    /// event itself, not a delay poll.</summary>
+    private static async Task WaitForPartialOutputAsync(string path, string what)
+    {
+        if (File.Exists(path))
+            return;
+        var seen = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var watcher = new FileSystemWatcher(
+            Path.GetDirectoryName(path)!, Path.GetFileName(path));
+        watcher.Created += (_, _) => seen.TrySetResult();
+        watcher.EnableRaisingEvents = true;
+        if (File.Exists(path))
+            return;
+        Task settled = await Task.WhenAny(seen.Task, Task.Delay(TimeSpan.FromSeconds(20))).ConfigureAwait(true);
+        if (settled != seen.Task)
+            throw new TimeoutException($"Timed out waiting for {what}.");
+    }
 
     [Fact]
     public async Task Preview_sends_the_selected_voice_into_the_preview_area()
@@ -71,7 +77,7 @@ public sealed class CastingWorkflowTests
 
         await casting.RefreshAsync();
         CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
-        aria.IsSelected = true;
+        casting.SelectedRow = aria;
 
         await casting.PreviewAsync(aria);
 
@@ -109,11 +115,10 @@ public sealed class CastingWorkflowTests
         CastingRowViewModel ryan = Row(casting, "en-GB-RyanNeural");
 
         Task first = casting.PreviewAsync(aria);
-        await WaitUntilAsync(() => recording.Requests.Any(request => request.Voice == aria.Reference),
-            "the first preview request");
+        await recording.RequestSeen.Task;
         string firstDestination = RequestFor(recording, aria).DestinationPath;
         // The first preview's real worker is running its cancellable task before the second starts.
-        await WaitUntilAsync(() => File.Exists(firstDestination + ".part"), "the first worker's partial output");
+        await WaitForPartialOutputAsync(firstDestination + ".part", "the first worker's partial output");
 
         Task second = casting.PreviewAsync(ryan);
         await second;
@@ -149,8 +154,7 @@ public sealed class CastingWorkflowTests
         Task first = casting.PreviewAsync(aria);
         // The gated request must be inside the held reply before the replacement starts, so the
         // late reply is genuinely a successful completion of a replaced preview.
-        await WaitUntilAsync(() => gated.Requests.Any(request => request.Voice == aria.Reference),
-            "the gated preview request");
+        await gated.GatedRequestSeen.Task;
         Task second = casting.PreviewAsync(ryan);
         await second;
         Assert.Equal([RequestFor(gated, ryan).DestinationPath], player.OpenedPaths);
@@ -179,11 +183,12 @@ public sealed class CastingWorkflowTests
         await casting.RefreshAsync();
 
         CastingRowViewModel retained = Row(casting, voiceId);
-        Assert.True(retained.IsSelected);
+        // The retained row is the selection, stays visible in the flat rows, and new use of it
+        // is blocked.
+        Assert.Same(retained, casting.SelectedRow);
         Assert.False(retained.IsAvailable);
         Assert.False(string.IsNullOrEmpty(retained.ProblemText));
-        // The retained row stays visible in its own group and new use of it is blocked.
-        casting.Groups.Single(candidate => candidate.Rows.Contains(retained));
+        Assert.Contains(retained, casting.Rows);
         Assert.False(retained.PlayCommand.CanExecute(null));
         retained.PlayCommand.Execute(null);
         Assert.Empty(player.OpenedPaths);
@@ -224,15 +229,18 @@ public sealed class CastingWorkflowTests
 
         await casting.RefreshAsync();
 
-        // Grouping is proven by membership: each voice lands in exactly one group, the
-        // male/female/unknown groups are distinct, and accents never regroup voices.
-        CastingGroupViewModel male = casting.Groups.Single(group => group.Rows.Any(row => row.VoiceId == "en-GB-RyanNeural"));
-        CastingGroupViewModel female = casting.Groups.Single(group => group.Rows.Any(row => row.VoiceId == "en-US-AriaNeural"));
-        CastingGroupViewModel unknown = casting.Groups.Single(group => group.Rows.Any(row => row.VoiceId == "xx-XX-NoGenderNeural"));
-        Assert.NotSame(male, female);
-        Assert.NotSame(female, unknown);
-        Assert.NotSame(male, unknown);
-        Assert.Contains(female.Rows, row => row.VoiceId == "en-AU-NatashaNeural");
+        // Grouping is presentation over the flat rows: each voice lands exactly once and
+        // carries the gender the view groups on, accents never regroup voices, and the fixed
+        // gender order (male, female, unknown) is the flat row order.
+        CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
+        CastingRowViewModel ryan = Row(casting, "en-GB-RyanNeural");
+        CastingRowViewModel unknown = Row(casting, "xx-XX-NoGenderNeural");
+        Assert.Equal(VoiceGender.Female, aria.Gender);
+        Assert.Equal(VoiceGender.Male, ryan.Gender);
+        Assert.Equal(VoiceGender.Unknown, unknown.Gender);
+        Assert.Contains(casting.Rows, row => row.VoiceId == "en-AU-NatashaNeural" && row.Gender == VoiceGender.Female);
+        Assert.Equal([VoiceGender.Male, VoiceGender.Female, VoiceGender.Unknown],
+            casting.Rows.Select(row => row.Gender).Distinct());
     }
 
     private static void MarshalInline(Action action) => action();
@@ -266,6 +274,10 @@ public sealed class CastingWorkflowTests
     /// <summary>Records every synthesis request at the casting seam, then runs the real provider.</summary>
     private sealed class RecordingProvider(IEdgeSpeechProvider catalog, IEdgeSpeechProvider synth) : IEdgeSpeechProvider
     {
+        /// <summary>Completes when the first request reaches the provider; a deterministic
+        /// replacement for polling the request list.</summary>
+        public TaskCompletionSource RequestSeen { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public List<EdgeSynthesisRequest> Requests { get; } = [];
 
         public EdgeCatalogResult Catalog(CancellationToken cancellation) => catalog.Catalog(cancellation);
@@ -273,6 +285,7 @@ public sealed class CastingWorkflowTests
         public EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation)
         {
             Requests.Add(request);
+            RequestSeen.TrySetResult();
             return synth.Synthesize(request, settings, cancellation);
         }
     }
@@ -297,6 +310,10 @@ public sealed class CastingWorkflowTests
     {
         private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        /// <summary>Completes when the gated voice's request has arrived and is about to wait
+        /// inside the held reply; a deterministic replacement for polling the request list.</summary>
+        public TaskCompletionSource GatedRequestSeen { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
         public List<EdgeSynthesisRequest> Requests { get; } = [];
 
         public void Release() => _gate.TrySetResult();
@@ -308,9 +325,10 @@ public sealed class CastingWorkflowTests
         public EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation)
         {
             Requests.Add(request);
-            return request.Voice.VoiceId == gatedVoiceId
-                ? GatedCore(request, settings).GetAwaiter().GetResult()
-                : synth.Synthesize(request, settings, cancellation);
+            if (request.Voice.VoiceId != gatedVoiceId)
+                return synth.Synthesize(request, settings, cancellation);
+            GatedRequestSeen.TrySetResult();
+            return GatedCore(request, settings).GetAwaiter().GetResult();
         }
 
         private async Task<EdgeSynthesisResult> GatedCore(EdgeSynthesisRequest request, EdgeSynthesisSettings settings)

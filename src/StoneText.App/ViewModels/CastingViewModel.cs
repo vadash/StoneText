@@ -8,24 +8,22 @@ using StoneText.App.Workflow;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// The casting picker over the Edge catalog: rows grouped by gender with a per-row accent label,
-/// one refresh operation whose outage keeps the last catalog visible and stale-marked, and
-/// saved-choice retention. Preview is strictly one at a time: starting a new preview cancels the
-/// previous synthesis request through the real provider cancellation and stops its playback, and
-/// a late reply from a cancelled preview neither plays nor commits anything. Preview never
-/// alters casting state.
+/// The casting picker over the Edge catalog: flat rows in fixed gender order that the view's
+/// grouped ListBox presents, one refresh operation whose outage keeps the last catalog visible
+/// and stale-marked, and saved-choice retention. Preview is strictly one at a time: starting a
+/// new preview cancels the previous synthesis request through the real provider cancellation
+/// and stops its playback, and a late reply from a cancelled preview neither plays nor commits
+/// anything. Preview never alters casting state.
 /// </summary>
 internal sealed class CastingViewModel : INotifyPropertyChanged
 {
     /// <summary>The exact sentence every preview synthesizes; never book text.</summary>
     public const string PreviewSentence = "The quick brown fox jumps over the lazy dog.";
 
-    private static readonly (string Header, VoiceGender Gender)[] GenderGroups =
-    [
-        ("Male voices", VoiceGender.Male),
-        ("Female voices", VoiceGender.Female),
-        ("Unknown gender", VoiceGender.Unknown),
-    ];
+    // The fixed gender order of the flat rows; the view's CollectionViewSource groups on the
+    // row GroupHeader in encounter order, so this order is what fixes the visible group order.
+    private static readonly VoiceGender[] GenderOrder =
+        [VoiceGender.Male, VoiceGender.Female, VoiceGender.Unknown];
 
     private readonly BookWorkflow _workflow;
     private readonly IEdgeSpeechProvider _provider;
@@ -35,15 +33,11 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     /// <summary>The saved voice assignment; assignment persistence is a later ticket.</summary>
     private readonly VoiceReference? _savedChoice;
 
-    // Rows watched for selection changes; unsubscribed on every rebuild so retired rows cannot
-    // keep the view model alive through the PropertyChanged handler.
-    private readonly List<CastingRowViewModel> _observedRows = [];
-
     private bool _refreshing;
     private bool _isStale;
     private string _staleNotice = "";
     private bool _hasCatalog;
-    private VoiceReference? _selectedReference;
+    private CastingRowViewModel? _selectedRow;
     private CancellationTokenSource? _previewCancellation;
     private int _previewGeneration;
     private string? _previewFilePath;
@@ -64,10 +58,30 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
             _marshal(() => PreviewFailed?.Invoke($"Voice preview playback failed: {message}"));
         RefreshCommand = new RelayCommand(
             () => _ = RefreshAsync(),
-            () => !_refreshing && _workflow.CurrentImport is not null);
+            () => !_refreshing && HasImport);
     }
 
-    public ObservableCollection<CastingGroupViewModel> Groups { get; } = [];
+    /// <summary>The live import's presence is the workflow's truth; every casting gate reads it here.</summary>
+    private bool HasImport => _workflow.CurrentImport is not null;
+
+    public ObservableCollection<CastingRowViewModel> Rows { get; } = [];
+
+    /// <summary>
+    /// The view's single ListBox selection, bound TwoWay to SelectedItem: WPF owns exclusivity
+    /// and deselection. Retention assigns it after every rebuild, so a saved choice the catalog
+    /// dropped or marked unusable stays the selected row, never by user action.
+    /// </summary>
+    public CastingRowViewModel? SelectedRow
+    {
+        get => _selectedRow;
+        set
+        {
+            if (_selectedRow == value)
+                return;
+            _selectedRow = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
+        }
+    }
 
     public ICommand RefreshCommand { get; }
 
@@ -123,7 +137,7 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     public async Task RefreshAsync()
     {
-        if (_refreshing || _workflow.CurrentImport is null)
+        if (_refreshing || !HasImport)
             return;
         IsRefreshing = true;
         try
@@ -135,7 +149,7 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
                 _hasCatalog = true;
                 IsStale = false;
                 StaleNotice = "";
-                RebuildGroups(catalog.Records);
+                RebuildRows(catalog.Records);
             });
         }
         catch (EdgeFailedException failure)
@@ -166,12 +180,12 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     public async Task PreviewAsync(CastingRowViewModel row)
     {
-        if (!row.IsAvailable || _workflow.CurrentImport is null)
+        if (!row.IsAvailable || !HasImport)
             return;
         StopPreview();
         int generation = ++_previewGeneration;
         string destination = ConversionWorkspace.PreviewFilePath(
-            _workflow.CurrentImport.WorkRoot, generation, row.VoiceId);
+            _workflow.CurrentImport!.WorkRoot, generation, row.VoiceId);
         var request = new EdgeSynthesisRequest(row.Reference, PreviewSentence, destination);
         var cancellation = new CancellationTokenSource();
         _previewCancellation = cancellation;
@@ -238,10 +252,8 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     public void ResetForNewImport()
     {
         StopPreview();
-        foreach (CastingRowViewModel observed in _observedRows)
-            observed.PropertyChanged -= OnRowChanged;
-        _observedRows.Clear();
-        Groups.Clear();
+        Rows.Clear();
+        SelectedRow = null;
         _hasCatalog = false;
         IsStale = false;
         StaleNotice = "";
@@ -261,19 +273,16 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Rebuilds the grouped rows: gender groups in fixed order, plus a separate saved-choice
-    /// group when the selected voice no longer comes back from the catalog. The selection
-    /// survives every refresh; a saved choice the catalog dropped or marked unusable stays
-    /// selected and visible with its reason, and new use of it stays blocked — never erased.
+    /// Rebuilds the flat rows: the catalog order inside each fixed gender block, plus the
+    /// retained saved-choice row last, so the view's grouping reproduces the fixed gender
+    /// headers with "Saved choice" appended. The selection survives every refresh; a saved
+    /// choice the catalog dropped or marked unusable stays selected and visible with its
+    /// reason, and new use of it stays blocked — never erased.
     /// </summary>
-    private void RebuildGroups(IReadOnlyList<VoiceCatalogRecord> records)
+    private void RebuildRows(IReadOnlyList<VoiceCatalogRecord> records)
     {
-        foreach (CastingRowViewModel observed in _observedRows)
-            observed.PropertyChanged -= OnRowChanged;
-        _observedRows.Clear();
-
-        VoiceReference? keep = _selectedReference ?? _savedChoice;
-        List<CastingRowViewModel> rows = records.Select(CreateRow).ToList();
+        VoiceReference? keep = _selectedRow?.Reference ?? _savedChoice;
+        List<CastingRowViewModel> rows = records.Select(record => CreateRow(record)).ToList();
         CastingRowViewModel? selected = rows.FirstOrDefault(row => row.Reference == keep);
         CastingRowViewModel? retained = null;
         if (keep is not null && selected is null)
@@ -281,51 +290,28 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
             retained = CreateRow(new VoiceCatalogRecord(
                 keep, BuiltIn: false, DisplayName: keep.VoiceId, Description: null,
                 VoiceGender.Unknown, VoiceAccent.Unknown, SourceRevision: null,
-                Available: false, ProblemReason: "The saved voice is no longer in the service catalog."));
+                Available: false, ProblemReason: "The saved voice is no longer in the service catalog."),
+                groupHeaderOverride: "Saved choice");
         }
-        (selected ?? retained)?.RetainSelection();
 
-        Groups.Clear();
-        foreach ((string header, VoiceGender gender) in GenderGroups)
-        {
-            List<CastingRowViewModel> groupRows = rows.Where(row => row.Gender == gender).ToList();
-            if (groupRows.Count > 0)
-                Groups.Add(new CastingGroupViewModel(header, groupRows));
-        }
+        Rows.Clear();
+        foreach (VoiceGender gender in GenderOrder)
+            foreach (CastingRowViewModel row in rows.Where(row => row.Gender == gender))
+                Rows.Add(row);
         if (retained is not null)
-            Groups.Add(new CastingGroupViewModel("Saved choice", [retained]));
-        _selectedReference = (selected ?? retained)?.Reference;
+            Rows.Add(retained);
+        SelectedRow = selected ?? retained;
     }
 
-    private CastingRowViewModel CreateRow(VoiceCatalogRecord record)
+    private CastingRowViewModel CreateRow(VoiceCatalogRecord record, string? groupHeaderOverride = null)
     {
         // The row command references the row itself; the lambdas run only after assignment.
         CastingRowViewModel row = null!;
         row = new CastingRowViewModel(
             record.Reference, record.DisplayName, record.Gender, record.Accent,
-            record.Available, record.ProblemReason,
+            record.Available, record.ProblemReason, groupHeaderOverride,
             play: () => _ = PreviewAsync(row),
-            canPlay: () => row.IsAvailable && _workflow.CurrentImport is not null);
-        row.PropertyChanged += OnRowChanged;
-        _observedRows.Add(row);
+            canPlay: () => row.IsAvailable && HasImport);
         return row;
-    }
-
-    private void OnRowChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName != nameof(CastingRowViewModel.IsSelected))
-            return;
-        var row = (CastingRowViewModel)sender!;
-        if (row.IsSelected)
-        {
-            _selectedReference = row.Reference;
-            foreach (CastingRowViewModel other in _observedRows)
-                if (!ReferenceEquals(other, row) && other.IsSelected)
-                    other.IsSelected = false;
-        }
-        else if (_selectedReference == row.Reference)
-        {
-            _selectedReference = null;
-        }
     }
 }

@@ -4,8 +4,10 @@ namespace StoneText.App.ViewModels;
 
 /// <summary>
 /// One casting picker row: the normalized catalog voice with its accent label, availability with
-/// a problem reason, the exclusive selection, and the per-row preview play command. The row
-/// carries no casting policy; the owning view model decides the selection and preview rules.
+/// a problem reason, the presentation-only grouping key, and the per-row preview play command.
+/// Selection is the view's single ListBox selection, surfaced as
+/// <see cref="CastingViewModel.SelectedRow"/>; the row carries no selection state and no casting
+/// policy.
 /// </summary>
 internal sealed class CastingRowViewModel(
     VoiceReference reference,
@@ -14,17 +16,16 @@ internal sealed class CastingRowViewModel(
     VoiceAccent accent,
     bool isAvailable,
     string? problemReason,
+    string? groupHeaderOverride,
     Action play,
-    Func<bool> canPlay) : System.ComponentModel.INotifyPropertyChanged
+    Func<bool> canPlay)
 {
-    private bool _isSelected;
-
     /// <summary>The provider-qualified identity; display names and labels are never identity.</summary>
     public VoiceReference Reference { get; } = reference;
 
     public string VoiceId => Reference.VoiceId;
 
-    /// <summary>The gender group this row belongs to; grouping is presentation only.</summary>
+    /// <summary>The voice's gender; grouping is presentation only.</summary>
     public VoiceGender Gender { get; } = gender;
 
     public string DisplayName { get; } = displayName;
@@ -44,41 +45,16 @@ internal sealed class CastingRowViewModel(
     public string ProblemText => problemReason ?? "";
 
     /// <summary>
-    /// Selection moves only onto available voices. An unavailable voice refuses a new selection
-    /// and resyncs the control to unchecked; a saved choice that is missing or unusable is
-    /// retained selected through <see cref="RetainSelection"/>, never by user action.
+    /// The presentation group this row belongs to; the view's CollectionViewSource groups on
+    /// this key. The retained saved-choice row overrides its gender group so it stays in its
+    /// own "Saved choice" group instead of "Unknown gender".
     /// </summary>
-    public bool IsSelected
+    public string GroupHeader => groupHeaderOverride ?? Gender switch
     {
-        get => _isSelected;
-        set
-        {
-            if (_isSelected == value)
-                return;
-            if (value && !IsAvailable)
-            {
-                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsSelected)));
-                return;
-            }
-            _isSelected = value;
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsSelected)));
-        }
-    }
-
-    /// <summary>Retention-only selection of a saved choice the catalog dropped or marked unusable.</summary>
-    internal void RetainSelection() => _isSelected = true;
+        VoiceGender.Male => "Male voices",
+        VoiceGender.Female => "Female voices",
+        _ => "Unknown gender",
+    };
 
     public System.Windows.Input.ICommand PlayCommand { get; } = new RelayCommand(() => play(), canPlay);
-
-    public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
-}
-
-/// <summary>One presentation group of casting rows; grouping never filters, gates, or reserves anything.</summary>
-internal sealed class CastingGroupViewModel(string header, IReadOnlyList<CastingRowViewModel> rows)
-{
-    public string Header { get; } = header;
-
-    public string HeaderAutomationId => $"CastingGroup:{Header}";
-
-    public IReadOnlyList<CastingRowViewModel> Rows { get; } = rows;
 }
