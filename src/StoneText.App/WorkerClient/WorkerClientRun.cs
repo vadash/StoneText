@@ -54,8 +54,11 @@ internal sealed record WorkerClientRun
     public Action<int>? ProcessStarted { get; init; }
 }
 
-/// <summary>A completed run: the done event, the correlation id it carried, and the drained stderr tail.</summary>
+/// <summary>A completed run: the done event, the correlation id it carried, the raw done line,
+/// and the drained stderr tail. The raw line lets an adapter whose done event carries fields
+/// beyond the common shape re-parse it with its own wire types.</summary>
 internal sealed record WorkerClientDone(
     string CorrelationId,
     WorkerLine DoneEvent,
+    string DoneLine,
     IReadOnlyList<string> StdErrTail);

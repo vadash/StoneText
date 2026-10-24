@@ -29,8 +29,9 @@ internal enum WorkerStopReason
 /// The neutral stop of the protocol machine: the machine-level reason plus the raw facts an
 /// adapter needs to render its own typed failure — a captured detail fragment (raw line, worker
 /// message, file path, or spawn/assignment error text), the rendered stderr tail, EOF and exit
-/// code disambiguation, the mismatched protocol version, the mismatched done correlation id, and
-/// the exceeded time budget. <see cref="Exception.Message"/> carries the raw detail only; the
+/// code disambiguation, the mismatched protocol version, the mismatched done correlation id, the
+/// exceeded time budget, and the raw stdout line behind a worker error-event stop.
+/// <see cref="Exception.Message"/> carries the raw detail only; the
 /// adapter owns the user-facing wording. Carries no client-specific vocabulary.
 /// </summary>
 internal sealed class WorkerClientStopException(WorkerStopReason reason, string detail, string stderrTail) :
@@ -54,6 +55,11 @@ internal sealed class WorkerClientStopException(WorkerStopReason reason, string 
     public int? SpokenProtocol { get; init; }
 
     public string? DoneCorrelationId { get; init; }
+
+    /// <summary>The raw stdout line behind a worker error-event stop (handshake or mid-run);
+    /// adapters whose error events carry shapes beyond the common one re-parse it with their
+    /// own wire types.</summary>
+    public string? RawEventLine { get; init; }
 
     public TimeSpan? TimeBudget { get; init; }
 }

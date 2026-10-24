@@ -155,14 +155,14 @@ internal sealed class WorkerClientMachine(IWorkerTransport transport)
                     {
                         throw new WorkerClientStopException(WorkerStopReason.CorrelationMismatch, "", Tail(stderrTail)) { DoneCorrelationId = parsed.Id };
                     }
-                    return Finish(run, child, stderrTail, parsed);
+                    return Finish(run, child, stderrTail, parsed, line);
                 case "progress":
                     // Coarse phase update: never a completion, never a failure — UI state only.
                     run.Progress?.Invoke(parsed.Percent ?? 0, parsed.Stage ?? "");
                     continue;
                 case "error":
                     child.WaitForExit((int)run.ExitTimeout.TotalMilliseconds);
-                    throw Stop(WorkerStopReason.WorkerErrorEvent, parsed.Message ?? "(no detail)", stderrTail);
+                    throw new WorkerClientStopException(WorkerStopReason.WorkerErrorEvent, parsed.Message ?? "(no detail)", Tail(stderrTail)) { RawEventLine = line };
                 case "cancelled":
                     child.WaitForExit((int)run.ExitTimeout.TotalMilliseconds);
                     throw Stop(WorkerStopReason.WorkerCancelledEvent, "", stderrTail);
@@ -211,7 +211,12 @@ internal sealed class WorkerClientMachine(IWorkerTransport transport)
         throw Stop(WorkerStopReason.ClientCancel, "", stderrTail);
     }
 
-    private WorkerClientDone Finish(WorkerClientRun run, IWorkerChild child, ConcurrentQueue<string> stderrTail, WorkerLine done)
+    private WorkerClientDone Finish(
+        WorkerClientRun run,
+        IWorkerChild child,
+        ConcurrentQueue<string> stderrTail,
+        WorkerLine done,
+        string doneLine)
     {
         // The worker must exit before the run yields its result; a worker that stays resident
         // after reporting done is a failure, not a completed run.
@@ -228,7 +233,7 @@ internal sealed class WorkerClientMachine(IWorkerTransport transport)
         {
             throw Stop(WorkerStopReason.MissingResultFile, run.CommittedResultFile, stderrTail);
         }
-        return new WorkerClientDone(done.Id ?? "", done, stderrTail.ToArray());
+        return new WorkerClientDone(done.Id ?? "", done, doneLine, stderrTail.ToArray());
     }
 
     private WorkerLine ExpectEvent(
@@ -273,7 +278,7 @@ internal sealed class WorkerClientMachine(IWorkerTransport transport)
             if (parsed.Event == requiredEvent)
                 return parsed;
             if (parsed.Event == "error")
-                throw Stop(WorkerStopReason.HandshakeErrorEvent, parsed.Message ?? "(no detail)", stderrTail);
+                throw new WorkerClientStopException(WorkerStopReason.HandshakeErrorEvent, parsed.Message ?? "(no detail)", Tail(stderrTail)) { RawEventLine = line };
             throw Stop(WorkerStopReason.HandshakeUnexpectedEvent, $"expected {requiredEvent}, got '{Truncate(line)}'", stderrTail);
         }
     }
