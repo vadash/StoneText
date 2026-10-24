@@ -37,8 +37,8 @@
                 <TextBlock Text="{Binding AttributionLimitation}" Margin="2,0,2,4" TextWrapping="Wrap"
                            AutomationProperties.AutomationId="AttributionLimitation" />
                 <!-- Selection chrome is neutralized (no border, background, row highlight, or
-                     inner scrollbar): the list must read exactly like the plain row stack it
-                     replaced, with native multi-select underneath. -->
+                     inner scrollbar): the list reads as a plain row stack, with native
+                     multi-select underneath. -->
                 <ListBox x:Name="ReviewList" ItemsSource="{Binding ReviewRows}" SelectionMode="Extended"
                          BorderThickness="0" Background="Transparent" Padding="0"
                          ScrollViewer.VerticalScrollBarVisibility="Disabled"
@@ -92,8 +92,8 @@
                            AutomationProperties.AutomationId="CastingStaleNotice" />
                 <!-- Single native selection owns exclusivity; the checkbox toggles the item
                      container's selection, and Casting.SelectedRow carries it TwoWay. Chrome is
-                     neutralized like the review list: the list must read exactly like the plain
-                     grouped row stack it replaced. -->
+                     neutralized like the review list: the list reads as a plain grouped row
+                     stack. -->
                 <ListBox ItemsSource="{Binding Source={StaticResource CastingRows}}" SelectionMode="Single"
                          BorderThickness="0" Background="Transparent" Padding="0"
                          ScrollViewer.VerticalScrollBarVisibility="Disabled"
@@ -102,7 +102,7 @@
                         <GroupStyle>
                             <GroupStyle.HeaderTemplate>
                                 <DataTemplate>
-                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="2,4,2,2"
+                                    <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Margin="2"
                                                AutomationProperties.AutomationId="{Binding Name, StringFormat=CastingGroup:{0}}" />
                                 </DataTemplate>
                             </GroupStyle.HeaderTemplate>
@@ -123,9 +123,10 @@
                                 </Setter.Value>
                             </Setter>
                             <Style.Triggers>
-                                <!-- An unavailable voice takes no clicks at all, exactly like the
-                                     old row-side selection refusal; Play stays disabled with it. -->
+                                <!-- An unavailable voice takes no mouse or keyboard interaction;
+                                     Play stays disabled with it. -->
                                 <DataTrigger Binding="{Binding IsAvailable}" Value="False">
+                                    <Setter Property="Focusable" Value="False" />
                                     <Setter Property="IsHitTestVisible" Value="False" />
                                 </DataTrigger>
                             </Style.Triggers>
@@ -136,8 +137,11 @@
                             <!-- Label, not StackPanel: the row AutomationId needs a UIA peer. -->
                             <Label Margin="2" AutomationProperties.AutomationId="{Binding RowAutomationId}">
                                 <StackPanel Orientation="Horizontal">
-                                    <!-- Two-way to the item container: the checkbox toggles native selection. -->
+                                    <!-- Two-way to the item container: the checkbox toggles native selection.
+                                         Unavailable rows keep the box out of keyboard focus, so tab+space
+                                         cannot select what the container refuses. -->
                                     <CheckBox IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                              Focusable="{Binding IsAvailable}"
                                               VerticalAlignment="Center" Margin="0,0,6,0"
                                               AutomationProperties.AutomationId="CastingRowSelect" />
                                     <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" Margin="0,0,6,0" />
