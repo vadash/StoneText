@@ -65,12 +65,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         : Role.DisplayName;
 
     /// <summary>Stable per-role UIA identity, so automation and assistive tools address one role exactly.</summary>
-    public string RoleAutomationId => Role.Kind switch
-    {
-        CastRoleKind.Narrator => "CastingRoleRow:narrator",
-        CastRoleKind.UnknownSpeaker => "CastingRoleRow:unknown-speaker",
-        _ => $"CastingRoleRow:{Role.CharacterId}",
-    };
+    public string RoleAutomationId => $"CastingRoleRow:{Role.RoleKey}";
 
     /// <summary>The current voice assignment's display name with its provider-qualified identity, or "not chosen".</summary>
     public string AssignmentText

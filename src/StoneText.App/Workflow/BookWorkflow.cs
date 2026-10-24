@@ -300,8 +300,9 @@ public sealed class BookWorkflow
     /// </summary>
     public bool IsVoiceReserved(VoiceReference voice, CastRole forRole)
     {
-        RequireRole(forRole);
-        return CastRoles.Any(other => other.RoleKey != forRole.RoleKey
+        IReadOnlyList<CastRole> roles = CastRoles;
+        RequireRole(forRole, roles);
+        return roles.Any(other => other.RoleKey != forRole.RoleKey
             && AssignmentOrNull(other)?.Voice == voice);
     }
 
@@ -404,8 +405,8 @@ public sealed class BookWorkflow
     private CastAssignment? AssignmentOrNull(CastRole role) =>
         _assignments.TryGetValue(role.RoleKey, out CastAssignment? assignment) ? assignment : null;
 
-    private CastRole RequireRole(CastRole role) =>
-        CastRoles.SingleOrDefault(candidate => candidate.RoleKey == role.RoleKey)
+    private CastRole RequireRole(CastRole role, IReadOnlyList<CastRole>? roles = null) =>
+        (roles ?? CastRoles).SingleOrDefault(candidate => candidate.RoleKey == role.RoleKey)
         ?? throw new ArgumentException($"Not a current cast role: {role.DisplayName}.");
 
     private CharacterReview RequireCharacter(string characterId)

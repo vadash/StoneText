@@ -70,7 +70,10 @@ The male, female, or unrestricted preference that a character's BookNLP referent
 _Avoid_: Gender classifier
 
 **Reserved voice**:
-A voice chosen by the user for the narrator, the unknown speaker, or a character. It is unavailable for assignment to another role by automatic casting.
+A voice chosen by the user for the narrator, the unknown speaker, or a character. It is unavailable for assignment to another role, whether that assignment is manual or by automatic casting.
+
+**Cast readiness**:
+The check that every speaking role of the book project holds a voice assignment that is available in the current voice catalog and distinct from every other role's. An incomplete readiness names the deficient roles; a stale catalog counts as not checked.
 
 **TTS provider**:
 The synthesis system that produces speech with a voice, such as Edge or Phonon. A voice's identity includes its provider, not only its name.

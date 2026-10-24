@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows.Input;
+using System.Windows.Threading;
 using StoneText.App.Analysis;
 using StoneText.App.Edge;
 using StoneText.App.Workspace;
@@ -37,6 +38,7 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     private readonly IEdgeSpeechProvider _provider;
     private readonly Action<Action> _marshal;
     private readonly IPreviewPlayer _player;
+    private readonly Dispatcher _dispatcher;
 
     private bool _refreshing;
     private bool _isStale;
@@ -63,6 +65,7 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         _provider = provider;
         _marshal = marshal;
         _player = player;
+        _dispatcher = Dispatcher.CurrentDispatcher;
         _player.OpenFailed += message =>
             _marshal(() => PreviewFailed?.Invoke($"Voice preview playback failed: {message}"));
         RefreshCommand = new RelayCommand(
@@ -434,10 +437,23 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     private void RestoreSelection()
     {
         CastingRowViewModel? current = Rows.FirstOrDefault(row => row.IsCurrentChoice);
-        if (_selectedRow == current)
-            return;
         _selectedRow = current;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
+        // A refusal can arrive through a container-level selection (mouse on the row body or
+        // a UIA Select()): the binding's data path reverts on its own, but the selector skips
+        // the container sync for that re-entrant revert, and a raise carrying the equal value
+        // is a binding no-op — the refused row keeps its checked box. Two deferred transfers
+        // that each differ from the current target value (null, then the restored choice) make
+        // the selector re-run both container syncs. Skipped when a newer selection already
+        // moved the picker.
+        _dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            if (_selectedRow != current)
+                return;
+            _selectedRow = null;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
+            _selectedRow = current;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
+        }));
     }
 
     private static string? ProblemFor(CastRole role, CastReadiness readiness) =>

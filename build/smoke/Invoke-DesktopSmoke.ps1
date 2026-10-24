@@ -31,6 +31,16 @@
     stabilizes: it selects one row, renames it through the name editor (ValuePattern), merges
     the two top-ranked rows through the selection checkboxes, and records before/after row
     state, alias unions, ranks, action gating, screenshots, and the worker-stayed-exited proof.
+    CastingManual (opt-in by name, like EdgePreview, because its real BookNLP analysis makes
+    it minutes-scale) drives the manual casting screen end to end: import, real offline
+    analysis, review merge, catalog refresh, narrator/unknown-speaker/character assignments,
+    the reserved-voice refusal, accent-filter toggling with out-of-filter retention, the
+    casting preference editor, and the outage path (stale notice, blocked readiness, retained
+    choices) followed by recovery to "The cast is ready.". Its catalog is NOT the live Edge
+    service: the app has no provider override seam, so the scenario stages the deterministic
+    fixture worker (tests/fixtures/workers/edge_fixture_worker.py) over the bundle's
+    workers/edge/worker.py in its own app copy and dispatches catalog-ok / catalog-outage
+    through a per-spawn control file. The substitution is recorded in the evidence.
     The worker runs the production offline path (HF_HUB_OFFLINE=1 et al.); the
     kernel-enforced network-block proof (no-capability AppContainer) is the opt-in
     ContainerProbe scenario, which needs elevated traverse grants on this repo layout (see
@@ -50,7 +60,7 @@
 [CmdletBinding()]
 param(
     [ValidateSet('ConfigFailure', 'SecondCopy', 'CrashRelease', 'ImportInteraction',
-        'ContainerProbe', 'BookAnalysis', 'AnalysisAssets', 'AnalysisInterrupt', 'EdgePreview', 'All')]
+        'ContainerProbe', 'BookAnalysis', 'AnalysisAssets', 'AnalysisInterrupt', 'EdgePreview', 'CastingManual', 'All')]
     [string]$Scenario = 'All',
     [string]$PublishDir,
     [string]$SmokeRoot,
@@ -2301,6 +2311,553 @@ print(json.dumps({
                     fixture = 'tests/fixtures/audio/preview-fixture.wav (24 kHz mono 16-bit PCM), copied into the smoke temp'
                 })
             }
+            'CastingManual' {
+                # Casting-phase lookups use one client-side filtered walk per lookup: fast, and
+                # only elements genuinely reachable in the live tree.
+                function Find-ElementById {
+                    param([IntPtr]$MainHwnd, [string]$Id)
+                    $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
+                    if ($null -eq $live) { return $null }
+                    foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+                        if ([string]$element.Current.AutomationId -eq $Id) { return $element }
+                    }
+                    return $null
+                }
+
+                function Wait-ElementById {
+                    param([IntPtr]$MainHwnd, [string]$Id, [int]$Seconds = 30)
+                    $until = [DateTime]::UtcNow.AddSeconds($Seconds)
+                    while ([DateTime]::UtcNow -lt $until) {
+                        $element = Find-ElementById $MainHwnd $Id
+                        if ($null -ne $element) { return $element }
+                        Start-Sleep -Milliseconds 300
+                    }
+                    throw "element not reachable through the UIA tree: $Id"
+                }
+
+                function Invoke-ButtonById {
+                    param([IntPtr]$MainHwnd, [string]$Id)
+                    $button = Wait-ElementById $MainHwnd $Id
+                    if (-not $button.Current.IsEnabled) { throw "button is disabled: $Id" }
+                    ($button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+                }
+
+                # Any app MessageBox during casting is an unexpected failure (the mid-session
+                # outage surfaces as the stale notice, never a dialog): fail with its real text.
+                function Read-AppDialogLines {
+                    $dialogHwnd = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
+                    if ($dialogHwnd -eq [IntPtr]::Zero) { return $null }
+                    return (Read-MessageBoxText $dialogHwnd)
+                }
+
+                function Get-CastingRowIds {
+                    param([IntPtr]$MainHwnd)
+                    $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
+                    $ids = @()
+                    if ($null -eq $live) { return ,$ids }
+                    foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+                        $id = [string]$element.Current.AutomationId
+                        if ($id -like 'CastingRow:*') { $ids += $id.Substring('CastingRow:'.Length) }
+                    }
+                    return ,$ids
+                }
+
+                # Settles when the row set is stable across two reads and satisfies the
+                # membership predicate; every call re-walks because filter toggles rebuild rows.
+                function Wait-CastingRows {
+                    param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
+                    $previous = ''
+                    while ([DateTime]::UtcNow -lt $deadline) {
+                        $ids = Get-CastingRowIds $MainHwnd
+                        $joined = ($ids | Sort-Object) -join '|'
+                        if ($joined -ne '' -and $joined -eq $previous -and (& $Predicate $ids)) { return ,$ids }
+                        $previous = $joined
+                        $failureLines = Read-AppDialogLines
+                        if ($null -ne $failureLines) { throw ('unexpected casting failure dialog: ' + ($failureLines -join ' | ')) }
+                        Start-Sleep -Milliseconds 400
+                    }
+                    throw 'casting rows never settled into the expected state.'
+                }
+
+                function Get-RoleRowIds {
+                    param([IntPtr]$MainHwnd)
+                    $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
+                    $ids = @()
+                    if ($null -eq $live) { return ,$ids }
+                    foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+                        $id = [string]$element.Current.AutomationId
+                        if ($id -like 'CastingRoleRow:*') { $ids += $id }
+                    }
+                    return ,$ids
+                }
+
+                function Get-RoleRowState {
+                    param([IntPtr]$MainHwnd, [string]$RoleAutoId)
+                    $row = Find-ElementById $MainHwnd $RoleAutoId
+                    if ($null -eq $row) { return $null }
+                    $assignCondition = New-Object System.Windows.Automation.PropertyCondition(
+                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRoleAssignment')
+                    $assign = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $assignCondition)
+                    $problemCondition = New-Object System.Windows.Automation.PropertyCondition(
+                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRoleProblem')
+                    $problem = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $problemCondition)
+                    $comboCondition = New-Object System.Windows.Automation.PropertyCondition(
+                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRolePreference')
+                    $combo = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $comboCondition)
+                    $preference = ''
+                    if ($null -ne $combo) {
+                        try {
+                            $selection = $combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
+                            if ($selection.Count -ge 1) { $preference = [string]$selection[0].Current.Name }
+                        } catch { $preference = '' }
+                    }
+                    return [ordered]@{
+                        assignment = $(if ($null -ne $assign) { [string]$assign.Current.Name } else { '' })
+                        problem = $(if ($null -ne $problem) { [string]$problem.Current.Name } else { '' })
+                        preference = $preference
+                    }
+                }
+
+                function Wait-RoleAssignment {
+                    param([IntPtr]$MainHwnd, [string]$RoleAutoId, [string]$Expected)
+                    $until = [DateTime]::UtcNow.AddSeconds(15)
+                    $last = ''
+                    while ([DateTime]::UtcNow -lt $until) {
+                        $state = Get-RoleRowState $MainHwnd $RoleAutoId
+                        $last = [string]$state.assignment
+                        if ($last -eq $Expected) { return $last }
+                        Start-Sleep -Milliseconds 300
+                    }
+                    throw "role '$RoleAutoId' assignment never became '$Expected' (last: '$last')."
+                }
+
+                # Role rows are containers of a single-select ListBox with no checkbox: climb
+                # from the labeled row to the first ancestor carrying SelectionItemPattern.
+                function Select-RoleRow {
+                    param([IntPtr]$MainHwnd, [string]$RoleAutoId)
+                    $row = Wait-ElementById $MainHwnd $RoleAutoId
+                    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+                    $node = $row
+                    for ($depth = 0; $depth -lt 10 -and $null -ne $node; $depth++) {
+                        try {
+                            ($node.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
+                            return
+                        } catch {
+                            $node = $walker.GetParent($node)
+                        }
+                    }
+                    throw "no selectable container found for role row $RoleAutoId"
+                }
+
+                function Wait-PickerTitle {
+                    param([IntPtr]$MainHwnd, [string]$RoleDisplayName)
+                    if (-not $RoleDisplayName) { throw 'picker title wait needs a nonempty role display name.' }
+                    $until = [DateTime]::UtcNow.AddSeconds(10)
+                    while ([DateTime]::UtcNow -lt $until) {
+                        $title = Find-ElementById $MainHwnd 'CastingPickerTitle'
+                        if ($null -ne $title -and ([string]$title.Current.Name).Contains($RoleDisplayName)) {
+                            return [string]$title.Current.Name
+                        }
+                        Start-Sleep -Milliseconds 300
+                    }
+                    throw "picker title never named the role '$RoleDisplayName'."
+                }
+
+                function Get-CastingRowState {
+                    param([IntPtr]$MainHwnd, [string]$VoiceId)
+                    $row = Find-ElementById $MainHwnd "CastingRow:$VoiceId"
+                    if ($null -eq $row) { return $null }
+                    $selectCondition = New-Object System.Windows.Automation.PropertyCondition(
+                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowSelect')
+                    $checkbox = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
+                    return [ordered]@{
+                        present = $true
+                        rowName = [string]$row.Current.Name
+                        checkboxPresent = ($null -ne $checkbox)
+                        checkboxEnabled = ($null -ne $checkbox -and $checkbox.Current.IsEnabled)
+                        checked = ($null -ne $checkbox -and [string]($checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState) -eq 'On')
+                    }
+                }
+
+                function Invoke-CastingRowSelect {
+                    param([IntPtr]$MainHwnd, [string]$VoiceId)
+                    $row = Wait-ElementById $MainHwnd "CastingRow:$VoiceId"
+                    $selectCondition = New-Object System.Windows.Automation.PropertyCondition(
+                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowSelect')
+                    $checkbox = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
+                    if ($null -eq $checkbox) { throw "select control not found in casting row $VoiceId" }
+                    if (-not $checkbox.Current.IsEnabled) { throw "select control is disabled for casting row $VoiceId" }
+                    ($checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)).Toggle()
+                }
+
+                # The reserved-voice refusal has two surfaces: the disabled select control, and
+                # the view model's restore when a container-level selection still slips
+                # through. Both attempts and the post-state are recorded.
+                function Attempt-SelectReservedRow {
+                    param([IntPtr]$MainHwnd, [string]$VoiceId)
+                    $row = Wait-ElementById $MainHwnd "CastingRow:$VoiceId"
+                    $selectCondition = New-Object System.Windows.Automation.PropertyCondition(
+                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowSelect')
+                    $checkbox = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
+                    $result = [ordered]@{
+                        voiceId = $VoiceId
+                        checkboxPresent = ($null -ne $checkbox)
+                        checkboxDisabled = ($null -ne $checkbox -and -not $checkbox.Current.IsEnabled)
+                        toggleThrew = $false
+                        toggleError = ''
+                        containerSelectAttempted = $false
+                    }
+                    if ($null -eq $checkbox) { return $result }
+                    try {
+                        ($checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)).Toggle()
+                        Start-Sleep -Milliseconds 400
+                    } catch {
+                        $result.toggleThrew = $true
+                        $result.toggleError = $_.Exception.GetType().Name + ': ' + [string]$_.Exception.Message
+                    }
+                    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
+                    $node = $walker.GetParent($row)
+                    for ($depth = 0; $depth -lt 10 -and $null -ne $node; $depth++) {
+                        try {
+                            ($node.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
+                            $result.containerSelectAttempted = $true
+                            break
+                        } catch {
+                            $node = $walker.GetParent($node)
+                        }
+                    }
+                    Start-Sleep -Milliseconds 600
+                    return $result
+                }
+
+                function Set-FilterToggle {
+                    param([IntPtr]$MainHwnd, [string]$AutomationId, [bool]$Want)
+                    $checkbox = Wait-ElementById $MainHwnd $AutomationId
+                    $toggle = $checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
+                    if (([string]$toggle.Current.ToggleState -eq 'On') -ne $Want) {
+                        $toggle.Toggle()
+                        Start-Sleep -Milliseconds 400
+                    }
+                }
+
+                function Read-ReadinessText {
+                    param([IntPtr]$MainHwnd)
+                    $element = Find-ElementById $MainHwnd 'CastingReadiness'
+                    if ($null -eq $element) { return '' }
+                    return [string]$element.Current.Name
+                }
+
+                function Read-StaleNotice {
+                    param([IntPtr]$MainHwnd)
+                    $element = Find-ElementById $MainHwnd 'CastingStaleNotice'
+                    if ($null -eq $element) { return '' }
+                    return [string]$element.Current.Name
+                }
+
+                function Wait-ReadinessText {
+                    param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
+                    while ([DateTime]::UtcNow -lt $deadline) {
+                        $text = Read-ReadinessText $MainHwnd
+                        if (& $Predicate $text) { return $text }
+                        $failureLines = Read-AppDialogLines
+                        if ($null -ne $failureLines) { throw ('unexpected failure dialog while waiting on readiness: ' + ($failureLines -join ' | ')) }
+                        Start-Sleep -Milliseconds 400
+                    }
+                    throw "readiness never reached the expected state (last: '$(Read-ReadinessText $MainHwnd)')."
+                }
+
+                # The character's preference editor: expand the row's combo, pick by name,
+                # collapse. The popup realizes its items only while expanded.
+                function Set-RolePreference {
+                    param([IntPtr]$MainHwnd, [string]$RoleAutoId, [string]$Choice)
+                    $row = Wait-ElementById $MainHwnd $RoleAutoId
+                    $comboCondition = New-Object System.Windows.Automation.PropertyCondition(
+                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRolePreference')
+                    $combo = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $comboCondition)
+                    if ($null -eq $combo) { throw "preference combo not found in $RoleAutoId" }
+                    $expand = $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
+                    $expand.Expand()
+                    Start-Sleep -Milliseconds 400
+                    try {
+                        $nameCondition = New-Object System.Windows.Automation.PropertyCondition(
+                            [System.Windows.Automation.AutomationElement]::NameProperty, $Choice)
+                        $item = $combo.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
+                        if ($null -eq $item) { throw "preference choice '$Choice' not offered in $RoleAutoId" }
+                        ($item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
+                    } finally {
+                        Start-Sleep -Milliseconds 300
+                        try { $expand.Collapse() } catch { }
+                    }
+                }
+
+                # The control file the staged dispatcher reads per one-shot worker spawn: the
+                # outage path flips it mid-session, product code untouched.
+                function Set-FixtureMode {
+                    param([string]$Mode)
+                    Set-Content -Path $job.WorkerModeFile -Value $Mode -Encoding Ascii
+                    $steps.Add(@{ step = 'fixture-mode-set'; mode = $Mode })
+                }
+
+                $window = Get-MainWindow
+                $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-main-empty'
+                Import-EpubThroughPicker $window $job.BookStem
+
+                # Narrator and unknown speaker exist before any analysis; no character yet.
+                $readyBefore = Wait-ReadinessText $mainHwnd { param($text) $text -like 'Not ready:*' }
+                $steps.Add(@{ step = 'readiness-before-analysis'; text = $readyBefore })
+
+                Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
+                $steps.Add(@{ step = 'analyze-clicked' })
+                $workers = Wait-WorkerPythonAlive
+                $steps.Add(@{ step = 'worker-python-running'; workers = $workers })
+
+                # Wait for the ranked review to stabilize (two identical reads), then merge
+                # every character row into one so the cast is completable with the fixture's
+                # five assignable voices regardless of how many rows the model ranked.
+                $rows = $null
+                $previousRows = ''
+                while ([DateTime]::UtcNow -lt $deadline) {
+                    $liveWindow = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
+                    $names = Get-ReviewRowsOnce $liveWindow
+                    $joined = $names -join "`n"
+                    if ($names.Count -ge 1 -and $joined -eq $previousRows) { $rows = $names; break }
+                    $previousRows = $joined
+                    Start-Sleep -Seconds 3
+                }
+                if ($null -eq $rows) { throw 'Review rows never stabilized.' }
+                $steps.Add(@{ step = 'review-rows'; rows = $rows })
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-review-rows'
+
+                $analysisRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -ge 1 }
+                $steps.Add(@{ step = 'review-row-state'; count = $analysisRows.Count })
+                $mergedRows = $analysisRows
+                if ($analysisRows.Count -ge 2) {
+                    foreach ($row in $analysisRows) { Set-ReviewRowSelected $mainHwnd $row.rowId $true }
+                    $gates = Wait-EditButtonState $mainHwnd $false $true
+                    $steps.Add(@{ step = 'merge-gates'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
+                    Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'MergeReviewButton'
+                    $mergedRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -eq 1 }
+                }
+                $steps.Add(@{
+                    step = 'review-merged'
+                    rowsBefore = $analysisRows.Count
+                    rowsAfter = $mergedRows.Count
+                    survivorId = $(if ($mergedRows.Count -ge 1) { [string]$mergedRows[0].characterId } else { '' })
+                })
+                $steps.Add(@{ step = 'worker-exited-before-casting'; workerGone = (Wait-WorkerPythonGone 90) })
+
+                # The cast: narrator + unknown speaker always, the merged survivor as the
+                # character role.
+                $roleIds = @()
+                while ([DateTime]::UtcNow -lt $deadline) {
+                    $roleIds = Get-RoleRowIds $mainHwnd
+                    if ($roleIds.Count -ge 3) { break }
+                    Start-Sleep -Milliseconds 400
+                }
+                if ($roleIds.Count -lt 3) { throw "expected at least three cast role rows, found $($roleIds.Count)." }
+                $narratorId = 'CastingRoleRow:narrator'
+                $unknownId = 'CastingRoleRow:unknown-speaker'
+                $characterId = @($roleIds | Where-Object { $_ -ne $narratorId -and $_ -ne $unknownId })[0]
+                # The role row's label text does not surface as a UIA Name; the merged
+                # survivor's display name is the same workflow value the picker title shows.
+                $characterName = if ($mergedRows.Count -ge 1 -and $mergedRows[0].parsed) { [string]$mergedRows[0].parsed.name } else { '' }
+                $steps.Add(@{ step = 'cast-roles'; roleRowIds = $roleIds; characterRowId = $characterId; characterName = $characterName })
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-roles'
+
+                $readyNoCatalog = Read-ReadinessText $mainHwnd
+                $steps.Add(@{ step = 'readiness-before-catalog'; text = $readyNoCatalog })
+
+                Set-FixtureMode 'catalog-ok'
+                Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
+                $freshIds = Wait-CastingRows $mainHwnd { param($ids) @($ids | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural' }).Count -eq 3 -and @($ids | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural', 'xx-XX-NoGenderNeural' }).Count -eq 0 }
+                $staleAfterFresh = Read-StaleNotice $mainHwnd
+                $steps.Add(@{
+                    step = 'catalog-fresh'
+                    uiVoiceIds = $freshIds
+                    staleNotice = $staleAfterFresh
+                    readiness = (Read-ReadinessText $mainHwnd)
+                })
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-catalog-fresh'
+
+                # Narrator takes the US voice.
+                Select-RoleRow $mainHwnd $narratorId
+                $pickerTitle = Wait-PickerTitle $mainHwnd 'Narrator'
+                $steps.Add(@{ step = 'narrator-picker'; title = $pickerTitle })
+                Invoke-CastingRowSelect $mainHwnd 'en-US-AriaNeural'
+                $narratorAssignment = Wait-RoleAssignment $mainHwnd $narratorId 'en-US-AriaNeural (edge)'
+                $steps.Add(@{ step = 'narrator-assigned'; assignment = $narratorAssignment })
+
+                # Unknown speaker takes the UK male voice.
+                Select-RoleRow $mainHwnd $unknownId
+                $pickerTitle = Wait-PickerTitle $mainHwnd 'Unknown speaker'
+                $steps.Add(@{ step = 'unknown-picker'; title = $pickerTitle })
+                Invoke-CastingRowSelect $mainHwnd 'en-GB-RyanNeural'
+                $unknownAssignment = Wait-RoleAssignment $mainHwnd $unknownId 'en-GB-RyanNeural (edge)'
+                $steps.Add(@{ step = 'unknown-assigned'; assignment = $unknownAssignment })
+
+                # Reservation: the narrator's Aria is crossed out and unselectable for the
+                # unknown speaker. The strikethrough is the visual rendering; the observable
+                # contract is the disabled select control plus the refused selection.
+                $reservation = Attempt-SelectReservedRow $mainHwnd 'en-US-AriaNeural'
+                $ariaAfter = Get-CastingRowState $mainHwnd 'en-US-AriaNeural'
+                $ryanAfter = Get-CastingRowState $mainHwnd 'en-GB-RyanNeural'
+                $unknownAfter = Get-RoleRowState $mainHwnd $unknownId
+                $reservation.ownerVoiceId = 'en-GB-RyanNeural'
+                $reservation.ownerStillChecked = [bool]$ryanAfter.checked
+                $reservation.attemptedStillUnchecked = -not [bool]$ariaAfter.checked
+                $reservation.assignmentUnchanged = ([string]$unknownAfter.assignment -eq 'en-GB-RyanNeural (edge)')
+                $steps.Add(@{ step = 'reservation-attempt'; state = $reservation })
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-reserved-crossing'
+
+                # The container-level select moves the ListBox selection even for a pick the
+                # workflow refused: the assignment stays with the saved voice while the visual
+                # selection rests on the attempted row until the next selection change. A role
+                # switch round-trip rebuilds the picker rows, so the post-round-trip checkbox
+                # states are the honest per-role view; both readings are recorded.
+                Select-RoleRow $mainHwnd $narratorId
+                Wait-PickerTitle $mainHwnd 'Narrator' | Out-Null
+                Select-RoleRow $mainHwnd $unknownId
+                Wait-PickerTitle $mainHwnd 'Unknown speaker' | Out-Null
+                $ariaClean = Get-CastingRowState $mainHwnd 'en-US-AriaNeural'
+                $ryanClean = Get-CastingRowState $mainHwnd 'en-GB-RyanNeural'
+                $reservation.ariaUncheckedAfterRoleRoundTrip = -not [bool]$ariaClean.checked
+                $reservation.ryanCheckedAfterRoleRoundTrip = [bool]$ryanClean.checked
+                $reservation.ariaStillDisabled = -not [bool]$ariaClean.checkboxEnabled
+                $steps.Add(@{
+                    step = 'reservation-clean-state'
+                    ariaUnchecked = $reservation.ariaUncheckedAfterRoleRoundTrip
+                    ryanChecked = $reservation.ryanCheckedAfterRoleRoundTrip
+                    ariaStillDisabled = $reservation.ariaStillDisabled
+                })
+
+                # Character role: set the casting preference, then take an Other-accent voice,
+                # which requires broadening the default US+UK filter first.
+                Select-RoleRow $mainHwnd $characterId
+                $pickerTitle = Wait-PickerTitle $mainHwnd $characterName
+                $steps.Add(@{ step = 'character-picker'; title = $pickerTitle })
+                Set-RolePreference $mainHwnd $characterId 'Female'
+                Start-Sleep -Milliseconds 500
+                $preferenceSet = ([string](Get-RoleRowState $mainHwnd $characterId).preference)
+                $steps.Add(@{ step = 'character-preference'; set = 'Female'; readback = $preferenceSet })
+
+                Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $true
+                $otherOnIds = Wait-CastingRows $mainHwnd { param($ids) @($ids | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural', 'xx-XX-NoGenderNeural' }).Count -eq 3 }
+                $steps.Add(@{ step = 'filter-other-on'; uiVoiceIds = $otherOnIds })
+                Invoke-CastingRowSelect $mainHwnd 'en-AU-NatashaNeural'
+                $characterAssignment = Wait-RoleAssignment $mainHwnd $characterId 'en-AU-NatashaNeural (edge)'
+                $steps.Add(@{ step = 'character-assigned'; assignment = $characterAssignment })
+
+                # All roles hold distinct voices against a fresh catalog: the cast is ready.
+                $readyFirst = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
+                $steps.Add(@{ step = 'first-ready'; readinessText = $readyFirst })
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-ready-first'
+
+                # Narrowing the filter hides only unowned off-filter rows: the UK shutdown
+                # drops the unowned deprecated Sonia but keeps both reserved voices visible
+                # (and unselectable — they are reserved for other roles, so they read
+                # unchecked and disabled for the active character), and the readiness verdict
+                # is untouched.
+                Set-FilterToggle $mainHwnd 'CastingFilterUkAccent' $false
+                $ukOffIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -notcontains 'en-GB-SoniaNeural') -and @($ids -contains 'en-GB-RyanNeural') -and @($ids -contains 'en-US-AriaNeural') }
+                $ryanUkOff = Get-CastingRowState $mainHwnd 'en-GB-RyanNeural'
+                $ariaUkOff = Get-CastingRowState $mainHwnd 'en-US-AriaNeural'
+                $readinessUkOff = Read-ReadinessText $mainHwnd
+                $steps.Add(@{
+                    step = 'filter-uk-off'
+                    uiVoiceIds = $ukOffIds
+                    soniaHidden = (@($ukOffIds) -notcontains 'en-GB-SoniaNeural')
+                    ryanKeptVisible = [bool]$ryanUkOff.present
+                    ariaKeptVisible = [bool]$ariaUkOff.present
+                    ryanUnselectable = -not [bool]$ryanUkOff.checkboxEnabled
+                    ariaUnselectable = -not [bool]$ariaUkOff.checkboxEnabled
+                    readinessUnchanged = ($readinessUkOff -eq 'The cast is ready.')
+                })
+                Set-FilterToggle $mainHwnd 'CastingFilterUkAccent' $true
+                $ukOnIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -contains 'en-GB-SoniaNeural') }
+                $ukOnNatasha = Get-CastingRowState $mainHwnd 'en-AU-NatashaNeural'
+                $steps.Add(@{
+                    step = 'filter-uk-on'
+                    uiVoiceIds = $ukOnIds
+                    soniaRestored = (@($ukOnIds) -contains 'en-GB-SoniaNeural')
+                    ownChoiceStillChecked = [bool]$ukOnNatasha.checked
+                })
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-filter-uk-off'
+
+                # Out-of-filter saved choice: switching Other accents off hides the unowned
+                # off-filter voices but keeps the character's own choice selected and counted.
+                Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $false
+                $otherOffIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -notcontains 'de-DE-KatjaNeural') -and @($ids -notcontains 'xx-XX-NoGenderNeural') -and @($ids -contains 'en-AU-NatashaNeural') }
+                $natashaOtherOff = Get-CastingRowState $mainHwnd 'en-AU-NatashaNeural'
+                $characterOtherOff = Get-RoleRowState $mainHwnd $characterId
+                $readinessOtherOff = Read-ReadinessText $mainHwnd
+                $steps.Add(@{
+                    step = 'filter-other-off'
+                    uiVoiceIds = $otherOffIds
+                    ownChoiceKept = [bool]$natashaOtherOff.checked
+                    assignmentRetained = ([string]$characterOtherOff.assignment -eq 'en-AU-NatashaNeural (edge)')
+                    readinessUnchanged = ($readinessOtherOff -eq 'The cast is ready.')
+                })
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-filter-other-off'
+
+                # Outage: the fixture dispatches catalog-outage on the next spawn, so the
+                # refresh keeps the last catalog stale-marked, blocks readiness, and keeps
+                # every choice and reservation visible.
+                Set-FixtureMode 'catalog-outage'
+                Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
+                $outageReady = Wait-ReadinessText $mainHwnd { param($text) $text -like 'Not ready:*' }
+                $outageStale = ''
+                $outageAssignments = $null
+                $outageRows = $null
+                $ariaOutage = $null
+                while ([DateTime]::UtcNow -lt $deadline) {
+                    $outageStale = Read-StaleNotice $mainHwnd
+                    if ($outageStale.Length -gt 0) { break }
+                    Start-Sleep -Milliseconds 400
+                }
+                if ($outageStale.Length -eq 0) { throw "stale notice never appeared after the outage refresh (readiness: '$outageReady')." }
+                $outageAssignments = [ordered]@{
+                    narrator = [string](Get-RoleRowState $mainHwnd $narratorId).assignment
+                    unknown = [string](Get-RoleRowState $mainHwnd $unknownId).assignment
+                    character = [string](Get-RoleRowState $mainHwnd $characterId).assignment
+                }
+                $outageRows = Get-CastingRowIds $mainHwnd
+                $ariaOutage = Get-CastingRowState $mainHwnd 'en-US-AriaNeural'
+                $steps.Add(@{
+                    step = 'stale-outage'
+                    staleNotice = $outageStale
+                    readinessText = $outageReady
+                    assignments = $outageAssignments
+                    uiVoiceIds = $outageRows
+                    reservedStillBlocked = [bool]$ariaOutage.checkboxEnabled -eq $false
+                })
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-stale-outage'
+
+                # Recovery: catalog-ok again, the refresh lands fresh, the stale notice
+                # clears, and readiness completes to the ready verdict.
+                Set-FixtureMode 'catalog-ok'
+                Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
+                $restoredIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -contains 'en-GB-SoniaNeural') }
+                $restoreStale = ''
+                while ([DateTime]::UtcNow -lt $deadline) {
+                    $restoreStale = Read-StaleNotice $mainHwnd
+                    if ($restoreStale.Length -eq 0) { break }
+                    Start-Sleep -Milliseconds 400
+                }
+                $restoredReady = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
+                $preferenceFinal = ([string](Get-RoleRowState $mainHwnd $characterId).preference)
+                $steps.Add(@{
+                    step = 'restored-ready'
+                    uiVoiceIds = $restoredIds
+                    staleNotice = $restoreStale
+                    readinessText = $restoredReady
+                    preferenceReadback = $preferenceFinal
+                })
+                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-ready-final'
+
+                ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
+                $steps.Add(@{ step = 'window-closed' })
+            }
         }
         @{ ok = $true; steps = $steps } | ConvertTo-Json -Depth 10 | Set-Content -Path $job.ResultFile -Encoding UTF8
     } catch {
@@ -3036,6 +3593,189 @@ foreach ($scenario in $scenarios) {
                     Remove-Item $appDir -Recurse -Force -ErrorAction SilentlyContinue
                 }
             }
+            'CastingManual' {
+                # Fresh app copy per run; the deterministic fixture edge worker is staged OVER
+                # the bundle's real worker script because the app hardcodes that path and has
+                # no provider override seam. This scenario's catalog is therefore the
+                # deterministic fixture, never the live Edge service; the evidence says so.
+                $appDir = Join-Path $SmokeRoot 'casting-app'
+                New-Item -ItemType Directory -Force -Path $appDir | Out-Null
+                Invoke-SmokeRobocopy -Name 'casting app staging' -ArgumentList @(
+                    $PublishDir, $appDir,
+                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+                if (-not (Test-Path (Join-Path $appDir 'runtime/booknlp/python.exe'))) {
+                    throw "publish output has no staged BookNLP bundle; run build/Invoke-Checks.ps1 -Mode Publish first."
+                }
+                $edgeWorkerDir = Join-Path $appDir 'workers/edge'
+                $fixtureWorkerSource = Join-Path $repo 'tests/fixtures/workers/edge_fixture_worker.py'
+                if (-not (Test-Path $fixtureWorkerSource)) { throw "fixture worker missing: $fixtureWorkerSource" }
+                Copy-Item $fixtureWorkerSource (Join-Path $edgeWorkerDir 'edge_fixture_worker.py') -Force
+                # Per-spawn control file: the app launches the worker script with no arguments,
+                # so a file read at each one-shot spawn is the minimal deterministic way to
+                # flip catalog-ok / catalog-outage mid-session. Test infrastructure only.
+                @'
+"""Smoke-only dispatcher over the deterministic fixture edge worker.
+
+Staged by the CastingManual smoke scenario in place of the production worker script: the
+application launches the worker with no arguments, so a mode control file read at each
+one-shot spawn is the deterministic catalog-ok / catalog-outage switch.
+"""
+import os
+import runpy
+import sys
+
+_here = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, _here)
+with open(os.path.join(_here, "smoke-mode.txt"), "r", encoding="ascii") as _handle:
+    _mode = _handle.read().strip() or "catalog-ok"
+print("fixture edge worker dispatcher: mode %s" % _mode, file=sys.stderr, flush=True)
+sys.argv = [sys.argv[0], "--mode", _mode]
+runpy.run_path(os.path.join(_here, "edge_fixture_worker.py"), run_name="__main__")
+'@ | Set-Content -Path (Join-Path $edgeWorkerDir 'worker.py') -Encoding Ascii
+                $modeFile = Join-Path $edgeWorkerDir 'smoke-mode.txt'
+                Set-Content -Path $modeFile -Value 'catalog-ok' -Encoding Ascii
+
+                $dataRoot = Join-Path $SmokeRoot 'casting-data'
+                if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
+                New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
+                $bookInfo = New-WholeBookEpub -BookDir (Join-Path $SmokeRoot 'books') -LaunchDir (Join-Path $SmokeRoot 'book-launch')
+
+                $app = Start-StoneText -DesktopName '' -AppDir $appDir -DataRoot $dataRoot -Tag 'casting-manual' `
+                    -WorkingDirectory (Join-Path $SmokeRoot 'book-launch')
+                try {
+                    $job = Invoke-WorkerOnDesktop -WorkerArgs @{
+                        Scenario = 'CastingManual'; ProcessId = $app.Pid; TimeoutSeconds = 540
+                        AppDir = $appDir; DataRoot = $dataRoot; BookStem = 'alice-tome1'
+                        WorkerModeFile = $modeFile
+                    } -DesktopName ''
+                    $exitCode = Wait-Exit -App $app -TimeoutSeconds 30
+
+                    $freshStep = @($job.steps | Where-Object { $_.step -eq 'catalog-fresh' })[0]
+                    $rolesStep = @($job.steps | Where-Object { $_.step -eq 'cast-roles' })[0]
+                    $readyNoCatalogStep = @($job.steps | Where-Object { $_.step -eq 'readiness-before-catalog' })[0]
+                    $readyBeforeStep = @($job.steps | Where-Object { $_.step -eq 'readiness-before-analysis' })[0]
+                    $narratorStep = @($job.steps | Where-Object { $_.step -eq 'narrator-assigned' })[0]
+                    $unknownStep = @($job.steps | Where-Object { $_.step -eq 'unknown-assigned' })[0]
+                    $characterStep = @($job.steps | Where-Object { $_.step -eq 'character-assigned' })[0]
+                    $preferenceStep = @($job.steps | Where-Object { $_.step -eq 'character-preference' })[0]
+                    $reservationStep = @($job.steps | Where-Object { $_.step -eq 'reservation-attempt' })[0]
+                    $otherOnStep = @($job.steps | Where-Object { $_.step -eq 'filter-other-on' })[0]
+                    $ukOffStep = @($job.steps | Where-Object { $_.step -eq 'filter-uk-off' })[0]
+                    $ukOnStep = @($job.steps | Where-Object { $_.step -eq 'filter-uk-on' })[0]
+                    $otherOffStep = @($job.steps | Where-Object { $_.step -eq 'filter-other-off' })[0]
+                    $firstReadyStep = @($job.steps | Where-Object { $_.step -eq 'first-ready' })[0]
+                    $outageStep = @($job.steps | Where-Object { $_.step -eq 'stale-outage' })[0]
+                    $restoredStep = @($job.steps | Where-Object { $_.step -eq 'restored-ready' })[0]
+                    $mergedStep = @($job.steps | Where-Object { $_.step -eq 'review-merged' })[0]
+                    $workerGoneStep = @($job.steps | Where-Object { $_.step -eq 'worker-exited-before-casting' })[0]
+
+                    $assignmentsRetained =
+                        ([string]$outageStep.assignments.narrator -eq 'en-US-AriaNeural (edge)') -and
+                        ([string]$outageStep.assignments.unknown -eq 'en-GB-RyanNeural (edge)') -and
+                        ([string]$outageStep.assignments.character -eq 'en-AU-NatashaNeural (edge)')
+
+                    $orphanPids = @(Get-WorkerPythonPids -AppDir $appDir)
+                    $report.scenarios.CastingManual = [ordered]@{
+                        book = $bookInfo
+                        appPath = $appDir
+                        release = [ordered]@{
+                            stoneTextDllLastWriteUtc = (Get-Item (Join-Path $PublishDir 'StoneText.dll')).LastWriteTimeUtc.ToString('o')
+                        }
+                        catalog = [ordered]@{
+                            mechanism = 'deterministic fixture worker staged over workers/edge/worker.py in this scenario''s app copy; the live Edge service was NOT exercised'
+                            fixtureWorker = 'tests/fixtures/workers/edge_fixture_worker.py'
+                            modeControl = 'workers/edge/smoke-mode.txt read per one-shot worker spawn (catalog-ok / catalog-outage)'
+                            fixtureStaged = ((Test-Path (Join-Path $edgeWorkerDir 'edge_fixture_worker.py')) -and (Test-Path $modeFile))
+                            sourceRevision = 'fixture-edge-tts 1.0'
+                            uiVoiceIdsFresh = $freshStep.uiVoiceIds
+                            staleNoticeAfterFresh = [string]$freshStep.staleNotice
+                        }
+                        analysis = [ordered]@{
+                            reviewRowsAfterAnalysis = [int]$mergedStep.rowsBefore
+                            rowsMergedAway = ([int]$mergedStep.rowsBefore - [int]$mergedStep.rowsAfter)
+                            survivorRowId = [string]$mergedStep.survivorId
+                            workerExitedBeforeCasting = [bool]$workerGoneStep.workerGone
+                        }
+                        roles = [ordered]@{
+                            roleRowIds = $rolesStep.roleRowIds
+                            characterRowId = [string]$rolesStep.characterRowId
+                            characterName = [string]$rolesStep.characterName
+                            narratorAssignment = [string]$narratorStep.assignment
+                            unknownAssignment = [string]$unknownStep.assignment
+                            characterAssignment = [string]$characterStep.assignment
+                            narratorAssigned = ([string]$narratorStep.assignment -eq 'en-US-AriaNeural (edge)')
+                            unknownAssigned = ([string]$unknownStep.assignment -eq 'en-GB-RyanNeural (edge)')
+                            characterAssigned = ([string]$characterStep.assignment -eq 'en-AU-NatashaNeural (edge)')
+                            readinessBeforeAnalysis = [string]$readyBeforeStep.text
+                            readinessBeforeCatalog = [string]$readyNoCatalogStep.text
+                        }
+                        preference = [ordered]@{
+                            set = [string]$preferenceStep.set
+                            readback = [string]$preferenceStep.readback
+                            committed = ([string]$preferenceStep.readback -eq [string]$preferenceStep.set)
+                        }
+                        reservation = [ordered]@{
+                            attemptedVoiceId = [string]$reservationStep.state.voiceId
+                            ownerVoiceId = [string]$reservationStep.state.ownerVoiceId
+                            checkboxDisabled = [bool]$reservationStep.state.checkboxDisabled
+                            toggleThrew = [bool]$reservationStep.state.toggleThrew
+                            toggleError = [string]$reservationStep.state.toggleError
+                            containerSelectAttempted = [bool]$reservationStep.state.containerSelectAttempted
+                            visualSelectionAfterForcedSelect = [ordered]@{
+                                attemptedRowChecked = -not [bool]$reservationStep.state.attemptedStillUnchecked
+                                ownerRowChecked = [bool]$reservationStep.state.ownerStillChecked
+                            }
+                            assignmentUnchanged = [bool]$reservationStep.state.assignmentUnchanged
+                            ariaUncheckedAfterRoleRoundTrip = [bool]$reservationStep.state.ariaUncheckedAfterRoleRoundTrip
+                            ryanCheckedAfterRoleRoundTrip = [bool]$reservationStep.state.ryanCheckedAfterRoleRoundTrip
+                            ariaStillDisabled = [bool]$reservationStep.state.ariaStillDisabled
+                            refused = (
+                                [bool]$reservationStep.state.checkboxDisabled -and
+                                [bool]$reservationStep.state.assignmentUnchanged -and
+                                [bool]$reservationStep.state.ariaUncheckedAfterRoleRoundTrip -and
+                                [bool]$reservationStep.state.ryanCheckedAfterRoleRoundTrip -and
+                                [bool]$reservationStep.state.ariaStillDisabled)
+                        }
+                        filter = [ordered]@{
+                            defaultOffered = $freshStep.uiVoiceIds
+                            otherOnRevealed = (@($otherOnStep.uiVoiceIds) -contains 'en-AU-NatashaNeural')
+                            ukOffVoiceIds = $ukOffStep.uiVoiceIds
+                            ukOffHidUnowned = [bool]$ukOffStep.soniaHidden
+                            ukOffKeptReserved = ([bool]$ukOffStep.ryanKeptVisible -and [bool]$ukOffStep.ariaKeptVisible -and [bool]$ukOffStep.ryanUnselectable -and [bool]$ukOffStep.ariaUnselectable)
+                            ukOffReadinessUnchanged = [bool]$ukOffStep.readinessUnchanged
+                            ukOnRestored = [bool]$ukOnStep.soniaRestored
+                            ukOnOwnChoiceStillChecked = [bool]$ukOnStep.ownChoiceStillChecked
+                            otherOffVoiceIds = $otherOffStep.uiVoiceIds
+                            otherOffKeptOwnChoice = ([bool]$otherOffStep.ownChoiceKept -and [bool]$otherOffStep.assignmentRetained)
+                            otherOffReadinessUnchanged = [bool]$otherOffStep.readinessUnchanged
+                        }
+                        readiness = [ordered]@{
+                            beforeCatalog = [string]$readyNoCatalogStep.text
+                            afterAssignments = [string]$firstReadyStep.readinessText
+                        }
+                        outage = [ordered]@{
+                            staleNoticePresent = ([string]$outageStep.staleNotice).Length -gt 0
+                            staleNoticeText = [string]$outageStep.staleNotice
+                            readinessBlocked = (([string]$outageStep.readinessText) -like 'Not ready:*')
+                            readinessText = [string]$outageStep.readinessText
+                            assignmentsRetained = $assignmentsRetained
+                            reservedStillBlocked = [bool]$outageStep.reservedStillBlocked
+                            rowsRetained = ((@($outageStep.uiVoiceIds) -contains 'en-US-AriaNeural') -and (@($outageStep.uiVoiceIds) -contains 'en-GB-RyanNeural') -and (@($outageStep.uiVoiceIds) -contains 'en-AU-NatashaNeural'))
+                        }
+                        restore = [ordered]@{
+                            staleNoticeCleared = ([string]$restoredStep.staleNotice -eq '')
+                            readyText = [string]$restoredStep.readinessText
+                            preferencePersisted = ([string]$restoredStep.preferenceReadback -eq 'Female')
+                        }
+                        worker = $job
+                        exitCode = $exitCode
+                        noOrphanWorkers = ($orphanPids.Count -eq 0)
+                    }
+                } finally {
+                    Stop-App $app
+                    Remove-Item $appDir -Recurse -Force -ErrorAction SilentlyContinue
+                }
+            }
         }
     } finally {
         [StoneTextSmoke.Launcher]::CloseDesktopHandle($desktopHandle)
@@ -3122,6 +3862,30 @@ foreach ($key in $report.scenarios.Keys) {
                 -and ($format.frames -gt 0) -and ($format.headerSampleRateHz -eq 24000) `
                 -and ($format.headerChannelMode -eq 'mono') -and ($format.headerBitrateBps -eq 96000) `
                 -and ($format.arithmeticBitrateBps -ge 94000) -and ($format.arithmeticBitrateBps -le 98000) `
+                -and $data.noOrphanWorkers
+        }
+        'CastingManual' {
+            $roles = $data.roles
+            $reservation = $data.reservation
+            $filter = $data.filter
+            $readiness = $data.readiness
+            $outage = $data.outage
+            $restore = $data.restore
+            $ok = $data.worker.ok -and $data.exitCode -eq 0 `
+                -and $data.catalog.fixtureStaged -and ($data.catalog.staleNoticeAfterFresh -eq '') `
+                -and $data.analysis.workerExitedBeforeCasting `
+                -and $roles.narratorAssigned -and $roles.unknownAssigned -and $roles.characterAssigned `
+                -and $data.preference.committed `
+                -and $reservation.checkboxDisabled -and $reservation.refused `
+                -and $filter.otherOnRevealed -and $filter.ukOffHidUnowned -and $filter.ukOffKeptReserved `
+                -and $filter.ukOffReadinessUnchanged -and $filter.ukOnRestored -and $filter.ukOnOwnChoiceStillChecked `
+                -and $filter.otherOffKeptOwnChoice -and $filter.otherOffReadinessUnchanged `
+                -and ($readiness.beforeCatalog -like 'Not ready:*') `
+                -and ($readiness.afterAssignments -eq 'The cast is ready.') `
+                -and $outage.staleNoticePresent -and $outage.readinessBlocked -and $outage.assignmentsRetained `
+                -and $outage.reservedStillBlocked -and $outage.rowsRetained `
+                -and $restore.staleNoticeCleared -and ($restore.readyText -eq 'The cast is ready.') `
+                -and $restore.preferencePersisted `
                 -and $data.noOrphanWorkers
         }
     }

@@ -2,6 +2,23 @@
 
 Closed investigations moved out of `AGENTS.md` so the guide holds rules only. These are records, not instructions — do not re-debug per their conclusions.
 
+## Picker selection desync on refused container-level selection (resolved 2026-10-24, do not re-debug)
+
+The casting picker's select checkbox is bound TwoWay to `ListBoxItem.IsSelected`, and the
+ListBox's `SelectedItem` is TwoWay-bound to `CastingViewModel.SelectedRow`. When a selection
+enters through the container (mouse on the row body, or a UIA `SelectionItemPattern.Select()`)
+and the workflow refuses the voice, the data path reverts on its own, but the selector skips the
+container sync for that re-entrant revert: the refused row keeps a checked box and the owner's
+box reads unchecked, while `SelectedItem`/assignment/readiness are already correct. Facts
+verified by a contained WPF repro on 2026-10-24, so nobody has to rediscover them: a raise
+carrying an equal value is a binding no-op (cannot re-sync), a synchronous raise is swallowed
+inside the in-flight update, and only two deferred transfers whose values each differ from the
+target's current value (null, then the restored choice) make the selector re-run both container
+syncs. `CastingViewModel.RestoreSelection` implements exactly that; the `CastingManual` smoke's
+`reservation.visualSelectionAfterForcedSelect` field proves it on the real app (reserved row
+unchecked, owner row checked after a forced select). A later real selection change also heals
+the container layer, which is why the desync was invisible in earlier states.
+
 ## AppContainer network-block (issue #17 smoke): known state, do not re-debug
 
 The opt-in smoke scenario `build/smoke/Invoke-DesktopSmoke.ps1 -Scenario ContainerProbe` proves

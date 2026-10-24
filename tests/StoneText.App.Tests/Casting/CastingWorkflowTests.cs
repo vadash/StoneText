@@ -221,6 +221,30 @@ public sealed class CastingWorkflowTests
     }
 
     [Fact]
+    public async Task A_first_fetch_outage_fails_visibly_with_no_catalog_to_keep()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("casting-first-fetch-failure");
+        var player = new StubPlayer();
+        var provider = new EdgeProvider(FixtureOptions("catalog-outage"));
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
+        var casting = new CastingViewModel(workflow, provider, MarshalInline, player);
+        string? failure = null;
+        casting.RefreshFailed += message => failure = message;
+
+        await casting.RefreshAsync();
+
+        // No catalog existed to keep: the failure surfaces with the provider's reason (the app
+        // shows it as a dialog), nothing reads as a stale success, and the picker stays empty.
+        Assert.False(casting.IsStale);
+        Assert.Empty(casting.StaleNotice);
+        Assert.Empty(casting.Rows);
+        Assert.Null(workflow.CurrentCatalog);
+        Assert.False(workflow.Readiness.Complete);
+        Assert.NotNull(failure);
+        Assert.Contains("could not be retrieved", failure, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task The_picker_groups_rows_by_gender()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-groups");
