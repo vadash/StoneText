@@ -3,11 +3,10 @@
     Scenario registry for the StoneText desktop smoke.
 
 .DESCRIPTION
-    Owns the closed scenario catalog: the scenario records under
-    build/smoke/scenarios and a temporary legacy metadata list for the scenarios whose flows
-    still live in the harness (ticket #44 moves those). The harness derives -Scenario
-    validation, help text, the All selection, parent/worker dispatch, and worker-job field
-    validation from this file; no scenario name list is duplicated there.
+    Owns the closed scenario catalog: exactly the scenario records under
+    build/smoke/scenarios. The harness derives -Scenario validation, help text, the All
+    selection, parent/worker dispatch, and worker-job field validation from this file; no
+    scenario name list is duplicated there.
 
     Scenario records have exactly these keys, in this order: Name, Description, OptIn,
     TimeoutSeconds, Prepare, ParentFlow, WorkerFlow, WorkerFields, Verdict. Prepare and
@@ -34,6 +33,9 @@ $script:ScenarioFiles = @(
     'BookAnalysis.ps1'
     'AnalysisAssets.ps1'
     'AnalysisInterrupt.ps1'
+    'EdgePreview.ps1'
+    'CastingManual.ps1'
+    'CastingAutomatic.ps1'
 )
 
 function Get-SmokeRecordValue {
@@ -77,7 +79,7 @@ function Get-SmokeRecordKeyNames {
 
 .PARAMETER WorkerFlow
     Optional scriptblock(param $worker) adding evidence steps to $worker.Steps.
-    $worker carries Name, Job, Driver, and Steps.
+    $worker carries Name, Job, Driver, Steps, Repo, and SmokeTemp.
 
 .PARAMETER WorkerFields
     Scenario-specific job fields beyond the reserved common fields.
@@ -199,31 +201,6 @@ function Test-SmokeScenarioShape {
     return $true
 }
 
-function New-SmokeLegacyScenario {
-    param(
-        [Parameter(Mandatory)] [string]$Name,
-        [Parameter(Mandatory)] [bool]$OptIn,
-        [Parameter(Mandatory)] [int]$TimeoutSeconds,
-        [string[]]$WorkerFields = @(),
-        [Parameter(Mandatory)] [string]$Description
-    )
-    return [ordered]@{
-        Name           = $Name
-        OptIn          = $OptIn
-        TimeoutSeconds = $TimeoutSeconds
-        WorkerFields   = [string[]]@($WorkerFields)
-        Description    = $Description
-    }
-}
-
-# Temporary metadata for the scenarios whose flow still lives in the harness. Each entry is
-# one line; #44 deletes its entry as the flow moves into scenarios/.
-$script:LegacyScenarios = @(
-    New-SmokeLegacyScenario -Name 'EdgePreview' -OptIn $true -TimeoutSeconds 600 -WorkerFields @('AppDir', 'DataRoot', 'BookStem') -Description 'Drives the real Edge TTS catalog, audible previews, cancellation, and MP3 output (needs internet and audio).'
-    New-SmokeLegacyScenario -Name 'CastingManual' -OptIn $true -TimeoutSeconds 540 -WorkerFields @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile') -Description 'Manual casting screen end to end with a deterministic fixture worker (minutes-scale analysis).'
-    New-SmokeLegacyScenario -Name 'CastingAutomatic' -OptIn $true -TimeoutSeconds 540 -WorkerFields @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile') -Description 'Automatic casting pass, blocked-pass remedies, narrator takeover, and recast repeatability.'
-)
-
 # Load every listed scenario file, in manifest order, immediately at dot-source time.
 $scenarioDirectory = $script:SmokeScenarioDirectory
 if (-not (Test-Path -LiteralPath $scenarioDirectory)) {
@@ -256,7 +233,7 @@ foreach ($candidate in @(Get-ChildItem -LiteralPath $scenarioDirectory -Filter '
     }
 }
 
-# Catalog: scenario records first, then the temporary legacy metadata entries.
+# Catalog: one entry per scenario record.
 $script:SmokeScenarioCatalog = @()
 foreach ($record in $script:SmokeScenarioRecords) {
     $script:SmokeScenarioCatalog += [pscustomobject]@{
@@ -268,16 +245,6 @@ foreach ($record in $script:SmokeScenarioRecords) {
         Record         = $record
     }
 }
-foreach ($legacy in $script:LegacyScenarios) {
-    $script:SmokeScenarioCatalog += [pscustomobject]@{
-        Name           = [string]$legacy.Name
-        Description    = [string]$legacy.Description
-        OptIn          = [bool]$legacy.OptIn
-        TimeoutSeconds = [int]$legacy.TimeoutSeconds
-        WorkerFields   = [string[]]@($legacy.WorkerFields)
-        Record         = $null
-    }
-}
 
 function Get-SmokeScenarioNamesForError {
     return [string[]](@('All') + @($script:SmokeScenarioCatalog | ForEach-Object { [string]$_.Name }))
@@ -285,11 +252,11 @@ function Get-SmokeScenarioNamesForError {
 
 <#
 .SYNOPSIS
-    Returns the ordered scenario catalog: eight scenario records, then three legacy entries.
+    Returns the ordered scenario catalog: one entry per scenario record.
 
 .OUTPUT
     pscustomobject[] with Name, Description, OptIn, TimeoutSeconds, WorkerFields, and Record
-    (the fixed-shape scenario record, or $null for a legacy entry).
+    (the fixed-shape scenario record).
 #>
 function Get-SmokeScenarioCatalog {
     return @($script:SmokeScenarioCatalog)
@@ -457,19 +424,23 @@ function Assert-SmokeSelfTestFailure {
     Proves the registry contract without a desktop or an application launch.
 
 .DESCRIPTION
-    Loads no desktop type and starts no process: checks the eight loaded records, the fixed
+    Loads no desktop type and starts no process: checks the eleven loaded records, the fixed
     nine-key shape, record/file name equality, verdict coverage, scenario-file coverage,
-    catalog order, All selection, named and unknown selection, help text, shape rejection,
-    and parent/worker job validation (including missing, undeclared, and unknown rejections).
+    catalog order, All selection, named and unknown selection, help text, shape rejection, the
+    moved opt-in scenario records and their worker jobs, and parent/worker job validation
+    (including missing, undeclared, and unknown rejections).
 
 .OUTPUT
     Writes one 'Scenario registry self-test passed: ...' line.
 #>
 function Invoke-SmokeScenarioRegistrySelfTest {
     $catalog = @(Get-SmokeScenarioCatalog)
-    $records = @($catalog | Where-Object { $null -ne $_.Record })
-    if ($records.Count -ne 8) {
-        throw "Registry self-test: expected 8 scenario records; found $($records.Count)."
+    $records = @($catalog)
+    if ($records.Count -ne 11) {
+        throw "Registry self-test: expected 11 scenario records; found $($records.Count)."
+    }
+    if ($catalog.Count -ne 11) {
+        throw "Registry self-test: expected 11 catalog entries; found $($catalog.Count)."
     }
 
     $expectedKeys = @('Name', 'Description', 'OptIn', 'TimeoutSeconds', 'Prepare', 'ParentFlow',
@@ -503,7 +474,7 @@ function Invoke-SmokeScenarioRegistrySelfTest {
         if ($registeredVerdicts -notcontains $entry.Name) {
             throw "Registry self-test: scenario '$($entry.Name)' has no registered verdict."
         }
-        if ($null -ne $entry.Record -and $registeredVerdicts -notcontains $entry.Record.Verdict) {
+        if ($registeredVerdicts -notcontains $entry.Record.Verdict) {
             throw "Registry self-test: scenario '$($entry.Name)' verdict '$($entry.Record.Verdict)' is not registered."
         }
     }
@@ -534,7 +505,7 @@ function Invoke-SmokeScenarioRegistrySelfTest {
         }
     }
 
-    foreach ($name in @('ConfigFailure', 'EdgePreview')) {
+    foreach ($name in @($catalog | ForEach-Object { [string]$_.Name })) {
         $selected = @(Get-SmokeScenarioSelection -Scenario $name)
         if ($selected.Count -ne 1 -or $selected[0] -ne $name) {
             throw "Registry self-test: named selection '$name' did not return exactly itself."
@@ -548,6 +519,27 @@ function Invoke-SmokeScenarioRegistrySelfTest {
         }
         if (-not $help.Contains([string]$entry.Description)) {
             throw "Registry self-test: help text omits the description for '$($entry.Name)'."
+        }
+    }
+
+    $movedRecords = @(
+        @{ Name = 'EdgePreview'; TimeoutSeconds = 600; WorkerFields = @('AppDir', 'DataRoot', 'BookStem') }
+        @{ Name = 'CastingManual'; TimeoutSeconds = 540; WorkerFields = @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile') }
+        @{ Name = 'CastingAutomatic'; TimeoutSeconds = 540; WorkerFields = @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile') }
+    )
+    foreach ($moved in $movedRecords) {
+        $entry = @($catalog | Where-Object { $_.Name -eq $moved.Name })[0]
+        if (-not $entry.OptIn) {
+            throw "Registry self-test: moved scenario '$($moved.Name)' must be opt-in."
+        }
+        if ([int]$entry.TimeoutSeconds -ne [int]$moved.TimeoutSeconds) {
+            throw "Registry self-test: moved scenario '$($moved.Name)' TimeoutSeconds $($entry.TimeoutSeconds) != $($moved.TimeoutSeconds)."
+        }
+        if ($null -eq $entry.Record.WorkerFlow) {
+            throw "Registry self-test: moved scenario '$($moved.Name)' has no WorkerFlow."
+        }
+        if ((@($entry.WorkerFields) -join ',') -ne (@($moved.WorkerFields) -join ',')) {
+            throw "Registry self-test: moved scenario '$($moved.Name)' WorkerFields '$(@($entry.WorkerFields) -join ', ')' != '$(@($moved.WorkerFields) -join ', ')'."
         }
     }
 
@@ -578,11 +570,25 @@ function Invoke-SmokeScenarioRegistrySelfTest {
         Scenario = 'ImportInteraction'; ProcessId = 4242; TimeoutSeconds = 90
         ResultFile = 'C:\smoke\worker.json'; ToggleRows = @(1, 9)
     }
+    $edgeJob = @{
+        Scenario = 'EdgePreview'; ProcessId = 4242; TimeoutSeconds = 600
+        ResultFile = 'C:\smoke\worker.json'; AppDir = 'C:\smoke\app'; DataRoot = 'C:\smoke\data'
+        BookStem = 'alice-tome1'
+    }
+    $castingJob = @{
+        Scenario = 'CastingManual'; ProcessId = 4242; TimeoutSeconds = 540
+        ResultFile = 'C:\smoke\worker.json'; AppDir = 'C:\smoke\app'; DataRoot = 'C:\smoke\data'
+        BookStem = 'alice-tome1'; WorkerModeFile = 'C:\smoke\app\workers\edge\smoke-mode.txt'
+    }
     foreach ($stage in @('parent', 'worker')) {
         $configForStage = if ($stage -eq 'worker') { $configJob | ConvertTo-Json -Depth 4 | ConvertFrom-Json } else { $configJob }
         $importForStage = if ($stage -eq 'worker') { $importJob | ConvertTo-Json -Depth 4 | ConvertFrom-Json } else { $importJob }
+        $edgeForStage = if ($stage -eq 'worker') { $edgeJob | ConvertTo-Json -Depth 4 | ConvertFrom-Json } else { $edgeJob }
+        $castingForStage = if ($stage -eq 'worker') { $castingJob | ConvertTo-Json -Depth 4 | ConvertFrom-Json } else { $castingJob }
         Assert-SmokeWorkerJob -Job $configForStage -Stage $stage | Out-Null
         Assert-SmokeWorkerJob -Job $importForStage -Stage $stage | Out-Null
+        Assert-SmokeWorkerJob -Job $edgeForStage -Stage $stage | Out-Null
+        Assert-SmokeWorkerJob -Job $castingForStage -Stage $stage | Out-Null
 
         $missing = $configJob.Clone()
         $missing.Remove('ProcessId')
@@ -608,6 +614,7 @@ function Invoke-SmokeScenarioRegistrySelfTest {
 
     Write-Host ("Scenario registry self-test passed: $($records.Count) records, $($catalog.Count) catalog entries, " +
         'exact nine-key shape, file/name equality, full verdict coverage, listed-file coverage, current ' +
-        'catalog order, All = the seven non-opt-in scenarios, named selection, unknown rejection naming ' +
-        'every scenario, and parent/worker job validation including missing, undeclared, and unknown rejections.')
+        'catalog order, All = the seven non-opt-in scenarios, named selection for every scenario, unknown ' +
+        'rejection naming every scenario, the moved opt-in scenario records and their worker jobs, and ' +
+        'parent/worker job validation including missing, undeclared, and unknown rejections.')
 }
