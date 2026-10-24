@@ -38,6 +38,7 @@ $ErrorActionPreference = 'Stop'
 # one bounded process runner.
 . (Join-Path $PSScriptRoot 'BuildHarness.ps1')
 . (Join-Path $PSScriptRoot 'smoke/ScenarioRegistry.ps1')
+. (Join-Path $PSScriptRoot 'WorkerRuntimeRail.ps1')
 $paths = Initialize-BuildHarness -EntryPoint 'checks'
 $repo = $paths.Repo
 $work = $paths.Work
@@ -140,6 +141,7 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'verdict-suite' { Invoke-VerdictSuite -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }
     Invoke-Step 'verdicts-selftest' { Invoke-VerdictsSelfTest -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }
     Invoke-Step 'scenario-registry-selftest' { Invoke-SmokeScenarioRegistrySelfTest }
+    Invoke-Step 'worker-runtime-rail-selftest' { Invoke-WorkerRuntimeRailSelfTest }
 }
 
 if ($Mode -eq 'Publish') {
