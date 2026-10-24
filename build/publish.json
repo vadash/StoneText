@@ -3,5 +3,5 @@
   "runtimeVersion": "10.0.13",
   "runtimeIdentifier": "win-x64",
   "configuration": "Release",
-  "output": ".work/release/StoneText-win-x64"
+  "output": ".work/scratch/release/StoneText-win-x64"
 }

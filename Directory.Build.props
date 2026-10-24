@@ -5,9 +5,12 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest</AnalysisLevel>
-    <!-- All compiler output and NuGet assets stay in the disposable .work root (build containment). -->
-    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory).work/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <!-- A build with no network must still restore. NU1900 only says the advisory feed could
+         not be reached; findings from a reachable feed (NU1901-NU1904) still fail the build. -->
+    <NoWarn>$(NoWarn);NU1900</NoWarn>
+    <!-- All compiler output and NuGet assets stay in the disposable scratch root (build containment). -->
+    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory).work/scratch/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
     <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
-    <BaseOutputPath>$(MSBuildThisFileDirectory).work/bin/$(MSBuildProjectName)/</BaseOutputPath>
+    <BaseOutputPath>$(MSBuildThisFileDirectory).work/scratch/bin/$(MSBuildProjectName)/</BaseOutputPath>
   </PropertyGroup>
 </Project>

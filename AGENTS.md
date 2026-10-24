@@ -2,6 +2,10 @@
 ## Critical: build containment
 
 - Put all agent-created build, test, research, and prototype artifacts under `C:/projects/_hobby/StoneText/.work/`. This Git-ignored folder is the single build/probe location, including work from research branches or worktrees.
+- The work root has two roots. `.work/cache` survives clearing: downloads, pip, hf, nuget, nuget-http, dotnet-home, python (the build interpreter), vendor, vendor-edge. `.work/scratch` is disposable: checks, release, worker-bundle, smoke, test-run, probe, obj, bin, agent, and one temp directory per entry point.
+- Delete the scratch root with `build/Clear-WorkRoot.ps1`. That command keeps the cache root and prints what it deleted.
+- Delete the cache root too with `build/Clear-WorkRoot.ps1 -IncludeCache -Force`. It first prints the re-download cost: the pinned interpreter zip, get-pip, the spaCy wheel, three BookNLP checkpoints, six pinned Hugging Face snapshot files, thirteen pinned Edge wheels, and every pip, NuGet, and Hugging Face package, plus the resolved vendor trees. A rebuild then needs network access and several minutes. It refuses without `-Force`.
+- Every entry point loads `build/BuildHarness.ps1`, which redirects the tool cache, home, and temp environment variables into the two roots before any child runs and gives each entry point its own temp directory.
 - Keep virtual environments, downloaded executables, dependency/model caches, temporary scripts/files, compiler output, and release staging inside `.work/`. Set tool output/cache paths and child-process `TEMP`/`TMP` before execution; do not rely on system-temp defaults.
 - Use existing installed tools or repo-local tools in `.work/`. Do not install global tools, change global toolchain defaults, or build/run generated tools from external worktrees or system folders. If a tool cannot stay contained, stop that execution and report the prerequisite.
 - Keep source, tests, and requested docs in their normal tracked locations; `.work/` is disposable, not source or permanent user data. Never disable antivirus, add exclusions, or dismiss an alert as a false positive on the user's behalf.

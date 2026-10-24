@@ -3,8 +3,9 @@
     Contained build/check/publish runner for StoneText.
 
 .DESCRIPTION
-    Every tool child runs with its caches, temp, and home redirected into the repository's
-    disposable .work root, set BEFORE any tool runs. Every child starts through
+    Loads build/BuildHarness.ps1, which redirects every tool cache, temp, and home variable
+    into the repository's two work roots BEFORE any tool runs: .work/cache survives scratch
+    clears and .work/scratch holds this run's output. Every child starts through
     build/ProcessRunner.ps1 with a finite positive wall-clock deadline and kill-on-close job
     ownership: expiry terminates the whole process tree and is a named failure — never a
     success, a report, or a partial result. Run this script from a background or hidden CLI so
@@ -13,8 +14,13 @@
     Modes:
       Verify  - restore, build, format verification, fast test tier (Tier!=Slow);
               - pass -Slow to also run the slow tier (Tier=Slow) after the fast tier
-      Publish - self-contained win-x64 folder publish into .work/release/StoneText-win-x64,
-                then staging and exact-path verification of the pinned worker bundle
+      Publish - self-contained win-x64 folder publish into .work/scratch/release/StoneText-win-x64,
+                then staging and exact-path verification of the pinned worker bundle. A missing
+                worker bundle is rebuilt from the cached artifacts first.
+
+    Clear this run's scratch output with build/Clear-WorkRoot.ps1. That command keeps
+    .work/cache; pass -IncludeCache -Force to clear the cache too, which re-downloads
+    everything on the next run.
 
 .EXAMPLE
     powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Checks.ps1 -Mode Verify
@@ -27,25 +33,15 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path -Parent $PSScriptRoot
-$work = Join-Path $repo '.work'
 
-. (Join-Path $PSScriptRoot 'ProcessRunner.ps1')
-
-# --- Containment: every tool environment variable is set before the first child runs. ---
-$temp = Join-Path $work 'tmp'
-$nuget = Join-Path $work 'nuget'
-$env:TEMP = $temp
-$env:TMP = $temp
-$env:DOTNET_CLI_HOME = Join-Path $work 'dotnet-home'
-$env:NUGET_PACKAGES = $nuget
-$env:NUGET_HTTP_CACHE_PATH = Join-Path $work 'nuget-http'
-$env:DOTNET_SKIP_FIRST_TIME_EXPERIENCE = '1'
-$env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
-$env:DOTNET_NOLOGO = '1'
-foreach ($directory in @($temp, $nuget, (Join-Path $work 'dotnet-home'), (Join-Path $work 'checks'))) {
-    New-Item -ItemType Directory -Force -Path $directory | Out-Null
-}
+# The harness sets every tool environment variable before the first child runs, and loads the
+# one bounded process runner.
+. (Join-Path $PSScriptRoot 'BuildHarness.ps1')
+$paths = Initialize-BuildHarness -EntryPoint 'checks'
+$repo = $paths.Repo
+$work = $paths.Work
+$checks = $paths.ScratchChecks
+$temp = $paths.Temp
 
 $manifest = Get-Content (Join-Path $PSScriptRoot 'publish.json') -Raw | ConvertFrom-Json
 $solution = Join-Path $repo 'StoneText.slnx'
@@ -56,23 +52,11 @@ function Invoke-Step {
     & $Action
 }
 
-# robocopy reports success with exit codes 0-7 (1 = files copied); only >= 8 is failure.
-function Invoke-RobocopyStep {
-    param([string]$Name, [string[]]$ArgumentList, [int]$DeadlineSeconds, [string]$WorkingDirectory)
-    Write-Host "==> $Name"
-    $result = Wait-TreeProcess -Handle (Start-TreeProcess -FilePath 'robocopy.exe' -ArgumentList $ArgumentList `
-            -WorkingDirectory $WorkingDirectory -DeadlineSeconds $DeadlineSeconds `
-            -StdoutFile (Join-Path $work "checks/$Name.out") -StderrFile (Join-Path $work "checks/$Name.err"))
-    if ($result.ExitCode -ge 8) {
-        $diagnostics = (Format-RunnerDiagnostics 'stdout' $result.StdOut) + (Format-RunnerDiagnostics 'stderr' $result.StdErr)
-        throw "Step '$Name' failed with robocopy exit $($result.ExitCode).$diagnostics`nCaptured output: $(Join-Path $work "checks/$Name.out") and $(Join-Path $work "checks/$Name.err")"
-    }
-}
-
 # Runs one bounded child and fails the step on a nonzero exit. Deadline expiry throws the
 # runner's named deadline failure, which fails the step before any success path can run.
 # Stream capture is never optional here: a failing child must leave its real stdout/stderr on
-# disk under .work/checks and echoed into the failure message, or the console lies by silence.
+# disk under .work/scratch/checks and echoed into the failure message, or the console lies by
+# silence.
 function Invoke-ToolStep {
     param(
         [string]$Name,
@@ -83,8 +67,8 @@ function Invoke-ToolStep {
         [string]$StdoutFile,
         [string]$StderrFile
     )
-    if (-not $StdoutFile) { $StdoutFile = Join-Path $work "checks/$Name.out" }
-    if (-not $StderrFile) { $StderrFile = Join-Path $work "checks/$Name.err" }
+    if (-not $StdoutFile) { $StdoutFile = Join-Path $checks "$Name.out" }
+    if (-not $StderrFile) { $StderrFile = Join-Path $checks "$Name.err" }
     Write-Host "==> $Name"
     $result = Invoke-TreeProcess -FilePath $FilePath -ArgumentList $ArgumentList `
         -WorkingDirectory $WorkingDirectory -DeadlineSeconds $DeadlineSeconds `
@@ -94,27 +78,6 @@ function Invoke-ToolStep {
         throw "Step '$Name' failed with exit code $($result.ExitCode).$diagnostics`nCaptured output: $StdoutFile and $StderrFile"
     }
     return $result
-}
-
-function Get-FileSha256 {
-    param([string]$Path)
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try
-    {
-        $stream = [System.IO.File]::OpenRead($Path)
-        try
-        {
-            return ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant()
-        }
-        finally
-        {
-            $stream.Dispose()
-        }
-    }
-    finally
-    {
-        $sha.Dispose()
-    }
 }
 
 # Deep-verifies one vendored package against its RECORD: every listed file must be present at
@@ -157,15 +120,15 @@ function Test-PackageRecord {
             3 { $base64 += '=' }
         }
         $expected = [System.BitConverter]::ToString([System.Convert]::FromBase64String($base64)).Replace('-', '').ToLowerInvariant()
-        $actual = Get-FileSha256 $target
+        $actual = Get-BuildSha256 $target
         if ($actual -ne $expected) {
             throw "vendored package $DistInfoName file $relative has sha256 $actual, RECORD records $expected; the shipped package tree is corrupt."
         }
     }
 }
 
-Invoke-ToolStep -Name 'dotnet-version' -FilePath 'dotnet' -ArgumentList '--version' -DeadlineSeconds 120 -StdoutFile (Join-Path $work 'tmp/dotnet-version.out') | Out-Null
-$sdkActual = (Get-Content (Join-Path $work 'tmp/dotnet-version.out') -Raw).Trim()
+Invoke-ToolStep -Name 'dotnet-version' -FilePath 'dotnet' -ArgumentList '--version' -DeadlineSeconds 120 -StdoutFile (Join-Path $temp 'dotnet-version.out') | Out-Null
+$sdkActual = (Get-Content (Join-Path $temp 'dotnet-version.out') -Raw).Trim()
 Write-Host "dotnet SDK: $sdkActual (pinned $($manifest.sdkVersion))"
 
 if ($Mode -ne 'Publish') {
@@ -191,24 +154,39 @@ if ($Mode -eq 'Publish') {
     }
 
     # --- Worker bundle: the published app must carry its complete offline Python runtime. ---
-    $bundle = Join-Path $work 'worker-bundle'
+    $bundle = $paths.ScratchWorkerBundle
     $bundleRuntime = Join-Path $bundle 'runtime/booknlp'
     $manifestPath = Join-Path $PSScriptRoot 'worker-manifest.json'
     if (-not (Test-Path (Join-Path $bundleRuntime 'python.exe'))) {
-        throw "Worker bundle runtime is missing at $bundleRuntime. Run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/Invoke-WorkerBundle.ps1"
+        # The bundle builds from the surviving cache root, so a cleared scratch root costs a
+        # rebuild, not a re-download.
+        $bundleOut = Join-Path $temp 'worker-bundle.out'
+        $bundleErr = Join-Path $temp 'worker-bundle.err'
+        Write-Host "==> worker-bundle (missing runtime at $bundleRuntime)"
+        $bundleBuild = Invoke-TreeProcess -FilePath 'powershell.exe' -ArgumentList @(
+            '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+            '-File', (Join-Path $PSScriptRoot 'Invoke-WorkerBundle.ps1')) `
+            -WorkingDirectory $repo -DeadlineSeconds 3600 `
+            -StdoutFile $bundleOut -StderrFile $bundleErr
+        if ($bundleBuild.ExitCode -ne 0) {
+            throw "Worker bundle rebuild failed with exit code $($bundleBuild.ExitCode). Captured output: $bundleOut and $bundleErr"
+        }
+    }
+    if (-not (Test-Path (Join-Path $bundleRuntime 'python.exe'))) {
+        throw "Worker bundle runtime is missing at $bundleRuntime even after a rebuild. Run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/Invoke-WorkerBundle.ps1"
     }
     if (-not (Test-Path $manifestPath)) {
         throw "Worker bundle manifest is missing: $manifestPath. Run build/Invoke-WorkerBundle.ps1 to produce it."
     }
     $workerManifest = Get-Content $manifestPath -Raw | ConvertFrom-Json
 
-    Invoke-RobocopyStep -Name 'stage-worker-bundle' -ArgumentList @(
+    Invoke-BuildRobocopy -Name 'stage-worker-bundle' -ArgumentList @(
         (Join-Path $bundle 'runtime'), (Join-Path $release 'runtime'),
         '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800 -WorkingDirectory $work
-    Invoke-RobocopyStep -Name 'stage-worker-models' -ArgumentList @(
+    Invoke-BuildRobocopy -Name 'stage-worker-models' -ArgumentList @(
         (Join-Path $bundle 'models'), (Join-Path $release 'models'),
         '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800 -WorkingDirectory $work
-    Invoke-RobocopyStep -Name 'stage-worker-source' -ArgumentList @(
+    Invoke-BuildRobocopy -Name 'stage-worker-source' -ArgumentList @(
         (Join-Path $repo 'workers'), (Join-Path $release 'workers'),
         '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 900 -WorkingDirectory $repo
     # The single protocol source is vendored into each shipped worker tree under the name the
@@ -250,7 +228,7 @@ if ($Mode -eq 'Publish') {
             if ($length -ne $pin.bytes) {
                 throw "pinned asset $($pin.path) ($($pin.what)) is $length bytes, manifest pins $($pin.bytes)."
             }
-            $actual = Get-FileSha256 $full
+            $actual = Get-BuildSha256 $full
             if ($actual -ne $pin.sha256) {
                 throw "pinned asset $($pin.path) ($($pin.what)) has sha256 $actual, manifest pins $($pin.sha256); the staged bundle is corrupt."
             }
@@ -315,7 +293,7 @@ info = {
 }
 print(json.dumps(info))
 '@
-        $proofFile = Join-Path $work 'tmp/self-containment-proof.py'
+        $proofFile = Join-Path $temp 'self-containment-proof.py'
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $proofFile) | Out-Null
         Set-Content -Path $proofFile -Value $proofSource -Encoding UTF8
         $env:HF_HUB_OFFLINE = '1'
@@ -324,11 +302,11 @@ print(json.dumps(info))
             -FilePath (Join-Path $release 'runtime/booknlp/python.exe') `
             -ArgumentList @('-I', $proofFile) `
             -DeadlineSeconds 900 -WorkingDirectory $repo `
-            -StdoutFile (Join-Path $work 'tmp/self-containment-proof.out') `
-            -StderrFile (Join-Path $work 'tmp/self-containment-proof.err')
-        $proofJson = (Get-Content (Join-Path $work 'tmp/self-containment-proof.out') -Raw).Trim()
+            -StdoutFile (Join-Path $temp 'self-containment-proof.out') `
+            -StderrFile (Join-Path $temp 'self-containment-proof.err')
+        $proofJson = (Get-Content (Join-Path $temp 'self-containment-proof.out') -Raw).Trim()
         if (-not $proofJson) {
-            throw "the published runtime failed the non-OS native dependency check (system32 excluded from DLL search): $((Get-Content (Join-Path $work 'tmp/self-containment-proof.err') -Raw))"
+            throw "the published runtime failed the non-OS native dependency check (system32 excluded from DLL search): $((Get-Content (Join-Path $temp 'self-containment-proof.err') -Raw))"
         }
         $proofInfo = $proofJson | ConvertFrom-Json
         # A vendored package importing site explicitly would still land in sys.modules; user
@@ -344,7 +322,7 @@ print(json.dumps(info))
             bundle = $bundle
             release = $release
             runtime = ($proofJson | ConvertFrom-Json)
-        } | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $work 'checks/worker-bundle-staging.json') -Encoding UTF8
+        } | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $checks 'worker-bundle-staging.json') -Encoding UTF8
     }
 
     Write-Host "Publish complete: $release"
@@ -357,11 +335,11 @@ Invoke-ToolStep -Name 'format' -FilePath 'dotnet' -ArgumentList @('format', $sol
 Invoke-ToolStep -Name 'test' -FilePath 'dotnet' -ArgumentList @(
     'test', $solution, '-c', 'Debug', '--no-build', '--filter', 'Tier!=Slow',
     '--logger', 'trx;LogFileName=results.trx',
-    '--results-directory', (Join-Path $work 'checks')) -DeadlineSeconds 3600 -WorkingDirectory $repo
+    '--results-directory', $checks) -DeadlineSeconds 3600 -WorkingDirectory $repo
 if ($Slow) {
     Invoke-ToolStep -Name 'test-slow' -FilePath 'dotnet' -ArgumentList @(
         'test', $solution, '-c', 'Debug', '--no-build', '--filter', 'Tier=Slow',
         '--logger', 'trx;LogFileName=results-slow.trx',
-        '--results-directory', (Join-Path $work 'checks')) -DeadlineSeconds 3600 -WorkingDirectory $repo
+        '--results-directory', $checks) -DeadlineSeconds 3600 -WorkingDirectory $repo
 }
-Write-Host "All checks passed. Results: $(Join-Path $work 'checks')"
+Write-Host "All checks passed. Results: $checks"

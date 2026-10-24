@@ -21,24 +21,24 @@ internal static class EdgeRuntimeFixture
             if (_staged is not null)
                 return _staged.Value;
 
-            string bundlePackages = Path.Combine(WorkPaths.WorkRoot, "worker-bundle", "runtime", "edge", "packages");
+            string bundlePackages = Path.Combine(WorkPaths.ScratchRoot, "worker-bundle", "runtime", "edge", "packages");
             if (!Directory.Exists(Path.Combine(bundlePackages, "edge_tts")))
             {
                 throw new InvalidOperationException(
                     $"The vendored Edge worker runtime is not staged: {bundlePackages} is missing. "
-                    + "Run build/Invoke-WorkerBundle.ps1 once to acquire the pinned Edge assets into .work.");
+                    + "Run build/Invoke-WorkerBundle.ps1 once to acquire the pinned Edge assets into .work/scratch.");
             }
 
             string runtime = Path.Combine(WorkPaths.TestRunRoot, "edge-runtime");
             string python = Path.Combine(runtime, "python.exe");
             if (!File.Exists(python))
             {
-                string zipPath = Path.Combine(WorkPaths.WorkRoot, "downloads", WorkerRuntimeFixture.PinnedInterpreterZip);
+                string zipPath = Path.Combine(WorkPaths.CacheRoot, "downloads", WorkerRuntimeFixture.PinnedInterpreterZip);
                 if (!File.Exists(zipPath))
                 {
                     throw new InvalidOperationException(
                         $"The pinned worker interpreter is not staged: {zipPath} is missing. "
-                        + "Run build/Invoke-WorkerBundle.ps1 once to acquire the pinned build-time assets into .work.");
+                        + "Run build/Invoke-WorkerBundle.ps1 once to acquire the pinned build-time assets into .work/cache.");
                 }
                 byte[] hash = SHA256.HashData(File.ReadAllBytes(zipPath));
                 string actual = Convert.ToHexStringLower(hash);

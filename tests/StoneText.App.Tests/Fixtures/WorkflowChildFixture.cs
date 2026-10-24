@@ -36,8 +36,9 @@ internal static class WorkflowChildFixture
             WriteIfChanged(Path.Combine(projectDirectory, "Directory.Build.props"), PropsFile);
             WriteIfChanged(Path.Combine(projectDirectory, "Program.cs"), ProgramFile);
 
-            // Contained tool environment: build caches and temp never leave the .work root,
-            // regardless of the ambient environment the test host happens to run in.
+            // Contained tool environment: build caches stay in the cache root and temp stays in
+            // the scratch root, regardless of the ambient environment the test host happens to
+            // run in.
             var start = new ProcessStartInfo
             {
                 FileName = HostPath,
@@ -110,15 +111,27 @@ internal static class WorkflowChildFixture
     private static string AppProjectPath => Path.Combine(
         WorkPaths.RepoRoot, "src", "StoneText.App", "StoneText.App.csproj");
 
-    private static Dictionary<string, string> ContainedEnvironment => new(StringComparer.Ordinal)
+    private static Dictionary<string, string> ContainedEnvironment
     {
-        ["TEMP"] = Path.Combine(WorkPaths.WorkRoot, "tmp"),
-        ["TMP"] = Path.Combine(WorkPaths.WorkRoot, "tmp"),
-        ["NUGET_PACKAGES"] = Path.Combine(WorkPaths.WorkRoot, "nuget"),
-        ["DOTNET_CLI_HOME"] = Path.Combine(WorkPaths.WorkRoot, "dotnet-home"),
-        ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
-        ["DOTNET_NOLOGO"] = "1",
-    };
+        get
+        {
+            string temp = Path.Combine(WorkPaths.ScratchRoot, "tmp", "tests");
+            string packages = Path.Combine(WorkPaths.CacheRoot, "nuget");
+            string cliHome = Path.Combine(WorkPaths.CacheRoot, "dotnet-home");
+            Directory.CreateDirectory(temp);
+            Directory.CreateDirectory(packages);
+            Directory.CreateDirectory(cliHome);
+            return new(StringComparer.Ordinal)
+            {
+                ["TEMP"] = temp,
+                ["TMP"] = temp,
+                ["NUGET_PACKAGES"] = packages,
+                ["DOTNET_CLI_HOME"] = cliHome,
+                ["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1",
+                ["DOTNET_NOLOGO"] = "1",
+            };
+        }
+    }
 
     private const string ProjectFile = """
         <Project Sdk="Microsoft.NET.Sdk">
@@ -136,7 +149,7 @@ internal static class WorkflowChildFixture
     /// <summary>
     /// Output paths must be set before Microsoft.Common.props is imported, so the generated
     /// Directory.Build.props (nearest match walking up from the child project) keeps every
-    /// artifact inside the fixture's own .work directory.
+    /// artifact beside the generated project in the case directory under the scratch root.
     /// </summary>
     private const string PropsFile = """
         <Project>
@@ -153,6 +166,7 @@ internal static class WorkflowChildFixture
         using System.IO;
         using System.Threading;
         using StoneText.App.Analysis;
+        using StoneText.App.Edge;
         using StoneText.App.ProcessControl;
         using StoneText.App.Workflow;
 
@@ -194,9 +208,21 @@ internal static class WorkflowChildFixture
 
             private static void ImportLoop(string dataRoot, string epubPath, int count)
             {
-                var workflow = new BookWorkflow(dataRoot);
+                var workflow = new BookWorkflow(dataRoot, new UnusedEdgeProvider());
                 for (int index = 1; index <= count; index++)
                     workflow.Import(epubPath);
+            }
+
+            // Import-only child: Edge is never exercised, but the public workflow constructor
+            // still takes a provider. This one refuses loudly if a path ever reaches it.
+            private sealed class UnusedEdgeProvider : IEdgeSpeechProvider
+            {
+                public EdgeCatalogResult Catalog(CancellationToken cancellation) =>
+                    throw new NotSupportedException("The child import process does not use Edge.");
+
+                public EdgeSynthesisResult Synthesize(
+                    EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation) =>
+                    throw new NotSupportedException("The child import process does not use Edge.");
             }
 
             // Runs one worker through the real client inside a fresh kill-on-close job, reports the

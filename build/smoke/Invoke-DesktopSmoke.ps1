@@ -9,7 +9,7 @@
     focus (the launcher uses SW_SHOWNOACTIVATE and a background process cannot seize the
     foreground), and the run fails if any smoke process ends up owning the user's foreground
     window, sampled before and after. Evidence (JSON, screenshots, logs) is written under
-    .work/smoke/evidence.
+    .work/scratch/smoke/evidence.
 
     Scenarios: ConfigFailure, SecondCopy, CrashRelease, ImportInteraction,
     ContainerProbe, BookAnalysis, AnalysisAssets, AnalysisInterrupt, EdgePreview,
@@ -76,33 +76,18 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-if (-not $PublishDir) { $PublishDir = Join-Path $repo '.work/release/StoneText-win-x64' }
-if (-not $SmokeRoot) { $SmokeRoot = Join-Path $repo '.work/smoke' }
+
+# The harness sets every tool environment variable before anything runs, creates the scratch
+# layout, and loads the one bounded process runner. Its temp dir is already redirected when the
+# Add-Type block below compiles C# through csc.exe, and every child started later inherits it;
+# worker mode re-runs this whole script, so the worker's own Add-Type calls are contained too.
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'BuildHarness.ps1')
+$paths = Initialize-BuildHarness -EntryPoint 'smoke'
+$repo = $paths.Repo
+if (-not $PublishDir) { $PublishDir = Join-Path $paths.ScratchRelease 'StoneText-win-x64' }
+if (-not $SmokeRoot) { $SmokeRoot = $paths.ScratchSmoke }
 $evidenceDir = Join-Path $SmokeRoot 'evidence'
-
-# --- Containment before anything runs. The Add-Type block below compiles C# through csc.exe,
-# which writes to %TEMP%, and every child started later inherits this environment. Worker mode
-# re-runs this whole script, so the worker's own Add-Type calls are contained as well. No smoke
-# or child artifact may reach the ambient user temp.
-$smokeTemp = Join-Path $SmokeRoot 'tmp'
-New-Item -ItemType Directory -Force -Path $smokeTemp | Out-Null
-$env:TEMP = $smokeTemp
-$env:TMP = $smokeTemp
-
-# Every child this script starts (downloads, robocopy staging, probe runs) goes through the
-# shared bounded runner: finite wall-clock deadline, kill-on-close job over the whole tree.
-. (Join-Path (Split-Path -Parent $PSScriptRoot) 'ProcessRunner.ps1')
-
-# robocopy reports success with exit codes 0-7; only >= 8 is a staging failure.
-function Invoke-SmokeRobocopy {
-    param([string]$Name, [string[]]$ArgumentList, [int]$DeadlineSeconds = 1800)
-    $result = Wait-TreeProcess -Handle (Start-TreeProcess -FilePath 'robocopy.exe' -ArgumentList $ArgumentList `
-            -WorkingDirectory $SmokeRoot -DeadlineSeconds $DeadlineSeconds)
-    if ($result.ExitCode -ge 8) {
-        throw "$Name failed with robocopy exit $($result.ExitCode)."
-    }
-}
+$smokeTemp = $paths.Temp
 
 $interopSource = @'
 using System;
@@ -678,7 +663,7 @@ print(json.dumps(info))
 
 function Invoke-RuntimeProbe {
     param([string]$RuntimeDir, [string]$Script, [string]$ScriptName, [hashtable]$Environment = @{})
-    $probeFile = Join-Path $SmokeRoot "tmp/probe-$ScriptName-$PID.py"
+    $probeFile = Join-Path $smokeTemp "probe-$ScriptName-$PID.py"
     Set-Content -Path $probeFile -Value $Script -Encoding UTF8
     foreach ($key in $Environment.Keys) { Set-Item -Path "env:$key" -Value $Environment[$key] }
     try {
@@ -699,7 +684,7 @@ function Invoke-SocketProbe {
     # in: inside the no-capability AppContainer (denied). out: caller context (control).
     param([string]$AppDir, [string]$Mode)
     $runtime = Join-Path $AppDir 'runtime/booknlp'
-    $probeFile = Join-Path $SmokeRoot "tmp/socket-probe-$Mode-$PID.py"
+    $probeFile = Join-Path $smokeTemp "socket-probe-$Mode-$PID.py"
     Set-Content -Path $probeFile -Value $socketProbeSource -Encoding UTF8
     $lastLine = $null
     if ($Mode -eq 'out') {
@@ -804,17 +789,12 @@ function New-WholeBookEpub {
         if ($curl.ExitCode -ne 0) { throw "whole-book source download failed with curl exit $($curl.ExitCode)." }
         Move-Item "$textFile.part" $textFile
     }
-    $sha256 = [System.Security.Cryptography.SHA256]::Create()
-    try {
-        $hash = ([System.BitConverter]::ToString($sha256.ComputeHash([System.IO.File]::ReadAllBytes($textFile)))).Replace('-', '').ToLowerInvariant()
-        if ($hash -ne $script:wholeBook.sha256) {
-            throw "whole-book source hash mismatch: got $hash, pinned $($script:wholeBook.sha256)."
-        }
-        if ((Get-Item $textFile).Length -ne $script:wholeBook.bytes) {
-            throw "whole-book source size mismatch."
-        }
-    } finally {
-        $sha256.Dispose()
+    $hash = Get-BuildSha256 $textFile
+    if ($hash -ne $script:wholeBook.sha256) {
+        throw "whole-book source hash mismatch: got $hash, pinned $($script:wholeBook.sha256)."
+    }
+    if ((Get-Item $textFile).Length -ne $script:wholeBook.bytes) {
+        throw "whole-book source size mismatch."
     }
 
     $text = [System.IO.File]::ReadAllText($textFile)
@@ -859,7 +839,7 @@ function New-WholeBookEpub {
         words = ([regex]::Matches(($chapterTexts -join ' '), '\S+')).Count
         epub = $epubPath
         epubBytes = (Get-Item $epubPath).Length
-        epubSha256 = ([System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.IO.File]::ReadAllBytes($epubPath)))).Replace('-', '').ToLowerInvariant()
+        epubSha256 = Get-BuildSha256 $epubPath
         excludedChapterProbe = ((($chapterTexts[1] -split "(\r?\n){2,}") | Where-Object { $_ -and $_ -notmatch '^\r?\n+$' } | Select-Object -First 1) -replace '\s+', ' ').Trim().Substring(0, 60)
     }
 }
@@ -946,7 +926,7 @@ function New-CastingAutomaticEpub {
         words = ([regex]::Matches(($chapter1 + ' ' + $chapter2), '\S+')).Count
         epub = $epubPath
         epubBytes = (Get-Item $epubPath).Length
-        epubSha256 = ([System.BitConverter]::ToString([System.Security.Cryptography.SHA256]::Create().ComputeHash([System.IO.File]::ReadAllBytes($epubPath)))).Replace('-', '').ToLowerInvariant()
+        epubSha256 = Get-BuildSha256 $epubPath
     }
 }
 
@@ -3570,10 +3550,10 @@ foreach ($scenario in $scenarios) {
                 $probeAppDir = Join-Path $SmokeRoot 'container-probe-app'
                 New-Item -ItemType Directory -Force -Path $probeAppDir | Out-Null
                 # The runner quotes each argument; paths with spaces stay single arguments.
-                Invoke-SmokeRobocopy -Name 'probe runtime staging' -ArgumentList @(
+                Invoke-BuildRobocopy -Name 'probe runtime staging' -ArgumentList @(
                     (Join-Path $PublishDir 'runtime\booknlp'),
                     (Join-Path $probeAppDir 'runtime\booknlp'),
-                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
                 $sid = [StoneTextSmoke.Container]::SidString($script:containerName)
                 Grant-ContainerAccess $sid @($probeAppDir, $smokeTemp)
                 try {
@@ -3583,7 +3563,7 @@ foreach ($scenario in $scenarios) {
                     if ($_.Exception.Message -match 'CreateProcessW failed.*error 2') {
                         throw ("AppContainer launch denied: the container SID lacks traverse on a repo ancestor " +
                             "directory (CreateProcessW reports it as file-not-found). Grant 'RX' for the derived " +
-                            "SID on every ancestor from the drive root down to .work/smoke in an ELEVATED console, " +
+                            "SID on every ancestor from the drive root down to .work/scratch/smoke in an ELEVATED console, " +
                             "then rerun. Full diagnosis: AGENTS.md, 'AppContainer network-block'.")
                     }
                     throw
@@ -3601,9 +3581,9 @@ foreach ($scenario in $scenarios) {
                 # Relocated application path with spaces and non-ASCII, as a real copy.
                 $appDir = Join-Path $SmokeRoot 'analysis-app\St one Tëxt Böök Äpp'
                 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $appDir) | Out-Null
-                Invoke-SmokeRobocopy -Name 'relocated app staging' -ArgumentList @(
+                Invoke-BuildRobocopy -Name 'relocated app staging' -ArgumentList @(
                     $PublishDir, $appDir,
-                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
                 if (-not (Test-Path (Join-Path $appDir 'runtime/booknlp/python.exe'))) {
                     throw "publish output has no staged worker bundle; run build/Invoke-Checks.ps1 -Mode Publish first."
                 }
@@ -3795,9 +3775,9 @@ foreach ($scenario in $scenarios) {
                 foreach ($variant in $variants) {
                     $appDir = Join-Path (Join-Path $SmokeRoot 'asset-apps') $variant.dir
                     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $appDir) | Out-Null
-                    Invoke-SmokeRobocopy -Name "asset-app staging $($variant.tag)" -ArgumentList @(
+                    Invoke-BuildRobocopy -Name "asset-app staging $($variant.tag)" -ArgumentList @(
                         $PublishDir, $appDir,
-                        '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+                        '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
                     $checkpoint = Join-Path $appDir 'models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model'
                     if ($variant.corrupt) {
                         # Corrupt content in place: same file, garbage payload, non-zero size.
@@ -3931,9 +3911,9 @@ foreach ($scenario in $scenarios) {
                 # unreachable service or missing device is a reported prerequisite failure.
                 $appDir = Join-Path $SmokeRoot 'edge-preview-app'
                 New-Item -ItemType Directory -Force -Path $appDir | Out-Null
-                Invoke-SmokeRobocopy -Name 'edge preview app staging' -ArgumentList @(
+                Invoke-BuildRobocopy -Name 'edge preview app staging' -ArgumentList @(
                     $PublishDir, $appDir,
-                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
                 if (-not (Test-Path (Join-Path $appDir 'runtime/edge/python.exe'))) {
                     throw "publish output has no staged edge worker bundle; run build/Invoke-Checks.ps1 -Mode Publish first."
                 }
@@ -4056,9 +4036,9 @@ foreach ($scenario in $scenarios) {
                 # deterministic fixture, never the live Edge service; the evidence says so.
                 $appDir = Join-Path $SmokeRoot 'casting-app'
                 New-Item -ItemType Directory -Force -Path $appDir | Out-Null
-                Invoke-SmokeRobocopy -Name 'casting app staging' -ArgumentList @(
+                Invoke-BuildRobocopy -Name 'casting app staging' -ArgumentList @(
                     $PublishDir, $appDir,
-                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
                 if (-not (Test-Path (Join-Path $appDir 'runtime/booknlp/python.exe'))) {
                     throw "publish output has no staged BookNLP bundle; run build/Invoke-Checks.ps1 -Mode Publish first."
                 }
@@ -4213,9 +4193,9 @@ foreach ($scenario in $scenarios) {
                 # dialogue; the driver then exercises the automatic pass end to end.
                 $appDir = Join-Path $SmokeRoot 'casting-automatic-app'
                 New-Item -ItemType Directory -Force -Path $appDir | Out-Null
-                Invoke-SmokeRobocopy -Name 'casting automatic app staging' -ArgumentList @(
+                Invoke-BuildRobocopy -Name 'casting automatic app staging' -ArgumentList @(
                     $PublishDir, $appDir,
-                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
                 if (-not (Test-Path (Join-Path $appDir 'runtime/booknlp/python.exe'))) {
                     throw "publish output has no staged BookNLP bundle; run build/Invoke-Checks.ps1 -Mode Publish first."
                 }

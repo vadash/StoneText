@@ -24,13 +24,13 @@ internal static class WorkerRuntimeFixture
             if (_pythonExecutable is not null && _scriptsDirectory is not null)
                 return (_pythonExecutable, _scriptsDirectory);
 
-            string downloads = Path.Combine(WorkPaths.WorkRoot, "downloads");
+            string downloads = Path.Combine(WorkPaths.CacheRoot, "downloads");
             string zipPath = Path.Combine(downloads, PinnedInterpreterZip);
             if (!File.Exists(zipPath))
             {
                 throw new InvalidOperationException(
                     $"The pinned worker interpreter is not staged: {zipPath} is missing. "
-                    + "Run build/Invoke-WorkerBundle.ps1 once to acquire the pinned build-time assets into .work.");
+                    + "Run build/Invoke-WorkerBundle.ps1 once to acquire the pinned build-time assets into .work/cache.");
             }
             byte[] hash = SHA256.HashData(File.ReadAllBytes(zipPath));
             string actual = Convert.ToHexStringLower(hash);

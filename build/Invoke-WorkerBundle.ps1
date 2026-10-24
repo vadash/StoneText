@@ -1,35 +1,42 @@
 <#
 .SYNOPSIS
-    Builds the pinned BookNLP worker bundle under .work/worker-bundle and emits build/worker-manifest.json.
+    Builds the pinned BookNLP worker bundle under .work/scratch/worker-bundle and emits build/worker-manifest.json.
 
 .DESCRIPTION
-    Build-time acquisition only: every download lands in .work/downloads and is hash-checked
-    against the pins below; every wheel resolves from PyPI into .work/build/vendor with caches
-    redirected into .work. The released application performs zero downloads at runtime.
+    Build-time acquisition only: every download lands in .work/cache/downloads and is
+    hash-checked against the pins below; every wheel resolves from PyPI into
+    .work/cache/vendor with caches redirected into the two work roots. The released
+    application performs zero downloads at runtime.
 
-    Every child process runs through build/ProcessRunner.ps1 with a finite wall-clock deadline
-    and kill-on-close job ownership: deadline expiry terminates the whole process tree and is a
-    named failure.
+    build/BuildHarness.ps1 sets the tool environment before any child runs and loads the one
+    bounded process runner: every child runs through build/ProcessRunner.ps1 with a finite
+    wall-clock deadline and kill-on-close job ownership, so deadline expiry terminates the
+    whole process tree and is a named failure.
 
     Output layout mirrors the portable <APP> folder:
-      .work/worker-bundle/runtime/booknlp/     embeddable CPython + vendored packages (+ ._pth)
-      .work/worker-bundle/workers/booknlp/     worker source
-      .work/worker-bundle/models/booknlp/big/  three big checkpoints
-      .work/worker-bundle/models/huggingface/  pinned offline HF snapshots
-      .work/worker-bundle/models/spacy/        en_core_web_sm pipeline extracted from its wheel
-      .work/worker-bundle/runtime/edge/        embeddable CPython + vendored edge-tts (+ ._pth)
-      .work/worker-bundle/workers/edge/        Edge worker source
+      .work/scratch/worker-bundle/runtime/booknlp/     embeddable CPython + vendored packages (+ ._pth)
+      .work/scratch/worker-bundle/workers/booknlp/     worker source
+      .work/scratch/worker-bundle/models/booknlp/big/  three big checkpoints
+      .work/scratch/worker-bundle/models/huggingface/  pinned offline HF snapshots
+      .work/scratch/worker-bundle/models/spacy/        en_core_web_sm pipeline extracted from its wheel
+      .work/scratch/worker-bundle/runtime/edge/        embeddable CPython + vendored edge-tts (+ ._pth)
+      .work/scratch/worker-bundle/workers/edge/        Edge worker source
 
     Owned narrow compatibility patches from build/patches/booknlp are applied to the vendored
     BookNLP copy; each patch verifies its target snippet matches exactly once.
 
-    Pass -CleanVendor to discard .work/build/vendor before resolving, e.g. after a resolution
-    pulled unwanted distributions that pip --target would otherwise keep in the tree.
+    Pass -CleanVendor to discard the cached vendor trees before resolving, e.g. after a
+    resolution pulled unwanted distributions that pip --target would otherwise keep in the
+    tree. That forces the next run to re-resolve the BookNLP and Edge package sets from the
+    network, so the run prints that cost before deleting.
 
     The manifest pins every shipped asset at its exact production-relative path with bytes and
     SHA-256 (interpreter, ._pth, package RECORDs, patched files, checkpoints, HF snapshot files,
     the spaCy pipeline tree). "Anywhere hash-match" is never accepted: a pin is satisfied only
     by the pinned content at the pinned path.
+
+    Clear the bundle with build/Clear-WorkRoot.ps1, which keeps .work/cache and so rebuilds
+    from the cached downloads.
 
 .EXAMPLE
     powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-WorkerBundle.ps1
@@ -38,58 +45,31 @@
 param(
     [switch]$ForceResolve,
 
-    # Drops the vendored .work/build/vendor tree before resolving. pip install --target never
-    # uninstalls distributions an earlier resolution left behind, so a re-resolve into a used
-    # tree silently keeps unwanted extras; a clean re-resolve must start from an empty tree.
-    # Removal is limited to this build-time, untracked .work path - never repo source.
+    # Drops the cached vendor trees before resolving. pip install --target never uninstalls
+    # distributions an earlier resolution left behind, so a re-resolve into a used tree
+    # silently keeps unwanted extras; a clean re-resolve must start from an empty tree. The
+    # removal is limited to the build-time cache, never repo source, and it forces the next
+    # run to resolve the BookNLP and Edge package sets from the network again.
     [switch]$CleanVendor
 )
 
 $ErrorActionPreference = 'Stop'
-$repo = Split-Path -Parent $PSScriptRoot
-$work = Join-Path $repo '.work'
-$downloads = Join-Path $work 'downloads'
-$vendor = Join-Path $work 'build/vendor'
-$bundle = Join-Path $work 'worker-bundle'
-
-. (Join-Path $PSScriptRoot 'ProcessRunner.ps1')
-
-# --- Containment before any child runs. ---
-foreach ($directory in @($work, (Join-Path $work 'tmp'), $downloads, $vendor, (Join-Path $work 'cache/pip'))) {
-    New-Item -ItemType Directory -Force -Path $directory | Out-Null
-}
+. (Join-Path $PSScriptRoot 'BuildHarness.ps1')
+$paths = Initialize-BuildHarness -EntryPoint 'worker-bundle'
+$repo = $paths.Repo
+$work = $paths.Work
+$downloads = $paths.CacheDownloads
+$vendor = $paths.CacheVendor
+$vendorEdge = $paths.CacheVendorEdge
+$bundle = $paths.ScratchWorkerBundle
+$temp = $paths.Temp
+$buildPython = Join-Path $paths.CachePython 'build/python.exe'
 if ($CleanVendor) {
-    Write-Host 'removing .work/build/vendor (clean vendored resolve requested)'
-    Remove-Item $vendor -Recurse -Force
-    New-Item -ItemType Directory -Force -Path $vendor | Out-Null
-}
-$env:TEMP = Join-Path $work 'tmp'
-$env:TMP = $env:TEMP
-$env:PIP_CACHE_DIR = Join-Path $work 'cache/pip'
-$env:PIP_DISABLE_PIP_VERSION_CHECK = '1'
-$env:PIP_NO_COMPILE = '1'
-$env:HF_HOME = Join-Path $work 'cache/hf'
-$env:PYTHONDONTWRITEBYTECODE = '1'
-
-function Get-FileSha256 {
-    param([string]$Path)
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try
-    {
-        $stream = [System.IO.File]::OpenRead($Path)
-        try
-        {
-            return ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant()
-        }
-        finally
-        {
-            $stream.Dispose()
-        }
-    }
-    finally
-    {
-        $sha.Dispose()
-    }
+    Write-Host (('clean vendored resolve requested: removing {0} and {1}. The next resolve downloads and installs the ' +
+        'BookNLP and Edge package sets from the network again and rebuilds both vendor trees from scratch; the ' +
+        'cached build interpreter at {2} is kept.') -f $vendor, $vendorEdge, $paths.CachePython)
+    Remove-Item $vendor, $vendorEdge -Recurse -Force
+    New-Item -ItemType Directory -Force -Path $vendor, $vendorEdge | Out-Null
 }
 
 # --- Pinned artifacts: name, URL, SHA-256. A mismatch is a hard failure. ---
@@ -134,7 +114,7 @@ function Get-PinnedArtifact {
         if ($curl.ExitCode -ne 0) { throw "download of $($Pin.name) failed with curl exit $($curl.ExitCode)." }
         Move-Item "$path.part" $path
     }
-    $hash = Get-FileSha256 $path
+    $hash = Get-BuildSha256 $path
     if ($hash -ne $Pin.sha256) {
         throw "Pinned artifact $($Pin.name) hash mismatch: expected $($Pin.sha256), found $hash."
     }
@@ -143,18 +123,18 @@ function Get-PinnedArtifact {
 
 foreach ($pin in $pins) { Get-PinnedArtifact $pin | Out-Null }
 
-# --- Build-time interpreter: embeddable + pip, kept inside .work, never shipped. ---
-$buildPython = Join-Path $work 'python/build/python.exe'
+# --- Build-time interpreter: embeddable + pip, kept inside the cache root, never shipped. ---
+$buildPythonDir = Join-Path $paths.CachePython 'build'
 if (-not (Test-Path $buildPython)) {
-    New-Item -ItemType Directory -Force -Path (Join-Path $work 'python/build') | Out-Null
-    Expand-Archive -Force (Join-Path $downloads 'python-3.12.10-embed-amd64.zip') (Join-Path $work 'python/build')
+    New-Item -ItemType Directory -Force -Path $buildPythonDir | Out-Null
+    Expand-Archive -Force (Join-Path $downloads 'python-3.12.10-embed-amd64.zip') $buildPythonDir
     # The build interpreter needs pip; the shipped runtime keeps the locked-down ._pth below.
-    Set-Content -Path (Join-Path $work 'python/build/python312._pth') -Value "python312.zip`n.`nLib\site-packages`nimport site" -Encoding ASCII
+    Set-Content -Path (Join-Path $buildPythonDir 'python312._pth') -Value "python312.zip`n.`nLib\site-packages`nimport site" -Encoding ASCII
     $bootstrap = Invoke-TreeProcess -FilePath $buildPython -ArgumentList (Join-Path $downloads 'get-pip.py') `
-        -WorkingDirectory (Join-Path $work 'python/build') -DeadlineSeconds 1800 `
-        -StdoutFile (Join-Path $work 'tmp/get-pip.out') -StderrFile (Join-Path $work 'tmp/get-pip.err')
+        -WorkingDirectory $buildPythonDir -DeadlineSeconds 1800 `
+        -StdoutFile (Join-Path $temp 'get-pip.out') -StderrFile (Join-Path $temp 'get-pip.err')
     if ($bootstrap.ExitCode -ne 0) { throw "pip bootstrap failed (exit $($bootstrap.ExitCode)): $($bootstrap.StdErr)" }
-    Get-Content (Join-Path $work 'tmp/get-pip.out') -Tail 1 | Write-Host
+    Get-Content (Join-Path $temp 'get-pip.out') -Tail 1 | Write-Host
 }
 
 # --- Vendored packages: pinned set without BookNLP's never-imported tensorflow dependency. ---
@@ -172,18 +152,18 @@ $packagePins = @(
     'setuptools<81'  # booknlp imports pkg_resources, removed in setuptools >= 81
 )
 if ($ForceResolve -or -not (Test-Path (Join-Path $vendor 'booknlp'))) {
-    Write-Host 'resolving vendored packages into .work/build/vendor'
+    Write-Host "resolving vendored packages into $vendor"
     $resolve = Invoke-TreeProcess -FilePath $buildPython -ArgumentList (@('-m', 'pip', 'install', '--target', $vendor) + $packagePins) `
         -WorkingDirectory $work -DeadlineSeconds 3600 `
-        -StdoutFile (Join-Path $work 'tmp/pip-resolve.out') -StderrFile (Join-Path $work 'tmp/pip-resolve.err')
+        -StdoutFile (Join-Path $temp 'pip-resolve.out') -StderrFile (Join-Path $temp 'pip-resolve.err')
     if ($resolve.ExitCode -ne 0) { throw "vendored package resolution failed (exit $($resolve.ExitCode)): $($resolve.StdErr)" }
-    Get-Content (Join-Path $work 'tmp/pip-resolve.out') -Tail 3 | Write-Host
+    Get-Content (Join-Path $temp 'pip-resolve.out') -Tail 3 | Write-Host
     $booknlpInstall = Invoke-TreeProcess -FilePath $buildPython `
         -ArgumentList @('-m', 'pip', 'install', '--no-deps', '--target', $vendor, 'booknlp==1.0.8', (Join-Path $downloads 'en_core_web_sm-3.8.0-py3-none-any.whl')) `
         -WorkingDirectory $work -DeadlineSeconds 900 `
-        -StdoutFile (Join-Path $work 'tmp/pip-booknlp.out') -StderrFile (Join-Path $work 'tmp/pip-booknlp.err')
+        -StdoutFile (Join-Path $temp 'pip-booknlp.out') -StderrFile (Join-Path $temp 'pip-booknlp.err')
     if ($booknlpInstall.ExitCode -ne 0) { throw "booknlp/spacy-model install failed (exit $($booknlpInstall.ExitCode)): $($booknlpInstall.StdErr)" }
-    Get-Content (Join-Path $work 'tmp/pip-booknlp.out') -Tail 3 | Write-Host
+    Get-Content (Join-Path $temp 'pip-booknlp.out') -Tail 3 | Write-Host
 }
 
 # Duplicate distributions: pip can leave two versions of one distribution in a --target tree
@@ -210,9 +190,9 @@ import strict_load_position_ids
 print('\n'.join(strict_load_position_ids.apply(r'$vendor')))
 "@) `
     -WorkingDirectory $work -DeadlineSeconds 600 `
-    -StdoutFile (Join-Path $work 'tmp/patch.out') -StderrFile (Join-Path $work 'tmp/patch.err')
+    -StdoutFile (Join-Path $temp 'patch.out') -StderrFile (Join-Path $temp 'patch.err')
 if ($patchRun.ExitCode -ne 0) { throw "owned compatibility patch failed (exit $($patchRun.ExitCode)): $($patchRun.StdErr)" }
-Write-Host "applied patches:`n$(Get-Content (Join-Path $work 'tmp/patch.out') -Raw)"
+Write-Host "applied patches:`n$(Get-Content (Join-Path $temp 'patch.out') -Raw)"
 
 # --- Assemble the bundle. ---
 New-Item -ItemType Directory -Force -Path $bundle | Out-Null
@@ -232,10 +212,10 @@ Set-Content -Path (Join-Path $runtime 'python312._pth') -Value ($pthLines -join 
 
 # Vendored packages. The en_core_web_sm wheel is NOT vendored as a package: its pipeline loads
 # from models/spacy via the explicit model location.
-$robocopy = Invoke-TreeProcess -FilePath 'robocopy.exe' `
-    -ArgumentList @($vendor, (Join-Path $runtime 'packages'), '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD', '__pycache__', 'en_core_web_sm-3.8.0.dist-info') `
-    -WorkingDirectory $work -DeadlineSeconds 1800
-if ($robocopy.ExitCode -ge 8) { throw "vendored package copy failed with robocopy exit $($robocopy.ExitCode)." }
+Invoke-BuildRobocopy -Name 'booknlp-packages' -ArgumentList @(
+    $vendor, (Join-Path $runtime 'packages'),
+    '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD', '__pycache__', 'en_core_web_sm-3.8.0.dist-info') `
+    -DeadlineSeconds 1800 -WorkingDirectory $work
 Remove-Item (Join-Path $runtime 'packages/en_core_web_sm') -Recurse -Force -ErrorAction SilentlyContinue
 
 # VC runtime DLLs the interpreter itself ships; Windows ships the UCRT.
@@ -277,13 +257,14 @@ foreach ($spec in $hfSnapshotSpecs) {
     }
 }
 
-# Fresh extraction state: a stale .work/build/spacy-model from an earlier run mixes old files
+# Fresh extraction state: a stale spacy-model staging tree from an earlier run mixes old files
 # into the wheel layout and breaks the flatten step.
-Remove-Item (Join-Path $work 'build/spacy-model') -Recurse -Force -ErrorAction SilentlyContinue
-Expand-Archive -Force (Join-Path $downloads 'en_core_web_sm-3.8.0-py3-none-any.whl') (Join-Path $work 'build/spacy-model')
+$spacyStaging = Join-Path $temp 'spacy-model'
+Remove-Item $spacyStaging -Recurse -Force -ErrorAction SilentlyContinue
+Expand-Archive -Force (Join-Path $downloads 'en_core_web_sm-3.8.0-py3-none-any.whl') $spacyStaging
 New-Item -ItemType Directory -Force -Path (Join-Path $models 'spacy') | Out-Null
 Remove-Item (Join-Path $models 'spacy/en_core_web_sm') -Recurse -Force -ErrorAction SilentlyContinue
-Move-Item (Join-Path $work 'build/spacy-model/en_core_web_sm') (Join-Path $models 'spacy/en_core_web_sm')
+Move-Item (Join-Path $spacyStaging 'en_core_web_sm') (Join-Path $models 'spacy/en_core_web_sm')
 # The wheel's package dir nests a duplicate loadable pipeline in a versioned subfolder; the app
 # and worker load the model by explicit path (spacy.load), which requires config.cfg at the root.
 $stagedModel = Join-Path $models 'spacy/en_core_web_sm'
@@ -298,10 +279,9 @@ if (-not (Test-Path (Join-Path $stagedModel 'config.cfg'))) {
 if (-not (Test-Path (Join-Path $stagedModel 'config.cfg'))) { throw 'staged spaCy model lacks config.cfg.' }
 
 # --- Edge worker bundle: pinned edge-tts vendored into its own isolated runtime. ---
-$vendorEdge = Join-Path $work 'build/vendor-edge'
 New-Item -ItemType Directory -Force -Path $vendorEdge | Out-Null
 # Fully pinned resolve: every wheel is hash-checked in $pins and installed --no-index from
-# .work/downloads, so the vendored tree reproduces from the pinned artifacts alone.
+# .work/cache/downloads, so the vendored tree reproduces from the pinned artifacts alone.
 $edgePackagePins = @(
     'edge-tts==7.3.1'
     'aiohttp==3.14.5'
@@ -318,13 +298,13 @@ $edgePackagePins = @(
     'yarl==1.25.1'
 )
 if ($ForceResolve -or -not (Test-Path (Join-Path $vendorEdge 'edge_tts'))) {
-    Write-Host 'resolving vendored edge packages into .work/build/vendor-edge'
+    Write-Host "resolving vendored edge packages into $vendorEdge"
     $edgeResolve = Invoke-TreeProcess -FilePath $buildPython `
         -ArgumentList (@('-m', 'pip', 'install', '--no-index', '--find-links', $downloads, '--target', $vendorEdge) + $edgePackagePins) `
         -WorkingDirectory $work -DeadlineSeconds 900 `
-        -StdoutFile (Join-Path $work 'tmp/pip-edge.out') -StderrFile (Join-Path $work 'tmp/pip-edge.err')
+        -StdoutFile (Join-Path $temp 'pip-edge.out') -StderrFile (Join-Path $temp 'pip-edge.err')
     if ($edgeResolve.ExitCode -ne 0) { throw "edge vendored package resolution failed (exit $($edgeResolve.ExitCode)): $($edgeResolve.StdErr)" }
-    Get-Content (Join-Path $work 'tmp/pip-edge.out') -Tail 3 | Write-Host
+    Get-Content (Join-Path $temp 'pip-edge.out') -Tail 3 | Write-Host
 }
 
 # Owned narrow output-format patch: selects the native audio-24khz-96kbitrate-mono-mp3
@@ -336,9 +316,9 @@ import select_96kbps_output
 print('\n'.join(select_96kbps_output.apply(r'$vendorEdge')))
 "@) `
     -WorkingDirectory $work -DeadlineSeconds 300 `
-    -StdoutFile (Join-Path $work 'tmp/patch-edge.out') -StderrFile (Join-Path $work 'tmp/patch-edge.err')
+    -StdoutFile (Join-Path $temp 'patch-edge.out') -StderrFile (Join-Path $temp 'patch-edge.err')
 if ($edgePatchRun.ExitCode -ne 0) { throw "owned edge output-format patch failed (exit $($edgePatchRun.ExitCode)): $($edgePatchRun.StdErr)" }
-Write-Host "applied edge patches:`n$(Get-Content (Join-Path $work 'tmp/patch-edge.out') -Raw)"
+Write-Host "applied edge patches:`n$(Get-Content (Join-Path $temp 'patch-edge.out') -Raw)"
 
 # Assemble runtime/edge and workers/edge beside the BookNLP bundle; the production-relative
 # layout mirrors the portable app folder.
@@ -349,10 +329,10 @@ New-Item -ItemType Directory -Force -Path $edgeRuntime, $edgeWorkers | Out-Null
 $edgePthLines = @('python312.zip', '.', 'packages', '../../workers/edge')
 Expand-Archive -Force (Join-Path $downloads 'python-3.12.10-embed-amd64.zip') $edgeRuntime
 Set-Content -Path (Join-Path $edgeRuntime 'python312._pth') -Value ($edgePthLines -join "`n") -Encoding ASCII
-$edgeRobocopy = Invoke-TreeProcess -FilePath 'robocopy.exe' `
-    -ArgumentList @($vendorEdge, (Join-Path $edgeRuntime 'packages'), '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD', '__pycache__') `
-    -WorkingDirectory $work -DeadlineSeconds 600
-if ($edgeRobocopy.ExitCode -ge 8) { throw "edge vendored package copy failed with robocopy exit $($edgeRobocopy.ExitCode)." }
+Invoke-BuildRobocopy -Name 'edge-packages' -ArgumentList @(
+    $vendorEdge, (Join-Path $edgeRuntime 'packages'),
+    '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD', '__pycache__') `
+    -DeadlineSeconds 600 -WorkingDirectory $work
 foreach ($dll in @('vcruntime140.dll', 'vcruntime140_1.dll')) {
     if (-not (Test-Path (Join-Path $edgeRuntime $dll))) { throw "edge embeddable runtime is missing $dll." }
 }
@@ -377,25 +357,25 @@ for f in files:
 print('edge patched tree compiles: %d files' % len(files))
 "@) `
     -WorkingDirectory $work -DeadlineSeconds 300 `
-    -StdoutFile (Join-Path $work 'tmp/compile-edge.out') -StderrFile (Join-Path $work 'tmp/compile-edge.err')
+    -StdoutFile (Join-Path $temp 'compile-edge.out') -StderrFile (Join-Path $temp 'compile-edge.err')
 if ($edgeCompileRun.ExitCode -ne 0) { throw "patched edge files do not compile (exit $($edgeCompileRun.ExitCode)): $($edgeCompileRun.StdErr)" }
-Write-Host (Get-Content (Join-Path $work 'tmp/compile-edge.out') -Raw)
+Write-Host (Get-Content (Join-Path $temp 'compile-edge.out') -Raw)
 
 # The edge runtime must boot isolated (-I + ._pth, no site) and pass the worker's stdlib
 # frame-walk self-check: no network, no models.
 $edgeSelfCheck = Invoke-TreeProcess -FilePath (Join-Path $edgeRuntime 'python.exe') `
     -ArgumentList @('-I', '-X', 'utf8', (Join-Path $edgeWorkers 'worker.py'), '--self-check') `
     -WorkingDirectory $work -DeadlineSeconds 300 `
-    -StdoutFile (Join-Path $work 'tmp/edge-self-check.out') -StderrFile (Join-Path $work 'tmp/edge-self-check.err')
+    -StdoutFile (Join-Path $temp 'edge-self-check.out') -StderrFile (Join-Path $temp 'edge-self-check.err')
 if ($edgeSelfCheck.ExitCode -ne 0) { throw "edge worker self-check failed (exit $($edgeSelfCheck.ExitCode)): $($edgeSelfCheck.StdErr)" }
-Write-Host (Get-Content (Join-Path $work 'tmp/edge-self-check.out') -Raw)
+Write-Host (Get-Content (Join-Path $temp 'edge-self-check.out') -Raw)
 $edgePatchTargets = @('edge_tts/communicate.py', 'edge_tts/constants.py')
 
 # --- Runtime isolation probe: strict, hostile, and contained in .work. ---
 # The shipped interpreter must boot without site, refuse a user-site sentinel placed where the
-# Windows user site would live (APPDATA redirected into .work for the probe), and refuse a
+# Windows user site would live (APPDATA redirected into the scratch probe root), and refuse a
 # PYTHONPATH module; sys.path may contain only bundle-owned locations.
-$probeRoot = Join-Path $work 'probe/user-site-hostile'
+$probeRoot = Join-Path $paths.ScratchProbe 'user-site-hostile'
 Remove-Item $probeRoot -Recurse -Force -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path (Join-Path $probeRoot 'Python/Python312/site-packages'), (Join-Path $probeRoot 'pythonpath-hostile') | Out-Null
 Set-Content -Path (Join-Path $probeRoot 'Python/Python312/site-packages/sentinel.py') -Value "raise SystemExit('ambient user-site sentinel was imported')" -Encoding ASCII
@@ -416,7 +396,7 @@ for hostile in ("sentinel", "hostile_mod"):
         info[hostile] = "blocked"
 print(json.dumps(info))
 '@
-$probeFile = Join-Path $work 'tmp/isolation-probe.py'
+$probeFile = Join-Path $temp 'isolation-probe.py'
 Set-Content -Path $probeFile -Value $probeSource -Encoding UTF8
 $savedAppData = $env:APPDATA
 $savedPythonPath = $env:PYTHONPATH
@@ -425,13 +405,13 @@ try {
     $env:PYTHONPATH = Join-Path $probeRoot 'pythonpath-hostile'
     $probe = Invoke-TreeProcess -FilePath (Join-Path $runtime 'python.exe') -ArgumentList @('-I', $probeFile) `
         -WorkingDirectory $repo -DeadlineSeconds 300 `
-        -StdoutFile (Join-Path $work 'tmp/isolation-probe.out') -StderrFile (Join-Path $work 'tmp/isolation-probe.err')
+        -StdoutFile (Join-Path $temp 'isolation-probe.out') -StderrFile (Join-Path $temp 'isolation-probe.err')
 } finally {
     $env:APPDATA = $savedAppData
     $env:PYTHONPATH = $savedPythonPath
 }
 if ($probe.ExitCode -ne 0) { throw "runtime isolation probe failed (exit $($probe.ExitCode)): $($probe.StdErr)" }
-$probeInfo = Get-Content (Join-Path $work 'tmp/isolation-probe.out') -Raw | ConvertFrom-Json
+$probeInfo = Get-Content (Join-Path $temp 'isolation-probe.out') -Raw | ConvertFrom-Json
 if (-not $probeInfo.isolated) { throw 'runtime isolation probe: sys.flags.isolated is false; the interpreter is not isolated.' }
 if ($probeInfo.site_imported) { throw 'runtime isolation probe: site was imported; ambient site resolution is active.' }
 if ($probeInfo.sentinel -ne 'blocked') { throw "runtime isolation probe: the user-site sentinel was $($probeInfo.sentinel)." }
@@ -459,9 +439,9 @@ for f in ['entity_tagger.py', 'bert_qa.py', 'litbank_coref.py']:
 print('patched files compile')
 "@) `
     -WorkingDirectory $work -DeadlineSeconds 600 `
-    -StdoutFile (Join-Path $work 'tmp/compile.out') -StderrFile (Join-Path $work 'tmp/compile.err')
+    -StdoutFile (Join-Path $temp 'compile.out') -StderrFile (Join-Path $temp 'compile.err')
 if ($compileRun.ExitCode -ne 0) { throw "patched vendored files do not compile (exit $($compileRun.ExitCode)): $($compileRun.StdErr)" }
-Write-Host (Get-Content (Join-Path $work 'tmp/compile.out') -Raw)
+Write-Host (Get-Content (Join-Path $temp 'compile.out') -Raw)
 
 # --- Manifest: exact interpreter/package/model pins and hashes (worker portion of the build). ---
 # Every shipped asset is pinned at its exact production-relative path (bytes + SHA-256) in the
@@ -473,7 +453,7 @@ function Add-ManifestPin {
     $manifestPins.Add([ordered]@{
         path = $Path
         bytes = $item.Length
-        sha256 = Get-FileSha256 $File
+        sha256 = Get-BuildSha256 $File
         what = $What
     })
 }
@@ -488,7 +468,7 @@ $manifest = [ordered]@{
         launchArguments = '-I -X utf8 worker.py'
         pth = $pthLines
         pythonExePath = 'runtime/booknlp/python.exe'
-        pythonExeSha256 = Get-FileSha256 (Join-Path $runtime 'python.exe')
+        pythonExeSha256 = Get-BuildSha256 (Join-Path $runtime 'python.exe')
         pythonExeBytes = (Get-Item (Join-Path $runtime 'python.exe')).Length
         pthPath = 'runtime/booknlp/python312._pth'
     }
@@ -502,7 +482,7 @@ $manifest = [ordered]@{
         launchArguments = '-I -X utf8 worker.py'
         pth = $edgePthLines
         pythonExePath = 'runtime/edge/python.exe'
-        pythonExeSha256 = Get-FileSha256 (Join-Path $edgeRuntime 'python.exe')
+        pythonExeSha256 = Get-BuildSha256 (Join-Path $edgeRuntime 'python.exe')
         pythonExeBytes = (Get-Item (Join-Path $edgeRuntime 'python.exe')).Length
         pthPath = 'runtime/edge/python312._pth'
     }
@@ -557,7 +537,7 @@ foreach ($distInfo in @(Get-ChildItem $vendor -Directory -Filter '*.dist-info' |
         distribution = $distribution
         version = $version
         path = "runtime/booknlp/packages/$($distInfo.Name)"
-        recordSha256 = Get-FileSha256 $record
+        recordSha256 = Get-BuildSha256 $record
         recordBytes = (Get-Item $record).Length
     }
     Add-ManifestPin -Path "runtime/booknlp/packages/$($distInfo.Name)/RECORD" -File $record -What "package RECORD: $distribution $version"
@@ -569,7 +549,7 @@ foreach ($target in $patchTargets) {
     if (-not (Test-Path $source)) { throw "patch target missing from the vendored tree: $target" }
     $manifest.patches[0].targets += [ordered]@{
         path = "runtime/booknlp/packages/$($target -replace '\\', '/')"
-        sha256 = Get-FileSha256 $source
+        sha256 = Get-BuildSha256 $source
         bytes = (Get-Item $source).Length
     }
     Add-ManifestPin -Path "runtime/booknlp/packages/$target" -File $source -What "owned patched file $target"
@@ -594,7 +574,7 @@ foreach ($distInfo in @(Get-ChildItem $vendorEdge -Directory -Filter '*.dist-inf
         distribution = $distribution
         version = $version
         path = "runtime/edge/packages/$($distInfo.Name)"
-        recordSha256 = Get-FileSha256 $record
+        recordSha256 = Get-BuildSha256 $record
         recordBytes = (Get-Item $record).Length
     }
     Add-ManifestPin -Path "runtime/edge/packages/$($distInfo.Name)/RECORD" -File $record -What "edge package RECORD: $distribution $version"
@@ -606,7 +586,7 @@ foreach ($target in $edgePatchTargets) {
     if (-not (Test-Path $source)) { throw "edge patch target missing from the vendored tree: $target" }
     $manifest.patches[1].targets += [ordered]@{
         path = "runtime/edge/packages/$($target -replace '\\', '/')"
-        sha256 = Get-FileSha256 $source
+        sha256 = Get-BuildSha256 $source
         bytes = (Get-Item $source).Length
     }
     Add-ManifestPin -Path "runtime/edge/packages/$target" -File $source -What "edge owned patched file $target"
