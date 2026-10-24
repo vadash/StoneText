@@ -441,12 +441,6 @@ if (-not ('StoneTextSmoke.Launcher' -as [type])) {
     Add-Type -TypeDefinition $interopSource -Language CSharp
 }
 
-function Write-Evidence {
-    param([string]$Name, [object]$Data)
-    New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
-    $Data | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $evidenceDir "$Name.json") -Encoding UTF8
-}
-
 function Read-Log {
     param([string]$Path)
     if (Test-Path $Path) {
@@ -991,7 +985,7 @@ if ($Worker) {
     $root = [System.Windows.Automation.AutomationElement]::RootElement
     $pidCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$job.ProcessId)
     $deadline = [DateTime]::UtcNow.AddSeconds([int]$job.TimeoutSeconds)
-    $steps = New-Object System.Collections.Generic.List[object]
+    $steps = New-EvidenceStepList
 
     function Save-Shot {
         param([System.Windows.Automation.AutomationElement]$Element, [string]$Name)
@@ -1308,7 +1302,7 @@ namespace StoneTextSmoke
     function Import-EpubThroughPicker {
         param([System.Windows.Automation.AutomationElement]$Window, [string]$FileNameStem)
         Invoke-AppButton $Window 'ImportButton' | Out-Null
-        $steps.Add(@{ step = 'import-button-invoked' })
+        Add-EvidenceStep -Steps $steps -Step (@{ step = 'import-button-invoked' })
 
         $dialogHwnd = [IntPtr]::Zero
         while ([DateTime]::UtcNow -lt $deadline -and $dialogHwnd -eq [IntPtr]::Zero) {
@@ -1329,7 +1323,7 @@ namespace StoneTextSmoke
         }
         if ($null -eq $item) { throw "Book '$FileNameStem' not found in the file dialog." }
         ($item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
-        $steps.Add(@{ step = 'book-invoked'; name = $item.Current.Name })
+        Add-EvidenceStep -Steps $steps -Step (@{ step = 'book-invoked'; name = $item.Current.Name })
 
         while ([DateTime]::UtcNow -lt $deadline -and [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId) -ne [IntPtr]::Zero) {
             Start-Sleep -Milliseconds 250
@@ -1343,7 +1337,7 @@ namespace StoneTextSmoke
             Save-Shot $failureDialog 'import-failure-dialog'
             throw ('Import failed in the UI: ' + ($lines -join ' | '))
         }
-        $steps.Add(@{ step = 'file-dialog-accepted' })
+        Add-EvidenceStep -Steps $steps -Step (@{ step = 'file-dialog-accepted' })
     }
 
     function Read-DialogText {
@@ -1843,9 +1837,9 @@ namespace StoneTextSmoke
                 # The control file the staged dispatcher reads per one-shot worker spawn: the
                 # outage path flips it mid-session, product code untouched.
                 function Set-FixtureMode {
-                    param([string]$Mode)
+                    param([string]$Mode, [string]$StepName)
                     Set-Content -Path $job.WorkerModeFile -Value $Mode -Encoding Ascii
-                    $steps.Add(@{ step = 'fixture-mode-set'; mode = $Mode })
+                    Add-EvidenceStep -Steps $steps -Step (@{ step = $StepName; mode = $Mode })
                 }
 
 
@@ -1855,11 +1849,11 @@ namespace StoneTextSmoke
                 $window = Wait-ForDialog $pidCondition
                 if ($null -eq $window) { throw 'No error dialog appeared.' }
                 $text = $window.Current.Name
-                $steps.Add(@{ step = 'error-window-text'; text = $text })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'error-window-text'; text = $text })
                 $tag = if ($job.Scenario -eq 'ConfigFailure') { 'config-failure-dialog' } else { 'second-copy-refusal' }
                 Save-Shot $window $tag
                 Invoke-OkButton $window
-                $steps.Add(@{ step = 'ok-clicked' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'ok-clicked' })
             }
             'ImportInteraction' {
                 $mainNameCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'StoneText')
@@ -1875,7 +1869,7 @@ namespace StoneTextSmoke
                 $button = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $buttonCondition)
                 if ($null -eq $button) { throw 'Import button not found.' }
                 ($button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
-                $steps.Add(@{ step = 'import-button-invoked' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'import-button-invoked' })
 
                 $dialogHwnd = [IntPtr]::Zero
                 while ([DateTime]::UtcNow -lt $deadline -and $dialogHwnd -eq [IntPtr]::Zero) {
@@ -1899,7 +1893,7 @@ namespace StoneTextSmoke
                 }
                 if ($null -eq $item) { throw 'Fixture item not found in the file dialog.' }
                 ($item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
-                $steps.Add(@{ step = 'fixture-invoked'; name = $item.Current.Name })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'fixture-invoked'; name = $item.Current.Name })
 
                 # The dialog must close. If a visible error MessageBox appears instead, the
                 # import failed: surface its text.
@@ -1915,7 +1909,7 @@ namespace StoneTextSmoke
                     Save-Shot $failureDialog 'import-failure-dialog'
                     throw ('Import failed in the UI: ' + ($lines -join ' | '))
                 }
-                $steps.Add(@{ step = 'file-dialog-accepted' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'file-dialog-accepted' })
 
                 # A 12-chapter fixture renders exactly 10 edge rows. Poll through the saved
                 # window handle: a root-children re-scan is unreliable after the owned dialog
@@ -1947,7 +1941,7 @@ namespace StoneTextSmoke
                 }
                 $names = @()
                 foreach ($box in $boxes) { $names += $box.Current.Name }
-                $steps.Add(@{ step = 'edge-rows'; count = $boxes.Count; names = $names })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'edge-rows'; count = $boxes.Count; names = $names })
                 Save-Shot $window 'edge-rows'
 
                 # Every row starts included; the toggles switch exactly the requested rows off.
@@ -1955,7 +1949,7 @@ namespace StoneTextSmoke
                     $state = [string]($box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)
                     if ($state -ne 'On') { throw "Edge row '$($box.Current.Name)' did not start included (state: $state)." }
                 }
-                $steps.Add(@{ step = 'edge-rows-initially-included' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'edge-rows-initially-included' })
 
                 foreach ($index in @($job.ToggleRows)) {
                     $toggle = $boxes[$index].GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
@@ -1976,11 +1970,11 @@ namespace StoneTextSmoke
                     Start-Sleep -Milliseconds 300
                 }
                 if ($mismatches.Count -gt 0) { throw ("Checkbox states wrong after toggling: " + ($mismatches -join '; ')) }
-                $steps.Add(@{ step = 'toggle-states-verified'; toggledOff = @($job.ToggleRows) })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'toggle-states-verified'; toggledOff = @($job.ToggleRows) })
                 Save-Shot $window 'edge-rows-toggled'
 
                 ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
-                $steps.Add(@{ step = 'window-closed' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
             }
             'BookAnalysis' {
                 $window = Get-MainWindow
@@ -1991,7 +1985,7 @@ namespace StoneTextSmoke
                 $boxes = Wait-EdgeCheckboxes ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) ([int]$job.ExpectedRows)
                 $names = @()
                 foreach ($box in $boxes) { $names += $box.Current.Name }
-                $steps.Add(@{ step = 'edge-rows'; count = $boxes.Count; names = $names })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'edge-rows'; count = $boxes.Count; names = $names })
 
                 foreach ($index in @($job.ToggleRows)) {
                     $toggle = $boxes[$index].GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
@@ -2012,14 +2006,14 @@ namespace StoneTextSmoke
                     Start-Sleep -Milliseconds 300
                 }
                 if ($mismatches.Count -gt 0) { throw ('excluded chapter toggles wrong: ' + ($mismatches -join '; ')) }
-                $steps.Add(@{ step = 'chapters-excluded'; toggledOff = @($job.ToggleRows) })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'chapters-excluded'; toggledOff = @($job.ToggleRows) })
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'analysis-edge-rows'
 
                 Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
-                $steps.Add(@{ step = 'analyze-clicked' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
 
                 $workers = Wait-WorkerPythonAlive
-                $steps.Add(@{ step = 'worker-python-running'; workers = $workers })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-python-running'; workers = $workers })
 
                 # Actual peak analysis work disk, sampled while the model runs: the peak of the
                 # conversion's work tree over the whole run, not the final size mislabeled.
@@ -2051,8 +2045,8 @@ namespace StoneTextSmoke
                     Start-Sleep -Seconds 5
                 }
                 if ($null -eq $rows) { throw 'Review rows never stabilized.' }
-                $steps.Add(@{ step = 'work-disk'; peakBytes = $peakDiskBytes; endBytes = $endDiskBytes; samples = $diskSamples })
-                $steps.Add(@{ step = 'review-rows'; rows = $rows })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'work-disk'; peakBytes = $peakDiskBytes; endBytes = $endDiskBytes; samples = $diskSamples })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-rows'; rows = $rows })
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'review-rows'
 
                 # The review UI must show up to three source-span dialogue samples per row and
@@ -2063,71 +2057,71 @@ namespace StoneTextSmoke
                 foreach ($element in $liveWindow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $sampleCondition)) {
                     $sampleTexts += $element.Current.Name
                 }
-                $steps.Add(@{ step = 'review-samples'; count = $sampleTexts.Count; samples = @($sampleTexts | Select-Object -First 12) })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-samples'; count = $sampleTexts.Count; samples = @($sampleTexts | Select-Object -First 12) })
                 $limitationCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'AttributionLimitation')
                 $limitation = $liveWindow.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $limitationCondition)
                 $limitationText = if ($null -ne $limitation) { $limitation.Current.Name } else { '' }
-                $steps.Add(@{ step = 'attribution-limitation'; present = ($limitationText.Length -gt 0); text = $limitationText })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'attribution-limitation'; present = ($limitationText.Length -gt 0); text = $limitationText })
 
                 # The client contract is worker-exit-before-review: prove it live. The worker
                 # process must be gone at the moment the review is on screen.
                 $workerGone = Wait-WorkerPythonGone 90
-                $steps.Add(@{ step = 'worker-exited-before-review'; workerGone = $workerGone })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-exited-before-review'; workerGone = $workerGone })
 
                 # One analysis attempt per conversion: after the completed run the Analyze
                 # command stays gated until a fresh import; the review rows above remain the
                 # valid result. No repeat click can start a second worker on this conversion.
-                $steps.Add(@{ step = 'analyze-gated-after-success'; gated = (Wait-ButtonDisabled ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton') })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-gated-after-success'; gated = (Wait-ButtonDisabled ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton') })
 
                 # --- Review edits through the real WPF controls: rename one row, then merge two. ---
                 # Deterministic targets: rename the top-ranked row, then merge the two top-ranked
                 # rows of the rebuilt list (rank order is deterministic for identical inputs).
                 $before = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -ge 2 }
-                $steps.Add(@{ step = 'review-before'; rows = $before })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-before'; rows = $before })
                 $gates = Wait-EditButtonState $mainHwnd $false $false
-                $steps.Add(@{ step = 'edit-gates-no-selection'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'edit-gates-no-selection'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
 
                 $renameTarget = $before[0]
                 $newName = 'Renamed By Smoke'
                 Set-ReviewRowSelected $mainHwnd $renameTarget.rowId $true
                 $gates = Wait-EditButtonState $mainHwnd $true $false
                 $oneSelected = Read-ReviewRowState $mainHwnd
-                $steps.Add(@{ step = 'edit-gates-one-selected'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled; selectedIds = @($oneSelected | Where-Object { $_.selected } | ForEach-Object { $_.characterId }) })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'edit-gates-one-selected'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled; selectedIds = @($oneSelected | Where-Object { $_.selected } | ForEach-Object { $_.characterId }) })
 
                 Set-ReviewRowProposedName $mainHwnd $renameTarget.rowId $newName
                 Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'RenameReviewButton'
                 $afterRename = Wait-ReviewRows $mainHwnd { param($rows) @($rows | Where-Object { $_.rowId -eq $renameTarget.rowId -and $_.parsed -and $_.parsed.name -eq $newName }).Count -eq 1 }
-                $steps.Add(@{ step = 'review-after-rename'; renamedId = $renameTarget.characterId; newName = $newName; rows = $afterRename })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-after-rename'; renamedId = $renameTarget.characterId; newName = $newName; rows = $afterRename })
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'review-after-rename'
 
                 $beforeMerge = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -ge 2 }
-                $steps.Add(@{ step = 'review-before-merge'; rows = $beforeMerge })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-before-merge'; rows = $beforeMerge })
                 $mergeRowIds = @($beforeMerge[0].rowId, $beforeMerge[1].rowId)
                 Set-ReviewRowSelected $mainHwnd $mergeRowIds[0] $true
                 Set-ReviewRowSelected $mainHwnd $mergeRowIds[1] $true
                 $gates = Wait-EditButtonState $mainHwnd $false $true
                 $twoSelected = Read-ReviewRowState $mainHwnd
-                $steps.Add(@{ step = 'edit-gates-two-selected'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled; selectedIds = @($twoSelected | Where-Object { $_.selected } | ForEach-Object { $_.characterId }) })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'edit-gates-two-selected'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled; selectedIds = @($twoSelected | Where-Object { $_.selected } | ForEach-Object { $_.characterId }) })
 
                 Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'MergeReviewButton'
                 $afterMerge = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -eq ($beforeMerge.Count - 1) }
-                $steps.Add(@{ step = 'review-after-merge'; mergedIds = @($beforeMerge[0].characterId, $beforeMerge[1].characterId); rows = $afterMerge })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-after-merge'; mergedIds = @($beforeMerge[0].characterId, $beforeMerge[1].characterId); rows = $afterMerge })
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'review-after-merge'
                 $gates = Wait-EditButtonState $mainHwnd $false $false
-                $steps.Add(@{ step = 'edit-gates-after-merge'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'edit-gates-after-merge'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
 
                 # Review edits must never re-run the NLP worker: it exited before the review
                 # appeared, and it must still be gone after rename and merge touched the rows.
-                $steps.Add(@{ step = 'no-rerun-after-edits'; workerGone = (Wait-WorkerPythonGone 15) })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'no-rerun-after-edits'; workerGone = (Wait-WorkerPythonGone 15) })
 
                 ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
-                $steps.Add(@{ step = 'window-closed' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
             }
             'AnalysisAssets' {
                 $window = Get-MainWindow
                 Import-EpubThroughPicker $window 'fixture'
                 Invoke-AppButton $window 'AnalyzeButton'
-                $steps.Add(@{ step = 'analyze-clicked' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
 
                 # Both variants now fail at the application's pre-spawn asset validation: missing
                 # assets by the structural check, corrupt content by the manifest pin hash at the
@@ -2156,7 +2150,7 @@ namespace StoneTextSmoke
                 }
                 $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($dialogHwnd)
                 Save-Shot $dialog "$($job.EvidenceTag)-dialog"
-                $steps.Add(@{ step = 'failure-dialog'; text = ($lines -join ' | ') })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'failure-dialog'; text = ($lines -join ' | ') })
                 Invoke-OkButton $dialog
                 # Confirmed dismissal: while the modal lives, the app's UI thread is inside it
                 # and any post-failure state read sees the pre-settle world.
@@ -2170,23 +2164,23 @@ namespace StoneTextSmoke
                 # The failed attempt consumed this conversion's one analysis: the Analyze
                 # command stays gated until a fresh import, exactly like success and
                 # cancellation (no partial state, and no second attempt on a spent conversion).
-                $steps.Add(@{ step = 'analyze-gated-after-failure'; gated = (Wait-ButtonDisabled $window 'AnalyzeButton') })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-gated-after-failure'; gated = (Wait-ButtonDisabled $window 'AnalyzeButton') })
                 ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
-                $steps.Add(@{ step = 'window-closed' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
             }
             'AnalysisInterrupt' {
                 $window = Get-MainWindow
                 Import-EpubThroughPicker $window 'fixture'
                 Invoke-AppButton $window 'AnalyzeButton'
-                $steps.Add(@{ step = 'analyze-clicked' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
 
                 $workers = Wait-WorkerPythonAlive
-                $steps.Add(@{ step = 'worker-python-running'; workers = $workers })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-python-running'; workers = $workers })
 
                 switch ($job.Phase) {
                     'cancel' {
                         Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.Current.NativeWindowHandle)) 'CancelAnalysisButton'
-                        $steps.Add(@{ step = 'cancel-clicked' })
+                        Add-EvidenceStep -Steps $steps -Step (@{ step = 'cancel-clicked' })
                         $lines = @()
                         $cancelHwnd = [IntPtr]::Zero
                         $textUntil = [DateTime]::UtcNow.AddSeconds(240)
@@ -2211,7 +2205,7 @@ namespace StoneTextSmoke
                             Start-Sleep -Milliseconds 250
                         }
                         if ([StoneTextSmoke.DialogNative]::IsWindow($cancelHwnd)) { throw 'Cancel dialog did not dismiss.' }
-                        $steps.Add(@{ step = 'cancel-dialog'; text = ($lines -join ' | ') })
+                        Add-EvidenceStep -Steps $steps -Step (@{ step = 'cancel-dialog'; text = ($lines -join ' | ') })
 
                         # No review rows may exist, and the spent conversion keeps Analyze
                         # gated until a fresh import (the cancelled attempt was the one attempt).
@@ -2223,20 +2217,20 @@ namespace StoneTextSmoke
                                 if ($element.Current.Name -match '^\d+\. .+ dialogue passages?') { $rowCount++ }
                             }
                         }
-                        $steps.Add(@{ step = 'settled'; reviewRowCount = $rowCount; analyzeGated = (Wait-ButtonDisabled $live 'AnalyzeButton') })
-                        $steps.Add(@{ step = 'worker-gone'; workerGone = (Wait-WorkerPythonGone 90) })
+                        Add-EvidenceStep -Steps $steps -Step (@{ step = 'settled'; reviewRowCount = $rowCount; analyzeGated = (Wait-ButtonDisabled $live 'AnalyzeButton') })
+                        Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-gone'; workerGone = (Wait-WorkerPythonGone 90) })
                         ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
-                        $steps.Add(@{ step = 'window-closed' })
+                        Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
                     }
                     'shutdown' {
                         # Closing during analysis: the app must drain the analysis gracefully and
                         # exit on its own; the parent verifies exit, no orphan, no committed result.
                         ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
-                        $steps.Add(@{ step = 'close-requested-during-analysis' })
+                        Add-EvidenceStep -Steps $steps -Step (@{ step = 'close-requested-during-analysis' })
                     }
                     'kill' {
                         # Parent kills the app process hard; kill-on-close job must reap the worker.
-                        $steps.Add(@{ step = 'worker-observed-awaiting-kill' })
+                        Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-observed-awaiting-kill' })
                     }
                 }
             }
@@ -2440,12 +2434,12 @@ namespace StoneTextSmoke
                 Import-EpubThroughPicker $window $job.BookStem
 
                 $renderDevicePresent = [StoneTextSmoke.AudioMeter]::HasRenderDevice()
-                $steps.Add(@{ step = 'media-device'; renderDevicePresent = $renderDevicePresent })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'media-device'; renderDevicePresent = $renderDevicePresent })
 
                 # (a) Live catalog through the application's real provider path: one refresh,
                 # then the rendered rows are the normalized catalog records.
                 Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
-                $steps.Add(@{ step = 'casting-refresh-clicked' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'casting-refresh-clicked' })
                 $uiVoiceIds = Wait-CastingRows $mainHwnd
                 $staleElement = ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)).FindFirst(
                     [System.Windows.Automation.TreeScope]::Descendants,
@@ -2455,7 +2449,7 @@ namespace StoneTextSmoke
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'edge-preview-casting-rows'
 
                 $catalogProbe = Invoke-EdgeCatalogProbe -AppDir $job.AppDir
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'live-catalog'
                     uiRowCount = $uiVoiceIds.Count
                     uiVoiceIds = @($uiVoiceIds | Select-Object -First 20)
@@ -2483,13 +2477,13 @@ namespace StoneTextSmoke
                 # B immediately so A's in-flight synthesis is cancelled through the provider's
                 # real async path.
                 Invoke-CastingRowPlay $mainHwnd $voiceA
-                $steps.Add(@{ step = 'preview-a-clicked'; voiceId = $voiceA })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'preview-a-clicked'; voiceId = $voiceA })
                 $workersA = Wait-EdgeWorkerAlive -AppDir $job.AppDir
                 $aPids = @($workersA | ForEach-Object { [int]($_ -replace ':.*', '') })
-                $steps.Add(@{ step = 'preview-a-worker-running'; workers = $workersA })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'preview-a-worker-running'; workers = $workersA })
                 $namesWhenCancelQueued = Get-PreviewFileNames $previewDir
                 Invoke-CastingRowPlay $mainHwnd $voiceB
-                $steps.Add(@{ step = 'preview-b-clicked-immediately'; voiceId = $voiceB })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'preview-b-clicked-immediately'; voiceId = $voiceB })
 
                 $bFile = $null
                 $namesAfterBCancelSettled = $null
@@ -2504,7 +2498,7 @@ namespace StoneTextSmoke
                 }
                 if ($null -eq $bFile) { throw "preview B ($voiceB) never committed an MP3." }
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'edge-preview-playing'
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'preview-b-playback'
                     voiceId = $voiceB
                     file = $bFile.Name
@@ -2513,7 +2507,7 @@ namespace StoneTextSmoke
 
                 $aWorkerExited = Wait-ProcessIdsGone $aPids 90
                 $aNamesLeft = @(Get-PreviewFileNames $previewDir | Where-Object { $_ -like "preview-*-$voiceA*" })
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'cancel-preview'
                     voiceId = $voiceA
                     aWorkerPids = $aPids
@@ -2570,7 +2564,7 @@ print(json.dumps({
                         SMOKE_WORKER_DIR = (Join-Path $job.AppDir 'workers/edge')
                         SMOKE_MP3 = $bFile.FullName
                     }
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'format-probe'
                     method = 'MP3 frame walk (worker.measure_mp3) plus first-header parse through the staged runtime/edge interpreter; bitrate from exact size/duration arithmetic'
                     ffprobeStaged = (Test-Path (Join-Path $job.AppDir 'runtime/ffmpeg/ffprobe.exe'))
@@ -2590,7 +2584,7 @@ print(json.dumps({
                 $namesBeforeC = Get-PreviewFileNames $previewDir
                 $bPresentBeforeC = ((@($namesBeforeC | Where-Object { $_ -like "preview-*-$voiceB.mp3" })).Count -gt 0)
                 Invoke-CastingRowPlay $mainHwnd $voiceC
-                $steps.Add(@{ step = 'preview-c-clicked'; voiceId = $voiceC; filesBefore = $namesBeforeC })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'preview-c-clicked'; voiceId = $voiceC; filesBefore = $namesBeforeC })
                 $cFile = $null
                 $bGone = $false
                 $releaseUntil = [DateTime]::UtcNow.AddSeconds(180)
@@ -2606,7 +2600,7 @@ print(json.dumps({
                     Start-Sleep -Milliseconds 100
                 }
                 if ($null -eq $cFile -or -not $bGone) { throw 'previous preview file was not released after the close, or the replacement preview never committed.' }
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'release-previous-preview'
                     previousVoiceId = $voiceB
                     previousFilePresent = $bPresentBeforeC
@@ -2617,10 +2611,10 @@ print(json.dumps({
                     filesAfter = (Get-PreviewFileNames $previewDir)
                 })
 
-                $steps.Add(@{ step = 'workers-gone'; workerGone = (Wait-EdgeWorkerGone 90) })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'workers-gone'; workerGone = (Wait-EdgeWorkerGone 90) })
 
                 ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
-                $steps.Add(@{ step = 'window-closed' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
 
                 # (d) PCM WAV through the production player class, hosted by this smoke process:
                 # the committed 24 kHz mono 16-bit fixture, MediaOpened plus positive duration,
@@ -2667,7 +2661,7 @@ print(json.dumps({
                     Remove-Item $wavCopy -Force -ErrorAction SilentlyContinue
                     $script:wavCopyReleased = (-not (Test-Path $wavCopy))
                 }
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'wav-playback'
                     mediaOpened = $script:wavOpened
                     durationSeconds = $wavDuration
@@ -2690,12 +2684,12 @@ print(json.dumps({
 
                 # Narrator and unknown speaker exist before any analysis; no character yet.
                 $readyBefore = Wait-ReadinessText $mainHwnd { param($text) $text -like 'Not ready:*' }
-                $steps.Add(@{ step = 'readiness-before-analysis'; text = $readyBefore })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'readiness-before-analysis'; text = $readyBefore })
 
                 Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
-                $steps.Add(@{ step = 'analyze-clicked' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
                 $workers = Wait-WorkerPythonAlive
-                $steps.Add(@{ step = 'worker-python-running'; workers = $workers })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-python-running'; workers = $workers })
 
                 # Wait for the ranked review to stabilize (two identical reads), then merge
                 # every character row into one so the cast is completable with the fixture's
@@ -2711,26 +2705,26 @@ print(json.dumps({
                     Start-Sleep -Seconds 3
                 }
                 if ($null -eq $rows) { throw 'Review rows never stabilized.' }
-                $steps.Add(@{ step = 'review-rows'; rows = $rows })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-rows'; rows = $rows })
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-review-rows'
 
                 $analysisRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -ge 1 }
-                $steps.Add(@{ step = 'review-row-state'; count = $analysisRows.Count })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-row-state'; count = $analysisRows.Count })
                 $mergedRows = $analysisRows
                 if ($analysisRows.Count -ge 2) {
                     foreach ($row in $analysisRows) { Set-ReviewRowSelected $mainHwnd $row.rowId $true }
                     $gates = Wait-EditButtonState $mainHwnd $false $true
-                    $steps.Add(@{ step = 'merge-gates'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
+                    Add-EvidenceStep -Steps $steps -Step (@{ step = 'merge-gates'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
                     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'MergeReviewButton'
                     $mergedRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -eq 1 }
                 }
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'review-merged'
                     rowsBefore = $analysisRows.Count
                     rowsAfter = $mergedRows.Count
                     survivorId = $(if ($mergedRows.Count -ge 1) { [string]$mergedRows[0].characterId } else { '' })
                 })
-                $steps.Add(@{ step = 'worker-exited-before-casting'; workerGone = (Wait-WorkerPythonGone 90) })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-exited-before-casting'; workerGone = (Wait-WorkerPythonGone 90) })
 
                 # The cast: narrator + unknown speaker always, the merged survivor as the
                 # character role.
@@ -2747,17 +2741,17 @@ print(json.dumps({
                 # The role row's label text does not surface as a UIA Name; the merged
                 # survivor's display name is the same workflow value the picker title shows.
                 $characterName = if ($mergedRows.Count -ge 1 -and $mergedRows[0].parsed) { [string]$mergedRows[0].parsed.name } else { '' }
-                $steps.Add(@{ step = 'cast-roles'; roleRowIds = $roleIds; characterRowId = $characterId; characterName = $characterName })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'cast-roles'; roleRowIds = $roleIds; characterRowId = $characterId; characterName = $characterName })
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-roles'
 
                 $readyNoCatalog = Read-ReadinessText $mainHwnd
-                $steps.Add(@{ step = 'readiness-before-catalog'; text = $readyNoCatalog })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'readiness-before-catalog'; text = $readyNoCatalog })
 
-                Set-FixtureMode 'catalog-ok'
+                Set-FixtureMode 'catalog-ok' -StepName 'fixture-mode-set-initial'
                 Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
                 $freshIds = Wait-CastingRows $mainHwnd { param($ids) @($ids | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural' }).Count -eq 3 -and @($ids | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural', 'xx-XX-NoGenderNeural' }).Count -eq 0 }
                 $staleAfterFresh = Read-StaleNotice $mainHwnd
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'catalog-fresh'
                     uiVoiceIds = $freshIds
                     staleNotice = $staleAfterFresh
@@ -2768,18 +2762,18 @@ print(json.dumps({
                 # Narrator takes the US voice.
                 Select-RoleRow $mainHwnd $narratorId
                 $pickerTitle = Wait-PickerTitle $mainHwnd 'Narrator'
-                $steps.Add(@{ step = 'narrator-picker'; title = $pickerTitle })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'narrator-picker'; title = $pickerTitle })
                 Invoke-CastingRowSelect $mainHwnd 'en-US-AriaNeural'
                 $narratorAssignment = Wait-RoleAssignment $mainHwnd $narratorId 'en-US-AriaNeural (edge)'
-                $steps.Add(@{ step = 'narrator-assigned'; assignment = $narratorAssignment })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'narrator-assigned'; assignment = $narratorAssignment })
 
                 # Unknown speaker takes the UK male voice.
                 Select-RoleRow $mainHwnd $unknownId
                 $pickerTitle = Wait-PickerTitle $mainHwnd 'Unknown speaker'
-                $steps.Add(@{ step = 'unknown-picker'; title = $pickerTitle })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'unknown-picker'; title = $pickerTitle })
                 Invoke-CastingRowSelect $mainHwnd 'en-GB-RyanNeural'
                 $unknownAssignment = Wait-RoleAssignment $mainHwnd $unknownId 'en-GB-RyanNeural (edge)'
-                $steps.Add(@{ step = 'unknown-assigned'; assignment = $unknownAssignment })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'unknown-assigned'; assignment = $unknownAssignment })
 
                 # Reservation: the narrator's Aria is crossed out and unselectable for the
                 # unknown speaker. The strikethrough is the visual rendering; the observable
@@ -2792,7 +2786,7 @@ print(json.dumps({
                 $reservation.ownerStillChecked = [bool]$ryanAfter.checked
                 $reservation.attemptedStillUnchecked = -not [bool]$ariaAfter.checked
                 $reservation.assignmentUnchanged = ([string]$unknownAfter.assignment -eq 'en-GB-RyanNeural (edge)')
-                $steps.Add(@{ step = 'reservation-attempt'; state = $reservation })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'reservation-attempt'; state = $reservation })
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-reserved-crossing'
 
                 # The container-level select moves the ListBox selection even for a pick the
@@ -2809,7 +2803,7 @@ print(json.dumps({
                 $reservation.ariaUncheckedAfterRoleRoundTrip = -not [bool]$ariaClean.checked
                 $reservation.ryanCheckedAfterRoleRoundTrip = [bool]$ryanClean.checked
                 $reservation.ariaStillDisabled = -not [bool]$ariaClean.checkboxEnabled
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'reservation-clean-state'
                     ariaUnchecked = $reservation.ariaUncheckedAfterRoleRoundTrip
                     ryanChecked = $reservation.ryanCheckedAfterRoleRoundTrip
@@ -2820,22 +2814,22 @@ print(json.dumps({
                 # which requires broadening the default US+UK filter first.
                 Select-RoleRow $mainHwnd $characterId
                 $pickerTitle = Wait-PickerTitle $mainHwnd $characterName
-                $steps.Add(@{ step = 'character-picker'; title = $pickerTitle })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'character-picker'; title = $pickerTitle })
                 Set-RolePreference $mainHwnd $characterId 'Female'
                 Start-Sleep -Milliseconds 500
                 $preferenceSet = ([string](Get-RoleRowState $mainHwnd $characterId).preference)
-                $steps.Add(@{ step = 'character-preference'; set = 'Female'; readback = $preferenceSet })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'character-preference'; set = 'Female'; readback = $preferenceSet })
 
                 Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $true
                 $otherOnIds = Wait-CastingRows $mainHwnd { param($ids) @($ids | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural', 'xx-XX-NoGenderNeural' }).Count -eq 3 }
-                $steps.Add(@{ step = 'filter-other-on'; uiVoiceIds = $otherOnIds })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'filter-other-on'; uiVoiceIds = $otherOnIds })
                 Invoke-CastingRowSelect $mainHwnd 'en-AU-NatashaNeural'
                 $characterAssignment = Wait-RoleAssignment $mainHwnd $characterId 'en-AU-NatashaNeural (edge)'
-                $steps.Add(@{ step = 'character-assigned'; assignment = $characterAssignment })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'character-assigned'; assignment = $characterAssignment })
 
                 # All roles hold distinct voices against a fresh catalog: the cast is ready.
                 $readyFirst = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
-                $steps.Add(@{ step = 'first-ready'; readinessText = $readyFirst })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'first-ready'; readinessText = $readyFirst })
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-ready-first'
 
                 # Narrowing the filter hides only unowned off-filter rows: the UK shutdown
@@ -2848,7 +2842,7 @@ print(json.dumps({
                 $ryanUkOff = Get-CastingRowState $mainHwnd 'en-GB-RyanNeural'
                 $ariaUkOff = Get-CastingRowState $mainHwnd 'en-US-AriaNeural'
                 $readinessUkOff = Read-ReadinessText $mainHwnd
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'filter-uk-off'
                     uiVoiceIds = $ukOffIds
                     soniaHidden = (@($ukOffIds) -notcontains 'en-GB-SoniaNeural')
@@ -2861,7 +2855,7 @@ print(json.dumps({
                 Set-FilterToggle $mainHwnd 'CastingFilterUkAccent' $true
                 $ukOnIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -contains 'en-GB-SoniaNeural') }
                 $ukOnNatasha = Get-CastingRowState $mainHwnd 'en-AU-NatashaNeural'
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'filter-uk-on'
                     uiVoiceIds = $ukOnIds
                     soniaRestored = (@($ukOnIds) -contains 'en-GB-SoniaNeural')
@@ -2876,7 +2870,7 @@ print(json.dumps({
                 $natashaOtherOff = Get-CastingRowState $mainHwnd 'en-AU-NatashaNeural'
                 $characterOtherOff = Get-RoleRowState $mainHwnd $characterId
                 $readinessOtherOff = Read-ReadinessText $mainHwnd
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'filter-other-off'
                     uiVoiceIds = $otherOffIds
                     ownChoiceKept = [bool]$natashaOtherOff.checked
@@ -2888,7 +2882,7 @@ print(json.dumps({
                 # Outage: the fixture dispatches catalog-outage on the next spawn, so the
                 # refresh keeps the last catalog stale-marked, blocks readiness, and keeps
                 # every choice and reservation visible.
-                Set-FixtureMode 'catalog-outage'
+                Set-FixtureMode 'catalog-outage' -StepName 'fixture-mode-set-outage'
                 Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
                 $outageReady = Wait-ReadinessText $mainHwnd { param($text) $text -like 'Not ready:*' }
                 $outageStale = ''
@@ -2908,7 +2902,7 @@ print(json.dumps({
                 }
                 $outageRows = Get-CastingRowIds $mainHwnd
                 $ariaOutage = Get-CastingRowState $mainHwnd 'en-US-AriaNeural'
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'stale-outage'
                     staleNotice = $outageStale
                     readinessText = $outageReady
@@ -2920,7 +2914,7 @@ print(json.dumps({
 
                 # Recovery: catalog-ok again, the refresh lands fresh, the stale notice
                 # clears, and readiness completes to the ready verdict.
-                Set-FixtureMode 'catalog-ok'
+                Set-FixtureMode 'catalog-ok' -StepName 'fixture-mode-set-restored'
                 Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
                 $restoredIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -contains 'en-GB-SoniaNeural') }
                 $restoreStale = ''
@@ -2931,7 +2925,7 @@ print(json.dumps({
                 }
                 $restoredReady = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
                 $preferenceFinal = ([string](Get-RoleRowState $mainHwnd $characterId).preference)
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'restored-ready'
                     uiVoiceIds = $restoredIds
                     staleNotice = $restoreStale
@@ -2941,7 +2935,7 @@ print(json.dumps({
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-ready-final'
 
                 ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
-                $steps.Add(@{ step = 'window-closed' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
             }
             'CastingAutomatic' {
                 # Sibling of CastingManual over the same hoisted helpers and fixture catalog:
@@ -3023,9 +3017,9 @@ print(json.dumps({
                 # The real offline BookNLP analysis must finish and the worker exit before any
                 # casting step (workerExitedBeforeCasting proof).
                 Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
-                $steps.Add(@{ step = 'analyze-clicked' })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
                 $workers = Wait-WorkerPythonAlive
-                $steps.Add(@{ step = 'worker-python-running'; workers = $workers })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-python-running'; workers = $workers })
 
                 $reviewRows = $null
                 $previousRows = ''
@@ -3038,9 +3032,9 @@ print(json.dumps({
                 }
                 if ($null -eq $reviewRows) { throw 'Review rows never stabilized.' }
                 $reviewNames = @($reviewRows | ForEach-Object { if ($_.parsed) { [string]$_.parsed.name } else { '' } })
-                $steps.Add(@{ step = 'review-rows'; names = $reviewNames; summaries = @($reviewRows | ForEach-Object { $_.summary }) })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-rows'; names = $reviewNames; summaries = @($reviewRows | ForEach-Object { $_.summary }) })
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-automatic-review-rows'
-                $steps.Add(@{ step = 'worker-exited-before-casting'; workerGone = (Wait-WorkerPythonGone 90) })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-exited-before-casting'; workerGone = (Wait-WorkerPythonGone 90) })
 
                 # The cast roles: narrator + unknown speaker + one row per ranked cluster. The
                 # review rows rank in the same order the casting view lists the roles, and the
@@ -3065,13 +3059,13 @@ print(json.dumps({
                     [void](Wait-PickerTitle $mainHwnd $reviewNames[$index])
                     $characterNames += $reviewNames[$index]
                 }
-                $steps.Add(@{ step = 'cast-roles'; roleRowIds = $roleIds; characterRoleIds = $characterIds; characterNames = $characterNames })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'cast-roles'; roleRowIds = $roleIds; characterRoleIds = $characterIds; characterNames = $characterNames })
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-automatic-roles'
 
-                Set-FixtureMode 'catalog-ok'
+                Set-FixtureMode 'catalog-ok' -StepName 'fixture-mode-set-initial'
                 Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
                 $freshIds = Wait-CastingRows $mainHwnd { param($ids) @($ids | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural' }).Count -eq 3 -and @($ids | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural', 'xx-XX-NoGenderNeural' }).Count -eq 0 }
-                $steps.Add(@{ step = 'catalog-fresh'; uiVoiceIds = $freshIds; readiness = (Read-ReadinessText $mainHwnd) })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'catalog-fresh'; uiVoiceIds = $freshIds; readiness = (Read-ReadinessText $mainHwnd) })
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-automatic-catalog-fresh'
 
                 # count-before: the standing text names how many roles the pass will fill.
@@ -3079,7 +3073,7 @@ print(json.dumps({
                 if ($countText -notmatch 'Auto cast will fill (\d+) characters?') { throw "auto cast count text unexpected: '$countText'" }
                 $fillCount = [int]$Matches[1]
                 if ($fillCount -le 0) { throw "auto cast fill count is not positive: '$countText'" }
-                $steps.Add(@{ step = 'count-before'; text = $countText; fillCount = $fillCount })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'count-before'; text = $countText; fillCount = $fillCount })
 
                 # First pass under the current (default US+UK) checkboxes: every character row
                 # lands automatic, narrator and unknown speaker stay 'not chosen', no blocks.
@@ -3097,7 +3091,7 @@ print(json.dumps({
                 $firstFilled = @($firstCharacters | Where-Object { $_.provenance -eq 'automatic' }).Count
                 $firstPassCountText = [string]$firstPass.countText
                 $countConsistent = ($firstPassCountText -match 'Auto cast will fill (\d+) characters?') -and ([int]$Matches[1] -eq $firstFilled) -and ($firstFilled -eq $fillCount)
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'first-pass'
                     roles = $firstPass.roles
                     blockedText = [string]$firstPass.blockedText
@@ -3128,7 +3122,7 @@ print(json.dumps({
                 $blockedText = [string]$blockedState.blockedText
                 $blockedRow = @($blockedState.roles | Where-Object { $_.roleId -eq $blockedRoleId })[0]
                 $remedies = @('Broaden the accent filter.', 'Change the casting preference.', 'Change a manual voice reservation.')
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'blocked-rows'
                     uiVoiceIds = $otherOnlyIds
                     preference = 'Male'
@@ -3160,7 +3154,7 @@ print(json.dumps({
                     (@($characters | Where-Object { $_.provenance -eq 'automatic' }).Count -eq $characters.Count) -and
                     ($state.blockedText -eq '')
                 }
-                $steps.Add(@{ step = 'wide-pool'; uiVoiceIds = $wideIds; roles = $wideState.roles; blockedText = [string]$wideState.blockedText })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'wide-pool'; uiVoiceIds = $wideIds; roles = $wideState.roles; blockedText = [string]$wideState.blockedText })
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-automatic-wide-pool'
 
                 # Takeover: the narrator takes a voice an automatic character holds. The picker
@@ -3193,7 +3187,7 @@ print(json.dumps({
                     if ($roleId -eq $narratorId -or $roleId -eq [string]$holderRole.roleId) { continue }
                     if ($afterAssignments[$roleId] -ne $beforeAssignments[$roleId]) { $othersKept = $false }
                 }
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'takeover'
                     voiceId = $heldVoice
                     narratorBefore = [string]$beforeAssignments[$narratorId]
@@ -3223,7 +3217,7 @@ print(json.dumps({
                 }
                 $recast1Vector = Get-AutoVectorKey $recast1
                 $recast1Narrator = [string](@($recast1.roles | Where-Object { $_.roleId -eq $narratorId })[0].assignment)
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'recast-first'
                     narratorAssignment = $recast1Narrator
                     manualKept = ($recast1Narrator -eq "$heldVoice (edge)")
@@ -3242,7 +3236,7 @@ print(json.dumps({
                     ($state.blockedText -eq '')
                 }
                 $recast2Vector = Get-AutoVectorKey $recast2
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'recast-repeat'
                     vector = $recast2Vector
                     repeatIdentical = ($recast1Vector -eq $recast2Vector)
@@ -3251,7 +3245,7 @@ print(json.dumps({
                 Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-automatic-recast'
 
                 # No orphan worker may survive casting.
-                $steps.Add(@{ step = 'workers-gone'; workerGone = (Wait-WorkerPythonGone 90) })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'workers-gone'; workerGone = (Wait-WorkerPythonGone 90) })
 
                 # Close through the raw message and verify, with the analysis gate's truth
                 # recorded: the UIA WindowPattern layer proved lossy on this ghost desktop
@@ -3286,7 +3280,7 @@ print(json.dumps({
                         }
                     }
                 }
-                $steps.Add(@{
+                Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'window-closed'
                     analyzeEnabledAtClose = $analyzeEnabledAtClose
                     windowClosedBeforeExit = $windowClosed
@@ -3295,9 +3289,9 @@ print(json.dumps({
                 })
             }
         }
-        @{ ok = $true; steps = $steps } | ConvertTo-Json -Depth 10 | Set-Content -Path $job.ResultFile -Encoding UTF8
+        Write-EvidenceDocument -Path $job.ResultFile -Steps $steps
     } catch {
-        @{ ok = $false; error = [string]$_; steps = $steps } | ConvertTo-Json -Depth 10 | Set-Content -Path $job.ResultFile -Encoding UTF8
+        Write-EvidenceDocument -Path $job.ResultFile -Steps $steps -Ok $false -Error ([string]$_)
         exit 1
     }
     exit 0
@@ -3620,21 +3614,21 @@ foreach ($scenario in $scenarios) {
                     $bookTxt = Get-Content (Join-Path $analysisArea 'output/book.txt') -Raw -Encoding UTF8
                     $bookTxtLacksExcluded = -not $bookTxt.Contains($bookInfo.excludedChapterProbe)
 
-                    $exitStep = @($job.steps | Where-Object { $_.step -eq 'worker-exited-before-review' })[0]
-                    $rowStep = @($job.steps | Where-Object { $_.step -eq 'review-rows' })[0]
-                    $diskStep = @($job.steps | Where-Object { $_.step -eq 'work-disk' })[0]
-                    $sampleStep = @($job.steps | Where-Object { $_.step -eq 'review-samples' })[0]
-                    $limitationStep = @($job.steps | Where-Object { $_.step -eq 'attribution-limitation' })[0]
-                    $gateStep = @($job.steps | Where-Object { $_.step -eq 'analyze-gated-after-success' })[0]
-                    $beforeEditStep = @($job.steps | Where-Object { $_.step -eq 'review-before' })[0]
-                    $afterRenameStep = @($job.steps | Where-Object { $_.step -eq 'review-after-rename' })[0]
-                    $beforeMergeStep = @($job.steps | Where-Object { $_.step -eq 'review-before-merge' })[0]
-                    $afterMergeStep = @($job.steps | Where-Object { $_.step -eq 'review-after-merge' })[0]
-                    $gatesNoSelection = @($job.steps | Where-Object { $_.step -eq 'edit-gates-no-selection' })[0]
-                    $gatesOneSelected = @($job.steps | Where-Object { $_.step -eq 'edit-gates-one-selected' })[0]
-                    $gatesTwoSelected = @($job.steps | Where-Object { $_.step -eq 'edit-gates-two-selected' })[0]
-                    $gatesAfterMerge = @($job.steps | Where-Object { $_.step -eq 'edit-gates-after-merge' })[0]
-                    $noRerunStep = @($job.steps | Where-Object { $_.step -eq 'no-rerun-after-edits' })[0]
+                    $exitStep = Get-EvidenceStep -Steps $job.steps -Name 'worker-exited-before-review'
+                    $rowStep = Get-EvidenceStep -Steps $job.steps -Name 'review-rows'
+                    $diskStep = Get-EvidenceStep -Steps $job.steps -Name 'work-disk'
+                    $sampleStep = Get-EvidenceStep -Steps $job.steps -Name 'review-samples'
+                    $limitationStep = Get-EvidenceStep -Steps $job.steps -Name 'attribution-limitation'
+                    $gateStep = Get-EvidenceStep -Steps $job.steps -Name 'analyze-gated-after-success'
+                    $beforeEditStep = Get-EvidenceStep -Steps $job.steps -Name 'review-before'
+                    $afterRenameStep = Get-EvidenceStep -Steps $job.steps -Name 'review-after-rename'
+                    $beforeMergeStep = Get-EvidenceStep -Steps $job.steps -Name 'review-before-merge'
+                    $afterMergeStep = Get-EvidenceStep -Steps $job.steps -Name 'review-after-merge'
+                    $gatesNoSelection = Get-EvidenceStep -Steps $job.steps -Name 'edit-gates-no-selection'
+                    $gatesOneSelected = Get-EvidenceStep -Steps $job.steps -Name 'edit-gates-one-selected'
+                    $gatesTwoSelected = Get-EvidenceStep -Steps $job.steps -Name 'edit-gates-two-selected'
+                    $gatesAfterMerge = Get-EvidenceStep -Steps $job.steps -Name 'edit-gates-after-merge'
+                    $noRerunStep = Get-EvidenceStep -Steps $job.steps -Name 'no-rerun-after-edits'
 
                     # Gate the review edits on consumer behavior, computed from the recorded row
                     # state rather than substrings: rename moved only the renamed row's display
@@ -3803,8 +3797,8 @@ foreach ($scenario in $scenarios) {
                             AssetsMode = $variant.tag
                         } -DesktopName ''
                         $exitCode = Wait-Exit -App $app -TimeoutSeconds 30
-                        $dialogStep = @($job.steps | Where-Object { $_.step -eq 'failure-dialog' })[0]
-                        $gateStep = @($job.steps | Where-Object { $_.step -eq 'analyze-gated-after-failure' })[0]
+                        $dialogStep = Get-EvidenceStep -Steps $job.steps -Name 'failure-dialog'
+                        $gateStep = Get-EvidenceStep -Steps $job.steps -Name 'analyze-gated-after-failure'
                         $results[$variant.tag] = [ordered]@{
                             worker = $job
                             exitCode = $exitCode
@@ -3838,7 +3832,7 @@ foreach ($scenario in $scenarios) {
                             Scenario = 'AnalysisInterrupt'; ProcessId = $app.Pid; TimeoutSeconds = 900
                             Phase = $phase; AppDir = $appDir
                         } -DesktopName ''
-                        $workerObserved = @($job.steps | Where-Object { $_.step -eq 'worker-python-running' })[0]
+                        $workerObserved = Get-EvidenceStep -Steps $job.steps -Name 'worker-python-running'
 
                         $beforePids = @($workerObserved.workers | ForEach-Object { [int]($_ -replace ':.*', '') })
                         # A phase only proves reaping when a live worker was seen first; an empty
@@ -3883,8 +3877,12 @@ foreach ($scenario in $scenarios) {
                             $orphans = @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
                             $committed = @(Get-ChildItem (Join-Path $dataRoot 'work') -Recurse -Filter 'result.json' -ErrorAction SilentlyContinue)
                             # Cancel is one of the attempt-consuming outcomes: with a live worker
-                            # cancelled, Analyze must read gated until a fresh import.
-                            $settledStep = @($job.steps | Where-Object { $_.step -eq 'settled' })[0]
+                            # cancelled, Analyze must read gated until a fresh import. Shutdown
+                            # drains the analysis without recording a settled step.
+                            $analyzeGated = $false
+                            if ($phase -eq 'cancel') {
+                                $analyzeGated = [bool](Get-EvidenceStep -Steps $job.steps -Name 'settled').analyzeGated
+                            }
                             $results[$phase] = [ordered]@{
                                 worker = $job
                                 appPid = $app.Pid
@@ -3893,7 +3891,7 @@ foreach ($scenario in $scenarios) {
                                 exitCode = $exitCode
                                 workerExited = ($orphans.Count -eq 0)
                                 noCommittedResult = ($committed.Count -eq 0)
-                                analyzeGated = [bool]$settledStep.analyzeGated
+                                analyzeGated = $analyzeGated
                             }
                         }
                     } finally {
@@ -3933,14 +3931,14 @@ foreach ($scenario in $scenarios) {
                     } -DesktopName ''
                     $exitCode = Wait-Exit -App $app -TimeoutSeconds 60
 
-                    $catalogStep = @($job.steps | Where-Object { $_.step -eq 'live-catalog' })[0]
-                    $deviceStep = @($job.steps | Where-Object { $_.step -eq 'media-device' })[0]
-                    $cancelStep = @($job.steps | Where-Object { $_.step -eq 'cancel-preview' })[0]
-                    $releaseStep = @($job.steps | Where-Object { $_.step -eq 'release-previous-preview' })[0]
-                    $mp3PlaybackStep = @($job.steps | Where-Object { $_.step -eq 'preview-b-playback' })[0]
-                    $wavStep = @($job.steps | Where-Object { $_.step -eq 'wav-playback' })[0]
-                    $formatStep = @($job.steps | Where-Object { $_.step -eq 'format-probe' })[0]
-                    $orphansStep = @($job.steps | Where-Object { $_.step -eq 'workers-gone' })[0]
+                    $catalogStep = Get-EvidenceStep -Steps $job.steps -Name 'live-catalog'
+                    $deviceStep = Get-EvidenceStep -Steps $job.steps -Name 'media-device'
+                    $cancelStep = Get-EvidenceStep -Steps $job.steps -Name 'cancel-preview'
+                    $releaseStep = Get-EvidenceStep -Steps $job.steps -Name 'release-previous-preview'
+                    $mp3PlaybackStep = Get-EvidenceStep -Steps $job.steps -Name 'preview-b-playback'
+                    $wavStep = Get-EvidenceStep -Steps $job.steps -Name 'wav-playback'
+                    $formatStep = Get-EvidenceStep -Steps $job.steps -Name 'format-probe'
+                    $orphansStep = Get-EvidenceStep -Steps $job.steps -Name 'workers-gone'
 
                     $wavAudibleSituation = if (-not [bool]$deviceStep.renderDevicePresent) {
                         'no active render device present: playback proven by MediaOpened and duration only, no audible claim possible'
@@ -4060,24 +4058,24 @@ foreach ($scenario in $scenarios) {
                     } -DesktopName ''
                     $exitCode = Wait-Exit -App $app -TimeoutSeconds 30
 
-                    $freshStep = @($job.steps | Where-Object { $_.step -eq 'catalog-fresh' })[0]
-                    $rolesStep = @($job.steps | Where-Object { $_.step -eq 'cast-roles' })[0]
-                    $readyNoCatalogStep = @($job.steps | Where-Object { $_.step -eq 'readiness-before-catalog' })[0]
-                    $readyBeforeStep = @($job.steps | Where-Object { $_.step -eq 'readiness-before-analysis' })[0]
-                    $narratorStep = @($job.steps | Where-Object { $_.step -eq 'narrator-assigned' })[0]
-                    $unknownStep = @($job.steps | Where-Object { $_.step -eq 'unknown-assigned' })[0]
-                    $characterStep = @($job.steps | Where-Object { $_.step -eq 'character-assigned' })[0]
-                    $preferenceStep = @($job.steps | Where-Object { $_.step -eq 'character-preference' })[0]
-                    $reservationStep = @($job.steps | Where-Object { $_.step -eq 'reservation-attempt' })[0]
-                    $otherOnStep = @($job.steps | Where-Object { $_.step -eq 'filter-other-on' })[0]
-                    $ukOffStep = @($job.steps | Where-Object { $_.step -eq 'filter-uk-off' })[0]
-                    $ukOnStep = @($job.steps | Where-Object { $_.step -eq 'filter-uk-on' })[0]
-                    $otherOffStep = @($job.steps | Where-Object { $_.step -eq 'filter-other-off' })[0]
-                    $firstReadyStep = @($job.steps | Where-Object { $_.step -eq 'first-ready' })[0]
-                    $outageStep = @($job.steps | Where-Object { $_.step -eq 'stale-outage' })[0]
-                    $restoredStep = @($job.steps | Where-Object { $_.step -eq 'restored-ready' })[0]
-                    $mergedStep = @($job.steps | Where-Object { $_.step -eq 'review-merged' })[0]
-                    $workerGoneStep = @($job.steps | Where-Object { $_.step -eq 'worker-exited-before-casting' })[0]
+                    $freshStep = Get-EvidenceStep -Steps $job.steps -Name 'catalog-fresh'
+                    $rolesStep = Get-EvidenceStep -Steps $job.steps -Name 'cast-roles'
+                    $readyNoCatalogStep = Get-EvidenceStep -Steps $job.steps -Name 'readiness-before-catalog'
+                    $readyBeforeStep = Get-EvidenceStep -Steps $job.steps -Name 'readiness-before-analysis'
+                    $narratorStep = Get-EvidenceStep -Steps $job.steps -Name 'narrator-assigned'
+                    $unknownStep = Get-EvidenceStep -Steps $job.steps -Name 'unknown-assigned'
+                    $characterStep = Get-EvidenceStep -Steps $job.steps -Name 'character-assigned'
+                    $preferenceStep = Get-EvidenceStep -Steps $job.steps -Name 'character-preference'
+                    $reservationStep = Get-EvidenceStep -Steps $job.steps -Name 'reservation-attempt'
+                    $otherOnStep = Get-EvidenceStep -Steps $job.steps -Name 'filter-other-on'
+                    $ukOffStep = Get-EvidenceStep -Steps $job.steps -Name 'filter-uk-off'
+                    $ukOnStep = Get-EvidenceStep -Steps $job.steps -Name 'filter-uk-on'
+                    $otherOffStep = Get-EvidenceStep -Steps $job.steps -Name 'filter-other-off'
+                    $firstReadyStep = Get-EvidenceStep -Steps $job.steps -Name 'first-ready'
+                    $outageStep = Get-EvidenceStep -Steps $job.steps -Name 'stale-outage'
+                    $restoredStep = Get-EvidenceStep -Steps $job.steps -Name 'restored-ready'
+                    $mergedStep = Get-EvidenceStep -Steps $job.steps -Name 'review-merged'
+                    $workerGoneStep = Get-EvidenceStep -Steps $job.steps -Name 'worker-exited-before-casting'
 
                     $assignmentsRetained =
                         ([string]$outageStep.assignments.narrator -eq 'en-US-AriaNeural (edge)') -and
@@ -4219,18 +4217,18 @@ foreach ($scenario in $scenarios) {
                     } -DesktopName $desktopName
                     $exitCode = Wait-Exit -App $app -TimeoutSeconds 30
 
-                    $freshStep = @($job.steps | Where-Object { $_.step -eq 'catalog-fresh' })[0]
-                    $rolesStep = @($job.steps | Where-Object { $_.step -eq 'cast-roles' })[0]
-                    $reviewStep = @($job.steps | Where-Object { $_.step -eq 'review-rows' })[0]
-                    $workerGoneStep = @($job.steps | Where-Object { $_.step -eq 'worker-exited-before-casting' })[0]
-                    $countStep = @($job.steps | Where-Object { $_.step -eq 'count-before' })[0]
-                    $firstPassStep = @($job.steps | Where-Object { $_.step -eq 'first-pass' })[0]
-                    $blockedStep = @($job.steps | Where-Object { $_.step -eq 'blocked-rows' })[0]
-                    $poolStep = @($job.steps | Where-Object { $_.step -eq 'wide-pool' })[0]
-                    $takeoverStep = @($job.steps | Where-Object { $_.step -eq 'takeover' })[0]
-                    $recast1Step = @($job.steps | Where-Object { $_.step -eq 'recast-first' })[0]
-                    $recast2Step = @($job.steps | Where-Object { $_.step -eq 'recast-repeat' })[0]
-                    $workersGoneStep = @($job.steps | Where-Object { $_.step -eq 'workers-gone' })[0]
+                    $freshStep = Get-EvidenceStep -Steps $job.steps -Name 'catalog-fresh'
+                    $rolesStep = Get-EvidenceStep -Steps $job.steps -Name 'cast-roles'
+                    $reviewStep = Get-EvidenceStep -Steps $job.steps -Name 'review-rows'
+                    $workerGoneStep = Get-EvidenceStep -Steps $job.steps -Name 'worker-exited-before-casting'
+                    $countStep = Get-EvidenceStep -Steps $job.steps -Name 'count-before'
+                    $firstPassStep = Get-EvidenceStep -Steps $job.steps -Name 'first-pass'
+                    $blockedStep = Get-EvidenceStep -Steps $job.steps -Name 'blocked-rows'
+                    $poolStep = Get-EvidenceStep -Steps $job.steps -Name 'wide-pool'
+                    $takeoverStep = Get-EvidenceStep -Steps $job.steps -Name 'takeover'
+                    $recast1Step = Get-EvidenceStep -Steps $job.steps -Name 'recast-first'
+                    $recast2Step = Get-EvidenceStep -Steps $job.steps -Name 'recast-repeat'
+                    $workersGoneStep = Get-EvidenceStep -Steps $job.steps -Name 'workers-gone'
 
                     $orphanPids = @(Get-WorkerPythonPids -AppDir $appDir)
                     $report.scenarios.CastingAutomatic = [ordered]@{

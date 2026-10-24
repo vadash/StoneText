@@ -6,7 +6,8 @@
     build/Invoke-Checks.ps1, build/Invoke-WorkerBundle.ps1, and build/smoke/Invoke-DesktopSmoke.ps1
     all load this file, so exactly one implementation owns the work root, the tool environment,
     the SHA-256 helper, and the robocopy exit-code rule. It dot-sources build/ProcessRunner.ps1,
-    so the one bounded child runner is loaded through here as well.
+    so the one bounded child runner is loaded through here as well, and build/EvidenceRecorder.ps1,
+    so the desktop smoke's parent and worker share one evidence step recorder.
 
     The work root splits into two roots:
       .work/cache    survives scratch clears: downloads, pip, hf, nuget, nuget-http,
@@ -29,6 +30,7 @@ New-Item -ItemType Directory -Force -Path $script:BuildHarnessBootstrapTemp | Ou
 $env:TEMP = $script:BuildHarnessBootstrapTemp
 $env:TMP = $script:BuildHarnessBootstrapTemp
 . (Join-Path $PSScriptRoot 'ProcessRunner.ps1')
+. (Join-Path $PSScriptRoot 'EvidenceRecorder.ps1')
 
 <#
 .SYNOPSIS
