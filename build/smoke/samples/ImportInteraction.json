@@ -14,7 +14,7 @@
                                         "step":  "import-button-invoked"
                                     },
                                     {
-                                        "name":  "fixture.epub",
+                                        "name":  null,
                                         "step":  "fixture-invoked"
                                     },
                                     {
@@ -24,16 +24,16 @@
                                         "step":  "edge-rows",
                                         "count":  10,
                                         "names":  [
-                                                      "Chapter 1",
-                                                      "Chapter 2",
-                                                      "Chapter 3",
-                                                      "Chapter 4",
-                                                      "Chapter 5",
-                                                      "Chapter 6",
-                                                      "Chapter 7",
-                                                      "Chapter 8",
-                                                      "Chapter 9",
-                                                      "Chapter 10"
+                                                      "1: Text/ch12.xhtml",
+                                                      "2: Text/ch11.xhtml",
+                                                      "3: Text/ch10.xhtml",
+                                                      "4: Text/ch09.xhtml",
+                                                      "5: Text/ch08.xhtml",
+                                                      "8: Text/ch05.xhtml",
+                                                      "9: Text/ch04.xhtml",
+                                                      "10: Text/ch03.xhtml",
+                                                      "11: Text/ch02.xhtml",
+                                                      "12: Text/ch01.xhtml"
                                                   ]
                                     },
                                     {
@@ -54,9 +54,39 @@
                   {
                       "trees":  [
                                     {
-                                        "id":  "derived-sample-work-tree",
+                                        "id":  "2ff6f917-e3b0-4d3e-8b2e-4d430f38b239",
                                         "areas":  [
-                                                      "analysis"
+                                                      "analysis",
+                                                      "native",
+                                                      "preview",
+                                                      "tmp"
+                                                  ]
+                                    },
+                                    {
+                                        "id":  "bcd36a5c-2b4e-4d8f-bfc6-46ff6312d79b",
+                                        "areas":  [
+                                                      "analysis",
+                                                      "native",
+                                                      "preview",
+                                                      "tmp"
+                                                  ]
+                                    },
+                                    {
+                                        "id":  "bfecd5b2-74f6-417f-996a-c94773313e0c",
+                                        "areas":  [
+                                                      "analysis",
+                                                      "native",
+                                                      "preview",
+                                                      "tmp"
+                                                  ]
+                                    },
+                                    {
+                                        "id":  "d5bff5d1-3988-400a-9cdf-1a8183d7a5e5",
+                                        "areas":  [
+                                                      "analysis",
+                                                      "native",
+                                                      "preview",
+                                                      "tmp"
                                                   ]
                                     }
                                 ],

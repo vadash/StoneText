@@ -27,16 +27,12 @@
 
     Committed samples live under build/smoke/samples and are loaded by
     Invoke-VerdictSuite / Invoke-VerdictsSelfTest. Provenance is deliberately explicit:
-      - ConfigFailure, SecondCopy, CrashRelease: captured from live smoke runs in this
-        environment after the verdict migration; each file is the exact
-        scenario-<Name>.json document that run wrote.
-      - ImportInteraction: DERIVED, not a live recording. The only capture on disk
-        (worker-ImportInteraction-*.json) is a failure from an older fixture that rendered
-        13 checkboxes (the current 12-chapter fixture renders exactly 10), so it cannot be
-        a passing sample. The committed sample mirrors the worker step contract in
-        build/smoke/Invoke-DesktopSmoke.ps1 and the parent observations the scenario
-        records; ImportInteraction itself is not run here because it needs the caller's
-        interactive desktop and would risk focus.
+      - ConfigFailure, SecondCopy, CrashRelease, ImportInteraction: captured from live
+        smoke runs in this environment after the verdict migration; each file is the exact
+        scenario-<Name>.json document that run wrote. The ImportInteraction capture is a
+        passing run on the caller's desktop (its edge-row probe is scoped to the chapter
+        rows: the 12-spine fixture renders the first five and last five); the check suite
+        loads the capture but never reruns the scenario, which would risk focus.
       - ContainerProbe: DERIVED, not a live recording. It is not runnable here: the
         AppContainer launch needs elevated traverse grants on this repository's ancestor
         chain (AGENTS.md, "AppContainer network-block"). The sample mirrors the raw

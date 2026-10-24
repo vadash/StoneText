@@ -1885,22 +1885,29 @@ namespace StoneTextSmoke
                 }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'file-dialog-accepted' })
 
-                # A 12-chapter fixture renders exactly 10 edge rows. Every poll reads through the
-                # saved window handle: a root-children re-scan is unreliable after the owned
-                # dialog episode, while handle-based element access reads the live subtree.
+                # The 12-spine fixture renders ten edge rows: ChapterEdgeRows shows the first
+                # five and last five of a book over ten chapters, presentation-only. The window
+                # also holds three casting accent-filter checkboxes ('US accent', 'UK accent',
+                # 'Other accents'), so the count is scoped by the chapter row label
+                # '<spine>: <href>' (ChapterRowViewModel.Label) and stays in row order for the
+                # index-based toggles below. Every poll reads through the saved window handle:
+                # a root-children re-scan is unreliable after the owned dialog episode, while
+                # handle-based element access reads the live subtree.
                 $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
                 $checkBoxCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
+                $chapterRowPattern = '^\d+: '
                 $lastCount = @{ count = 0 }
                 $boxes = Wait-UiaCondition -Driver $driver -Description '10 edge chapter checkboxes' -Optional -Probe {
                     $liveWindow = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
                     if ($null -eq $liveWindow) { $lastCount.count = 0; return @() }
-                    $found = @($liveWindow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition))
+                    $found = @($liveWindow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition) |
+                        Where-Object { $_.Current.Name -match $chapterRowPattern })
                     $lastCount.count = $found.Count
                     if ($found.Count -eq 10) { return ,$found }
                     return @()
                 } -StateOf {
                     param($value)
-                    "checkbox count $($lastCount.count), expected 10"
+                    "edge chapter checkbox count $($lastCount.count), expected 10"
                 }
                 if ($null -eq $boxes) {
                     $window = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
@@ -1913,7 +1920,7 @@ namespace StoneTextSmoke
                     }
                     Save-UiaScreenshot -Driver $driver -Element $window -Name 'edge-rows-failure'
                     $summary = ($types.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' '
-                    throw "Edge rows did not render as 10 checkboxes (last count $($lastCount.count)). Controls: $summary"
+                    throw "Edge rows did not render as 10 chapter checkboxes (last count $($lastCount.count)). Controls: $summary"
                 }
                 $names = @()
                 foreach ($box in $boxes) { $names += $box.Current.Name }
