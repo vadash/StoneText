@@ -8,6 +8,9 @@ An audiobook pairs a book's narration and dialogue with chosen voices. A book pr
 A work item for converting one imported book, with its chosen cast and conversion progress. After completion, its lasting result is the exported audiobook and saved book/cast data.
 _Avoid_: Session
 
+**Conversion workspace**:
+The module that owns one book project's conversion work tree and its conversion gates: the fixed directory areas (analysis, native, tmp, preview) holding extraction, committed native audio, temporaries, and preview files, the one-attempt analysis gate, fresh-import invalidation, and the single in-flight analysis run. Other components ask the conversion workspace for paths and permission instead of re-deriving them.
+
 **Conversion snapshot**:
 The fixed book text, chapter order, speaking roles, and voice choices for one conversion. Resuming uses the same snapshot rather than analyzing or casting the book again.
 
