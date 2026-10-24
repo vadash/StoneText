@@ -1,0 +1,4 @@
+quote_start	quote_end	mention_start	mention_end	mention_phrase	char_id	quote
+3	3	3	3	PROP	1	"One."
+9	9	9	9	PROP	2	"Two."
+13	13	13	13	PROP	3	"Three."

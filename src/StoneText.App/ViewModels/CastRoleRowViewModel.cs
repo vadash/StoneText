@@ -24,6 +24,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     private readonly Action<CastRoleRowViewModel, CastingPreference> _setPreference;
 
     private string _assignmentText;
+    private string _provenanceText;
     private string _problemText;
     private CastingPreference _preference;
 
@@ -38,6 +39,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         _assignmentText = assignment is null
             ? "not chosen"
             : $"{assignment.Voice.VoiceId} ({assignment.Voice.Provider})";
+        _provenanceText = assignment is null ? "" : ProvenanceLabel(assignment.Provenance);
         _problemText = problemText ?? "";
         _preference = role.Preference ?? CastingPreference.Unrestricted;
         IsFirstCharacter = isFirstCharacter;
@@ -79,6 +81,21 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         }
     }
 
+    /// <summary>How the current assignment was chosen: "manual" or "automatic", empty while the role is unassigned.</summary>
+    public string ProvenanceText
+    {
+        get => _provenanceText;
+        private set
+        {
+            if (_provenanceText == value) return;
+            _provenanceText = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ProvenanceText)));
+        }
+    }
+
+    private static string ProvenanceLabel(VoiceProvenance provenance) =>
+        provenance == VoiceProvenance.Automatic ? "automatic" : "manual";
+
     /// <summary>The role's readiness problem reason from the workflow, or empty when the role is valid.</summary>
     public string ProblemText
     {
@@ -113,6 +130,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         AssignmentText = assignment is null
             ? "not chosen"
             : $"{assignment.Voice.VoiceId} ({assignment.Voice.Provider})";
+        ProvenanceText = assignment is null ? "" : ProvenanceLabel(assignment.Provenance);
         ProblemText = problemText ?? "";
     }
 

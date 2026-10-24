@@ -2,6 +2,23 @@
 
 Closed investigations moved out of `AGENTS.md` so the guide holds rules only. These are records, not instructions — do not re-debug per their conclusions.
 
+## UIA WindowPattern.Close() is lossy on a ghost win32 desktop (resolved 2026-10-24, do not re-debug)
+
+The `CastingAutomatic` smoke scenario runs the app and its UIA driver on the scenario's per-run
+ghost desktop (`CreateDesktopW` + `CreateProcessW` `lpDesktop`; same-session, no
+`SwitchDesktop` — the user's desktop never changes). In that setup `WindowPattern.Close()` on
+the correctly identified main window returned success while the window stayed open and the
+process stayed alive indefinitely: exit code stayed `STILL_ACTIVE` through the shell's 30 s
+wait, with the app's stderr empty and no dialog present. Facts verified 2026-10-24 so nobody
+has to rediscover them: a contained probe closed the identical published app on an identical
+ghost desktop through the same pattern call and the app exited 0 in seconds — so the app is
+not the cause; the raw `WM_CLOSE` (`PostMessageW` to the window's hwnd) closes it reliably
+there; and the same pattern call keeps working on the session's main desktop (all older
+scenarios run there — despite earlier doc claims, `CastingManual`, `BookAnalysis`,
+`EdgePreview`, and the analysis scenarios pass `-DesktopName ''`). The `CastingAutomatic`
+scenario therefore closes via `PostMessageW` and verifies window-gone plus process-exit in its
+step evidence; keep that close path if the scenario stays on the ghost desktop.
+
 ## Picker selection desync on refused container-level selection (resolved 2026-10-24, do not re-debug)
 
 The casting picker's select checkbox is bound TwoWay to `ListBoxItem.IsSelected`, and the

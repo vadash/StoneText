@@ -32,11 +32,26 @@ public sealed record CastRole(
     };
 }
 
-/// <summary>How a voice assignment was produced. v1 stores manual choices only.</summary>
+/// <summary>How a voice assignment was produced: an explicit user choice, or a choice the
+/// automatic casting pass made. Automatic choices never become user-settled and never reserve
+/// the voice against later manual decisions.</summary>
 public enum VoiceProvenance
 {
     Manual,
+    Automatic,
 }
+
+/// <summary>The accent filter automatic casting offers voices from: US, UK, and the remaining
+/// unknown-accent bucket. Mirrors the casting screen's filter flags.</summary>
+public sealed record AccentSelection(bool Us, bool Uk, bool Other);
+
+/// <summary>Why one role could not receive an automatic voice assignment, with the remedies the
+/// user can act on. The role carries the reason until it gains any assignment.</summary>
+public sealed record AutoCastBlock(CastRole Role, VoiceReference? Voice, string Reason, IReadOnlyList<string> Remedies);
+
+/// <summary>The outcome of one automatic casting pass: every candidate role's outcome in cast
+/// order, split into filled assignments and visibly blocked roles.</summary>
+public sealed record AutoCastResult(int FilledCount, int BlockedCount, IReadOnlyList<CastRole> Filled, IReadOnlyList<AutoCastBlock> Blocked);
 
 /// <summary>The voice assignment held for one speaking role: provider-qualified identity plus provenance.</summary>
 public sealed record CastAssignment(VoiceReference Voice, VoiceProvenance Provenance);

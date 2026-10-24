@@ -22,7 +22,10 @@ namespace StoneText.App.ViewModels;
 /// an outage. Readiness is a status read from the workflow, never a button. Preview is strictly
 /// one at a time: starting a new preview cancels the previous synthesis request and stops its
 /// playback, and a late reply from a cancelled preview neither plays nor commits anything.
-/// Preview never alters casting state.
+/// Preview never alters casting state. Auto cast and recast fill every character role that
+/// lacks a manual assignment through the workflow's plan, gated on the analysis being present;
+/// the standing count text shows how many characters the next pass would fill before it runs,
+/// and the blocked text lists the roles a pass could not fill with the remedies to fix them.
 /// </summary>
 internal sealed class CastingViewModel : INotifyPropertyChanged
 {
@@ -50,6 +53,8 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     private bool _isOtherAccentsEnabled;
     private bool _isReady;
     private string _readinessText = "";
+    private string _autoCastCountText = "";
+    private string _autoCastBlockedText = "";
     private string _pickerTitle = "";
     private CancellationTokenSource? _previewCancellation;
     private int _previewGeneration;
@@ -71,6 +76,12 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         RefreshCommand = new RelayCommand(
             () => _ = RefreshAsync(),
             () => !_refreshing && HasImport);
+        AutoCastCommand = new RelayCommand(
+            () => RunAutomaticCast(_workflow.AutoCast),
+            () => _workflow.CurrentAnalysis is not null);
+        RecastCommand = new RelayCommand(
+            () => RunAutomaticCast(_workflow.RecastAutomatic),
+            () => _workflow.CurrentAnalysis is not null);
         RefreshRoles();
     }
 
@@ -210,6 +221,12 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
 
     public ICommand RefreshCommand { get; }
 
+    /// <summary>Fills every character role without a manual assignment from the workflow's plan.</summary>
+    public ICommand AutoCastCommand { get; }
+
+    /// <summary>Replaces every automatic assignment with a fresh plan choice; manual assignments stay.</summary>
+    public ICommand RecastCommand { get; }
+
     public bool IsRefreshing
     {
         get => _refreshing;
@@ -245,6 +262,30 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
             if (_staleNotice == value) return;
             _staleNotice = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StaleNotice)));
+        }
+    }
+
+    /// <summary>How many characters the next automatic pass would fill, shown before it runs; zero means there is nothing to fill.</summary>
+    public string AutoCastCountText
+    {
+        get => _autoCastCountText;
+        private set
+        {
+            if (_autoCastCountText == value) return;
+            _autoCastCountText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AutoCastCountText)));
+        }
+    }
+
+    /// <summary>The roles the last automatic pass could not fill, one line each with the remedies; empty when nothing is blocked or no pass has run.</summary>
+    public string AutoCastBlockedText
+    {
+        get => _autoCastBlockedText;
+        private set
+        {
+            if (_autoCastBlockedText == value) return;
+            _autoCastBlockedText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AutoCastBlockedText)));
         }
     }
 
@@ -423,6 +464,7 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
         IsStale = false;
         StaleNotice = "";
+        AutoCastBlockedText = "";
         RefreshRoles();
     }
 
@@ -431,6 +473,21 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         if (row.Role.CharacterId is null)
             return;
         _workflow.SetCastingPreference(row.Role.CharacterId, preference);
+        SyncFromWorkflow();
+    }
+
+    /// <summary>
+    /// Runs one automatic casting pass synchronously in memory and mirrors its outcome: the
+    /// blocked roles become the blocked text, and SyncFromWorkflow picks up the new assignments
+    /// and the standing count.
+    /// </summary>
+    private void RunAutomaticCast(Func<AccentSelection, AutoCastResult> pass)
+    {
+        AutoCastResult result = pass(new AccentSelection(_isUsAccentEnabled, _isUkAccentEnabled, _isOtherAccentsEnabled));
+        AutoCastBlockedText = string.Join(
+            Environment.NewLine,
+            result.Blocked.Select(block =>
+                $"{block.Role.DisplayName}: {block.Reason} Remedies: {string.Join(" ", block.Remedies)}"));
         SyncFromWorkflow();
     }
 
@@ -456,8 +513,12 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         }));
     }
 
-    private static string? ProblemFor(CastRole role, CastReadiness readiness) =>
-        readiness.Problems.FirstOrDefault(problem => problem.Role.RoleKey == role.RoleKey)?.Reason;
+    private string? ProblemFor(CastRole role, CastReadiness readiness) =>
+        // A pass-blocked or takeover-stranded role's own reason names the accent filter, the
+        // preference, and the reservations with remedies; readiness's generic unassigned text
+        // is the fallback for roles without such a note.
+        _workflow.CastingNote(role)
+        ?? readiness.Problems.FirstOrDefault(problem => problem.Role.RoleKey == role.RoleKey)?.Reason;
 
     /// <summary>
     /// Re-syncs every mirrored value from the workflow without mutating any collection: role
@@ -466,6 +527,9 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     private void SyncFromWorkflow()
     {
+        // The analysis lands on a background task: without an explicit requery the auto-cast
+        // commands' CanExecute (analysis gate) can read a stale answer on the next UIA click.
+        CommandManager.InvalidateRequerySuggested();
         CastReadiness readiness = _workflow.Readiness;
         foreach (CastRoleRowViewModel row in RoleRows)
             row.Sync(_workflow.Assignment(row.Role), ProblemFor(row.Role, readiness));
@@ -473,6 +537,10 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         ReadinessText = readiness.Complete
             ? "The cast is ready."
             : "Not ready: " + string.Join(", ", readiness.Problems.Select(problem => problem.Role.DisplayName));
+        int pendingAutoCast = _workflow.PendingAutoCastCount;
+        AutoCastCountText = pendingAutoCast == 0
+            ? "Auto cast has no characters to fill."
+            : $"Auto cast will fill {pendingAutoCast} {(pendingAutoCast == 1 ? "character" : "characters")}.";
         CastRole? activeRole = _selectedRoleRow?.Role;
         CastAssignment? activeAssignment = activeRole is null ? null : _workflow.Assignment(activeRole);
         foreach (CastingRowViewModel row in Rows)

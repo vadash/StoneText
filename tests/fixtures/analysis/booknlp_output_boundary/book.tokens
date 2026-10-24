@@ -1,0 +1,14 @@
+paragraph_ID	sentence_ID	token_ID_within_sentence	token_ID_within_document	word	lemma	byte_onset	byte_offset	POS_tag	fine_POS_tag	dependency_relation	syntactic_head_ID	event
+0	1	0	0	Ignored	ignored	0	7	NN	NN	dep	0	O
+0	1	0	1	HeadingOve	headingove	8	18	NN	NN	dep	0	O
+0	1	0	2	said,	said,	19	24	NN	NN	dep	0	O
+0	1	0	3	"Zero."	"zero."	25	32	NN	NN	dep	0	O
+0	1	0	4	Max	max	33	36	NN	NN	dep	0	O
+0	1	0	5	said,	said,	37	42	NN	NN	dep	0	O
+0	1	0	6	"One."	"one."	43	49	NN	NN	dep	0	O
+0	1	0	7	Ignored	ignored	0	7	NN	NN	dep	0	O
+0	1	0	8	Heading"Unknown."	heading"unknown."	8	25	NN	NN	dep	0	O
+0	1	0	9	"Unknown."	"unknown."	77	87	NN	NN	dep	0	O
+0	1	0	10	Nel	nel	88	91	NN	NN	dep	0	O
+0	1	0	11	said,	said,	92	97	NN	NN	dep	0	O
+0	1	0	12	"Three."	"three."	98	106	NN	NN	dep	0	O

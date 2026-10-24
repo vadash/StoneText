@@ -165,6 +165,13 @@ public sealed record CharacterReview(
     }
 }
 
+/// <summary>
+/// One ordered entry of the book's dialogue-passage sequence: the chapter-local span and the
+/// character id it is currently attributed to, or null for an unattributed passage. Unknown
+/// passages occupy a dialogue turn but are never casting nodes.
+/// </summary>
+internal sealed record DialoguePassage(SourceSpan Span, string? CharacterId);
+
 public sealed record WorkerMeasurements(long? PeakWorkingSetBytes, double? ElapsedSeconds);
 
 /// <summary>
@@ -181,14 +188,27 @@ public sealed class AnalysisResult
     };
 
     private AnalysisResult(IReadOnlyList<CharacterReview> characters, WorkerMeasurements? measurements)
+        : this(characters, measurements, [])
+    {
+    }
+
+    private AnalysisResult(IReadOnlyList<CharacterReview> characters, WorkerMeasurements? measurements,
+        IReadOnlyList<SourceSpan> unknownSpans)
     {
         Characters = characters;
         Measurements = measurements;
+        UnknownSpans = unknownSpans;
     }
 
     public IReadOnlyList<CharacterReview> Characters { get; }
 
     public WorkerMeasurements? Measurements { get; }
+
+    /// <summary>
+    /// The unattributed dialogue passages, in worker output order. Empty when the worker
+    /// predated the field: the property is additive and optional by protocol.
+    /// </summary>
+    public IReadOnlyList<SourceSpan> UnknownSpans { get; }
 
     /// <summary>
     /// The canonical ranking: descending dialogue-passage count, stable identity tie-break.
@@ -206,10 +226,6 @@ public sealed class AnalysisResult
     /// <summary>The stable-identity tie-break key: numeric ids in numeric order, the rest after.</summary>
     internal static long IdentityRank(CharacterReview character) =>
         long.TryParse(character.CharacterId, out long numericId) ? numericId : long.MaxValue;
-
-    /// <summary>A re-ranked copy of this result with the given rows; measurements are kept.</summary>
-    internal AnalysisResult WithCharacters(IEnumerable<CharacterReview> characters) =>
-        new(Ranked(characters), Measurements);
 
     public static AnalysisResult FromJson(string json, string sourceName)
     {
@@ -244,8 +260,37 @@ public sealed class AnalysisResult
                 },
                 new Dictionary<string, CastingPreference>()));
         }
-        return new AnalysisResult(Ranked(characters), raw.Measurements);
+        IReadOnlyList<SourceSpan> unknownSpans = (raw.UnknownSpans ?? [])
+            .Select(span => new SourceSpan(span.SpineIndex, span.SourceHref ?? "", span.CharStart, span.CharEnd))
+            .ToArray();
+        return new AnalysisResult(Ranked(characters), raw.Measurements, unknownSpans);
     }
+
+    /// <summary>
+    /// The ordered dialogue-passage sequence over the current review rows: every attributed
+    /// quote span carries its current row's character id (post-merge unions are exact — each
+    /// quote lives in exactly one current row) and every unattributed passage carries null.
+    /// Ordered by (spine index, char start, char end) with the character id as the final
+    /// deterministic tie-break (null last, then ordinal), so identical inputs always produce
+    /// the identical sequence.
+    /// </summary>
+    internal IReadOnlyList<DialoguePassage> DialoguePassages()
+    {
+        IEnumerable<DialoguePassage> attributed = Characters.SelectMany(
+            character => character.Spans.Select(span => new DialoguePassage(span, character.CharacterId)));
+        IEnumerable<DialoguePassage> unknown = UnknownSpans.Select(span => new DialoguePassage(span, null));
+        return attributed.Concat(unknown)
+            .OrderBy(passage => passage.Span.SpineIndex)
+            .ThenBy(passage => passage.Span.CharStart)
+            .ThenBy(passage => passage.Span.CharEnd)
+            .ThenBy(passage => passage.CharacterId is null ? 1 : 0)
+            .ThenBy(passage => passage.CharacterId ?? "", StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    /// <summary>A re-ranked copy of this result with the given rows; measurements are kept.</summary>
+    internal AnalysisResult WithCharacters(IEnumerable<CharacterReview> characters) =>
+        new(Ranked(characters), Measurements, UnknownSpans);
 
     private sealed class RawResult
     {
@@ -254,6 +299,9 @@ public sealed class AnalysisResult
 
         [JsonPropertyName("measurements")]
         public WorkerMeasurements? Measurements { get; set; }
+
+        [JsonPropertyName("unknown_spans")]
+        public RawSpan[]? UnknownSpans { get; set; }
     }
 
     private sealed class RawCharacter

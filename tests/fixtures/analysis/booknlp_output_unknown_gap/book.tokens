@@ -1,0 +1,14 @@
+paragraph_ID	sentence_ID	token_ID_within_sentence	token_ID_within_document	word	lemma	byte_onset	byte_offset	POS_tag	fine_POS_tag	dependency_relation	syntactic_head_ID	event
+0	1	0	0	Ignored	ignored	0	7	NN	NN	dep	0	O
+0	1	0	1	HeadingGia	headinggia	8	18	NN	NN	dep	0	O
+0	1	0	2	said,	said,	19	24	NN	NN	dep	0	O
+0	1	0	3	"One."	"one."	25	31	NN	NN	dep	0	O
+0	1	0	4	"Two."	"two."	32	38	NN	NN	dep	0	O
+0	1	0	5	"Three."	"three."	39	47	NN	NN	dep	0	O
+0	1	0	6	"Four."	"four."	48	55	NN	NN	dep	0	O
+0	1	0	7	Hal	hal	56	59	NN	NN	dep	0	O
+0	1	0	8	said,	said,	60	65	NN	NN	dep	0	O
+0	1	0	9	"Five."	"five."	66	73	NN	NN	dep	0	O
+0	1	0	10	Ivo	ivo	74	77	NN	NN	dep	0	O
+0	1	0	11	said,	said,	78	83	NN	NN	dep	0	O
+0	1	0	12	"Six."	"six."	84	90	NN	NN	dep	0	O

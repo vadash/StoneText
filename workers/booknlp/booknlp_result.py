@@ -73,6 +73,26 @@ def _chapter_index(boundaries, offset):
     return None
 
 
+def _span_dict(index, quote_start, quote_end, chapters, boundaries, converters, token_offsets):
+    """The chapter-local UTF-16 span dict for one quotation record row, plus the chapter's
+    local code-point range for sampling."""
+    start = token_offsets[int(quote_start)][0]
+    end = token_offsets[int(quote_end)][1]
+    chapter_index = _chapter_index(boundaries, start)
+    if chapter_index is None or not (boundaries[chapter_index][0] <= end <= boundaries[chapter_index][1]):
+        raise NormalizationError("quotation record %d spans outside one chapter: %d-%d" % (index, start, end))
+    chapter = chapters[chapter_index]
+    local_start = start - boundaries[chapter_index][0]
+    local_end = end - boundaries[chapter_index][0]
+    span = {
+        "spine_index": chapter["spine_index"],
+        "source_href": chapter["source_href"],
+        "char_start": converters[chapter_index](local_start),
+        "char_end": converters[chapter_index](local_end),
+    }
+    return span, chapter_index, local_start, local_end
+
+
 def build_result(input_path, output_dir, book_id):
     with open(input_path, encoding="utf-8") as stream:
         chapters = json.load(stream)["chapters"]
@@ -104,29 +124,23 @@ def build_result(input_path, output_dir, book_id):
     passage_counts = Counter()
     spans = defaultdict(list)
     samples = defaultdict(list)
+    unknown_spans = []
     for index, row in enumerate(_read_tsv(quotes_path)):
         if index == 0:
             continue  # header: quote_start quote_end mention_start mention_end mention_phrase char_id quote
         if len(row) < 7:
             raise NormalizationError("quotes row with %d columns: %r" % (len(row), row))
-        quote_start, quote_end, char_id = row[0], row[1], row[5]
+        char_id = row[5]
+        span, chapter_index, local_start, local_end = _span_dict(
+            index, row[0], row[1], chapters, boundaries, converters, token_offsets)
         if char_id == UNATTRIBUTED:
+            # Unattributed dialogue still occupies a dialogue turn for proximity casting, so
+            # its span is collected under the top-level unknown_spans list. It never becomes
+            # a character: no passage count, aliases, or samples.
+            unknown_spans.append(span)
             continue
-        start = token_offsets[int(quote_start)][0]
-        end = token_offsets[int(quote_end)][1]
-        chapter_index = _chapter_index(boundaries, start)
-        if chapter_index is None or not (boundaries[chapter_index][0] <= end <= boundaries[chapter_index][1]):
-            raise NormalizationError("quotation record %d spans outside one chapter: %d-%d" % (index, start, end))
-        chapter = chapters[chapter_index]
-        local_start = start - boundaries[chapter_index][0]
-        local_end = end - boundaries[chapter_index][0]
         passage_counts[char_id] += 1
-        spans[char_id].append({
-            "spine_index": chapter["spine_index"],
-            "source_href": chapter["source_href"],
-            "char_start": converters[chapter_index](local_start),
-            "char_end": converters[chapter_index](local_end),
-        })
+        spans[char_id].append(span)
         if len(samples[char_id]) < MAX_SAMPLES:
             # The sample is the exact source text of the mapped span, never the tokenizer's
             # re-spaced quote column: readers see the book's own characters and spacing.
@@ -161,4 +175,4 @@ def build_result(input_path, output_dir, book_id):
         })
 
     characters.sort(key=_identity_key)
-    return {"protocol_version": 1, "characters": characters}
+    return {"protocol_version": 1, "characters": characters, "unknown_spans": unknown_spans}

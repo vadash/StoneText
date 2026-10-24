@@ -1,0 +1,7 @@
+quote_start	quote_end	mention_start	mention_end	mention_phrase	char_id	quote
+3	4	3	4	PROP	1	"Alpha one."
+7	8	7	8	PROP	2	"Bravo two."
+9	10	9	10	PROP	3	"Charlie three,"
+16	17	16	17	PROP	1	"Delta one."
+21	22	21	22	PROP	None	"Unknown words."
+25	26	25	26	PROP	2	"Echo two."

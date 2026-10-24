@@ -109,6 +109,16 @@
                               IsChecked="{Binding Casting.IsOtherAccentsEnabled, Mode=TwoWay}"
                               AutomationProperties.AutomationId="CastingFilterOtherAccents" />
                 </StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="2,0,2,4">
+                    <Button Content="Auto cast" Command="{Binding Casting.AutoCastCommand}" Padding="16,4"
+                            AutomationProperties.AutomationId="CastingAutoCastButton" />
+                    <TextBlock Text="{Binding Casting.AutoCastCountText}" VerticalAlignment="Center" Margin="8,0,0,0"
+                               AutomationProperties.AutomationId="CastingAutoCastCount" />
+                    <Button Content="Recast automatic characters" Command="{Binding Casting.RecastCommand}" Padding="16,4" Margin="16,0,0,0"
+                            AutomationProperties.AutomationId="CastingRecastButton" />
+                </StackPanel>
+                <TextBlock Text="{Binding Casting.AutoCastBlockedText}" TextWrapping="Wrap" Margin="2,0,2,4"
+                           AutomationProperties.AutomationId="CastingAutoCastBlocked" />
                 <!-- The speaking roles: narrator and unknown speaker first, then the ranked
                      characters behind the separation marker. Selecting a role swaps the picker
                      below to that role. -->
@@ -142,6 +152,8 @@
                                                    AutomationProperties.AutomationId="CastingRoleAssignment" />
                                         <TextBlock Text="{Binding ProblemText}" VerticalAlignment="Center" Margin="0,0,8,0"
                                                    AutomationProperties.AutomationId="CastingRoleProblem" />
+                                        <TextBlock Text="{Binding ProvenanceText}" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                   AutomationProperties.AutomationId="CastingRoleProvenance" />
                                         <ComboBox ItemsSource="{Binding PreferenceOptions}"
                                                   SelectedItem="{Binding Preference, Mode=TwoWay}" Width="130"
                                                   VerticalAlignment="Center"

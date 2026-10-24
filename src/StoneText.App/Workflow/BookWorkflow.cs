@@ -31,6 +31,15 @@ public sealed class BookWorkflow
     // merged-away members are simply never consulted again.
     private readonly Dictionary<string, CastAssignment> _assignments = new(StringComparer.Ordinal);
 
+    // Per-role user-visible automatic-casting note (a block reason with its remedies). Set when
+    // a pass blocks the role or a manual takeover strands it, cleared when the role gains any
+    // assignment. Keyed by role key like the assignments.
+    private readonly Dictionary<string, string> _castingNotes = new(StringComparer.Ordinal);
+
+    // The accent selection of the last automatic casting pass, which also governs the pools a
+    // later manual-takeover repair relocates from. Null until a pass ran.
+    private AccentSelection? _lastAccentSelection;
+
     public BookWorkflow(string dataRoot, IEdgeSpeechProvider edge)
         : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, edge)
     {
@@ -106,10 +115,12 @@ public sealed class BookWorkflow
         // Analysis belongs to one conversion: a fresh import drops the previous result; the
         // workspace resets the attempt gate when the fresh work tree is created.
         CurrentAnalysis = null;
-        // The cast belongs to one conversion too: choices, roles, and the held catalog reset
-        // with the analysis state they were built from.
+        // The cast belongs to one conversion too: choices, roles, the held catalog, and the
+        // automatic-casting notes reset with the analysis state they were built from.
         CurrentCatalog = null;
         _assignments.Clear();
+        _castingNotes.Clear();
+        _lastAccentSelection = null;
         return result;
     }
 
@@ -295,20 +306,27 @@ public sealed class BookWorkflow
     }
 
     /// <summary>
-    /// Whether the voice is a reserved voice of a role other than the given one: a user-chosen
-    /// voice is unavailable to every other role.
+    /// Whether the voice is a reserved voice of a role other than the given one. Only a
+    /// user-chosen (manual) voice is reserved: automatic holdings never block a later manual
+    /// decision, so a manual assignment may take over an automatic voice directly.
     /// </summary>
     public bool IsVoiceReserved(VoiceReference voice, CastRole forRole)
     {
         IReadOnlyList<CastRole> roles = CastRoles;
         RequireRole(forRole, roles);
         return roles.Any(other => other.RoleKey != forRole.RoleKey
-            && AssignmentOrNull(other)?.Voice == voice);
+            && AssignmentOrNull(other) is { Provenance: VoiceProvenance.Manual } manual
+            && manual.Voice == voice);
     }
 
     /// <summary>
     /// Records the manual voice assignment for one role. A voice reserved by another role is
     /// refused without any state change, and a role that is not a current cast role is refused.
+    /// A successful assignment takes over the voice from every automatic holder: exactly the
+    /// affected automatic characters are relocated in the deterministic processing order by the
+    /// same five-step precedence against the state as it now stands (the taken voice is reserved
+    /// and no longer offered), or they are marked visibly unassigned with a reason when no
+    /// eligible voice exists. The user's new choice and every unaffected assignment never move.
     /// </summary>
     public void AssignVoice(CastRole role, VoiceReference voice)
     {
@@ -317,6 +335,135 @@ public sealed class BookWorkflow
             throw new ArgumentException(
                 $"The voice {voice.Provider}/{voice.VoiceId} is a reserved voice of another role.", nameof(voice));
         _assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
+        _castingNotes.Remove(role.RoleKey);
+        RepairAutomaticHoldersOf(voice);
+    }
+
+    /// <summary>
+    /// The characters whose automatic casting would fill or refill them: every character role
+    /// whose assignment is not manual. Zero without an analysis.
+    /// </summary>
+    public int PendingAutoCastCount => CurrentAnalysis is null
+        ? 0
+        : CastRoles.Count(role => role.Kind == CastRoleKind.Character
+            && AssignmentOrNull(role) is not { Provenance: VoiceProvenance.Manual });
+
+    /// <summary>
+    /// The per-role automatic-casting note: the block reason with its remedies while the role
+    /// stands visibly unassigned or stranded, null otherwise. Cleared when the role gains any
+    /// assignment. Ordinary reopening and rendering never changes it.
+    /// </summary>
+    public string? CastingNote(CastRole role)
+    {
+        RequireRole(role);
+        return _castingNotes.TryGetValue(role.RoleKey, out string? note) ? note : null;
+    }
+
+    /// <summary>
+    /// Runs one automatic casting pass over every character role without a manual assignment,
+    /// with the current voice catalog and the given accent selection. Existing automatic
+    /// choices are re-evaluated and seed the precedence's preservation step, so identical
+    /// inputs yield identical outputs and repeating the pass never reshuffles. Deterministic,
+    /// never synthesizes, never starts a conversion. Throws when no analysis has run.
+    /// </summary>
+    public AutoCastResult AutoCast(AccentSelection accents)
+    {
+        AnalysisResult analysis = RequireAnalysisForCasting();
+        _lastAccentSelection = accents;
+        Dictionary<string, VoiceReference> seeds = AutomaticChoices();
+        AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
+            analysis, CandidateRoles(), assignmentsSnapshot(), CurrentCatalog, accents, seeds);
+        return Apply(plan);
+    }
+
+    /// <summary>
+    /// Explicitly re-runs automatic casting under the current filter and pool: every automatic
+    /// assignment is cleared first and re-planned with the previous choices seeding the
+    /// preservation step, so among equally good candidates the previous automatic choice wins.
+    /// Manual assignments are never moved. Throws when no analysis has run.
+    /// </summary>
+    public AutoCastResult RecastAutomatic(AccentSelection accents)
+    {
+        AnalysisResult analysis = RequireAnalysisForCasting();
+        _lastAccentSelection = accents;
+        Dictionary<string, VoiceReference> seeds = AutomaticChoices();
+        foreach (string roleKey in seeds.Keys)
+            _assignments.Remove(roleKey);
+        AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
+            analysis, CandidateRoles(), assignmentsSnapshot(), CurrentCatalog, accents, seeds);
+        return Apply(plan);
+    }
+
+    private AnalysisResult RequireAnalysisForCasting() =>
+        CurrentAnalysis
+        ?? throw new ArgumentException("Nothing to cast: analysis has not run for this conversion.", "accents");
+
+    private Dictionary<string, CastAssignment> assignmentsSnapshot() =>
+        new(_assignments, StringComparer.Ordinal);
+
+    private Dictionary<string, VoiceReference> AutomaticChoices() => _assignments
+        .Where(pair => pair.Value.Provenance == VoiceProvenance.Automatic)
+        .ToDictionary(pair => pair.Key, pair => pair.Value.Voice, StringComparer.Ordinal);
+
+    private IReadOnlyList<CastRole> CandidateRoles() => CastRoles
+        .Where(role => role.Kind == CastRoleKind.Character && AssignmentOrNull(role) is not { Provenance: VoiceProvenance.Manual })
+        .ToArray();
+
+    /// <summary>Applies a plan: filled roles take their voice with automatic provenance (their
+    /// note clears), blocked roles become visibly unassigned carrying the reason and remedies.
+    /// Manual assignments are never touched — the plan's candidates exclude them.</summary>
+    private AutoCastResult Apply(AutomaticCasting.CastingPlan plan)
+    {
+        foreach ((CastRole role, VoiceReference voice) in plan.Filled)
+        {
+            _assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Automatic);
+            _castingNotes.Remove(role.RoleKey);
+        }
+        foreach (AutoCastBlock block in plan.Blocked)
+        {
+            // A blocked role reads visibly unassigned: only a manual assignment survives a
+            // pass, and blocked candidates never hold one.
+            _assignments.Remove(block.Role.RoleKey);
+            _castingNotes[block.Role.RoleKey] = Note(block.Reason, block.Remedies);
+        }
+        return new AutoCastResult(
+            plan.Filled.Count,
+            plan.Blocked.Count,
+            plan.Filled.Select(entry => entry.Role).ToArray(),
+            plan.Blocked.ToArray());
+    }
+
+    private static string Note(string reason, IReadOnlyList<string> remedies) =>
+        reason + " " + string.Join(" ", remedies);
+
+    /// <summary>
+    /// Relocates every automatic holder of the voice a manual assignment just took, in the
+    /// deterministic processing order, by the same five-step precedence against the current
+    /// assignments with the taken voice reserved. A holder with no eligible voice becomes
+    /// visibly unassigned with its reason and remedies. Unaffected roles are never touched.
+    /// </summary>
+    private void RepairAutomaticHoldersOf(VoiceReference takenVoice)
+    {
+        if (CurrentAnalysis is not { } analysis)
+            return;
+        List<CastRole> affected = CandidateRoles()
+            .Where(role => AssignmentOrNull(role) is { Provenance: VoiceProvenance.Automatic } assignment
+                && assignment.Voice == takenVoice)
+            .ToList();
+        if (affected.Count == 0)
+            return;
+
+        Dictionary<string, VoiceReference> seeds = AutomaticChoices();
+        Dictionary<string, CastAssignment> snapshot = assignmentsSnapshot();
+        foreach (CastRole role in affected)
+            snapshot.Remove(role.RoleKey);
+        // The taken voice is now a manual reservation and leaves every pool on its own; the
+        // stranded holders' held voice is gone, so nothing seeds their preservation step. The
+        // accent selection of the last casting pass governs the repair pools, defaulting to
+        // the screen's US + UK start before any pass ran.
+        AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
+            analysis, affected, snapshot, CurrentCatalog, _lastAccentSelection ?? new AccentSelection(true, true, false), seeds);
+        Apply(plan);
     }
 
     /// <summary>
