@@ -78,6 +78,7 @@ function Get-WorkerRuntimeSpecs {
             NativeDlls                   = @('vcruntime140.dll', 'vcruntime140_1.dll')
             OptionalNativeDll            = 'msvcp140.dll'
             MissingNativeDllErrorMessage = 'embeddable runtime is missing'
+            SelfContainmentProof         = $true
             Manifest                     = @{
                 SectionName  = 'interpreter'
                 PackagesKey  = 'packages'
@@ -164,6 +165,7 @@ function Get-WorkerRuntimeSpecs {
             NativeDlls                   = @('vcruntime140.dll', 'vcruntime140_1.dll')
             OptionalNativeDll            = 'msvcp140.dll'
             MissingNativeDllErrorMessage = 'edge embeddable runtime is missing'
+            SelfContainmentProof         = $false
             Manifest                     = @{
                 SectionName  = 'edge'
                 PackagesKey  = 'edgePackages'
