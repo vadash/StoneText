@@ -4,6 +4,7 @@ using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Edge;
 using StoneText.App.Workflow;
+using StoneText.App.Workspace;
 
 namespace StoneText.App.ViewModels;
 
@@ -19,7 +20,7 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     private readonly Action<Action> _marshal;
     private bool _importing;
     private bool _analyzing;
-    private CancellationTokenSource? _analysisCancellation;
+    private ConversionWorkspace.AnalysisRunScope? _analysisRun;
 
     public MainWindowViewModel(BookWorkflow workflow, EdgeProvider edgeProvider, Action<Action> marshal)
     {
@@ -208,7 +209,7 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
             return;
 
         IsAnalyzing = true;
-        _analysisCancellation = new CancellationTokenSource();
+        _analysisRun = _workflow.BeginAnalysisRun();
         AnalysisPercent = 0;
         AnalysisStage = "starting worker";
         NotifyCommands();
@@ -222,8 +223,8 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
                 AnalysisStage = update.Stage;
             });
             AnalysisResult result = await Task.Run(
-                () => _workflow.Analyze(_analysisCancellation.Token, progress),
-                _analysisCancellation.Token).ConfigureAwait(true);
+                () => _workflow.Analyze(_analysisRun.Token, progress),
+                _analysisRun.Token).ConfigureAwait(true);
             _marshal(() =>
             {
                 AnalysisPercent = 100;
@@ -239,7 +240,7 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
                     AnalysisFailed?.Invoke(failure.Message);
             });
         }
-        catch (OperationCanceledException) when (_analysisCancellation.IsCancellationRequested)
+        catch (OperationCanceledException) when (_analysisRun.IsCancellationRequested)
         {
             // Cancellation before the workflow started still reads as a visible cancellation.
             _marshal(() =>
@@ -259,8 +260,8 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         finally
         {
             IsAnalyzing = false;
-            _analysisCancellation.Dispose();
-            _analysisCancellation = null;
+            _analysisRun.Dispose();
+            _analysisRun = null;
             _marshal(() =>
             {
                 NotifyCommands();
@@ -270,7 +271,7 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     }
 
     /// <summary>Graceful-first cancellation of the running analysis; a no-op when idle.</summary>
-    public void CancelAnalysis() => _analysisCancellation?.Cancel();
+    public void CancelAnalysis() => _workflow.CancelAnalysis();
 
     /// <summary>
     /// Commits the single selected row's proposed name through the workflow and rebuilds the

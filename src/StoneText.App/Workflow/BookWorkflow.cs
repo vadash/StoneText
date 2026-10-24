@@ -1,5 +1,6 @@
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
+using StoneText.App.Workspace;
 
 namespace StoneText.App.Workflow;
 
@@ -15,15 +16,12 @@ namespace StoneText.App.Workflow;
 /// </summary>
 public sealed class BookWorkflow
 {
-    private static readonly string[] WorkAreas = ["analysis", "native", "tmp", "preview"];
-
     // Merged rows keep the worker's three-sample cap, so merged and unmerged rows read the same.
     private const int MaxSamples = 3;
 
-    private readonly string _dataRoot;
+    private readonly ConversionWorkspace _workspace;
     private readonly Func<string> _newConversionId;
     private readonly AnalyzeRun _analyzeRun;
-    private bool _analysisAttempted;
 
     public BookWorkflow(string dataRoot)
         : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze)
@@ -37,7 +35,7 @@ public sealed class BookWorkflow
 
     internal BookWorkflow(string dataRoot, Func<string> newConversionId, AnalyzeRun analyzeRun)
     {
-        _dataRoot = dataRoot;
+        _workspace = new ConversionWorkspace(dataRoot);
         _newConversionId = newConversionId;
         _analyzeRun = analyzeRun;
     }
@@ -51,7 +49,13 @@ public sealed class BookWorkflow
     /// cancellation all keep it true until the next Import resets it, so the UI can gate the
     /// Analyze command on the same truth the workflow enforces.
     /// </summary>
-    public bool AnalysisAttempted => _analysisAttempted;
+    public bool AnalysisAttempted => _workspace.AnalysisAttempted;
+
+    /// <summary>Starts the single-flight analysis run owned by the workspace.</summary>
+    internal ConversionWorkspace.AnalysisRunScope BeginAnalysisRun() => _workspace.BeginAnalysisRun();
+
+    /// <summary>Graceful-first cancellation of the running analysis; a no-op when idle.</summary>
+    public void CancelAnalysis() => _workspace.CancelAnalysis();
 
     public ImportResult Import(string epubPath)
     {
@@ -61,29 +65,16 @@ public sealed class BookWorkflow
         string originalFileName = Path.GetFileName(epubPath);
         string stem = SafeStem.FromFileName(originalFileName);
         string conversionId = _newConversionId();
-        string workRoot = Path.Combine(_dataRoot, "work", conversionId);
-        if (Directory.Exists(workRoot))
-            throw new ImportFailedException($"Conversion work folder already exists, refusing to overwrite: {workRoot}");
-
-        try
-        {
-            Directory.CreateDirectory(workRoot);
-            foreach (string area in WorkAreas)
-                Directory.CreateDirectory(Path.Combine(workRoot, area));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            throw new ImportFailedException($"Could not create conversion work folders: {workRoot} ({ex.Message})");
-        }
+        string workRoot = _workspace.CreateConversionTree(conversionId);
 
         // A failed extraction keeps the owned work tree: only this conversion's disposable work is
         // affected, and discarding owned work belongs to the later conversion-lifecycle tickets.
-        IReadOnlyList<Chapter> chapters = EpubImporter.Import(epubPath, Path.Combine(workRoot, "analysis", "epub"));
+        IReadOnlyList<Chapter> chapters = EpubImporter.Import(epubPath, ConversionWorkspace.ExtractionDirectory(workRoot));
         var result = new ImportResult(conversionId, originalFileName, stem, workRoot, chapters);
         CurrentImport = result;
-        // Analysis belongs to one conversion: a fresh import invalidates the previous analysis.
+        // Analysis belongs to one conversion: a fresh import drops the previous result; the
+        // workspace resets the attempt gate when the fresh work tree is created.
         CurrentAnalysis = null;
-        _analysisAttempted = false;
         return result;
     }
 
@@ -105,25 +96,15 @@ public sealed class BookWorkflow
     {
         ImportResult import = CurrentImport
             ?? throw new AnalysisFailedException("Nothing to analyze: import an EPUB first.", AnalysisFailureKind.WorkerReported);
-        if (_analysisAttempted)
-        {
-            // The UI gates this state out before the click; this guard is the seam backstop and
-            // must not call a completed analysis unclean.
-            string outcome = CurrentAnalysis is null
-                ? "did not complete cleanly"
-                : "completed; its review stays until a fresh import";
-            throw new AnalysisFailedException(
-                $"Analysis already ran for conversion {import.ConversionId} and {outcome}; import again for a fresh conversion identity.",
-                AnalysisFailureKind.WorkerReported);
-        }
+        _workspace.EnsureAttemptAllowed(import.ConversionId, CurrentAnalysis is not null);
         IReadOnlyList<Chapter> included = GetIncludedChapters();
         if (included.Count == 0)
         {
-            _analysisAttempted = true;
+            _workspace.MarkAttempted();
             throw new AnalysisFailedException("Nothing to analyze: no chapter is included.", AnalysisFailureKind.WorkerReported);
         }
 
-        _analysisAttempted = true;
+        _workspace.MarkAttempted();
         AnalysisJob job = WorkerAssets.CreateJob(import, included);
         AnalysisResult result = _analyzeRun(job, cancellationToken, progress);
         CurrentAnalysis = result;

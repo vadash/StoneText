@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Windows.Input;
 using StoneText.App.Edge;
+using StoneText.App.Workspace;
 using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
@@ -169,9 +170,8 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
             return;
         StopPreview();
         int generation = ++_previewGeneration;
-        // The generation in the file name keeps concurrent preview runs from sharing one file.
-        string destination = Path.Combine(
-            _workflow.CurrentImport.WorkRoot, "preview", $"preview-{generation}-{row.VoiceId}.mp3");
+        string destination = ConversionWorkspace.PreviewFilePath(
+            _workflow.CurrentImport.WorkRoot, generation, row.VoiceId);
         var request = new EdgeSynthesisRequest(row.Reference, PreviewSentence, destination);
         var cancellation = new CancellationTokenSource();
         _previewCancellation = cancellation;

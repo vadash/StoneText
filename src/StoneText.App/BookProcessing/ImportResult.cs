@@ -1,3 +1,5 @@
+using StoneText.App.Workspace;
+
 namespace StoneText.App.BookProcessing;
 
 /// <summary>
@@ -19,7 +21,7 @@ public sealed class ImportResult
         WorkRoot = workRoot;
         Chapters = chapters;
         Naming = new NamingPlan(bookStem, conversionId);
-        ConversionTempPath = Path.Combine(workRoot, "tmp");
+        ConversionTempPath = ConversionWorkspace.TempPath(workRoot);
         ChildEnvironment = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["TEMP"] = ConversionTempPath,

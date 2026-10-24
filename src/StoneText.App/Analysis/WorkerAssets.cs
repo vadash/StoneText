@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using StoneText.App.BookProcessing;
+using StoneText.App.Workspace;
 
 namespace StoneText.App.Analysis;
 
@@ -189,15 +190,14 @@ public static class WorkerAssets
     /// <summary>Builds the analysis job for one conversion: caller-owned files in its work area.</summary>
     public static AnalysisJob CreateJob(ImportResult import, IReadOnlyList<Chapter> includedChapters)
     {
-        string analysisArea = Path.Combine(import.WorkRoot, "analysis");
-        string input = Path.Combine(analysisArea, "input.json");
-        WriteInput(input, import.ConversionId, includedChapters);
+        ConversionWorkspace.AnalysisLocations paths = ConversionWorkspace.AnalysisPaths(import.WorkRoot);
+        WriteInput(paths.InputFile, import.ConversionId, includedChapters);
         return new AnalysisJob(
             import.ConversionId,
             import.WorkRoot,
-            InputFile: input,
-            OutputDirectory: Path.Combine(analysisArea, "output"),
-            ResultFile: Path.Combine(analysisArea, "result.json"),
+            InputFile: paths.InputFile,
+            OutputDirectory: paths.OutputDirectory,
+            ResultFile: paths.ResultFile,
             ChildEnvironment: import.ChildEnvironment);
     }
 
