@@ -37,6 +37,7 @@ $ErrorActionPreference = 'Stop'
 # The harness sets every tool environment variable before the first child runs, and loads the
 # one bounded process runner.
 . (Join-Path $PSScriptRoot 'BuildHarness.ps1')
+. (Join-Path $PSScriptRoot 'smoke/ScenarioRegistry.ps1')
 $paths = Initialize-BuildHarness -EntryPoint 'checks'
 $repo = $paths.Repo
 $work = $paths.Work
@@ -138,6 +139,7 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'uia-driver-selftest' { Invoke-UiaDriverSelfTest }
     Invoke-Step 'verdict-suite' { Invoke-VerdictSuite -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }
     Invoke-Step 'verdicts-selftest' { Invoke-VerdictsSelfTest -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }
+    Invoke-Step 'scenario-registry-selftest' { Invoke-SmokeScenarioRegistrySelfTest }
 }
 
 if ($Mode -eq 'Publish') {

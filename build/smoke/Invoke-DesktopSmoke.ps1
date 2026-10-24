@@ -3,18 +3,20 @@
     Real-application smoke scenarios for StoneText, run entirely on an isolated Windows desktop.
 
 .DESCRIPTION
-    Bootstrap scenarios (ConfigFailure, SecondCopy, CrashRelease) run entirely on a throwaway
-    desktop. The import scenario must render WPF and open the OS file picker, which need an
-    interactive desktop, so its window lives on the caller's default desktop; it never takes
-    focus (the launcher uses SW_SHOWNOACTIVATE and a background process cannot seize the
-    foreground), and the run fails if any smoke process ends up owning the user's foreground
-    window, sampled before and after. Evidence (JSON, screenshots, logs) is written under
-    .work/scratch/smoke/evidence.
+    Scenario names, opt-in status, and descriptions are owned by the scenario registry
+    (build/smoke/ScenarioRegistry.ps1): list them with -ListScenarios. -Scenario takes a
+    registry name or All, which selects every non-opt-in scenario in registry order.
 
-    Scenarios: ConfigFailure, SecondCopy, CrashRelease, ImportInteraction,
-    ContainerProbe, BookAnalysis, AnalysisAssets, AnalysisInterrupt, EdgePreview,
-    CastingManual, CastingAutomatic, or All (ContainerProbe excluded; opt-in).
-    EdgePreview is opt-in like ContainerProbe: it drives the real Edge TTS service (catalog
+    Each scenario runs on a throwaway per-run desktop and writes evidence (JSON, screenshots,
+    logs) under .work/scratch/smoke/evidence. The harness appends each scenario's registered
+    pure verdict to its report entry and derives the exit code from the verdicts.
+
+    A scenario whose flow needs an interactive desktop (the OS file picker) launches on the
+    caller's default desktop; it never takes focus (the launcher uses SW_SHOWNOACTIVATE and a
+    background process cannot seize the foreground), and the run fails if any smoke process
+    ends up owning the user's foreground window, sampled before and after.
+
+    EdgePreview is opt-in: it drives the real Edge TTS service (catalog
     fetch, audible MP3 previews of the fixed preview sentence, real synthesis cancellation)
     through the staged runtime/edge worker bundle and needs internet plus an audio output
     device. It records, with honest evidence fields: catalog voice count and source revision
@@ -49,29 +51,38 @@
     voice (the holder relocates immediately, every other row keeps its voice), and a recast
     that keeps manual choices fixed and repeats identically.
     The worker runs the production offline path (HF_HUB_OFFLINE=1 et al.); the
-    kernel-enforced network-block proof (no-capability AppContainer) is the opt-in
-    ContainerProbe scenario, which needs elevated traverse grants on this repo layout (see
+    kernel-enforced network-block proof (no-capability AppContainer) is the opt-in container
+    probe listed in the registry, which needs elevated traverse grants on this repo layout (see
     AGENTS.md, "AppContainer network-block").
     App launches run with DOTNET_ROOT poisoned and DOTNET_MULTILEVEL_LOOKUP=0, proving the
     self-contained bundle starts from its bundled runtime only.
 
     Registry audit: neither this script nor the application reads or writes the registry. The
-    ImportInteraction scenario opens the real OS file picker on the active desktop; the Windows
-    shell itself maintains its per-user Open/Save dialog MRU (Explorer ComDlg32 keys under HKCU)
-    for every application that shows such a dialog. That is shell-owned user state written by the
-    OS dialog component, not an application or tooling registry change.
+    Windows shell itself maintains its per-user Open/Save dialog MRU (Explorer ComDlg32 keys
+    under HKCU) for every application that shows such a dialog. That is shell-owned user state
+    written by the OS dialog component, not an application or tooling registry change.
 
     The UI Automation primitives (waits, deadline arithmetic, pattern invocation, window and
     process close waits, element screenshots) live in build/UiaDriver.ps1.
+
+.PARAMETER Scenario
+    Scenario name from the registry, or All (the default) for every non-opt-in scenario.
+    Run -ListScenarios or read build/smoke/ScenarioRegistry.ps1 for names and descriptions.
+
+.PARAMETER ListScenarios
+    Prints the registry's scenario names and descriptions, then exits 0 without touching a
+    desktop or launching the application.
+
+.EXAMPLE
+    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/smoke/Invoke-DesktopSmoke.ps1 -ListScenarios
 
 .EXAMPLE
     powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/smoke/Invoke-DesktopSmoke.ps1 -Scenario All
 #>
 [CmdletBinding()]
 param(
-    [ValidateSet('ConfigFailure', 'SecondCopy', 'CrashRelease', 'ImportInteraction',
-        'ContainerProbe', 'BookAnalysis', 'AnalysisAssets', 'AnalysisInterrupt', 'EdgePreview', 'CastingManual', 'CastingAutomatic', 'All')]
     [string]$Scenario = 'All',
+    [switch]$ListScenarios,
     [string]$PublishDir,
     [string]$SmokeRoot,
     [switch]$Worker,
@@ -85,6 +96,17 @@ $ErrorActionPreference = 'Stop'
 # Add-Type block below compiles C# through csc.exe, and every child started later inherits it;
 # worker mode re-runs this whole script, so the worker's own Add-Type calls are contained too.
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'BuildHarness.ps1')
+. (Join-Path $PSScriptRoot 'ScenarioRegistry.ps1')
+
+if ($ListScenarios) {
+    Write-Host (Get-SmokeScenarioHelpText)
+    exit 0
+}
+
+# The registry owns the name set: validate -Scenario and resolve the ordered run list before
+# any Add-Type, publish check, or desktop work.
+$scenarios = Get-SmokeScenarioSelection -Scenario $Scenario
+
 $paths = Initialize-BuildHarness -EntryPoint 'smoke'
 $repo = $paths.Repo
 if (-not $PublishDir) { $PublishDir = Join-Path $paths.ScratchRelease 'StoneText-win-x64' }
@@ -973,10 +995,13 @@ function Get-WorkerPythonPids {
 # ---------------- Worker mode: runs ON the isolated desktop, observes and interacts. ----------------
 
 if ($Worker) {
+    $job = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($WorkerJson)) | ConvertFrom-Json
+    # Validate the decoded job before any desktop type or driver exists: an undeclared or
+    # missing field fails here, naming the field, instead of surfacing as a UIA timeout.
+    Assert-SmokeWorkerJob -Job $job -Stage worker | Out-Null
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
     Add-Type -AssemblyName System.Drawing
-    $job = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($WorkerJson)) | ConvertFrom-Json
     $driver = New-UiaDriver -ProcessId ([int]$job.ProcessId) -TimeoutSeconds ([int]$job.TimeoutSeconds) `
         -EvidenceDirectory $evidenceDir -Root ([System.Windows.Automation.AutomationElement]::RootElement)
     $steps = New-EvidenceStepList
@@ -1817,153 +1842,16 @@ namespace StoneTextSmoke
 
 
     try {
-        switch ($job.Scenario) {
-            { $_ -in 'ConfigFailure', 'SecondCopy' } {
-                $window = Wait-UiaDialog -Driver $driver
-                $text = $window.Current.Name
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'error-window-text'; text = $text })
-                $tag = if ($job.Scenario -eq 'ConfigFailure') { 'config-failure-dialog' } else { 'second-copy-refusal' }
-                Save-UiaScreenshot -Driver $driver -Element $window -Name $tag
-                Invoke-OkButton $window
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'ok-clicked' })
+        $entry = Get-SmokeScenario -Name ([string]$job.Scenario)
+        if ($null -ne $entry.Record) {
+            $workerFlow = $entry.Record.WorkerFlow
+            if ($null -eq $workerFlow) {
+                throw "Smoke scenario '$($entry.Name)' has no WorkerFlow."
             }
-            'ImportInteraction' {
-                $window = Get-MainWindow
-                Save-UiaScreenshot -Driver $driver -Element $window -Name 'main-window-empty'
-
-                # Real user path: click Import EPUB…, then double-click the fixture in the
-                # OS file picker. UIA root-children cannot see the picker (an owned window);
-                # discovery goes through Win32 and interaction through its own UIA provider.
-                $button = Wait-UiaElement -Driver $driver -Window $window -ControlType ([System.Windows.Automation.ControlType]::Button) `
-                    -Description 'the Import button in the main window'
-                Invoke-UiaElement -Element $button
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'import-button-invoked' })
-
-                $dialogHwnd = [IntPtr](Wait-UiaCondition -Driver $driver `
-                        -Description "the 'Import EPUB' file dialog of process $($job.ProcessId)" `
-                        -Probe {
-                        $handle = [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId)
-                        if ($handle -eq [IntPtr]::Zero) { $null } else { $handle }
-                    } -StateOf {
-                        param($value)
-                        if ($null -eq $value) { 'file dialog not open' } else { 'file dialog open' }
-                    })
-                $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($dialogHwnd)
-                Save-UiaScreenshot -Driver $driver -Element $dialog -Name 'file-dialog'
-
-                # Double-click the fixture in the shell view: the provider-side invoke is the
-                # dialog's own accept path; native message synthesis does not reach it.
-                $itemCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
-                $item = Wait-UiaCondition -Driver $driver -Description "the 'fixture.epub' item in the file dialog" `
-                    -Probe {
-                    $liveDialog = [System.Windows.Automation.AutomationElement]::FromHandle($dialogHwnd)
-                    $match = $null
-                    foreach ($candidate in $liveDialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)) {
-                        $candidateName = $candidate.Current.Name
-                        if ($candidateName -eq 'fixture' -or $candidateName -eq 'fixture.epub') { $match = $candidate; break }
-                    }
-                    $match
-                } -StateOf {
-                    param($value)
-                    if ($null -eq $value) { 'no fixture list item' } else { Get-UiaElementState -Element $value }
-                }
-                Invoke-UiaElement -Element $item
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'fixture-invoked'; name = $item.Current.Name })
-
-                # The dialog must close. If a visible error MessageBox appears instead, the
-                # import failed: surface its text.
-                Wait-UiaCondition -Driver $driver -Description 'the file dialog to close after accepting the fixture' `
-                    -Probe { [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId) -eq [IntPtr]::Zero } `
-                    -StateOf { param($value) if ($value) { 'file dialog closed' } else { 'file dialog still open' } }
-                $failureDialog = Wait-UiaDialog -Driver $driver -TimeoutSeconds 5 -Optional
-                if ($null -ne $failureDialog) {
-                    $textCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
-                    $lines = @()
-                    foreach ($t in $failureDialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) { $lines += $t.Current.Name }
-                    Save-UiaScreenshot -Driver $driver -Element $failureDialog -Name 'import-failure-dialog'
-                    throw ('Import failed in the UI: ' + ($lines -join ' | '))
-                }
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'file-dialog-accepted' })
-
-                # The 12-spine fixture renders ten edge rows: ChapterEdgeRows shows the first
-                # five and last five of a book over ten chapters, presentation-only. The window
-                # also holds three casting accent-filter checkboxes ('US accent', 'UK accent',
-                # 'Other accents'), so the count is scoped by the chapter row label
-                # '<spine>: <href>' (ChapterRowViewModel.Label) and stays in row order for the
-                # index-based toggles below. Every poll reads through the saved window handle:
-                # a root-children re-scan is unreliable after the owned dialog episode, while
-                # handle-based element access reads the live subtree.
-                $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
-                $checkBoxCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
-                $chapterRowPattern = '^\d+: '
-                $lastCount = @{ count = 0 }
-                $boxes = Wait-UiaCondition -Driver $driver -Description '10 edge chapter checkboxes' -Optional -Probe {
-                    $liveWindow = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
-                    if ($null -eq $liveWindow) { $lastCount.count = 0; return @() }
-                    $found = @($liveWindow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition) |
-                        Where-Object { $_.Current.Name -match $chapterRowPattern })
-                    $lastCount.count = $found.Count
-                    if ($found.Count -eq 10) { return ,$found }
-                    return @()
-                } -StateOf {
-                    param($value)
-                    "edge chapter checkbox count $($lastCount.count), expected 10"
-                }
-                if ($null -eq $boxes) {
-                    $window = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
-                    $types = @{}
-                    $everything = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-                    foreach ($element in $everything) {
-                        $t = [string]$element.Current.ControlType.ProgrammaticName
-                        if (-not $types.ContainsKey($t)) { $types[$t] = 0 }
-                        $types[$t] = $types[$t] + 1
-                    }
-                    Save-UiaScreenshot -Driver $driver -Element $window -Name 'edge-rows-failure'
-                    $summary = ($types.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' '
-                    throw "Edge rows did not render as 10 chapter checkboxes (last count $($lastCount.count)). Controls: $summary"
-                }
-                $names = @()
-                foreach ($box in $boxes) { $names += $box.Current.Name }
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'edge-rows'; count = $boxes.Count; names = $names })
-                Save-UiaScreenshot -Driver $driver -Element $window -Name 'edge-rows'
-
-                # Every row starts included; the toggles switch exactly the requested rows off.
-                foreach ($box in $boxes) {
-                    $state = Get-UiaToggleState -Element $box
-                    if ($state -ne 'On') { throw "Edge row '$($box.Current.Name)' did not start included (state: $state)." }
-                }
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'edge-rows-initially-included' })
-
-                foreach ($index in @($job.ToggleRows)) {
-                    [void](Set-UiaToggle -Element $boxes[$index] -Want $false)
-                    Wait-UiaSettle -Driver $driver -Milliseconds 200 -Reason 'chapter toggle settle'
-                }
-
-                $expectedOff = @{}
-                foreach ($index in @($job.ToggleRows)) { $expectedOff[[int]$index] = $true }
-                $lastMismatches = @{ value = @() }
-                $verified = Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -TimeoutSeconds 5 -Optional `
-                    -Description 'the checkbox states after toggling' `
-                    -Probe {
-                    $mismatches = @()
-                    for ($index = 0; $index -lt $boxes.Count; $index++) {
-                        $state = Get-UiaToggleState -Element $boxes[$index]
-                        $want = if ($expectedOff.ContainsKey($index)) { 'Off' } else { 'On' }
-                        if ($state -ne $want) { $mismatches += "row $index ('$($boxes[$index].Current.Name)') is $state, expected $want" }
-                    }
-                    $lastMismatches.value = $mismatches
-                    $mismatches.Count -eq 0
-                } -StateOf {
-                    param($value)
-                    if ($value) { 'all checkbox states match' } else { $lastMismatches.value -join '; ' }
-                }
-                if ($null -eq $verified) { throw ("Checkbox states wrong after toggling: " + ($lastMismatches.value -join '; ')) }
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'toggle-states-verified'; toggledOff = @($job.ToggleRows) })
-                Save-UiaScreenshot -Driver $driver -Element $window -Name 'edge-rows-toggled'
-
-                Close-UiaWindow -Element $window
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
-            }
+            $workerContext = @{ Name = $entry.Name; Job = $job; Driver = $driver; Steps = $steps }
+            & $workerFlow $workerContext
+        } else {
+            switch ($job.Scenario) {
             'BookAnalysis' {
                 $window = Get-MainWindow
                 Save-UiaScreenshot -Driver $driver -Element $window -Name 'analysis-main-window-empty'
@@ -3228,6 +3116,7 @@ print(json.dumps({
                 })
             }
         }
+        }
         Write-EvidenceDocument -Path $job.ResultFile -Steps $steps
     } catch {
         Write-EvidenceDocument -Path $job.ResultFile -Steps $steps -Ok $false -Error ([string]$_)
@@ -3263,13 +3152,6 @@ $report = [ordered]@{
     foregroundBefore = $foregroundBefore.ToInt64()
     scenarios = [ordered]@{}
 }
-$scenarios = if ($Scenario -eq 'All') {
-    # ContainerProbe is opt-in: the AppContainer launch needs elevated ancestor traverse grants
-    # on this repo layout (AGENTS.md, "AppContainer network-block"); it would fail every plain
-    # run otherwise.
-    @('ConfigFailure', 'SecondCopy', 'CrashRelease', 'ImportInteraction',
-        'BookAnalysis', 'AnalysisAssets', 'AnalysisInterrupt')
-} else { @($Scenario) }
 $script:containerUsed = $false
 $workerScript = $PSCommandPath
 
@@ -3296,6 +3178,9 @@ function Invoke-WorkerOnDesktop {
     param([hashtable]$WorkerArgs, [string]$DesktopName)
     $resultFile = Join-Path $evidenceDir ("worker-{0}-{1}.json" -f $WorkerArgs.Scenario, [Guid]::NewGuid().ToString('N'))
     $WorkerArgs.ResultFile = $resultFile
+    # The parent validates the assembled job (ResultFile included) before any worker process
+    # starts; the worker re-validates the decoded job at its own boundary.
+    Assert-SmokeWorkerJob -Job $WorkerArgs -Stage parent | Out-Null
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes(($WorkerArgs | ConvertTo-Json -Depth 4 -Compress)))
     $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
     $arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$workerScript`" -Worker -WorkerJson $encoded"
@@ -3327,211 +3212,75 @@ function Write-ScenarioEvidence {
 
 $script:scenarioVerdicts = [ordered]@{}
 
+# The parent context handed to scenario Prepare/ParentFlow. Scenario files start and stop
+# their own apps only through these methods (and the shared recorder/UIA waits); child
+# process creation and handle close stay here.
+$script:smokeMethodTable = @{
+    StartApp = {
+        param([hashtable]$Options)
+        $resolved = @{
+            DesktopName      = $this.DesktopName
+            AppDir           = $this.PublishDir
+            DataRoot         = $Options['DataRoot']
+            Tag              = $Options['Tag']
+            Arguments        = ''
+            WorkingDirectory = ''
+        }
+        if ($Options.ContainsKey('DesktopName')) { $resolved['DesktopName'] = [string]$Options['DesktopName'] }
+        if ($Options.ContainsKey('AppDir')) { $resolved['AppDir'] = [string]$Options['AppDir'] }
+        if ($Options.ContainsKey('Arguments')) { $resolved['Arguments'] = [string]$Options['Arguments'] }
+        if ($Options.ContainsKey('WorkingDirectory')) { $resolved['WorkingDirectory'] = [string]$Options['WorkingDirectory'] }
+        return Start-StoneText @resolved
+    }
+    StopApp = { param($App) Stop-App $App }
+    WaitExit = { param($App, [int]$TimeoutSeconds) return Wait-Exit -App $App -TimeoutSeconds $TimeoutSeconds }
+    InvokeWorker = {
+        param([hashtable]$WorkerArgs, $DesktopName = $null)
+        if ($null -eq $DesktopName) { $DesktopName = $this.DesktopName }
+        return Invoke-WorkerOnDesktop -WorkerArgs $WorkerArgs -DesktopName ([string]$DesktopName)
+    }
+    KillApp = { param($App) [System.Diagnostics.Process]::GetProcessById([int]$App.Pid).Kill() }
+    ExitCode = { param($App) return [StoneTextSmoke.Launcher]::ExitCode($App.Handle) }
+    CloseApp = { param($App) [StoneTextSmoke.Launcher]::Close($App.Handle) }
+    ContainerSid = { return [StoneTextSmoke.Container]::SidString($this.ContainerName) }
+    GrantContainerAccess = { param([string]$Sid, [string[]]$Paths) Grant-ContainerAccess -Sid $Sid -Paths $Paths }
+    ProbeSockets = { param([string]$AppDir, [string]$Mode) return Invoke-SocketProbe -AppDir $AppDir -Mode $Mode }
+}
+
 foreach ($scenario in $scenarios) {
+    $entry = Get-SmokeScenario -Name $scenario
     $desktopName = "StoneTextSmoke_$([Guid]::NewGuid().ToString('N').Substring(0, 12))"
     $desktopHandle = [StoneTextSmoke.Launcher]::CreateDesktop($desktopName)
+    $smoke = [pscustomobject]@{
+        Name              = $entry.Name
+        Description       = $entry.Description
+        DesktopName       = $desktopName
+        SmokeRoot         = $SmokeRoot
+        PublishDir        = $PublishDir
+        EvidenceDirectory = $evidenceDir
+        SmokeTemp         = $smokeTemp
+        Driver            = $driver
+        ContainerName     = $script:containerName
+        ContainerUsed     = $false
+    }
+    foreach ($methodName in $script:smokeMethodTable.Keys) {
+        $smoke | Add-Member -MemberType ScriptMethod -Name $methodName -Value $script:smokeMethodTable[$methodName]
+    }
     try {
-        switch ($scenario) {
-            'ConfigFailure' {
-                $dataRoot = Join-Path $SmokeRoot 'data-config-failure'
-                New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
-                # The shipped example shape: data_root unset. The invalid config is in place
-                # before CreateProcess, so the app cannot start with a valid one.
-                $app = Start-StoneText -DesktopName $desktopName -AppDir $PublishDir -DataRoot '' -WorkingDirectory $SmokeRoot -Tag 'config-failure'
-                try {
-                    $job = Invoke-WorkerOnDesktop -WorkerArgs @{
-                        Scenario = 'ConfigFailure'; ProcessId = $app.Pid; TimeoutSeconds = 60
-                    } -DesktopName $desktopName
-                    $exitCode = Wait-Exit -App $app -TimeoutSeconds 20
-                    $workTreeCreated = Test-Path (Join-Path $dataRoot 'work')
-                    $steps = New-EvidenceStepList
-                    Add-EvidenceStep -Steps $steps -Step @{ step = 'app-exit'; exitCode = $exitCode }
-                    Add-EvidenceStep -Steps $steps -Step @{ step = 'worker'; ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
-                    Add-EvidenceStep -Steps $steps -Step @{ step = 'data-root'; workTreeCreated = $workTreeCreated }
-                    $verdict = Invoke-ScenarioVerdict -Scenario 'ConfigFailure' `
-                        -Evidence (Write-ScenarioEvidence -Name 'ConfigFailure' -Steps $steps)
-                    $script:scenarioVerdicts['ConfigFailure'] = $verdict
-                    $report.scenarios.ConfigFailure = [ordered]@{
-                        worker = $job
-                        exitCode = $exitCode
-                        stderr = (Read-Log (Join-Path $evidenceDir 'config-failure.stderr.log'))
-                        workTreeCreated = $workTreeCreated
-                        verdict = $verdict
-                    }
-                } finally {
-                    Stop-App $app
-                }
-            }
-            'SecondCopy' {
-                $dataA = Join-Path $SmokeRoot 'data-second-copy-a'
-                $dataB = Join-Path $SmokeRoot 'data-second-copy-b'
-                New-Item -ItemType Directory -Force -Path $dataA, $dataB | Out-Null
-                $app2Dir = Join-Path $SmokeRoot 'app2'
-                if (-not (Test-Path $app2Dir)) {
-                    New-Item -ItemType Junction -Path $app2Dir -Target $PublishDir | Out-Null
-                }
-                $first = Start-StoneText -DesktopName $desktopName -AppDir $PublishDir -DataRoot $dataA -Tag 'second-copy-first'
-                try {
-                    [void](Wait-UiaCondition -Driver $driver -TimeoutSeconds 30 -Optional -PollMilliseconds 250 `
-                        -Description "the data lock under $dataA to be held by the first copy" `
-                        -Probe { Test-LockHeld $dataA } `
-                        -StateOf { param($value) if ($value) { 'lock held' } else { 'lock free' } })
-                    $lockHeldByFirst = Test-LockHeld $dataA
-                    $second = Start-StoneText -DesktopName $desktopName -AppDir $app2Dir -DataRoot $dataB -Tag 'second-copy-second'
-                    try {
-                        $job = Invoke-WorkerOnDesktop -WorkerArgs @{
-                            Scenario = 'SecondCopy'; ProcessId = $second.Pid; TimeoutSeconds = 60
-                        } -DesktopName $desktopName
-                        $exitCode = Wait-Exit -App $second -TimeoutSeconds 20
-                        $firstExitCode = [StoneTextSmoke.Launcher]::ExitCode($first.Handle)
-                        $steps = New-EvidenceStepList
-                        Add-EvidenceStep -Steps $steps -Step @{ step = 'data-lock'; heldByFirst = $lockHeldByFirst }
-                        Add-EvidenceStep -Steps $steps -Step @{ step = 'first-exit'; exitCode = $firstExitCode }
-                        Add-EvidenceStep -Steps $steps -Step @{ step = 'second-exit'; exitCode = $exitCode }
-                        Add-EvidenceStep -Steps $steps -Step @{ step = 'second-worker'; ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
-                        $verdict = Invoke-ScenarioVerdict -Scenario 'SecondCopy' `
-                            -Evidence (Write-ScenarioEvidence -Name 'SecondCopy' -Steps $steps)
-                        $script:scenarioVerdicts['SecondCopy'] = $verdict
-                        $report.scenarios.SecondCopy = [ordered]@{
-                            lockHeldByFirst = $lockHeldByFirst
-                            secondWorker = $job
-                            secondExitCode = $exitCode
-                            firstExitCode = $firstExitCode
-                            verdict = $verdict
-                        }
-                    } finally {
-                        Stop-App $second
-                    }
-                } finally {
-                    Stop-App $first
-                }
-            }
-            'CrashRelease' {
-                $dataRoot = Join-Path $SmokeRoot 'data-crash'
-                New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
-                $first = Start-StoneText -DesktopName $desktopName -AppDir $PublishDir -DataRoot $dataRoot -Tag 'crash-first'
-                $firstClosed = $false
-                try {
-                    [void](Wait-UiaCondition -Driver $driver -TimeoutSeconds 30 -Optional -PollMilliseconds 250 `
-                        -Description "the data lock under $dataRoot to be held by the first copy" `
-                        -Probe { Test-LockHeld $dataRoot } `
-                        -StateOf { param($value) if ($value) { 'lock held' } else { 'lock free' } })
-                    $lockHeld = Test-LockHeld $dataRoot
-                    [System.Diagnostics.Process]::GetProcessById([int]$first.Pid).Kill()
-                    $crashExitCode = Wait-UiaProcessClosed -Driver $driver -TimeoutSeconds 15 -Optional `
-                        -ExitCodeProbe { [StoneTextSmoke.Launcher]::ExitCode($first.Handle) } `
-                        -Description "the crashed application process $($first.Pid) to exit"
-                    # Handle teardown is asynchronous; give the OS a moment to release file locks.
-                    $lockFreeAfterCrash = $null -ne (Wait-UiaCondition -Driver $driver -TimeoutSeconds 5 -Optional -PollMilliseconds 250 `
-                            -Description "the data lock under $dataRoot to be released after the crash" `
-                            -Probe { -not (Test-LockHeld $dataRoot) } `
-                            -StateOf { param($value) if ($value) { 'lock free' } else { 'lock held' } })
-                    [StoneTextSmoke.Launcher]::Close($first.Handle)
-                    $firstClosed = $true
-
-                    $relaunched = Start-StoneText -DesktopName $desktopName -AppDir $PublishDir -DataRoot $dataRoot -Tag 'crash-relaunch'
-                    try {
-                        Wait-UiaSettle -Driver $driver -Milliseconds 5000 -Reason 'relaunch startup settle'
-                        $relaunchExitCode = [StoneTextSmoke.Launcher]::ExitCode($relaunched.Handle)
-                        $lockHeldAfterRelaunch = Test-LockHeld $dataRoot
-                    } finally {
-                        Stop-App $relaunched
-                    }
-                    $steps = New-EvidenceStepList
-                    Add-EvidenceStep -Steps $steps -Step @{ step = 'lock-before-crash'; held = $lockHeld }
-                    Add-EvidenceStep -Steps $steps -Step @{ step = 'crash'; exitCode = $crashExitCode }
-                    Add-EvidenceStep -Steps $steps -Step @{ step = 'lock-after-crash'; free = $lockFreeAfterCrash }
-                    Add-EvidenceStep -Steps $steps -Step @{ step = 'relaunch-exit'; exitCode = $relaunchExitCode }
-                    Add-EvidenceStep -Steps $steps -Step @{ step = 'lock-after-relaunch'; held = $lockHeldAfterRelaunch }
-                    $verdict = Invoke-ScenarioVerdict -Scenario 'CrashRelease' `
-                        -Evidence (Write-ScenarioEvidence -Name 'CrashRelease' -Steps $steps)
-                    $script:scenarioVerdicts['CrashRelease'] = $verdict
-                    $report.scenarios.CrashRelease = [ordered]@{
-                        lockHeldBeforeCrash = $lockHeld
-                        crashExitCode = $crashExitCode
-                        lockFreeAfterCrash = $lockFreeAfterCrash
-                        relaunchExitCode = $relaunchExitCode
-                        lockHeldAfterRelaunch = $lockHeldAfterRelaunch
-                        verdict = $verdict
-                    }
-                } finally {
-                    if (-not $firstClosed) { Stop-App $first }
-                }
-            }
-            'ImportInteraction' {
-                # The import window runs on the caller's default desktop: WPF's render pipeline
-                # and the OS file picker need an interactive desktop. The smoke never owns the
-                # user's foreground window; the final focus check fails the run if it ever did.
-                $dataRoot = Join-Path $SmokeRoot 'data-import'
-                New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
-                # Working directory = the fixture folder: the app's picker starts in the launch
-                # directory, so the dialog opens straight at fixture.epub.
-                $app = Start-StoneText -DesktopName '' -AppDir $PublishDir -DataRoot $dataRoot -Tag 'import-run' `
-                    -WorkingDirectory $fixtureDir
-                try {
-                    $job = Invoke-WorkerOnDesktop -WorkerArgs @{
-                        Scenario = 'ImportInteraction'; ProcessId = $app.Pid; TimeoutSeconds = 90
-                        ToggleRows = @(1, 9)
-                    } -DesktopName ''
-                    $exitCode = Wait-Exit -App $app -TimeoutSeconds 30
-                    $workTrees = @(Get-ChildItem (Join-Path $dataRoot 'work') -Directory -ErrorAction SilentlyContinue | ForEach-Object {
-                        [ordered]@{ id = $_.Name; areas = @(Get-ChildItem $_.FullName -Directory | ForEach-Object Name) }
-                    })
-                    $steps = New-EvidenceStepList
-                    Add-EvidenceStep -Steps $steps -Step @{ step = 'app-exit'; exitCode = $exitCode }
-                    Add-EvidenceStep -Steps $steps -Step @{ step = 'worker'; ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
-                    Add-EvidenceStep -Steps $steps -Step @{ step = 'work-trees'; trees = @($workTrees) }
-                    $verdict = Invoke-ScenarioVerdict -Scenario 'ImportInteraction' `
-                        -Evidence (Write-ScenarioEvidence -Name 'ImportInteraction' -Steps $steps)
-                    $script:scenarioVerdicts['ImportInteraction'] = $verdict
-                    $report.scenarios.ImportInteraction = [ordered]@{
-                        worker = $job
-                        exitCode = $exitCode
-                        ownedWorkTrees = $workTrees
-                        verdict = $verdict
-                    }
-                } finally {
-                    Stop-App $app
-                }
-            }
-            'ContainerProbe' {
-                $script:containerUsed = $true
-                $probeAppDir = Join-Path $SmokeRoot 'container-probe-app'
-                New-Item -ItemType Directory -Force -Path $probeAppDir | Out-Null
-                # The runner quotes each argument; paths with spaces stay single arguments.
-                Invoke-BuildRobocopy -Name 'probe runtime staging' -ArgumentList @(
-                    (Join-Path $PublishDir 'runtime\booknlp'),
-                    (Join-Path $probeAppDir 'runtime\booknlp'),
-                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
-                $sid = [StoneTextSmoke.Container]::SidString($script:containerName)
-                Grant-ContainerAccess $sid @($probeAppDir, $smokeTemp)
-                try {
-                    $inProbe = Invoke-SocketProbe -AppDir $probeAppDir -Mode 'in'
-                    $outProbe = Invoke-SocketProbe -AppDir $probeAppDir -Mode 'out'
-                } catch {
-                    if ($_.Exception.Message -match 'CreateProcessW failed.*error 2') {
-                        throw ("AppContainer launch denied: the container SID lacks traverse on a repo ancestor " +
-                            "directory (CreateProcessW reports it as file-not-found). Grant 'RX' for the derived " +
-                            "SID on every ancestor from the drive root down to .work/scratch/smoke in an ELEVATED console, " +
-                            "then rerun. Full diagnosis: AGENTS.md, 'AppContainer network-block'.")
-                    }
-                    throw
-                }
-                $steps = New-EvidenceStepList
-                Add-EvidenceStep -Steps $steps -Step @{ step = 'inside-probe'; probes = @($inProbe.probes) }
-                Add-EvidenceStep -Steps $steps -Step @{ step = 'outside-probe'; probes = @($outProbe.probes) }
-                Add-EvidenceStep -Steps $steps -Step @{ step = 'container'; name = $script:containerName; sid = $sid }
-                $verdict = Invoke-ScenarioVerdict -Scenario 'ContainerProbe' `
-                    -Evidence (Write-ScenarioEvidence -Name 'ContainerProbe' -Steps $steps)
-                $script:scenarioVerdicts['ContainerProbe'] = $verdict
-                $report.scenarios.ContainerProbe = [ordered]@{
-                    container = $script:containerName
-                    sid = $sid
-                    inContainer = $inProbe
-                    outside = $outProbe
-                    verdict = $verdict
-                }
-            }
+        if ($null -ne $entry.Record) {
+            $prepare = $entry.Record.Prepare
+            $parentFlow = $entry.Record.ParentFlow
+            $fixture = $null
+            if ($null -ne $prepare) { $fixture = & $prepare $smoke }
+            $result = & $parentFlow $smoke $fixture
+            $verdict = Invoke-ScenarioVerdict -Scenario $entry.Record.Verdict `
+                -Evidence (Write-ScenarioEvidence -Name $entry.Name -Steps $result.Steps)
+            $script:scenarioVerdicts[$entry.Name] = $verdict
+            $reportData = $result.Report
+            $reportData['verdict'] = $verdict
+            $report.scenarios[$entry.Name] = $reportData
+        } else {
+            switch ($scenario) {
             'BookAnalysis' {
                 # Relocated application path with spaces and non-ASCII, as a real copy.
                 $appDir = Join-Path $SmokeRoot 'analysis-app\St one Tëxt Böök Äpp'
@@ -3548,7 +3297,7 @@ foreach ($scenario in $scenarios) {
                 New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
                 $bookInfo = New-WholeBookEpub -BookDir (Join-Path $SmokeRoot 'books') -LaunchDir (Join-Path $SmokeRoot 'book-launch')
 
-                # The kernel-enforced network block is the opt-in ContainerProbe scenario: an
+                # The kernel-enforced network block is the opt-in container probe scenario: an
                 # AppContainer launch needs traverse grants for the container SID along the
                 # repo's whole ancestor chain, which needs an elevated console on this layout
                 # (AGENTS.md, "AppContainer network-block"). This scenario exercises the
@@ -3606,7 +3355,7 @@ foreach ($scenario in $scenarios) {
                         cwd = (Join-Path $SmokeRoot 'book-launch')
                         network = [ordered]@{
                             exercised = $false
-                            mechanism = 'kernel-enforced AppContainer block NOT exercised this run: opt-in via ContainerProbe (elevated console needed for ancestor traverse grants; see AGENTS.md)'
+                            mechanism = 'kernel-enforced AppContainer block NOT exercised this run: opt-in via the container probe scenario (elevated console needed for ancestor traverse grants; see AGENTS.md)'
                             offlineEnv = 'worker sets HF_HUB_OFFLINE=1, TRANSFORMERS_OFFLINE=1, HF_DATASETS_OFFLINE=1 before any transformers import (env-only, not a kernel block)'
                         }
                         worker = $job
@@ -4248,7 +3997,9 @@ foreach ($scenario in $scenarios) {
                 }
             }
         }
+        }
     } finally {
+        if ($smoke.ContainerUsed) { $script:containerUsed = $true }
         [StoneTextSmoke.Launcher]::CloseDesktopHandle($desktopHandle)
     }
 }
