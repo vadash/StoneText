@@ -40,8 +40,9 @@
       - BookAnalysis, AnalysisAssets, AnalysisInterrupt: DERIVED, not live recordings.
         A real run is minutes-scale (BookNLP big model, worker bundle, model checkpoints),
         so these mirror the exact step/field contract the scenario and worker code record,
-        including the application's exact failure texts ('Missing worker bundle assets',
-        'failed verification') for AnalysisAssets.
+        including the application's shipped failure texts for AnalysisAssets ('Missing
+        worker bundle assets', and the manifest-pin hash mismatch 'has sha256 ...; the
+        manifest pins ...' for corrupt content).
       - EdgePreview: DERIVED, not a live recording. It is not run here: the scenario's
         prerequisites are a reachable live Edge TTS service and an audio render device, and
         neither is exercised in this environment. The committed sample mirrors the exact

@@ -13,11 +13,12 @@ wait, with the app's stderr empty and no dialog present. Facts verified 2026-10-
 has to rediscover them: a contained probe closed the identical published app on an identical
 ghost desktop through the same pattern call and the app exited 0 in seconds — so the app is
 not the cause; the raw `WM_CLOSE` (`PostMessageW` to the window's hwnd) closes it reliably
-there; and the same pattern call keeps working on the session's main desktop (all older
-scenarios run there — despite earlier doc claims, `CastingManual`, `BookAnalysis`,
-`EdgePreview`, and the analysis scenarios pass `-DesktopName ''`). The `CastingAutomatic`
-scenario therefore closes via `PostMessageW` and verifies window-gone plus process-exit in its
-step evidence; keep that close path if the scenario stays on the ghost desktop.
+there; and the same pattern call keeps working on the session's main desktop (the scenarios
+that still pass `-DesktopName ''` run there: `ImportInteraction`, `EdgePreview`, and
+`CastingManual`). The `CastingAutomatic` scenario therefore closes via `PostMessageW` and
+verifies window-gone plus process-exit in its step evidence; keep that close path if the
+scenario stays on the ghost desktop. The analysis scenarios moved to the ghost desktop in
+#43 and use the same raw close path (`Request-AppClose`/`Close-AppWindow`).
 
 ## Picker selection desync on refused container-level selection (resolved 2026-10-24, do not re-debug)
 

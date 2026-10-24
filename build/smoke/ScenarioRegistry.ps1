@@ -3,9 +3,9 @@
     Scenario registry for the StoneText desktop smoke.
 
 .DESCRIPTION
-    Owns the closed scenario catalog: the bootstrap scenario records under
+    Owns the closed scenario catalog: the scenario records under
     build/smoke/scenarios and a temporary legacy metadata list for the scenarios whose flows
-    still live in the harness (tickets #43/#44 move those). The harness derives -Scenario
+    still live in the harness (ticket #44 moves those). The harness derives -Scenario
     validation, help text, the All selection, parent/worker dispatch, and worker-job field
     validation from this file; no scenario name list is duplicated there.
 
@@ -31,6 +31,9 @@ $script:ScenarioFiles = @(
     'CrashRelease.ps1'
     'ImportInteraction.ps1'
     'ContainerProbe.ps1'
+    'BookAnalysis.ps1'
+    'AnalysisAssets.ps1'
+    'AnalysisInterrupt.ps1'
 )
 
 function Get-SmokeRecordValue {
@@ -214,11 +217,8 @@ function New-SmokeLegacyScenario {
 }
 
 # Temporary metadata for the scenarios whose flow still lives in the harness. Each entry is
-# one line; #43/#44 delete its entry as the flow moves into scenarios/.
+# one line; #44 deletes its entry as the flow moves into scenarios/.
 $script:LegacyScenarios = @(
-    New-SmokeLegacyScenario -Name 'BookAnalysis' -OptIn $false -TimeoutSeconds 1800 -WorkerFields @('ToggleRows', 'ExpectedRows', 'BookStem', 'AppDir', 'DataRoot') -Description 'Imports a staged whole-book EPUB and drives the real analysis review controls on a relocated app copy (minutes-scale).'
-    New-SmokeLegacyScenario -Name 'AnalysisAssets' -OptIn $false -TimeoutSeconds 600 -WorkerFields @('EvidenceTag', 'AppDir', 'AssetsMode') -Description 'Missing and corrupt model checkpoints fail with a visible error dialog and analysis stays gated.'
-    New-SmokeLegacyScenario -Name 'AnalysisInterrupt' -OptIn $false -TimeoutSeconds 900 -WorkerFields @('Phase', 'AppDir') -Description 'Cancel, kill, and shutdown paths for a running analysis leave no orphan workers.'
     New-SmokeLegacyScenario -Name 'EdgePreview' -OptIn $true -TimeoutSeconds 600 -WorkerFields @('AppDir', 'DataRoot', 'BookStem') -Description 'Drives the real Edge TTS catalog, audible previews, cancellation, and MP3 output (needs internet and audio).'
     New-SmokeLegacyScenario -Name 'CastingManual' -OptIn $true -TimeoutSeconds 540 -WorkerFields @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile') -Description 'Manual casting screen end to end with a deterministic fixture worker (minutes-scale analysis).'
     New-SmokeLegacyScenario -Name 'CastingAutomatic' -OptIn $true -TimeoutSeconds 540 -WorkerFields @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile') -Description 'Automatic casting pass, blocked-pass remedies, narrator takeover, and recast repeatability.'
@@ -285,7 +285,7 @@ function Get-SmokeScenarioNamesForError {
 
 <#
 .SYNOPSIS
-    Returns the ordered scenario catalog: five scenario records, then six legacy entries.
+    Returns the ordered scenario catalog: eight scenario records, then three legacy entries.
 
 .OUTPUT
     pscustomobject[] with Name, Description, OptIn, TimeoutSeconds, WorkerFields, and Record
@@ -457,7 +457,7 @@ function Assert-SmokeSelfTestFailure {
     Proves the registry contract without a desktop or an application launch.
 
 .DESCRIPTION
-    Loads no desktop type and starts no process: checks the five loaded records, the fixed
+    Loads no desktop type and starts no process: checks the eight loaded records, the fixed
     nine-key shape, record/file name equality, verdict coverage, scenario-file coverage,
     catalog order, All selection, named and unknown selection, help text, shape rejection,
     and parent/worker job validation (including missing, undeclared, and unknown rejections).
@@ -468,8 +468,8 @@ function Assert-SmokeSelfTestFailure {
 function Invoke-SmokeScenarioRegistrySelfTest {
     $catalog = @(Get-SmokeScenarioCatalog)
     $records = @($catalog | Where-Object { $null -ne $_.Record })
-    if ($records.Count -ne 5) {
-        throw "Registry self-test: expected 5 scenario records; found $($records.Count)."
+    if ($records.Count -ne 8) {
+        throw "Registry self-test: expected 8 scenario records; found $($records.Count)."
     }
 
     $expectedKeys = @('Name', 'Description', 'OptIn', 'TimeoutSeconds', 'Prepare', 'ParentFlow',

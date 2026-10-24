@@ -11,10 +11,11 @@
     logs) under .work/scratch/smoke/evidence. The harness appends each scenario's registered
     pure verdict to its report entry and derives the exit code from the verdicts.
 
-    A scenario whose flow needs an interactive desktop (the OS file picker) launches on the
-    caller's default desktop; it never takes focus (the launcher uses SW_SHOWNOACTIVATE and a
-    background process cannot seize the foreground), and the run fails if any smoke process
-    ends up owning the user's foreground window, sampled before and after.
+    ImportInteraction, EdgePreview, and CastingManual launch on the caller's default desktop
+    because their OS file-picker flow needs an interactive desktop; they never take focus (the
+    launcher uses SW_SHOWNOACTIVATE and a background process cannot seize the foreground), and
+    the run fails if any smoke process ends up owning the user's foreground window, sampled
+    before and after. The analysis scenarios and CastingAutomatic run on their per-run desktop.
 
     EdgePreview is opt-in: it drives the real Edge TTS service (catalog
     fetch, audible MP3 previews of the fixed preview sentence, real synthesis cancellation)
@@ -511,13 +512,25 @@ function Start-StoneText {
     param([string]$DesktopName, [string]$AppDir, [string]$DataRoot, [string]$Tag, [string]$Arguments = '', [string]$WorkingDirectory = '')
     Write-AppConfig -AppDir $AppDir -DataRoot $DataRoot
     if (-not $WorkingDirectory) { $WorkingDirectory = $DataRoot }
-    $handles = [StoneTextSmoke.Launcher]::StartOnDesktop(
-        $DesktopName,
-        (Join-Path $AppDir 'StoneText.exe'),
-        $Arguments,
-        $WorkingDirectory,
-        (Join-Path $evidenceDir "$Tag.stdout.log"),
-        (Join-Path $evidenceDir "$Tag.stderr.log"))
+    # The harness redirects HF_HOME/HF_HUB_CACHE into its own cache root for the build tools.
+    # The launched product must not inherit that: its bundled BookNLP worker selects the pinned
+    # Hugging Face snapshot from the application folder through HF_HOME, and an inherited
+    # HF_HUB_CACHE would override it with the (possibly empty) build cache and fail offline.
+    $toolingHfHome = $env:HF_HOME
+    $toolingHfHubCache = $env:HF_HUB_CACHE
+    Remove-Item env:HF_HOME, env:HF_HUB_CACHE -ErrorAction SilentlyContinue
+    try {
+        $handles = [StoneTextSmoke.Launcher]::StartOnDesktop(
+            $DesktopName,
+            (Join-Path $AppDir 'StoneText.exe'),
+            $Arguments,
+            $WorkingDirectory,
+            (Join-Path $evidenceDir "$Tag.stdout.log"),
+            (Join-Path $evidenceDir "$Tag.stderr.log"))
+    } finally {
+        if ($null -ne $toolingHfHome) { $env:HF_HOME = $toolingHfHome }
+        if ($null -ne $toolingHfHubCache) { $env:HF_HUB_CACHE = $toolingHfHubCache }
+    }
     $script:smokePids += [int]$handles[1]
     return @{ Handle = $handles[0]; Pid = [int]$handles[1]; Tag = $Tag }
 }
@@ -1326,14 +1339,39 @@ namespace StoneTextSmoke
         return ($null -ne $gated)
     }
 
+    # UIA WindowPattern.Close() is lossy on a ghost desktop: it reports success while the window
+    # stays open and the process stays alive (docs/history.md, "UIA WindowPattern.Close() is
+    # lossy on a ghost win32 desktop"). Close requests therefore post WM_CLOSE directly; the
+    # parent's app-exit and exit-code evidence remains the process proof, not these helpers.
+    function Request-AppClose {
+        param([System.Windows.Automation.AutomationElement]$Window)
+        [void][StoneTextSmoke.DialogNative]::PostMessageW([IntPtr]$Window.Current.NativeWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    }
+
+    function Close-AppWindow {
+        param([System.Windows.Automation.AutomationElement]$Window, [int]$Seconds = 20)
+        $hwnd = [IntPtr]$Window.Current.NativeWindowHandle
+        Request-AppClose $Window
+        $closed = Wait-UiaWindowClosed -Driver $driver -WindowHandle $hwnd -TimeoutSeconds $Seconds -Optional
+        if ($null -eq $closed) {
+            throw ("the application window 0x{0:X} did not close after WM_CLOSE." -f $hwnd.ToInt64())
+        }
+    }
+
+    # The window also holds three casting accent-filter checkboxes ('US accent', 'UK accent',
+    # 'Other accents'), so the count is scoped by the chapter row label '<spine>: <href>'
+    # (ChapterRowViewModel.Label); the filtered sequence stays in row order for the
+    # index-based toggles.
     function Wait-EdgeCheckboxes {
         param([System.Windows.Automation.AutomationElement]$Window, [int]$Expected)
         $checkBoxCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
+        $chapterRowPattern = '^\d+: '
         $lastCount = @{ count = 0 }
         return Wait-UiaCondition -Driver $driver -Description "$Expected edge chapter checkboxes" -Probe {
             $live = Get-UiaLiveElement -Element $Window
             if ($null -eq $live) { $lastCount.count = 0; return @() }
-            $found = @($live.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition))
+            $found = @($live.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition) |
+                Where-Object { $_.Current.Name -match $chapterRowPattern })
             $lastCount.count = $found.Count
             if ($found.Count -eq $Expected) { return ,$found }
             return @()
@@ -1852,276 +1890,6 @@ namespace StoneTextSmoke
             & $workerFlow $workerContext
         } else {
             switch ($job.Scenario) {
-            'BookAnalysis' {
-                $window = Get-MainWindow
-                Save-UiaScreenshot -Driver $driver -Element $window -Name 'analysis-main-window-empty'
-                Import-EpubThroughPicker $window $job.BookStem
-
-                $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
-                $boxes = Wait-EdgeCheckboxes ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) ([int]$job.ExpectedRows)
-                $names = @()
-                foreach ($box in $boxes) { $names += $box.Current.Name }
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'edge-rows'; count = $boxes.Count; names = $names })
-
-                foreach ($index in @($job.ToggleRows)) {
-                    [void](Set-UiaToggle -Element $boxes[$index] -Want $false)
-                    Wait-UiaSettle -Driver $driver -Milliseconds 200 -Reason 'chapter toggle settle'
-                }
-                $expectedOff = @{}
-                foreach ($index in @($job.ToggleRows)) { $expectedOff[[int]$index] = $true }
-                $lastMismatches = @{ value = @() }
-                $verified = Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -TimeoutSeconds 5 -Optional `
-                    -Description 'the excluded chapter toggles to settle' `
-                    -Probe {
-                    $mismatches = @()
-                    for ($index = 0; $index -lt $boxes.Count; $index++) {
-                        $state = Get-UiaToggleState -Element $boxes[$index]
-                        $want = if ($expectedOff.ContainsKey($index)) { 'Off' } else { 'On' }
-                        if ($state -ne $want) { $mismatches += "row $index is $state, expected $want" }
-                    }
-                    $lastMismatches.value = $mismatches
-                    $mismatches.Count -eq 0
-                } -StateOf {
-                    param($value)
-                    if ($value) { 'all chapter toggles match' } else { $lastMismatches.value -join '; ' }
-                }
-                if ($null -eq $verified) { throw ('excluded chapter toggles wrong: ' + ($lastMismatches.value -join '; ')) }
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'chapters-excluded'; toggledOff = @($job.ToggleRows) })
-                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'analysis-edge-rows'
-
-                Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
-
-                $workers = Wait-WorkerPythonAlive
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-python-running'; workers = $workers })
-
-                # Actual peak analysis work disk, sampled while the model runs: the peak of the
-                # conversion's work tree over the whole run, not the final size mislabeled.
-                # One recursive file-size walk every 5 seconds, the same cadence as before.
-                function Measure-WorkDiskBytes {
-                    param([string]$Root)
-                    $total = 0
-                    foreach ($file in @(Get-ChildItem $Root -Recurse -File -ErrorAction SilentlyContinue)) { $total += $file.Length }
-                    return $total
-                }
-                $diskRoot = Join-Path $job.DataRoot 'work'
-                $sampler = @{ peak = [int64]0; end = [int64]0; samples = 0; previousRows = '' }
-                $rows = Wait-UiaCondition -Driver $driver -PollMilliseconds 5000 `
-                    -Description 'the review rows to stabilize after analysis' `
-                    -Probe {
-                    $current = Measure-WorkDiskBytes -Root $diskRoot
-                    if ($current -gt $sampler.peak) { $sampler.peak = $current }
-                    $sampler.end = $current
-                    $sampler.samples++
-                    $liveWindow = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
-                    if ($null -ne $liveWindow) {
-                        $names = Get-ReviewRowsOnce $liveWindow
-                        $joined = $names -join "`n"
-                        if ($names.Count -ge 1 -and $joined -eq $sampler.previousRows) { return ,$names }
-                        $sampler.previousRows = $joined
-                    }
-                    return @()
-                } -StateOf {
-                    param($value)
-                    "disk samples $($sampler.samples), last rows '$((@($sampler.previousRows -split "`n") | Where-Object { $_ }) -join ' | ')'"
-                }
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'work-disk'; peakBytes = $sampler.peak; endBytes = $sampler.end; samples = $sampler.samples })
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-rows'; rows = $rows })
-                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'review-rows'
-
-                # The review UI must show up to three source-span dialogue samples per row and
-                # state the best-effort attribution limitation next to the review.
-                $sampleCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ReviewSample')
-                $liveWindow = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
-                $sampleTexts = @()
-                foreach ($element in $liveWindow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $sampleCondition)) {
-                    $sampleTexts += $element.Current.Name
-                }
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-samples'; count = $sampleTexts.Count; samples = @($sampleTexts | Select-Object -First 12) })
-                $limitationCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'AttributionLimitation')
-                $limitation = $liveWindow.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $limitationCondition)
-                $limitationText = if ($null -ne $limitation) { $limitation.Current.Name } else { '' }
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'attribution-limitation'; present = ($limitationText.Length -gt 0); text = $limitationText })
-
-                # The client contract is worker-exit-before-review: prove it live. The worker
-                # process must be gone at the moment the review is on screen.
-                $workerGone = Wait-WorkerPythonGone 90
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-exited-before-review'; workerGone = $workerGone })
-
-                # One analysis attempt per conversion: after the completed run the Analyze
-                # command stays gated until a fresh import; the review rows above remain the
-                # valid result. No repeat click can start a second worker on this conversion.
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-gated-after-success'; gated = (Wait-ButtonDisabled ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton') })
-
-                # --- Review edits through the real WPF controls: rename one row, then merge two. ---
-                # Deterministic targets: rename the top-ranked row, then merge the two top-ranked
-                # rows of the rebuilt list (rank order is deterministic for identical inputs).
-                $before = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -ge 2 }
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-before'; rows = $before })
-                $gates = Wait-EditButtonState $mainHwnd $false $false
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'edit-gates-no-selection'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
-
-                $renameTarget = $before[0]
-                $newName = 'Renamed By Smoke'
-                Set-ReviewRowSelected $mainHwnd $renameTarget.rowId $true
-                $gates = Wait-EditButtonState $mainHwnd $true $false
-                $oneSelected = Read-ReviewRowState $mainHwnd
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'edit-gates-one-selected'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled; selectedIds = @($oneSelected | Where-Object { $_.selected } | ForEach-Object { $_.characterId }) })
-
-                Set-ReviewRowProposedName $mainHwnd $renameTarget.rowId $newName
-                Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'RenameReviewButton'
-                $afterRename = Wait-ReviewRows $mainHwnd { param($rows) @($rows | Where-Object { $_.rowId -eq $renameTarget.rowId -and $_.parsed -and $_.parsed.name -eq $newName }).Count -eq 1 }
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-after-rename'; renamedId = $renameTarget.characterId; newName = $newName; rows = $afterRename })
-                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'review-after-rename'
-
-                $beforeMerge = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -ge 2 }
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-before-merge'; rows = $beforeMerge })
-                $mergeRowIds = @($beforeMerge[0].rowId, $beforeMerge[1].rowId)
-                Set-ReviewRowSelected $mainHwnd $mergeRowIds[0] $true
-                Set-ReviewRowSelected $mainHwnd $mergeRowIds[1] $true
-                $gates = Wait-EditButtonState $mainHwnd $false $true
-                $twoSelected = Read-ReviewRowState $mainHwnd
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'edit-gates-two-selected'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled; selectedIds = @($twoSelected | Where-Object { $_.selected } | ForEach-Object { $_.characterId }) })
-
-                Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'MergeReviewButton'
-                $afterMerge = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -eq ($beforeMerge.Count - 1) }
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-after-merge'; mergedIds = @($beforeMerge[0].characterId, $beforeMerge[1].characterId); rows = $afterMerge })
-                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'review-after-merge'
-                $gates = Wait-EditButtonState $mainHwnd $false $false
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'edit-gates-after-merge'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
-
-                # Review edits must never re-run the NLP worker: it exited before the review
-                # appeared, and it must still be gone after rename and merge touched the rows.
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'no-rerun-after-edits'; workerGone = (Wait-WorkerPythonGone 15) })
-
-                Close-UiaWindow -Element $window
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
-            }
-            'AnalysisAssets' {
-                $window = Get-MainWindow
-                Import-EpubThroughPicker $window 'fixture'
-                Invoke-AppButton $window 'AnalyzeButton'
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
-
-                # Both variants now fail at the application's pre-spawn asset validation: missing
-                # assets by the structural check, corrupt content by the manifest pin hash at the
-                # exact production path. Both fail in seconds; no model loads.
-                $requiredText = if ($job.AssetsMode -eq 'missing') { 'Missing worker bundle assets' } else { 'failed verification' }
-                # Find, read, and dismiss in one fast pass: the dialog is the expected proof
-                # artifact and must not sit around unread.
-                $dialogState = @{ hwnd = [IntPtr]::Zero; lines = @() }
-                $match = Wait-UiaCondition -Driver $driver -TimeoutSeconds 240 -Optional `
-                    -Description "the failure dialog containing '$requiredText'" `
-                    -Probe {
-                    $handle = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
-                    if ($handle -ne [IntPtr]::Zero) {
-                        $dialogState.lines = Read-MessageBoxText $handle
-                        if (($dialogState.lines -join ' | ') -match [System.Text.RegularExpressions.Regex]::Escape($requiredText)) {
-                            $dialogState.hwnd = $handle
-                            return $handle
-                        }
-                        if (-not [StoneTextSmoke.DialogNative]::IsWindow($handle)) { $handle = [IntPtr]::Zero }
-                    }
-                    $dialogState.hwnd = [IntPtr]::Zero
-                    return $null
-                } -StateOf {
-                    param($value)
-                    if ($null -eq $value) { "dialog text '$(($dialogState.lines -join ' | '))'" } else { 'matching failure dialog found' }
-                }
-                if ($null -eq $match) {
-                    $lines = @($dialogState.lines)
-                    throw ("failure dialog not satisfied '$requiredText'; found='({0})' lastHwnd=0x{1:X} isWindow={2} pidWindows:`n{3}" -f
-                        (($lines -join ' | ').Substring(0, [Math]::Min(200, ($lines -join ' | ').Length))),
-                        $dialogState.hwnd.ToInt64(),
-                        ([StoneTextSmoke.DialogNative]::IsWindow($dialogState.hwnd)),
-                        [StoneTextSmoke.DialogNative]::DumpProcessWindows([uint32]$job.ProcessId))
-                }
-                $dialogHwnd = [IntPtr]$match
-                $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($dialogHwnd)
-                Save-UiaScreenshot -Driver $driver -Element $dialog -Name "$($job.EvidenceTag)-dialog"
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'failure-dialog'; text = ($dialogState.lines -join ' | ') })
-                Invoke-OkButton $dialog
-                # Confirmed dismissal: while the modal lives, the app's UI thread is inside it
-                # and any post-failure state read sees the pre-settle world.
-                $dismissed = Wait-UiaWindowClosed -Driver $driver -WindowHandle $dialogHwnd -TimeoutSeconds 10 -Optional `
-                    -Description 'the failure dialog to dismiss after OK' `
-                    -EachPoll { Invoke-OkButton $dialog | Out-Null }
-                if ($null -eq $dismissed) { throw ('Dialog did not dismiss after OK; pidWindows:`n' + [StoneTextSmoke.DialogNative]::DumpProcessWindows([uint32]$job.ProcessId)) }
-
-                # The failed attempt consumed this conversion's one analysis: the Analyze
-                # command stays gated until a fresh import, exactly like success and
-                # cancellation (no partial state, and no second attempt on a spent conversion).
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-gated-after-failure'; gated = (Wait-ButtonDisabled $window 'AnalyzeButton') })
-                Close-UiaWindow -Element $window
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
-            }
-            'AnalysisInterrupt' {
-                $window = Get-MainWindow
-                Import-EpubThroughPicker $window 'fixture'
-                Invoke-AppButton $window 'AnalyzeButton'
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
-
-                $workers = Wait-WorkerPythonAlive
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-python-running'; workers = $workers })
-
-                switch ($job.Phase) {
-                    'cancel' {
-                        Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.Current.NativeWindowHandle)) 'CancelAnalysisButton'
-                        Add-EvidenceStep -Steps $steps -Step (@{ step = 'cancel-clicked' })
-                        $dialogState = @{ hwnd = [IntPtr]::Zero; lines = @() }
-                        $cancelHwnd = Wait-UiaCondition -Driver $driver -TimeoutSeconds 240 `
-                            -Description 'the cancellation dialog' `
-                            -Probe {
-                            $handle = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
-                            if ($handle -eq [IntPtr]::Zero) { return $null }
-                            $dialogState.lines = Read-MessageBoxText $handle
-                            $text = $dialogState.lines -join ' '
-                            if ($text -match 'cancel' -or $text -match 'terminated') { $dialogState.hwnd = $handle; return $handle }
-                            return $null
-                        } -StateOf {
-                            param($value)
-                            if ($null -eq $value) { 'no cancellation dialog' } else { "dialog text '$(($dialogState.lines -join ' | '))'" }
-                        }
-                        $dialog = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$cancelHwnd)
-                        Save-UiaScreenshot -Driver $driver -Element $dialog -Name 'cancel-dialog'
-                        $lines = @($dialogState.lines)
-                        if ((($lines -join ' ') -notmatch 'cancel') -and (($lines -join ' ') -notmatch 'terminated')) {
-                            throw ('cancellation dialog text unexpected: ' + ($lines -join ' | '))
-                        }
-                        Invoke-OkButton $dialog
-                        $dismissed = Wait-UiaWindowClosed -Driver $driver -WindowHandle ([IntPtr]$cancelHwnd) -TimeoutSeconds 10 -Optional `
-                            -Description 'the cancellation dialog to dismiss after OK' `
-                            -EachPoll { Invoke-OkButton $dialog | Out-Null }
-                        if ($null -eq $dismissed) { throw 'Cancel dialog did not dismiss.' }
-                        Add-EvidenceStep -Steps $steps -Step (@{ step = 'cancel-dialog'; text = ($lines -join ' | ') })
-
-                        # No review rows may exist, and the spent conversion keeps Analyze
-                        # gated until a fresh import (the cancelled attempt was the one attempt).
-                        $textCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
-                        $rowCount = 0
-                        $live = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.Current.NativeWindowHandle)
-                        if ($null -ne $live) {
-                            foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) {
-                                if ($element.Current.Name -match '^\d+\. .+ dialogue passages?') { $rowCount++ }
-                            }
-                        }
-                        Add-EvidenceStep -Steps $steps -Step (@{ step = 'settled'; reviewRowCount = $rowCount; analyzeGated = (Wait-ButtonDisabled $live 'AnalyzeButton') })
-                        Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-gone'; workerGone = (Wait-WorkerPythonGone 90) })
-                        Close-UiaWindow -Element $window
-                        Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
-                    }
-                    'shutdown' {
-                        # Closing during analysis: the app must drain the analysis gracefully and
-                        # exit on its own; the parent verifies exit, no orphan, no committed result.
-                        Close-UiaWindow -Element $window
-                        Add-EvidenceStep -Steps $steps -Step (@{ step = 'close-requested-during-analysis' })
-                    }
-                    'kill' {
-                        # Parent kills the app process hard; kill-on-close job must reap the worker.
-                        Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-observed-awaiting-kill' })
-                    }
-                }
-            }
             'EdgePreview' {
                 # Opt-in live-service scenario: real catalog fetch, real MP3 previews of the
                 # fixed preview sentence, real synthesis cancellation, the close-before-delete
@@ -3139,12 +2907,6 @@ $env:DOTNET_ROOT = $runtimeIsolation['DOTNET_ROOT']
 $env:DOTNET_ROOT_X86 = $runtimeIsolation['DOTNET_ROOT_X86']
 $env:DOTNET_MULTILEVEL_LOOKUP = $runtimeIsolation['DOTNET_MULTILEVEL_LOOKUP']
 
-# One file per folder: the picker view is virtualized, so the fixture must be the visible
-# item where the dialog opens (the app's working directory).
-$fixtureDir = Join-Path $SmokeRoot 'fixture-import'
-New-Item -ItemType Directory -Force -Path $fixtureDir | Out-Null
-New-FixtureEpub (Join-Path $fixtureDir 'fixture.epub')
-
 $foregroundBefore = [StoneTextSmoke.Launcher]::GetForegroundWindow()
 $script:smokePids = @()
 $report = [ordered]@{
@@ -3170,9 +2932,6 @@ function ConvertFrom-JsonCaseSensitive {
     $serializer.MaxJsonLength = [int]::MaxValue
     return $serializer.DeserializeObject($Json)
 }
-
-# Review-edit rows are recorded raw by the worker; every consumer comparison (rename, merge,
-# gates) lives in the pure verdict (build/verdicts/AnalysisVerdicts.ps1), not here.
 
 function Invoke-WorkerOnDesktop {
     param([hashtable]$WorkerArgs, [string]$DesktopName)
@@ -3281,281 +3040,6 @@ foreach ($scenario in $scenarios) {
             $report.scenarios[$entry.Name] = $reportData
         } else {
             switch ($scenario) {
-            'BookAnalysis' {
-                # Relocated application path with spaces and non-ASCII, as a real copy.
-                $appDir = Join-Path $SmokeRoot 'analysis-app\St one Tëxt Böök Äpp'
-                New-Item -ItemType Directory -Force -Path (Split-Path -Parent $appDir) | Out-Null
-                Invoke-BuildRobocopy -Name 'relocated app staging' -ArgumentList @(
-                    $PublishDir, $appDir,
-                    '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
-                if (-not (Test-Path (Join-Path $appDir 'runtime/booknlp/python.exe'))) {
-                    throw "publish output has no staged worker bundle; run build/Invoke-Checks.ps1 -Mode Publish first."
-                }
-
-                $dataRoot = Join-Path $SmokeRoot 'analysis-data'
-                if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
-                New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
-                $bookInfo = New-WholeBookEpub -BookDir (Join-Path $SmokeRoot 'books') -LaunchDir (Join-Path $SmokeRoot 'book-launch')
-
-                # The kernel-enforced network block is the opt-in container probe scenario: an
-                # AppContainer launch needs traverse grants for the container SID along the
-                # repo's whole ancestor chain, which needs an elevated console on this layout
-                # (AGENTS.md, "AppContainer network-block"). This scenario exercises the
-                # production offline path and records the unexercised block honestly.
-                $app = Start-StoneText -DesktopName '' -AppDir $appDir -DataRoot $dataRoot -Tag 'analysis-run' `
-                    -WorkingDirectory (Join-Path $SmokeRoot 'book-launch')
-                try {
-                    $job = Invoke-WorkerOnDesktop -WorkerArgs @{
-                        Scenario = 'BookAnalysis'; ProcessId = $app.Pid; TimeoutSeconds = 1800
-                        ToggleRows = @(1); ExpectedRows = 2; BookStem = 'alice-tome1'; AppDir = $appDir
-                        DataRoot = $dataRoot
-                    } -DesktopName ''
-                    $exitCode = Wait-Exit -App $app -TimeoutSeconds 60
-
-                    $workTree = @(Get-ChildItem (Join-Path $dataRoot 'work') -Directory)[0]
-                    $analysisArea = Join-Path $workTree.FullName 'analysis'
-                    $inputJson = Get-Content (Join-Path $analysisArea 'input.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-                    # Keys inside characters.pronouns keep raw pronoun casing ('ME' and 'me'),
-                    # so the result parses through the case-sensitive reader; only the fields
-                    # the gates consume are read from it.
-                    $resultJson = Get-Content (Join-Path $analysisArea 'result.json') -Raw -Encoding UTF8 | ConvertFrom-JsonCaseSensitive
-                    $excludedInInput = @($inputJson.chapters | Where-Object { $_.spine_index -eq 1 })
-                    $spansHitExcluded = @($resultJson['characters'] | ForEach-Object { $_['spans'] } | Where-Object { $_['spine_index'] -eq 1 })
-                    $bookTxt = Get-Content (Join-Path $analysisArea 'output/book.txt') -Raw -Encoding UTF8
-                    $inputChapterCount = @($excludedInInput).Count
-                    $resultSpanCount = @($spansHitExcluded).Count
-                    $bookTxtContainsExcluded = $bookTxt.Contains($bookInfo.excludedChapterProbe)
-
-                    $rowStep = Get-VerdictStep -Steps $job.steps -Name 'review-rows'
-                    $diskStep = Get-VerdictStep -Steps $job.steps -Name 'work-disk'
-                    $sampleStep = Get-VerdictStep -Steps $job.steps -Name 'review-samples'
-                    $limitationStep = Get-VerdictStep -Steps $job.steps -Name 'attribution-limitation'
-
-                    $versions = Invoke-RuntimeProbe -RuntimeDir (Join-Path $appDir 'runtime/booknlp') `
-                        -Script $versionsProbeSource -ScriptName 'versions' `
-                        -Environment @{ HF_HUB_OFFLINE = '1'; TRANSFORMERS_OFFLINE = '1' }
-                    $policy = Invoke-RuntimeProbe -RuntimeDir (Join-Path $appDir 'runtime/booknlp') `
-                        -Script $policyProbeSource -ScriptName 'policy'
-
-                    $orphanPids = @(Get-WorkerPythonPids -AppDir $appDir)
-                    $steps = New-EvidenceStepList
-                    Add-EvidenceStep -Steps $steps -Step @{ step = 'app-exit'; exitCode = $exitCode }
-                    Add-EvidenceStep -Steps $steps -Step @{ step = 'worker'; ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
-                    Add-EvidenceStep -Steps $steps -Step @{
-                        step = 'excluded-chapter'; inputChapters = $inputChapterCount
-                        resultSpans = $resultSpanCount; bookTxtContainsExcluded = $bookTxtContainsExcluded
-                    }
-                    Add-EvidenceStep -Steps $steps -Step @{ step = 'orphan-workers'; pids = @($orphanPids) }
-                    $verdict = Invoke-ScenarioVerdict -Scenario 'BookAnalysis' `
-                        -Evidence (Write-ScenarioEvidence -Name 'BookAnalysis' -Steps $steps)
-                    $script:scenarioVerdicts['BookAnalysis'] = $verdict
-                    $report.scenarios.BookAnalysis = [ordered]@{
-                        book = $bookInfo
-                        appPath = $appDir
-                        cwd = (Join-Path $SmokeRoot 'book-launch')
-                        network = [ordered]@{
-                            exercised = $false
-                            mechanism = 'kernel-enforced AppContainer block NOT exercised this run: opt-in via the container probe scenario (elevated console needed for ancestor traverse grants; see AGENTS.md)'
-                            offlineEnv = 'worker sets HF_HUB_OFFLINE=1, TRANSFORMERS_OFFLINE=1, HF_DATASETS_OFFLINE=1 before any transformers import (env-only, not a kernel block)'
-                        }
-                        worker = $job
-                        exitCode = $exitCode
-                        reviewRows = $rowStep.rows
-                        excludedChapter = [ordered]@{
-                            inputChapters = $inputChapterCount
-                            resultSpans = $resultSpanCount
-                            bookTxtContainsExcluded = $bookTxtContainsExcluded
-                            probe = $bookInfo.excludedChapterProbe
-                        }
-                        measurements = $resultJson['measurements']
-                        # Actual sampled peak over the run plus the end size, recorded separately.
-                        peakAnalysisWorkDiskBytes = $diskStep.peakBytes
-                        endAnalysisWorkDiskBytes = $diskStep.endBytes
-                        workDiskSamples = $diskStep.samples
-                        reviewSampleCount = $sampleStep.count
-                        reviewSamples = $sampleStep.samples
-                        attributionLimitation = $limitationStep
-                        orphanWorkerPids = @($orphanPids)
-                        versions = $versions
-                        torchPolicy = $policy
-                        verdict = $verdict
-                    }
-                } finally {
-                    Stop-App $app
-                }
-            }
-            'AnalysisAssets' {
-                $variants = @(
-                    @{ tag = 'missing'; dir = 'App Missing Models'; corrupt = $false },
-                    @{ tag = 'corrupt'; dir = 'App Corrupt Model'; corrupt = $true })
-                $results = [ordered]@{}
-                $evidenceSteps = New-EvidenceStepList
-                foreach ($variant in $variants) {
-                    $appDir = Join-Path (Join-Path $SmokeRoot 'asset-apps') $variant.dir
-                    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $appDir) | Out-Null
-                    Invoke-BuildRobocopy -Name "asset-app staging $($variant.tag)" -ArgumentList @(
-                        $PublishDir, $appDir,
-                        '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
-                    $checkpoint = Join-Path $appDir 'models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model'
-                    if ($variant.corrupt) {
-                        # Corrupt content in place: same file, garbage payload, non-zero size.
-                        $stream = [System.IO.File]::Open($checkpoint, 'Open', 'Write')
-                        try {
-                            $stream.Write([byte[]](0xDE, 0xAD, 0xBE, 0xEF, 0xDE, 0xAD, 0xBE, 0xEF), 0, 8)
-                        } finally {
-                            $stream.Dispose()
-                        }
-                    } else {
-                        Remove-Item $checkpoint -Force
-                    }
-                    $dataRoot = Join-Path $SmokeRoot ("analysis-data-assets-" + $variant.tag)
-                    if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
-                    New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
-
-                    $app = Start-StoneText -DesktopName '' -AppDir $appDir -DataRoot $dataRoot -Tag "asset-$($variant.tag)" `
-                        -WorkingDirectory (Join-Path $SmokeRoot 'fixture-import')
-                    try {
-                        $job = Invoke-WorkerOnDesktop -WorkerArgs @{
-                            Scenario = 'AnalysisAssets'; ProcessId = $app.Pid; TimeoutSeconds = 600
-                            EvidenceTag = "asset-$($variant.tag)"; AppDir = $appDir
-                            AssetsMode = $variant.tag
-                        } -DesktopName ''
-                        $exitCode = Wait-Exit -App $app -TimeoutSeconds 30
-                        $dialogStep = Get-VerdictStep -Steps $job.steps -Name 'failure-dialog'
-                        $gateStep = Get-VerdictStep -Steps $job.steps -Name 'analyze-gated-after-failure'
-                        $failureText = if ($null -ne $dialogStep) { [string]$dialogStep.text } else { '' }
-                        $analyzeGated = $null -ne $gateStep -and [bool]$gateStep.gated
-                        $results[$variant.tag] = [ordered]@{
-                            worker = $job
-                            exitCode = $exitCode
-                            failureText = $failureText
-                            analyzeGated = $analyzeGated
-                        }
-                        Add-EvidenceStep -Steps $evidenceSteps -Step @{
-                            step = $variant.tag
-                            worker = @{ ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
-                            exitCode = $exitCode
-                            failureText = $failureText
-                            analyzeGated = $analyzeGated
-                        }
-                    } finally {
-                        Stop-App $app
-                    }
-                }
-                $verdict = Invoke-ScenarioVerdict -Scenario 'AnalysisAssets' `
-                    -Evidence (Write-ScenarioEvidence -Name 'AnalysisAssets' -Steps $evidenceSteps)
-                $script:scenarioVerdicts['AnalysisAssets'] = $verdict
-                $results['verdict'] = $verdict
-                $report.scenarios.AnalysisAssets = $results
-                # The variant copies are proof scaffolding; the evidence is in $results and the
-                # screenshots. Free the disk immediately.
-                Remove-Item (Join-Path $SmokeRoot 'asset-apps') -Recurse -Force -ErrorAction SilentlyContinue
-            }
-            'AnalysisInterrupt' {
-                $appDir = Join-Path $SmokeRoot 'analysis-app\St one Tëxt Böök Äpp'
-                if (-not (Test-Path (Join-Path $appDir 'StoneText.exe'))) {
-                    throw 'AnalysisInterrupt needs the relocated app from the BookAnalysis scenario (or run BookAnalysis first).'
-                }
-                $results = [ordered]@{}
-                $evidenceSteps = New-EvidenceStepList
-                foreach ($phase in @('cancel', 'kill', 'shutdown')) {
-                    $dataRoot = Join-Path $SmokeRoot ("analysis-data-interrupt-" + $phase)
-                    if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
-                    New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
-
-                    $app = Start-StoneText -DesktopName '' -AppDir $appDir -DataRoot $dataRoot -Tag "interrupt-$phase" `
-                        -WorkingDirectory $fixtureDir
-                    try {
-                        $job = Invoke-WorkerOnDesktop -WorkerArgs @{
-                            Scenario = 'AnalysisInterrupt'; ProcessId = $app.Pid; TimeoutSeconds = 900
-                            Phase = $phase; AppDir = $appDir
-                        } -DesktopName ''
-                        $workerObserved = Get-VerdictStep -Steps $job.steps -Name 'worker-python-running'
-                        $beforePids = @()
-                        if ($null -ne $workerObserved) {
-                            $beforePids = @($workerObserved.workers | ForEach-Object { [int]($_ -replace ':.*', '') })
-                        }
-                        $workerRecord = @{ ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
-                        if ($phase -eq 'kill') {
-                            # Hard kill with a live model run: kill-on-close must reap the worker
-                            # and no late result may ever appear. The kill must hit a live app: an
-                            # app that died on its own lets job-close reap the worker trivially,
-                            # which is an app defect, so the raw exit code is recorded and the
-                            # verdict fails it. Kill goes through the retained process handle;
-                            # re-resolving the pid here races the exit and throws.
-                            $beforeKillExitCode = [StoneTextSmoke.Launcher]::ExitCode($app.Handle)
-                            $killIssued = $null -eq $beforeKillExitCode
-                            if ($killIssued) { [StoneTextSmoke.Launcher]::Kill($app.Handle) }
-                            [void](Wait-UiaProcessClosed -Driver $driver -TimeoutSeconds 20 -Optional `
-                                -ExitCodeProbe { [StoneTextSmoke.Launcher]::ExitCode($app.Handle) } `
-                                -Description "the killed application process $($app.Pid) to exit")
-                            $postKillExitCode = [StoneTextSmoke.Launcher]::ExitCode($app.Handle)
-                            [void](Wait-UiaCondition -Driver $driver -TimeoutSeconds 15 -Optional -PollMilliseconds 250 `
-                                -Description "the worker processes $($beforePids -join ', ') to be reaped" `
-                                -Probe { @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count -eq 0 } `
-                                -StateOf { param($value) if ($value) { 'workers reaped' } else { 'workers still alive' } })
-                            $lateOutput = $null -ne (Wait-UiaCondition -Driver $driver -TimeoutSeconds 10 -Optional -PollMilliseconds 500 `
-                                -Description 'a late analysis result to appear after the kill' `
-                                -Probe { @(Get-ChildItem (Join-Path $dataRoot 'work') -Recurse -Filter 'result.json' -ErrorAction SilentlyContinue).Count -gt 0 } `
-                                -StateOf { param($value) if ($value) { 'late result appeared' } else { 'no late result' } })
-                            $orphanProcesses = @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
-                            $orphanPids = @($orphanProcesses | ForEach-Object { [int]$_.Id })
-                            $results[$phase] = [ordered]@{
-                                worker = $job
-                                appPid = $app.Pid
-                                workerPids = $beforePids
-                                beforeKillExitCode = $beforeKillExitCode
-                                killIssued = $killIssued
-                                postKillExitCode = $postKillExitCode
-                                orphanPids = $orphanPids
-                                lateResultSeen = [bool]$lateOutput
-                            }
-                            Add-EvidenceStep -Steps $evidenceSteps -Step @{
-                                step = 'kill'; appPid = $app.Pid; workerPids = $beforePids; worker = $workerRecord
-                                beforeKillExitCode = $beforeKillExitCode; killIssued = $killIssued
-                                postKillExitCode = $postKillExitCode; orphanPids = $orphanPids
-                                lateResultSeen = [bool]$lateOutput
-                            }
-                        } else {
-                            $timeoutSeconds = if ($phase -eq 'shutdown') { 150 } else { 30 }
-                            $exitCode = Wait-Exit -App $app -TimeoutSeconds $timeoutSeconds
-                            $orphanProcesses = @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
-                            $orphanPids = @($orphanProcesses | ForEach-Object { [int]$_.Id })
-                            $committed = @(Get-ChildItem (Join-Path $dataRoot 'work') -Recurse -Filter 'result.json' -ErrorAction SilentlyContinue |
-                                ForEach-Object { $_.FullName })
-                            # Cancel is one of the attempt-consuming outcomes: with a live worker
-                            # cancelled, Analyze must read gated until a fresh import. Shutdown
-                            # drains the analysis without recording a settled step.
-                            $analyzeGated = $false
-                            if ($phase -eq 'cancel') {
-                                $settled = Get-VerdictStep -Steps $job.steps -Name 'settled'
-                                if ($null -ne $settled) { $analyzeGated = [bool]$settled.analyzeGated }
-                            }
-                            $results[$phase] = [ordered]@{
-                                worker = $job
-                                appPid = $app.Pid
-                                workerPids = $beforePids
-                                exitCode = $exitCode
-                                orphanPids = $orphanPids
-                                committedResults = $committed
-                                analyzeGated = $analyzeGated
-                            }
-                            Add-EvidenceStep -Steps $evidenceSteps -Step @{
-                                step = $phase; appPid = $app.Pid; workerPids = $beforePids; worker = $workerRecord
-                                exitCode = $exitCode; orphanPids = $orphanPids
-                                committedResults = $committed; analyzeGated = $analyzeGated
-                            }
-                        }
-                    } finally {
-                        Stop-App $app
-                    }
-                }
-                $verdict = Invoke-ScenarioVerdict -Scenario 'AnalysisInterrupt' `
-                    -Evidence (Write-ScenarioEvidence -Name 'AnalysisInterrupt' -Steps $evidenceSteps)
-                $script:scenarioVerdicts['AnalysisInterrupt'] = $verdict
-                $results['verdict'] = $verdict
-                $report.scenarios.AnalysisInterrupt = $results
-            }
             'EdgePreview' {
                 # Opt-in live-service scenario: real Edge catalog fetch and real previews of
                 # the fixed preview sentence through the staged runtime/edge worker bundle, real

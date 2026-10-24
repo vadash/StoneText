@@ -3,7 +3,7 @@
     "steps":  [
                   {
                       "step":  "missing",
-                      "failureText":  "Analysis failed | Missing worker bundle assets: models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model",
+                      "failureText":  "Missing worker bundle assets; nothing was downloaded. Install the application bundle completely. Missing: models\\booknlp\\big\\entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model",
                       "exitCode":  1,
                       "worker":  {
                                      "ok":  true,
@@ -23,7 +23,7 @@
                                                        "step":  "analyze-clicked"
                                                    },
                                                    {
-                                                       "text":  "Analysis failed | Missing worker bundle assets: models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model",
+                                                       "text":  "Missing worker bundle assets; nothing was downloaded. Install the application bundle completely. Missing: models\\booknlp\\big\\entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model",
                                                        "step":  "failure-dialog"
                                                    },
                                                    {
@@ -39,7 +39,7 @@
                   },
                   {
                       "step":  "corrupt",
-                      "failureText":  "Analysis failed | Worker bundle asset models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model failed verification (SHA-256 mismatch)",
+                      "failureText":  "Pinned worker asset \u0027BookNLP checkpoint entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model\u0027 at models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model has sha256 aaf234c17b6f9a81cf3169aec82c3db91d3ca04961a2d059e18bfa3bbfd2cd57; the manifest pins c67654ac10b3b49371544ccaf8ed76d224f0d274d23f7f7ea09e74f173ddbe06. A wrong file at the right name is a corrupt bundle, and nothing was downloaded.",
                       "exitCode":  1,
                       "worker":  {
                                      "ok":  true,
@@ -59,7 +59,7 @@
                                                        "step":  "analyze-clicked"
                                                    },
                                                    {
-                                                       "text":  "Analysis failed | Worker bundle asset models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model failed verification (SHA-256 mismatch)",
+                                                       "text":  "Pinned worker asset \u0027BookNLP checkpoint entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model\u0027 at models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model has sha256 aaf234c17b6f9a81cf3169aec82c3db91d3ca04961a2d059e18bfa3bbfd2cd57; the manifest pins c67654ac10b3b49371544ccaf8ed76d224f0d274d23f7f7ea09e74f173ddbe06. A wrong file at the right name is a corrupt bundle, and nothing was downloaded.",
                                                        "step":  "failure-dialog"
                                                    },
                                                    {
