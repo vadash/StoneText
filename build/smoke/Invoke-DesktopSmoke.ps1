@@ -3282,43 +3282,8 @@ function ConvertFrom-JsonCaseSensitive {
     return $serializer.DeserializeObject($Json)
 }
 
-# Review-edit evidence helpers: identity order is numeric-then-ordinal, matching the workflow's
-# stable identity comparator; alias unions and row fingerprints compare as sets so evidence
-# ordering cannot flip a gate.
-function Get-SmallerIdentityId {
-    param([string]$Left, [string]$Right)
-    $leftNumber = [long]0
-    $rightNumber = [long]0
-    $leftIsNumeric = [long]::TryParse($Left, [ref]$leftNumber)
-    $rightIsNumeric = [long]::TryParse($Right, [ref]$rightNumber)
-    if ($leftIsNumeric -and -not $rightIsNumeric) { return $Left }
-    if ($rightIsNumeric -and -not $leftIsNumeric) { return $Right }
-    if ($leftIsNumeric -and $rightIsNumeric -and $leftNumber -ne $rightNumber) {
-        if ($leftNumber -lt $rightNumber) { return $Left } else { return $Right }
-    }
-    if ([string]::CompareOrdinal($Left, $Right) -le 0) { return $Left } else { return $Right }
-}
-
-function Get-AliasKey {
-    param([object]$Row)
-    $aliases = @()
-    if ($null -ne $Row -and $null -ne $Row.parsed -and $null -ne $Row.parsed.aliases) { $aliases = @($Row.parsed.aliases) }
-    return (@($aliases | Sort-Object) -join ';')
-}
-
-function Get-RowContentKey {
-    # Row identity without the rank: a merge removes a member row, so the surviving rows'
-    # ranks renumber densely while their content must not move.
-    param([object]$Row)
-    if ($null -eq $Row -or $null -eq $Row.parsed) { return '<unparsed>' }
-    return ("{0}|{1}|{2}" -f $Row.parsed.name, $Row.parsed.count, (Get-AliasKey $Row))
-}
-
-function Get-RowFingerprint {
-    param([object]$Row)
-    if ($null -eq $Row -or $null -eq $Row.parsed) { return '<unparsed>' }
-    return ("{0}|{1}" -f $Row.parsed.rank, (Get-RowContentKey $Row))
-}
+# Review-edit rows are recorded raw by the worker; every consumer comparison (rename, merge,
+# gates) lives in the pure verdict (build/verdicts/AnalysisVerdicts.ps1), not here.
 
 function Invoke-WorkerOnDesktop {
     param([hashtable]$WorkerArgs, [string]$DesktopName)
@@ -3344,6 +3309,17 @@ function Invoke-WorkerOnDesktop {
     return (Get-Content $resultFile -Raw | ConvertFrom-Json)
 }
 
+# Writes the scenario's parent-side evidence document, then hands the same document to the
+# pure verdict. The smoke computes no criterion booleans here.
+function Write-ScenarioEvidence {
+    param([string]$Name, $Steps)
+    $path = Join-Path $evidenceDir "scenario-$Name.json"
+    Write-EvidenceDocument -Path $path -Steps $Steps
+    return (Get-Content $path -Raw | ConvertFrom-Json)
+}
+
+$script:scenarioVerdicts = [ordered]@{}
+
 foreach ($scenario in $scenarios) {
     $desktopName = "StoneTextSmoke_$([Guid]::NewGuid().ToString('N').Substring(0, 12))"
     $desktopHandle = [StoneTextSmoke.Launcher]::CreateDesktop($desktopName)
@@ -3360,11 +3336,20 @@ foreach ($scenario in $scenarios) {
                         Scenario = 'ConfigFailure'; ProcessId = $app.Pid; TimeoutSeconds = 60
                     } -DesktopName $desktopName
                     $exitCode = Wait-Exit -App $app -TimeoutSeconds 20
+                    $workTreeCreated = Test-Path (Join-Path $dataRoot 'work')
+                    $steps = New-EvidenceStepList
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'app-exit'; exitCode = $exitCode }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'worker'; ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'data-root'; workTreeCreated = $workTreeCreated }
+                    $verdict = Invoke-ScenarioVerdict -Scenario 'ConfigFailure' `
+                        -Evidence (Write-ScenarioEvidence -Name 'ConfigFailure' -Steps $steps)
+                    $script:scenarioVerdicts['ConfigFailure'] = $verdict
                     $report.scenarios.ConfigFailure = [ordered]@{
                         worker = $job
                         exitCode = $exitCode
                         stderr = (Read-Log (Join-Path $evidenceDir 'config-failure.stderr.log'))
-                        noWorkTreeCreated = -not (Test-Path (Join-Path $dataRoot 'work'))
+                        workTreeCreated = $workTreeCreated
+                        verdict = $verdict
                     }
                 } finally {
                     Stop-App $app
@@ -3391,12 +3376,21 @@ foreach ($scenario in $scenarios) {
                             Scenario = 'SecondCopy'; ProcessId = $second.Pid; TimeoutSeconds = 60
                         } -DesktopName $desktopName
                         $exitCode = Wait-Exit -App $second -TimeoutSeconds 20
-                        $firstStillRunning = $null -eq [StoneTextSmoke.Launcher]::ExitCode($first.Handle)
+                        $firstExitCode = [StoneTextSmoke.Launcher]::ExitCode($first.Handle)
+                        $steps = New-EvidenceStepList
+                        Add-EvidenceStep -Steps $steps -Step @{ step = 'data-lock'; heldByFirst = $lockHeldByFirst }
+                        Add-EvidenceStep -Steps $steps -Step @{ step = 'first-exit'; exitCode = $firstExitCode }
+                        Add-EvidenceStep -Steps $steps -Step @{ step = 'second-exit'; exitCode = $exitCode }
+                        Add-EvidenceStep -Steps $steps -Step @{ step = 'second-worker'; ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
+                        $verdict = Invoke-ScenarioVerdict -Scenario 'SecondCopy' `
+                            -Evidence (Write-ScenarioEvidence -Name 'SecondCopy' -Steps $steps)
+                        $script:scenarioVerdicts['SecondCopy'] = $verdict
                         $report.scenarios.SecondCopy = [ordered]@{
                             lockHeldByFirst = $lockHeldByFirst
                             secondWorker = $job
                             secondExitCode = $exitCode
-                            firstStillRunning = $firstStillRunning
+                            firstExitCode = $firstExitCode
+                            verdict = $verdict
                         }
                     } finally {
                         Stop-App $second
@@ -3431,17 +3425,27 @@ foreach ($scenario in $scenarios) {
                     $relaunched = Start-StoneText -DesktopName $desktopName -AppDir $PublishDir -DataRoot $dataRoot -Tag 'crash-relaunch'
                     try {
                         Wait-UiaSettle -Driver $driver -Milliseconds 5000 -Reason 'relaunch startup settle'
-                        $relaunchRunning = $null -eq [StoneTextSmoke.Launcher]::ExitCode($relaunched.Handle)
+                        $relaunchExitCode = [StoneTextSmoke.Launcher]::ExitCode($relaunched.Handle)
                         $lockHeldAfterRelaunch = Test-LockHeld $dataRoot
                     } finally {
                         Stop-App $relaunched
                     }
+                    $steps = New-EvidenceStepList
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'lock-before-crash'; held = $lockHeld }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'crash'; exitCode = $crashExitCode }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'lock-after-crash'; free = $lockFreeAfterCrash }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'relaunch-exit'; exitCode = $relaunchExitCode }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'lock-after-relaunch'; held = $lockHeldAfterRelaunch }
+                    $verdict = Invoke-ScenarioVerdict -Scenario 'CrashRelease' `
+                        -Evidence (Write-ScenarioEvidence -Name 'CrashRelease' -Steps $steps)
+                    $script:scenarioVerdicts['CrashRelease'] = $verdict
                     $report.scenarios.CrashRelease = [ordered]@{
                         lockHeldBeforeCrash = $lockHeld
                         crashExitCode = $crashExitCode
                         lockFreeAfterCrash = $lockFreeAfterCrash
-                        relaunchRunning = $relaunchRunning
+                        relaunchExitCode = $relaunchExitCode
                         lockHeldAfterRelaunch = $lockHeldAfterRelaunch
+                        verdict = $verdict
                     }
                 } finally {
                     if (-not $firstClosed) { Stop-App $first }
@@ -3466,10 +3470,18 @@ foreach ($scenario in $scenarios) {
                     $workTrees = @(Get-ChildItem (Join-Path $dataRoot 'work') -Directory -ErrorAction SilentlyContinue | ForEach-Object {
                         [ordered]@{ id = $_.Name; areas = @(Get-ChildItem $_.FullName -Directory | ForEach-Object Name) }
                     })
+                    $steps = New-EvidenceStepList
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'app-exit'; exitCode = $exitCode }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'worker'; ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'work-trees'; trees = @($workTrees) }
+                    $verdict = Invoke-ScenarioVerdict -Scenario 'ImportInteraction' `
+                        -Evidence (Write-ScenarioEvidence -Name 'ImportInteraction' -Steps $steps)
+                    $script:scenarioVerdicts['ImportInteraction'] = $verdict
                     $report.scenarios.ImportInteraction = [ordered]@{
                         worker = $job
                         exitCode = $exitCode
                         ownedWorkTrees = $workTrees
+                        verdict = $verdict
                     }
                 } finally {
                     Stop-App $app
@@ -3498,13 +3510,19 @@ foreach ($scenario in $scenarios) {
                     }
                     throw
                 }
+                $steps = New-EvidenceStepList
+                Add-EvidenceStep -Steps $steps -Step @{ step = 'inside-probe'; probes = @($inProbe.probes) }
+                Add-EvidenceStep -Steps $steps -Step @{ step = 'outside-probe'; probes = @($outProbe.probes) }
+                Add-EvidenceStep -Steps $steps -Step @{ step = 'container'; name = $script:containerName; sid = $sid }
+                $verdict = Invoke-ScenarioVerdict -Scenario 'ContainerProbe' `
+                    -Evidence (Write-ScenarioEvidence -Name 'ContainerProbe' -Steps $steps)
+                $script:scenarioVerdicts['ContainerProbe'] = $verdict
                 $report.scenarios.ContainerProbe = [ordered]@{
                     container = $script:containerName
                     sid = $sid
                     inContainer = $inProbe
                     outside = $outProbe
-                    deniedInside = (@($inProbe.probes | Where-Object { -not $_.connected }).Count -eq @($inProbe.probes).Count)
-                    controlOutsideConnected = (@($outProbe.probes | Where-Object { $_.connected }).Count -ge 1)
+                    verdict = $verdict
                 }
             }
             'BookAnalysis' {
@@ -3548,110 +3566,14 @@ foreach ($scenario in $scenarios) {
                     $excludedInInput = @($inputJson.chapters | Where-Object { $_.spine_index -eq 1 })
                     $spansHitExcluded = @($resultJson['characters'] | ForEach-Object { $_['spans'] } | Where-Object { $_['spine_index'] -eq 1 })
                     $bookTxt = Get-Content (Join-Path $analysisArea 'output/book.txt') -Raw -Encoding UTF8
-                    $bookTxtLacksExcluded = -not $bookTxt.Contains($bookInfo.excludedChapterProbe)
+                    $inputChapterCount = @($excludedInInput).Count
+                    $resultSpanCount = @($spansHitExcluded).Count
+                    $bookTxtContainsExcluded = $bookTxt.Contains($bookInfo.excludedChapterProbe)
 
-                    $exitStep = Get-EvidenceStep -Steps $job.steps -Name 'worker-exited-before-review'
-                    $rowStep = Get-EvidenceStep -Steps $job.steps -Name 'review-rows'
-                    $diskStep = Get-EvidenceStep -Steps $job.steps -Name 'work-disk'
-                    $sampleStep = Get-EvidenceStep -Steps $job.steps -Name 'review-samples'
-                    $limitationStep = Get-EvidenceStep -Steps $job.steps -Name 'attribution-limitation'
-                    $gateStep = Get-EvidenceStep -Steps $job.steps -Name 'analyze-gated-after-success'
-                    $beforeEditStep = Get-EvidenceStep -Steps $job.steps -Name 'review-before'
-                    $afterRenameStep = Get-EvidenceStep -Steps $job.steps -Name 'review-after-rename'
-                    $beforeMergeStep = Get-EvidenceStep -Steps $job.steps -Name 'review-before-merge'
-                    $afterMergeStep = Get-EvidenceStep -Steps $job.steps -Name 'review-after-merge'
-                    $gatesNoSelection = Get-EvidenceStep -Steps $job.steps -Name 'edit-gates-no-selection'
-                    $gatesOneSelected = Get-EvidenceStep -Steps $job.steps -Name 'edit-gates-one-selected'
-                    $gatesTwoSelected = Get-EvidenceStep -Steps $job.steps -Name 'edit-gates-two-selected'
-                    $gatesAfterMerge = Get-EvidenceStep -Steps $job.steps -Name 'edit-gates-after-merge'
-                    $noRerunStep = Get-EvidenceStep -Steps $job.steps -Name 'no-rerun-after-edits'
-
-                    # Gate the review edits on consumer behavior, computed from the recorded row
-                    # state rather than substrings: rename moved only the renamed row's display
-                    # name; the merge kept the count sum and the alias union on the smallest-id
-                    # survivor; the gates follow selection; the worker never ran again.
-                    $beforeRows = @($beforeEditStep.rows)
-                    $renamedId = [string]$afterRenameStep.renamedId
-                    $newName = [string]$afterRenameStep.newName
-                    $renamedBefore = @($beforeRows | Where-Object { $_.characterId -eq $renamedId })[0]
-                    $renamedAfter = @(@($afterRenameStep.rows) | Where-Object { $_.characterId -eq $renamedId })[0]
-                    $renameOtherUnchanged = (@($beforeRows | Where-Object { $_.characterId -ne $renamedId }).Count -eq (@(@($afterRenameStep.rows) | Where-Object { $_.characterId -ne $renamedId }).Count))
-                    if ($renameOtherUnchanged) {
-                        foreach ($otherBefore in @($beforeRows | Where-Object { $_.characterId -ne $renamedId })) {
-                            $otherAfter = @(@($afterRenameStep.rows) | Where-Object { $_.characterId -eq [string]$otherBefore.characterId })[0]
-                            if ((Get-RowFingerprint $otherBefore) -ne (Get-RowFingerprint $otherAfter)) { $renameOtherUnchanged = $false; break }
-                        }
-                    }
-
-                    $mergedRowIds = @()
-                    foreach ($raw in @($afterMergeStep.mergedIds)) { $mergedRowIds += [string]$raw }
-                    $survivorId = if ($mergedRowIds.Count -gt 0) { $mergedRowIds[0] } else { '' }
-                    foreach ($candidate in $mergedRowIds) { $survivorId = Get-SmallerIdentityId $survivorId $candidate }
-                    $beforeMergeRows = @($beforeMergeStep.rows)
-                    $afterMergeRows = @($afterMergeStep.rows)
-                    $memberRows = @($beforeMergeRows | Where-Object { $mergedRowIds -contains [string]$_.characterId })
-                    $survivorRow = @($afterMergeRows | Where-Object { [string]$_.characterId -eq $survivorId })[0]
-                    $memberCountSum = 0
-                    foreach ($member in $memberRows) { $memberCountSum += [int]$member.parsed.count }
-                    $survivorCount = if ($null -ne $survivorRow -and $null -ne $survivorRow.parsed) { [int]$survivorRow.parsed.count } else { -1 }
-                    $unionAliases = @()
-                    foreach ($member in $memberRows) {
-                        if ($null -ne $member.parsed -and $null -ne $member.parsed.aliases) { $unionAliases += @($member.parsed.aliases) }
-                    }
-                    $unionKey = (@($unionAliases | Select-Object -Unique | Sort-Object) -join ';')
-                    $survivorBefore = @($memberRows | Where-Object { [string]$_.characterId -eq $survivorId })[0]
-                    $survivorRankBefore = if ($null -ne $survivorBefore -and $null -ne $survivorBefore.parsed) { [int]$survivorBefore.parsed.rank } else { -1 }
-                    $survivorRankAfter = if ($null -ne $survivorRow -and $null -ne $survivorRow.parsed) { [int]$survivorRow.parsed.rank } else { -1 }
-                    $mergeOtherUnchanged = (@($beforeMergeRows | Where-Object { ($mergedRowIds -notcontains [string]$_.characterId) -and ([string]$_.characterId -ne $survivorId) }).Count -eq @($afterMergeRows | Where-Object { ($mergedRowIds -notcontains [string]$_.characterId) -and ([string]$_.characterId -ne $survivorId) }).Count)
-                    if ($mergeOtherUnchanged) {
-                        foreach ($otherBefore in @($beforeMergeRows | Where-Object { ($mergedRowIds -notcontains [string]$_.characterId) -and ([string]$_.characterId -ne $survivorId) })) {
-                            $otherAfter = @($afterMergeRows | Where-Object { [string]$_.characterId -eq [string]$otherBefore.characterId })[0]
-                            if ((Get-RowContentKey $otherBefore) -ne (Get-RowContentKey $otherAfter)) { $mergeOtherUnchanged = $false; break }
-                        }
-                    }
-                    # The merge renumbers the surviving rows: document order is rank order and
-                    # the ranks stay a dense 1..N, so no row can hide outside the ranking.
-                    if ($mergeOtherUnchanged) {
-                        $expectedRank = 1
-                        foreach ($mergedRow in $afterMergeRows) {
-                            if (-not $mergedRow.parsed -or ([int]$mergedRow.parsed.rank -ne $expectedRank)) { $mergeOtherUnchanged = $false; break }
-                            $expectedRank++
-                        }
-                    }
-
-                    $reviewEdits = [ordered]@{
-                        rename = [ordered]@{
-                            renamedId = $renamedId
-                            newName = $newName
-                            applied = ($null -ne $renamedAfter -and $null -ne $renamedAfter.parsed -and ([string]$renamedAfter.parsed.name -eq $newName))
-                            countUnchanged = ($null -ne $renamedBefore -and $null -ne $renamedAfter -and ([int]$renamedBefore.parsed.count -eq [int]$renamedAfter.parsed.count))
-                            aliasesUnchanged = ((Get-AliasKey $renamedBefore) -eq (Get-AliasKey $renamedAfter))
-                            rankUnchanged = ($null -ne $renamedBefore -and $null -ne $renamedAfter -and ([int]$renamedBefore.parsed.rank -eq [int]$renamedAfter.parsed.rank))
-                            otherRowsUnchanged = $renameOtherUnchanged
-                        }
-                        merge = [ordered]@{
-                            mergedRowIds = $mergedRowIds
-                            survivorId = $survivorId
-                            rowCountBefore = $beforeMergeRows.Count
-                            rowCountAfter = $afterMergeRows.Count
-                            rowCountReduced = ($beforeMergeRows.Count - $afterMergeRows.Count -eq ($mergedRowIds.Count - 1))
-                            mergedRowsGone = (@($afterMergeRows | Where-Object { ($mergedRowIds -contains [string]$_.characterId) -and ([string]$_.characterId -ne $survivorId) }).Count -eq 0)
-                            countSumPreserved = ($survivorCount -eq $memberCountSum)
-                            aliasUnionMatched = ((Get-AliasKey $survivorRow) -eq $unionKey)
-                            survivorIsSmallestId = ($null -ne $survivorRow)
-                            rankBefore = $survivorRankBefore
-                            rankAfter = $survivorRankAfter
-                            rankNotWorse = ($survivorRankAfter -le $survivorRankBefore -and $survivorRankBefore -ge 1)
-                            otherRowsUnchanged = $mergeOtherUnchanged
-                        }
-                        gates = [ordered]@{
-                            noSelectionEditsDisabled = ((-not [bool]$gatesNoSelection.renameEnabled) -and (-not [bool]$gatesNoSelection.mergeEnabled))
-                            oneSelectedRenameOnly = (([bool]$gatesOneSelected.renameEnabled) -and (-not [bool]$gatesOneSelected.mergeEnabled) -and (@($gatesOneSelected.selectedIds).Count -eq 1))
-                            twoSelectedMergeOnly = ((-not [bool]$gatesTwoSelected.renameEnabled) -and ([bool]$gatesTwoSelected.mergeEnabled) -and (@($gatesTwoSelected.selectedIds).Count -eq 2))
-                            clearedAfterMerge = ((-not [bool]$gatesAfterMerge.renameEnabled) -and (-not [bool]$gatesAfterMerge.mergeEnabled))
-                        }
-                        noRerunAfterEdits = [bool]$noRerunStep.workerGone
-                    }
+                    $rowStep = Get-VerdictStep -Steps $job.steps -Name 'review-rows'
+                    $diskStep = Get-VerdictStep -Steps $job.steps -Name 'work-disk'
+                    $sampleStep = Get-VerdictStep -Steps $job.steps -Name 'review-samples'
+                    $limitationStep = Get-VerdictStep -Steps $job.steps -Name 'attribution-limitation'
 
                     $versions = Invoke-RuntimeProbe -RuntimeDir (Join-Path $appDir 'runtime/booknlp') `
                         -Script $versionsProbeSource -ScriptName 'versions' `
@@ -3660,6 +3582,17 @@ foreach ($scenario in $scenarios) {
                         -Script $policyProbeSource -ScriptName 'policy'
 
                     $orphanPids = @(Get-WorkerPythonPids -AppDir $appDir)
+                    $steps = New-EvidenceStepList
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'app-exit'; exitCode = $exitCode }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'worker'; ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
+                    Add-EvidenceStep -Steps $steps -Step @{
+                        step = 'excluded-chapter'; inputChapters = $inputChapterCount
+                        resultSpans = $resultSpanCount; bookTxtContainsExcluded = $bookTxtContainsExcluded
+                    }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'orphan-workers'; pids = @($orphanPids) }
+                    $verdict = Invoke-ScenarioVerdict -Scenario 'BookAnalysis' `
+                        -Evidence (Write-ScenarioEvidence -Name 'BookAnalysis' -Steps $steps)
+                    $script:scenarioVerdicts['BookAnalysis'] = $verdict
                     $report.scenarios.BookAnalysis = [ordered]@{
                         book = $bookInfo
                         appPath = $appDir
@@ -3672,13 +3605,10 @@ foreach ($scenario in $scenarios) {
                         worker = $job
                         exitCode = $exitCode
                         reviewRows = $rowStep.rows
-                        workerExitedBeforeReview = [bool]$exitStep.workerGone
-                        analyzeGatedAfterSuccess = [bool]$gateStep.gated
-                        reviewEdits = $reviewEdits
                         excludedChapter = [ordered]@{
-                            absentFromInput = ($excludedInInput.Count -eq 0)
-                            absentFromSpans = ($spansHitExcluded.Count -eq 0)
-                            absentFromModelInput = $bookTxtLacksExcluded
+                            inputChapters = $inputChapterCount
+                            resultSpans = $resultSpanCount
+                            bookTxtContainsExcluded = $bookTxtContainsExcluded
                             probe = $bookInfo.excludedChapterProbe
                         }
                         measurements = $resultJson['measurements']
@@ -3689,9 +3619,10 @@ foreach ($scenario in $scenarios) {
                         reviewSampleCount = $sampleStep.count
                         reviewSamples = $sampleStep.samples
                         attributionLimitation = $limitationStep
-                        noOrphanWorkers = ($orphanPids.Count -eq 0)
+                        orphanWorkerPids = @($orphanPids)
                         versions = $versions
                         torchPolicy = $policy
+                        verdict = $verdict
                     }
                 } finally {
                     Stop-App $app
@@ -3702,6 +3633,7 @@ foreach ($scenario in $scenarios) {
                     @{ tag = 'missing'; dir = 'App Missing Models'; corrupt = $false },
                     @{ tag = 'corrupt'; dir = 'App Corrupt Model'; corrupt = $true })
                 $results = [ordered]@{}
+                $evidenceSteps = New-EvidenceStepList
                 foreach ($variant in $variants) {
                     $appDir = Join-Path (Join-Path $SmokeRoot 'asset-apps') $variant.dir
                     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $appDir) | Out-Null
@@ -3733,18 +3665,31 @@ foreach ($scenario in $scenarios) {
                             AssetsMode = $variant.tag
                         } -DesktopName ''
                         $exitCode = Wait-Exit -App $app -TimeoutSeconds 30
-                        $dialogStep = Get-EvidenceStep -Steps $job.steps -Name 'failure-dialog'
-                        $gateStep = Get-EvidenceStep -Steps $job.steps -Name 'analyze-gated-after-failure'
+                        $dialogStep = Get-VerdictStep -Steps $job.steps -Name 'failure-dialog'
+                        $gateStep = Get-VerdictStep -Steps $job.steps -Name 'analyze-gated-after-failure'
+                        $failureText = if ($null -ne $dialogStep) { [string]$dialogStep.text } else { '' }
+                        $analyzeGated = $null -ne $gateStep -and [bool]$gateStep.gated
                         $results[$variant.tag] = [ordered]@{
                             worker = $job
                             exitCode = $exitCode
-                            failureText = $dialogStep.text
-                            analyzeGated = [bool]$gateStep.gated
+                            failureText = $failureText
+                            analyzeGated = $analyzeGated
+                        }
+                        Add-EvidenceStep -Steps $evidenceSteps -Step @{
+                            step = $variant.tag
+                            worker = @{ ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
+                            exitCode = $exitCode
+                            failureText = $failureText
+                            analyzeGated = $analyzeGated
                         }
                     } finally {
                         Stop-App $app
                     }
                 }
+                $verdict = Invoke-ScenarioVerdict -Scenario 'AnalysisAssets' `
+                    -Evidence (Write-ScenarioEvidence -Name 'AnalysisAssets' -Steps $evidenceSteps)
+                $script:scenarioVerdicts['AnalysisAssets'] = $verdict
+                $results['verdict'] = $verdict
                 $report.scenarios.AnalysisAssets = $results
                 # The variant copies are proof scaffolding; the evidence is in $results and the
                 # screenshots. Free the disk immediately.
@@ -3756,6 +3701,7 @@ foreach ($scenario in $scenarios) {
                     throw 'AnalysisInterrupt needs the relocated app from the BookAnalysis scenario (or run BookAnalysis first).'
                 }
                 $results = [ordered]@{}
+                $evidenceSteps = New-EvidenceStepList
                 foreach ($phase in @('cancel', 'kill', 'shutdown')) {
                     $dataRoot = Join-Path $SmokeRoot ("analysis-data-interrupt-" + $phase)
                     if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
@@ -3768,26 +3714,26 @@ foreach ($scenario in $scenarios) {
                             Scenario = 'AnalysisInterrupt'; ProcessId = $app.Pid; TimeoutSeconds = 900
                             Phase = $phase; AppDir = $appDir
                         } -DesktopName ''
-                        $workerObserved = Get-EvidenceStep -Steps $job.steps -Name 'worker-python-running'
-
-                        $beforePids = @($workerObserved.workers | ForEach-Object { [int]($_ -replace ':.*', '') })
-                        # A phase only proves reaping when a live worker was seen first; an empty
-                        # pid list would make every orphan/late-output check below pass trivially.
-                        $workerSeen = ($null -ne $workerObserved -and $beforePids.Count -gt 0)
+                        $workerObserved = Get-VerdictStep -Steps $job.steps -Name 'worker-python-running'
+                        $beforePids = @()
+                        if ($null -ne $workerObserved) {
+                            $beforePids = @($workerObserved.workers | ForEach-Object { [int]($_ -replace ':.*', '') })
+                        }
+                        $workerRecord = @{ ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
                         if ($phase -eq 'kill') {
                             # Hard kill with a live model run: kill-on-close must reap the worker
                             # and no late result may ever appear. The kill must hit a live app: an
                             # app that died on its own lets job-close reap the worker trivially,
-                            # which is an app defect, so it is recorded and fails the gate. Kill
-                            # goes through the retained process handle; re-resolving the pid here
-                            # races the exit and throws before the report is written.
-                            $alreadyExitedBeforeKill = ($null -ne [StoneTextSmoke.Launcher]::ExitCode($app.Handle))
-                            $killIssued = -not $alreadyExitedBeforeKill
+                            # which is an app defect, so the raw exit code is recorded and the
+                            # verdict fails it. Kill goes through the retained process handle;
+                            # re-resolving the pid here races the exit and throws.
+                            $beforeKillExitCode = [StoneTextSmoke.Launcher]::ExitCode($app.Handle)
+                            $killIssued = $null -eq $beforeKillExitCode
                             if ($killIssued) { [StoneTextSmoke.Launcher]::Kill($app.Handle) }
                             [void](Wait-UiaProcessClosed -Driver $driver -TimeoutSeconds 20 -Optional `
                                 -ExitCodeProbe { [StoneTextSmoke.Launcher]::ExitCode($app.Handle) } `
                                 -Description "the killed application process $($app.Pid) to exit")
-                            $appExitConfirmed = ($null -ne [StoneTextSmoke.Launcher]::ExitCode($app.Handle))
+                            $postKillExitCode = [StoneTextSmoke.Launcher]::ExitCode($app.Handle)
                             [void](Wait-UiaCondition -Driver $driver -TimeoutSeconds 15 -Optional -PollMilliseconds 250 `
                                 -Description "the worker processes $($beforePids -join ', ') to be reaped" `
                                 -Probe { @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count -eq 0 } `
@@ -3796,45 +3742,62 @@ foreach ($scenario in $scenarios) {
                                 -Description 'a late analysis result to appear after the kill' `
                                 -Probe { @(Get-ChildItem (Join-Path $dataRoot 'work') -Recurse -Filter 'result.json' -ErrorAction SilentlyContinue).Count -gt 0 } `
                                 -StateOf { param($value) if ($value) { 'late result appeared' } else { 'no late result' } })
-                            $orphans = @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+                            $orphanProcesses = @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+                            $orphanPids = @($orphanProcesses | ForEach-Object { [int]$_.Id })
                             $results[$phase] = [ordered]@{
                                 worker = $job
                                 appPid = $app.Pid
                                 workerPids = $beforePids
-                                workerSeen = $workerSeen
-                                alreadyExitedBeforeKill = $alreadyExitedBeforeKill
+                                beforeKillExitCode = $beforeKillExitCode
                                 killIssued = $killIssued
-                                appExitConfirmed = $appExitConfirmed
-                                workerExited = ($orphans.Count -eq 0)
-                                noLateResult = -not $lateOutput
+                                postKillExitCode = $postKillExitCode
+                                orphanPids = $orphanPids
+                                lateResultSeen = [bool]$lateOutput
+                            }
+                            Add-EvidenceStep -Steps $evidenceSteps -Step @{
+                                step = 'kill'; appPid = $app.Pid; workerPids = $beforePids; worker = $workerRecord
+                                beforeKillExitCode = $beforeKillExitCode; killIssued = $killIssued
+                                postKillExitCode = $postKillExitCode; orphanPids = $orphanPids
+                                lateResultSeen = [bool]$lateOutput
                             }
                         } else {
                             $timeoutSeconds = if ($phase -eq 'shutdown') { 150 } else { 30 }
                             $exitCode = Wait-Exit -App $app -TimeoutSeconds $timeoutSeconds
-                            $orphans = @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
-                            $committed = @(Get-ChildItem (Join-Path $dataRoot 'work') -Recurse -Filter 'result.json' -ErrorAction SilentlyContinue)
+                            $orphanProcesses = @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
+                            $orphanPids = @($orphanProcesses | ForEach-Object { [int]$_.Id })
+                            $committed = @(Get-ChildItem (Join-Path $dataRoot 'work') -Recurse -Filter 'result.json' -ErrorAction SilentlyContinue |
+                                ForEach-Object { $_.FullName })
                             # Cancel is one of the attempt-consuming outcomes: with a live worker
                             # cancelled, Analyze must read gated until a fresh import. Shutdown
                             # drains the analysis without recording a settled step.
                             $analyzeGated = $false
                             if ($phase -eq 'cancel') {
-                                $analyzeGated = [bool](Get-EvidenceStep -Steps $job.steps -Name 'settled').analyzeGated
+                                $settled = Get-VerdictStep -Steps $job.steps -Name 'settled'
+                                if ($null -ne $settled) { $analyzeGated = [bool]$settled.analyzeGated }
                             }
                             $results[$phase] = [ordered]@{
                                 worker = $job
                                 appPid = $app.Pid
                                 workerPids = $beforePids
-                                workerSeen = $workerSeen
                                 exitCode = $exitCode
-                                workerExited = ($orphans.Count -eq 0)
-                                noCommittedResult = ($committed.Count -eq 0)
+                                orphanPids = $orphanPids
+                                committedResults = $committed
                                 analyzeGated = $analyzeGated
+                            }
+                            Add-EvidenceStep -Steps $evidenceSteps -Step @{
+                                step = $phase; appPid = $app.Pid; workerPids = $beforePids; worker = $workerRecord
+                                exitCode = $exitCode; orphanPids = $orphanPids
+                                committedResults = $committed; analyzeGated = $analyzeGated
                             }
                         }
                     } finally {
                         Stop-App $app
                     }
                 }
+                $verdict = Invoke-ScenarioVerdict -Scenario 'AnalysisInterrupt' `
+                    -Evidence (Write-ScenarioEvidence -Name 'AnalysisInterrupt' -Steps $evidenceSteps)
+                $script:scenarioVerdicts['AnalysisInterrupt'] = $verdict
+                $results['verdict'] = $verdict
                 $report.scenarios.AnalysisInterrupt = $results
             }
             'EdgePreview' {
@@ -3868,20 +3831,28 @@ foreach ($scenario in $scenarios) {
                     } -DesktopName ''
                     $exitCode = Wait-Exit -App $app -TimeoutSeconds 60
 
-                    $catalogStep = Get-EvidenceStep -Steps $job.steps -Name 'live-catalog'
-                    $deviceStep = Get-EvidenceStep -Steps $job.steps -Name 'media-device'
-                    $cancelStep = Get-EvidenceStep -Steps $job.steps -Name 'cancel-preview'
-                    $releaseStep = Get-EvidenceStep -Steps $job.steps -Name 'release-previous-preview'
-                    $mp3PlaybackStep = Get-EvidenceStep -Steps $job.steps -Name 'preview-b-playback'
-                    $wavStep = Get-EvidenceStep -Steps $job.steps -Name 'wav-playback'
-                    $formatStep = Get-EvidenceStep -Steps $job.steps -Name 'format-probe'
-                    $orphansStep = Get-EvidenceStep -Steps $job.steps -Name 'workers-gone'
+                    $catalogStep = Get-VerdictStep -Steps $job.steps -Name 'live-catalog'
+                    $deviceStep = Get-VerdictStep -Steps $job.steps -Name 'media-device'
+                    $cancelStep = Get-VerdictStep -Steps $job.steps -Name 'cancel-preview'
+                    $releaseStep = Get-VerdictStep -Steps $job.steps -Name 'release-previous-preview'
+                    $mp3PlaybackStep = Get-VerdictStep -Steps $job.steps -Name 'preview-b-playback'
+                    $wavStep = Get-VerdictStep -Steps $job.steps -Name 'wav-playback'
+                    $formatStep = Get-VerdictStep -Steps $job.steps -Name 'format-probe'
+                    $orphanPids = @(Get-WorkerPythonPids -AppDir $appDir)
 
                     $wavAudibleSituation = if (-not [bool]$deviceStep.renderDevicePresent) {
                         'no active render device present: playback proven by MediaOpened and duration only, no audible claim possible'
                     } else {
                         'render device present; audibility rests on the real synthesis and playback pipeline, not on peak metering (driver-dependent, often zero)'
                     }
+
+                    # Observations only; the pure verdict decides the scenario.
+                    $steps = New-EvidenceStepList
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'app-exit'; exitCode = $exitCode }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'worker'; ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
+                    $verdict = Invoke-ScenarioVerdict -Scenario 'EdgePreview' `
+                        -Evidence (Write-ScenarioEvidence -Name 'EdgePreview' -Steps $steps)
+                    $script:scenarioVerdicts['EdgePreview'] = $verdict
 
                     $report.scenarios.EdgePreview = [ordered]@{
                         appPath = $appDir
@@ -3894,12 +3865,10 @@ foreach ($scenario in $scenarios) {
                             workerVoiceCount = [int]$catalogStep.workerVoiceCount
                             workerAvailableCount = [int]$catalogStep.workerAvailableCount
                             sourceRevision = [string]$catalogStep.sourceRevision
-                            countsMatch = ([int]$catalogStep.uiRowCount -eq [int]$catalogStep.workerVoiceCount)
                             staleNotice = [string]$catalogStep.staleNotice
                             previewSentenceSpecFixed = 'The quick brown fox jumps over the lazy dog.'
                         }
                         prerequisite = [ordered]@{
-                            liveServiceReachable = ([int]$catalogStep.workerVoiceCount -gt 0 -and [int]$catalogStep.uiRowCount -gt 0)
                             mediaDevicePresent = [bool]$deviceStep.renderDevicePresent
                             policy = 'unreachable live service or missing media device is a clearly reported prerequisite failure, never a silent pass'
                         }
@@ -3910,7 +3879,6 @@ foreach ($scenario in $scenarios) {
                             aWorkerExited = [bool]$cancelStep.aWorkerExited
                             aCommittedBeforeCancelClick = [bool]$cancelStep.aCommittedBeforeCancelClick
                             aPartOrOutputLeft = [bool]$cancelStep.aPartOrOutputLeft
-                            noLateACommit = (-not [bool]$cancelStep.aPartOrOutputLeft)
                             bVoiceId = [string]$cancelStep.bVoiceId
                             bCommitted = [bool]$cancelStep.bCommitted
                             filesWhenCancelQueued = $cancelStep.filesWhenCancelQueued
@@ -3954,7 +3922,8 @@ foreach ($scenario in $scenarios) {
                             headerChannelMode = [string]$formatStep.headerChannelMode
                             headerMpegVersion = [string]$formatStep.headerMpegVersion
                         }
-                        noOrphanWorkers = [bool]$orphansStep.workerGone
+                        orphanWorkerPids = @($orphanPids)
+                        verdict = $verdict
                     }
                 } finally {
                     Stop-App $app
@@ -3995,31 +3964,42 @@ foreach ($scenario in $scenarios) {
                     } -DesktopName ''
                     $exitCode = Wait-Exit -App $app -TimeoutSeconds 30
 
-                    $freshStep = Get-EvidenceStep -Steps $job.steps -Name 'catalog-fresh'
-                    $rolesStep = Get-EvidenceStep -Steps $job.steps -Name 'cast-roles'
-                    $readyNoCatalogStep = Get-EvidenceStep -Steps $job.steps -Name 'readiness-before-catalog'
-                    $readyBeforeStep = Get-EvidenceStep -Steps $job.steps -Name 'readiness-before-analysis'
-                    $narratorStep = Get-EvidenceStep -Steps $job.steps -Name 'narrator-assigned'
-                    $unknownStep = Get-EvidenceStep -Steps $job.steps -Name 'unknown-assigned'
-                    $characterStep = Get-EvidenceStep -Steps $job.steps -Name 'character-assigned'
-                    $preferenceStep = Get-EvidenceStep -Steps $job.steps -Name 'character-preference'
-                    $reservationStep = Get-EvidenceStep -Steps $job.steps -Name 'reservation-attempt'
-                    $otherOnStep = Get-EvidenceStep -Steps $job.steps -Name 'filter-other-on'
-                    $ukOffStep = Get-EvidenceStep -Steps $job.steps -Name 'filter-uk-off'
-                    $ukOnStep = Get-EvidenceStep -Steps $job.steps -Name 'filter-uk-on'
-                    $otherOffStep = Get-EvidenceStep -Steps $job.steps -Name 'filter-other-off'
-                    $firstReadyStep = Get-EvidenceStep -Steps $job.steps -Name 'first-ready'
-                    $outageStep = Get-EvidenceStep -Steps $job.steps -Name 'stale-outage'
-                    $restoredStep = Get-EvidenceStep -Steps $job.steps -Name 'restored-ready'
-                    $mergedStep = Get-EvidenceStep -Steps $job.steps -Name 'review-merged'
-                    $workerGoneStep = Get-EvidenceStep -Steps $job.steps -Name 'worker-exited-before-casting'
+                    $freshStep = Get-VerdictStep -Steps $job.steps -Name 'catalog-fresh'
+                    $rolesStep = Get-VerdictStep -Steps $job.steps -Name 'cast-roles'
+                    $readyNoCatalogStep = Get-VerdictStep -Steps $job.steps -Name 'readiness-before-catalog'
+                    $readyBeforeStep = Get-VerdictStep -Steps $job.steps -Name 'readiness-before-analysis'
+                    $narratorStep = Get-VerdictStep -Steps $job.steps -Name 'narrator-assigned'
+                    $unknownStep = Get-VerdictStep -Steps $job.steps -Name 'unknown-assigned'
+                    $characterStep = Get-VerdictStep -Steps $job.steps -Name 'character-assigned'
+                    $preferenceStep = Get-VerdictStep -Steps $job.steps -Name 'character-preference'
+                    $reservationStep = Get-VerdictStep -Steps $job.steps -Name 'reservation-attempt'
+                    $cleanStep = Get-VerdictStep -Steps $job.steps -Name 'reservation-clean-state'
+                    $otherOnStep = Get-VerdictStep -Steps $job.steps -Name 'filter-other-on'
+                    $ukOffStep = Get-VerdictStep -Steps $job.steps -Name 'filter-uk-off'
+                    $ukOnStep = Get-VerdictStep -Steps $job.steps -Name 'filter-uk-on'
+                    $otherOffStep = Get-VerdictStep -Steps $job.steps -Name 'filter-other-off'
+                    $firstReadyStep = Get-VerdictStep -Steps $job.steps -Name 'first-ready'
+                    $outageStep = Get-VerdictStep -Steps $job.steps -Name 'stale-outage'
+                    $restoredStep = Get-VerdictStep -Steps $job.steps -Name 'restored-ready'
+                    $mergedStep = Get-VerdictStep -Steps $job.steps -Name 'review-merged'
+                    $workerGoneStep = Get-VerdictStep -Steps $job.steps -Name 'worker-exited-before-casting'
 
-                    $assignmentsRetained =
-                        ([string]$outageStep.assignments.narrator -eq 'en-US-AriaNeural (edge)') -and
-                        ([string]$outageStep.assignments.unknown -eq 'en-GB-RyanNeural (edge)') -and
-                        ([string]$outageStep.assignments.character -eq 'en-AU-NatashaNeural (edge)')
-
+                    $fixtureWorkerPresent = Test-Path (Join-Path $edgeWorkerDir 'edge_fixture_worker.py')
+                    $modeFilePresent = Test-Path $modeFile
                     $orphanPids = @(Get-WorkerPythonPids -AppDir $appDir)
+
+                    # Observations only; the pure verdict decides the scenario.
+                    $steps = New-EvidenceStepList
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'app-exit'; exitCode = $exitCode }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'worker'; ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'orphan-workers'; pids = @($orphanPids) }
+                    Add-EvidenceStep -Steps $steps -Step @{
+                        step = 'catalog-staging'; fixtureWorkerPresent = $fixtureWorkerPresent; modeFilePresent = $modeFilePresent
+                    }
+                    $verdict = Invoke-ScenarioVerdict -Scenario 'CastingManual' `
+                        -Evidence (Write-ScenarioEvidence -Name 'CastingManual' -Steps $steps)
+                    $script:scenarioVerdicts['CastingManual'] = $verdict
+
                     $report.scenarios.CastingManual = [ordered]@{
                         book = $bookInfo
                         appPath = $appDir
@@ -4030,7 +4010,8 @@ foreach ($scenario in $scenarios) {
                             mechanism = 'deterministic fixture worker staged over workers/edge/worker.py in this scenario''s app copy; the live Edge service was NOT exercised'
                             fixtureWorker = 'tests/fixtures/workers/edge_fixture_worker.py'
                             modeControl = 'workers/edge/smoke-mode.txt read per one-shot worker spawn (catalog-ok / catalog-outage)'
-                            fixtureStaged = ((Test-Path (Join-Path $edgeWorkerDir 'edge_fixture_worker.py')) -and (Test-Path $modeFile))
+                            fixtureWorkerPresent = $fixtureWorkerPresent
+                            modeFilePresent = $modeFilePresent
                             sourceRevision = 'fixture-edge-tts 1.0'
                             uiVoiceIdsFresh = $freshStep.uiVoiceIds
                             staleNoticeAfterFresh = [string]$freshStep.staleNotice
@@ -4039,7 +4020,7 @@ foreach ($scenario in $scenarios) {
                             reviewRowsAfterAnalysis = [int]$mergedStep.rowsBefore
                             rowsMergedAway = ([int]$mergedStep.rowsBefore - [int]$mergedStep.rowsAfter)
                             survivorRowId = [string]$mergedStep.survivorId
-                            workerExitedBeforeCasting = [bool]$workerGoneStep.workerGone
+                            workerGone = [bool]$workerGoneStep.workerGone
                         }
                         roles = [ordered]@{
                             roleRowIds = $rolesStep.roleRowIds
@@ -4048,16 +4029,12 @@ foreach ($scenario in $scenarios) {
                             narratorAssignment = [string]$narratorStep.assignment
                             unknownAssignment = [string]$unknownStep.assignment
                             characterAssignment = [string]$characterStep.assignment
-                            narratorAssigned = ([string]$narratorStep.assignment -eq 'en-US-AriaNeural (edge)')
-                            unknownAssigned = ([string]$unknownStep.assignment -eq 'en-GB-RyanNeural (edge)')
-                            characterAssigned = ([string]$characterStep.assignment -eq 'en-AU-NatashaNeural (edge)')
                             readinessBeforeAnalysis = [string]$readyBeforeStep.text
                             readinessBeforeCatalog = [string]$readyNoCatalogStep.text
                         }
                         preference = [ordered]@{
                             set = [string]$preferenceStep.set
                             readback = [string]$preferenceStep.readback
-                            committed = ([string]$preferenceStep.readback -eq [string]$preferenceStep.set)
                         }
                         reservation = [ordered]@{
                             attemptedVoiceId = [string]$reservationStep.state.voiceId
@@ -4066,32 +4043,28 @@ foreach ($scenario in $scenarios) {
                             toggleThrew = [bool]$reservationStep.state.toggleThrew
                             toggleError = [string]$reservationStep.state.toggleError
                             containerSelectAttempted = [bool]$reservationStep.state.containerSelectAttempted
-                            visualSelectionAfterForcedSelect = [ordered]@{
-                                attemptedRowChecked = -not [bool]$reservationStep.state.attemptedStillUnchecked
-                                ownerRowChecked = [bool]$reservationStep.state.ownerStillChecked
-                            }
+                            attemptedStillUnchecked = [bool]$reservationStep.state.attemptedStillUnchecked
+                            ownerStillChecked = [bool]$reservationStep.state.ownerStillChecked
                             assignmentUnchanged = [bool]$reservationStep.state.assignmentUnchanged
-                            ariaUncheckedAfterRoleRoundTrip = [bool]$reservationStep.state.ariaUncheckedAfterRoleRoundTrip
-                            ryanCheckedAfterRoleRoundTrip = [bool]$reservationStep.state.ryanCheckedAfterRoleRoundTrip
-                            ariaStillDisabled = [bool]$reservationStep.state.ariaStillDisabled
-                            refused = (
-                                [bool]$reservationStep.state.checkboxDisabled -and
-                                [bool]$reservationStep.state.assignmentUnchanged -and
-                                [bool]$reservationStep.state.ariaUncheckedAfterRoleRoundTrip -and
-                                [bool]$reservationStep.state.ryanCheckedAfterRoleRoundTrip -and
-                                [bool]$reservationStep.state.ariaStillDisabled)
+                            ariaUncheckedAfterRoleRoundTrip = [bool]$cleanStep.ariaUnchecked
+                            ryanCheckedAfterRoleRoundTrip = [bool]$cleanStep.ryanChecked
+                            ariaStillDisabled = [bool]$cleanStep.ariaStillDisabled
                         }
                         filter = [ordered]@{
                             defaultOffered = $freshStep.uiVoiceIds
-                            otherOnRevealed = (@($otherOnStep.uiVoiceIds) -contains 'en-AU-NatashaNeural')
+                            otherOnVoiceIds = $otherOnStep.uiVoiceIds
                             ukOffVoiceIds = $ukOffStep.uiVoiceIds
                             ukOffHidUnowned = [bool]$ukOffStep.soniaHidden
-                            ukOffKeptReserved = ([bool]$ukOffStep.ryanKeptVisible -and [bool]$ukOffStep.ariaKeptVisible -and [bool]$ukOffStep.ryanUnselectable -and [bool]$ukOffStep.ariaUnselectable)
+                            ukOffRyanKeptVisible = [bool]$ukOffStep.ryanKeptVisible
+                            ukOffAriaKeptVisible = [bool]$ukOffStep.ariaKeptVisible
+                            ukOffRyanUnselectable = [bool]$ukOffStep.ryanUnselectable
+                            ukOffAriaUnselectable = [bool]$ukOffStep.ariaUnselectable
                             ukOffReadinessUnchanged = [bool]$ukOffStep.readinessUnchanged
                             ukOnRestored = [bool]$ukOnStep.soniaRestored
                             ukOnOwnChoiceStillChecked = [bool]$ukOnStep.ownChoiceStillChecked
                             otherOffVoiceIds = $otherOffStep.uiVoiceIds
-                            otherOffKeptOwnChoice = ([bool]$otherOffStep.ownChoiceKept -and [bool]$otherOffStep.assignmentRetained)
+                            otherOffOwnChoiceKept = [bool]$otherOffStep.ownChoiceKept
+                            otherOffAssignmentRetained = [bool]$otherOffStep.assignmentRetained
                             otherOffReadinessUnchanged = [bool]$otherOffStep.readinessUnchanged
                         }
                         readiness = [ordered]@{
@@ -4099,22 +4072,21 @@ foreach ($scenario in $scenarios) {
                             afterAssignments = [string]$firstReadyStep.readinessText
                         }
                         outage = [ordered]@{
-                            staleNoticePresent = ([string]$outageStep.staleNotice).Length -gt 0
                             staleNoticeText = [string]$outageStep.staleNotice
-                            readinessBlocked = (([string]$outageStep.readinessText) -like 'Not ready:*')
                             readinessText = [string]$outageStep.readinessText
-                            assignmentsRetained = $assignmentsRetained
+                            assignments = $outageStep.assignments
                             reservedStillBlocked = [bool]$outageStep.reservedStillBlocked
-                            rowsRetained = ((@($outageStep.uiVoiceIds) -contains 'en-US-AriaNeural') -and (@($outageStep.uiVoiceIds) -contains 'en-GB-RyanNeural') -and (@($outageStep.uiVoiceIds) -contains 'en-AU-NatashaNeural'))
+                            uiVoiceIds = $outageStep.uiVoiceIds
                         }
                         restore = [ordered]@{
-                            staleNoticeCleared = ([string]$restoredStep.staleNotice -eq '')
+                            staleNotice = [string]$restoredStep.staleNotice
                             readyText = [string]$restoredStep.readinessText
-                            preferencePersisted = ([string]$restoredStep.preferenceReadback -eq 'Female')
+                            preferenceReadback = [string]$restoredStep.preferenceReadback
                         }
                         worker = $job
                         exitCode = $exitCode
-                        noOrphanWorkers = ($orphanPids.Count -eq 0)
+                        orphanWorkerPids = @($orphanPids)
+                        verdict = $verdict
                     }
                 } finally {
                     Stop-App $app
@@ -4154,20 +4126,34 @@ foreach ($scenario in $scenarios) {
                     } -DesktopName $desktopName
                     $exitCode = Wait-Exit -App $app -TimeoutSeconds 30
 
-                    $freshStep = Get-EvidenceStep -Steps $job.steps -Name 'catalog-fresh'
-                    $rolesStep = Get-EvidenceStep -Steps $job.steps -Name 'cast-roles'
-                    $reviewStep = Get-EvidenceStep -Steps $job.steps -Name 'review-rows'
-                    $workerGoneStep = Get-EvidenceStep -Steps $job.steps -Name 'worker-exited-before-casting'
-                    $countStep = Get-EvidenceStep -Steps $job.steps -Name 'count-before'
-                    $firstPassStep = Get-EvidenceStep -Steps $job.steps -Name 'first-pass'
-                    $blockedStep = Get-EvidenceStep -Steps $job.steps -Name 'blocked-rows'
-                    $poolStep = Get-EvidenceStep -Steps $job.steps -Name 'wide-pool'
-                    $takeoverStep = Get-EvidenceStep -Steps $job.steps -Name 'takeover'
-                    $recast1Step = Get-EvidenceStep -Steps $job.steps -Name 'recast-first'
-                    $recast2Step = Get-EvidenceStep -Steps $job.steps -Name 'recast-repeat'
-                    $workersGoneStep = Get-EvidenceStep -Steps $job.steps -Name 'workers-gone'
+                    $freshStep = Get-VerdictStep -Steps $job.steps -Name 'catalog-fresh'
+                    $rolesStep = Get-VerdictStep -Steps $job.steps -Name 'cast-roles'
+                    $reviewStep = Get-VerdictStep -Steps $job.steps -Name 'review-rows'
+                    $workerGoneStep = Get-VerdictStep -Steps $job.steps -Name 'worker-exited-before-casting'
+                    $countStep = Get-VerdictStep -Steps $job.steps -Name 'count-before'
+                    $firstPassStep = Get-VerdictStep -Steps $job.steps -Name 'first-pass'
+                    $blockedStep = Get-VerdictStep -Steps $job.steps -Name 'blocked-rows'
+                    $poolStep = Get-VerdictStep -Steps $job.steps -Name 'wide-pool'
+                    $takeoverStep = Get-VerdictStep -Steps $job.steps -Name 'takeover'
+                    $recast1Step = Get-VerdictStep -Steps $job.steps -Name 'recast-first'
+                    $recast2Step = Get-VerdictStep -Steps $job.steps -Name 'recast-repeat'
 
+                    $fixtureWorkerPresent = Test-Path (Join-Path $edgeWorkerDir 'edge_fixture_worker.py')
+                    $modeFilePresent = Test-Path $modeFile
                     $orphanPids = @(Get-WorkerPythonPids -AppDir $appDir)
+
+                    # Observations only; the pure verdict decides the scenario.
+                    $steps = New-EvidenceStepList
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'app-exit'; exitCode = $exitCode }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'worker'; ok = [bool]$job.ok; error = $job.error; steps = $job.steps }
+                    Add-EvidenceStep -Steps $steps -Step @{ step = 'orphan-workers'; pids = @($orphanPids) }
+                    Add-EvidenceStep -Steps $steps -Step @{
+                        step = 'catalog-staging'; fixtureWorkerPresent = $fixtureWorkerPresent; modeFilePresent = $modeFilePresent
+                    }
+                    $verdict = Invoke-ScenarioVerdict -Scenario 'CastingAutomatic' `
+                        -Evidence (Write-ScenarioEvidence -Name 'CastingAutomatic' -Steps $steps)
+                    $script:scenarioVerdicts['CastingAutomatic'] = $verdict
+
                     $report.scenarios.CastingAutomatic = [ordered]@{
                         book = $bookInfo
                         appPath = $appDir
@@ -4178,7 +4164,8 @@ foreach ($scenario in $scenarios) {
                             mechanism = 'deterministic fixture worker staged over workers/edge/worker.py in this scenario''s app copy; the live Edge service was NOT exercised'
                             fixtureWorker = 'tests/fixtures/workers/edge_fixture_worker.py'
                             modeControl = 'workers/edge/smoke-mode.txt read per one-shot worker spawn (catalog-ok)'
-                            fixtureStaged = ((Test-Path (Join-Path $edgeWorkerDir 'edge_fixture_worker.py')) -and (Test-Path $modeFile))
+                            fixtureWorkerPresent = $fixtureWorkerPresent
+                            modeFilePresent = $modeFilePresent
                             sourceRevision = 'fixture-edge-tts 1.0'
                             uiVoiceIdsFresh = $freshStep.uiVoiceIds
                         }
@@ -4186,12 +4173,11 @@ foreach ($scenario in $scenarios) {
                             reviewRowNames = $reviewStep.names
                             characterRoleIds = $rolesStep.characterRoleIds
                             characterNames = $rolesStep.characterNames
-                            workerExitedBeforeCasting = [bool]$workerGoneStep.workerGone
+                            workerGone = [bool]$workerGoneStep.workerGone
                         }
                         countBefore = [ordered]@{
                             text = [string]$countStep.text
                             fillCount = [int]$countStep.fillCount
-                            positive = ([int]$countStep.fillCount -gt 0)
                         }
                         firstPass = [ordered]@{
                             roles = $firstPassStep.roles
@@ -4201,7 +4187,6 @@ foreach ($scenario in $scenarios) {
                             everyCharacterAutomatic = [bool]$firstPassStep.everyCharacterAutomatic
                             specialRolesNotChosen = [bool]$firstPassStep.specialRolesNotChosen
                             countConsistent = [bool]$firstPassStep.countConsistent
-                            blockedEmpty = ([string]$firstPassStep.blockedText -eq '')
                         }
                         blocked = [ordered]@{
                             text = [string]$blockedStep.blockedText
@@ -4221,7 +4206,7 @@ foreach ($scenario in $scenarios) {
                         takeover = [ordered]@{
                             voiceId = [string]$takeoverStep.voiceId
                             narratorBefore = [string]$takeoverStep.narratorBefore
-                            narratorAssigned = ([string]$takeoverStep.narratorAssignment -eq (([string]$takeoverStep.voiceId) + ' (edge)'))
+                            narratorAssignment = [string]$takeoverStep.narratorAssignment
                             holderRoleId = [string]$takeoverStep.holderRoleId
                             holderBefore = [string]$takeoverStep.holderBefore
                             holderAfter = [string]$takeoverStep.holderAfter
@@ -4247,7 +4232,8 @@ foreach ($scenario in $scenarios) {
                             mechanism = 'the app and the UIA driver both start on the scenario''s per-run win32 desktop (CreateProcessW lpDesktop), so user focus, input, and alt-tab cannot reach the run and the run cannot steal focus'
                             screenshots = 'captured by the driver from inside the ghost desktop; a headless desktop can yield black frames, so the JSON steps are the evidence of record'
                         }
-                        noOrphanWorkers = (($orphanPids.Count -eq 0) -and [bool]$workersGoneStep.workerGone)
+                        orphanWorkerPids = @($orphanPids)
+                        verdict = $verdict
                     }
                 } finally {
                     Stop-App $app
@@ -4279,113 +4265,17 @@ $report | ConvertTo-Json -Depth 12 | Set-Content -Path (Join-Path $SmokeRoot 'sm
 Write-Host "Focus preserved: $($report.focusPreserved)"
 $failed = -not $report.focusPreserved
 foreach ($key in $report.scenarios.Keys) {
-    $data = $report.scenarios[$key]
-    switch ($key) {
-        'ConfigFailure' { $ok = $data.worker.ok -and $data.exitCode -eq 1 -and $data.noWorkTreeCreated }
-        'SecondCopy' { $ok = $data.secondWorker.ok -and $data.secondExitCode -eq 1 -and $data.firstStillRunning -and $data.lockHeldByFirst }
-        'CrashRelease' { $ok = $data.lockHeldBeforeCrash -and $data.lockFreeAfterCrash -and $data.relaunchRunning -and $data.lockHeldAfterRelaunch }
-        'ImportInteraction' { $ok = $data.worker.ok -and $data.exitCode -eq 0 }
-        'ContainerProbe' { $ok = $data.deniedInside -and $data.controlOutsideConnected }
-        'BookAnalysis' {
-            $edits = $data.reviewEdits
-            $ok = $data.worker.ok -and $data.exitCode -eq 0 `
-                -and $data.workerExitedBeforeReview `
-                -and $data.analyzeGatedAfterSuccess `
-                -and $data.excludedChapter.absentFromInput -and $data.excludedChapter.absentFromSpans `
-                -and $data.excludedChapter.absentFromModelInput `
-                -and (@($data.reviewRows).Count -ge 1) -and $data.noOrphanWorkers `
-                -and $data.peakAnalysisWorkDiskBytes -gt 0 `
-                -and $data.reviewSampleCount -ge 2 `
-                -and $data.attributionLimitation.present `
-                -and $edits.rename.applied -and $edits.rename.countUnchanged `
-                -and $edits.rename.aliasesUnchanged -and $edits.rename.rankUnchanged `
-                -and $edits.rename.otherRowsUnchanged `
-                -and $edits.merge.rowCountReduced -and $edits.merge.mergedRowsGone `
-                -and $edits.merge.countSumPreserved -and $edits.merge.aliasUnionMatched `
-                -and $edits.merge.survivorIsSmallestId -and $edits.merge.rankNotWorse `
-                -and $edits.merge.otherRowsUnchanged `
-                -and $edits.gates.noSelectionEditsDisabled -and $edits.gates.oneSelectedRenameOnly `
-                -and $edits.gates.twoSelectedMergeOnly -and $edits.gates.clearedAfterMerge `
-                -and $edits.noRerunAfterEdits
-        }
-        'AnalysisAssets' {
-            $ok = $data.missing.worker.ok -and $data.missing.failureText -match 'Missing worker bundle assets' `
-                -and $data.missing.analyzeGated `
-                -and $data.corrupt.worker.ok -and $data.corrupt.failureText -match 'failed verification' `
-                -and $data.corrupt.analyzeGated
-        }
-        'AnalysisInterrupt' {
-            $ok = $data.cancel.worker.ok -and $data.cancel.workerSeen -and $data.cancel.workerExited -and $data.cancel.noCommittedResult -and $data.cancel.analyzeGated `
-                -and $data.kill.worker.ok -and $data.kill.workerSeen `
-                -and $data.kill.killIssued -and $data.kill.appExitConfirmed -and -not $data.kill.alreadyExitedBeforeKill `
-                -and $data.kill.workerExited -and $data.kill.noLateResult `
-                -and $data.shutdown.worker.ok -and $data.shutdown.workerSeen -and $data.shutdown.exitCode -eq 0 `
-                -and $data.shutdown.workerExited -and $data.shutdown.noCommittedResult
-        }
-        'EdgePreview' {
-            $format = $data.format
-            $mp3Bytes = [long]$data.playback.mp3.bytes
-            $ok = $data.worker.ok -and $data.exitCode -eq 0 `
-                -and $data.prerequisite.liveServiceReachable -and $data.prerequisite.mediaDevicePresent `
-                -and $data.catalog.uiRowCount -gt 0 -and $data.catalog.workerVoiceCount -gt 0 `
-                -and $data.catalog.sourceRevision -and ($data.catalog.staleNotice -eq '') `
-                -and $data.cancel.aWorkerSeen -and $data.cancel.aWorkerExited `
-                -and (-not $data.cancel.aCommittedBeforeCancelClick) `
-                -and (-not $data.cancel.aPartOrOutputLeft) -and $data.cancel.bCommitted `
-                -and $data.release.previousFilePresent -and $data.release.previousFileDeleted `
-                -and $data.release.newFileCommitted `
-                -and ($mp3Bytes -gt 0) `
-                -and $data.playback.wav.mediaOpened -and ($data.playback.wav.durationSeconds -gt 0) -and $data.playback.wav.positionAdvanced `
-                -and $data.playback.wav.copyReleasedAfterClose `
-                -and ($format.frames -gt 0) -and ($format.headerSampleRateHz -eq 24000) `
-                -and ($format.headerChannelMode -eq 'mono') -and ($format.headerBitrateBps -eq 96000) `
-                -and ($format.arithmeticBitrateBps -ge 94000) -and ($format.arithmeticBitrateBps -le 98000) `
-                -and $data.noOrphanWorkers
-        }
-        'CastingManual' {
-            $roles = $data.roles
-            $reservation = $data.reservation
-            $filter = $data.filter
-            $readiness = $data.readiness
-            $outage = $data.outage
-            $restore = $data.restore
-            $ok = $data.worker.ok -and $data.exitCode -eq 0 `
-                -and $data.catalog.fixtureStaged -and ($data.catalog.staleNoticeAfterFresh -eq '') `
-                -and $data.analysis.workerExitedBeforeCasting `
-                -and $roles.narratorAssigned -and $roles.unknownAssigned -and $roles.characterAssigned `
-                -and $data.preference.committed `
-                -and $reservation.checkboxDisabled -and $reservation.refused `
-                -and $filter.otherOnRevealed -and $filter.ukOffHidUnowned -and $filter.ukOffKeptReserved `
-                -and $filter.ukOffReadinessUnchanged -and $filter.ukOnRestored -and $filter.ukOnOwnChoiceStillChecked `
-                -and $filter.otherOffKeptOwnChoice -and $filter.otherOffReadinessUnchanged `
-                -and ($readiness.beforeCatalog -like 'Not ready:*') `
-                -and ($readiness.afterAssignments -eq 'The cast is ready.') `
-                -and $outage.staleNoticePresent -and $outage.readinessBlocked -and $outage.assignmentsRetained `
-                -and $outage.reservedStillBlocked -and $outage.rowsRetained `
-                -and $restore.staleNoticeCleared -and ($restore.readyText -eq 'The cast is ready.') `
-                -and $restore.preferencePersisted `
-                -and $data.noOrphanWorkers
-        }
-        'CastingAutomatic' {
-            $first = $data.firstPass
-            $blocked = $data.blocked
-            $takeover = $data.takeover
-            $recast = $data.recast
-            $ok = $data.worker.ok -and $data.exitCode -eq 0 `
-                -and $data.catalog.fixtureStaged `
-                -and $data.analysis.workerExitedBeforeCasting `
-                -and $data.countBefore.positive `
-                -and $first.everyCharacterAutomatic -and $first.specialRolesNotChosen -and $first.countConsistent -and $first.blockedEmpty `
-                -and $blocked.nonEmpty -and $blocked.namesCharacter -and $blocked.remediesComplete `
-                -and $blocked.rowNotChosen -and $blocked.rowHasProblem `
-                -and $takeover.narratorAssigned -and $takeover.pickerRowSelectable `
-                -and $takeover.holderChanged -and $takeover.holderStillAutomatic -and $takeover.othersKept `
-                -and $recast.manualKept -and $recast.allAutomatic -and $recast.repeatIdentical `
-                -and $data.noOrphanWorkers
-        }
+    # Every scenario is decided by the pure verdict it recorded; a missing verdict is a
+    # named failure, never a silent pass.
+    if (-not $script:scenarioVerdicts.Contains($key)) {
+        throw "No verdict was recorded for scenario '$key'"
     }
-    Write-Host "Scenario ${key}: $(if ($ok) { 'PASS' } else { 'FAIL' })"
-    if (-not $ok) { $failed = $true }
+    $verdict = $script:scenarioVerdicts[$key]
+    Write-Host "Scenario ${key}: $(if ($verdict.Passed) { 'PASS' } else { 'FAIL' })"
+    if (-not $verdict.Passed) {
+        Write-Host "  failing criteria: $(@($verdict.FailedCriteria) -join ', ')"
+        $failed = $true
+    }
 }
 if ($failed) { exit 1 }
 Write-Host 'All smoke scenarios passed.'

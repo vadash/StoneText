@@ -1,0 +1,367 @@
+﻿{
+    "ok":  true,
+    "steps":  [
+                  {
+                      "exitCode":  0,
+                      "step":  "app-exit"
+                  },
+                  {
+                      "ok":  true,
+                      "step":  "worker",
+                      "error":  null,
+                      "steps":  [
+                                    {
+                                        "step":  "import-button-invoked"
+                                    },
+                                    {
+                                        "name":  "alice-tome1.epub",
+                                        "step":  "book-invoked"
+                                    },
+                                    {
+                                        "step":  "file-dialog-accepted"
+                                    },
+                                    {
+                                        "step":  "edge-rows",
+                                        "count":  2,
+                                        "names":  [
+                                                      "Chapter 1",
+                                                      "Chapter 2"
+                                                  ]
+                                    },
+                                    {
+                                        "toggledOff":  [
+                                                           1
+                                                       ],
+                                        "step":  "chapters-excluded"
+                                    },
+                                    {
+                                        "step":  "analyze-clicked"
+                                    },
+                                    {
+                                        "workers":  [
+                                                        "5100:booknlp.worker"
+                                                    ],
+                                        "step":  "worker-python-running"
+                                    },
+                                    {
+                                        "step":  "work-disk",
+                                        "samples":  37,
+                                        "peakBytes":  734003200,
+                                        "endBytes":  712000000
+                                    },
+                                    {
+                                        "rows":  [
+                                                     {
+                                                         "selected":  false,
+                                                         "proposedName":  "",
+                                                         "rowId":  "ReviewRow:10",
+                                                         "summary":  "1. Alice - 5 dialogue passages - aliases: Al",
+                                                         "characterId":  "10",
+                                                         "parsed":  {
+                                                                        "rank":  1,
+                                                                        "name":  "Alice",
+                                                                        "aliases":  [
+                                                                                        "Al"
+                                                                                    ],
+                                                                        "count":  5
+                                                                    }
+                                                     },
+                                                     {
+                                                         "selected":  false,
+                                                         "proposedName":  "",
+                                                         "rowId":  "ReviewRow:2",
+                                                         "summary":  "2. Bob - 3 dialogue passages",
+                                                         "characterId":  "2",
+                                                         "parsed":  {
+                                                                        "rank":  2,
+                                                                        "name":  "Bob",
+                                                                        "aliases":  [
+
+                                                                                    ],
+                                                                        "count":  3
+                                                                    }
+                                                     },
+                                                     {
+                                                         "selected":  false,
+                                                         "proposedName":  "",
+                                                         "rowId":  "ReviewRow:7",
+                                                         "summary":  "3. Carol - 2 dialogue passages - aliases: C",
+                                                         "characterId":  "7",
+                                                         "parsed":  {
+                                                                        "rank":  3,
+                                                                        "name":  "Carol",
+                                                                        "aliases":  [
+                                                                                        "C"
+                                                                                    ],
+                                                                        "count":  2
+                                                                    }
+                                                     }
+                                                 ],
+                                        "step":  "review-rows"
+                                    },
+                                    {
+                                        "step":  "review-samples",
+                                        "samples":  [
+                                                        "\"I am not a monster,\" she said.",
+                                                        "\"Do you know me?\"",
+                                                        "\"Who are you?\"",
+                                                        "\"You are not Alice,\" the Duchess said.",
+                                                        "\"Speak when you are spoken to.\"",
+                                                        "\"I am Alice.\""
+                                                    ],
+                                        "count":  6
+                                    },
+                                    {
+                                        "step":  "attribution-limitation",
+                                        "text":  "Speaker attribution is best-effort and may be wrong for unlabeled dialogue.",
+                                        "present":  true
+                                    },
+                                    {
+                                        "workerGone":  true,
+                                        "step":  "worker-exited-before-review"
+                                    },
+                                    {
+                                        "gated":  true,
+                                        "step":  "analyze-gated-after-success"
+                                    },
+                                    {
+                                        "rows":  [
+                                                     {
+                                                         "selected":  false,
+                                                         "proposedName":  "",
+                                                         "rowId":  "ReviewRow:10",
+                                                         "summary":  "1. Alice - 5 dialogue passages - aliases: Al",
+                                                         "characterId":  "10",
+                                                         "parsed":  {
+                                                                        "rank":  1,
+                                                                        "name":  "Alice",
+                                                                        "aliases":  [
+                                                                                        "Al"
+                                                                                    ],
+                                                                        "count":  5
+                                                                    }
+                                                     },
+                                                     {
+                                                         "selected":  false,
+                                                         "proposedName":  "",
+                                                         "rowId":  "ReviewRow:2",
+                                                         "summary":  "2. Bob - 3 dialogue passages",
+                                                         "characterId":  "2",
+                                                         "parsed":  {
+                                                                        "rank":  2,
+                                                                        "name":  "Bob",
+                                                                        "aliases":  [
+
+                                                                                    ],
+                                                                        "count":  3
+                                                                    }
+                                                     },
+                                                     {
+                                                         "selected":  false,
+                                                         "proposedName":  "",
+                                                         "rowId":  "ReviewRow:7",
+                                                         "summary":  "3. Carol - 2 dialogue passages - aliases: C",
+                                                         "characterId":  "7",
+                                                         "parsed":  {
+                                                                        "rank":  3,
+                                                                        "name":  "Carol",
+                                                                        "aliases":  [
+                                                                                        "C"
+                                                                                    ],
+                                                                        "count":  2
+                                                                    }
+                                                     }
+                                                 ],
+                                        "step":  "review-before"
+                                    },
+                                    {
+                                        "step":  "edit-gates-no-selection",
+                                        "renameEnabled":  false,
+                                        "mergeEnabled":  false
+                                    },
+                                    {
+                                        "step":  "edit-gates-one-selected",
+                                        "selectedIds":  [
+                                                            "10"
+                                                        ],
+                                        "renameEnabled":  true,
+                                        "mergeEnabled":  false
+                                    },
+                                    {
+                                        "step":  "review-after-rename",
+                                        "rows":  [
+                                                     {
+                                                         "selected":  false,
+                                                         "proposedName":  "",
+                                                         "rowId":  "ReviewRow:10",
+                                                         "summary":  "1. Renamed By Smoke - 5 dialogue passages - aliases: Al",
+                                                         "characterId":  "10",
+                                                         "parsed":  {
+                                                                        "rank":  1,
+                                                                        "name":  "Renamed By Smoke",
+                                                                        "aliases":  [
+                                                                                        "Al"
+                                                                                    ],
+                                                                        "count":  5
+                                                                    }
+                                                     },
+                                                     {
+                                                         "selected":  false,
+                                                         "proposedName":  "",
+                                                         "rowId":  "ReviewRow:2",
+                                                         "summary":  "2. Bob - 3 dialogue passages",
+                                                         "characterId":  "2",
+                                                         "parsed":  {
+                                                                        "rank":  2,
+                                                                        "name":  "Bob",
+                                                                        "aliases":  [
+
+                                                                                    ],
+                                                                        "count":  3
+                                                                    }
+                                                     },
+                                                     {
+                                                         "selected":  false,
+                                                         "proposedName":  "",
+                                                         "rowId":  "ReviewRow:7",
+                                                         "summary":  "3. Carol - 2 dialogue passages - aliases: C",
+                                                         "characterId":  "7",
+                                                         "parsed":  {
+                                                                        "rank":  3,
+                                                                        "name":  "Carol",
+                                                                        "aliases":  [
+                                                                                        "C"
+                                                                                    ],
+                                                                        "count":  2
+                                                                    }
+                                                     }
+                                                 ],
+                                        "newName":  "Renamed By Smoke",
+                                        "renamedId":  "10"
+                                    },
+                                    {
+                                        "rows":  [
+                                                     {
+                                                         "selected":  false,
+                                                         "proposedName":  "",
+                                                         "rowId":  "ReviewRow:10",
+                                                         "summary":  "1. Renamed By Smoke - 5 dialogue passages - aliases: Al",
+                                                         "characterId":  "10",
+                                                         "parsed":  {
+                                                                        "rank":  1,
+                                                                        "name":  "Renamed By Smoke",
+                                                                        "aliases":  [
+                                                                                        "Al"
+                                                                                    ],
+                                                                        "count":  5
+                                                                    }
+                                                     },
+                                                     {
+                                                         "selected":  false,
+                                                         "proposedName":  "",
+                                                         "rowId":  "ReviewRow:2",
+                                                         "summary":  "2. Bob - 3 dialogue passages",
+                                                         "characterId":  "2",
+                                                         "parsed":  {
+                                                                        "rank":  2,
+                                                                        "name":  "Bob",
+                                                                        "aliases":  [
+
+                                                                                    ],
+                                                                        "count":  3
+                                                                    }
+                                                     },
+                                                     {
+                                                         "selected":  false,
+                                                         "proposedName":  "",
+                                                         "rowId":  "ReviewRow:7",
+                                                         "summary":  "3. Carol - 2 dialogue passages - aliases: C",
+                                                         "characterId":  "7",
+                                                         "parsed":  {
+                                                                        "rank":  3,
+                                                                        "name":  "Carol",
+                                                                        "aliases":  [
+                                                                                        "C"
+                                                                                    ],
+                                                                        "count":  2
+                                                                    }
+                                                     }
+                                                 ],
+                                        "step":  "review-before-merge"
+                                    },
+                                    {
+                                        "step":  "edit-gates-two-selected",
+                                        "selectedIds":  [
+                                                            "10",
+                                                            "2"
+                                                        ],
+                                        "renameEnabled":  false,
+                                        "mergeEnabled":  true
+                                    },
+                                    {
+                                        "step":  "review-after-merge",
+                                        "rows":  [
+                                                     {
+                                                         "selected":  false,
+                                                         "proposedName":  "",
+                                                         "rowId":  "ReviewRow:2",
+                                                         "summary":  "1. Bob - 8 dialogue passages - aliases: Al",
+                                                         "characterId":  "2",
+                                                         "parsed":  {
+                                                                        "rank":  1,
+                                                                        "name":  "Bob",
+                                                                        "aliases":  [
+                                                                                        "Al"
+                                                                                    ],
+                                                                        "count":  8
+                                                                    }
+                                                     },
+                                                     {
+                                                         "selected":  false,
+                                                         "proposedName":  "",
+                                                         "rowId":  "ReviewRow:7",
+                                                         "summary":  "2. Carol - 2 dialogue passages - aliases: C",
+                                                         "characterId":  "7",
+                                                         "parsed":  {
+                                                                        "rank":  2,
+                                                                        "name":  "Carol",
+                                                                        "aliases":  [
+                                                                                        "C"
+                                                                                    ],
+                                                                        "count":  2
+                                                                    }
+                                                     }
+                                                 ],
+                                        "mergedIds":  [
+                                                          "10",
+                                                          "2"
+                                                      ]
+                                    },
+                                    {
+                                        "step":  "edit-gates-after-merge",
+                                        "renameEnabled":  false,
+                                        "mergeEnabled":  false
+                                    },
+                                    {
+                                        "workerGone":  true,
+                                        "step":  "no-rerun-after-edits"
+                                    },
+                                    {
+                                        "step":  "window-closed"
+                                    }
+                                ]
+                  },
+                  {
+                      "step":  "excluded-chapter",
+                      "resultSpans":  0,
+                      "inputChapters":  0,
+                      "bookTxtContainsExcluded":  false
+                  },
+                  {
+                      "pids":  [
+
+                               ],
+                      "step":  "orphan-workers"
+                  }
+              ]
+}

@@ -136,6 +136,8 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'process-tree-runner-selftest' { Invoke-TreeRunnerSelfTest }
     Invoke-Step 'evidence-recorder-selftest' { Invoke-EvidenceRecorderSelfTest -TempDir $paths.Temp }
     Invoke-Step 'uia-driver-selftest' { Invoke-UiaDriverSelfTest }
+    Invoke-Step 'verdict-suite' { Invoke-VerdictSuite -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }
+    Invoke-Step 'verdicts-selftest' { Invoke-VerdictsSelfTest -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }
 }
 
 if ($Mode -eq 'Publish') {

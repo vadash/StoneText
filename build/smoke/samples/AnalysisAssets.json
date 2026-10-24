@@ -1,0 +1,77 @@
+﻿{
+    "ok":  true,
+    "steps":  [
+                  {
+                      "step":  "missing",
+                      "failureText":  "Analysis failed | Missing worker bundle assets: models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model",
+                      "exitCode":  1,
+                      "worker":  {
+                                     "ok":  true,
+                                     "error":  null,
+                                     "steps":  [
+                                                   {
+                                                       "step":  "import-button-invoked"
+                                                   },
+                                                   {
+                                                       "name":  "fixture.epub",
+                                                       "step":  "book-invoked"
+                                                   },
+                                                   {
+                                                       "step":  "file-dialog-accepted"
+                                                   },
+                                                   {
+                                                       "step":  "analyze-clicked"
+                                                   },
+                                                   {
+                                                       "text":  "Analysis failed | Missing worker bundle assets: models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model",
+                                                       "step":  "failure-dialog"
+                                                   },
+                                                   {
+                                                       "gated":  true,
+                                                       "step":  "analyze-gated-after-failure"
+                                                   },
+                                                   {
+                                                       "step":  "window-closed"
+                                                   }
+                                               ]
+                                 },
+                      "analyzeGated":  true
+                  },
+                  {
+                      "step":  "corrupt",
+                      "failureText":  "Analysis failed | Worker bundle asset models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model failed verification (SHA-256 mismatch)",
+                      "exitCode":  1,
+                      "worker":  {
+                                     "ok":  true,
+                                     "error":  null,
+                                     "steps":  [
+                                                   {
+                                                       "step":  "import-button-invoked"
+                                                   },
+                                                   {
+                                                       "name":  "fixture.epub",
+                                                       "step":  "book-invoked"
+                                                   },
+                                                   {
+                                                       "step":  "file-dialog-accepted"
+                                                   },
+                                                   {
+                                                       "step":  "analyze-clicked"
+                                                   },
+                                                   {
+                                                       "text":  "Analysis failed | Worker bundle asset models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model failed verification (SHA-256 mismatch)",
+                                                       "step":  "failure-dialog"
+                                                   },
+                                                   {
+                                                       "gated":  true,
+                                                       "step":  "analyze-gated-after-failure"
+                                                   },
+                                                   {
+                                                       "step":  "window-closed"
+                                                   }
+                                               ]
+                                 },
+                      "analyzeGated":  true
+                  }
+              ]
+}

@@ -1,0 +1,239 @@
+﻿{
+    "ok":  true,
+    "steps":  [
+                  {
+                      "exitCode":  0,
+                      "step":  "app-exit"
+                  },
+                  {
+                      "ok":  true,
+                      "step":  "worker",
+                      "error":  null,
+                      "steps":  [
+                                    {
+                                        "text":  "Not ready: assign a voice to the character role.",
+                                        "step":  "readiness-before-analysis"
+                                    },
+                                    {
+                                        "step":  "analyze-clicked"
+                                    },
+                                    {
+                                        "workers":  [
+                                                        "6120:booknlp.worker"
+                                                    ],
+                                        "step":  "worker-python-running"
+                                    },
+                                    {
+                                        "rows":  [
+                                                     "Alice",
+                                                     "The Mock Turtle"
+                                                 ],
+                                        "step":  "review-rows"
+                                    },
+                                    {
+                                        "count":  2,
+                                        "step":  "review-row-state"
+                                    },
+                                    {
+                                        "step":  "merge-gates",
+                                        "renameEnabled":  true,
+                                        "mergeEnabled":  true
+                                    },
+                                    {
+                                        "rowsAfter":  1,
+                                        "step":  "review-merged",
+                                        "rowsBefore":  2,
+                                        "survivorId":  "CastingReviewRow:0"
+                                    },
+                                    {
+                                        "workerGone":  true,
+                                        "step":  "worker-exited-before-casting"
+                                    },
+                                    {
+                                        "characterName":  "Alice",
+                                        "step":  "cast-roles",
+                                        "roleRowIds":  [
+                                                           "CastingRoleRow:narrator",
+                                                           "CastingRoleRow:unknown-speaker",
+                                                           "CastingReviewRow:0"
+                                                       ],
+                                        "characterRowId":  "CastingReviewRow:0"
+                                    },
+                                    {
+                                        "text":  "Not ready: assign a voice to the character role.",
+                                        "step":  "readiness-before-catalog"
+                                    },
+                                    {
+                                        "step":  "fixture-mode-set-initial"
+                                    },
+                                    {
+                                        "step":  "catalog-fresh",
+                                        "staleNotice":  "",
+                                        "readiness":  "Not ready: assign a voice to the character role.",
+                                        "uiVoiceIds":  [
+                                                           "en-US-AriaNeural",
+                                                           "en-GB-RyanNeural",
+                                                           "en-GB-SoniaNeural"
+                                                       ]
+                                    },
+                                    {
+                                        "title":  "Narrator",
+                                        "step":  "narrator-picker"
+                                    },
+                                    {
+                                        "assignment":  "en-US-AriaNeural (edge)",
+                                        "step":  "narrator-assigned"
+                                    },
+                                    {
+                                        "title":  "Unknown speaker",
+                                        "step":  "unknown-picker"
+                                    },
+                                    {
+                                        "assignment":  "en-GB-RyanNeural (edge)",
+                                        "step":  "unknown-assigned"
+                                    },
+                                    {
+                                        "state":  {
+                                                      "voiceId":  "en-US-AriaNeural",
+                                                      "checkboxPresent":  true,
+                                                      "checkboxDisabled":  true,
+                                                      "toggleThrew":  false,
+                                                      "toggleError":  "",
+                                                      "containerSelectAttempted":  true,
+                                                      "ownerVoiceId":  "en-GB-RyanNeural",
+                                                      "ownerStillChecked":  true,
+                                                      "attemptedStillUnchecked":  true,
+                                                      "assignmentUnchanged":  true
+                                                  },
+                                        "step":  "reservation-attempt"
+                                    },
+                                    {
+                                        "ryanChecked":  true,
+                                        "step":  "reservation-clean-state",
+                                        "ariaStillDisabled":  true,
+                                        "ariaUnchecked":  true
+                                    },
+                                    {
+                                        "title":  "Alice",
+                                        "step":  "character-picker"
+                                    },
+                                    {
+                                        "step":  "character-preference",
+                                        "readback":  "Female",
+                                        "set":  "Female"
+                                    },
+                                    {
+                                        "uiVoiceIds":  [
+                                                           "en-US-AriaNeural",
+                                                           "en-GB-RyanNeural",
+                                                           "en-GB-SoniaNeural",
+                                                           "en-AU-NatashaNeural",
+                                                           "de-DE-KatjaNeural",
+                                                           "xx-XX-NoGenderNeural"
+                                                       ],
+                                        "step":  "filter-other-on"
+                                    },
+                                    {
+                                        "assignment":  "en-AU-NatashaNeural (edge)",
+                                        "step":  "character-assigned"
+                                    },
+                                    {
+                                        "readinessText":  "The cast is ready.",
+                                        "step":  "first-ready"
+                                    },
+                                    {
+                                        "ariaKeptVisible":  true,
+                                        "soniaHidden":  true,
+                                        "uiVoiceIds":  [
+                                                           "en-US-AriaNeural",
+                                                           "en-GB-RyanNeural",
+                                                           "en-AU-NatashaNeural",
+                                                           "de-DE-KatjaNeural",
+                                                           "xx-XX-NoGenderNeural"
+                                                       ],
+                                        "step":  "filter-uk-off",
+                                        "ryanKeptVisible":  true,
+                                        "ariaUnselectable":  true,
+                                        "readinessUnchanged":  true,
+                                        "ryanUnselectable":  true
+                                    },
+                                    {
+                                        "soniaRestored":  true,
+                                        "step":  "filter-uk-on",
+                                        "ownChoiceStillChecked":  true,
+                                        "uiVoiceIds":  [
+                                                           "en-US-AriaNeural",
+                                                           "en-GB-RyanNeural",
+                                                           "en-GB-SoniaNeural",
+                                                           "en-AU-NatashaNeural",
+                                                           "de-DE-KatjaNeural",
+                                                           "xx-XX-NoGenderNeural"
+                                                       ]
+                                    },
+                                    {
+                                        "ownChoiceKept":  true,
+                                        "step":  "filter-other-off",
+                                        "readinessUnchanged":  true,
+                                        "assignmentRetained":  true,
+                                        "uiVoiceIds":  [
+                                                           "en-US-AriaNeural",
+                                                           "en-GB-RyanNeural",
+                                                           "en-GB-SoniaNeural",
+                                                           "en-AU-NatashaNeural"
+                                                       ]
+                                    },
+                                    {
+                                        "step":  "fixture-mode-set-outage"
+                                    },
+                                    {
+                                        "assignments":  {
+                                                            "narrator":  "en-US-AriaNeural (edge)",
+                                                            "unknown":  "en-GB-RyanNeural (edge)",
+                                                            "character":  "en-AU-NatashaNeural (edge)"
+                                                        },
+                                        "step":  "stale-outage",
+                                        "reservedStillBlocked":  true,
+                                        "staleNotice":  "The voice catalog could not be refreshed; the last known catalog is shown.",
+                                        "uiVoiceIds":  [
+                                                           "en-US-AriaNeural",
+                                                           "en-GB-RyanNeural",
+                                                           "en-GB-SoniaNeural",
+                                                           "en-AU-NatashaNeural"
+                                                       ],
+                                        "readinessText":  "Not ready: the voice catalog is stale."
+                                    },
+                                    {
+                                        "step":  "fixture-mode-set-restored"
+                                    },
+                                    {
+                                        "preferenceReadback":  "Female",
+                                        "step":  "restored-ready",
+                                        "readinessText":  "The cast is ready.",
+                                        "staleNotice":  "",
+                                        "uiVoiceIds":  [
+                                                           "en-US-AriaNeural",
+                                                           "en-GB-RyanNeural",
+                                                           "en-GB-SoniaNeural",
+                                                           "en-AU-NatashaNeural",
+                                                           "de-DE-KatjaNeural",
+                                                           "xx-XX-NoGenderNeural"
+                                                       ]
+                                    },
+                                    {
+                                        "step":  "window-closed"
+                                    }
+                                ]
+                  },
+                  {
+                      "pids":  [
+
+                               ],
+                      "step":  "orphan-workers"
+                  },
+                  {
+                      "step":  "catalog-staging",
+                      "fixtureWorkerPresent":  true,
+                      "modeFilePresent":  true
+                  }
+              ]
+}

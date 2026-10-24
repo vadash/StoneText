@@ -8,7 +8,9 @@
     the SHA-256 helper, and the robocopy exit-code rule. It dot-sources build/ProcessRunner.ps1,
     so the one bounded child runner is loaded through here as well, build/EvidenceRecorder.ps1,
     so the desktop smoke's parent and worker share one evidence step recorder, and
-    build/UiaDriver.ps1, so both smoke processes share one UIA wait/pattern/screenshot driver.
+    build/Verdicts.ps1, so the smoke, the fast check suite, and the self-test share one pure
+    scenario verdict, and build/UiaDriver.ps1, so both smoke processes share one UIA
+    wait/pattern/screenshot driver.
 
     The work root splits into two roots:
       .work/cache    survives scratch clears: downloads, pip, hf, nuget, nuget-http,
@@ -32,6 +34,7 @@ $env:TEMP = $script:BuildHarnessBootstrapTemp
 $env:TMP = $script:BuildHarnessBootstrapTemp
 . (Join-Path $PSScriptRoot 'ProcessRunner.ps1')
 . (Join-Path $PSScriptRoot 'EvidenceRecorder.ps1')
+. (Join-Path $PSScriptRoot 'Verdicts.ps1')
 . (Join-Path $PSScriptRoot 'UiaDriver.ps1')
 
 <#

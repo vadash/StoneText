@@ -1,0 +1,25 @@
+﻿{
+    "ok":  true,
+    "steps":  [
+                  {
+                      "held":  true,
+                      "step":  "lock-before-crash"
+                  },
+                  {
+                      "exitCode":  -1,
+                      "step":  "crash"
+                  },
+                  {
+                      "free":  true,
+                      "step":  "lock-after-crash"
+                  },
+                  {
+                      "exitCode":  null,
+                      "step":  "relaunch-exit"
+                  },
+                  {
+                      "held":  true,
+                      "step":  "lock-after-relaunch"
+                  }
+              ]
+}

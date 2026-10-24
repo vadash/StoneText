@@ -1,0 +1,66 @@
+﻿{
+    "ok":  true,
+    "steps":  [
+                  {
+                      "exitCode":  0,
+                      "step":  "app-exit"
+                  },
+                  {
+                      "ok":  true,
+                      "step":  "worker",
+                      "error":  null,
+                      "steps":  [
+                                    {
+                                        "step":  "import-button-invoked"
+                                    },
+                                    {
+                                        "name":  "fixture.epub",
+                                        "step":  "fixture-invoked"
+                                    },
+                                    {
+                                        "step":  "file-dialog-accepted"
+                                    },
+                                    {
+                                        "step":  "edge-rows",
+                                        "count":  10,
+                                        "names":  [
+                                                      "Chapter 1",
+                                                      "Chapter 2",
+                                                      "Chapter 3",
+                                                      "Chapter 4",
+                                                      "Chapter 5",
+                                                      "Chapter 6",
+                                                      "Chapter 7",
+                                                      "Chapter 8",
+                                                      "Chapter 9",
+                                                      "Chapter 10"
+                                                  ]
+                                    },
+                                    {
+                                        "step":  "edge-rows-initially-included"
+                                    },
+                                    {
+                                        "toggledOff":  [
+                                                           1,
+                                                           9
+                                                       ],
+                                        "step":  "toggle-states-verified"
+                                    },
+                                    {
+                                        "step":  "window-closed"
+                                    }
+                                ]
+                  },
+                  {
+                      "trees":  [
+                                    {
+                                        "id":  "derived-sample-work-tree",
+                                        "areas":  [
+                                                      "analysis"
+                                                  ]
+                                    }
+                                ],
+                      "step":  "work-trees"
+                  }
+              ]
+}

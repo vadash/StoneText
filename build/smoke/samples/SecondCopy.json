@@ -1,0 +1,31 @@
+﻿{
+    "ok":  true,
+    "steps":  [
+                  {
+                      "heldByFirst":  true,
+                      "step":  "data-lock"
+                  },
+                  {
+                      "exitCode":  null,
+                      "step":  "first-exit"
+                  },
+                  {
+                      "exitCode":  1,
+                      "step":  "second-exit"
+                  },
+                  {
+                      "ok":  true,
+                      "step":  "second-worker",
+                      "error":  null,
+                      "steps":  [
+                                    {
+                                        "text":  "StoneText",
+                                        "step":  "error-window-text"
+                                    },
+                                    {
+                                        "step":  "ok-clicked"
+                                    }
+                                ]
+                  }
+              ]
+}

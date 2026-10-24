@@ -1,0 +1,148 @@
+﻿{
+    "ok":  true,
+    "steps":  [
+                  {
+                      "exitCode":  0,
+                      "analyzeGated":  true,
+                      "worker":  {
+                                     "ok":  true,
+                                     "error":  null,
+                                     "steps":  [
+                                                   {
+                                                       "step":  "import-button-invoked"
+                                                   },
+                                                   {
+                                                       "name":  "fixture.epub",
+                                                       "step":  "book-invoked"
+                                                   },
+                                                   {
+                                                       "step":  "file-dialog-accepted"
+                                                   },
+                                                   {
+                                                       "step":  "analyze-clicked"
+                                                   },
+                                                   {
+                                                       "workers":  [
+                                                                       "4101:booknlp.worker"
+                                                                   ],
+                                                       "step":  "worker-python-running"
+                                                   },
+                                                   {
+                                                       "step":  "cancel-clicked"
+                                                   },
+                                                   {
+                                                       "text":  "Analysis cancelled; the worker was terminated.",
+                                                       "step":  "cancel-dialog"
+                                                   },
+                                                   {
+                                                       "reviewRowCount":  0,
+                                                       "step":  "settled",
+                                                       "analyzeGated":  true
+                                                   },
+                                                   {
+                                                       "workerGone":  true,
+                                                       "step":  "worker-gone"
+                                                   },
+                                                   {
+                                                       "step":  "window-closed"
+                                                   }
+                                               ]
+                                 },
+                      "orphanPids":  [
+
+                                     ],
+                      "committedResults":  [
+
+                                           ],
+                      "step":  "cancel",
+                      "appPid":  4100,
+                      "workerPids":  [
+                                         4101
+                                     ]
+                  },
+                  {
+                      "lateResultSeen":  false,
+                      "workerPids":  [
+                                         4201
+                                     ],
+                      "step":  "kill",
+                      "beforeKillExitCode":  null,
+                      "postKillExitCode":  -1,
+                      "killIssued":  true,
+                      "worker":  {
+                                     "ok":  true,
+                                     "error":  null,
+                                     "steps":  [
+                                                   {
+                                                       "step":  "import-button-invoked"
+                                                   },
+                                                   {
+                                                       "name":  "fixture.epub",
+                                                       "step":  "book-invoked"
+                                                   },
+                                                   {
+                                                       "step":  "file-dialog-accepted"
+                                                   },
+                                                   {
+                                                       "step":  "analyze-clicked"
+                                                   },
+                                                   {
+                                                       "workers":  [
+                                                                       "4201:booknlp.worker"
+                                                                   ],
+                                                       "step":  "worker-python-running"
+                                                   },
+                                                   {
+                                                       "step":  "worker-observed-awaiting-kill"
+                                                   }
+                                               ]
+                                 },
+                      "orphanPids":  [
+
+                                     ],
+                      "appPid":  4200
+                  },
+                  {
+                      "step":  "shutdown",
+                      "exitCode":  0,
+                      "appPid":  4300,
+                      "workerPids":  [
+                                         4301
+                                     ],
+                      "orphanPids":  [
+
+                                     ],
+                      "worker":  {
+                                     "ok":  true,
+                                     "error":  null,
+                                     "steps":  [
+                                                   {
+                                                       "step":  "import-button-invoked"
+                                                   },
+                                                   {
+                                                       "name":  "fixture.epub",
+                                                       "step":  "book-invoked"
+                                                   },
+                                                   {
+                                                       "step":  "file-dialog-accepted"
+                                                   },
+                                                   {
+                                                       "step":  "analyze-clicked"
+                                                   },
+                                                   {
+                                                       "workers":  [
+                                                                       "4301:booknlp.worker"
+                                                                   ],
+                                                       "step":  "worker-python-running"
+                                                   },
+                                                   {
+                                                       "step":  "close-requested-during-analysis"
+                                                   }
+                                               ]
+                                 },
+                      "committedResults":  [
+
+                                           ]
+                  }
+              ]
+}
