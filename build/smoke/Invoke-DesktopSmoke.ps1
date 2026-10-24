@@ -61,6 +61,9 @@
     for every application that shows such a dialog. That is shell-owned user state written by the
     OS dialog component, not an application or tooling registry change.
 
+    The UI Automation primitives (waits, deadline arithmetic, pattern invocation, window and
+    process close waits, element screenshots) live in build/UiaDriver.ps1.
+
 .EXAMPLE
     powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/smoke/Invoke-DesktopSmoke.ps1 -Scenario All
 #>
@@ -500,22 +503,17 @@ function Start-StoneText {
 function Stop-App {
     param([hashtable]$App)
     [StoneTextSmoke.Launcher]::Kill($App.Handle)
-    $deadline = [DateTime]::UtcNow.AddSeconds(10)
-    while ([DateTime]::UtcNow -lt $deadline -and $null -eq [StoneTextSmoke.Launcher]::ExitCode($App.Handle)) {
-        Start-Sleep -Milliseconds 200
-    }
+    [void](Wait-UiaProcessClosed -Driver $driver -TimeoutSeconds 10 -Optional `
+        -ExitCodeProbe { [StoneTextSmoke.Launcher]::ExitCode($App.Handle) } `
+        -Description "application process $($App.Pid) to exit after kill")
     [StoneTextSmoke.Launcher]::Close($App.Handle)
 }
 
 function Wait-Exit {
     param([hashtable]$App, [int]$TimeoutSeconds)
-    $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
-    while ([DateTime]::UtcNow -lt $deadline) {
-        $code = [StoneTextSmoke.Launcher]::ExitCode($App.Handle)
-        if ($null -ne $code) { return $code }
-        Start-Sleep -Milliseconds 250
-    }
-    return $null
+    return Wait-UiaProcessClosed -Driver $driver -TimeoutSeconds $TimeoutSeconds -Optional `
+        -ExitCodeProbe { [StoneTextSmoke.Launcher]::ExitCode($App.Handle) } `
+        -Description "application process $($App.Pid) to exit"
 }
 
 function New-FixtureEpub {
@@ -705,19 +703,16 @@ function Invoke-SocketProbe {
             $SmokeRoot,
             "$probeFile.out.log", "$probeFile.err.log", '')
         try {
-            $deadline = [DateTime]::UtcNow.AddSeconds(120)
-            while ([DateTime]::UtcNow -lt $deadline -and $null -eq [StoneTextSmoke.Launcher]::ExitCode($handles[0])) {
-                Start-Sleep -Milliseconds 500
-            }
-            $exitCode = [StoneTextSmoke.Launcher]::ExitCode($handles[0])
+            $exitCode = Wait-UiaProcessClosed -Driver $driver -TimeoutSeconds 120 -Optional `
+                -ExitCodeProbe { [StoneTextSmoke.Launcher]::ExitCode($handles[0]) } `
+                -Description 'the in-container socket probe to exit'
             if ($null -eq $exitCode) {
                 # Deadline expired: the owned containerized probe is terminated and reaped BEFORE
                 # its handle closes, and the timeout is a named failure, never a result.
                 [StoneTextSmoke.Launcher]::Kill($handles[0])
-                $reapDeadline = [DateTime]::UtcNow.AddSeconds(10)
-                while ([DateTime]::UtcNow -lt $reapDeadline -and $null -eq [StoneTextSmoke.Launcher]::ExitCode($handles[0])) {
-                    Start-Sleep -Milliseconds 200
-                }
+                [void](Wait-UiaProcessClosed -Driver $driver -TimeoutSeconds 10 -Optional `
+                    -ExitCodeProbe { [StoneTextSmoke.Launcher]::ExitCode($handles[0]) } `
+                    -Description 'the terminated in-container socket probe to be reaped')
                 throw 'in-container socket probe exceeded its 120s deadline and was terminated.'
             }
             if ($exitCode -ne 0) { throw "socket probe in failed (exit $exitCode): $(Read-Log "$probeFile.err.log")" }
@@ -982,39 +977,9 @@ if ($Worker) {
     Add-Type -AssemblyName UIAutomationTypes
     Add-Type -AssemblyName System.Drawing
     $job = [System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($WorkerJson)) | ConvertFrom-Json
-    $root = [System.Windows.Automation.AutomationElement]::RootElement
-    $pidCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$job.ProcessId)
-    $deadline = [DateTime]::UtcNow.AddSeconds([int]$job.TimeoutSeconds)
+    $driver = New-UiaDriver -ProcessId ([int]$job.ProcessId) -TimeoutSeconds ([int]$job.TimeoutSeconds) `
+        -EvidenceDirectory $evidenceDir -Root ([System.Windows.Automation.AutomationElement]::RootElement)
     $steps = New-EvidenceStepList
-
-    function Save-Shot {
-        param([System.Windows.Automation.AutomationElement]$Element, [string]$Name)
-        $hwnd = [IntPtr]$Element.Current.NativeWindowHandle
-        if ($hwnd -eq [IntPtr]::Zero) { return }
-        $rect = New-Object StoneTextSmoke.Launcher+RECT
-        [void][StoneTextSmoke.Launcher]::GetWindowRect($hwnd, [ref]$rect)
-        $width = [Math]::Max(1, $rect.Right - $rect.Left)
-        $height = [Math]::Max(1, $rect.Bottom - $rect.Top)
-        $bitmap = New-Object System.Drawing.Bitmap($width, $height)
-        $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
-        $hdc = $graphics.GetHdc()
-        [void][StoneTextSmoke.Launcher]::PrintWindow($hwnd, $hdc, [uint32]2)  # PW_RENDERFULLCONTENT
-        $graphics.ReleaseHdc($hdc)
-        $graphics.Dispose()
-        $bitmap.Save((Join-Path $evidenceDir "$Name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
-        $bitmap.Dispose()
-    }
-
-    function Wait-ForWindow {
-        param([System.Windows.Automation.Condition]$Condition, [int]$Seconds = 0)
-        $waitUntil = if ($Seconds -gt 0) { [DateTime]::UtcNow.AddSeconds($Seconds) } else { $deadline }
-        $window = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $Condition)
-        while ($null -eq $window -and [DateTime]::UtcNow -lt $waitUntil) {
-            Start-Sleep -Milliseconds 250
-            $window = $root.FindFirst([System.Windows.Automation.TreeScope]::Children, $Condition)
-        }
-        return $window
-    }
 
     Add-Type -TypeDefinition @'
 using System;
@@ -1228,72 +1193,43 @@ namespace StoneTextSmoke
         $dialogHwnd = [IntPtr]$Window.Current.NativeWindowHandle
         # Retry the caption lookup briefly (the dialog can still be painting its content), then
         # fall back to WM_CLOSE, which dismisses a MessageBox exactly like its OK button.
-        $until = [DateTime]::UtcNow.AddSeconds(5)
-        while ([DateTime]::UtcNow -lt $until) {
+        $clicked = Wait-UiaCondition -Driver $driver -PollMilliseconds 250 -TimeoutSeconds 5 -Optional `
+            -Description ('the OK button of dialog 0x{0:X}' -f $dialogHwnd.ToInt64()) `
+            -Probe {
             $buttonHwnd = [StoneTextSmoke.DialogNative]::FindWindowExW($dialogHwnd, [IntPtr]::Zero, 'Button', 'OK')
-            if ($buttonHwnd -ne [IntPtr]::Zero) {
-                # BM_CLICK drives the native dialog without needing window-station input access.
-                [void][StoneTextSmoke.DialogNative]::PostMessageW($buttonHwnd, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
-                return $true
-            }
-            Start-Sleep -Milliseconds 250
+            if ($buttonHwnd -eq [IntPtr]::Zero) { $null } else { $buttonHwnd }
+        } -StateOf {
+            param($value)
+            if ($null -eq $value) { 'OK button not found' } else { 'OK button found' }
+        }
+        if ($null -ne $clicked) {
+            # BM_CLICK drives the native dialog without needing window-station input access.
+            [void][StoneTextSmoke.DialogNative]::PostMessageW([IntPtr]$clicked, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)
+            return $true
         }
         [void][StoneTextSmoke.DialogNative]::PostMessageW($dialogHwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
         return $true
     }
 
-    # The WPF app owns several top-level windows (a hidden message window plus any dialog).
-    # A dialog is the visible window whose descendants contain an OK button. $Seconds bounds
-    # the wait; 0 means the scenario-wide deadline.
-    function Wait-ForDialog {
-        param([System.Windows.Automation.Condition]$Condition, [int]$Seconds = 0)
-        $visibleCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::IsOffscreenProperty, $false)
-        $waitUntil = if ($Seconds -gt 0) { [DateTime]::UtcNow.AddSeconds($Seconds) } else { $deadline }
-        while ([DateTime]::UtcNow -lt $waitUntil) {
-            $candidates = $root.FindAll([System.Windows.Automation.TreeScope]::Children, $Condition)
-            foreach ($candidate in $candidates) {
-                if (-not ($candidate.FindFirst([System.Windows.Automation.TreeScope]::Children, $visibleCondition))) { continue }
-                $okCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'OK')
-                $ok = $candidate.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $okCondition)
-                if ($null -ne $ok) { return $candidate }
-            }
-            Start-Sleep -Milliseconds 250
-        }
-        return $null
-    }
-
     function Get-MainWindow {
-        $mainNameCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'StoneText')
-        $mainCondition = New-Object System.Windows.Automation.AndCondition($pidCondition, $mainNameCondition)
-        $window = Wait-ForWindow $mainCondition
-        if ($null -eq $window) { throw 'Main window did not appear.' }
-        return $window
-    }
-
-    function Get-AppButton {
-        param([System.Windows.Automation.AutomationElement]$Window, [string]$AutomationId)
-        $condition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, $AutomationId)
-        $button = $Window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
-        while ($null -eq $button -and [DateTime]::UtcNow -lt $deadline) {
-            Start-Sleep -Milliseconds 250
-            $Window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Window.Current.NativeWindowHandle)
-            if ($null -ne $Window) { $button = $Window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition) }
-        }
-        if ($null -eq $button) { throw "button not found: $AutomationId." }
-        return $button
+        return Wait-UiaWindow -Driver $driver -Name 'StoneText'
     }
 
     function Invoke-AppButton {
         param([System.Windows.Automation.AutomationElement]$Window, [string]$AutomationId)
-        $button = Get-AppButton $Window $AutomationId
         # A real user waits for the button to become clickable (async import finishes, failure
-        # settles); poll IsEnabled bounded by the scenario deadline instead of sampling once.
-        while (-not $button.Current.IsEnabled -and [DateTime]::UtcNow -lt $deadline) {
-            Start-Sleep -Milliseconds 250
-            $button = Get-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Window.Current.NativeWindowHandle)) $AutomationId
+        # settles); the state report keeps a found-but-disabled button visible in the timeout.
+        $seen = @{ element = $null }
+        $button = Wait-UiaCondition -Driver $driver -Description "enabled button '$AutomationId'" `
+            -Probe {
+            $candidate = Find-UiaElement -Driver $driver -Window $Window -AutomationId $AutomationId
+            $seen.element = $candidate
+            if ($null -ne $candidate -and $candidate.Current.IsEnabled) { $candidate } else { $null }
+        } -StateOf {
+            param($value)
+            if ($null -ne $seen.element) { Get-UiaElementState -Element $seen.element } else { 'element not found' }
         }
-        if (-not $button.Current.IsEnabled) { throw "button '$AutomationId' is disabled." }
-        ($button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+        Invoke-UiaElement -Element $button
         return $button
     }
 
@@ -1304,126 +1240,115 @@ namespace StoneTextSmoke
         Invoke-AppButton $Window 'ImportButton' | Out-Null
         Add-EvidenceStep -Steps $steps -Step (@{ step = 'import-button-invoked' })
 
-        $dialogHwnd = [IntPtr]::Zero
-        while ([DateTime]::UtcNow -lt $deadline -and $dialogHwnd -eq [IntPtr]::Zero) {
-            Start-Sleep -Milliseconds 250
-            $dialogHwnd = [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId)
-        }
-        if ($dialogHwnd -eq [IntPtr]::Zero) { throw 'Open file dialog did not appear.' }
+        $dialogHwnd = [IntPtr](Wait-UiaCondition -Driver $driver `
+                -Description "the 'Import EPUB' file dialog of process $($job.ProcessId)" `
+                -Probe {
+                $handle = [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId)
+                if ($handle -eq [IntPtr]::Zero) { $null } else { $handle }
+            } -StateOf {
+                param($value)
+                if ($null -eq $value) { 'file dialog not open' } else { 'file dialog open' }
+            })
         $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($dialogHwnd)
-        Save-Shot $dialog 'file-dialog'
+        Save-UiaScreenshot -Driver $driver -Element $dialog -Name 'file-dialog'
 
         $itemCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
-        $item = $null
-        while ([DateTime]::UtcNow -lt $deadline -and -not $item) {
-            foreach ($candidate in $dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)) {
-                if ($candidate.Current.Name -like "$FileNameStem*") { $item = $candidate; break }
+        $item = Wait-UiaCondition -Driver $driver -Description "book '$FileNameStem' in the file dialog" `
+            -Probe {
+            $liveDialog = [System.Windows.Automation.AutomationElement]::FromHandle($dialogHwnd)
+            $match = $null
+            foreach ($candidate in $liveDialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)) {
+                if ($candidate.Current.Name -like "$FileNameStem*") { $match = $candidate; break }
             }
-            if (-not $item) { Start-Sleep -Milliseconds 250 }
+            $match
+        } -StateOf {
+            param($value)
+            if ($null -eq $value) { "no list item named like '$FileNameStem*'" } else { Get-UiaElementState -Element $value }
         }
-        if ($null -eq $item) { throw "Book '$FileNameStem' not found in the file dialog." }
-        ($item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+        Invoke-UiaElement -Element $item
         Add-EvidenceStep -Steps $steps -Step (@{ step = 'book-invoked'; name = $item.Current.Name })
 
-        while ([DateTime]::UtcNow -lt $deadline -and [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId) -ne [IntPtr]::Zero) {
-            Start-Sleep -Milliseconds 250
-        }
-        if ([StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId) -ne [IntPtr]::Zero) { throw 'File dialog did not close after accepting the book.' }
-        $failureDialog = Wait-ForDialog $pidCondition -Seconds 5
+        Wait-UiaCondition -Driver $driver -Description "the file dialog to close after accepting '$FileNameStem'" `
+            -Probe { [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId) -eq [IntPtr]::Zero } `
+            -StateOf { param($value) if ($value) { 'file dialog closed' } else { 'file dialog still open' } }
+        $failureDialog = Wait-UiaDialog -Driver $driver -TimeoutSeconds 5 -Optional
         if ($null -ne $failureDialog) {
             $textCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
             $lines = @()
             foreach ($t in $failureDialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) { $lines += $t.Current.Name }
-            Save-Shot $failureDialog 'import-failure-dialog'
+            Save-UiaScreenshot -Driver $driver -Element $failureDialog -Name 'import-failure-dialog'
             throw ('Import failed in the UI: ' + ($lines -join ' | '))
         }
         Add-EvidenceStep -Steps $steps -Step (@{ step = 'file-dialog-accepted' })
-    }
-
-    function Read-DialogText {
-        param([System.Windows.Automation.AutomationElement]$Dialog, [string]$RequiredMatch)
-        $textCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
-        $lines = @()
-        foreach ($t in $Dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) { $lines += $t.Current.Name }
-        $joined = $lines -join ' | '
-        if ($RequiredMatch -and ($joined -notmatch [System.Text.RegularExpressions.Regex]::Escape($RequiredMatch))) {
-            # The candidate element went stale (re-fetched windows can resolve to the main
-            # window while the real MessageBox repaints). Scan every window of the process for
-            # the required text and read from the window that actually carries it.
-            foreach ($candidate in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $pidCondition)) {
-                $candidateLines = @()
-                foreach ($t in $candidate.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) { $candidateLines += $t.Current.Name }
-                $candidateJoined = $candidateLines -join ' | '
-                if ($candidateJoined -match [System.Text.RegularExpressions.Regex]::Escape($RequiredMatch)) {
-                    return $candidateLines
-                }
-            }
-        }
-        return $lines
     }
 
     # One analysis attempt per conversion: after the attempt settles (success, failure, or
     # cancellation) the Analyze command stays gated until a fresh import. Bounded poll of the
     # gated (disabled) state so the settle cannot hang the worker.
     function Wait-ButtonDisabled {
-        param([System.Windows.Automation.AutomationElement]$Window, [string]$AutomationId, [int]$Seconds = 10)
-        $until = [DateTime]::UtcNow.AddSeconds($Seconds)
-        $last = $true
-        while ([DateTime]::UtcNow -lt $until) {
-            try {
-                $button = Get-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Window.Current.NativeWindowHandle)) $AutomationId
-                $last = $button.Current.IsEnabled
-            } catch { $last = $true }
-            if (-not $last) { return $true }
-            Start-Sleep -Milliseconds 250
+        param($Window, [string]$AutomationId, [int]$Seconds = 10)
+        if ($null -eq $Window) { return $false }
+        $gated = Wait-UiaCondition -Driver $driver -Description "button '$AutomationId' to become disabled" `
+            -TimeoutSeconds $Seconds -Optional -Probe {
+            $button = Find-UiaElement -Driver $driver -Window $Window -AutomationId $AutomationId
+            if ($null -eq $button) { $null } else {
+                try { -not $button.Current.IsEnabled } catch { $null }
+            }
+        } -StateOf {
+            param($value)
+            if ($null -eq $value) { 'button not found' } elseif ($value) { 'disabled' } else { 'enabled' }
         }
-        return $false
+        return ($null -ne $gated)
     }
 
     function Wait-EdgeCheckboxes {
         param([System.Windows.Automation.AutomationElement]$Window, [int]$Expected)
         $checkBoxCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
-        $boxes = $null
-        $lastCount = -1
-        while ([DateTime]::UtcNow -lt $deadline) {
-            $found = $Window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition)
-            $lastCount = $found.Count
-            if ($lastCount -eq $Expected) { $boxes = $found; break }
-            Start-Sleep -Milliseconds 250
-            $Window = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$Window.Current.NativeWindowHandle)
+        $lastCount = @{ count = 0 }
+        return Wait-UiaCondition -Driver $driver -Description "$Expected edge chapter checkboxes" -Probe {
+            $live = Get-UiaLiveElement -Element $Window
+            if ($null -eq $live) { $lastCount.count = 0; return @() }
+            $found = @($live.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition))
+            $lastCount.count = $found.Count
+            if ($found.Count -eq $Expected) { return ,$found }
+            return @()
+        } -StateOf {
+            param($value)
+            "checkbox count $($lastCount.count), expected $Expected"
         }
-        if ($null -eq $boxes) { throw "Edge rows did not render as $Expected checkboxes (last count $lastCount)." }
-        return $boxes
     }
 
     function Wait-WorkerPythonAlive {
         $prefix = ''
         if ($job.AppDir) { $prefix = $job.AppDir.TrimEnd('\').ToLowerInvariant() }
-        while ([DateTime]::UtcNow -lt $deadline) {
+        return Wait-UiaCondition -Driver $driver -Description 'a BookNLP worker python process' -PollMilliseconds 500 `
+            -Probe {
             $workers = @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object {
                     -not $prefix -or ($_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains($prefix))
                 })
-            if ($workers.Count -gt 0) {
-                return @($workers | ForEach-Object { "{0}: {1}" -f $_.ProcessId, $_.CommandLine })
-            }
-            Start-Sleep -Milliseconds 500
+            if ($workers.Count -eq 0) { return @() }
+            return @($workers | ForEach-Object { "{0}: {1}" -f $_.ProcessId, $_.CommandLine })
+        } -StateOf {
+            param($value)
+            if ($null -eq $value) { 'no worker python process' } else { "$($value.Count) worker python processes" }
         }
-        throw 'No worker python process appeared.'
     }
 
     function Wait-WorkerPythonGone {
         param([int]$Seconds = 60)
         $prefix = ''
         if ($job.AppDir) { $prefix = $job.AppDir.TrimEnd('\').ToLowerInvariant() }
-        $waitUntil = [DateTime]::UtcNow.AddSeconds($Seconds)
-        while ([DateTime]::UtcNow -lt $waitUntil) {
+        $gone = Wait-UiaCondition -Driver $driver -Description 'the worker python processes to exit' `
+            -TimeoutSeconds $Seconds -Optional -PollMilliseconds 500 -Probe {
             $remaining = @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object {
                     -not $prefix -or ($_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains($prefix))
                 })
-            if ($remaining.Count -eq 0) { return $true }
-            Start-Sleep -Milliseconds 500
+            $remaining.Count -eq 0
+        } -StateOf {
+            param($value)
+            if ($value) { 'no worker python process' } else { 'worker python process running' }
         }
-        return $false
+        return ($null -ne $gone)
     }
 
     # Review rows are the ranked Text summaries 'N. Name — M dialogue passages …'; scenarios
@@ -1481,7 +1406,7 @@ namespace StoneTextSmoke
                 characterId = $rowId.Substring('ReviewRow:'.Length)
                 summary = $summary
                 parsed = $parsed
-                selected = ($null -ne $checkbox -and [string]($checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState) -eq 'On')
+                selected = ($null -ne $checkbox -and (Get-UiaToggleState -Element $checkbox) -eq 'On')
                 proposedName = $(if ($null -ne $editor) { $editor.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } else { '' })
             }
         }
@@ -1502,8 +1427,7 @@ namespace StoneTextSmoke
         $selectCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ReviewRowSelect')
         $checkbox = (Get-ReviewRowContainer $MainHwnd $RowId).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
         if ($null -eq $checkbox) { throw "selection checkbox not found in $RowId" }
-        $toggle = $checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-        if (([string]$toggle.Current.ToggleState -eq 'On') -ne $Want) { $toggle.Toggle() }
+        [void](Set-UiaToggle -Element $checkbox -Want $Want)
     }
 
     # The name editor is driven through the ValuePattern like a real typist's result; the
@@ -1513,326 +1437,319 @@ namespace StoneTextSmoke
         $nameCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'ReviewRowName')
         $editor = (Get-ReviewRowContainer $MainHwnd $RowId).FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
         if ($null -eq $editor) { throw "name editor not found in $RowId" }
-        ($editor.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern)).SetValue($Value)
-    }
-
-    function Test-EditButtonEnabled {
-        param([IntPtr]$MainHwnd, [string]$AutomationId)
-        try {
-            $window = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
-            $button = Get-AppButton $window $AutomationId
-            return [bool]$button.Current.IsEnabled
-        } catch { return $false }
+        Set-UiaValue -Element $editor -Value $Value
     }
 
     # The edit gates requery through the dispatcher's CommandManager after a selection change;
-    # poll briefly so the evidence reads the settled state instead of a pre-requery sample.
+    # the driver wait reads the settled state instead of a pre-requery sample.
     function Wait-EditButtonState {
         param([IntPtr]$MainHwnd, [bool]$RenameWant, [bool]$MergeWant, [int]$Seconds = 5)
-        $until = [DateTime]::UtcNow.AddSeconds($Seconds)
-        do {
-            $renameEnabled = Test-EditButtonEnabled $MainHwnd 'RenameReviewButton'
-            $mergeEnabled = Test-EditButtonEnabled $MainHwnd 'MergeReviewButton'
-            if ($renameEnabled -eq $RenameWant -and $mergeEnabled -eq $MergeWant) { break }
-            Start-Sleep -Milliseconds 250
-        } while ([DateTime]::UtcNow -lt $until)
-        return @{ renameEnabled = $renameEnabled; mergeEnabled = $mergeEnabled }
+        $last = @{ renameEnabled = $true; mergeEnabled = $true }
+        $result = Wait-UiaCondition -Driver $driver -Description "edit gates rename=$RenameWant merge=$MergeWant" `
+            -TimeoutSeconds $Seconds -Probe {
+            try {
+                $window = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
+                $renameButton = Find-UiaElement -Driver $driver -Window $window -AutomationId 'RenameReviewButton'
+                $mergeButton = Find-UiaElement -Driver $driver -Window $window -AutomationId 'MergeReviewButton'
+                $last.renameEnabled = ($null -ne $renameButton -and $renameButton.Current.IsEnabled)
+                $last.mergeEnabled = ($null -ne $mergeButton -and $mergeButton.Current.IsEnabled)
+                if ($last.renameEnabled -eq $RenameWant -and $last.mergeEnabled -eq $MergeWant) {
+                    @{ renameEnabled = $last.renameEnabled; mergeEnabled = $last.mergeEnabled }
+                } else {
+                    $null
+                }
+            } catch {
+                # Row rebuilds invalidate elements mid-read; the read is retried, not fatal.
+                $last.renameEnabled = $false
+                $last.mergeEnabled = $false
+                $null
+            }
+        } -StateOf {
+            param($value)
+            "renameEnabled=$($last.renameEnabled), mergeEnabled=$($last.mergeEnabled)"
+        }
+        return $result
     }
 
-    # Bounded poll until the re-read rows satisfy the predicate; every edit rebuilds the rows,
-    # so the predicate always reads a fresh snapshot instead of stale element references.
+    # Every edit rebuilds the rows, so each read is a fresh snapshot instead of stale elements.
     function Wait-ReviewRows {
         param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
-        while ([DateTime]::UtcNow -lt $deadline) {
+        $last = @{ count = 0 }
+        return Wait-UiaCondition -Driver $driver -Description 'the review rows to reach the expected post-edit state' `
+            -Probe {
             $rows = Read-ReviewRowState $MainHwnd
+            $last.count = $rows.Count
             if (& $Predicate $rows) { return ,$rows }
-            Start-Sleep -Milliseconds 250
+            return @()
+        } -StateOf {
+            param($value)
+            "review row count $($last.count)"
         }
-        throw 'Review rows never reached the expected post-edit state.'
     }
 
-    # Casting-phase UIA helpers, shared verbatim by the CastingManual and CastingAutomatic
-    # driver cases (hoisted out of the CastingManual case, bodies byte-identical). The
-    # EdgePreview case defines its own same-name Wait-CastingRows / Find-ElementById /
-    # Invoke-ButtonById locals at case runtime, which intentionally shadow these for that
-    # scenario only.
-                # Casting-phase lookups use one client-side filtered walk per lookup: fast, and
-                # only elements genuinely reachable in the live tree.
-                function Find-ElementById {
-                    param([IntPtr]$MainHwnd, [string]$Id)
-                    $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
-                    if ($null -eq $live) { return $null }
-                    foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-                        if ([string]$element.Current.AutomationId -eq $Id) { return $element }
-                    }
-                    return $null
-                }
+    # Casting-phase UIA helpers, shared by the CastingManual, CastingAutomatic, and EdgePreview
+    # cases. Every wait below delegates its polling and deadlines to the UIA driver.
+    function Find-ElementById {
+        param([IntPtr]$MainHwnd, [string]$Id)
+        if ($MainHwnd -eq [IntPtr]::Zero) { return $null }
+        return Find-UiaElement -Driver $driver -Window $MainHwnd `
+            -Where { param($element) ([string]$element.Current.AutomationId) -eq $Id }
+    }
 
-                function Wait-ElementById {
-                    param([IntPtr]$MainHwnd, [string]$Id, [int]$Seconds = 30)
-                    $until = [DateTime]::UtcNow.AddSeconds($Seconds)
-                    while ([DateTime]::UtcNow -lt $until) {
-                        $element = Find-ElementById $MainHwnd $Id
-                        if ($null -ne $element) { return $element }
-                        Start-Sleep -Milliseconds 300
-                    }
-                    throw "element not reachable through the UIA tree: $Id"
-                }
+    function Wait-ElementById {
+        param([IntPtr]$MainHwnd, [string]$Id, [int]$Seconds = 30)
+        return Wait-UiaElement -Driver $driver -Window $MainHwnd -TimeoutSeconds $Seconds `
+            -Description "element '$Id' reachable through the UIA tree" `
+            -Where { param($element) ([string]$element.Current.AutomationId) -eq $Id }
+    }
 
-                function Invoke-ButtonById {
-                    param([IntPtr]$MainHwnd, [string]$Id)
-                    $button = Wait-ElementById $MainHwnd $Id
-                    if (-not $button.Current.IsEnabled) { throw "button is disabled: $Id" }
-                    ($button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
-                }
+    function Invoke-ButtonById {
+        param([IntPtr]$MainHwnd, [string]$Id, [int]$Seconds = 30)
+        $button = Wait-ElementById $MainHwnd $Id -Seconds $Seconds
+        Invoke-UiaElement -Element $button
+    }
 
-                # Any app MessageBox during casting is an unexpected failure (the mid-session
-                # outage surfaces as the stale notice, never a dialog): fail with its real text.
-                function Read-AppDialogLines {
-                    $dialogHwnd = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
-                    if ($dialogHwnd -eq [IntPtr]::Zero) { return $null }
-                    return (Read-MessageBoxText $dialogHwnd)
-                }
+    # Any app MessageBox during casting is an unexpected failure (the mid-session outage
+    # surfaces as the stale notice, never a dialog): fail with its real text.
+    function Read-AppDialogLines {
+        $dialogHwnd = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
+        if ($dialogHwnd -eq [IntPtr]::Zero) { return $null }
+        return (Read-MessageBoxText $dialogHwnd)
+    }
 
-                function Get-CastingRowIds {
-                    param([IntPtr]$MainHwnd)
-                    $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
-                    $ids = @()
-                    if ($null -eq $live) { return ,$ids }
-                    foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-                        $id = [string]$element.Current.AutomationId
-                        if ($id -like 'CastingRow:*') { $ids += $id.Substring('CastingRow:'.Length) }
-                    }
-                    return ,$ids
-                }
+    function Get-CastingRowIds {
+        param([IntPtr]$MainHwnd)
+        $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
+        $ids = @()
+        if ($null -eq $live) { return ,$ids }
+        foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+            $id = [string]$element.Current.AutomationId
+            if ($id -like 'CastingRow:*') { $ids += $id.Substring('CastingRow:'.Length) }
+        }
+        return ,$ids
+    }
 
-                # Settles when the row set is stable across two reads and satisfies the
-                # membership predicate; every call re-walks because filter toggles rebuild rows.
-                function Wait-CastingRows {
-                    param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
-                    $previous = ''
-                    while ([DateTime]::UtcNow -lt $deadline) {
-                        $ids = Get-CastingRowIds $MainHwnd
-                        $joined = ($ids | Sort-Object) -join '|'
-                        if ($joined -ne '' -and $joined -eq $previous -and (& $Predicate $ids)) { return ,$ids }
-                        $previous = $joined
-                        $failureLines = Read-AppDialogLines
-                        if ($null -ne $failureLines) { throw ('unexpected casting failure dialog: ' + ($failureLines -join ' | ')) }
-                        Start-Sleep -Milliseconds 400
-                    }
-                    throw 'casting rows never settled into the expected state.'
-                }
+    # Settles when the sorted row set is identical across two reads and satisfies the
+    # membership predicate; every read re-walks because filter toggles rebuild rows.
+    function Wait-CastingRows {
+        param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
+        return Wait-UiaCondition -Driver $driver -PollMilliseconds 400 -RequiredReads 2 `
+            -Description 'the casting rows to settle into the expected state' `
+            -StableKey { param($ids) (@($ids | Sort-Object) -join '|') } `
+            -Probe {
+            $ids = Get-CastingRowIds $MainHwnd
+            if ($ids.Count -eq 0 -or -not (& $Predicate $ids)) { return @() }
+            return ,$ids
+        } -StateOf {
+            param($value)
+            if ($null -eq $value -or @($value).Count -eq 0) { 'no casting rows' } else { 'casting rows: ' + (@($value | Sort-Object) -join ', ') }
+        } -EachPoll {
+            $failureLines = Read-AppDialogLines
+            if ($null -ne $failureLines) { throw ('unexpected casting failure dialog: ' + ($failureLines -join ' | ')) }
+        }
+    }
 
-                function Get-RoleRowIds {
-                    param([IntPtr]$MainHwnd)
-                    $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
-                    $ids = @()
-                    if ($null -eq $live) { return ,$ids }
-                    foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-                        $id = [string]$element.Current.AutomationId
-                        if ($id -like 'CastingRoleRow:*') { $ids += $id }
-                    }
-                    return ,$ids
-                }
+    function Get-RoleRowIds {
+        param([IntPtr]$MainHwnd)
+        $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
+        $ids = @()
+        if ($null -eq $live) { return ,$ids }
+        foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+            $id = [string]$element.Current.AutomationId
+            if ($id -like 'CastingRoleRow:*') { $ids += $id }
+        }
+        return ,$ids
+    }
 
-                function Get-RoleRowState {
-                    param([IntPtr]$MainHwnd, [string]$RoleAutoId)
-                    $row = Find-ElementById $MainHwnd $RoleAutoId
-                    if ($null -eq $row) { return $null }
-                    $assignCondition = New-Object System.Windows.Automation.PropertyCondition(
-                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRoleAssignment')
-                    $assign = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $assignCondition)
-                    $problemCondition = New-Object System.Windows.Automation.PropertyCondition(
-                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRoleProblem')
-                    $problem = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $problemCondition)
-                    $comboCondition = New-Object System.Windows.Automation.PropertyCondition(
-                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRolePreference')
-                    $combo = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $comboCondition)
-                    $preference = ''
-                    if ($null -ne $combo) {
-                        try {
-                            $selection = $combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
-                            if ($selection.Count -ge 1) { $preference = [string]$selection[0].Current.Name }
-                        } catch { $preference = '' }
-                    }
-                    return [ordered]@{
-                        assignment = $(if ($null -ne $assign) { [string]$assign.Current.Name } else { '' })
-                        problem = $(if ($null -ne $problem) { [string]$problem.Current.Name } else { '' })
-                        preference = $preference
-                    }
-                }
+    function Get-RoleRowState {
+        param([IntPtr]$MainHwnd, [string]$RoleAutoId)
+        $row = Find-ElementById $MainHwnd $RoleAutoId
+        if ($null -eq $row) { return $null }
+        $assignCondition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRoleAssignment')
+        $assign = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $assignCondition)
+        $problemCondition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRoleProblem')
+        $problem = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $problemCondition)
+        $comboCondition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRolePreference')
+        $combo = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $comboCondition)
+        $preference = ''
+        if ($null -ne $combo) {
+            try {
+                $selection = $combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
+                if ($selection.Count -ge 1) { $preference = [string]$selection[0].Current.Name }
+            } catch { $preference = '' }
+        }
+        return [ordered]@{
+            assignment = $(if ($null -ne $assign) { [string]$assign.Current.Name } else { '' })
+            problem = $(if ($null -ne $problem) { [string]$problem.Current.Name } else { '' })
+            preference = $preference
+        }
+    }
 
-                function Wait-RoleAssignment {
-                    param([IntPtr]$MainHwnd, [string]$RoleAutoId, [string]$Expected)
-                    $until = [DateTime]::UtcNow.AddSeconds(15)
-                    $last = ''
-                    while ([DateTime]::UtcNow -lt $until) {
-                        $state = Get-RoleRowState $MainHwnd $RoleAutoId
-                        $last = [string]$state.assignment
-                        if ($last -eq $Expected) { return $last }
-                        Start-Sleep -Milliseconds 300
-                    }
-                    throw "role '$RoleAutoId' assignment never became '$Expected' (last: '$last')."
-                }
+    function Wait-RoleAssignment {
+        param([IntPtr]$MainHwnd, [string]$RoleAutoId, [string]$Expected)
+        $last = @{ assignment = '' }
+        return Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -TimeoutSeconds 15 `
+            -Description "role '$RoleAutoId' assignment to become '$Expected'" `
+            -Probe {
+            $state = Get-RoleRowState $MainHwnd $RoleAutoId
+            $last.assignment = if ($null -ne $state) { [string]$state.assignment } else { '' }
+            if ($last.assignment -eq $Expected) { $last.assignment } else { $null }
+        } -StateOf {
+            param($value)
+            "assignment '$($last.assignment)'"
+        }
+    }
 
-                # Role rows are containers of a single-select ListBox with no checkbox: climb
-                # from the labeled row to the first ancestor carrying SelectionItemPattern.
-                function Select-RoleRow {
-                    param([IntPtr]$MainHwnd, [string]$RoleAutoId)
-                    $row = Wait-ElementById $MainHwnd $RoleAutoId
-                    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
-                    $node = $row
-                    for ($depth = 0; $depth -lt 10 -and $null -ne $node; $depth++) {
-                        try {
-                            ($node.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
-                            return
-                        } catch {
-                            $node = $walker.GetParent($node)
-                        }
-                    }
-                    throw "no selectable container found for role row $RoleAutoId"
-                }
+    # Role rows are containers of a single-select ListBox with no checkbox: climb
+    # from the labeled row to the first ancestor carrying SelectionItemPattern.
+    function Select-RoleRow {
+        param([IntPtr]$MainHwnd, [string]$RoleAutoId)
+        $row = Wait-ElementById $MainHwnd $RoleAutoId
+        Select-UiaItem -Element $row -ClimbParent
+    }
 
-                function Wait-PickerTitle {
-                    param([IntPtr]$MainHwnd, [string]$RoleDisplayName)
-                    if (-not $RoleDisplayName) { throw 'picker title wait needs a nonempty role display name.' }
-                    $until = [DateTime]::UtcNow.AddSeconds(10)
-                    while ([DateTime]::UtcNow -lt $until) {
-                        $title = Find-ElementById $MainHwnd 'CastingPickerTitle'
-                        if ($null -ne $title -and ([string]$title.Current.Name).Contains($RoleDisplayName)) {
-                            return [string]$title.Current.Name
-                        }
-                        Start-Sleep -Milliseconds 300
-                    }
-                    throw "picker title never named the role '$RoleDisplayName'."
-                }
+    function Wait-PickerTitle {
+        param([IntPtr]$MainHwnd, [string]$RoleDisplayName)
+        if (-not $RoleDisplayName) { throw 'picker title wait needs a nonempty role display name.' }
+        $last = @{ name = '' }
+        return Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -TimeoutSeconds 10 `
+            -Description "the picker title naming role '$RoleDisplayName'" `
+            -Probe {
+            $title = Find-ElementById $MainHwnd 'CastingPickerTitle'
+            $last.name = if ($null -ne $title) { [string]$title.Current.Name } else { '' }
+            if ($last.name.Contains($RoleDisplayName)) { $last.name } else { $null }
+        } -StateOf {
+            param($value)
+            "title '$($last.name)'"
+        }
+    }
 
-                function Get-CastingRowState {
-                    param([IntPtr]$MainHwnd, [string]$VoiceId)
-                    $row = Find-ElementById $MainHwnd "CastingRow:$VoiceId"
-                    if ($null -eq $row) { return $null }
-                    $selectCondition = New-Object System.Windows.Automation.PropertyCondition(
-                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowSelect')
-                    $checkbox = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
-                    return [ordered]@{
-                        present = $true
-                        rowName = [string]$row.Current.Name
-                        checkboxPresent = ($null -ne $checkbox)
-                        checkboxEnabled = ($null -ne $checkbox -and $checkbox.Current.IsEnabled)
-                        checked = ($null -ne $checkbox -and [string]($checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState) -eq 'On')
-                    }
-                }
+    function Get-CastingRowState {
+        param([IntPtr]$MainHwnd, [string]$VoiceId)
+        $row = Find-ElementById $MainHwnd "CastingRow:$VoiceId"
+        if ($null -eq $row) { return $null }
+        $selectCondition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowSelect')
+        $checkbox = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
+        return [ordered]@{
+            present = $true
+            rowName = [string]$row.Current.Name
+            checkboxPresent = ($null -ne $checkbox)
+            checkboxEnabled = ($null -ne $checkbox -and $checkbox.Current.IsEnabled)
+            checked = ($null -ne $checkbox -and (Get-UiaToggleState -Element $checkbox) -eq 'On')
+        }
+    }
 
-                function Invoke-CastingRowSelect {
-                    param([IntPtr]$MainHwnd, [string]$VoiceId)
-                    $row = Wait-ElementById $MainHwnd "CastingRow:$VoiceId"
-                    $selectCondition = New-Object System.Windows.Automation.PropertyCondition(
-                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowSelect')
-                    $checkbox = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
-                    if ($null -eq $checkbox) { throw "select control not found in casting row $VoiceId" }
-                    if (-not $checkbox.Current.IsEnabled) { throw "select control is disabled for casting row $VoiceId" }
-                    ($checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)).Toggle()
-                }
+    function Invoke-CastingRowSelect {
+        param([IntPtr]$MainHwnd, [string]$VoiceId)
+        $row = Wait-ElementById $MainHwnd "CastingRow:$VoiceId"
+        $selectCondition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowSelect')
+        $checkbox = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
+        if ($null -eq $checkbox) { throw "select control not found in casting row $VoiceId" }
+        if (-not $checkbox.Current.IsEnabled) { throw "select control is disabled for casting row $VoiceId" }
+        [void](Set-UiaToggle -Element $checkbox -Want $true)
+    }
 
-                # The reserved-voice refusal has two surfaces: the disabled select control, and
-                # the view model's restore when a container-level selection still slips
-                # through. Both attempts and the post-state are recorded.
-                function Attempt-SelectReservedRow {
-                    param([IntPtr]$MainHwnd, [string]$VoiceId)
-                    $row = Wait-ElementById $MainHwnd "CastingRow:$VoiceId"
-                    $selectCondition = New-Object System.Windows.Automation.PropertyCondition(
-                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowSelect')
-                    $checkbox = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
-                    $result = [ordered]@{
-                        voiceId = $VoiceId
-                        checkboxPresent = ($null -ne $checkbox)
-                        checkboxDisabled = ($null -ne $checkbox -and -not $checkbox.Current.IsEnabled)
-                        toggleThrew = $false
-                        toggleError = ''
-                        containerSelectAttempted = $false
-                    }
-                    if ($null -eq $checkbox) { return $result }
-                    try {
-                        ($checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)).Toggle()
-                        Start-Sleep -Milliseconds 400
-                    } catch {
-                        $result.toggleThrew = $true
-                        $result.toggleError = $_.Exception.GetType().Name + ': ' + [string]$_.Exception.Message
-                    }
-                    $walker = [System.Windows.Automation.TreeWalker]::ControlViewWalker
-                    $node = $walker.GetParent($row)
-                    for ($depth = 0; $depth -lt 10 -and $null -ne $node; $depth++) {
-                        try {
-                            ($node.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
-                            $result.containerSelectAttempted = $true
-                            break
-                        } catch {
-                            $node = $walker.GetParent($node)
-                        }
-                    }
-                    Start-Sleep -Milliseconds 600
-                    return $result
-                }
+    # The reserved-voice refusal has two surfaces: the disabled select control, and
+    # the view model's restore when a container-level selection still slips
+    # through. Both attempts and the post-state are recorded.
+    function Attempt-SelectReservedRow {
+        param([IntPtr]$MainHwnd, [string]$VoiceId)
+        $row = Wait-ElementById $MainHwnd "CastingRow:$VoiceId"
+        $selectCondition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowSelect')
+        $checkbox = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
+        $result = [ordered]@{
+            voiceId = $VoiceId
+            checkboxPresent = ($null -ne $checkbox)
+            checkboxDisabled = ($null -ne $checkbox -and -not $checkbox.Current.IsEnabled)
+            toggleThrew = $false
+            toggleError = ''
+            containerSelectAttempted = $false
+        }
+        if ($null -eq $checkbox) { return $result }
+        try {
+            [void](Set-UiaToggle -Element $checkbox -Want $true)
+            Wait-UiaSettle -Driver $driver -Milliseconds 400 -Reason 'reserved-voice toggle settle'
+        } catch {
+            $result.toggleThrew = $true
+            $result.toggleError = $_.Exception.GetType().Name + ': ' + [string]$_.Exception.Message
+        }
+        try {
+            Select-UiaItem -Element $row -ClimbParent
+            $result.containerSelectAttempted = $true
+        } catch { }
+        Wait-UiaSettle -Driver $driver -Milliseconds 600 -Reason 'reserved-voice restore settle'
+        return $result
+    }
 
-                function Set-FilterToggle {
-                    param([IntPtr]$MainHwnd, [string]$AutomationId, [bool]$Want)
-                    $checkbox = Wait-ElementById $MainHwnd $AutomationId
-                    $toggle = $checkbox.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-                    if (([string]$toggle.Current.ToggleState -eq 'On') -ne $Want) {
-                        $toggle.Toggle()
-                        Start-Sleep -Milliseconds 400
-                    }
-                }
+    function Set-FilterToggle {
+        param([IntPtr]$MainHwnd, [string]$AutomationId, [bool]$Want)
+        $checkbox = Wait-ElementById $MainHwnd $AutomationId
+        $before = Get-UiaToggleState -Element $checkbox
+        [void](Set-UiaToggle -Element $checkbox -Want $Want)
+        if ($before -ne (Get-UiaToggleState -Element $checkbox)) {
+            Wait-UiaSettle -Driver $driver -Milliseconds 400 -Reason 'accent filter rebuild settle'
+        }
+    }
 
-                function Read-ReadinessText {
-                    param([IntPtr]$MainHwnd)
-                    $element = Find-ElementById $MainHwnd 'CastingReadiness'
-                    if ($null -eq $element) { return '' }
-                    return [string]$element.Current.Name
-                }
+    function Read-ReadinessText {
+        param([IntPtr]$MainHwnd)
+        $element = Find-ElementById $MainHwnd 'CastingReadiness'
+        if ($null -eq $element) { return '' }
+        return [string]$element.Current.Name
+    }
 
-                function Read-StaleNotice {
-                    param([IntPtr]$MainHwnd)
-                    $element = Find-ElementById $MainHwnd 'CastingStaleNotice'
-                    if ($null -eq $element) { return '' }
-                    return [string]$element.Current.Name
-                }
+    function Read-StaleNotice {
+        param([IntPtr]$MainHwnd)
+        $element = Find-ElementById $MainHwnd 'CastingStaleNotice'
+        if ($null -eq $element) { return '' }
+        return [string]$element.Current.Name
+    }
 
-                function Wait-ReadinessText {
-                    param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
-                    while ([DateTime]::UtcNow -lt $deadline) {
-                        $text = Read-ReadinessText $MainHwnd
-                        if (& $Predicate $text) { return $text }
-                        $failureLines = Read-AppDialogLines
-                        if ($null -ne $failureLines) { throw ('unexpected failure dialog while waiting on readiness: ' + ($failureLines -join ' | ')) }
-                        Start-Sleep -Milliseconds 400
-                    }
-                    throw "readiness never reached the expected state (last: '$(Read-ReadinessText $MainHwnd)')."
-                }
+    function Wait-ReadinessText {
+        param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
+        $last = @{ text = '' }
+        return Wait-UiaCondition -Driver $driver -PollMilliseconds 400 `
+            -Description 'the casting readiness text to reach the expected state' `
+            -Probe {
+            $last.text = Read-ReadinessText $MainHwnd
+            if (& $Predicate $last.text) { $last.text } else { $null }
+        } -StateOf {
+            param($value)
+            "readiness '$($last.text)'"
+        } -EachPoll {
+            $failureLines = Read-AppDialogLines
+            if ($null -ne $failureLines) { throw ('unexpected failure dialog while waiting on readiness: ' + ($failureLines -join ' | ')) }
+        }
+    }
 
-                # The character's preference editor: expand the row's combo, pick by name,
-                # collapse. The popup realizes its items only while expanded.
-                function Set-RolePreference {
-                    param([IntPtr]$MainHwnd, [string]$RoleAutoId, [string]$Choice)
-                    $row = Wait-ElementById $MainHwnd $RoleAutoId
-                    $comboCondition = New-Object System.Windows.Automation.PropertyCondition(
-                        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRolePreference')
-                    $combo = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $comboCondition)
-                    if ($null -eq $combo) { throw "preference combo not found in $RoleAutoId" }
-                    $expand = $combo.GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern)
-                    $expand.Expand()
-                    Start-Sleep -Milliseconds 400
-                    try {
-                        $nameCondition = New-Object System.Windows.Automation.PropertyCondition(
-                            [System.Windows.Automation.AutomationElement]::NameProperty, $Choice)
-                        $item = $combo.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
-                        if ($null -eq $item) { throw "preference choice '$Choice' not offered in $RoleAutoId" }
-                        ($item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern)).Select()
-                    } finally {
-                        Start-Sleep -Milliseconds 300
-                        try { $expand.Collapse() } catch { }
-                    }
-                }
+    # The character's preference editor: expand the row's combo, pick by name,
+    # collapse. The popup realizes its items only while expanded.
+    function Set-RolePreference {
+        param([IntPtr]$MainHwnd, [string]$RoleAutoId, [string]$Choice)
+        $row = Wait-ElementById $MainHwnd $RoleAutoId
+        $comboCondition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRolePreference')
+        $combo = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $comboCondition)
+        if ($null -eq $combo) { throw "preference combo not found in $RoleAutoId" }
+        Set-UiaExpanded -Element $combo
+        Wait-UiaSettle -Driver $driver -Milliseconds 400 -Reason 'preference popup realization settle'
+        try {
+            $nameCondition = New-Object System.Windows.Automation.PropertyCondition(
+                [System.Windows.Automation.AutomationElement]::NameProperty, $Choice)
+            $item = $combo.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
+            if ($null -eq $item) { throw "preference choice '$Choice' not offered in $RoleAutoId" }
+            Select-UiaItem -Element $item
+        } finally {
+            Wait-UiaSettle -Driver $driver -Milliseconds 300 -Reason 'preference collapse settle'
+            try { Set-UiaExpanded -Element $combo -Collapse } catch { }
+        }
+    }
 
                 # The control file the staged dispatcher reads per one-shot worker spawn: the
                 # outage path flips it mid-session, product code untouched.
@@ -1842,92 +1759,151 @@ namespace StoneTextSmoke
                     Add-EvidenceStep -Steps $steps -Step (@{ step = $StepName; mode = $Mode })
                 }
 
+    # The catalog as the real one-shot worker serves it: the request line goes over the same
+    # JSON-lines stdin/stdout protocol the application speaks, to the same staged interpreter
+    # and worker script the launched app uses.
+    function Invoke-EdgeCatalogProbe {
+        param([string]$AppDir, [int]$Seconds = 180)
+        $startInfo = New-Object System.Diagnostics.ProcessStartInfo
+        $startInfo.FileName = (Join-Path $AppDir 'runtime/edge/python.exe')
+        $startInfo.Arguments = '-I -X utf8 "workers\edge\worker.py"'
+        $startInfo.WorkingDirectory = $AppDir
+        $startInfo.UseShellExecute = $false
+        $startInfo.RedirectStandardInput = $true
+        $startInfo.RedirectStandardOutput = $true
+        $startInfo.RedirectStandardError = $true
+        $startInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
+        $startInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+        $probeProcess = [System.Diagnostics.Process]::Start($startInfo)
+        try {
+            # One aggregate wall deadline for the whole protocol pump; the driver owns the
+            # arithmetic, and each blocking read is bounded by what remains of it.
+            $probeDeadline = Get-UiaWaitDeadline -Driver $driver -TimeoutSeconds $Seconds
+            $readLine = {
+                param([System.Diagnostics.Process]$Process, [DateTime]$Limit)
+                $remaining = [int]($Limit - [DateTime]::UtcNow).TotalMilliseconds
+                if ($remaining -le 0) { throw 'edge catalog probe timed out reading the protocol stream.' }
+                $task = $Process.StandardOutput.ReadLineAsync()
+                if (-not $task.Wait($remaining)) { throw 'edge catalog probe timed out reading the protocol stream.' }
+                return $task.Result
+            }
+            $handshake = & $readLine $probeProcess $probeDeadline
+            if ($handshake -notmatch '"event":\s*"started"') { throw "edge catalog probe handshake unexpected: $handshake" }
+            $probeProcess.StandardInput.WriteLine('{"protocol":1,"id":"smoke-catalog","op":"catalog"}')
+            $probeProcess.StandardInput.Flush()
+            while ($true) {
+                $line = & $readLine $probeProcess $probeDeadline
+                $event = $line | ConvertFrom-Json
+                if ($event.event -eq 'done') {
+                    $voices = @($event.voices)
+                    $available = @($voices | Where-Object { ($null -eq $_.Status) -or ($_.Status -eq 'GA') } | ForEach-Object { [string]$_.ShortName })
+                    return [ordered]@{
+                        voiceCount = $voices.Count
+                        availableCount = $available.Count
+                        availableShortNames = $available
+                        sourceRevision = [string]$event.source_revision
+                    }
+                }
+                if ($event.event -eq 'error') { throw "edge catalog probe failed: $($event.category): $($event.message)" }
+            }
+        } finally {
+            try {
+                $probeProcess.StandardInput.Close()
+                if (-not $probeProcess.WaitForExit(15000)) { $probeProcess.Kill() }
+            } catch { }
+            $probeProcess.Dispose()
+        }
+    }
+
 
     try {
         switch ($job.Scenario) {
             { $_ -in 'ConfigFailure', 'SecondCopy' } {
-                $window = Wait-ForDialog $pidCondition
-                if ($null -eq $window) { throw 'No error dialog appeared.' }
+                $window = Wait-UiaDialog -Driver $driver
                 $text = $window.Current.Name
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'error-window-text'; text = $text })
                 $tag = if ($job.Scenario -eq 'ConfigFailure') { 'config-failure-dialog' } else { 'second-copy-refusal' }
-                Save-Shot $window $tag
+                Save-UiaScreenshot -Driver $driver -Element $window -Name $tag
                 Invoke-OkButton $window
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'ok-clicked' })
             }
             'ImportInteraction' {
-                $mainNameCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'StoneText')
-                $mainCondition = New-Object System.Windows.Automation.AndCondition($pidCondition, $mainNameCondition)
-                $window = Wait-ForWindow $mainCondition
-                if ($null -eq $window) { throw 'Main window did not appear.' }
-                Save-Shot $window 'main-window-empty'
+                $window = Get-MainWindow
+                Save-UiaScreenshot -Driver $driver -Element $window -Name 'main-window-empty'
 
                 # Real user path: click Import EPUB…, then double-click the fixture in the
                 # OS file picker. UIA root-children cannot see the picker (an owned window);
                 # discovery goes through Win32 and interaction through its own UIA provider.
-                $buttonCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
-                $button = $window.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $buttonCondition)
-                if ($null -eq $button) { throw 'Import button not found.' }
-                ($button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+                $button = Wait-UiaElement -Driver $driver -Window $window -ControlType ([System.Windows.Automation.ControlType]::Button) `
+                    -Description 'the Import button in the main window'
+                Invoke-UiaElement -Element $button
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'import-button-invoked' })
 
-                $dialogHwnd = [IntPtr]::Zero
-                while ([DateTime]::UtcNow -lt $deadline -and $dialogHwnd -eq [IntPtr]::Zero) {
-                    Start-Sleep -Milliseconds 250
-                    $dialogHwnd = [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId)
-                }
-                if ($dialogHwnd -eq [IntPtr]::Zero) { throw 'Open file dialog did not appear.' }
+                $dialogHwnd = [IntPtr](Wait-UiaCondition -Driver $driver `
+                        -Description "the 'Import EPUB' file dialog of process $($job.ProcessId)" `
+                        -Probe {
+                        $handle = [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId)
+                        if ($handle -eq [IntPtr]::Zero) { $null } else { $handle }
+                    } -StateOf {
+                        param($value)
+                        if ($null -eq $value) { 'file dialog not open' } else { 'file dialog open' }
+                    })
                 $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($dialogHwnd)
-                Save-Shot $dialog 'file-dialog'
+                Save-UiaScreenshot -Driver $driver -Element $dialog -Name 'file-dialog'
 
                 # Double-click the fixture in the shell view: the provider-side invoke is the
                 # dialog's own accept path; native message synthesis does not reach it.
                 $itemCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
-                $item = $null
-                while ([DateTime]::UtcNow -lt $deadline -and -not $item) {
-                    foreach ($candidate in $dialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)) {
-                        $name = $candidate.Current.Name
-                        if ($name -eq 'fixture' -or $name -eq 'fixture.epub') { $item = $candidate; break }
+                $item = Wait-UiaCondition -Driver $driver -Description "the 'fixture.epub' item in the file dialog" `
+                    -Probe {
+                    $liveDialog = [System.Windows.Automation.AutomationElement]::FromHandle($dialogHwnd)
+                    $match = $null
+                    foreach ($candidate in $liveDialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)) {
+                        $candidateName = $candidate.Current.Name
+                        if ($candidateName -eq 'fixture' -or $candidateName -eq 'fixture.epub') { $match = $candidate; break }
                     }
-                    if (-not $item) { Start-Sleep -Milliseconds 250 }
+                    $match
+                } -StateOf {
+                    param($value)
+                    if ($null -eq $value) { 'no fixture list item' } else { Get-UiaElementState -Element $value }
                 }
-                if ($null -eq $item) { throw 'Fixture item not found in the file dialog.' }
-                ($item.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+                Invoke-UiaElement -Element $item
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'fixture-invoked'; name = $item.Current.Name })
 
                 # The dialog must close. If a visible error MessageBox appears instead, the
                 # import failed: surface its text.
-                while ([DateTime]::UtcNow -lt $deadline -and [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId) -ne [IntPtr]::Zero) {
-                    Start-Sleep -Milliseconds 250
-                }
-                if ([StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId) -ne [IntPtr]::Zero) { throw 'File dialog did not close after accepting the fixture.' }
-                $failureDialog = Wait-ForDialog $pidCondition -Seconds 5
+                Wait-UiaCondition -Driver $driver -Description 'the file dialog to close after accepting the fixture' `
+                    -Probe { [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId) -eq [IntPtr]::Zero } `
+                    -StateOf { param($value) if ($value) { 'file dialog closed' } else { 'file dialog still open' } }
+                $failureDialog = Wait-UiaDialog -Driver $driver -TimeoutSeconds 5 -Optional
                 if ($null -ne $failureDialog) {
                     $textCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
                     $lines = @()
                     foreach ($t in $failureDialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) { $lines += $t.Current.Name }
-                    Save-Shot $failureDialog 'import-failure-dialog'
+                    Save-UiaScreenshot -Driver $driver -Element $failureDialog -Name 'import-failure-dialog'
                     throw ('Import failed in the UI: ' + ($lines -join ' | '))
                 }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'file-dialog-accepted' })
 
-                # A 12-chapter fixture renders exactly 10 edge rows. Poll through the saved
-                # window handle: a root-children re-scan is unreliable after the owned dialog
-                # episode, while handle-based element access reads the live subtree.
+                # A 12-chapter fixture renders exactly 10 edge rows. Every poll reads through the
+                # saved window handle: a root-children re-scan is unreliable after the owned
+                # dialog episode, while handle-based element access reads the live subtree.
                 $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
                 $checkBoxCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
-                $boxes = $null
-                $lastCount = -1
-                while ([DateTime]::UtcNow -lt $deadline) {
-                    $window = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
-                    if ($null -ne $window) {
-                        $found = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition)
-                        $lastCount = $found.Count
-                        if ($lastCount -eq 10) { $boxes = $found; break }
-                    }
-                    Start-Sleep -Milliseconds 250
+                $lastCount = @{ count = 0 }
+                $boxes = Wait-UiaCondition -Driver $driver -Description '10 edge chapter checkboxes' -Optional -Probe {
+                    $liveWindow = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
+                    if ($null -eq $liveWindow) { $lastCount.count = 0; return @() }
+                    $found = @($liveWindow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition))
+                    $lastCount.count = $found.Count
+                    if ($found.Count -eq 10) { return ,$found }
+                    return @()
+                } -StateOf {
+                    param($value)
+                    "checkbox count $($lastCount.count), expected 10"
                 }
                 if ($null -eq $boxes) {
+                    $window = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
                     $types = @{}
                     $everything = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
                     foreach ($element in $everything) {
@@ -1935,50 +1911,55 @@ namespace StoneTextSmoke
                         if (-not $types.ContainsKey($t)) { $types[$t] = 0 }
                         $types[$t] = $types[$t] + 1
                     }
-                    Save-Shot $window 'edge-rows-failure'
+                    Save-UiaScreenshot -Driver $driver -Element $window -Name 'edge-rows-failure'
                     $summary = ($types.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' '
-                    throw "Edge rows did not render as 10 checkboxes (last count $lastCount). Controls: $summary"
+                    throw "Edge rows did not render as 10 checkboxes (last count $($lastCount.count)). Controls: $summary"
                 }
                 $names = @()
                 foreach ($box in $boxes) { $names += $box.Current.Name }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'edge-rows'; count = $boxes.Count; names = $names })
-                Save-Shot $window 'edge-rows'
+                Save-UiaScreenshot -Driver $driver -Element $window -Name 'edge-rows'
 
                 # Every row starts included; the toggles switch exactly the requested rows off.
                 foreach ($box in $boxes) {
-                    $state = [string]($box.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)
+                    $state = Get-UiaToggleState -Element $box
                     if ($state -ne 'On') { throw "Edge row '$($box.Current.Name)' did not start included (state: $state)." }
                 }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'edge-rows-initially-included' })
 
                 foreach ($index in @($job.ToggleRows)) {
-                    $toggle = $boxes[$index].GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-                    $toggle.Toggle()
-                    Start-Sleep -Milliseconds 200
+                    [void](Set-UiaToggle -Element $boxes[$index] -Want $false)
+                    Wait-UiaSettle -Driver $driver -Milliseconds 200 -Reason 'chapter toggle settle'
                 }
 
                 $expectedOff = @{}
                 foreach ($index in @($job.ToggleRows)) { $expectedOff[[int]$index] = $true }
-                for ($attempt = 0; $attempt -lt 5; $attempt++) {
+                $lastMismatches = @{ value = @() }
+                $verified = Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -TimeoutSeconds 5 -Optional `
+                    -Description 'the checkbox states after toggling' `
+                    -Probe {
                     $mismatches = @()
                     for ($index = 0; $index -lt $boxes.Count; $index++) {
-                        $state = [string]($boxes[$index].GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)
+                        $state = Get-UiaToggleState -Element $boxes[$index]
                         $want = if ($expectedOff.ContainsKey($index)) { 'Off' } else { 'On' }
                         if ($state -ne $want) { $mismatches += "row $index ('$($boxes[$index].Current.Name)') is $state, expected $want" }
                     }
-                    if ($mismatches.Count -eq 0) { break }
-                    Start-Sleep -Milliseconds 300
+                    $lastMismatches.value = $mismatches
+                    $mismatches.Count -eq 0
+                } -StateOf {
+                    param($value)
+                    if ($value) { 'all checkbox states match' } else { $lastMismatches.value -join '; ' }
                 }
-                if ($mismatches.Count -gt 0) { throw ("Checkbox states wrong after toggling: " + ($mismatches -join '; ')) }
+                if ($null -eq $verified) { throw ("Checkbox states wrong after toggling: " + ($lastMismatches.value -join '; ')) }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'toggle-states-verified'; toggledOff = @($job.ToggleRows) })
-                Save-Shot $window 'edge-rows-toggled'
+                Save-UiaScreenshot -Driver $driver -Element $window -Name 'edge-rows-toggled'
 
-                ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
+                Close-UiaWindow -Element $window
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
             }
             'BookAnalysis' {
                 $window = Get-MainWindow
-                Save-Shot $window 'analysis-main-window-empty'
+                Save-UiaScreenshot -Driver $driver -Element $window -Name 'analysis-main-window-empty'
                 Import-EpubThroughPicker $window $job.BookStem
 
                 $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
@@ -1988,26 +1969,30 @@ namespace StoneTextSmoke
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'edge-rows'; count = $boxes.Count; names = $names })
 
                 foreach ($index in @($job.ToggleRows)) {
-                    $toggle = $boxes[$index].GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern)
-                    $toggle.Toggle()
-                    Start-Sleep -Milliseconds 200
+                    [void](Set-UiaToggle -Element $boxes[$index] -Want $false)
+                    Wait-UiaSettle -Driver $driver -Milliseconds 200 -Reason 'chapter toggle settle'
                 }
                 $expectedOff = @{}
                 foreach ($index in @($job.ToggleRows)) { $expectedOff[[int]$index] = $true }
-                $mismatches = @()
-                for ($attempt = 0; $attempt -lt 5; $attempt++) {
+                $lastMismatches = @{ value = @() }
+                $verified = Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -TimeoutSeconds 5 -Optional `
+                    -Description 'the excluded chapter toggles to settle' `
+                    -Probe {
                     $mismatches = @()
                     for ($index = 0; $index -lt $boxes.Count; $index++) {
-                        $state = [string]($boxes[$index].GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState)
+                        $state = Get-UiaToggleState -Element $boxes[$index]
                         $want = if ($expectedOff.ContainsKey($index)) { 'Off' } else { 'On' }
                         if ($state -ne $want) { $mismatches += "row $index is $state, expected $want" }
                     }
-                    if ($mismatches.Count -eq 0) { break }
-                    Start-Sleep -Milliseconds 300
+                    $lastMismatches.value = $mismatches
+                    $mismatches.Count -eq 0
+                } -StateOf {
+                    param($value)
+                    if ($value) { 'all chapter toggles match' } else { $lastMismatches.value -join '; ' }
                 }
-                if ($mismatches.Count -gt 0) { throw ('excluded chapter toggles wrong: ' + ($mismatches -join '; ')) }
+                if ($null -eq $verified) { throw ('excluded chapter toggles wrong: ' + ($lastMismatches.value -join '; ')) }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'chapters-excluded'; toggledOff = @($job.ToggleRows) })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'analysis-edge-rows'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'analysis-edge-rows'
 
                 Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
@@ -2017,7 +2002,7 @@ namespace StoneTextSmoke
 
                 # Actual peak analysis work disk, sampled while the model runs: the peak of the
                 # conversion's work tree over the whole run, not the final size mislabeled.
-                # Bounded sampler: one recursive file-size walk every 5 seconds.
+                # One recursive file-size walk every 5 seconds, the same cadence as before.
                 function Measure-WorkDiskBytes {
                     param([string]$Root)
                     $total = 0
@@ -2025,29 +2010,29 @@ namespace StoneTextSmoke
                     return $total
                 }
                 $diskRoot = Join-Path $job.DataRoot 'work'
-                $peakDiskBytes = [int64]0
-                $endDiskBytes = [int64]0
-                $diskSamples = 0
-                $rows = $null
-                $previousRows = ''
-                while ([DateTime]::UtcNow -lt $deadline) {
+                $sampler = @{ peak = [int64]0; end = [int64]0; samples = 0; previousRows = '' }
+                $rows = Wait-UiaCondition -Driver $driver -PollMilliseconds 5000 `
+                    -Description 'the review rows to stabilize after analysis' `
+                    -Probe {
                     $current = Measure-WorkDiskBytes -Root $diskRoot
-                    if ($current -gt $peakDiskBytes) { $peakDiskBytes = $current }
-                    $endDiskBytes = $current
-                    $diskSamples++
+                    if ($current -gt $sampler.peak) { $sampler.peak = $current }
+                    $sampler.end = $current
+                    $sampler.samples++
                     $liveWindow = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
                     if ($null -ne $liveWindow) {
                         $names = Get-ReviewRowsOnce $liveWindow
                         $joined = $names -join "`n"
-                        if ($names.Count -ge 1 -and $joined -eq $previousRows) { $rows = $names; break }
-                        $previousRows = $joined
+                        if ($names.Count -ge 1 -and $joined -eq $sampler.previousRows) { return ,$names }
+                        $sampler.previousRows = $joined
                     }
-                    Start-Sleep -Seconds 5
+                    return @()
+                } -StateOf {
+                    param($value)
+                    "disk samples $($sampler.samples), last rows '$((@($sampler.previousRows -split "`n") | Where-Object { $_ }) -join ' | ')'"
                 }
-                if ($null -eq $rows) { throw 'Review rows never stabilized.' }
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'work-disk'; peakBytes = $peakDiskBytes; endBytes = $endDiskBytes; samples = $diskSamples })
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'work-disk'; peakBytes = $sampler.peak; endBytes = $sampler.end; samples = $sampler.samples })
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-rows'; rows = $rows })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'review-rows'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'review-rows'
 
                 # The review UI must show up to three source-span dialogue samples per row and
                 # state the best-effort attribution limitation next to the review.
@@ -2092,7 +2077,7 @@ namespace StoneTextSmoke
                 Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'RenameReviewButton'
                 $afterRename = Wait-ReviewRows $mainHwnd { param($rows) @($rows | Where-Object { $_.rowId -eq $renameTarget.rowId -and $_.parsed -and $_.parsed.name -eq $newName }).Count -eq 1 }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-after-rename'; renamedId = $renameTarget.characterId; newName = $newName; rows = $afterRename })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'review-after-rename'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'review-after-rename'
 
                 $beforeMerge = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -ge 2 }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-before-merge'; rows = $beforeMerge })
@@ -2106,7 +2091,7 @@ namespace StoneTextSmoke
                 Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'MergeReviewButton'
                 $afterMerge = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -eq ($beforeMerge.Count - 1) }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-after-merge'; mergedIds = @($beforeMerge[0].characterId, $beforeMerge[1].characterId); rows = $afterMerge })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'review-after-merge'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'review-after-merge'
                 $gates = Wait-EditButtonState $mainHwnd $false $false
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'edit-gates-after-merge'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
 
@@ -2114,7 +2099,7 @@ namespace StoneTextSmoke
                 # appeared, and it must still be gone after rename and merge touched the rows.
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'no-rerun-after-edits'; workerGone = (Wait-WorkerPythonGone 15) })
 
-                ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
+                Close-UiaWindow -Element $window
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
             }
             'AnalysisAssets' {
@@ -2129,43 +2114,50 @@ namespace StoneTextSmoke
                 $requiredText = if ($job.AssetsMode -eq 'missing') { 'Missing worker bundle assets' } else { 'failed verification' }
                 # Find, read, and dismiss in one fast pass: the dialog is the expected proof
                 # artifact and must not sit around unread.
-                $lines = @()
-                $dialogHwnd = [IntPtr]::Zero
-                $textUntil = [DateTime]::UtcNow.AddSeconds(240)
-                while ([DateTime]::UtcNow -lt $textUntil) {
-                    $dialogHwnd = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
-                    if ($dialogHwnd -ne [IntPtr]::Zero) {
-                        $lines = Read-MessageBoxText $dialogHwnd
-                        if (($lines -join ' | ') -match [System.Text.RegularExpressions.Regex]::Escape($requiredText)) { break }
-                        if (-not [StoneTextSmoke.DialogNative]::IsWindow($dialogHwnd)) { $dialogHwnd = [IntPtr]::Zero }
+                $dialogState = @{ hwnd = [IntPtr]::Zero; lines = @() }
+                $match = Wait-UiaCondition -Driver $driver -TimeoutSeconds 240 -Optional `
+                    -Description "the failure dialog containing '$requiredText'" `
+                    -Probe {
+                    $handle = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
+                    if ($handle -ne [IntPtr]::Zero) {
+                        $dialogState.lines = Read-MessageBoxText $handle
+                        if (($dialogState.lines -join ' | ') -match [System.Text.RegularExpressions.Regex]::Escape($requiredText)) {
+                            $dialogState.hwnd = $handle
+                            return $handle
+                        }
+                        if (-not [StoneTextSmoke.DialogNative]::IsWindow($handle)) { $handle = [IntPtr]::Zero }
                     }
-                    Start-Sleep -Milliseconds 250
+                    $dialogState.hwnd = [IntPtr]::Zero
+                    return $null
+                } -StateOf {
+                    param($value)
+                    if ($null -eq $value) { "dialog text '$(($dialogState.lines -join ' | '))'" } else { 'matching failure dialog found' }
                 }
-                if ($dialogHwnd -eq [IntPtr]::Zero -or ($lines -join ' | ') -notmatch [System.Text.RegularExpressions.Regex]::Escape($requiredText)) {
+                if ($null -eq $match) {
+                    $lines = @($dialogState.lines)
                     throw ("failure dialog not satisfied '$requiredText'; found='({0})' lastHwnd=0x{1:X} isWindow={2} pidWindows:`n{3}" -f
                         (($lines -join ' | ').Substring(0, [Math]::Min(200, ($lines -join ' | ').Length))),
-                        $dialogHwnd.ToInt64(),
-                        ([StoneTextSmoke.DialogNative]::IsWindow($dialogHwnd)),
+                        $dialogState.hwnd.ToInt64(),
+                        ([StoneTextSmoke.DialogNative]::IsWindow($dialogState.hwnd)),
                         [StoneTextSmoke.DialogNative]::DumpProcessWindows([uint32]$job.ProcessId))
                 }
+                $dialogHwnd = [IntPtr]$match
                 $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($dialogHwnd)
-                Save-Shot $dialog "$($job.EvidenceTag)-dialog"
-                Add-EvidenceStep -Steps $steps -Step (@{ step = 'failure-dialog'; text = ($lines -join ' | ') })
+                Save-UiaScreenshot -Driver $driver -Element $dialog -Name "$($job.EvidenceTag)-dialog"
+                Add-EvidenceStep -Steps $steps -Step (@{ step = 'failure-dialog'; text = ($dialogState.lines -join ' | ') })
                 Invoke-OkButton $dialog
                 # Confirmed dismissal: while the modal lives, the app's UI thread is inside it
                 # and any post-failure state read sees the pre-settle world.
-                $goneUntil = [DateTime]::UtcNow.AddSeconds(10)
-                while ([DateTime]::UtcNow -lt $goneUntil -and [StoneTextSmoke.DialogNative]::IsWindow($dialogHwnd)) {
-                    Invoke-OkButton $dialog
-                    Start-Sleep -Milliseconds 250
-                }
-                if ([StoneTextSmoke.DialogNative]::IsWindow($dialogHwnd)) { throw ('Dialog did not dismiss after OK; pidWindows:`n' + [StoneTextSmoke.DialogNative]::DumpProcessWindows([uint32]$job.ProcessId)) }
+                $dismissed = Wait-UiaWindowClosed -Driver $driver -WindowHandle $dialogHwnd -TimeoutSeconds 10 -Optional `
+                    -Description 'the failure dialog to dismiss after OK' `
+                    -EachPoll { Invoke-OkButton $dialog | Out-Null }
+                if ($null -eq $dismissed) { throw ('Dialog did not dismiss after OK; pidWindows:`n' + [StoneTextSmoke.DialogNative]::DumpProcessWindows([uint32]$job.ProcessId)) }
 
                 # The failed attempt consumed this conversion's one analysis: the Analyze
                 # command stays gated until a fresh import, exactly like success and
                 # cancellation (no partial state, and no second attempt on a spent conversion).
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-gated-after-failure'; gated = (Wait-ButtonDisabled $window 'AnalyzeButton') })
-                ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
+                Close-UiaWindow -Element $window
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
             }
             'AnalysisInterrupt' {
@@ -2181,30 +2173,31 @@ namespace StoneTextSmoke
                     'cancel' {
                         Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$window.Current.NativeWindowHandle)) 'CancelAnalysisButton'
                         Add-EvidenceStep -Steps $steps -Step (@{ step = 'cancel-clicked' })
-                        $lines = @()
-                        $cancelHwnd = [IntPtr]::Zero
-                        $textUntil = [DateTime]::UtcNow.AddSeconds(240)
-                        while ([DateTime]::UtcNow -lt $textUntil) {
-                            $cancelHwnd = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
-                            if ($cancelHwnd -ne [IntPtr]::Zero) {
-                                $lines = Read-MessageBoxText $cancelHwnd
-                                if ((($lines -join ' ') -match 'cancel') -or (($lines -join ' ') -match 'terminated')) { break }
-                            }
-                            Start-Sleep -Milliseconds 250
+                        $dialogState = @{ hwnd = [IntPtr]::Zero; lines = @() }
+                        $cancelHwnd = Wait-UiaCondition -Driver $driver -TimeoutSeconds 240 `
+                            -Description 'the cancellation dialog' `
+                            -Probe {
+                            $handle = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
+                            if ($handle -eq [IntPtr]::Zero) { return $null }
+                            $dialogState.lines = Read-MessageBoxText $handle
+                            $text = $dialogState.lines -join ' '
+                            if ($text -match 'cancel' -or $text -match 'terminated') { $dialogState.hwnd = $handle; return $handle }
+                            return $null
+                        } -StateOf {
+                            param($value)
+                            if ($null -eq $value) { 'no cancellation dialog' } else { "dialog text '$(($dialogState.lines -join ' | '))'" }
                         }
-                        if ($cancelHwnd -eq [IntPtr]::Zero) { throw 'No cancellation dialog appeared.' }
-                        $dialog = [System.Windows.Automation.AutomationElement]::FromHandle($cancelHwnd)
-                        Save-Shot $dialog 'cancel-dialog'
+                        $dialog = [System.Windows.Automation.AutomationElement]::FromHandle([IntPtr]$cancelHwnd)
+                        Save-UiaScreenshot -Driver $driver -Element $dialog -Name 'cancel-dialog'
+                        $lines = @($dialogState.lines)
                         if ((($lines -join ' ') -notmatch 'cancel') -and (($lines -join ' ') -notmatch 'terminated')) {
                             throw ('cancellation dialog text unexpected: ' + ($lines -join ' | '))
                         }
                         Invoke-OkButton $dialog
-                        $goneUntil = [DateTime]::UtcNow.AddSeconds(10)
-                        while ([DateTime]::UtcNow -lt $goneUntil -and [StoneTextSmoke.DialogNative]::IsWindow($cancelHwnd)) {
-                            Invoke-OkButton $dialog
-                            Start-Sleep -Milliseconds 250
-                        }
-                        if ([StoneTextSmoke.DialogNative]::IsWindow($cancelHwnd)) { throw 'Cancel dialog did not dismiss.' }
+                        $dismissed = Wait-UiaWindowClosed -Driver $driver -WindowHandle ([IntPtr]$cancelHwnd) -TimeoutSeconds 10 -Optional `
+                            -Description 'the cancellation dialog to dismiss after OK' `
+                            -EachPoll { Invoke-OkButton $dialog | Out-Null }
+                        if ($null -eq $dismissed) { throw 'Cancel dialog did not dismiss.' }
                         Add-EvidenceStep -Steps $steps -Step (@{ step = 'cancel-dialog'; text = ($lines -join ' | ') })
 
                         # No review rows may exist, and the spent conversion keeps Analyze
@@ -2219,13 +2212,13 @@ namespace StoneTextSmoke
                         }
                         Add-EvidenceStep -Steps $steps -Step (@{ step = 'settled'; reviewRowCount = $rowCount; analyzeGated = (Wait-ButtonDisabled $live 'AnalyzeButton') })
                         Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-gone'; workerGone = (Wait-WorkerPythonGone 90) })
-                        ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
+                        Close-UiaWindow -Element $window
                         Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
                     }
                     'shutdown' {
                         # Closing during analysis: the app must drain the analysis gracefully and
                         # exit on its own; the parent verifies exit, no orphan, no committed result.
-                        ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
+                        Close-UiaWindow -Element $window
                         Add-EvidenceStep -Steps $steps -Step (@{ step = 'close-requested-during-analysis' })
                     }
                     'kill' {
@@ -2248,62 +2241,6 @@ namespace StoneTextSmoke
                     return @(Get-ChildItem $Directory -File -ErrorAction SilentlyContinue | ForEach-Object Name)
                 }
 
-                function Read-PreviewFailureDialog {
-                    $dialogHwnd = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
-                    if ($dialogHwnd -eq [IntPtr]::Zero) { return $null }
-                    return (Read-MessageBoxText $dialogHwnd)
-                }
-
-                # Casting rows carry the normalized catalog; the count must settle across two
-                # consecutive reads, and a visible failure dialog (first-fetch outage) fails with
-                # its real text instead of a timeout.
-                function Wait-CastingRows {
-                    param([IntPtr]$MainHwnd)
-                    $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
-                    $lastCount = -1
-                    while ([DateTime]::UtcNow -lt $deadline) {
-                        $voiceIds = @()
-                        foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-                            $id = [string]$element.Current.AutomationId
-                            if ($id -like 'CastingRow:*') { $voiceIds += $id.Substring('CastingRow:'.Length) }
-                        }
-                        if ($voiceIds.Count -gt 0 -and $voiceIds.Count -eq $lastCount) { return ,$voiceIds }
-                        $lastCount = $voiceIds.Count
-                        $failureLines = Read-PreviewFailureDialog
-                        if ($null -ne $failureLines) { throw ('catalog refresh failure dialog: ' + ($failureLines -join ' | ')) }
-                        Start-Sleep -Milliseconds 400
-                        $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
-                        if ($null -eq $live) { throw 'Main window closed while waiting for casting rows.' }
-                    }
-                    throw 'Casting rows never appeared after the catalog refresh.'
-                }
-
-                # Casting-phase lookups use one client-side filtered walk per lookup: it is fast
-                # (tens of ms) and only ever returns elements that are genuinely reachable.
-                function Find-ElementById {
-                    param([IntPtr]$MainHwnd, [string]$Id)
-                    $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
-                    if ($null -eq $live) { return $null }
-                    foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-                        if ([string]$element.Current.AutomationId -eq $Id) { return $element }
-                    }
-                    return $null
-                }
-
-                function Invoke-ButtonById {
-                    param([IntPtr]$MainHwnd, [string]$Id)
-                    $button = $null
-                    $findUntil = [DateTime]::UtcNow.AddSeconds(60)
-                    while ($null -eq $button -and [DateTime]::UtcNow -lt $findUntil) {
-                        $button = Find-ElementById $MainHwnd $Id
-                        if ($null -eq $button) { Start-Sleep -Milliseconds 500 }
-                    }
-                    if ($null -eq $button) { throw "button not reachable through the UIA tree: $Id" }
-                    if (-not $button.Current.IsEnabled) { throw "button is disabled: $Id" }
-                    ($button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
-                    return $button
-                }
-
                 function Find-CastingRow {
                     param([IntPtr]$MainHwnd, [string]$VoiceId)
                     return Find-ElementById $MainHwnd "CastingRow:$VoiceId"
@@ -2318,18 +2255,19 @@ namespace StoneTextSmoke
                     $play = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $playCondition)
                     if ($null -eq $play) { throw "play button not found in casting row $VoiceId" }
                     if (-not $play.Current.IsEnabled) { throw "play button disabled for casting row $VoiceId" }
-                    ($play.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)).Invoke()
+                    Invoke-UiaElement -Element $play
                 }
 
                 function Wait-ProcessIdsGone {
                     param([int[]]$Ids, [int]$Seconds = 60)
-                    $waitUntil = [DateTime]::UtcNow.AddSeconds($Seconds)
-                    while ([DateTime]::UtcNow -lt $waitUntil) {
-                        $alive = @($Ids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
-                        if ($alive.Count -eq 0) { return $true }
-                        Start-Sleep -Milliseconds 250
+                    $gone = Wait-UiaCondition -Driver $driver -Description "processes $($Ids -join ', ') to exit" `
+                        -TimeoutSeconds $Seconds -Optional -Probe {
+                        @($Ids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count -eq 0
+                    } -StateOf {
+                        param($value)
+                        if ($value) { 'processes gone' } else { 'processes still alive' }
                     }
-                    return $false
+                    return ($null -ne $gone)
                 }
 
                 # Edge workers only: a BookNLP analysis worker (started by a stray Analyze
@@ -2347,90 +2285,39 @@ namespace StoneTextSmoke
                 # the click, so the replacement click lands while the worker is still mid-flight.
                 function Wait-EdgeWorkerAlive {
                     param([string]$AppDir, [int]$Seconds = 30)
-                    $until = [DateTime]::UtcNow.AddSeconds($Seconds)
-                    while ([DateTime]::UtcNow -lt $until) {
+                    return Wait-UiaCondition -Driver $driver -Description 'an edge worker python process' `
+                        -TimeoutSeconds $Seconds -PollMilliseconds 100 -Probe {
                         $workers = @(Get-Process python -ErrorAction SilentlyContinue | Where-Object {
                                 $_.Path -and $_.Path -like "$AppDir*"
                             })
-                        if ($workers.Count -gt 0) {
-                            return @($workers | ForEach-Object { "{0}: {1}" -f $_.Id, $_.Path })
-                        }
+                        if ($workers.Count -eq 0) { return @() }
+                        return @($workers | ForEach-Object { "{0}: {1}" -f $_.Id, $_.Path })
+                    } -StateOf {
+                        param($value)
+                        if ($null -eq $value) { 'no edge worker process' } else { "$($value.Count) edge worker processes" }
+                    } -EachPoll {
                         # A failed spawn surfaces as the app's preview-failure dialog; waiting on
                         # past it would burn the whole phase deadline, so fail with its real text.
-                        $failureLines = Read-PreviewFailureDialog
+                        $failureLines = Read-AppDialogLines
                         if ($null -ne $failureLines) { throw ('preview failure dialog before any worker appeared: ' + ($failureLines -join ' | ')) }
-                        Start-Sleep -Milliseconds 100
                     }
-                    throw 'No edge worker python process appeared.'
                 }
 
                 function Wait-EdgeWorkerGone {
                     param([int]$Seconds = 90)
-                    $waitUntil = [DateTime]::UtcNow.AddSeconds($Seconds)
-                    while ([DateTime]::UtcNow -lt $waitUntil) {
-                        if ((Get-EdgeWorkerProcesses).Count -eq 0) { return $true }
-                        Start-Sleep -Milliseconds 500
+                    $gone = Wait-UiaCondition -Driver $driver -Description 'the edge worker processes to exit' `
+                        -TimeoutSeconds $Seconds -Optional -PollMilliseconds 500 -Probe {
+                        (Get-EdgeWorkerProcesses).Count -eq 0
+                    } -StateOf {
+                        param($value)
+                        if ($value) { 'no edge worker process' } else { 'edge worker process running' }
                     }
-                    return $false
-                }
-
-                # The catalog as the real one-shot worker serves it: the request line goes over
-                # the same JSON-lines stdin/stdout protocol the application speaks, to the same
-                # staged interpreter and worker script the launched app uses.
-                function Invoke-EdgeCatalogProbe {
-                    param([string]$AppDir, [int]$Seconds = 180)
-                    $startInfo = New-Object System.Diagnostics.ProcessStartInfo
-                    $startInfo.FileName = (Join-Path $AppDir 'runtime/edge/python.exe')
-                    $startInfo.Arguments = '-I -X utf8 "workers\edge\worker.py"'
-                    $startInfo.WorkingDirectory = $AppDir
-                    $startInfo.UseShellExecute = $false
-                    $startInfo.RedirectStandardInput = $true
-                    $startInfo.RedirectStandardOutput = $true
-                    $startInfo.RedirectStandardError = $true
-                    $startInfo.StandardOutputEncoding = [System.Text.Encoding]::UTF8
-                    $startInfo.StandardErrorEncoding = [System.Text.Encoding]::UTF8
-                    $probeProcess = [System.Diagnostics.Process]::Start($startInfo)
-                    try {
-                        $probeDeadline = [DateTime]::UtcNow.AddSeconds($Seconds)
-                        $readLine = {
-                            param([System.Diagnostics.Process]$Process, [DateTime]$Limit)
-                            $remaining = [int]($Limit - [DateTime]::UtcNow).TotalMilliseconds
-                            if ($remaining -le 0) { throw 'edge catalog probe timed out reading the protocol stream.' }
-                            $task = $Process.StandardOutput.ReadLineAsync()
-                            if (-not $task.Wait($remaining)) { throw 'edge catalog probe timed out reading the protocol stream.' }
-                            return $task.Result
-                        }
-                        $handshake = & $readLine $probeProcess $probeDeadline
-                        if ($handshake -notmatch '"event":\s*"started"') { throw "edge catalog probe handshake unexpected: $handshake" }
-                        $probeProcess.StandardInput.WriteLine('{"protocol":1,"id":"smoke-catalog","op":"catalog"}')
-                        $probeProcess.StandardInput.Flush()
-                        while ($true) {
-                            $line = & $readLine $probeProcess $probeDeadline
-                            $event = $line | ConvertFrom-Json
-                            if ($event.event -eq 'done') {
-                                $voices = @($event.voices)
-                                $available = @($voices | Where-Object { ($null -eq $_.Status) -or ($_.Status -eq 'GA') } | ForEach-Object { [string]$_.ShortName })
-                                return [ordered]@{
-                                    voiceCount = $voices.Count
-                                    availableCount = $available.Count
-                                    availableShortNames = $available
-                                    sourceRevision = [string]$event.source_revision
-                                }
-                            }
-                            if ($event.event -eq 'error') { throw "edge catalog probe failed: $($event.category): $($event.message)" }
-                        }
-                    } finally {
-                        try {
-                            $probeProcess.StandardInput.Close()
-                            if (-not $probeProcess.WaitForExit(15000)) { $probeProcess.Kill() }
-                        } catch { }
-                        $probeProcess.Dispose()
-                    }
+                    return ($null -ne $gone)
                 }
 
                 $window = Get-MainWindow
                 $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
-                Save-Shot $window 'edge-preview-main-window'
+                Save-UiaScreenshot -Driver $driver -Element $window -Name 'edge-preview-main-window'
                 Import-EpubThroughPicker $window $job.BookStem
 
                 $renderDevicePresent = [StoneTextSmoke.AudioMeter]::HasRenderDevice()
@@ -2438,15 +2325,15 @@ namespace StoneTextSmoke
 
                 # (a) Live catalog through the application's real provider path: one refresh,
                 # then the rendered rows are the normalized catalog records.
-                Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
+                Invoke-ButtonById $mainHwnd 'CastingRefreshButton' -Seconds 60
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'casting-refresh-clicked' })
-                $uiVoiceIds = Wait-CastingRows $mainHwnd
+                $uiVoiceIds = Wait-CastingRows $mainHwnd { param($ids) $true }
                 $staleElement = ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)).FindFirst(
                     [System.Windows.Automation.TreeScope]::Descendants,
                     (New-Object System.Windows.Automation.PropertyCondition(
                         [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingStaleNotice')))
                 $staleNotice = if ($null -ne $staleElement) { [string]$staleElement.Current.Name } else { '' }
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'edge-preview-casting-rows'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'edge-preview-casting-rows'
 
                 $catalogProbe = Invoke-EdgeCatalogProbe -AppDir $job.AppDir
                 Add-EvidenceStep -Steps $steps -Step (@{
@@ -2487,17 +2374,23 @@ namespace StoneTextSmoke
 
                 $bFile = $null
                 $namesAfterBCancelSettled = $null
-                $commitUntil = [DateTime]::UtcNow.AddSeconds(120)
-                while ([DateTime]::UtcNow -lt $commitUntil) {
-                    if ($null -eq $namesAfterBCancelSettled) { $namesAfterBCancelSettled = Get-PreviewFileNames $previewDir }
-                    $failureLines = Read-PreviewFailureDialog
-                    if ($null -ne $failureLines) { throw ('preview failure dialog: ' + ($failureLines -join ' | ')) }
+                $commitState = @{ namesAfterBCancelSettled = $null }
+                $bFile = Wait-UiaCondition -Driver $driver -TimeoutSeconds 120 -PollMilliseconds 100 `
+                    -Description "the preview B ($voiceB) MP3 commit" `
+                    -Probe {
+                    if ($null -eq $commitState.namesAfterBCancelSettled) { $commitState.namesAfterBCancelSettled = Get-PreviewFileNames $previewDir }
                     $committed = @(Get-ChildItem $previewDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "preview-*-$voiceB.mp3" })
-                    if ($committed.Count -ge 1) { $bFile = $committed[0]; break }
-                    Start-Sleep -Milliseconds 100
+                    if ($committed.Count -ge 1) { return $committed[0] }
+                    return $null
+                } -StateOf {
+                    param($value)
+                    if ($null -eq $value) { 'no committed MP3' } else { "committed $($value.Name)" }
+                } -EachPoll {
+                    $failureLines = Read-AppDialogLines
+                    if ($null -ne $failureLines) { throw ('preview failure dialog: ' + ($failureLines -join ' | ')) }
                 }
-                if ($null -eq $bFile) { throw "preview B ($voiceB) never committed an MP3." }
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'edge-preview-playing'
+                $namesAfterBCancelSettled = $commitState.namesAfterBCancelSettled
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'edge-preview-playing'
                 Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'preview-b-playback'
                     voiceId = $voiceB
@@ -2587,19 +2480,25 @@ print(json.dumps({
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'preview-c-clicked'; voiceId = $voiceC; filesBefore = $namesBeforeC })
                 $cFile = $null
                 $bGone = $false
-                $releaseUntil = [DateTime]::UtcNow.AddSeconds(180)
-                while ([DateTime]::UtcNow -lt $releaseUntil) {
-                    $failureLines = Read-PreviewFailureDialog
-                    if ($null -ne $failureLines) { throw ('preview failure dialog: ' + ($failureLines -join ' | ')) }
+                $releaseState = @{ bGone = $false }
+                $cFile = Wait-UiaCondition -Driver $driver -TimeoutSeconds 180 -PollMilliseconds 100 `
+                    -Description "preview C ($voiceC) to commit after preview B is released" `
+                    -Probe {
                     $lateA = @(Get-PreviewFileNames $previewDir | Where-Object { $_ -like "preview-*-$voiceA.mp3" })
                     if ($lateA.Count -gt 0) { throw "late commit of cancelled preview A: $($lateA -join ', ')" }
                     $names = Get-PreviewFileNames $previewDir
-                    if ((@($names | Where-Object { $_ -like "preview-*-$voiceB.mp3" })).Count -eq 0) { $bGone = $true }
+                    if ((@($names | Where-Object { $_ -like "preview-*-$voiceB.mp3" })).Count -eq 0) { $releaseState.bGone = $true }
                     $committed = @(Get-ChildItem $previewDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "preview-*-$voiceC.mp3" })
-                    if ($committed.Count -ge 1 -and $bGone) { $cFile = $committed[0]; break }
-                    Start-Sleep -Milliseconds 100
+                    if ($committed.Count -ge 1 -and $releaseState.bGone) { return $committed[0] }
+                    return $null
+                } -StateOf {
+                    param($value)
+                    if ($null -eq $value) { "no C commit yet, previous file deleted=$($releaseState.bGone)" } else { "committed $($value.Name)" }
+                } -EachPoll {
+                    $failureLines = Read-AppDialogLines
+                    if ($null -ne $failureLines) { throw ('preview failure dialog: ' + ($failureLines -join ' | ')) }
                 }
-                if ($null -eq $cFile -or -not $bGone) { throw 'previous preview file was not released after the close, or the replacement preview never committed.' }
+                $bGone = $releaseState.bGone
                 Add-EvidenceStep -Steps $steps -Step (@{
                     step = 'release-previous-preview'
                     previousVoiceId = $voiceB
@@ -2613,7 +2512,7 @@ print(json.dumps({
 
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'workers-gone'; workerGone = (Wait-EdgeWorkerGone 90) })
 
-                ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
+                Close-UiaWindow -Element $window
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
 
                 # (d) PCM WAV through the production player class, hosted by this smoke process:
@@ -2635,27 +2534,35 @@ print(json.dumps({
                 }
                 try {
                     $wavPlayer.Open((New-Object System.Uri($wavCopy)))
-                    $wavOpenUntil = [DateTime]::UtcNow.AddSeconds(30)
-                    while ([DateTime]::UtcNow -lt $wavOpenUntil -and -not $script:wavOpened) {
+                    [void](Wait-UiaCondition -Driver $driver -Description 'the WAV fixture to open' `
+                            -TimeoutSeconds 30 -PollMilliseconds 50 -Optional -Probe {
                         & $pump
-                        Start-Sleep -Milliseconds 50
-                    }
+                        $script:wavOpened
+                    } -StateOf {
+                        param($value)
+                        if ($value) { 'media opened' } else { "media not opened ($script:wavFailed)" }
+                    })
                     $wavDuration = 0.0
                     if ($script:wavOpened -and $wavPlayer.NaturalDuration.HasTimeSpan) {
                         $wavDuration = $wavPlayer.NaturalDuration.TimeSpan.TotalSeconds
                     }
-                    $maxPosition = [TimeSpan]::Zero
+                    $playState = @{ max = [TimeSpan]::Zero }
                     if ($script:wavOpened) {
                         $wavPlayer.Position = [TimeSpan]::Zero
                         $wavPlayer.Play()
-                        $wavPlayUntil = [DateTime]::UtcNow.AddSeconds(3)
-                        while ([DateTime]::UtcNow -lt $wavPlayUntil) {
+                        # Bounded sampling window: the driver owns the polling and the 40 ms pace.
+                        [void](Wait-UiaCondition -Driver $driver -Description 'the WAV playback position sampling window' `
+                                -TimeoutSeconds 3 -PollMilliseconds 40 -Optional -Probe {
                             & $pump
-                            if ($wavPlayer.Position -gt $maxPosition) { $maxPosition = $wavPlayer.Position }
-                            Start-Sleep -Milliseconds 40
-                        }
+                            if ($wavPlayer.Position -gt $playState.max) { $playState.max = $wavPlayer.Position }
+                            $false
+                        } -StateOf {
+                            param($value)
+                            "max position $($playState.max.TotalSeconds)s"
+                        })
                         $wavPlayer.Stop()
                     }
+                    $maxPosition = $playState.max
                 } finally {
                     $wavPlayer.Close()
                     Remove-Item $wavCopy -Force -ErrorAction SilentlyContinue
@@ -2679,7 +2586,7 @@ print(json.dumps({
 
                 $window = Get-MainWindow
                 $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-main-empty'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-main-empty'
                 Import-EpubThroughPicker $window $job.BookStem
 
                 # Narrator and unknown speaker exist before any analysis; no character yet.
@@ -2694,19 +2601,22 @@ print(json.dumps({
                 # Wait for the ranked review to stabilize (two identical reads), then merge
                 # every character row into one so the cast is completable with the fixture's
                 # five assignable voices regardless of how many rows the model ranked.
-                $rows = $null
-                $previousRows = ''
-                while ([DateTime]::UtcNow -lt $deadline) {
+                $reviewState = @{ previousRows = '' }
+                $rows = Wait-UiaCondition -Driver $driver -PollMilliseconds 3000 `
+                    -Description 'the review rows to stabilize after analysis' `
+                    -Probe {
                     $liveWindow = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
                     $names = Get-ReviewRowsOnce $liveWindow
                     $joined = $names -join "`n"
-                    if ($names.Count -ge 1 -and $joined -eq $previousRows) { $rows = $names; break }
-                    $previousRows = $joined
-                    Start-Sleep -Seconds 3
+                    if ($names.Count -ge 1 -and $joined -eq $reviewState.previousRows) { return ,$names }
+                    $reviewState.previousRows = $joined
+                    return @()
+                } -StateOf {
+                    param($value)
+                    "last review rows '$((@($reviewState.previousRows -split "`n") | Where-Object { $_ }) -join ' | ')'"
                 }
-                if ($null -eq $rows) { throw 'Review rows never stabilized.' }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-rows'; rows = $rows })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-review-rows'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-review-rows'
 
                 $analysisRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -ge 1 }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-row-state'; count = $analysisRows.Count })
@@ -2728,13 +2638,17 @@ print(json.dumps({
 
                 # The cast: narrator + unknown speaker always, the merged survivor as the
                 # character role.
-                $roleIds = @()
-                while ([DateTime]::UtcNow -lt $deadline) {
-                    $roleIds = Get-RoleRowIds $mainHwnd
-                    if ($roleIds.Count -ge 3) { break }
-                    Start-Sleep -Milliseconds 400
+                $roleLast = @{ ids = @() }
+                $roleIds = Wait-UiaCondition -Driver $driver -PollMilliseconds 400 `
+                    -Description 'at least three cast role rows' `
+                    -Probe {
+                    $roleLast.ids = Get-RoleRowIds $mainHwnd
+                    if ($roleLast.ids.Count -ge 3) { return ,$roleLast.ids }
+                    return @()
+                } -StateOf {
+                    param($value)
+                    "role rows: $(@($roleLast.ids) -join ', ')"
                 }
-                if ($roleIds.Count -lt 3) { throw "expected at least three cast role rows, found $($roleIds.Count)." }
                 $narratorId = 'CastingRoleRow:narrator'
                 $unknownId = 'CastingRoleRow:unknown-speaker'
                 $characterId = @($roleIds | Where-Object { $_ -ne $narratorId -and $_ -ne $unknownId })[0]
@@ -2742,7 +2656,7 @@ print(json.dumps({
                 # survivor's display name is the same workflow value the picker title shows.
                 $characterName = if ($mergedRows.Count -ge 1 -and $mergedRows[0].parsed) { [string]$mergedRows[0].parsed.name } else { '' }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'cast-roles'; roleRowIds = $roleIds; characterRowId = $characterId; characterName = $characterName })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-roles'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-roles'
 
                 $readyNoCatalog = Read-ReadinessText $mainHwnd
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'readiness-before-catalog'; text = $readyNoCatalog })
@@ -2757,7 +2671,7 @@ print(json.dumps({
                     staleNotice = $staleAfterFresh
                     readiness = (Read-ReadinessText $mainHwnd)
                 })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-catalog-fresh'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-catalog-fresh'
 
                 # Narrator takes the US voice.
                 Select-RoleRow $mainHwnd $narratorId
@@ -2787,7 +2701,7 @@ print(json.dumps({
                 $reservation.attemptedStillUnchecked = -not [bool]$ariaAfter.checked
                 $reservation.assignmentUnchanged = ([string]$unknownAfter.assignment -eq 'en-GB-RyanNeural (edge)')
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'reservation-attempt'; state = $reservation })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-reserved-crossing'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-reserved-crossing'
 
                 # The container-level select moves the ListBox selection even for a pick the
                 # workflow refused: the assignment stays with the saved voice while the visual
@@ -2816,7 +2730,7 @@ print(json.dumps({
                 $pickerTitle = Wait-PickerTitle $mainHwnd $characterName
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'character-picker'; title = $pickerTitle })
                 Set-RolePreference $mainHwnd $characterId 'Female'
-                Start-Sleep -Milliseconds 500
+                Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'casting preference commit settle'
                 $preferenceSet = ([string](Get-RoleRowState $mainHwnd $characterId).preference)
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'character-preference'; set = 'Female'; readback = $preferenceSet })
 
@@ -2830,7 +2744,7 @@ print(json.dumps({
                 # All roles hold distinct voices against a fresh catalog: the cast is ready.
                 $readyFirst = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'first-ready'; readinessText = $readyFirst })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-ready-first'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-ready-first'
 
                 # Narrowing the filter hides only unowned off-filter rows: the UK shutdown
                 # drops the unowned deprecated Sonia but keeps both reserved voices visible
@@ -2861,7 +2775,7 @@ print(json.dumps({
                     soniaRestored = (@($ukOnIds) -contains 'en-GB-SoniaNeural')
                     ownChoiceStillChecked = [bool]$ukOnNatasha.checked
                 })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-filter-uk-off'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-filter-uk-off'
 
                 # Out-of-filter saved choice: switching Other accents off hides the unowned
                 # off-filter voices but keeps the character's own choice selected and counted.
@@ -2877,7 +2791,7 @@ print(json.dumps({
                     assignmentRetained = ([string]$characterOtherOff.assignment -eq 'en-AU-NatashaNeural (edge)')
                     readinessUnchanged = ($readinessOtherOff -eq 'The cast is ready.')
                 })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-filter-other-off'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-filter-other-off'
 
                 # Outage: the fixture dispatches catalog-outage on the next spawn, so the
                 # refresh keeps the last catalog stale-marked, blocks readiness, and keeps
@@ -2885,16 +2799,15 @@ print(json.dumps({
                 Set-FixtureMode 'catalog-outage' -StepName 'fixture-mode-set-outage'
                 Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
                 $outageReady = Wait-ReadinessText $mainHwnd { param($text) $text -like 'Not ready:*' }
-                $outageStale = ''
-                $outageAssignments = $null
-                $outageRows = $null
-                $ariaOutage = $null
-                while ([DateTime]::UtcNow -lt $deadline) {
-                    $outageStale = Read-StaleNotice $mainHwnd
-                    if ($outageStale.Length -gt 0) { break }
-                    Start-Sleep -Milliseconds 400
+                $outageStale = Wait-UiaCondition -Driver $driver -PollMilliseconds 400 `
+                    -Description 'the stale catalog notice after the outage refresh' `
+                    -Probe {
+                    $text = Read-StaleNotice $mainHwnd
+                    if ($text.Length -gt 0) { $text } else { $null }
+                } -StateOf {
+                    param($value)
+                    "stale notice '$value' (readiness: '$outageReady')"
                 }
-                if ($outageStale.Length -eq 0) { throw "stale notice never appeared after the outage refresh (readiness: '$outageReady')." }
                 $outageAssignments = [ordered]@{
                     narrator = [string](Get-RoleRowState $mainHwnd $narratorId).assignment
                     unknown = [string](Get-RoleRowState $mainHwnd $unknownId).assignment
@@ -2910,19 +2823,22 @@ print(json.dumps({
                     uiVoiceIds = $outageRows
                     reservedStillBlocked = [bool]$ariaOutage.checkboxEnabled -eq $false
                 })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-stale-outage'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-stale-outage'
 
                 # Recovery: catalog-ok again, the refresh lands fresh, the stale notice
                 # clears, and readiness completes to the ready verdict.
                 Set-FixtureMode 'catalog-ok' -StepName 'fixture-mode-set-restored'
                 Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
                 $restoredIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -contains 'en-GB-SoniaNeural') }
-                $restoreStale = ''
-                while ([DateTime]::UtcNow -lt $deadline) {
-                    $restoreStale = Read-StaleNotice $mainHwnd
-                    if ($restoreStale.Length -eq 0) { break }
-                    Start-Sleep -Milliseconds 400
+                Wait-UiaCondition -Driver $driver -PollMilliseconds 400 `
+                    -Description 'the stale catalog notice to clear after the recovery refresh' `
+                    -Probe {
+                    (Read-StaleNotice $mainHwnd).Length -eq 0
+                } -StateOf {
+                    param($value)
+                    "stale notice cleared=$value"
                 }
+                $restoreStale = Read-StaleNotice $mainHwnd
                 $restoredReady = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
                 $preferenceFinal = ([string](Get-RoleRowState $mainHwnd $characterId).preference)
                 Add-EvidenceStep -Steps $steps -Step (@{
@@ -2932,9 +2848,9 @@ print(json.dumps({
                     readinessText = $restoredReady
                     preferenceReadback = $preferenceFinal
                 })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-ready-final'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-ready-final'
 
-                ($window.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
+                Close-UiaWindow -Element $window
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
             }
             'CastingAutomatic' {
@@ -2990,17 +2906,20 @@ print(json.dumps({
                 # so a transient mid-optimization sample can never be recorded as final.
                 function Wait-AutoCastState {
                     param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
-                    $previousOk = $false
-                    while ([DateTime]::UtcNow -lt $deadline) {
-                        $state = Get-AutoCastState $MainHwnd
-                        $ok = [bool](& $Predicate $state)
-                        if ($ok -and $previousOk) { return $state }
-                        $previousOk = $ok
+                    $last = @{ state = $null }
+                    return Wait-UiaCondition -Driver $driver -PollMilliseconds 400 -RequiredReads 2 `
+                        -Description 'the automatic casting state to settle into the expected value' `
+                        -StableKey { param($state) 'automatic-cast' } `
+                        -Probe {
+                        $last.state = Get-AutoCastState $MainHwnd
+                        if ([bool](& $Predicate $last.state)) { $last.state } else { $null }
+                    } -StateOf {
+                        param($value)
+                        if ($null -eq $last.state) { 'no automatic cast state' } else { 'blocked text ' + [string]$last.state.blockedText }
+                    } -EachPoll {
                         $failureLines = Read-AppDialogLines
                         if ($null -ne $failureLines) { throw ('unexpected casting failure dialog: ' + ($failureLines -join ' | ')) }
-                        Start-Sleep -Milliseconds 400
                     }
-                    throw 'automatic casting state never settled into the expected value.'
                 }
 
                 # Stable full-vector key: equal keys mean equal casts.
@@ -3011,7 +2930,7 @@ print(json.dumps({
 
                 $window = Get-MainWindow
                 $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-automatic-main-empty'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-automatic-main-empty'
                 Import-EpubThroughPicker $window $job.BookStem
 
                 # The real offline BookNLP analysis must finish and the worker exit before any
@@ -3021,19 +2940,22 @@ print(json.dumps({
                 $workers = Wait-WorkerPythonAlive
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-python-running'; workers = $workers })
 
-                $reviewRows = $null
-                $previousRows = ''
-                while ([DateTime]::UtcNow -lt $deadline) {
+                $automaticReviewState = @{ previousRows = '' }
+                $reviewRows = Wait-UiaCondition -Driver $driver -PollMilliseconds 3000 `
+                    -Description 'the review rows to stabilize after analysis' `
+                    -Probe {
                     $rows = Read-ReviewRowState $mainHwnd
                     $joined = (@($rows | ForEach-Object { $_.summary }) -join "`n")
-                    if ($rows.Count -ge 1 -and $joined -eq $previousRows) { $reviewRows = $rows; break }
-                    $previousRows = $joined
-                    Start-Sleep -Seconds 3
+                    if ($rows.Count -ge 1 -and $joined -eq $automaticReviewState.previousRows) { return ,$rows }
+                    $automaticReviewState.previousRows = $joined
+                    return @()
+                } -StateOf {
+                    param($value)
+                    "last review summaries '$((@($automaticReviewState.previousRows -split "`n") | Where-Object { $_ }) -join ' | ')'"
                 }
-                if ($null -eq $reviewRows) { throw 'Review rows never stabilized.' }
                 $reviewNames = @($reviewRows | ForEach-Object { if ($_.parsed) { [string]$_.parsed.name } else { '' } })
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-rows'; names = $reviewNames; summaries = @($reviewRows | ForEach-Object { $_.summary }) })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-automatic-review-rows'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-automatic-review-rows'
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-exited-before-casting'; workerGone = (Wait-WorkerPythonGone 90) })
 
                 # The cast roles: narrator + unknown speaker + one row per ranked cluster. The
@@ -3042,13 +2964,17 @@ print(json.dumps({
                 $narratorId = 'CastingRoleRow:narrator'
                 $unknownId = 'CastingRoleRow:unknown-speaker'
                 $specialIds = @($narratorId, $unknownId)
-                $roleIds = @()
-                while ([DateTime]::UtcNow -lt $deadline) {
-                    $roleIds = Get-RoleRowIds $mainHwnd
-                    if ($roleIds.Count -ge 3) { break }
-                    Start-Sleep -Milliseconds 400
+                $roleLast = @{ ids = @() }
+                $roleIds = Wait-UiaCondition -Driver $driver -PollMilliseconds 400 `
+                    -Description 'at least three cast role rows' `
+                    -Probe {
+                    $roleLast.ids = Get-RoleRowIds $mainHwnd
+                    if ($roleLast.ids.Count -ge 3) { return ,$roleLast.ids }
+                    return @()
+                } -StateOf {
+                    param($value)
+                    "role rows: $(@($roleLast.ids) -join ', ')"
                 }
-                if ($roleIds.Count -lt 3) { throw "expected at least three cast role rows, found $($roleIds.Count)." }
                 $characterIds = @($roleIds | Where-Object { $_ -notin $specialIds })
                 if ($characterIds.Count -ne $reviewNames.Count -or @($reviewNames | Where-Object { -not $_ }).Count -gt 0) {
                     throw "character role rows ($($characterIds.Count)) do not pair with ranked clusters [$($reviewNames -join '|')]."
@@ -3060,13 +2986,13 @@ print(json.dumps({
                     $characterNames += $reviewNames[$index]
                 }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'cast-roles'; roleRowIds = $roleIds; characterRoleIds = $characterIds; characterNames = $characterNames })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-automatic-roles'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-automatic-roles'
 
                 Set-FixtureMode 'catalog-ok' -StepName 'fixture-mode-set-initial'
                 Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
                 $freshIds = Wait-CastingRows $mainHwnd { param($ids) @($ids | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural' }).Count -eq 3 -and @($ids | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural', 'xx-XX-NoGenderNeural' }).Count -eq 0 }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'catalog-fresh'; uiVoiceIds = $freshIds; readiness = (Read-ReadinessText $mainHwnd) })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-automatic-catalog-fresh'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-automatic-catalog-fresh'
 
                 # count-before: the standing text names how many roles the pass will fill.
                 $countText = [string](Wait-AutoCastState $mainHwnd { param($state) $state.countText -match 'Auto cast will fill (\d+) characters?' }).countText
@@ -3101,7 +3027,7 @@ print(json.dumps({
                     specialRolesNotChosen = ((@($firstPass.roles | Where-Object { $_.roleId -in $specialIds -and $_.assignment -eq 'not chosen' }).Count) -eq 2)
                     countConsistent = $countConsistent
                 })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-automatic-first-pass'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-automatic-first-pass'
 
                 # Blocked pass: the Other-only pool holds no Male voice, so the engine must
                 # block exactly that character and name all three remedies. The picker keeps
@@ -3116,7 +3042,7 @@ print(json.dumps({
                 $otherOnlyIds = Wait-CastingRows $mainHwnd { param($ids) @($ids | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural', 'xx-XX-NoGenderNeural' }).Count -eq 3 -and @($ids | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural' }).Count -eq 0 }
                 $blockedRoleId = $characterIds[0]
                 Set-RolePreference $mainHwnd $blockedRoleId 'Male'
-                Start-Sleep -Milliseconds 500
+                Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'blocked preference commit settle'
                 Invoke-ButtonById $mainHwnd 'CastingAutoCastButton'
                 $blockedState = Wait-AutoCastState $mainHwnd { param($state) ([string]$state.blockedText).Length -gt 0 }
                 $blockedText = [string]$blockedState.blockedText
@@ -3136,7 +3062,7 @@ print(json.dumps({
                     rowHasProblem = ([string]$blockedRow.problem).Length -gt 0
                     roles = $blockedState.roles
                 })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-automatic-blocked'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-automatic-blocked'
 
                 # Restore: the full accent pool, the preference back to Unrestricted, and a
                 # clean wide-pool automatic vector to run the takeover from.
@@ -3145,7 +3071,7 @@ print(json.dumps({
                 Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $true
                 $wideIds = Wait-CastingRows $mainHwnd { param($ids) @($ids | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural', 'en-AU-NatashaNeural', 'de-DE-KatjaNeural', 'xx-XX-NoGenderNeural' }).Count -eq 6 }
                 Set-RolePreference $mainHwnd $blockedRoleId 'Unrestricted'
-                Start-Sleep -Milliseconds 500
+                Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'unrestricted preference commit settle'
                 Invoke-ButtonById $mainHwnd 'CastingAutoCastButton'
                 $wideState = Wait-AutoCastState $mainHwnd {
                     param($state)
@@ -3155,7 +3081,7 @@ print(json.dumps({
                     ($state.blockedText -eq '')
                 }
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'wide-pool'; uiVoiceIds = $wideIds; roles = $wideState.roles; blockedText = [string]$wideState.blockedText })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-automatic-wide-pool'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-automatic-wide-pool'
 
                 # Takeover: the narrator takes a voice an automatic character holds. The picker
                 # row stays selectable (automatic holdings never reserve), the holder relocates
@@ -3170,13 +3096,19 @@ print(json.dumps({
                 Invoke-CastingRowSelect $mainHwnd $heldVoice
                 $narratorAssignment = Wait-RoleAssignment $mainHwnd $narratorId "$heldVoice (edge)"
                 $holderAfter = $null
-                $relocateUntil = [DateTime]::UtcNow.AddSeconds(15)
-                while ([DateTime]::UtcNow -lt $relocateUntil) {
+                $holderLast = @{ assignment = [string]$holderRole.assignment }
+                $holderAfter = Wait-UiaCondition -Driver $driver -TimeoutSeconds 15 -PollMilliseconds 300 `
+                    -Description "holder role '$($holderRole.roleId)' to relocate off '$heldVoice'" `
+                    -Probe {
                     $candidate = Get-RoleRowState $mainHwnd $holderRole.roleId
-                    if ([string]$candidate.assignment -ne [string]$holderRole.assignment) { $holderAfter = $candidate; break }
-                    Start-Sleep -Milliseconds 300
+                    if ($null -eq $candidate) { return $null }
+                    $holderLast.assignment = [string]$candidate.assignment
+                    if ($holderLast.assignment -ne [string]$holderRole.assignment) { return $candidate }
+                    return $null
+                } -StateOf {
+                    param($value)
+                    "holder assignment '$($holderLast.assignment)'"
                 }
-                if ($null -eq $holderAfter) { throw "holder role '$($holderRole.roleId)' never relocated off '$heldVoice'." }
                 $afterState = Get-AutoCastState $mainHwnd
                 $beforeAssignments = [ordered]@{}
                 foreach ($role in $wideState.roles) { $beforeAssignments[[string]$role.roleId] = [string]$role.assignment }
@@ -3202,7 +3134,7 @@ print(json.dumps({
                     rolesBefore = $wideState.roles
                     rolesAfter = $afterState.roles
                 })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-automatic-takeover'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-automatic-takeover'
 
                 # Recast: manual choices stay fixed, automatics re-optimize, and a repeat is
                 # identical (the engine is deterministic; recast never reshuffles).
@@ -3242,7 +3174,7 @@ print(json.dumps({
                     repeatIdentical = ($recast1Vector -eq $recast2Vector)
                     roles = $recast2.roles
                 })
-                Save-Shot ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'casting-automatic-recast'
+                Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-automatic-recast'
 
                 # No orphan worker may survive casting.
                 Add-EvidenceStep -Steps $steps -Step (@{ step = 'workers-gone'; workerGone = (Wait-WorkerPythonGone 90) })
@@ -3255,11 +3187,12 @@ print(json.dumps({
                 $analyzeReadback = Find-ElementById $mainHwnd 'AnalyzeButton'
                 $analyzeEnabledAtClose = ($null -ne $analyzeReadback) -and $analyzeReadback.Current.IsEnabled
                 [void][StoneTextSmoke.DialogNative]::PostMessageW($mainHwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-                $exitDeadline = [DateTime]::UtcNow.AddSeconds(15)
-                $appExited = $false
+                $appExited = $null -ne (Wait-UiaCondition -Driver $driver -TimeoutSeconds 15 -Optional -PollMilliseconds 400 `
+                    -Description 'the application process to exit after WM_CLOSE' `
+                    -Probe { -not (Get-Process -Id $job.ProcessId -ErrorAction SilentlyContinue) } `
+                    -StateOf { param($value) if ($value) { 'process exited' } else { 'process still running' } })
                 $windowClosed = $false
-                while ([DateTime]::UtcNow -lt $exitDeadline) {
-                    if (-not (Get-Process -Id $job.ProcessId -ErrorAction SilentlyContinue)) { $appExited = $true; break }
+                if (-not $appExited) {
                     foreach ($element in [System.Windows.Automation.AutomationElement]::RootElement.FindAll(
                         [System.Windows.Automation.TreeScope]::Children,
                         [System.Windows.Automation.Condition]::TrueCondition)) {
@@ -3267,7 +3200,6 @@ print(json.dumps({
                         if ($isTarget) { $windowClosed = $false; break }
                         $windowClosed = $true
                     }
-                    Start-Sleep -Milliseconds 400
                 }
                 $remaining = @()
                 if (-not $appExited) {
@@ -3301,6 +3233,9 @@ print(json.dumps({
 
 New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
 if (-not (Test-Path (Join-Path $PublishDir 'StoneText.exe'))) { throw "Publish output not found: $PublishDir" }
+
+# One driver owns every parent-side wait and deadline from here on.
+$driver = New-UiaDriver -TimeoutSeconds 600 -EvidenceDirectory $evidenceDir
 
 # Prove the self-contained bundle starts from its bundled runtime only: point DOTNET_ROOT at a
 # directory that does not exist and disable multilevel lookup; every launched child inherits this.
@@ -3398,10 +3333,9 @@ function Invoke-WorkerOnDesktop {
         (Join-Path $evidenceDir 'worker.stderr.log'))
     $workerApp = @{ Handle = $handles[0]; Pid = [int]$handles[1] }
     try {
-        $deadline = [DateTime]::UtcNow.AddSeconds(([int]$WorkerArgs.TimeoutSeconds + 30))
-        while ([DateTime]::UtcNow -lt $deadline -and $null -eq [StoneTextSmoke.Launcher]::ExitCode($workerApp.Handle)) {
-            Start-Sleep -Milliseconds 500
-        }
+        [void](Wait-UiaProcessClosed -Driver $driver -TimeoutSeconds ([int]$WorkerArgs.TimeoutSeconds + 30) -Optional `
+            -ExitCodeProbe { [StoneTextSmoke.Launcher]::ExitCode($workerApp.Handle) } `
+            -Description "the UIA worker for $($WorkerArgs.Scenario) to exit")
     } finally {
         [StoneTextSmoke.Launcher]::Kill($workerApp.Handle)
         [StoneTextSmoke.Launcher]::Close($workerApp.Handle)
@@ -3446,8 +3380,10 @@ foreach ($scenario in $scenarios) {
                 }
                 $first = Start-StoneText -DesktopName $desktopName -AppDir $PublishDir -DataRoot $dataA -Tag 'second-copy-first'
                 try {
-                    $deadline = [DateTime]::UtcNow.AddSeconds(30)
-                    while (-not (Test-LockHeld $dataA) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
+                    [void](Wait-UiaCondition -Driver $driver -TimeoutSeconds 30 -Optional -PollMilliseconds 250 `
+                        -Description "the data lock under $dataA to be held by the first copy" `
+                        -Probe { Test-LockHeld $dataA } `
+                        -StateOf { param($value) if ($value) { 'lock held' } else { 'lock free' } })
                     $lockHeldByFirst = Test-LockHeld $dataA
                     $second = Start-StoneText -DesktopName $desktopName -AppDir $app2Dir -DataRoot $dataB -Tag 'second-copy-second'
                     try {
@@ -3475,26 +3411,26 @@ foreach ($scenario in $scenarios) {
                 $first = Start-StoneText -DesktopName $desktopName -AppDir $PublishDir -DataRoot $dataRoot -Tag 'crash-first'
                 $firstClosed = $false
                 try {
-                    $deadline = [DateTime]::UtcNow.AddSeconds(30)
-                    while (-not (Test-LockHeld $dataRoot) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 250 }
+                    [void](Wait-UiaCondition -Driver $driver -TimeoutSeconds 30 -Optional -PollMilliseconds 250 `
+                        -Description "the data lock under $dataRoot to be held by the first copy" `
+                        -Probe { Test-LockHeld $dataRoot } `
+                        -StateOf { param($value) if ($value) { 'lock held' } else { 'lock free' } })
                     $lockHeld = Test-LockHeld $dataRoot
                     [System.Diagnostics.Process]::GetProcessById([int]$first.Pid).Kill()
-                    $crashWait = [DateTime]::UtcNow.AddSeconds(15)
-                    while ([DateTime]::UtcNow -lt $crashWait -and $null -eq [StoneTextSmoke.Launcher]::ExitCode($first.Handle)) { Start-Sleep -Milliseconds 250 }
-                    $crashExitCode = [StoneTextSmoke.Launcher]::ExitCode($first.Handle)
+                    $crashExitCode = Wait-UiaProcessClosed -Driver $driver -TimeoutSeconds 15 -Optional `
+                        -ExitCodeProbe { [StoneTextSmoke.Launcher]::ExitCode($first.Handle) } `
+                        -Description "the crashed application process $($first.Pid) to exit"
                     # Handle teardown is asynchronous; give the OS a moment to release file locks.
-                    $lockFreeAfterCrash = $false
-                    $freeWait = [DateTime]::UtcNow.AddSeconds(5)
-                    while ([DateTime]::UtcNow -lt $freeWait) {
-                        if (-not (Test-LockHeld $dataRoot)) { $lockFreeAfterCrash = $true; break }
-                        Start-Sleep -Milliseconds 250
-                    }
+                    $lockFreeAfterCrash = $null -ne (Wait-UiaCondition -Driver $driver -TimeoutSeconds 5 -Optional -PollMilliseconds 250 `
+                            -Description "the data lock under $dataRoot to be released after the crash" `
+                            -Probe { -not (Test-LockHeld $dataRoot) } `
+                            -StateOf { param($value) if ($value) { 'lock free' } else { 'lock held' } })
                     [StoneTextSmoke.Launcher]::Close($first.Handle)
                     $firstClosed = $true
 
                     $relaunched = Start-StoneText -DesktopName $desktopName -AppDir $PublishDir -DataRoot $dataRoot -Tag 'crash-relaunch'
                     try {
-                        Start-Sleep -Seconds 5
+                        Wait-UiaSettle -Driver $driver -Milliseconds 5000 -Reason 'relaunch startup settle'
                         $relaunchRunning = $null -eq [StoneTextSmoke.Launcher]::ExitCode($relaunched.Handle)
                         $lockHeldAfterRelaunch = Test-LockHeld $dataRoot
                     } finally {
@@ -3848,17 +3784,18 @@ foreach ($scenario in $scenarios) {
                             $alreadyExitedBeforeKill = ($null -ne [StoneTextSmoke.Launcher]::ExitCode($app.Handle))
                             $killIssued = -not $alreadyExitedBeforeKill
                             if ($killIssued) { [StoneTextSmoke.Launcher]::Kill($app.Handle) }
-                            $exitDeadline = [DateTime]::UtcNow.AddSeconds(20)
-                            while ([DateTime]::UtcNow -lt $exitDeadline -and $null -eq [StoneTextSmoke.Launcher]::ExitCode($app.Handle)) { Start-Sleep -Milliseconds 250 }
+                            [void](Wait-UiaProcessClosed -Driver $driver -TimeoutSeconds 20 -Optional `
+                                -ExitCodeProbe { [StoneTextSmoke.Launcher]::ExitCode($app.Handle) } `
+                                -Description "the killed application process $($app.Pid) to exit")
                             $appExitConfirmed = ($null -ne [StoneTextSmoke.Launcher]::ExitCode($app.Handle))
-                            $reapDeadline = [DateTime]::UtcNow.AddSeconds(15)
-                            while ([DateTime]::UtcNow -lt $reapDeadline -and @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count -gt 0) { Start-Sleep -Milliseconds 250 }
-                            $lateOutput = $false
-                            $lateDeadline = [DateTime]::UtcNow.AddSeconds(10)
-                            while ([DateTime]::UtcNow -lt $lateDeadline) {
-                                if (@(Get-ChildItem (Join-Path $dataRoot 'work') -Recurse -Filter 'result.json' -ErrorAction SilentlyContinue).Count -gt 0) { $lateOutput = $true; break }
-                                Start-Sleep -Milliseconds 500
-                            }
+                            [void](Wait-UiaCondition -Driver $driver -TimeoutSeconds 15 -Optional -PollMilliseconds 250 `
+                                -Description "the worker processes $($beforePids -join ', ') to be reaped" `
+                                -Probe { @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count -eq 0 } `
+                                -StateOf { param($value) if ($value) { 'workers reaped' } else { 'workers still alive' } })
+                            $lateOutput = $null -ne (Wait-UiaCondition -Driver $driver -TimeoutSeconds 10 -Optional -PollMilliseconds 500 `
+                                -Description 'a late analysis result to appear after the kill' `
+                                -Probe { @(Get-ChildItem (Join-Path $dataRoot 'work') -Recurse -Filter 'result.json' -ErrorAction SilentlyContinue).Count -gt 0 } `
+                                -StateOf { param($value) if ($value) { 'late result appeared' } else { 'no late result' } })
                             $orphans = @($beforePids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue })
                             $results[$phase] = [ordered]@{
                                 worker = $job

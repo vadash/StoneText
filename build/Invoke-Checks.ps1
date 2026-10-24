@@ -135,6 +135,7 @@ if ($Mode -ne 'Publish') {
     # Permanent deadline proof: a fixture child/grandchild must die with the runner's deadline.
     Invoke-Step 'process-tree-runner-selftest' { Invoke-TreeRunnerSelfTest }
     Invoke-Step 'evidence-recorder-selftest' { Invoke-EvidenceRecorderSelfTest -TempDir $paths.Temp }
+    Invoke-Step 'uia-driver-selftest' { Invoke-UiaDriverSelfTest }
 }
 
 if ($Mode -eq 'Publish') {
