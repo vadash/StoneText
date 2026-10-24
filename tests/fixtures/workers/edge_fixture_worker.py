@@ -1,19 +1,17 @@
 """Controlled fixture worker for the Edge provider-seam tests.
 
 Real worker process, stdlib only. Speaks the Edge worker JSON-lines protocol with canned
-edge-tts-shaped payloads so catalog normalization, typed failure mapping, genuine asyncio
-cancellation, and protocol hardening are testable with no internet. Handshake-first like the
-production worker: "started" goes out before any request is read (except the modes that exist
-to break the handshake itself). Every mode writes a diagnostic line to stderr; stdout carries
-protocol only.
+edge-tts-shaped payloads so catalog normalization, typed failure mapping, and genuine asyncio
+cancellation are testable with no internet. Handshake-first like the
+production worker: "started" goes out before any request is read. Every mode writes a
+diagnostic line to stderr; stdout carries protocol only.
 
 Modes:
   catalog-ok, catalog-outage,
   synthesize-ok,
   fail-provider-unavailable, fail-voice-unusable, fail-invalid-request, fail-synthesis,
   fail-local-output,
-  cancel-real (a real asyncio task cancelled through the cancel op),
-  malformed, wrong-version, eof, exit-after-start.
+  cancel-real (a real asyncio task cancelled through the cancel op).
 """
 
 import asyncio
@@ -24,7 +22,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import edge_protocol
+import protocol
 
 
 SOURCE_REVISION = "fixture-edge-tts 1.0"
@@ -188,27 +186,7 @@ def main():
     mode = sys.argv[sys.argv.index("--mode") + 1]
     print("fixture edge worker diagnostic: mode %s" % mode, file=sys.stderr)
 
-    if mode == "malformed":
-        sys.stdout.write("this is not json at all\n")
-        sys.stdout.flush()
-        time.sleep(0.5)
-        return 0
-
-    if mode == "eof":
-        return 0
-
-    stream = edge_protocol.ProtocolStream()
-
-    if mode == "wrong-version":
-        sys.stdout.write(json.dumps({"protocol": 99, "id": "unknown", "event": "started"}) + "\n")
-        sys.stdout.flush()
-        time.sleep(0.5)
-        return 0
-
-    if mode == "exit-after-start":
-        stream.send("started", "unknown")
-        time.sleep(0.2)
-        sys.exit(3)
+    stream = protocol.ProtocolStream()
 
     stream.send("started", "unknown")
 

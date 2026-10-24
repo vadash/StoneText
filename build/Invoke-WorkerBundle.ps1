@@ -249,8 +249,11 @@ if ($msvcp -and -not (Test-Path (Join-Path $runtime 'msvcp140.dll'))) {
     Copy-Item $msvcp.FullName (Join-Path $runtime 'msvcp140.dll')
 }
 
-# Worker source.
+# Worker source. The shared protocol source is vendored into each worker tree under the name
+# its imports use: workers/shared/protocol.py is the only editable source, each shipped copy is
+# a build output.
 Copy-Item (Join-Path $repo 'workers/booknlp/*.py') $workers
+Copy-Item (Join-Path $repo 'workers/shared/protocol.py') $workers
 
 # Models: three big checkpoints, offline HF snapshots, spaCy pipeline.
 New-Item -ItemType Directory -Force -Path (Join-Path $models 'booknlp/big') | Out-Null
@@ -358,6 +361,7 @@ if ($edgeMsvcp -and -not (Test-Path (Join-Path $edgeRuntime 'msvcp140.dll'))) {
     Copy-Item $edgeMsvcp.FullName (Join-Path $edgeRuntime 'msvcp140.dll')
 }
 Copy-Item (Join-Path $repo 'workers/edge/*.py') $edgeWorkers
+Copy-Item (Join-Path $repo 'workers/shared/protocol.py') $edgeWorkers
 
 # The patched vendored tree must compile before the bundle is declared done.
 $edgeCompileRun = Invoke-TreeProcess -FilePath $buildPython -ArgumentList @('-c', @"

@@ -211,14 +211,22 @@ if ($Mode -eq 'Publish') {
     Invoke-RobocopyStep -Name 'stage-worker-source' -ArgumentList @(
         (Join-Path $repo 'workers'), (Join-Path $release 'workers'),
         '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 900 -WorkingDirectory $repo
+    # The single protocol source is vendored into each shipped worker tree under the name the
+    # worker imports, exactly as the bundle step does; the shared original ships too.
+    foreach ($tree in @('booknlp', 'edge')) {
+        Copy-Item (Join-Path $repo 'workers/shared/protocol.py') (Join-Path $release "workers/$tree/protocol.py")
+    }
     # The manifest is part of the shipped app: the runtime verification reads it from the
     # application folder.
     Copy-Item $manifestPath (Join-Path $release 'worker-manifest.json')
     foreach ($required in @(
             (Join-Path $release 'runtime/booknlp/python.exe'),
             (Join-Path $release 'workers/booknlp/worker.py'),
+            (Join-Path $release 'workers/booknlp/protocol.py'),
+            (Join-Path $release 'workers/shared/protocol.py'),
             (Join-Path $release 'runtime/edge/python.exe'),
             (Join-Path $release 'workers/edge/worker.py'),
+            (Join-Path $release 'workers/edge/protocol.py'),
             (Join-Path $release 'models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model'),
             (Join-Path $release 'models/booknlp/big/coref_google_bert_uncased_L-12_H-768_A-12-v1.0.model'),
             (Join-Path $release 'models/booknlp/big/speaker_google_bert_uncased_L-12_H-768_A-12-v1.0.1.model'),

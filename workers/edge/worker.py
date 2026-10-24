@@ -310,7 +310,7 @@ def main(protocol_stream):
             if line is None:
                 return 0
             try:
-                request = parse_request(line)
+                request = parse_request(line, ("catalog", "synthesize", "cancel"))
             except ProtocolError as error:
                 # A malformed request can carry no trusted id; the mismatch detail goes to stderr.
                 print("protocol error: %s" % error, file=sys.stderr)

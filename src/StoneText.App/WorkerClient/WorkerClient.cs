@@ -207,7 +207,7 @@ internal sealed class WorkerClientMachine(IWorkerTransport transport)
         // The worker may have crossed its own cancel check in a race and committed the result
         // anyway (done observed during the grace window). Cancellation promises no committed
         // state: whatever landed on disk is discarded here, in the single cancel choke point.
-        DiscardCommittedResult(run.CommittedResultFile);
+        WorkerClientLaunch.DiscardCommittedResult(run.CommittedResultFile);
         throw Stop(WorkerStopReason.ClientCancel, "", stderrTail);
     }
 
@@ -358,25 +358,6 @@ internal sealed class WorkerClientMachine(IWorkerTransport transport)
         catch
         {
             // The pipe died with the child; the tail collected so far stays available.
-        }
-    }
-
-    /// <summary>Deletes a worker-committed result file after a cancel; best effort by design —
-    /// the cancel outcome itself must not depend on the delete succeeding.</summary>
-    private static void DiscardCommittedResult(string? resultFile)
-    {
-        if (resultFile is null)
-            return;
-        try
-        {
-            if (File.Exists(resultFile))
-                File.Delete(resultFile);
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
         }
     }
 

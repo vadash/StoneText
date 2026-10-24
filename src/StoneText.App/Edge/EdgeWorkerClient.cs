@@ -3,21 +3,11 @@ using StoneText.App.WorkerClient;
 
 namespace StoneText.App.Edge;
 
-/// <summary>One Edge worker run: the worker script, its launch arguments, the single request
-/// line with its client-issued correlation id, and the caller-owned file the worker may commit.</summary>
-public sealed record EdgeWorkerRunOptions
+/// <summary>One Edge worker run: the shared worker launch facts plus the single request line
+/// with its client-issued correlation id, the caller-owned file the worker may commit, and the
+/// four deadlines, supplied by <see cref="EdgeProviderOptions"/>.</summary>
+public sealed record EdgeWorkerRunOptions : WorkerLaunchOptions
 {
-    public required string PythonExecutable { get; init; }
-
-    public required string WorkerScript { get; init; }
-
-    public string WorkerArguments { get; init; } = "";
-
-    public required string WorkingDirectory { get; init; }
-
-    public IReadOnlyDictionary<string, string> ChildEnvironment { get; init; } =
-        new Dictionary<string, string>();
-
     /// <summary>The one request this one-shot worker serves; the correlation id inside it must
     /// equal <see cref="CorrelationId"/>.</summary>
     public required string RequestLine { get; init; }
@@ -28,19 +18,22 @@ public sealed record EdgeWorkerRunOptions
     /// and discarded after cancellation. Null for operations without a file result.</summary>
     public string? CommittedResultFile { get; init; }
 
-    public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(60);
+    public required TimeSpan HandshakeTimeout { get; init; }
 
-    public TimeSpan TotalTimeout { get; init; } = TimeSpan.FromMinutes(10);
+    public required TimeSpan TotalTimeout { get; init; }
 
-    public TimeSpan ExitTimeout { get; init; } = TimeSpan.FromSeconds(60);
+    public required TimeSpan ExitTimeout { get; init; }
 
-    public TimeSpan CancelGracePeriod { get; init; } = TimeSpan.FromSeconds(30);
+    public required TimeSpan CancelGracePeriod { get; init; }
 }
 
-public sealed record EdgeWorkerOutcome(
-    string CorrelationId,
-    EdgeProtocol.EdgeWorkerEvent DoneEvent,
-    IReadOnlyList<string> StdErrTail);
+public sealed record EdgeWorkerOutcome : WorkerRunOutcome<EdgeProtocol.EdgeWorkerEvent>
+{
+    public EdgeWorkerOutcome(string correlationId, EdgeProtocol.EdgeWorkerEvent doneEvent, IReadOnlyList<string> stderrTail)
+        : base(correlationId, doneEvent, stderrTail)
+    {
+    }
+}
 
 /// <summary>
 /// The Edge adapter on the shared worker-client protocol machine: it supplies the Edge cancel
@@ -66,25 +59,20 @@ public sealed class EdgeWorkerClient
         WorkerClientDone done;
         try
         {
-            done = _machine.Run(new WorkerClientRun
+            done = _machine.Run(WorkerClientLaunch.Run(
+                options,
+                EdgeProtocol.Version,
+                requestLine: options.RequestLine,
+                cancelLine: EdgeProtocol.CancelRequest(options.CorrelationId),
+                correlationId: options.CorrelationId,
+                committedResultFile: options.CommittedResultFile,
+                progress: null,
+                processStarted: pid => CurrentWorkerProcessId = pid) with
             {
-                Executable = options.PythonExecutable,
-                // -I: isolated mode on top of the bundle's ._pth — no user site, no PYTHONPATH,
-                // no PYTHONHOME, no ambient machine state reaches the worker even if a ._pth
-                // line is later edited wrong.
-                Arguments = $"-I -X utf8 \"{options.WorkerScript}\" {options.WorkerArguments}".TrimEnd(),
-                WorkingDirectory = options.WorkingDirectory,
-                EnvironmentOverrides = options.ChildEnvironment,
-                RequestLine = options.RequestLine,
-                CancelLine = EdgeProtocol.CancelRequest(options.CorrelationId),
-                CorrelationId = options.CorrelationId,
-                ExpectedProtocol = EdgeProtocol.Version,
-                CommittedResultFile = options.CommittedResultFile,
                 HandshakeTimeout = options.HandshakeTimeout,
                 TotalTimeout = options.TotalTimeout,
                 ExitTimeout = options.ExitTimeout,
                 CancelGracePeriod = options.CancelGracePeriod,
-                ProcessStarted = pid => CurrentWorkerProcessId = pid,
             }, cancellation);
         }
         catch (WorkerClientStopException stop)
@@ -105,7 +93,7 @@ public sealed class EdgeWorkerClient
         // The machine discards a raced commit only on its own client-cancel path; a worker that
         // cancels itself mid-run keeps the same no-committed-state promise here.
         if (stop.Reason == WorkerStopReason.WorkerCancelledEvent)
-            DiscardCommittedResult(options.CommittedResultFile);
+            WorkerClientLaunch.DiscardCommittedResult(options.CommittedResultFile);
 
         return stop.Reason switch
         {
@@ -188,23 +176,4 @@ public sealed class EdgeWorkerClient
 
     private static OperationCanceledException Cancelled(CancellationToken cancellation, string stderrTail) =>
         new($"Edge synthesis was cancelled; no output was committed. {stderrTail}", cancellation);
-
-    /// <summary>Deletes a worker-committed output file after a cancel; best effort by design —
-    /// the cancel outcome itself must not depend on the delete succeeding.</summary>
-    private static void DiscardCommittedResult(string? resultFile)
-    {
-        if (resultFile is null)
-            return;
-        try
-        {
-            if (File.Exists(resultFile))
-                File.Delete(resultFile);
-        }
-        catch (IOException)
-        {
-        }
-        catch (UnauthorizedAccessException)
-        {
-        }
-    }
 }

@@ -1,17 +1,15 @@
-"""StoneText Edge worker JSON-lines protocol.
+"""StoneText worker JSON-lines protocol.
+
+THE single Python protocol source: build/Invoke-WorkerBundle.ps1 vendors this file into each
+worker tree (workers/booknlp/, workers/edge/) as protocol.py at bundle time, and the test
+fixtures stage it the same way. Edit protocol behavior HERE only; a vendored copy is a build
+output, never a second source.
 
 One UTF-8 JSON object per line. Requests arrive on stdin; every response is one event line on
 stdout. stdout carries protocol only: the worker redirects the C-level stdout to stderr and keeps
 a private descriptor for protocol writes, so library prints never corrupt the stream.
 
-Requests: {"protocol":1,"id":"<correlation>","op":"catalog"} and
-{"protocol":1,"id":"<correlation>","op":"synthesize","voice":"<ShortName>","text":"<chunk>",
-"dest":"<path>"} plus {"op":"cancel"}.
-Events:   {"protocol":1,"id":"<correlation>","event":"started"|"done"|"error"|"cancelled", ...}.
-A done event carries the operation result: catalog returns "voices" (raw edge-tts entries) and
-"source_revision"; synthesize returns "result" (committed path), "duration_seconds",
-"audio_bytes". An error event carries "category" ("provider_unavailable" | "voice_unusable" |
-"invalid_request" | "synthesis" | "local_output") and the native reason in "message".
+parse_request takes the ops tuple its worker serves, so one source serves every tree.
 """
 
 import json
@@ -49,13 +47,13 @@ class ProtocolStream:
 
 
 def redirect_stdout_to_stderr():
-    """Route everything the TTS libraries print to stderr before they are imported."""
+    """Route everything the worker's libraries print to stderr before they are imported."""
     sys.stdout.flush()
     os.dup2(2, 1)
     sys.stdout = os.fdopen(1, "w", encoding="utf-8", newline="\n", closefd=False)
 
 
-def parse_request(line):
+def parse_request(line, allowed_ops):
     try:
         request = json.loads(line)
     except (json.JSONDecodeError, UnicodeDecodeError) as error:
@@ -67,6 +65,6 @@ def parse_request(line):
         raise ProtocolError("protocol version mismatch: expected %d, got %r" % (PROTOCOL_VERSION, version))
     if not isinstance(request.get("id"), str):
         raise ProtocolError("request must carry a string correlation id")
-    if request.get("op") not in ("catalog", "synthesize", "cancel"):
+    if request.get("op") not in allowed_ops:
         raise ProtocolError("unknown op: %r" % (request.get("op"),))
     return request

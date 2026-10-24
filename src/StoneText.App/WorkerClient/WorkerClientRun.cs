@@ -54,6 +54,14 @@ internal sealed record WorkerClientRun
     public Action<int>? ProcessStarted { get; init; }
 }
 
+/// <summary>A completed run as the public adapters surface it: the done event typed by the
+/// adapter's own wire types, the correlation id it carried, and the drained stderr tail. Both
+/// public client outcomes derive this; consumers only read.</summary>
+public abstract record WorkerRunOutcome<TDoneEvent>(
+    string CorrelationId,
+    TDoneEvent DoneEvent,
+    IReadOnlyList<string> StdErrTail);
+
 /// <summary>A completed run: the done event, the correlation id it carried, the raw done line,
 /// and the drained stderr tail. The raw line lets an adapter whose done event carries fields
 /// beyond the common shape re-parse it with its own wire types.</summary>

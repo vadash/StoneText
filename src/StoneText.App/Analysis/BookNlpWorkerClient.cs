@@ -3,18 +3,10 @@ using StoneText.App.WorkerClient;
 
 namespace StoneText.App.Analysis;
 
-public sealed record WorkerRunOptions
+/// <summary>One BookNLP analysis run: the shared worker launch facts, the analysis request
+/// facts, and the four deadlines, whose defaults are the protocol machine's own.</summary>
+public sealed record WorkerRunOptions : WorkerLaunchOptions
 {
-    public required string PythonExecutable { get; init; }
-
-    public required string WorkerScript { get; init; }
-
-    public string WorkerArguments { get; init; } = "";
-
-    public required string WorkingDirectory { get; init; }
-
-    public required IReadOnlyDictionary<string, string> ChildEnvironment { get; init; }
-
     public required string InputFile { get; init; }
 
     public required string OutputDirectory { get; init; }
@@ -35,13 +27,14 @@ public sealed record WorkerRunOptions
     public Action<int, string>? Progress { get; init; }
 }
 
-public sealed class WorkerRunOutcome
+/// <summary>The analysis outcome: the done event, the correlation id it carried, and the
+/// drained stderr tail.</summary>
+public sealed record WorkerRunOutcome : WorkerRunOutcome<WorkerProtocol.WorkerEvent>
 {
-    public required string CorrelationId { get; init; }
-
-    public required WorkerProtocol.WorkerEvent DoneEvent { get; init; }
-
-    public required IReadOnlyList<string> StdErrTail { get; init; }
+    public WorkerRunOutcome(string correlationId, WorkerProtocol.WorkerEvent doneEvent, IReadOnlyList<string> stderrTail)
+        : base(correlationId, doneEvent, stderrTail)
+    {
+    }
 }
 
 /// <summary>
@@ -68,27 +61,21 @@ public sealed class BookNlpWorkerClient
         WorkerClientDone done;
         try
         {
-            done = _machine.Run(new WorkerClientRun
-            {
-                Executable = options.PythonExecutable,
-                // -I: isolated mode on top of the bundle's ._pth — no user site, no PYTHONPATH,
-                // no PYTHONHOME, no ambient machine state reaches the worker even if a ._pth
-                // line is later edited wrong.
-                Arguments = $"-I -X utf8 \"{options.WorkerScript}\" {options.WorkerArguments}".TrimEnd(),
-                WorkingDirectory = options.WorkingDirectory,
-                EnvironmentOverrides = options.ChildEnvironment,
-                RequestLine = WorkerProtocol.AnalyzeRequest(
+            done = _machine.Run(WorkerClientLaunch.Run(
+                options,
+                WorkerProtocol.Version,
+                requestLine: WorkerProtocol.AnalyzeRequest(
                     correlationId, options.InputFile, options.OutputDirectory, options.ResultFile, options.ModelsRoot),
-                CancelLine = WorkerProtocol.CancelRequest(correlationId),
-                CorrelationId = correlationId,
-                ExpectedProtocol = WorkerProtocol.Version,
-                CommittedResultFile = options.ResultFile,
+                cancelLine: WorkerProtocol.CancelRequest(correlationId),
+                correlationId,
+                committedResultFile: options.ResultFile,
+                progress: options.Progress,
+                processStarted: pid => CurrentWorkerProcessId = pid) with
+            {
                 HandshakeTimeout = options.HandshakeTimeout,
                 TotalTimeout = options.TotalTimeout,
                 ExitTimeout = options.ExitTimeout,
                 CancelGracePeriod = options.CancelGracePeriod,
-                Progress = options.Progress,
-                ProcessStarted = pid => CurrentWorkerProcessId = pid,
             }, cancellation);
         }
         catch (WorkerClientStopException stop)
@@ -96,10 +83,9 @@ public sealed class BookNlpWorkerClient
             throw Translate(stop, correlationId);
         }
 
-        return new WorkerRunOutcome
-        {
-            CorrelationId = done.CorrelationId,
-            DoneEvent = new WorkerProtocol.WorkerEvent(
+        return new WorkerRunOutcome(
+            done.CorrelationId,
+            new WorkerProtocol.WorkerEvent(
                 done.DoneEvent.Protocol,
                 done.DoneEvent.Id,
                 done.DoneEvent.Event,
@@ -108,8 +94,7 @@ public sealed class BookNlpWorkerClient
                 done.DoneEvent.Measurements,
                 done.DoneEvent.Percent,
                 done.DoneEvent.Stage),
-            StdErrTail = done.StdErrTail,
-        };
+            done.StdErrTail);
     }
 
     /// <summary>Renders the machine's neutral stops as the exact analysis failures this client has

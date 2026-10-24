@@ -49,15 +49,15 @@ internal static class WorkerRuntimeFixture
 
             // Worker and fixture scripts are refreshed in place only when their sources
             // changed, so an unchanged run re-copies nothing while edits still propagate.
+            // The single protocol source is staged once under the name every worker and
+            // fixture imports.
             string scripts = Path.Combine(runtime, "scripts");
             Directory.CreateDirectory(scripts);
+            StagedCopy.CopyFile(
+                Path.Combine(WorkPaths.RepoRoot, "workers", "shared", "protocol.py"),
+                Path.Combine(scripts, "protocol.py"));
             foreach (string source in Directory.GetFiles(Path.Combine(WorkPaths.RepoRoot, "workers", "booknlp"), "*.py"))
                 StagedCopy.CopyFile(source, Path.Combine(scripts, Path.GetFileName(source)));
-            // The edge fixture must speak the edge protocol module, not the booknlp one that
-            // owns the generic name "protocol.py" in this shared scripts directory.
-            StagedCopy.CopyFile(
-                Path.Combine(WorkPaths.RepoRoot, "workers", "edge", "protocol.py"),
-                Path.Combine(scripts, "edge_protocol.py"));
             foreach (string source in Directory.GetFiles(Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "workers"), "*.py"))
                 StagedCopy.CopyFile(source, Path.Combine(scripts, Path.GetFileName(source)));
 

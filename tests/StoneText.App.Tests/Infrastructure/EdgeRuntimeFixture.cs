@@ -62,6 +62,11 @@ internal static class EdgeRuntimeFixture
             Directory.CreateDirectory(scripts);
             foreach (string source in Directory.GetFiles(Path.Combine(WorkPaths.RepoRoot, "workers", "edge"), "*.py"))
                 StagedCopy.CopyFile(source, Path.Combine(scripts, Path.GetFileName(source)));
+            // The worker imports protocol.py from its own script directory; the single shared
+            // source is staged under that name.
+            StagedCopy.CopyFile(
+                Path.Combine(WorkPaths.RepoRoot, "workers", "shared", "protocol.py"),
+                Path.Combine(scripts, "protocol.py"));
 
             _staged = (python, Path.Combine(scripts, "worker.py"), packages);
             return _staged.Value;

@@ -7,11 +7,10 @@ using Xunit;
 namespace StoneText.App.Tests.Analysis;
 
 /// <summary>
-/// The real-process proofs that stay on live fixture workers: stdout EOF with no event is a
-/// visible failure, the pinned real worker sends its spawn handshake on the original stdout
-/// descriptor and shuts down cleanly, and the canned attribution fixture normalizes over real
-/// IPC. The protocol failure matrix itself is proven once, in-process, against the scripted
-/// transport in WorkerClientScriptedTests.
+/// The real-process proofs that stay on live fixture workers: the pinned real worker sends its
+/// spawn handshake on the original stdout descriptor and shuts down cleanly, and the canned
+/// attribution fixture normalizes over real IPC. The protocol failure matrix itself is proven
+/// once, in-process, against the scripted transport in WorkerClientScriptedTests.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class WorkerIpcTests
@@ -39,24 +38,6 @@ public sealed class WorkerIpcTests
             ExitTimeout = TimeSpan.FromSeconds(30),
             CancelGracePeriod = TimeSpan.FromSeconds(20),
         };
-    }
-
-    private static AnalysisFailedException Failure(Action run)
-    {
-        var caught = Assert.Throws<AnalysisFailedException>(run);
-        Assert.True(caught.Message.Length > 0, "a visible failure must carry a message");
-        return caught;
-    }
-
-    [Fact]
-    [Trait("Tier", "Slow")]
-    public void Premature_eof_without_any_event_is_a_visible_failure()
-    {
-        WorkerRunOptions options = Options("eof");
-        using var job = JobObject.CreateKillOnClose();
-        AnalysisFailedException failure = Failure(() => new BookNlpWorkerClient(job).Run(options, CancellationToken.None));
-
-        Assert.Equal(AnalysisFailureKind.PrematureEof, failure.Kind);
     }
 
     [Fact]
