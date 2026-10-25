@@ -42,6 +42,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'WorkerRuntimeRail.ps1')
 . (Join-Path $PSScriptRoot 'WorkerBundle.ps1')
 . (Join-Path $PSScriptRoot 'FfmpegBundle.ps1')
+. (Join-Path $PSScriptRoot 'BundleManifest.ps1')
 $paths = Initialize-BuildHarness -EntryPoint 'checks'
 $repo = $paths.Repo
 $work = $paths.Work
@@ -101,6 +102,7 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'worker-runtime-rail-selftest' { Invoke-WorkerRuntimeRailSelfTest }
     Invoke-Step 'worker-bundle-selftest' { Invoke-WorkerBundleSelfTest -TempDir $paths.Temp }
     Invoke-Step 'ffmpeg-bundle-selftest' { Invoke-FfmpegBundleSelfTest -TempDir $paths.Temp }
+    Invoke-Step 'bundle-manifest-selftest' { Invoke-BundleManifestSelfTest -TempDir $paths.Temp }
 }
 
 if ($Mode -eq 'Publish') {
@@ -148,6 +150,26 @@ if ($Mode -eq 'Publish') {
     }
     Invoke-Step 'verify-ffmpeg' {
         Assert-FfmpegStage -ManifestPath $ffmpegManifest -Release $release | Out-Null
+    }
+
+    # --- Bundle manifest: record what the assembled release contains, then re-verify it. ---
+    # Every hash is computed from the release's own files, so staging drift is recorded as
+    # drift rather than laundered through the worker pins. The manifest cannot record itself,
+    # so it is excluded from the bundle totals on both sides.
+    $bundleManifestPath = Join-Path $release 'bundle-manifest.json'
+    $bundlePublishPin = Join-Path $PSScriptRoot 'publish.json'
+    Invoke-Step 'write-bundle-manifest' {
+        $record = Write-BundleManifest -Release $release -PublishManifestPath $bundlePublishPin `
+            -WorkerManifestPath $manifestPath -FfmpegManifestPath $ffmpegManifest `
+            -OutputPath $bundleManifestPath -SdkVersion $sdkActual
+        Write-Host ('bundle manifest: {0} ({1} files, {2} bytes)' -f `
+                $bundleManifestPath, $record.bundle.total_files, $record.bundle.total_bytes)
+    }
+    Invoke-Step 'verify-bundle-manifest' {
+        $record = Assert-BundleManifest -Release $release -ManifestPath $bundleManifestPath
+        Write-Host ('bundle manifest verified: {0} files, {1} bytes; runtime {2}; FFmpeg {3}; {4} pinned paths' -f `
+                $record.bundle.total_files, $record.bundle.total_bytes, $record.sdk.runtime_version_pinned,
+                $record.ffmpeg.version, $record.pins.count)
     }
 
     Write-Host "Publish complete: $release"

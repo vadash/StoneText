@@ -206,8 +206,15 @@ function Get-WorkerRuntimePlan {
 
     $compileFiles = @(Expand-WorkerRuntimeList -Values @($Spec.Compile.Files) -Context $expand -Pins $Pins)
     $fileLines = @(foreach ($file in $compileFiles) { "    r'" + $file + "'," })
-    $compileScript = "import py_compile`nfiles = [`n" + ($fileLines -join "`n") + "`n]" +
-        "`nfor f in files:`n    py_compile.compile(f, doraise=True)" +
+    # py_compile without an explicit cfile writes __pycache__/<name>.<tag>.pyc beside each
+    # source; for the worker trees that source lives inside the staged bundle, so the shipped
+    # tree gained bytecode. The launch flags cannot prevent this: they govern the launched
+    # interpreter, not this build-time compile. So the script disables bytecode writing and
+    # sends every compiled file to one throwaway path under the run's temp dir.
+    $compileCfile = Join-Path $tempDir 'rail-compile.pyc'
+    $compileScript = "import sys`nsys.dont_write_bytecode = True`nimport py_compile" +
+        "`ncfile = r'" + $compileCfile + "'`nfiles = [`n" + ($fileLines -join "`n") + "`n]" +
+        "`nfor f in files:`n    py_compile.compile(f, cfile=cfile, doraise=True)" +
         "`nprint('" + $Spec.Compile.SuccessMessage + "')"
     $plan.Add(@{
             Kind            = 'compile'
@@ -390,7 +397,7 @@ print(json.dumps(info))
                     $env:APPDATA = $step.ProbeRoot
                     $env:PYTHONPATH = Join-Path $step.ProbeRoot 'pythonpath-hostile'
                     $probe = Invoke-TreeProcess -FilePath (Join-Path $step.RuntimeDir 'python.exe') `
-                        -ArgumentList @('-I', $step.ProbeScriptFile) `
+                        -ArgumentList @('-B', '-I', $step.ProbeScriptFile) `
                         -WorkingDirectory $step.WorkingDirectory -DeadlineSeconds 300 `
                         -StdoutFile $step.StdoutFile -StderrFile $step.StderrFile
                 } finally {
@@ -519,6 +526,46 @@ function Add-WorkerRuntimeManifestPins {
     }
 }
 
+# A compile step writes .pyc files, and for the worker trees the sources sit inside the staged
+# bundle: py_compile's default cfile would ship __pycache__ to every user. Bytecode suppression
+# is therefore a property of the plan, checked on every plan the self-test can make, including
+# one from a spec the shipped table may not contain yet.
+function Assert-WorkerRuntimeCompilePurity {
+    param(
+        [hashtable]$Spec,
+        [object[]]$Plan,
+        [string]$Label,
+        [string]$PlanText
+    )
+
+    $steps = @($Plan | Where-Object { $_.Kind -eq 'compile' })
+    if ($steps.Count -ne 1) {
+        throw "worker runtime rail self-test: the plan for '$Label' carries $($steps.Count) compile steps, expected 1."
+    }
+    $step = $steps[0]
+    $compileText = [string]@($step.Arguments)[1]
+    # Split so this check's own source text never reads as the leaking call it forbids. It runs
+    # first because it is the sharper signal: the pre-fix line also lacks the tokens below, and
+    # the leak is the defect worth naming.
+    $leaking = 'py_compile.compile(f, ' + 'doraise=True)'
+    if ($compileText.Contains($leaking)) {
+        throw "worker runtime rail self-test: the compile step for '$Label' still writes __pycache__ beside each source."
+    }
+    foreach ($required in @('dont_write_bytecode', 'cfile=')) {
+        if (-not $compileText.Contains($required)) {
+            throw "worker runtime rail self-test: the compile step for '$Label' does not carry '$required'; bytecode would land beside the sources."
+        }
+    }
+    foreach ($file in @($step.Files)) {
+        if (-not $PlanText.Contains(([string]$file).Replace('\', '\\'))) {
+            throw "worker runtime rail self-test: the plan for '$Label' does not carry the compile file '$file'."
+        }
+    }
+    if (-not $PlanText.Contains([string]$Spec.Compile.SuccessMessage)) {
+        throw "worker runtime rail self-test: the plan for '$Label' does not carry the compile success message."
+    }
+}
+
 # Fails unless every required kind appears in the plan, in the required order, with other
 # kinds allowed between them.
 function Assert-WorkerRuntimeKinds {
@@ -600,6 +647,63 @@ function Invoke-WorkerRuntimeRailSelfTest {
         $workersNeedle = $context.Workers.Replace('\', '\\')
         if (-not $planText.Contains($runtimeNeedle) -or -not $planText.Contains($workersNeedle)) {
             throw "worker runtime rail self-test: the plan for '$($spec.Name)' does not carry the per-runtime paths."
+        }
+        Assert-WorkerRuntimeCompilePurity -Spec $spec -Plan $plan -Label $spec.Name -PlanText $planText
+    }
+
+    # The purity rule must catch a regression, not just describe one: a plan built from the
+    # leaking call shape has to be rejected, or the assertion above proves nothing. The needle
+    # is assembled from fragments so this file carries no copy of the call it forbids.
+    $leakingCall = 'py_compile.compile(f, ' + 'doraise=True)'
+    $fixtureSpec = @{
+        Compile = @{
+            Files          = @("C:\rail-selftest\bundle\workers\first\worker.py")
+            SuccessMessage = 'leaking fixture compiles'
+        }
+    }
+    $fixturePlan = @(@{
+            Kind      = 'compile'
+            Files     = @("C:\rail-selftest\bundle\workers\first\worker.py")
+            Arguments = @('-c', ('import sys' + "`n" + 'sys.dont_write_bytecode = True' + "`n" +
+                    'cfile = r' + "'" + "C:\rail-selftest\temp\rail-compile.pyc" + "'" + "`n" +
+                    'for f in files:' + "`n    " + $leakingCall))
+        })
+    try {
+        Assert-WorkerRuntimeCompilePurity -Spec $fixtureSpec -Plan $fixturePlan -Label 'leaking fixture' `
+            -PlanText ($fixturePlan | ConvertTo-Json -Depth 6 -Compress)
+        throw 'worker runtime rail self-test: a compile step that still writes beside each source was accepted.'
+    } catch {
+        if (-not $_.Exception.Message.Contains('still writes __pycache__')) { throw }
+    }
+    # Suppression is two independent tokens; either one alone must be rejected. A script with
+    # the flag but no cfile still leaves py_compile's default path in charge — the exact defect
+    # this rule exists for — while a cfile without the flag still lets imports write caches.
+    $halfPlans = @(
+        @{
+            Label    = 'flag-only fixture'
+            Text     = ('import sys' + "`n" + 'sys.dont_write_bytecode = True' + "`n" +
+                'for f in files:' + "`n    py_compile.compile(f, doraise=True)`n")
+            Expected = 'still writes __pycache__'
+        }
+        @{
+            Label    = 'cfile-only fixture'
+            Text     = ('import py_compile' + "`n" + 'cfile = r' + "'" + 'C:\rail-selftest\temp\rail-compile.pyc' + "'" + "`n" +
+                'for f in files:' + "`n    py_compile.compile(f, cfile=cfile, doraise=True)`n")
+            Expected = 'dont_write_bytecode'
+        }
+    )
+    foreach ($half in $halfPlans) {
+        $plan = @(@{
+                Kind      = 'compile'
+                Files     = @("C:\rail-selftest\bundle\workers\first\worker.py")
+                Arguments = @('-c', $half.Text)
+            })
+        try {
+            Assert-WorkerRuntimeCompilePurity -Spec $fixtureSpec -Plan $plan -Label $half.Label `
+                -PlanText ($plan | ConvertTo-Json -Depth 6 -Compress)
+            throw "worker runtime rail self-test: the $($half.Label) compile step was accepted."
+        } catch {
+            if (-not $_.Exception.Message.Contains($half.Expected)) { throw }
         }
     }
 
@@ -725,6 +829,8 @@ function Invoke-WorkerRuntimeRailSelfTest {
             throw "worker runtime rail self-test: the synthetic plan does not carry '$needle'."
         }
     }
+    # A new runtime must inherit the bytecode rule from the rail, not restate it in its spec.
+    Assert-WorkerRuntimeCompilePurity -Spec $synthetic -Plan $syntheticPlan -Label 'third' -PlanText $syntheticText
 
     # The source scan proves the claim no review can prove by eye: the rail file names no
     # runtime. Fragments keep the scan itself from tripping the scan.
@@ -736,5 +842,6 @@ function Invoke-WorkerRuntimeRailSelfTest {
         }
     }
 
-    Write-Host 'worker runtime rail self-test passed: 2 specs, synthetic third spec plan complete, no runtime names in the rail.'
+    Write-Host ('worker runtime rail self-test passed: 2 specs, synthetic third spec plan complete, ' +
+        'compile steps bytecode-free (3 plans + 2 rejection proofs), no runtime names in the rail.')
 }

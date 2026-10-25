@@ -818,7 +818,9 @@ namespace StoneTextSmoke
         param([string]$AppDir, [int]$Seconds = 180)
         $startInfo = New-Object System.Diagnostics.ProcessStartInfo
         $startInfo.FileName = (Join-Path $AppDir 'runtime/edge/python.exe')
-        $startInfo.Arguments = '-I -X utf8 "workers\edge\worker.py"'
+        # -B: -I implies -E, so PYTHONDONTWRITEBYTECODE does not reach this child. The probe must
+        # not write bytecode into the app copy it is observing (manifest purity would fail it).
+        $startInfo.Arguments = '-B -I -X utf8 "workers\edge\worker.py"'
         $startInfo.WorkingDirectory = $AppDir
         $startInfo.UseShellExecute = $false
         $startInfo.RedirectStandardInput = $true

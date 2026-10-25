@@ -92,7 +92,7 @@ function Get-WorkerRuntimeSpecs {
                     version         = '3.12.10'
                     sha256          = '{{Pin:python-3.12.10-embed-amd64.zip}}'
                     get_pip_sha256  = '{{Pin:get-pip.py}}'
-                    launchArguments = '-I -X utf8 worker.py'
+                    launchArguments = '-B -I -X utf8 worker.py'
                 }
                 Labels       = @{
                     PythonExe          = 'interpreter python.exe'
@@ -160,7 +160,9 @@ function Get-WorkerRuntimeSpecs {
             PostChecks                   = @(
                 @{
                     Exe             = '{{Runtime}}/python.exe'
-                    Arguments       = @('-I', '-X', 'utf8', '{{Workers}}/worker.py', '--self-check')
+                    # -B: -I implies -E, so PYTHONDONTWRITEBYTECODE does not reach this child;
+                    # without the flag the self-check writes __pycache__ into the staged tree.
+                    Arguments       = @('-B', '-I', '-X', 'utf8', '{{Workers}}/worker.py', '--self-check')
                     DeadlineSeconds = 300
                     LogName         = 'edge-self-check'
                     ErrorMessage    = 'edge worker self-check failed'
@@ -179,7 +181,7 @@ function Get-WorkerRuntimeSpecs {
                     distribution    = 'edge-tts==7.3.1'
                     outputFormat    = 'audio-24khz-96kbitrate-mono-mp3'
                     outputPatch     = 'build/patches/edge/select_96kbps_output.py'
-                    launchArguments = '-I -X utf8 worker.py'
+                    launchArguments = '-B -I -X utf8 worker.py'
                 }
                 Labels       = @{
                     PythonExe          = 'edge interpreter python.exe'

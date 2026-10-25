@@ -114,6 +114,33 @@ function Assert-WorkerBundleLayout {
     }
 }
 
+# A shipped bundle must be bytecode-free: .pyc files are interpreter-version-specific machine
+# state that no user's install can meaningfully validate, they are written beside a source by
+# any accidental compile, and a stale one silently shadows the source it was built from. Naming
+# the leak at its source keeps a 3 GB staging copy from happening first.
+function Assert-WorkerBundleBytecodeFree {
+    param([Parameter(Mandatory)] [string]$Root)
+
+    if (-not (Test-Path -LiteralPath $Root -PathType Container)) {
+        throw "worker bundle bytecode scan: the scan root does not exist: $Root"
+    }
+    $rootFull = (Get-Item -LiteralPath $Root).FullName.TrimEnd('\')
+    # Two filtered traversals rather than one materialized pass: the bundle carries hundreds of
+    # thousands of files, and only these two shapes matter.
+    $offenders = @(
+        foreach ($dir in @(Get-ChildItem -LiteralPath $rootFull -Recurse -Directory -Filter '__pycache__' `
+                    -Force -ErrorAction SilentlyContinue)) { $dir.FullName }
+        foreach ($file in @(Get-ChildItem -LiteralPath $rootFull -Recurse -File -Filter '*.pyc' `
+                    -Force -ErrorAction SilentlyContinue)) { $file.FullName }
+    )
+    if ($offenders.Count -eq 0) { return }
+
+    $relative = @($offenders | ForEach-Object { $_.Substring($rootFull.Length + 1) } | Sort-Object)
+    $named = @($relative[0..([Math]::Min(2, $relative.Count - 1))])
+    throw ("the staged bundle carries bytecode the release must not ship: {0} bytecode path(s) under {1}, first {2}." -f `
+            $relative.Count, $rootFull, ($named -join ', '))
+}
+
 # Every manifest pin must hold at its EXACT production path in the staged release: right content
 # at the right place. A hash that exists somewhere else in the tree satisfies nothing; a wrong
 # file at the pinned name is a corrupt bundle.
@@ -244,7 +271,10 @@ print(json.dumps(info))
     $python = Join-Path $Release ($Manifest.($spec.Manifest.SectionName).pythonExePath -replace '/', '\')
     $spacyModel = Join-Path $Release ($Manifest.spacyModel.path -replace '/', '\')
     Write-Host '==> self-containment-proof'
-    $result = Invoke-TreeProcess -FilePath $python -ArgumentList @('-I', $proofFile, $spacyModel) `
+    # -B first: -I implies -E, so the harness's PYTHONDONTWRITEBYTECODE never reaches this
+    # child, and a proof without -B litters the release with __pycache__ beside the vendored
+    # packages. Keep the proof from mutating the tree it is proving.
+    $result = Invoke-TreeProcess -FilePath $python -ArgumentList @('-B', '-I', $proofFile, $spacyModel) `
         -WorkingDirectory $WorkingDirectory -DeadlineSeconds 900 `
         -StdoutFile $stdoutFile -StderrFile $stderrFile
     $stderr = if (Test-Path -LiteralPath $stderrFile) { (Get-Content -LiteralPath $stderrFile -Raw) } else { '' }
@@ -319,6 +349,11 @@ function Publish-WorkerBundleStage {
         }
     }
 
+    # Scan the source before the copy: a leak named here costs seconds, the same leak named
+    # after staging costs the full 3 GB copy. The release scan after it proves the copy and the
+    # worker-source step did not introduce what the source did not have.
+    Assert-WorkerBundleBytecodeFree -Root $BundleRoot
+
     Invoke-BuildRobocopy -Name 'stage-worker-bundle' -ArgumentList @(
         (Join-Path $BundleRoot 'runtime'), (Join-Path $Release 'runtime'),
         '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800 -WorkingDirectory $WorkRoot
@@ -339,6 +374,7 @@ function Publish-WorkerBundleStage {
     Copy-Item -LiteralPath $ManifestPath -Destination (Join-Path $Release 'worker-manifest.json') -Force
 
     $manifest = Get-Content -LiteralPath (Join-Path $Release 'worker-manifest.json') -Raw | ConvertFrom-Json
+    Assert-WorkerBundleBytecodeFree -Root $Release
     Assert-WorkerBundleLayout -Release $Release -Manifest $manifest -Specs $specs
     Write-Host "worker bundle staged: $Release"
     return $manifest
@@ -569,9 +605,35 @@ function Invoke-WorkerBundleSelfTest {
     Set-Content -LiteralPath $recordPath -Value $recordOriginal -NoNewline -Encoding ASCII
 
     # Every corruption was restored in place, so the same fixture must pass again.
+    Assert-WorkerBundleBytecodeFree -Root $release
     Assert-WorkerBundleLayout -Release $release -Manifest $stagedManifest -Specs $specs
     Assert-WorkerBundlePins -Release $release -Manifest $stagedManifest
     Assert-WorkerBundlePackages -Release $release -Manifest $stagedManifest -Specs $specs
+
+    # Bytecode purity: an accidental compile of a shipped worker writes __pycache__ beside the
+    # source. Plant exactly that leak in the fixture worker tree and require the scan to name it,
+    # then prove the removal restores a clean pass (so the check is the scan, not a stray file).
+    # Both arms are named: the directory and the .pyc inside it are two offenders.
+    $bytecodeRelative = "$($primary.WorkerSource)/__pycache__/worker.cpython-312.pyc"
+    $bytecodeFile = Write-FixtureFile (Join-Path $release ($bytecodeRelative -replace '/', '\')) 'fixture bytecode'
+    $bytecodeDir = Split-Path -Parent $bytecodeFile
+    $bytecodeDirRelative = Split-Path -Parent $bytecodeRelative
+    Assert-SelfTestFailure -Label 'planted bytecode in the staged worker tree' `
+        -Action { Assert-WorkerBundleBytecodeFree -Root $release } `
+        -Needles @('bytecode the release must not ship', ($bytecodeRelative -replace '/', '\'),
+        ($bytecodeDirRelative -replace '/', '\'), '2 bytecode path(s)')
+    Remove-Item -LiteralPath $bytecodeDir -Recurse -Force
+    Assert-WorkerBundleBytecodeFree -Root $release
+
+    # A lone .pyc with no __pycache__ is the same leak by another route; the scan must catch it
+    # too, or a tree that keeps bytecode loose would ship unnoticed.
+    $looseRelative = "$($primary.WorkerSource)/worker.cpython-312.pyc"
+    $looseFile = Write-FixtureFile (Join-Path $release ($looseRelative -replace '/', '\')) 'fixture loose bytecode'
+    Assert-SelfTestFailure -Label 'a loose .pyc beside a worker source' `
+        -Action { Assert-WorkerBundleBytecodeFree -Root $release } `
+        -Needles @('bytecode the release must not ship', ($looseRelative -replace '/', '\'))
+    Remove-Item -LiteralPath $looseFile -Force
+    Assert-WorkerBundleBytecodeFree -Root $release
 
     # --- Source invariants: one owner for the RECORD rule, spec records for the declarations. --
     $buildDir = Split-Path -Parent $modulePath
@@ -615,5 +677,5 @@ function Invoke-WorkerBundleSelfTest {
     }
 
     Write-Host ('worker bundle self-test passed: synthetic release staged and verified, RECORD relaxation intact, ' +
-        "$($targets.Count) spec patch targets declared once, spec-derived pins, layout and skips.")
+        'planted bytecode rejected by path, spec-derived pins, layout and skips.')
 }

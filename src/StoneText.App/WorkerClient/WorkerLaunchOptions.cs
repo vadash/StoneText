@@ -22,12 +22,16 @@ public abstract record WorkerLaunchOptions
 /// discard after a cancel. Facts one provider owns alone stay in its adapter.</summary>
 internal static class WorkerClientLaunch
 {
-    /// <summary>Builds the interpreter arguments for one worker launch.</summary>
+    /// <summary>Builds the interpreter arguments for one worker launch.
+    /// <para>-B: never write bytecode beside the bundled worker or its vendored packages. This
+    /// must be the flag, not an environment variable: -I implies -E, so the child ignores
+    /// PYTHONDONTWRITEBYTECODE and a first run would otherwise leave __pycache__ directories in
+    /// the application folder.</para>
+    /// <para>-I: isolated mode on top of the bundle's ._pth — no user site, no PYTHONPATH,
+    /// no PYTHONHOME, no ambient machine state reaches the worker even if a ._pth line is later
+    /// edited wrong.</para></summary>
     public static string Arguments(WorkerLaunchOptions launch) =>
-        // -I: isolated mode on top of the bundle's ._pth — no user site, no PYTHONPATH,
-        // no PYTHONHOME, no ambient machine state reaches the worker even if a ._pth
-        // line is later edited wrong.
-        $"-I -X utf8 \"{launch.WorkerScript}\" {launch.WorkerArguments}".TrimEnd();
+        $"-B -I -X utf8 \"{launch.WorkerScript}\" {launch.WorkerArguments}".TrimEnd();
 
     /// <summary>Maps the shared launch facts plus one conversation's request onto the protocol
     /// machine's run. The four deadlines stay with the caller's options record, so the machine
