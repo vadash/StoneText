@@ -19,9 +19,13 @@ function Get-WorkerRuntimeSpecs {
         # booknlp==1.0.8 is resolved WITHOUT dependencies: its metadata requires tensorflow,
         # which would drag the TensorFlow/Keras stack into the offline bundle, and the worker
         # never imports tensorflow. setuptools<81 stays because booknlp imports pkg_resources.
+        # Every resolved package is pinned by build/pip-booknlp-constraints.txt: the ranges
+        # below left transitives free, which let preshed 3.0.14 (a broken release) into the
+        # bundle and broke every spaCy model load (explosion/spaCy#14058).
         @{
             Name                         = 'booknlp'
             VendorDir                    = '{{CacheVendor}}'
+            Constraints                  = 'build/pip-booknlp-constraints.txt'
             WorkerSource                 = 'workers/booknlp'
             SharedProtocol               = 'workers/shared/protocol.py'
             GuardRelative                = 'booknlp'
@@ -30,6 +34,7 @@ function Get-WorkerRuntimeSpecs {
             Resolve                      = @(
                 @{
                     Arguments       = @('-m', 'pip', 'install', '--target', '{{Vendor}}',
+                        '-c', '{{ConstraintsFile}}',
                         'spacy>=3.8,<3.9', 'syntok==1.4.4', 'torch==2.14.1', 'transformers==5.20.2',
                         'tokenizers==0.23.3', 'numpy==2.5.4', 'setuptools<81')
                     DeadlineSeconds = 3600

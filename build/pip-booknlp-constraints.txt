@@ -1,0 +1,72 @@
+# Exact versions of every package the BookNLP worker runtime vendors. The resolve step
+# (build/WorkerRuntimes.ps1) installs with this file as pip constraints, so a rebuild
+# reproduces the tested tree instead of taking whatever PyPI resolves that day.
+#
+# preshed 3.0.14 (released 2026-10-24) breaks every spaCy model load: PreshMap rejects
+# keys above 2**63-1, and spaCy's tokenizer flush deletes such keys, so
+# spacy.load('en_core_web_sm') raises OverflowError in Tokenizer._flush_specials
+# (explosion/spaCy#14058, #14047). Keep preshed below 3.0.14 until upstream fixes it.
+# booknlp and en_core_web_sm are installed separately (--no-deps and from the pinned
+# model wheel), so they are not constrained here.
+annotated_doc==0.0.5
+annotated_types==0.8.0
+anyio==4.15.1
+blis==1.3.3
+catalogue==2.0.10
+certifi==2026.10.23
+charset_normalizer==3.5.2
+click==8.5.0
+cloudpathlib==0.26.0
+colorama==0.4.6
+confection==1.3.3
+cymem==2.0.16
+filelock==4.2.4
+fsspec==2026.9.0
+h11==0.16.0
+hf_xet==1.7.0
+httpcore==1.0.9
+httpcore2==2.16.0
+httpx==0.28.1
+httpx2==2.16.0
+huggingface_hub==2.3.0
+idna==3.20
+jinja2==3.1.6
+markdown_it_py==4.2.0
+markupsafe==3.0.4
+mdurl==0.1.2
+mpmath==1.3.0
+murmurhash==1.0.16
+networkx==3.7
+numpy==2.5.4
+packaging==26.3
+preshed==3.0.13
+pydantic==2.14.1
+pydantic_core==2.50.1
+pygments==2.21.0
+pyyaml==6.0.3
+regex==2026.9.29
+requests==2.34.2
+rich==15.0.0
+safetensors==0.8.0
+setuptools==80.10.2
+shellingham==1.5.4
+smart_open==8.0.4
+spacy==3.8.16
+spacy_legacy==3.0.12
+spacy_loggers==1.0.5
+srsly==2.5.4
+sympy==1.14.0
+syntok==1.4.4
+thinc==8.3.13
+tokenizers==0.23.3
+torch==2.14.1
+tqdm==4.70.1
+transformers==5.20.2
+truststore==0.10.5
+typer==0.27.3
+typing_extensions==4.16.0
+typing_inspection==0.4.4
+urllib3==2.8.0
+wasabi==1.1.3
+weasel==1.0.0
+wrapt==2.5.1

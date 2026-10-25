@@ -22,8 +22,10 @@
     paths, creates the managed directories, and redirects every tool cache, home, and temp
     variable into the two roots before any child process starts.
 
-    Clear the scratch root with build/Clear-WorkRoot.ps1. Clearing the cache too costs a
-    network re-download and a full re-resolve; that command names the cost before deleting.
+    Clear the scratch root with build/Clear-WorkScratch.ps1 (or build/Clear-WorkRoot.ps1),
+    and the cache root alone with build/Clear-WorkCache.ps1 -Force. Every clear deletes with
+    one robocopy /MIR pass from .work/.clear: seconds for several GB, and the target must
+    pass the layout guards in Assert-BuildClearTarget before anything is deleted.
 #>
 
 # The runner compiles its job helper through Add-Type at load, and csc.exe writes under the
@@ -99,12 +101,161 @@ function Assert-BuildContained {
     throw "Build containment violated: $Name resolves to $full, which is under neither $Cache nor $Scratch."
 }
 
-function Remove-BuildChildren {
-    param([string]$Root)
-    if (-not (Test-Path -LiteralPath $Root)) { return }
-    foreach ($child in @(Get-ChildItem -LiteralPath $Root -Force)) {
-        Remove-Item -LiteralPath $child.FullName -Recurse -Force
+function Assert-BuildClearTarget {
+    <#
+    .SYNOPSIS
+        Proves a clear target is exactly one of the two work roots before anything deletes it.
+
+    .DESCRIPTION
+        The clear path is reachable from a command line, so every guard is explicit and the
+        function refuses rather than guesses: absolute path, no wildcards, a leaf named
+        scratch or cache, a strict child of .work, exactly the layout's own root, a real
+        repository (StoneText.slnx beside .work), a folder that is not a reparse point, and
+        never a drive root, the repository root, or .work itself.
+
+    .OUTPUT
+        The normalized root path.
+    #>
+    param([Parameter(Mandatory)] [AllowEmptyString()] [string]$Root)
+
+    if ([string]::IsNullOrWhiteSpace($Root)) { throw 'refusing to clear: the target path is empty.' }
+    if ($Root.IndexOfAny([char[]]@('*', '?')) -ge 0) { throw "refusing to clear '$Root': wildcard characters are not allowed." }
+
+    $layout = Get-BuildLayout
+    $full = [System.IO.Path]::GetFullPath($Root).TrimEnd('\')
+    $work = [System.IO.Path]::GetFullPath($layout.Work).TrimEnd('\')
+    $repo = [System.IO.Path]::GetFullPath($layout.Repo).TrimEnd('\')
+    $driveRoot = [System.IO.Path]::GetPathRoot($full).TrimEnd('\')
+
+    if (-not [System.IO.Path]::IsPathRooted($Root)) {
+        throw "refusing to clear '$Root': the target must be an absolute path."
     }
+    if ($full -eq '' -or $full -eq $driveRoot) {
+        throw "refusing to clear '$Root': that resolves to a drive root."
+    }
+    if ($full -eq $repo -or $full -eq $work) {
+        throw "refusing to clear '$Root': that resolves to the repository or the work root itself."
+    }
+    $leaf = [System.IO.Path]::GetFileName($full)
+    if ($leaf -ne 'scratch' -and $leaf -ne 'cache') {
+        throw "refusing to clear '$Root': the leaf must be 'scratch' or 'cache', found '$leaf'."
+    }
+    if (-not $full.StartsWith($work + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "refusing to clear '$Root': that is not inside the work root $work."
+    }
+    $allowed = @(
+        [System.IO.Path]::GetFullPath($layout.Cache).TrimEnd('\'),
+        [System.IO.Path]::GetFullPath($layout.Scratch).TrimEnd('\')
+    )
+    if ($allowed -notcontains $full) {
+        throw "refusing to clear '$Root': that is not one of the layout's work roots."
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $repo 'StoneText.slnx') -PathType Leaf)) {
+        throw "refusing to clear '$Root': $repo does not look like the StoneText repository."
+    }
+    if (Test-Path -LiteralPath $full) {
+        $item = Get-Item -LiteralPath $full -Force
+        if (-not $item.PSIsContainer) { throw "refusing to clear '$Root': the target is not a directory." }
+        if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            throw "refusing to clear '$Root': the target is a reparse point."
+        }
+    }
+    return $full
+}
+
+function Get-BuildClearStaging {
+    <#
+    .SYNOPSIS
+        The empty-source and log folder the fast delete mirrors from, outside both work roots.
+    #>
+    $layout = Get-BuildLayout
+    $work = [System.IO.Path]::GetFullPath($layout.Work).TrimEnd('\')
+    $stage = [System.IO.Path]::GetFullPath((Join-Path $work '.clear')).TrimEnd('\')
+    if (-not $stage.StartsWith($work + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "clear staging $stage is not inside the work root $work."
+    }
+    foreach ($root in @($layout.Cache, $layout.Scratch)) {
+        $rootFull = [System.IO.Path]::GetFullPath($root).TrimEnd('\')
+        if ($stage.Equals($rootFull, [System.StringComparison]::OrdinalIgnoreCase) -or
+            $stage.StartsWith($rootFull + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "clear staging $stage must stay outside $rootFull."
+        }
+    }
+    return $stage
+}
+
+function Remove-BuildChildren {
+    <#
+    .SYNOPSIS
+        Deletes every entry under a guarded work root fast: robocopy mirrors an empty folder.
+
+    .DESCRIPTION
+        Explorer and Remove-Item walk huge trees one file at a time. robocopy /MIR from an
+        empty source deletes the same tree in one pass. The source, log, and working folder
+        live under .work/.clear, outside both roots, so the delete never touches its own
+        input. After the pass the root must be empty; anything left (open handle, denied
+        delete) is a named failure listing the leftovers, never a silent success.
+    #>
+    param([Parameter(Mandatory)] [string]$Root)
+
+    $target = Assert-BuildClearTarget -Root $Root
+    if (-not (Test-Path -LiteralPath $target)) {
+        Write-Host "nothing to clear: $target does not exist"
+        return
+    }
+
+    $stage = Get-BuildClearStaging
+    $empty = Join-Path $stage 'empty'
+    New-Item -ItemType Directory -Force -Path $empty | Out-Null
+
+    $entries = @(Get-ChildItem -LiteralPath $target -Force)
+    Write-Host ("clearing {0} top-level entries under {1} with robocopy /MIR" -f
+        $entries.Count, $target)
+
+    $started = Get-Date
+    $result = Invoke-TreeProcess -FilePath 'robocopy.exe' `
+        -ArgumentList @($empty, $target, '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1', '/XJ') `
+        -WorkingDirectory $stage -DeadlineSeconds 1800 `
+        -StdoutFile (Join-Path $stage 'robocopy.out') -StderrFile (Join-Path $stage 'robocopy.err')
+    # robocopy exit codes below 8 are success variants; 8 and above are failures.
+    if ($result.ExitCode -ge 8) {
+        $diagnostics = (Format-RunnerDiagnostics 'stdout' $result.StdOut) + (Format-RunnerDiagnostics 'stderr' $result.StdErr)
+        throw "fast clear of $target failed with robocopy exit code $($result.ExitCode).$diagnostics"
+    }
+
+    $left = @(Get-ChildItem -LiteralPath $target -Force)
+    if ($left.Count -gt 0) {
+        $names = @($left | Select-Object -First 5 | ForEach-Object { $_.Name })
+        throw ("fast clear of $target left $($left.Count) entries (a file is probably open): " +
+            ($names -join ', '))
+    }
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    Write-Host ("cleared {0} in {1:N1}s" -f $target, ((Get-Date) - $started).TotalSeconds)
+}
+
+function Write-BuildCacheCost {
+    $layout = Get-BuildLayout
+    $files = @(Get-ChildItem -LiteralPath $layout.Cache -Recurse -File -Force -ErrorAction SilentlyContinue)
+    $bytes = [double](($files | Measure-Object -Property Length -Sum).Sum)
+    $mebibytes = [string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0:N1}', ($bytes / 1MB))
+    Write-Host ("cache re-download cost: {0} files, {1} bytes ({2} MiB) under {3}" -f
+        $files.Count, ([int64]$bytes), $mebibytes, $layout.Cache)
+    Write-Host ('A later run re-downloads the pinned Python embeddable zip, get-pip, the spaCy model wheel, ' +
+        'the three BookNLP checkpoints, the six pinned Hugging Face snapshot files, and the thirteen pinned ' +
+        'Edge wheels, then resolves every pip, NuGet, and Hugging Face package again, including the resolved ' +
+        'vendor trees and the build interpreter. A rebuild needs network access and several minutes.')
+}
+
+function Clear-BuildCache {
+    param([switch]$Force)
+    $layout = Get-BuildLayout
+    Write-BuildCacheCost
+    if (-not $Force) {
+        throw 'Refusing to clear the cache without -Force. Rerun build/Clear-WorkCache.ps1 -Force to pay the re-download cost named above.'
+    }
+    Remove-BuildChildren -Root $layout.Cache
+    New-Item -ItemType Directory -Force -Path $layout.Cache | Out-Null
+    Write-Host "deleted every entry under the cache root $($layout.Cache); the next build re-downloads from the network"
 }
 
 <#
@@ -221,19 +372,9 @@ function Clear-BuildScratch {
     )
 
     $layout = Get-BuildLayout
-    if ($IncludeCache) {
-        $files = @(Get-ChildItem -LiteralPath $layout.Cache -Recurse -File -Force -ErrorAction SilentlyContinue)
-        $bytes = [double](($files | Measure-Object -Property Length -Sum).Sum)
-        $mebibytes = [string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0:N1}', ($bytes / 1MB))
-        Write-Host ("cache re-download cost: {0} files, {1} bytes ({2} MiB) under {3}" -f
-            $files.Count, ([int64]$bytes), $mebibytes, $layout.Cache)
-        Write-Host ('A later run re-downloads the pinned Python embeddable zip, get-pip, the spaCy model wheel, ' +
-            'the three BookNLP checkpoints, the six pinned Hugging Face snapshot files, and the thirteen pinned ' +
-            'Edge wheels, then resolves every pip, NuGet, and Hugging Face package again, including the resolved ' +
-            'vendor trees and the build interpreter. A rebuild needs network access and several minutes.')
-        if (-not $Force) {
-            throw 'Refusing to clear the cache without -Force. Rerun build/Clear-WorkRoot.ps1 -IncludeCache -Force to pay the re-download cost named above.'
-        }
+    if ($IncludeCache -and -not $Force) {
+        Write-BuildCacheCost
+        throw 'Refusing to clear the cache without -Force. Rerun build/Clear-WorkRoot.ps1 -IncludeCache -Force to pay the re-download cost named above.'
     }
 
     Remove-BuildChildren -Root $layout.Scratch
@@ -246,6 +387,72 @@ function Clear-BuildScratch {
     } else {
         Write-Host "kept the cache root $($layout.Cache)"
     }
+}
+
+<#
+.SYNOPSIS
+    Proves the clear guards without deleting anything.
+
+.DESCRIPTION
+    Accepts exactly the layout's scratch and cache roots; refuses empty, relative, wildcard,
+    drive-root, repository-root, work-root, unmanaged-work-child, and work-root-child targets,
+    each with a 'refusing' message. Also proves the delete staging folder stays outside both
+    roots. Runs in the fast check suite, so a future edit that widens the guard fails here
+    instead of deleting the wrong tree.
+
+.OUTPUT
+    Writes one 'Build clear self-test passed: ...' line.
+#>
+function Invoke-BuildClearSelfTest {
+    $layout = Get-BuildLayout
+
+    foreach ($accepted in @($layout.Scratch, $layout.Cache)) {
+        $resolved = Assert-BuildClearTarget -Root $accepted
+        if (-not [string]::Equals($resolved, $accepted.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "build clear self-test: accepted target '$accepted' resolved to '$resolved'."
+        }
+    }
+
+    $stage = Get-BuildClearStaging
+    foreach ($root in @($layout.Cache, $layout.Scratch)) {
+        $rootFull = [System.IO.Path]::GetFullPath($root).TrimEnd('\')
+        if ($stage.Equals($rootFull, [System.StringComparison]::OrdinalIgnoreCase) -or
+            $stage.StartsWith($rootFull + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "build clear self-test: staging folder '$stage' is inside '$rootFull'."
+        }
+    }
+
+    $rejected = [ordered]@{
+        'empty path'             = ''
+        'relative path'          = 'scratch'
+        'wildcard'               = (Join-Path $layout.Scratch '*')
+        'drive root'             = [System.IO.Path]::GetPathRoot($layout.Repo)
+        'repository root'        = $layout.Repo
+        'work root'              = $layout.Work
+        'unmanaged work child'   = (Join-Path $layout.Work 'other')
+        'scratch child'          = (Join-Path $layout.Scratch 'checks')
+        'parent of repository'   = (Join-Path $layout.Repo '..')
+        'system folder'          = 'C:\Windows'
+    }
+    foreach ($case in $rejected.GetEnumerator()) {
+        $threw = $false
+        $message = ''
+        try {
+            Assert-BuildClearTarget -Root ([string]$case.Value) | Out-Null
+        } catch {
+            $threw = $true
+            $message = [string]$_.Exception.Message
+        }
+        if (-not $threw) {
+            throw "build clear self-test: the $($case.Key) case '$($case.Value)' was accepted."
+        }
+        if ($message -notlike 'refusing*') {
+            throw "build clear self-test: the $($case.Key) case failed for the wrong reason: $message"
+        }
+    }
+
+    Write-Host ("Build clear self-test passed: accepts scratch and cache, refuses {0} wrong " -f $rejected.Count +
+        "targets with 'refusing', and keeps the delete staging folder outside both roots.")
 }
 
 <#

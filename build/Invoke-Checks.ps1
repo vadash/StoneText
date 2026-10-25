@@ -19,9 +19,9 @@
                 live in build/WorkerBundle.ps1. A missing worker bundle is rebuilt from the cached
                 artifacts first.
 
-    Clear this run's scratch output with build/Clear-WorkRoot.ps1. That command keeps
-    .work/cache; pass -IncludeCache -Force to clear the cache too, which re-downloads
-    everything on the next run.
+    Clear this run's scratch output with build/Clear-WorkScratch.ps1 (fast robocopy pass;
+    build/Clear-WorkRoot.ps1 does the same). The cache root survives; build/Clear-WorkCache.ps1
+    -Force clears it too, which re-downloads everything on the next run.
 
 .EXAMPLE
     powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Checks.ps1 -Mode Verify
@@ -91,6 +91,7 @@ Write-Host "dotnet SDK: $sdkActual (pinned $($manifest.sdkVersion))"
 if ($Mode -ne 'Publish') {
     # Permanent deadline proof: a fixture child/grandchild must die with the runner's deadline.
     Invoke-Step 'process-tree-runner-selftest' { Invoke-TreeRunnerSelfTest }
+    Invoke-Step 'build-clear-selftest' { Invoke-BuildClearSelfTest }
     Invoke-Step 'evidence-recorder-selftest' { Invoke-EvidenceRecorderSelfTest -TempDir $paths.Temp }
     Invoke-Step 'uia-driver-selftest' { Invoke-UiaDriverSelfTest }
     Invoke-Step 'verdict-suite' { Invoke-VerdictSuite -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }

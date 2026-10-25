@@ -199,7 +199,7 @@ function Assert-WorkerBundleSelfContained {
     $spec = $proven[0]
 
     $proofSource = @'
-import ctypes, json, sys
+import ctypes, json, os, sys
 LOAD_LIBRARY_SEARCH_APPLICATION_DIR = 0x200
 LOAD_LIBRARY_SEARCH_USER_DIRS = 0x400
 if not ctypes.windll.kernel32.SetDefaultDllDirectories(
@@ -218,6 +218,19 @@ info = {
     "thinc": thinc.__version__,
     "booknlp": metadata.version("booknlp"),
 }
+# Hash-verified pins do not prove a loadable model: preshed 3.0.14 shipped a binary that
+# rejects spaCy's tokenizer keys, so every spacy.load failed while every pin matched.
+model_path = sys.argv[1] if len(sys.argv) > 1 else ""
+if model_path:
+    if not os.path.isdir(model_path):
+        raise SystemExit("staged spaCy pipeline missing: " + model_path)
+    nlp = spacy.load(model_path)
+    probe = nlp.tokenizer("Don't go -- it's 3.5%!")
+    info["spacy_model"] = {
+        "components": list(nlp.pipe_names),
+        "tokenizer_rules": len(nlp.tokenizer.rules),
+        "probe_tokens": [token.text for token in probe],
+    }
 print(json.dumps(info))
 '@
     New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
@@ -229,8 +242,9 @@ print(json.dumps(info))
     $env:TRANSFORMERS_OFFLINE = '1'
 
     $python = Join-Path $Release ($Manifest.($spec.Manifest.SectionName).pythonExePath -replace '/', '\')
+    $spacyModel = Join-Path $Release ($Manifest.spacyModel.path -replace '/', '\')
     Write-Host '==> self-containment-proof'
-    $result = Invoke-TreeProcess -FilePath $python -ArgumentList @('-I', $proofFile) `
+    $result = Invoke-TreeProcess -FilePath $python -ArgumentList @('-I', $proofFile, $spacyModel) `
         -WorkingDirectory $WorkingDirectory -DeadlineSeconds 900 `
         -StdoutFile $stdoutFile -StderrFile $stderrFile
     $stderr = if (Test-Path -LiteralPath $stderrFile) { (Get-Content -LiteralPath $stderrFile -Raw) } else { '' }

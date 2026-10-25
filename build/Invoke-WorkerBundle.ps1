@@ -34,8 +34,8 @@
     the spaCy pipeline tree). "Anywhere hash-match" is never accepted: a pin is satisfied only
     by the pinned content at the pinned path.
 
-    Clear the bundle with build/Clear-WorkRoot.ps1, which keeps .work/cache and so rebuilds
-    from the cached downloads.
+    Clear the bundle with build/Clear-WorkScratch.ps1, which keeps .work/cache and so
+    rebuilds from the cached downloads.
 
 .EXAMPLE
     powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-WorkerBundle.ps1

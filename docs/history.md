@@ -2,6 +2,37 @@
 
 Closed investigations moved out of `AGENTS.md` so the guide holds rules only. These are records, not instructions — do not re-debug per their conclusions.
 
+## preshed 3.0.14 breaks every spaCy model load (resolved 2026-10-25, do not re-debug)
+
+On 2026-10-25 the publish-time self-containment proof failed with
+`OverflowError: Python int too large to convert to C ssize_t` at `spacy/tokenizer.pyx:239`
+(`Tokenizer._flush_specials`, `del self._specials[k]`), so BookNLP analysis could not start.
+Facts verified so nobody has to rediscover them: the bundled interpreter's `PreshMap`
+cannot delete any key above `2**63-1` (`PreshMap()[2**63] = 1; del m[2**63]` fails), and
+671 of `en_core_web_sm`'s 1347 tokenizer special-case hashes are that large, so
+`Tokenizer.rules = {}` fails while loading the pipeline. The trigger was the dependency
+release, not our code: preshed 3.0.14 shipped on 2026-10-24 and breaks `spacy.load` for
+everyone (explosion/spaCy#14058, #14047); the resolve step had only free ranges below it.
+
+The fix is a lock, not a patch: `build/pip-booknlp-constraints.txt` pins every resolved
+package (`preshed==3.0.13`), the resolve step passes it as pip constraints, and the skip
+guard now checks that every pinned package is present at that exact version instead of
+testing one guard folder — the old guard let a vendor tree missing preshed be reused. The
+publish self-containment proof now also loads the staged spaCy pipeline and reports its
+components and probe tokens, so a hash-verified-but-unloadable model fails at build time.
+Residual: the vendor dedupe still keeps the lexicographically last dist-info, which is not
+the newest version; check it whenever a pinned package version moves.
+
+## Review-row wait unrolled a single row (resolved 2026-10-25, do not re-debug)
+
+`CastingManual` reached the cast screen with a real analysis but failed at
+"picker title wait needs a nonempty role display name", reporting `rowsAfter = 6` after a
+merge that left one row. Cause: `Wait-ReviewRows` returned the probe value without a comma,
+so a one-row result unrolled from an array into a hashtable; `.Count` then read the
+hashtable's six keys and `[0]` read nothing. The same shape would hit any caller that ends
+with one row. Fixed in `build/smoke/WorkerDesktop.ps1` with `return ,@($rows)`; keep the
+comma when touching that helper.
+
 ## UIA WindowPattern.Close() is lossy on a ghost win32 desktop (resolved 2026-10-24, do not re-debug)
 
 The `CastingAutomatic` smoke scenario runs the app and its UIA driver on the scenario's per-run

@@ -59,6 +59,46 @@ function Expand-WorkerRuntimeList {
         })
 }
 
+<#
+.SYNOPSIS
+    True when every package the constraints file pins is present in the vendor tree at that
+    exact version.
+
+.DESCRIPTION
+    The resolve step used to skip on one guard folder, so a vendor tree missing any other
+    pinned package (or carrying the wrong version) was reused silently. The constraints file
+    names the tested set, so its satisfied state is the only honest skip signal.
+
+.PARAMETER Vendor
+    The resolved vendor tree.
+
+.PARAMETER ConstraintsFile
+    The pinned requirements file (name==version lines; comments and blanks ignored).
+#>
+function Test-WorkerRuntimeConstraintsSatisfied {
+    param(
+        [Parameter(Mandatory)] [string]$Vendor,
+        [Parameter(Mandatory)] [string]$ConstraintsFile
+    )
+
+    if (-not (Test-Path -LiteralPath $Vendor -PathType Container)) { return $false }
+    if (-not (Test-Path -LiteralPath $ConstraintsFile -PathType Leaf)) { return $false }
+
+    $distInfos = @(Get-ChildItem -LiteralPath $Vendor -Directory -Filter '*.dist-info' -Force |
+            ForEach-Object { $_.Name })
+    foreach ($line in @(Get-Content -LiteralPath $ConstraintsFile)) {
+        $trimmed = $line.Trim()
+        if (-not $trimmed -or $trimmed.StartsWith('#')) { continue }
+        if ($trimmed -notmatch '^(?<name>[A-Za-z0-9][A-Za-z0-9._-]*)==(?<version>[0-9][^;\s]*)$') {
+            return $false
+        }
+        $expected = ($matches['name'] -replace '-', '_') + '-' + $matches['version'] + '.dist-info'
+        $present = @($distInfos | Where-Object { [string]::Equals($_, $expected, [System.StringComparison]::OrdinalIgnoreCase) })
+        if ($present.Count -eq 0) { return $false }
+    }
+    return $true
+}
+
 function Get-WorkerRuntimePlan {
     param(
         [Parameter(Mandatory)] [hashtable]$Spec,
@@ -70,6 +110,11 @@ function Get-WorkerRuntimePlan {
     foreach ($key in $Context.Keys) { $expand[$key] = [string]$Context[$key] }
     $vendor = Expand-WorkerRuntimeTemplate -Value $Spec.VendorDir -Context $expand -Pins $Pins
     $expand['Vendor'] = $vendor
+    $constraintsFile = ''
+    if ($Spec.ContainsKey('Constraints') -and $Spec.Constraints) {
+        $constraintsFile = Join-Path $expand['Repo'] ([string]$Spec.Constraints)
+        $expand['ConstraintsFile'] = $constraintsFile
+    }
     $runtimeDir = $expand['Runtime']
     $workersDir = $expand['Workers']
     $tempDir = $expand['Temp']
@@ -77,16 +122,22 @@ function Get-WorkerRuntimePlan {
     $plan = [System.Collections.Generic.List[object]]::new()
 
     foreach ($command in @($Spec.Resolve)) {
+        $commandArguments = @(Expand-WorkerRuntimeList -Values @($command.Arguments) -Context $expand -Pins $Pins)
+        # Only the pip command that consumes the constraints file is guarded by it; the
+        # separate fixed-version install keeps its own guard folder.
+        $commandConstraints = if ($constraintsFile -and ($commandArguments -contains $constraintsFile)) { $constraintsFile } else { '' }
         $plan.Add(@{
                 Kind            = 'resolve'
                 Exe             = $expand['BuildPython']
-                Arguments       = @(Expand-WorkerRuntimeList -Values @($command.Arguments) -Context $expand -Pins $Pins)
+                Arguments       = $commandArguments
                 DeadlineSeconds = [int]$command.DeadlineSeconds
                 LogName         = $command.LogName
                 ErrorMessage    = $command.ErrorMessage
                 Message         = Expand-WorkerRuntimeTemplate -Value $command.Message -Context $expand -Pins $Pins
                 TailLines       = [int]$command.TailLines
+                Vendor          = $vendor
                 GuardPath       = Join-Path $vendor $Spec.GuardRelative
+                ConstraintsFile = $commandConstraints
                 StdoutFile      = Join-Path $tempDir ($command.LogName + '.out')
                 StderrFile      = Join-Path $tempDir ($command.LogName + '.err')
             })
@@ -215,7 +266,18 @@ function Invoke-WorkerRuntimeAssembly {
     foreach ($step in $plan) {
         switch ($step.Kind) {
             'resolve' {
-                if (-not $ForceResolve -and (Test-Path -LiteralPath $step.GuardPath)) { break }
+                $satisfied = $false
+                if (-not $ForceResolve) {
+                    if ($step.ConstraintsFile) {
+                        $satisfied = Test-WorkerRuntimeConstraintsSatisfied -Vendor $step.Vendor -ConstraintsFile $step.ConstraintsFile
+                    } elseif (Test-Path -LiteralPath $step.GuardPath) {
+                        $satisfied = $true
+                    }
+                }
+                if ($satisfied) {
+                    Write-Host "resolve skipped: every pinned package is present in $($step.Vendor)"
+                    break
+                }
                 if ($step.Message) { Write-Host $step.Message }
                 $run = Invoke-TreeProcess -FilePath $step.Exe -ArgumentList $step.Arguments `
                     -WorkingDirectory $Context.Work -DeadlineSeconds $step.DeadlineSeconds `
@@ -539,6 +601,36 @@ function Invoke-WorkerRuntimeRailSelfTest {
         if (-not $planText.Contains($runtimeNeedle) -or -not $planText.Contains($workersNeedle)) {
             throw "worker runtime rail self-test: the plan for '$($spec.Name)' does not carry the per-runtime paths."
         }
+    }
+
+    # Constraint guard: the resolve step is skipped only when every pinned package exists in
+    # the vendor tree at that exact version; a missing package or a wrong version resolves.
+    $guardRoot = Join-Path ([System.IO.Path]::GetTempPath()) ('rail-guard-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $guardRoot | Out-Null
+    try {
+        $guardFile = Join-Path $guardRoot 'constraints.txt'
+        Set-Content -LiteralPath $guardFile -Value "alpha==1.0`n# a comment`n`nbeta==2.0" -Encoding ASCII
+        if (Test-WorkerRuntimeConstraintsSatisfied -Vendor $guardRoot -ConstraintsFile $guardFile) {
+            throw 'worker runtime rail self-test: an empty vendor tree satisfied the constraints.'
+        }
+        New-Item -ItemType Directory -Force -Path (Join-Path $guardRoot 'alpha-1.0.dist-info') | Out-Null
+        if (Test-WorkerRuntimeConstraintsSatisfied -Vendor $guardRoot -ConstraintsFile $guardFile) {
+            throw 'worker runtime rail self-test: a missing pinned package satisfied the constraints.'
+        }
+        New-Item -ItemType Directory -Force -Path (Join-Path $guardRoot 'beta-2.0.dist-info') | Out-Null
+        if (-not (Test-WorkerRuntimeConstraintsSatisfied -Vendor $guardRoot -ConstraintsFile $guardFile)) {
+            throw 'worker runtime rail self-test: a complete pinned set was rejected.'
+        }
+        Set-Content -LiteralPath $guardFile -Value 'alpha==1.1' -Encoding ASCII
+        if (Test-WorkerRuntimeConstraintsSatisfied -Vendor $guardRoot -ConstraintsFile $guardFile) {
+            throw 'worker runtime rail self-test: a wrong pinned version satisfied the constraints.'
+        }
+        Move-Item -LiteralPath $guardFile -Destination (Join-Path $guardRoot 'constraints.moved')
+        if (Test-WorkerRuntimeConstraintsSatisfied -Vendor $guardRoot -ConstraintsFile $guardFile) {
+            throw 'worker runtime rail self-test: a missing constraints file satisfied the constraints.'
+        }
+    } finally {
+        Remove-Item -LiteralPath $guardRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 
     # The third-runtime proof: a synthetic spec with fresh values produces the same complete

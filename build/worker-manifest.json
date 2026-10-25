@@ -1,5 +1,5 @@
 ﻿{
-    "generatedAt":  "2026-10-25T02:06:34.9439488+03:00",
+    "generatedAt":  "2026-10-25T14:44:08.7201953+03:00",
     "interpreter":  {
                         "distribution":  "python-3.12.10-embed-amd64.zip",
                         "version":  "3.12.10",
@@ -242,11 +242,11 @@
                                                       "recordSha256":  "a2cd431afc6ca596c9bf35faf2b902709cad9c48a55d264a71c71e70c6cb2e7a",
                                                       "recordBytes":  3581
                                                   },
-                     "preshed-3.0.14.dist-info":  {
+                     "preshed-3.0.13.dist-info":  {
                                                       "distribution":  "preshed",
-                                                      "version":  "3.0.14",
-                                                      "path":  "runtime/booknlp/packages/preshed-3.0.14.dist-info",
-                                                      "recordSha256":  "62668bab4c17534da41a6c4d20bafb03de857d232dae43a5aa2319f03ef8a45e",
+                                                      "version":  "3.0.13",
+                                                      "path":  "runtime/booknlp/packages/preshed-3.0.13.dist-info",
+                                                      "recordSha256":  "416047bd06dda84818ef510b33984dc22d57c799fe1bf44a43a1dc27ca720032",
                                                       "recordBytes":  2395
                                                   },
                      "pydantic_core-2.50.1.dist-info":  {
@@ -887,10 +887,10 @@
                      "what":  "package RECORD: packaging 26.3"
                  },
                  {
-                     "path":  "runtime/booknlp/packages/preshed-3.0.14.dist-info/RECORD",
+                     "path":  "runtime/booknlp/packages/preshed-3.0.13.dist-info/RECORD",
                      "bytes":  2395,
-                     "sha256":  "62668bab4c17534da41a6c4d20bafb03de857d232dae43a5aa2319f03ef8a45e",
-                     "what":  "package RECORD: preshed 3.0.14"
+                     "sha256":  "416047bd06dda84818ef510b33984dc22d57c799fe1bf44a43a1dc27ca720032",
+                     "what":  "package RECORD: preshed 3.0.13"
                  },
                  {
                      "path":  "runtime/booknlp/packages/pydantic_core-2.50.1.dist-info/RECORD",

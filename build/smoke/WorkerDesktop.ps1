@@ -521,10 +521,12 @@ namespace StoneTextSmoke
     }
 
     # Every edit rebuilds the rows, so each read is a fresh snapshot instead of stale elements.
+    # The comma keeps a one-row result an array: without it PowerShell unrolls the single row
+    # into a hashtable, and callers then read .Count as the hashtable's key count.
     function Wait-ReviewRows {
         param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
         $last = @{ count = 0 }
-        return Wait-UiaCondition -Driver $driver -Description 'the review rows to reach the expected post-edit state' `
+        $rows = Wait-UiaCondition -Driver $driver -Description 'the review rows to reach the expected post-edit state' `
             -Probe {
             $rows = Read-ReviewRowState $MainHwnd
             $last.count = $rows.Count
@@ -534,6 +536,7 @@ namespace StoneTextSmoke
             param($value)
             "review row count $($last.count)"
         }
+        return ,@($rows)
     }
 
     # Casting-phase UIA helpers, shared by the CastingManual, CastingAutomatic, and EdgePreview
