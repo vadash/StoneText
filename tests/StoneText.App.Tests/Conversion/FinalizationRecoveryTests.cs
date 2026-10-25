@@ -156,6 +156,65 @@ public sealed class FinalizationRecoveryTests
         Assert.Equal(8, Directory.GetFiles(Path.Combine(ready.WorkRoot, "native"), "*.mp3").Length);
     }
 
+    [Fact]
+    public async Task Discard_during_finalization_removes_only_the_owned_work_tree()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("finalize-discard");
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
+        string workRoot = ready.WorkRoot;
+        string booksParent = BooksParent(ready);
+        string epubPath = ready.EpubPath;
+        // The parent copy path is a directory, so the start run fails after the audio copy commits.
+        Directory.CreateDirectory(ParentCopy(ready));
+
+        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait));
+
+        Assert.Equal(ConversionStage.Finalize, failure.Stage);
+        JsonNode finalization = FinalizationOf(ready);
+        Assert.False(finalization["finalize_complete"]!.GetValue<bool>());
+        Assert.True(finalization["cleanup_pending"]!.GetValue<bool>());
+
+        string customVoice = Path.Combine(ready.DataRoot, "voices", "custom", "pack.bin");
+        Directory.CreateDirectory(Path.GetDirectoryName(customVoice)!);
+        File.WriteAllText(customVoice, "voice");
+        string otherFolder = BookOutput.FolderName("other", "99999999-9999-4999-8999-999999999999");
+        string otherAudio = Path.Combine(booksParent, otherFolder, "000100.opus");
+        Directory.CreateDirectory(Path.GetDirectoryName(otherAudio)!);
+        File.WriteAllText(otherAudio, "other audio");
+        string otherMetadata = BookOutput.ParentMetadataPath(booksParent, otherFolder);
+        File.WriteAllText(otherMetadata, "{\"other\":true}");
+        string audioCopy = AudioCopy(ready);
+        byte[] committedMetadata = File.ReadAllBytes(audioCopy);
+        var protectedFiles = new Dictionary<string, string>
+        {
+            [epubPath] = ConversionTestSupport.Sha256OfFile(epubPath),
+            [customVoice] = ConversionTestSupport.Sha256OfFile(customVoice),
+            [otherAudio] = ConversionTestSupport.Sha256OfFile(otherAudio),
+            [otherMetadata] = ConversionTestSupport.Sha256OfFile(otherMetadata),
+        };
+
+        ready.Workflow.DiscardUnfinishedConversion();
+
+        Assert.False(Directory.Exists(workRoot));
+        Assert.False(File.Exists(Path.Combine(workRoot, "snapshot.json")));
+        Assert.False(File.Exists(Path.Combine(workRoot, "recovery.json")));
+        foreach ((string path, string hash) in protectedFiles)
+        {
+            Assert.True(File.Exists(path), path);
+            Assert.Equal(hash, ConversionTestSupport.Sha256OfFile(path));
+        }
+        Assert.True(Directory.Exists(Path.Combine(booksParent, Folder)));
+        Assert.True(File.Exists(audioCopy));
+        Assert.Equal(committedMetadata, File.ReadAllBytes(audioCopy));
+        Assert.False(ready.Workflow.HasUnfinishedConversion);
+        Assert.Null(ready.Workflow.UnfinishedConversion);
+
+        var imported = ready.Workflow.Import(epubPath);
+        Assert.NotNull(imported);
+        Assert.Equal(ConversionPhase.Idle, ready.Workflow.ConversionStatus.Phase);
+    }
+
     private static ScriptedProvider Scripted() =>
         new(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
 
