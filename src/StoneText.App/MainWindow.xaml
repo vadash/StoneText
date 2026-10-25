@@ -23,8 +23,8 @@
             <Button Content="Merge selected" AutomationProperties.AutomationId="MergeReviewButton" Command="{Binding MergeCommand}"
                     CommandParameter="{Binding SelectedItems, ElementName=ReviewList}" Padding="16,4" Margin="16,0,0,0" />
         </StackPanel>
-        <!-- Conversion controls: start is separate from Auto cast; the locked note is a status
-             line, not a control, because recovery belongs to a later ticket. -->
+        <!-- Conversion controls: start is separate from Auto cast. An interrupted conversion is
+             offered explicitly at launch; Resume and Discard are the only ways out of that lock. -->
         <StackPanel DockPanel.Dock="Top" Margin="8,0,8,8">
             <StackPanel Orientation="Horizontal">
                 <Button Content="Start converting" AutomationProperties.AutomationId="StartConvertingButton"
@@ -32,6 +32,18 @@
                 <Button Content="Cancel converting" AutomationProperties.AutomationId="CancelConversionButton"
                         Command="{Binding CancelConversionCommand}" Padding="16,4" Margin="16,0,0,0" />
             </StackPanel>
+            <StackPanel Orientation="Horizontal" Margin="0,4,0,0"
+                        Visibility="{Binding IsRecoveryOffered, Converter={StaticResource BoolToVisibility}}">
+                <Button Content="Resume unfinished conversion"
+                        AutomationProperties.AutomationId="ResumeConversionButton"
+                        Command="{Binding ResumeConversionCommand}" Padding="16,4" />
+                <Button Content="Discard unfinished conversion"
+                        AutomationProperties.AutomationId="DiscardConversionButton"
+                        Command="{Binding DiscardConversionCommand}" Padding="16,4" Margin="16,0,0,0" />
+            </StackPanel>
+            <TextBlock Text="{Binding RecoveryNoticeText}" TextWrapping="Wrap" Margin="2,4,2,0"
+                       Visibility="{Binding IsRecoveryOffered, Converter={StaticResource BoolToVisibility}}"
+                       AutomationProperties.AutomationId="ConversionRecoveryNotice" />
             <ProgressBar Minimum="0" Maximum="100" Height="16" Margin="0,8,0,2"
                          Value="{Binding ConversionProgressPercent, Mode=OneWay}"
                          AutomationProperties.AutomationId="ConversionProgressBar" />

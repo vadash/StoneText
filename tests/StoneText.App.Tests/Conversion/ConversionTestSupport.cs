@@ -5,6 +5,7 @@ using StoneText.App.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Text;
 using StoneText.App.Workflow;
+using Xunit;
 
 namespace StoneText.App.Tests.Conversion;
 
@@ -289,6 +290,36 @@ internal sealed class ReadyWorkflow
 
     public string WorkRoot => Workflow.CurrentImport!.WorkRoot;
 
+    /// <summary>The DATA root this ready book was imported into: the parent of its work parent.</summary>
+    public string DataRoot => Directory.GetParent(Directory.GetParent(WorkRoot)!.FullName)!.FullName;
+
+    /// <summary>
+    /// Opens a workflow over an existing DATA root without importing or analyzing. The analyze
+    /// delegate throws, so a resume that wrongly reached analysis fails the test instead of
+    /// silently re-running the worker.
+    /// </summary>
+    public static BookWorkflow Open(
+        string dataRoot,
+        IEdgeSpeechProvider provider,
+        OutputPolicy? outputPolicy = null,
+        int requestedConcurrency = 2,
+        Func<SynthesisIdentity>? identitySource = null,
+        Action? analyzeRan = null)
+    {
+        return new BookWorkflow(
+            dataRoot,
+            () => Guid.NewGuid().ToString("D"),
+            (_, _, _) =>
+            {
+                analyzeRan?.Invoke();
+                throw new InvalidOperationException("An interrupted conversion must resume without analysis.");
+            },
+            provider,
+            outputPolicy,
+            requestedConcurrency,
+            identitySource);
+    }
+
     public static ReadyWorkflow Create(
         string caseDirectory,
         IEdgeSpeechProvider provider,
@@ -348,4 +379,42 @@ internal sealed class ReadyWorkflow
     /// <summary>The catalog every scripted conversion test binds first.</summary>
     public static EdgeCatalogResult Catalog() =>
         ConversionTestSupport.CatalogFor(ReadyBook.NarratorVoice, ReadyBook.UnknownVoice, ReadyBook.TomVoice);
+
+    /// <summary>
+    /// Starts a ready conversion, lets exactly the given number of chunks commit, then cancels
+    /// while the next request is held. The result is a real interrupted conversion: a valid
+    /// snapshot and recovery pair with committed native audio under the DATA root.
+    /// </summary>
+    public static async Task<ReadyWorkflow> InterruptAfterCommitsAsync(
+        string caseDirectory, int commits, int requestedConcurrency = 1)
+    {
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, cancellation) =>
+        {
+            if (Interlocked.Increment(ref calls) > commits)
+            {
+                blocked.TrySetResult();
+                release.Task.Wait();
+                cancellation.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("A cancelled request never completes.");
+            }
+            return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
+                request, settings, CancellationToken.None);
+        });
+        ReadyWorkflow ready = Create(caseDirectory, provider, requestedConcurrency: requestedConcurrency);
+        var progress = new CollectingProgress(report =>
+            report.Stage == "synthesizing" && report.CompletedChunks >= commits);
+
+        Task run = ready.Workflow.StartConversionAsync(CancellationToken.None, progress);
+        await Task.WhenAll(progress.Signalled, blocked.Task).WaitAsync(TimeSpan.FromSeconds(20));
+        ready.Workflow.CancelConversion();
+        release.SetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => run.WaitAsync(TimeSpan.FromSeconds(20)));
+
+        Assert.Equal(commits, ready.Workflow.ConversionStatus.CompletedChunks);
+        return ready;
+    }
 }

@@ -35,7 +35,60 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         MergeCommand = new RelayCommand(MergeSelected, parameter => CanEditReview && SelectedRows(parameter).Count() >= 2);
         StartConversionCommand = new RelayCommand(() => _ = StartConversionAsync(), () => CanStartConversion);
         CancelConversionCommand = new RelayCommand(() => _workflow.CancelConversion(), () => IsConverting);
+        ResumeConversionCommand = new RelayCommand(() => _ = ResumeConversionAsync(), () => CanResume);
+        DiscardConversionCommand = new RelayCommand(() => _ = DiscardConversionAsync(), () => CanDiscard);
+        SyncRecoveryOffer();
     }
+
+    /// <summary>Continues the offered unfinished conversion; enabled outside a run.</summary>
+    public ICommand ResumeConversionCommand { get; }
+
+    /// <summary>Deletes the offered unfinished conversion's work tree; enabled outside a run.</summary>
+    public ICommand DiscardConversionCommand { get; }
+
+    /// <summary>True while a valid unfinished conversion is offered on launch.</summary>
+    public bool IsRecoveryOffered => _workflow.UnfinishedConversion is not null;
+
+    /// <summary>True while any valid unfinished conversion exists on disk.</summary>
+    public bool HasUnfinishedConversion => _workflow.HasUnfinishedConversion;
+
+    private string _recoveryNoticeText = "";
+
+    /// <summary>
+    /// The offer line: the frozen book name and the committed and total chunk counts, plus what
+    /// Resume and Discard each do. Empty when nothing is offered.
+    /// </summary>
+    public string RecoveryNoticeText
+    {
+        get => _recoveryNoticeText;
+        private set
+        {
+            if (_recoveryNoticeText == value) return;
+            _recoveryNoticeText = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(RecoveryNoticeText)));
+        }
+    }
+
+    private string _conversionLockedText = "";
+
+    /// <summary>
+    /// The frozen-book line. While a valid unfinished conversion is offered it names Resume and
+    /// Discard, because both are the only ways out of the lock.
+    /// </summary>
+    public string ConversionLockedText
+    {
+        get => _conversionLockedText;
+        private set
+        {
+            if (_conversionLockedText == value) return;
+            _conversionLockedText = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
+        }
+    }
+
+    private bool CanResume => IsRecoveryOffered && !_workflow.IsConversionInFlight;
+
+    private bool CanDiscard => IsRecoveryOffered && !_workflow.IsConversionInFlight;
 
     /// <summary>
     /// Convenience wiring for hosts that never cast: the casting provider resolves to one whose
@@ -140,15 +193,8 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     /// The book and its cast are frozen once a conversion exists or is starting: import,
     /// analysis, review, and casting stay unavailable, while progress and status stay readable.
     /// </summary>
-    public bool IsBookLocked => _workflow.IsConversionStarted || _workflow.IsConversionInFlight;
-
-    /// <summary>
-    /// Shown while the lock holds: recovery and discard belong to a later ticket, so the screen
-    /// states plainly that they are absent instead of offering them.
-    /// </summary>
-    public string ConversionLockedText { get; } =
-        "A conversion is unfinished; casting, previews, and starting another book are unavailable. "
-        + "Recovery is not part of this build.";
+    public bool IsBookLocked =>
+        _workflow.IsConversionStarted || _workflow.IsConversionInFlight || _workflow.HasUnfinishedConversion;
 
     private int _conversionProgressPercent;
 
@@ -215,6 +261,7 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     private bool CanStartConversion =>
         !_importing && !_workflow.IsAnalysisInFlight
         && !_workflow.IsConversionInFlight && !_workflow.IsConversionStarted
+        && !_workflow.HasUnfinishedConversion
         && _workflow.CurrentImport is not null
         && _workflow.CurrentAnalysis is not null
         && _workflow.Readiness.Complete;
@@ -274,10 +321,149 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
             _marshal(() =>
             {
                 SyncConversionStatus();
+                SyncRecoveryOffer();
                 Casting.RefreshRoles();
                 CommandManager.InvalidateRequerySuggested();
             });
         }
+    }
+
+    /// <summary>
+    /// Continues the offered unfinished conversion and fills the chapter and cast surfaces once
+    /// the workflow has restored them from the snapshot. The progress, failure, cancellation, and
+    /// marshalling behavior mirrors Start: a typed failure becomes the visible line and one
+    /// ConversionFailed event, and cancellation is its own outcome.
+    /// </summary>
+    public async Task ResumeConversionAsync()
+    {
+        if (!CanResume)
+            return;
+        Casting.StopPreview();
+        _conversionFailureOverride = "";
+        try
+        {
+            var progress = new System.Progress<ConversionProgress>(_ => SyncConversionStatus());
+            Task run = _workflow.ResumeConversionAsync(CancellationToken.None, progress);
+            // Restoring the snapshot and validating the committed chunks happen synchronously
+            // before the first synthesis await, so the recovered book is readable now.
+            PopulateRecoveredBook();
+            SyncConversionStatus();
+            CommandManager.InvalidateRequerySuggested();
+            await run.ConfigureAwait(true);
+        }
+        catch (ConversionFailedException)
+        {
+            _marshal(() =>
+            {
+                SyncConversionStatus();
+                if (!SuppressConversionFailures && ConversionFailureText.Length > 0)
+                    ConversionFailed?.Invoke(ConversionFailureText);
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancellation is its own outcome: the settle sync renders its committed count.
+        }
+        catch (Exception unexpected)
+        {
+            _marshal(() =>
+            {
+                _conversionFailureOverride = $"The resumed conversion failed: {unexpected.Message}";
+                SyncConversionStatus();
+                if (!SuppressConversionFailures)
+                    ConversionFailed?.Invoke(ConversionFailureText);
+            });
+        }
+        finally
+        {
+            _marshal(() =>
+            {
+                SyncConversionStatus();
+                SyncRecoveryOffer();
+                Casting.RefreshRoles();
+                CommandManager.InvalidateRequerySuggested();
+            });
+        }
+    }
+
+    /// <summary>
+    /// Discards the offered unfinished conversion off the dispatcher. On success the chapter,
+    /// review, and casting surfaces clear and the book is unimported and editable again; a delete
+    /// failure keeps the offer and its import block and shows the reason.
+    /// </summary>
+    public async Task DiscardConversionAsync()
+    {
+        if (!CanDiscard)
+            return;
+        Casting.StopPreview();
+        _conversionFailureOverride = "";
+        try
+        {
+            await Task.Run(() => _workflow.DiscardUnfinishedConversion()).ConfigureAwait(true);
+            _marshal(() =>
+            {
+                Rows.Clear();
+                ReviewRows.Clear();
+                Casting.ResetForNewImport();
+                SyncConversionStatus();
+                SyncRecoveryOffer();
+                CommandManager.InvalidateRequerySuggested();
+            });
+        }
+        catch (ConversionRecoveryException failure)
+        {
+            _marshal(() =>
+            {
+                _conversionFailureOverride = failure.Message;
+                SyncConversionStatus();
+                SyncRecoveryOffer();
+                CommandManager.InvalidateRequerySuggested();
+            });
+        }
+        catch (Exception unexpected)
+        {
+            // The discard command runs as a fire-and-forget task; an unhandled exception would
+            // vanish. Keep the offer and surface the reason on the same failure line.
+            _marshal(() =>
+            {
+                _conversionFailureOverride = $"The unfinished conversion could not be discarded: {unexpected.Message}";
+                SyncConversionStatus();
+                SyncRecoveryOffer();
+                CommandManager.InvalidateRequerySuggested();
+            });
+        }
+    }
+
+    private void PopulateRecoveredBook()
+    {
+        Rows.Clear();
+        if (_workflow.CurrentImport is not null)
+        {
+            foreach (Chapter chapter in ChapterEdgeRows.Select(_workflow.CurrentImport.Chapters))
+                Rows.Add(new ChapterRowViewModel(chapter));
+        }
+        ReplaceReviewRows(_workflow.CurrentAnalysis);
+        Casting.RefreshRoles();
+    }
+
+    /// <summary>
+    /// Rebuilds the recovery surface from the workflow's current disk offer and publishes every
+    /// binding the lock moved. Called at construction and in each start, resume, and discard
+    /// finally so the next candidate becomes visible as soon as one settles.
+    /// </summary>
+    private void SyncRecoveryOffer()
+    {
+        ConversionRecoveryOffer? offer = _workflow.UnfinishedConversion;
+        RecoveryNoticeText = offer is null
+            ? ""
+            : $"Unfinished conversion: \"{offer.BookFileName}\" — {offer.CommittedChunks} of {offer.TotalChunks} chunks committed. "
+              + "Resume continues only the missing chunks; Discard deletes only this conversion's working data.";
+        ConversionLockedText = offer is not null
+            ? "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen."
+            : "A conversion is unfinished; casting, previews, and starting another book are unavailable.";
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsRecoveryOffered)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasUnfinishedConversion)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
     }
 
     private void SyncConversionStatus()

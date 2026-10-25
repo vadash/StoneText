@@ -20,7 +20,8 @@ public sealed class ConversionWorkspaceLayoutTests
 
         string workRoot = workspace.CreateConversionTree("00000000-0000-0000-0000-000000000001");
 
-        Assert.Equal(Path.Combine(dataRoot, "work", "00000000-0000-0000-0000-000000000001"), workRoot);
+        Assert.Equal(Path.Combine(dataRoot, "work"), workspace.WorkParent);
+        Assert.Equal(Path.Combine(workspace.WorkParent, "00000000-0000-0000-0000-000000000001"), workRoot);
         Assert.Equal(
             ["analysis", "native", "tmp", "preview"],
             ConversionWorkspace.WorkAreas);

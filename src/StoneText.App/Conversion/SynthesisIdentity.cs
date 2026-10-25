@@ -43,8 +43,12 @@ internal sealed record SynthesisIdentity(
             capacity);
     }
 
-    /// <summary>The first field that differs, with both values, or null when the identity matches.</summary>
-    public (string Field, string Expected, string Actual)? Difference(SynthesisIdentity other)
+    /// <summary>
+    /// The first audio-affecting field that differs, with both values, or null when the audio
+    /// identity matches. Provider capacity is scheduling only, so a reopened conversion may change
+    /// its request count without changing the bytes it commits.
+    /// </summary>
+    public (string Field, string Expected, string Actual)? AudioDifference(SynthesisIdentity other)
     {
         if (ProviderId != other.ProviderId)
             return ("provider_id", ProviderId, other.ProviderId);
@@ -56,10 +60,15 @@ internal sealed record SynthesisIdentity(
             return ("package_revision", PackageRevision, other.PackageRevision);
         if (RuntimeRevision != other.RuntimeRevision)
             return ("runtime_revision", RuntimeRevision, other.RuntimeRevision);
-        if (ProviderCapacity != other.ProviderCapacity)
-            return ("provider_capacity", Invariant(ProviderCapacity), Invariant(other.ProviderCapacity));
         return null;
     }
+
+    /// <summary>The first field that differs, including scheduling capacity, or null.</summary>
+    public (string Field, string Expected, string Actual)? Difference(SynthesisIdentity other) =>
+        AudioDifference(other)
+        ?? (ProviderCapacity != other.ProviderCapacity
+            ? ("provider_capacity", Invariant(ProviderCapacity), Invariant(other.ProviderCapacity))
+            : null);
 
     private static string Invariant(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 

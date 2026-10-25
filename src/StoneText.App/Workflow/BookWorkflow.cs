@@ -9,6 +9,18 @@ using StoneText.App.Workspace;
 namespace StoneText.App.Workflow;
 
 /// <summary>
+/// One valid unfinished conversion the launch screen can offer: the conversion identity, the
+/// frozen book name and stem, and the committed and total chunk counts claimed by the recovery
+/// record. Resume validates every claimed chunk before it reuses one.
+/// </summary>
+public sealed record ConversionRecoveryOffer(
+    string ConversionId,
+    string BookFileName,
+    string BookStem,
+    int CommittedChunks,
+    int TotalChunks);
+
+/// <summary>
 /// The application-facing book workflow seam used by the UI. One workflow serves one book at a
 /// time: it imports a fresh EPUB into an owned work tree under the DATA root, holds the live
 /// chapter inclusion state, runs the offline big-model analysis of the included chapters, and
@@ -52,6 +64,16 @@ public sealed class BookWorkflow
     private int _conversionEffectiveConcurrency;
     private bool _conversionConcurrencyCapped;
     private string? _snapshotPath;
+
+    // The valid unfinished conversions on disk, newest first, and the one currently offered.
+    // Discovery runs at construction and again whenever a start, resume, or discard settles.
+    private IReadOnlyList<ConversionRecoveryRecord> _recoveryCandidates = [];
+    private ConversionRecoveryRecord? _unfinishedRecord;
+    private ConversionRecoveryOffer? _unfinishedOffer;
+
+    // The frozen character rows restored for a recovered conversion; CastRoles reads them while
+    // CurrentAnalysis is null, so the saved cast renders without re-running analysis or casting.
+    private IReadOnlyList<SnapshotCharacter> _restoredCharacters = [];
 
     public BookWorkflow(string dataRoot, IEdgeSpeechProvider edge)
         : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, edge)
@@ -102,6 +124,7 @@ public sealed class BookWorkflow
         _requestedConcurrency = requestedConcurrency;
         _identitySource = identitySource ?? (() => SynthesisIdentity.Capture(CurrentCatalog, _edge, _requestedConcurrency));
         _conversionStatus = IdleStatus();
+        RefreshRecoveryOffers();
     }
 
     private ConversionStatus IdleStatus() => new(
@@ -154,6 +177,15 @@ public sealed class BookWorkflow
     public ConversionStatus ConversionStatus => _conversionStatus;
 
     /// <summary>
+    /// The newest valid unfinished conversion under the DATA root, or null when none exists. Its
+    /// presence blocks another book until it is resumed or discarded.
+    /// </summary>
+    public ConversionRecoveryOffer? UnfinishedConversion => _unfinishedOffer;
+
+    /// <summary>True while any valid unfinished conversion exists on disk.</summary>
+    public bool HasUnfinishedConversion => _unfinishedOffer is not null;
+
+    /// <summary>
     /// True once this book's checkpoint was written. A conversion then exists and the book stays
     /// locked for the lifetime of this conversion, whatever its outcome.
     /// </summary>
@@ -181,7 +213,7 @@ public sealed class BookWorkflow
     /// </summary>
     public async Task StartConversionAsync(CancellationToken cancellation, IProgress<ConversionProgress>? progress = null)
     {
-        if (_conversionStarted || _workspace.IsConversionInFlight)
+        if (_conversionStarted || _workspace.IsConversionInFlight || HasUnfinishedConversion)
         {
             throw new InvalidOperationException(
                 "A conversion already exists for this book; one conversion may run per imported book.");
@@ -300,10 +332,315 @@ public sealed class BookWorkflow
         }
         finally
         {
+            // Refresh before Dispose so ConversionSettled observers read the settled disk state.
+            RefreshRecoveryOffers();
             // Dispose settles the run once and raises ConversionSettled after the status is final.
             scope.Dispose();
         }
     }
+
+    /// <summary>
+    /// Continues the newest valid unfinished conversion without the EPUB or an analysis run.
+    /// The snapshot restores the book, cast, accents, naming, and conversion identity; committed
+    /// audio is reused only after validation against that frozen identity, and only the missing
+    /// chunks are synthesized. Changed requested concurrency is honored within the current
+    /// provider capacity while the audio identity stays the snapshot's. A catalog failure, an
+    /// unusable assigned voice, or a changed audio identity stops visibly before any request and
+    /// keeps the committed chunks and assignments. Cancellation keeps committed work and never
+    /// commits a late result.
+    /// </summary>
+    public async Task ResumeConversionAsync(
+        CancellationToken cancellation, IProgress<ConversionProgress>? progress = null)
+    {
+        if (_workspace.IsConversionInFlight)
+        {
+            throw new InvalidOperationException(
+                "A conversion run is already active; one conversion may run at a time.");
+        }
+        ConversionRecoveryRecord offered = _unfinishedRecord
+            ?? throw new InvalidOperationException("No unfinished conversion is available to resume.");
+        IEdgeSpeechProvider provider = _edge
+            ?? throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
+
+        ConversionWorkspace.ConversionRunScope scope = _workspace.BeginConversionRun();
+        try
+        {
+            cancellation.ThrowIfCancellationRequested();
+            ConversionRecoveryRecord record = ConversionRecovery.TryLoad(offered.WorkRoot)
+                ?? throw new InvalidOperationException(
+                    "The unfinished conversion is no longer readable; it may have been discarded.");
+            // Mark the book frozen before any fallible work, because the snapshot is the truth from
+            // here on even when validation or the catalog stops the resume.
+            _snapshotPath = ConversionWorkspace.SnapshotPath(record.WorkRoot);
+            _conversionStarted = true;
+            RestoreFromSnapshot(record);
+
+            RecoveryValidation validation = ConversionRecovery.ValidateAndRepair(record);
+            ConversionRecovery.WriteRecovery(record, validation.Entries);
+            IReadOnlyList<SynthesisChunk> chunks = SnapshotChunks(record.Snapshot);
+            var validIndices = validation.Entries.Select(entry => entry.ChunkIndex).ToHashSet();
+            SynthesisChunk[] remaining = chunks
+                .Where(chunk => !validIndices.Contains(chunk.Index))
+                .ToArray();
+            _conversionCompletedChunks = validation.Entries.Count;
+            _conversionTotalChunks = chunks.Count;
+
+            if (remaining.Length > 0)
+            {
+                // The catalog is a blocking worker round-trip; keep it off the caller's thread so
+                // the launch screen stays responsive while the offer is being resumed.
+                CatalogRefreshResult refresh = await Task.Run(
+                    () => RefreshCatalogCore(cancellation), cancellation).ConfigureAwait(false);
+                if (refresh.Outcome != CatalogRefreshOutcome.Fresh)
+                {
+                    throw new ConversionFailedException(
+                        ConversionStage.Synthesis,
+                        "The voice catalog could not be refreshed before resuming: "
+                        + (refresh.FailureMessage ?? "the service is unavailable")
+                        + ". The committed audio and the saved cast stay as they are.",
+                        remaining[0].Index,
+                        remaining[0].ChunkId,
+                        remaining[0].Role);
+                }
+
+                SynthesisIdentity current = _identitySource();
+                SynthesisIdentity frozen = SnapshotIdentity(record.Snapshot, current.ProviderCapacity);
+                if (current.AudioDifference(frozen) is { } difference)
+                {
+                    throw new ConversionFailedException(
+                        ConversionStage.Synthesis,
+                        $"The synthesis profile changed since this conversion started: {difference.Field} was "
+                        + $"'{difference.Expected}', now '{difference.Actual}'. Restore the original inputs or "
+                        + "discard the unfinished conversion.",
+                        remaining[0].Index,
+                        remaining[0].ChunkId,
+                        remaining[0].Role,
+                        isMismatch: true);
+                }
+
+                RequireUsableVoices(remaining);
+                int effectiveConcurrency = Math.Min(_requestedConcurrency, current.ProviderCapacity);
+                bool concurrencyCapped = _requestedConcurrency > current.ProviderCapacity;
+                SetConversionStage(
+                    ConversionStage.Synthesis,
+                    effectiveConcurrency,
+                    concurrencyCapped,
+                    validation.Entries.Count,
+                    chunks.Count);
+                progress?.Report(new ConversionProgress("synthesizing", validation.Entries.Count, chunks.Count));
+
+                Dictionary<string, VoiceReference> voices = record.Snapshot.Assignments.ToDictionary(
+                    assignment => assignment.Role,
+                    assignment => new VoiceReference(assignment.Provider, assignment.VoiceId),
+                    StringComparer.Ordinal);
+                using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
+                var run = new ConversionRun(
+                    provider,
+                    chunks,
+                    voices,
+                    record.WorkRoot,
+                    record.Snapshot.ConversionId,
+                    record.SnapshotSha256,
+                    frozen,
+                    _identitySource,
+                    effectiveConcurrency,
+                    runCancellation,
+                    committed =>
+                    {
+                        _conversionCompletedChunks = committed;
+                        SetConversionStage(
+                            ConversionStage.Synthesis,
+                            effectiveConcurrency,
+                            concurrencyCapped,
+                            committed,
+                            chunks.Count);
+                        progress?.Report(new ConversionProgress("synthesizing", committed, chunks.Count));
+                    },
+                    existing: validation.Entries);
+                IReadOnlyList<CommittedChunk> committedChunks = await run.RunAsync().ConfigureAwait(false);
+
+                _conversionCompletedChunks = committedChunks.Count;
+                SetConversionPhase(
+                    ConversionPhase.SynthesisComplete, ConversionStage.Synthesis, "synthesis complete", failure: null);
+                progress?.Report(new ConversionProgress("complete", chunks.Count, chunks.Count));
+            }
+            else
+            {
+                // Every chunk is already committed: nothing will be synthesized, so resume needs
+                // no network round-trip. The restored cast reads as unverified until a refresh,
+                // and the missing-voice reason is established when speech is actually resumed.
+                _conversionCompletedChunks = chunks.Count;
+                SetConversionPhase(
+                    ConversionPhase.SynthesisComplete, ConversionStage.Synthesis, "synthesis complete", failure: null);
+                progress?.Report(new ConversionProgress("complete", chunks.Count, chunks.Count));
+            }
+        }
+        catch (ConversionFailedException failure)
+        {
+            SetConversionPhase(ConversionPhase.Failed, failure.Stage, "failed", new ConversionFailure(
+                failure.Stage,
+                StageLabel(failure.Stage),
+                failure.ChunkIndex,
+                failure.ChunkId,
+                failure.Role,
+                failure.Reason));
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            SetConversionPhase(ConversionPhase.Cancelled, _conversionStatus.Stage, "cancelled", failure: null);
+            throw;
+        }
+        finally
+        {
+            RefreshRecoveryOffers();
+            scope.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Discards the offered unfinished conversion's owned work tree after re-validating its
+    /// snapshot and recovery pair. The EPUB, custom voices, other books, unrelated files, and
+    /// final outputs are never touched. The in-session book state resets to an unimported idle
+    /// state, and a failed delete leaves the offer and its import block in place.
+    /// </summary>
+    public void DiscardUnfinishedConversion()
+    {
+        if (_workspace.IsConversionInFlight)
+        {
+            throw new InvalidOperationException(
+                "The unfinished conversion cannot be discarded while its conversion run is in flight; cancel it first.");
+        }
+        ConversionRecoveryRecord record = _unfinishedRecord
+            ?? throw new InvalidOperationException("There is no unfinished conversion to discard.");
+        ConversionRecovery.Discard(record, _workspace.WorkParent);
+        ResetBookState();
+        RefreshRecoveryOffers();
+    }
+
+    private void RefreshRecoveryOffers()
+    {
+        _recoveryCandidates = ConversionRecovery.Discover(_workspace.WorkParent);
+        if (_recoveryCandidates.Count == 0)
+        {
+            _unfinishedRecord = null;
+            _unfinishedOffer = null;
+            return;
+        }
+        _unfinishedRecord = _recoveryCandidates[0];
+        ConversionSnapshot snapshot = _unfinishedRecord.Snapshot;
+        _unfinishedOffer = new ConversionRecoveryOffer(
+            snapshot.ConversionId,
+            snapshot.Book.SourceFileName,
+            snapshot.Book.BookStem,
+            _unfinishedRecord.Recovery.Chunks.Count,
+            snapshot.Chunks.Count);
+    }
+
+    private void RestoreFromSnapshot(ConversionRecoveryRecord record)
+    {
+        ConversionSnapshot snapshot = record.Snapshot;
+        CurrentImport = ConversionRecovery.RestoreImport(record);
+        CurrentAnalysis = null;
+        CurrentCatalog = null;
+        _restoredCharacters = snapshot.Characters;
+        _assignments.Clear();
+        foreach (SnapshotAssignment assignment in snapshot.Assignments)
+        {
+            _assignments[assignment.Role] = new CastAssignment(
+                new VoiceReference(assignment.Provider, assignment.VoiceId),
+                string.Equals(assignment.Provenance, "manual", StringComparison.Ordinal)
+                    ? VoiceProvenance.Manual
+                    : VoiceProvenance.Automatic);
+        }
+        _castingNotes.Clear();
+        CastingAccents = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);
+        _conversionCompletedChunks = 0;
+        _conversionTotalChunks = snapshot.Chunks.Count;
+        _conversionEffectiveConcurrency = 0;
+        _conversionConcurrencyCapped = false;
+        _conversionStatus = IdleStatus();
+    }
+
+    private void ResetBookState()
+    {
+        CurrentImport = null;
+        CurrentAnalysis = null;
+        CurrentCatalog = null;
+        _assignments.Clear();
+        _castingNotes.Clear();
+        _restoredCharacters = [];
+        CastingAccents = new AccentSelection(Us: true, Uk: true, Other: false);
+        _conversionStarted = false;
+        _snapshotPath = null;
+        _conversionCompletedChunks = 0;
+        _conversionTotalChunks = 0;
+        _conversionEffectiveConcurrency = 0;
+        _conversionConcurrencyCapped = false;
+        _conversionStatus = IdleStatus();
+    }
+
+    private void RequireUsableVoices(IReadOnlyList<SynthesisChunk> remaining)
+    {
+        foreach (SynthesisChunk chunk in remaining)
+        {
+            _assignments.TryGetValue(chunk.Role, out CastAssignment? assignment);
+            VoiceReference? voice = assignment?.Voice;
+            VoiceCatalogRecord? record = voice is null
+                ? null
+                : CurrentCatalog?.Records.FirstOrDefault(candidate => candidate.Reference == voice);
+            if (voice is not null && record is { Available: true })
+                continue;
+
+            string roleName = CastRoles
+                .FirstOrDefault(role => role.RoleKey == chunk.Role)?.DisplayName ?? chunk.Role;
+            string reason = voice is null
+                ? $"{roleName} has no saved voice for synthesis."
+                : record is null
+                    ? $"{roleName} has no usable voice for synthesis: {voice.VoiceId} is not in the current voice catalog."
+                    : $"{roleName} has no usable voice for synthesis: {voice.VoiceId} is unavailable ({record.ProblemReason ?? "the service marks it unusable"}).";
+            throw new ConversionFailedException(
+                ConversionStage.Synthesis,
+                reason + " The saved assignment stays selected; restore the voice or discard the unfinished conversion.",
+                chunk.Index,
+                chunk.ChunkId,
+                chunk.Role,
+                TtsFailureCategory.VoiceUnusable);
+        }
+    }
+
+    private CatalogRefreshResult RefreshCatalogCore(CancellationToken cancellation)
+    {
+        IEdgeSpeechProvider provider = _edge
+            ?? throw new InvalidOperationException("No Edge provider is wired into the workflow for catalog refresh.");
+        try
+        {
+            CurrentCatalog = provider.Catalog(cancellation);
+            return new CatalogRefreshResult(CatalogRefreshOutcome.Fresh, null);
+        }
+        catch (EdgeFailedException failure)
+        {
+            if (CurrentCatalog is null)
+                return new CatalogRefreshResult(CatalogRefreshOutcome.Failed, failure.Message);
+            CurrentCatalog = CurrentCatalog.AsStale();
+            return new CatalogRefreshResult(CatalogRefreshOutcome.KeptStale, failure.Message);
+        }
+    }
+
+    private static SynthesisIdentity SnapshotIdentity(ConversionSnapshot snapshot, int providerCapacity) =>
+        new(
+            snapshot.Synthesis.ProviderId,
+            snapshot.Synthesis.ChunkLimitCharacters,
+            snapshot.Synthesis.Profile,
+            snapshot.Synthesis.PackageRevision,
+            snapshot.Synthesis.RuntimeRevision,
+            providerCapacity);
+
+    private static SynthesisChunk[] SnapshotChunks(ConversionSnapshot snapshot) =>
+        snapshot.Chunks
+            .Select(chunk => new SynthesisChunk(
+                chunk.Index, chunk.ChunkId, chunk.ChapterSpineIndex, chunk.Role, chunk.Text, chunk.TextSha256))
+            .ToArray();
 
     private static string StageLabel(ConversionStage stage) => stage switch
     {
@@ -348,6 +685,11 @@ public sealed class BookWorkflow
             throw new InvalidOperationException(
                 $"{operation} is not available while a conversion exists or is starting; the book and its cast are frozen.");
         }
+        if (HasUnfinishedConversion)
+        {
+            throw new InvalidOperationException(
+                $"{operation} is not available while an unfinished conversion exists; resume it or discard its working data first.");
+        }
     }
 
     public ImportResult Import(string epubPath)
@@ -375,6 +717,7 @@ public sealed class BookWorkflow
         CurrentCatalog = null;
         _assignments.Clear();
         _castingNotes.Clear();
+        _restoredCharacters = [];
         CastingAccents = new AccentSelection(true, true, false);
         _conversionStatus = IdleStatus();
         return result;
@@ -521,19 +864,7 @@ public sealed class BookWorkflow
     public CatalogRefreshResult RefreshCatalog(CancellationToken cancellation)
     {
         RequireConversionUnlocked("Refreshing the voice catalog");
-        _ = _edge ?? throw new InvalidOperationException("No Edge provider is wired into the workflow for catalog refresh.");
-        try
-        {
-            CurrentCatalog = _edge.Catalog(cancellation);
-            return new CatalogRefreshResult(CatalogRefreshOutcome.Fresh, null);
-        }
-        catch (EdgeFailedException failure)
-        {
-            if (CurrentCatalog is null)
-                return new CatalogRefreshResult(CatalogRefreshOutcome.Failed, failure.Message);
-            CurrentCatalog = CurrentCatalog.AsStale();
-            return new CatalogRefreshResult(CatalogRefreshOutcome.KeptStale, failure.Message);
-        }
+        return RefreshCatalogCore(cancellation);
     }
 
     /// <summary>
@@ -565,6 +896,12 @@ public sealed class BookWorkflow
             if (CurrentAnalysis is not null)
             {
                 roles.AddRange(CurrentAnalysis.Characters.Select(character => new CastRole(
+                    CastRoleKind.Character, character.CharacterId, character.DisplayName,
+                    character.PassageCount, character.Preference)));
+            }
+            else
+            {
+                roles.AddRange(_restoredCharacters.Select(character => new CastRole(
                     CastRoleKind.Character, character.CharacterId, character.DisplayName,
                     character.PassageCount, character.Preference)));
             }

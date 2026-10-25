@@ -112,9 +112,10 @@ public sealed class ConversionViewModelTests
         Assert.False(model.StartConversionCommand.CanExecute(null));
         Assert.True(model.IsBookLocked);
         Assert.Equal(
-            "A conversion is unfinished; casting, previews, and starting another book are unavailable. "
-            + "Recovery is not part of this build.",
+            "An unfinished conversion exists. Resume it or discard its working data before starting another book; "
+            + "the book and its cast stay frozen.",
             model.ConversionLockedText);
+        Assert.True(model.IsRecoveryOffered);
         Assert.Equal(8, Directory.GetFiles(NativeDirectory(workflow), "*.mp3").Length);
 
         // The lock gates every book and cast command. The rows are the analysis rows, because
@@ -296,12 +297,16 @@ public sealed class ConversionViewModelTests
     }
 
     [Fact]
-    public void The_screen_offers_no_recovery_control_and_no_view_model_recovery_command()
+    public void The_screen_offers_the_recovery_controls_and_the_view_model_surface()
     {
         string xaml = File.ReadAllText(Path.Combine(WorkPaths.RepoRoot, "src", "StoneText.App", "MainWindow.xaml"));
 
-        Assert.DoesNotContain("Resume", xaml, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("Discard", xaml, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("ResumeConversionButton", xaml, StringComparison.Ordinal);
+        Assert.Contains("DiscardConversionButton", xaml, StringComparison.Ordinal);
+        Assert.Contains("ConversionRecoveryNotice", xaml, StringComparison.Ordinal);
+        Assert.Contains("{Binding IsRecoveryOffered", xaml, StringComparison.Ordinal);
+        Assert.Contains("{Binding ResumeConversionCommand", xaml, StringComparison.Ordinal);
+        Assert.Contains("{Binding DiscardConversionCommand", xaml, StringComparison.Ordinal);
         Assert.Contains("StartConvertingButton", xaml, StringComparison.Ordinal);
         Assert.Contains("CancelConversionButton", xaml, StringComparison.Ordinal);
         Assert.Contains("ConversionProgressBar", xaml, StringComparison.Ordinal);
@@ -311,8 +316,129 @@ public sealed class ConversionViewModelTests
         Assert.Contains("{Binding IsBookLocked", xaml, StringComparison.Ordinal);
 
         PropertyInfo[] properties = typeof(MainWindowViewModel).GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        Assert.DoesNotContain(properties, property =>
-            property.Name.Contains("Resume", StringComparison.OrdinalIgnoreCase)
-            || property.Name.Contains("Discard", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(properties, property => property.Name == "ResumeConversionCommand");
+        Assert.Contains(properties, property => property.Name == "DiscardConversionCommand");
+        Assert.Contains(properties, property => property.Name == "IsRecoveryOffered");
+        Assert.Contains(properties, property => property.Name == "RecoveryNoticeText");
+        Assert.Contains(properties, property => property.Name == "HasUnfinishedConversion");
+    }
+
+    [Fact]
+    public async Task An_unfinished_conversion_offers_resume_or_discard_and_resume_fills_the_book()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-vm-recovery-offer");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider);
+        var model = new MainWindowViewModel(workflow, provider, MarshalInline);
+
+        Assert.True(model.IsRecoveryOffered);
+        Assert.True(model.HasUnfinishedConversion);
+        Assert.Equal(
+            "Unfinished conversion: \"ready.epub\" — 2 of 8 chunks committed. Resume continues only the missing chunks; "
+            + "Discard deletes only this conversion's working data.",
+            model.RecoveryNoticeText);
+        Assert.Equal(
+            "An unfinished conversion exists. Resume it or discard its working data before starting another book; "
+            + "the book and its cast stay frozen.",
+            model.ConversionLockedText);
+        Assert.True(model.IsBookLocked);
+        Assert.False(model.ImportCommand.CanExecute(null));
+        Assert.True(model.ResumeConversionCommand.CanExecute(null));
+        Assert.True(model.DiscardConversionCommand.CanExecute(null));
+
+        await model.ResumeConversionAsync();
+
+        Assert.Equal(ConversionPhase.SynthesisComplete, workflow.ConversionStatus.Phase);
+        Assert.Equal(8, workflow.ConversionStatus.CompletedChunks);
+        Assert.Equal(6, provider.Requests.Count);
+        Assert.Equal(2, model.Rows.Count);
+        Assert.Equal(3, model.Casting.RoleRows.Count);
+        Assert.True(model.IsRecoveryOffered);
+        Assert.True(model.IsBookLocked);
+        Assert.False(model.ImportCommand.CanExecute(null));
+        Assert.False(model.StartConversionCommand.CanExecute(null));
+
+        await model.DiscardConversionAsync();
+
+        Assert.False(model.IsRecoveryOffered);
+        Assert.False(model.HasUnfinishedConversion);
+        Assert.False(model.IsBookLocked);
+        Assert.Empty(model.Rows);
+        Assert.Empty(model.ReviewRows);
+        Assert.DoesNotContain(model.Casting.RoleRows, row => row.Kind == CastRoleKind.Character);
+        Assert.True(model.ImportCommand.CanExecute(null));
+        Assert.False(Directory.Exists(ready.WorkRoot));
+    }
+
+    [Fact]
+    public async Task A_resume_failure_raises_ConversionFailed_and_stays_offered()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-vm-recovery-failure");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        var provider = new ScriptedProvider(
+            ConversionTestSupport.CatalogFor(ReadyBook.UnknownVoice, ReadyBook.TomVoice),
+            ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider);
+        var model = new MainWindowViewModel(workflow, provider, MarshalInline);
+        var failures = new List<string>();
+        model.ConversionFailed += failures.Add;
+
+        await model.ResumeConversionAsync();
+
+        string message = Assert.Single(failures);
+        Assert.Equal(model.ConversionFailureText, message);
+        Assert.Contains("Narrator", message, StringComparison.Ordinal);
+        Assert.Contains(ReadyBook.NarratorVoice, message, StringComparison.Ordinal);
+        Assert.Equal(ConversionPhase.Failed, workflow.ConversionStatus.Phase);
+        Assert.True(model.IsRecoveryOffered);
+        Assert.True(model.IsBookLocked);
+        Assert.False(model.ImportCommand.CanExecute(null));
+        Assert.Equal(2, model.Rows.Count);
+        Assert.Empty(provider.Requests);
+        Assert.Equal(
+            ReadyBook.NarratorVoice,
+            workflow.Assignment(workflow.CastRoles[0])!.Voice.VoiceId);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_resumed_run_keeps_the_offer_and_the_lock()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-vm-recovery-cancel");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, _) =>
+        {
+            entered.TrySetResult();
+            release.Task.Wait();
+            return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
+        });
+        BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider, requestedConcurrency: 1);
+        var model = new MainWindowViewModel(workflow, provider, MarshalInline);
+
+        Task run = model.ResumeConversionAsync();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.True(model.IsConverting);
+        Assert.True(model.IsBookLocked);
+        Assert.False(model.ResumeConversionCommand.CanExecute(null));
+        Assert.False(model.DiscardConversionCommand.CanExecute(null));
+        Assert.False(model.ImportCommand.CanExecute(null));
+
+        model.CancelConversionCommand.Execute(null);
+        release.SetResult();
+        await run.WaitAsync(TimeSpan.FromSeconds(20));
+
+        Assert.Equal(ConversionPhase.Cancelled, workflow.ConversionStatus.Phase);
+        Assert.True(model.IsRecoveryOffered);
+        Assert.True(model.IsBookLocked);
+        Assert.False(model.IsConverting);
+        Assert.Contains("cancelled", model.ConversionStageText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("unfinished", model.ConversionStageText, StringComparison.Ordinal);
+        Assert.Equal(2, Directory.GetFiles(NativeDirectory(workflow), "*.mp3").Length);
+        Assert.True(model.ResumeConversionCommand.CanExecute(null));
+        Assert.True(model.DiscardConversionCommand.CanExecute(null));
     }
 }

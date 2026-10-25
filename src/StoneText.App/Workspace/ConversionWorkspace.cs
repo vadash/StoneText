@@ -22,6 +22,10 @@ internal sealed class ConversionWorkspace
         _dataRoot = dataRoot;
     }
 
+    /// <summary>The folder holding every conversion's work tree; discovery scans it and refuses
+    /// to delete anything outside one direct child of it.</summary>
+    public string WorkParent => Path.Combine(_dataRoot, "work");
+
     /// <summary>Raised on the disposing thread once a started analysis run has fully settled.</summary>
     public event Action? AnalysisSettled;
 
@@ -74,7 +78,7 @@ internal sealed class ConversionWorkspace
     /// </summary>
     public string CreateConversionTree(string conversionId)
     {
-        string workRoot = Path.Combine(_dataRoot, "work", conversionId);
+        string workRoot = Path.Combine(WorkParent, conversionId);
         if (Directory.Exists(workRoot))
             throw new ImportFailedException($"Conversion work folder already exists, refusing to overwrite: {workRoot}");
 

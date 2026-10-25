@@ -96,3 +96,20 @@ public sealed class ConversionFailedException : Exception
     /// <summary>True when the run stopped because the synthesis profile changed mid-conversion.</summary>
     public bool IsMismatch { get; }
 }
+
+/// <summary>
+/// A discard of unfinished conversion work that could not complete. The work tree is still
+/// present, so the unfinished conversion remains offered and still blocks another book.
+/// </summary>
+public sealed class ConversionRecoveryException : Exception
+{
+    public ConversionRecoveryException(string message)
+        : base(message)
+    {
+    }
+
+    public ConversionRecoveryException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}

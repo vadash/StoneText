@@ -34,6 +34,7 @@ internal sealed class ConversionRun
     private readonly object _commitLock = new();
     private readonly List<RecoveryChunk> _entries = [];
     private readonly Dictionary<int, CommittedChunk> _committedChunks = [];
+    private readonly HashSet<int> _seeded = [];
     private ConversionFailedException? _failure;
     private int _stop;
     private int _next = -1;
@@ -49,7 +50,8 @@ internal sealed class ConversionRun
         Func<SynthesisIdentity> currentIdentity,
         int effectiveConcurrency,
         CancellationTokenSource cancellation,
-        Action<int>? committed = null)
+        Action<int>? committed = null,
+        IReadOnlyList<RecoveryChunk>? existing = null)
     {
         _provider = provider;
         _chunks = chunks;
@@ -63,6 +65,30 @@ internal sealed class ConversionRun
         _cancellation = cancellation;
         _committed = committed;
         _recoveryPath = ConversionWorkspace.RecoveryPath(workRoot);
+        SeedExisting(existing);
+    }
+
+    /// <summary>
+    /// Seeds the validated committed chunks of a resumed conversion. A seeded index is never
+    /// dispatched again, and the returned and reported commit counts include it, so the run
+    /// covers the whole snapshot even though it only synthesizes the missing chunks.
+    /// </summary>
+    private void SeedExisting(IReadOnlyList<RecoveryChunk>? existing)
+    {
+        if (existing is null)
+            return;
+        foreach (RecoveryChunk entry in existing.OrderBy(candidate => candidate.ChunkIndex))
+        {
+            if (entry.ChunkIndex < 0 || entry.ChunkIndex >= _chunks.Count)
+                continue;
+            SynthesisChunk chunk = _chunks[entry.ChunkIndex];
+            if (!string.Equals(chunk.ChunkId, entry.ChunkId, StringComparison.Ordinal))
+                continue;
+            _seeded.Add(entry.ChunkIndex);
+            _entries.Add(entry);
+            _committedChunks[entry.ChunkIndex] = new CommittedChunk(
+                chunk, entry.RelativeNativePath, entry.ContentSha256, entry.DurationSeconds);
+        }
     }
 
     private bool StopRequested => Volatile.Read(ref _stop) != 0;
@@ -116,6 +142,8 @@ internal sealed class ConversionRun
             int index = Interlocked.Increment(ref _next);
             if (index >= _chunks.Count)
                 return;
+            if (_seeded.Contains(index))
+                continue;
             if (!IdentityHolds(_chunks[index]))
                 return;
 
@@ -287,7 +315,7 @@ internal sealed class ConversionRun
 
     private bool IdentityHolds(SynthesisChunk? nextChunk)
     {
-        if (_currentIdentity().Difference(_identity) is not { } difference)
+        if (_currentIdentity().AudioDifference(_identity) is not { } difference)
             return true;
         var mismatch = new ConversionFailedException(
             ConversionStage.Synthesis,
@@ -334,9 +362,18 @@ internal sealed class ConversionRun
         AtomicFile.WriteAllBytesAtomic(_recoveryPath, ConversionJson.SerializeToUtf8(document), overwrite: true);
     }
 
-    private string Fingerprint(SynthesisChunk chunk, VoiceReference voice) =>
+    /// <summary>
+    /// The one chunk input fingerprint formula: the provider, voice, output profile, runtime
+    /// revision, and frozen text hash joined with newlines, UTF-8, lowercase hex SHA-256. Commit
+    /// and recovery validation both call it so the two can never drift.
+    /// </summary>
+    internal static string InputFingerprint(
+        string providerId, string voiceId, string profile, string runtimeRevision, string textSha256) =>
         AtomicFile.Sha256Hex(System.Text.Encoding.UTF8.GetBytes(string.Join(
-            "\n", _identity.ProviderId, voice.VoiceId, _identity.OutputProfile, _identity.RuntimeRevision, chunk.TextSha256)));
+            "\n", providerId, voiceId, profile, runtimeRevision, textSha256)));
+
+    private string Fingerprint(SynthesisChunk chunk, VoiceReference voice) =>
+        InputFingerprint(_identity.ProviderId, voice.VoiceId, _identity.OutputProfile, _identity.RuntimeRevision, chunk.TextSha256);
 
     private static string RelativeNativePath(string chunkId) => "native/" + chunkId + ".mp3";
 }
