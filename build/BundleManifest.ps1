@@ -14,6 +14,13 @@
     not laundered through a pin. Assert-BundleManifest then re-derives each number from disk and
     names the concrete path that disagreed.
 
+    The layout section is the spec's 15.2 bundle table recorded as its own evidence: every
+    required element with the kind it must have, the forbidden-element scan (machine state,
+    ffplay, development-virtualenv markers, undeclared .pth files), the config.json data_root
+    contract, and each interpreter's canonical ._pth lines. Assert-BundleLayout re-walks the
+    same table, so a release that is missing an element - or carries one of the wrong kind -
+    fails by name instead of only as a byte-count drift in some other section.
+
     The one thing a manifest cannot record is itself, so the manifest file is excluded from the
     bundle totals on both the write and the verify side.
 
@@ -581,6 +588,324 @@ function Get-BundleTotals {
     }
 }
 
+# --- layout conformance (spec 15.2) --------------------------------------------------
+
+# The spec's 15.2 bundle table in one place: the release section walks it to record what each
+# element actually is, and Assert-BundleLayout walks the same table to re-check it, so the record
+# and the verifier can never describe two different layouts. Each entry is a release-relative
+# path and the kind the table requires there.
+function Get-BundleRequiredLayoutElements {
+    return @(
+        @{ path = 'StoneText.exe'; kind = 'file' }
+        @{ path = 'StoneText.dll'; kind = 'file' }
+        @{ path = 'StoneText.runtimeconfig.json'; kind = 'file' }
+        @{ path = 'StoneText.deps.json'; kind = 'file' }
+        @{ path = 'config.json'; kind = 'file' }
+        @{ path = 'worker-manifest.json'; kind = 'file' }
+        @{ path = 'workers/booknlp'; kind = 'dir' }
+        @{ path = 'workers/edge'; kind = 'dir' }
+        @{ path = 'workers/booknlp/worker.py'; kind = 'file' }
+        @{ path = 'workers/edge/worker.py'; kind = 'file' }
+        @{ path = 'workers/booknlp/protocol.py'; kind = 'file' }
+        @{ path = 'workers/edge/protocol.py'; kind = 'file' }
+        @{ path = 'workers/shared/protocol.py'; kind = 'file' }
+        @{ path = 'runtime/booknlp'; kind = 'dir' }
+        @{ path = 'runtime/edge'; kind = 'dir' }
+        @{ path = 'runtime/ffmpeg'; kind = 'dir' }
+        @{ path = 'runtime/booknlp/python.exe'; kind = 'file' }
+        @{ path = 'runtime/edge/python.exe'; kind = 'file' }
+        @{ path = 'runtime/booknlp/python312._pth'; kind = 'file' }
+        @{ path = 'runtime/edge/python312._pth'; kind = 'file' }
+        @{ path = 'runtime/ffmpeg/ffmpeg.exe'; kind = 'file' }
+        @{ path = 'runtime/ffmpeg/ffprobe.exe'; kind = 'file' }
+        @{ path = 'models/booknlp/big'; kind = 'dir' }
+        @{ path = 'models/huggingface'; kind = 'dir' }
+        @{ path = 'models/spacy'; kind = 'dir' }
+    )
+}
+
+# The four lines a shipped ._pth must express, in order: the stdlib zip, the runtime directory
+# itself, the vendored packages root, and the worker code above it. The fourth line carries the
+# runtime's own name, so one runtime's ._pth cannot be pasted into the other and still read as
+# canonical.
+function Get-BundleCanonicalPthLines {
+    param([Parameter(Mandatory)] [string]$Runtime)
+    return @('python312.zip', '.', 'packages', "../../workers/$Runtime")
+}
+
+# Whether a recorded ._pth line list is exactly the canonical four for that runtime. Compared
+# ordinally: a case-folded or reordered list is a different import path, not the same one.
+function Test-BundleCanonicalPthLines {
+    param(
+        [Parameter(Mandatory)] [string]$Runtime,
+        [string[]]$Lines = @()
+    )
+
+    $canonical = @(Get-BundleCanonicalPthLines -Runtime $Runtime)
+    $actual = @($Lines | ForEach-Object { [string]$_ })
+    if ($actual.Count -ne $canonical.Count) { return $false }
+    for ($i = 0; $i -lt $canonical.Count; $i++) {
+        if ($actual[$i] -cne $canonical[$i]) { return $false }
+    }
+    return $true
+}
+
+# One required element against disk. The error names what the path IS instead of what it must
+# be, because "there is a file where the directory belongs" is the fact a reader acts on. The
+# writer and Assert-BundleLayout both come through here, so neither can disagree about what a
+# wrong kind means.
+function Resolve-BundleLayoutElement {
+    param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] $Element)
+
+    $relative = [string]$Element.path
+    $kind = [string]$Element.kind
+    $wanted = if ($kind -eq 'dir') { 'directory' } else { 'file' }
+    $full = Get-BundleFullPath -Release $Release -Relative $relative
+    if (-not (Test-Path -LiteralPath $full)) {
+        throw "the bundle layout is missing a required ${wanted}: $relative (expected at $full)"
+    }
+    $isDirectory = Test-Path -LiteralPath $full -PathType Container
+    if ($kind -eq 'dir' -and -not $isDirectory) {
+        throw "the bundle layout requires a directory at $relative, but the release holds a file there."
+    }
+    if ($kind -eq 'file' -and $isDirectory) {
+        throw "the bundle layout requires a file at $relative, but the release holds a directory there."
+    }
+    return [ordered]@{ path = $relative; kind = $kind }
+}
+
+# How a shipped .pth is accounted for: a path under runtime/<name>/packages is covered when one
+# of that packages tree's RECORDs lists it (setuptools ships distutils-precedence.pth that way).
+# A path outside such a tree is covered by nothing. Assert-BundlePurity throws on the uncovered
+# ones; the layout record stores the observed coverage as explicit evidence.
+function Get-BundlePthCoverage {
+    param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] [string]$Relative)
+
+    $result = [ordered]@{ relative = $Relative; packages_root = ''; covered = $false }
+    $match = [regex]::Match($Relative, '^runtime/([^/]+)/packages/(?<inner>.+)$')
+    if (-not $match.Success) { return $result }
+    $inner = $match.Groups['inner'].Value
+    $packagesRelative = "runtime/$($match.Groups[1].Value)/packages"
+    $result.packages_root = $packagesRelative
+    $packagesRoot = Get-BundleFullPath -Release $Release -Relative $packagesRelative
+    if (-not (Test-Path -LiteralPath $packagesRoot -PathType Container)) { return $result }
+    foreach ($record in @(Get-ChildItem -LiteralPath $packagesRoot -Directory -Force -Filter '*.dist-info' -ErrorAction Stop)) {
+        $recordPath = Join-Path $record.FullName 'RECORD'
+        if (-not (Test-Path -LiteralPath $recordPath -PathType Leaf)) { continue }
+        foreach ($line in @(Get-Content -LiteralPath $recordPath)) {
+            if (-not $line.Trim()) { continue }
+            $fields = @(ConvertFrom-Csv -InputObject $line -Header 'relativePath', 'hash', 'size')
+            $recorded = ($fields[0].relativePath -replace '^(?:[.][.][/\\])+', '') -replace '\\', '/'
+            if ($recorded -eq $inner) {
+                $result.covered = $true
+                return $result
+            }
+        }
+    }
+    return $result
+}
+
+# One walk of the release feeds every layout rule: the machine-state counts Assert-BundlePurity
+# refuses to ship, the ffplay probe, the development-virtualenv markers and the .pth inventory.
+# Doing it once keeps the record affordable on a 23,000-file release.
+function Get-BundleLayoutScan {
+    param([Parameter(Mandatory)] [string]$Release)
+
+    $root = [System.IO.Path]::GetFullPath($Release)
+    if (-not (Test-Path -LiteralPath $root -PathType Container)) { throw "release folder is missing: $root" }
+    $dirs = @(Get-ChildItem -LiteralPath $root -Recurse -Directory -Force -ErrorAction Stop)
+    $files = @(Get-ChildItem -LiteralPath $root -Recurse -File -Force -ErrorAction Stop)
+
+    $machineCounts = [System.Collections.Generic.List[object]]::new()
+    $machineHits = [System.Collections.Generic.List[string]]::new()
+    foreach ($pattern in @(
+            @{ pattern = '__pycache__'; kind = 'dir' }
+            @{ pattern = 'site-packages'; kind = 'dir' }
+            @{ pattern = 'pyvenv.cfg'; kind = 'file' }
+            @{ pattern = '*.pyc'; kind = 'file' })) {
+        $found = if ($pattern.kind -eq 'dir') {
+            @($dirs | Where-Object { $_.Name -like $pattern.pattern })
+        } else {
+            @($files | Where-Object { $_.Name -like $pattern.pattern })
+        }
+        $machineCounts.Add([ordered]@{ pattern = $pattern.pattern; kind = $pattern.kind; matches = $found.Count })
+        # A leaking proof writes hundreds of these; the first ten still name the tree that leaked
+        # while keeping the record small.
+        foreach ($item in @($found | Select-Object -First 10)) {
+            $machineHits.Add((Get-BundleRelativePath -Release $root -Full $item.FullName))
+        }
+    }
+
+    # Development-virtualenv markers are only meaningful at an application folder's root: a venv
+    # is what got staged there by mistake. "Lib"/"Scripts" are deliberately NOT scanned - the
+    # vendored package trees legitimately carry numpy/lib, torch/lib and googlemock/scripts, so a
+    # tree-wide Lib/Scripts scan would flag correct content. Those two names only mark a venv when
+    # they sit beside a .venv/venv/pyvenv.cfg at the release root, and pyvenv.cfg is already
+    # refused tree-wide by Assert-BundlePurity.
+    $venvRoots = [System.Collections.Generic.List[string]]::new()
+    $venvRoots.Add('.')
+    $runtimeRoot = Join-Path $root 'runtime'
+    foreach ($dir in @($dirs | Where-Object { $_.Parent -and $_.Parent.FullName -eq $runtimeRoot })) {
+        $venvRoots.Add((Get-BundleRelativePath -Release $root -Full $dir.FullName))
+    }
+    $venvMarkers = @('.venv', 'venv', 'uv.lock', 'pyproject.toml', 'requirements*.txt')
+    $venvMatches = [System.Collections.Generic.List[string]]::new()
+    foreach ($relativeRoot in $venvRoots) {
+        $rootFull = Get-BundleFullPath -Release $root -Relative $relativeRoot
+        # Names are compared here rather than through -Filter: the filesystem's filter also matches
+        # 8.3 short names, which would let an unrelated entry report itself as a marker.
+        foreach ($item in @(Get-ChildItem -LiteralPath $rootFull -Force -ErrorAction SilentlyContinue)) {
+            foreach ($marker in $venvMarkers) {
+                if ($item.Name -like $marker) {
+                    $venvMatches.Add((Get-BundleRelativePath -Release $root -Full $item.FullName))
+                    break
+                }
+            }
+        }
+    }
+
+    # ".pth" and "._pth" are different suffixes to a filesystem filter, so the inventory tests the
+    # name rather than trusting one wildcard to catch both.
+    $pthFiles = [System.Collections.Generic.List[string]]::new()
+    foreach ($file in $files) {
+        if ($file.Name -match '(?i)\._?pth$') {
+            $pthFiles.Add((Get-BundleRelativePath -Release $root -Full $file.FullName))
+        }
+    }
+
+    $ffplayRelative = 'runtime/ffmpeg/ffplay.exe'
+    return [ordered]@{
+        machine_state    = [ordered]@{
+            scope  = 'release tree, recursive'
+            counts = @($machineCounts)
+            hits   = @($machineHits | Sort-Object -Unique)
+        }
+        ffplay           = [ordered]@{
+            path    = $ffplayRelative
+            present = [bool](Test-Path -LiteralPath (Get-BundleFullPath -Release $root -Relative $ffplayRelative))
+        }
+        development_venv = [ordered]@{
+            scope   = 'release root and each runtime/* root, not recursive'
+            roots   = @($venvRoots)
+            markers = @($venvMarkers)
+            matches = @($venvMatches | Sort-Object -Unique)
+        }
+        pth_files        = @($pthFiles | Sort-Object)
+    }
+}
+
+# The shipped config.json contract (spec 15.3/22): the file exists, parses, carries a string
+# data_root, and ships the empty placeholder - the bundle carries an example, never a machine
+# path. The observed value is recorded even when it is wrong, so the assert can name the value it
+# refuses; only the assert is allowed to throw.
+function Get-BundleConfigLayout {
+    param([Parameter(Mandatory)] [string]$Release)
+
+    $relative = 'config.json'
+    $record = [ordered]@{
+        path                = $relative
+        present             = $false
+        parses              = $false
+        data_root_present   = $false
+        data_root_value     = ''
+        data_root_is_string = $false
+        is_absolute         = $false
+        error               = ''
+    }
+    $full = Get-BundleFullPath -Release $Release -Relative $relative
+    if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { return $record }
+    $record.present = $true
+    try {
+        $config = Get-Content -LiteralPath $full -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    } catch {
+        $record.error = [string]$_.Exception.Message
+        return $record
+    }
+    $record.parses = $true
+    $property = $config.PSObject.Properties['data_root']
+    if ($null -eq $property) { return $record }
+    $record.data_root_present = $true
+    if ($property.Value -is [string]) {
+        $record.data_root_is_string = $true
+        $record.data_root_value = [string]$property.Value
+        $record.is_absolute = [System.IO.Path]::IsPathRooted([string]$property.Value)
+    } else {
+        $record.data_root_value = [string]$property.Value
+    }
+    return $record
+}
+
+# The spec's 15.2 bundle table as its own evidence: every required element with the kind it has,
+# the forbidden-element scan (machine state counts, ffplay, development-virtualenv markers, the
+# .pth inventory), the config.json data_root contract, and each interpreter's ._pth contract.
+# Assert-BundleLayout re-derives all of it from disk.
+function Get-BundleLayoutSection {
+    param(
+        [Parameter(Mandatory)] [string]$Release,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]]$Interpreters
+    )
+
+    $required = [System.Collections.Generic.List[object]]::new()
+    foreach ($element in @(Get-BundleRequiredLayoutElements)) {
+        $required.Add((Resolve-BundleLayoutElement -Release $Release -Element $element))
+    }
+    $scan = Get-BundleLayoutScan -Release $Release
+
+    # The two runtime ._pth files are taken from the interpreters section: it already hashed them,
+    # so the layout evidence costs no extra read.
+    $runtimePth = [System.Collections.Generic.List[object]]::new()
+    $interpreterPth = [System.Collections.Generic.List[object]]::new()
+    foreach ($interpreter in @($Interpreters)) {
+        $name = [string]$interpreter.name
+        $path = [string]$interpreter.pth_path
+        $lines = @($interpreter.pth_lines | ForEach-Object { [string]$_ })
+        $canonical = @(Get-BundleCanonicalPthLines -Runtime $name)
+        $conforms = Test-BundleCanonicalPthLines -Runtime $name -Lines $lines
+        $runtimePth.Add([ordered]@{
+            path    = $path
+            runtime = $name
+            sha256  = [string]$interpreter.pth_sha256
+            lines   = $lines
+        })
+        $interpreterPth.Add([ordered]@{
+            name            = $name
+            path            = $path
+            lines           = $lines
+            canonical_lines = $canonical
+            conforms        = $conforms
+        })
+    }
+    $runtimePaths = @($runtimePth | ForEach-Object { [string]$_.path })
+
+    $vendoredPth = [System.Collections.Generic.List[object]]::new()
+    foreach ($relative in @($scan.pth_files)) {
+        if ($runtimePaths -contains $relative) { continue }
+        $coverage = Get-BundlePthCoverage -Release $Release -Relative $relative
+        $vendoredPth.Add([ordered]@{
+            path                = $relative
+            packages_root       = [string]$coverage.packages_root
+            recorded_by_package = [bool]$coverage.covered
+        })
+    }
+
+    return [ordered]@{
+        spec            = '15.2'
+        required_count  = $required.Count
+        required        = @($required)
+        forbidden       = [ordered]@{
+            machine_state    = $scan.machine_state
+            ffplay           = $scan.ffplay
+            development_venv = $scan.development_venv
+            pth              = [ordered]@{
+                runtime  = @($runtimePth)
+                vendored = @($vendoredPth)
+            }
+        }
+        config          = Get-BundleConfigLayout -Release $Release
+        interpreter_pth = @($interpreterPth)
+    }
+}
+
 # --- manifest assembly ---------------------------------------------------------------
 
 # Builds the complete manifest object from the release's own files. Every hash in the result
@@ -601,6 +926,7 @@ function New-BundleManifest {
     $ffmpegPin = Get-Content -LiteralPath $FfmpegManifestPath -Raw | ConvertFrom-Json
 
     $pins = @($workerManifest.pins)
+    $interpreters = @(Get-BundleInterpreterSection -Release $Release -WorkerManifest $workerManifest)
     return [ordered]@{
         schema_version = $script:BundleManifestSchemaVersion
         generated_at   = (Get-Date).ToString('o')
@@ -609,7 +935,8 @@ function New-BundleManifest {
         app            = Get-BundleAppSection -Release $Release -PublishPin $publishPin
         sdk            = Get-BundleSdkSection -PublishPin $publishPin -SdkVersion $SdkVersion
         runtime_pin    = Get-BundleRuntimePinSection -Release $Release -PublishPin $publishPin
-        interpreters   = @(Get-BundleInterpreterSection -Release $Release -WorkerManifest $workerManifest)
+        layout         = Get-BundleLayoutSection -Release $Release -Interpreters $interpreters
+        interpreters   = $interpreters
         packages       = Get-BundlePackageSection -Release $Release -WorkerManifest $workerManifest
         patches        = @(Get-BundlePatchSection -Release $Release -WorkerManifest $workerManifest)
         models         = Get-BundleModelsSection -Release $Release -WorkerManifest $workerManifest
@@ -682,34 +1009,23 @@ function Assert-BundlePurity {
     # Only the two ._pth files plus .pth files a vendored distribution's RECORD itself lists
     # may ship: an unrecorded .pth is an import path the bundle did not declare. A .pth lives
     # beside its distribution at the packages root (setuptools ships one that way), so the
-    # RECORDs of the whole packages tree are consulted, not the .pth's own folder.
+    # RECORDs of the whole packages tree are consulted, not the .pth's own folder. The coverage
+    # rule lives in Get-BundlePthCoverage, which the layout record reuses as evidence; this
+    # function stays the single place that throws on it.
     $allowed = [System.Collections.Generic.List[string]]::new()
     foreach ($name in @('booknlp', 'edge')) {
         $allowed.Add("runtime/$name/python312._pth")
     }
-    foreach ($file in @(Get-ChildItem -LiteralPath $root -Recurse -File -Force -Filter '*.pth' -ErrorAction Stop)) {
+    foreach ($file in @(Get-ChildItem -LiteralPath $root -Recurse -File -Force -ErrorAction Stop)) {
+        if ($file.Name -notmatch '(?i)\._?pth$') { continue }
         $relative = Get-BundleRelativePath -Release $root -Full $file.FullName
         if ($allowed -contains $relative) { continue }
 
-        $runtimeMatch = [regex]::Match($relative, '^runtime/([^/]+)/packages/(?<inner>.+)$')
-        if (-not $runtimeMatch.Success) {
+        $coverage = Get-BundlePthCoverage -Release $root -Relative $relative
+        if (-not $coverage.packages_root) {
             throw "the bundle ships an undeclared import-path file: $relative (not a runtime ._pth and outside any vendored packages tree)."
         }
-        $inner = $runtimeMatch.Groups['inner'].Value
-        $packagesRoot = Get-BundleFullPath -Release $root -Relative "runtime/$($runtimeMatch.Groups[1].Value)/packages"
-        $covered = $false
-        foreach ($record in @(Get-ChildItem -LiteralPath $packagesRoot -Directory -Force -Filter '*.dist-info' -ErrorAction Stop)) {
-            $recordPath = Join-Path $record.FullName 'RECORD'
-            if (-not (Test-Path -LiteralPath $recordPath -PathType Leaf)) { continue }
-            foreach ($line in @(Get-Content -LiteralPath $recordPath)) {
-                if (-not $line.Trim()) { continue }
-                $fields = @(ConvertFrom-Csv -InputObject $line -Header 'relativePath', 'hash', 'size')
-                $recorded = ($fields[0].relativePath -replace '^(?:[.][.][/\\])+', '') -replace '\\', '/'
-                if ($recorded -eq $inner) { $covered = $true; break }
-            }
-            if ($covered) { break }
-        }
-        if (-not $covered) {
+        if (-not $coverage.covered) {
             throw "the bundle ships an undeclared import-path file: $relative (listed in no vendored RECORD and not a runtime ._pth)."
         }
     }
@@ -744,6 +1060,17 @@ function Assert-BundleInterpreters {
         if ($interpreter.pth_sha256 -and $pthSha -ne [string]$interpreter.pth_sha256) {
             throw "$label ._pth $($interpreter.pth_path) has sha256 $pthSha, the bundle manifest records $($interpreter.pth_sha256)."
         }
+        # Disk equality alone is not enough: a manifest whose recorded lines are wrong would pass
+        # by agreeing with a wrong disk. The record itself must be the canonical four lines.
+        $expectedPth = "runtime/$($interpreter.name)/python312._pth"
+        if ([string]$interpreter.pth_path -ne $expectedPth) {
+            throw "$label ._pth is recorded at $($interpreter.pth_path); the bundle layout puts it at $expectedPth."
+        }
+        if (-not (Test-BundleCanonicalPthLines -Runtime ([string]$interpreter.name) -Lines $recordedLines)) {
+            $canonical = @(Get-BundleCanonicalPthLines -Runtime ([string]$interpreter.name)) -join ' / '
+            throw ("$label ._pth $($interpreter.pth_path) is recorded as '$($recordedLines -join ' / ')', which is not the " +
+                "canonical four lines for the $($interpreter.name) runtime: '$canonical'.")
+        }
 
         $recordedDlls = @($interpreter.native_dlls)
         foreach ($dll in $recordedDlls) {
@@ -752,6 +1079,205 @@ function Assert-BundleInterpreters {
         $onDiskDlls = @(Get-BundleNativeDlls -Release $Release -RuntimeDirectory ([string]$interpreter.runtime_path) |
                 ForEach-Object { $_.path })
         Assert-BundleSet -Label "$label native DLLs" -Recorded @($recordedDlls | ForEach-Object { $_.path }) -OnDisk $onDiskDlls
+    }
+}
+
+# The spec 15.2 bundle table itself: the required elements with their kinds, the forbidden-element
+# scan, the config.json data_root contract, and each interpreter's canonical ._pth. Re-walked
+# here from the same table and scan the record was written from, so a release that lost an
+# element or carries a machine path fails by name instead of only as a byte-count drift.
+function Assert-BundleLayout {
+    param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] $Manifest)
+
+    $layout = $Manifest.layout
+    if ($null -eq $layout) {
+        throw ('this bundle manifest records no layout section (spec 15.2), so the shipped ' +
+            'folder layout cannot be proven; this manifest predates the layout section - re-publish.')
+    }
+
+    # 1. Required elements: the code table is the authority, so the record must cover exactly it
+    #    and every entry must be on disk with the kind the table requires.
+    $table = @(Get-BundleRequiredLayoutElements)
+    $recordedElements = @($layout.required)
+    $tableKeys = @($table | ForEach-Object { "$([string]$_.path)|$([string]$_.kind)" } | Sort-Object)
+    $recordedKeys = @($recordedElements | ForEach-Object { "$([string]$_.path)|$([string]$_.kind)" } | Sort-Object)
+    $missing = @($tableKeys | Where-Object { $recordedKeys -notcontains $_ })
+    if ($missing.Count -gt 0) {
+        throw "the layout section does not record required element(s) $($missing -join '; '); the spec 15.2 bundle table requires them."
+    }
+    $undeclared = @($recordedKeys | Where-Object { $tableKeys -notcontains $_ })
+    if ($undeclared.Count -gt 0) {
+        throw "the layout section records element(s) the spec 15.2 bundle table does not require: $($undeclared -join '; ')."
+    }
+    if ([int]$layout.required_count -ne $table.Count) {
+        throw "the layout section records required_count $($layout.required_count) for $($table.Count) required elements."
+    }
+    foreach ($element in $recordedElements) {
+        $kind = [string]$element.kind
+        if ($kind -ne 'dir' -and $kind -ne 'file') {
+            throw "the layout section records $($element.path) as kind '$kind'; only 'dir' and 'file' are layout kinds."
+        }
+    }
+    foreach ($element in $table) {
+        Resolve-BundleLayoutElement -Release $Release -Element $element | Out-Null
+    }
+
+    # 2. Forbidden elements. The machine-state counts are re-observed here as evidence; the one
+    #    throw for an actually leaking tree stays in Assert-BundlePurity, which runs first.
+    $scan = Get-BundleLayoutScan -Release $Release
+    $recordedMachine = $layout.forbidden.machine_state
+    if ($null -eq $recordedMachine) {
+        throw 'the layout section records no machine-state scan for the release tree.'
+    }
+    $recordedCounts = @($recordedMachine.counts)
+    foreach ($observed in @($scan.machine_state.counts)) {
+        $pattern = [string]$observed.pattern
+        $recordedEntry = @($recordedCounts | Where-Object { [string]$_.pattern -eq $pattern }) | Select-Object -First 1
+        if ($null -eq $recordedEntry) {
+            throw "the layout section records no scan count for '$pattern' in the release tree."
+        }
+        if ([int]$observed.matches -ne [int]$recordedEntry.matches) {
+            throw "the release tree now holds $($observed.matches) path(s) named '$pattern', the layout section records $($recordedEntry.matches)."
+        }
+    }
+    foreach ($recordedEntry in $recordedCounts) {
+        if ([int]$recordedEntry.matches -ne 0) {
+            $hits = @($recordedMachine.hits)
+            $named = if ($hits.Count -gt 0) { "$($hits -join '; ')" } else { 'the manifest records no path for it' }
+            throw "the layout section records $($recordedEntry.matches) path(s) named '$($recordedEntry.pattern)' in the release tree: $named; the bundle may ship none."
+        }
+    }
+
+    # ffplay: the bundle carries the encoder and the probe, never a player.
+    $recordedFfplay = $layout.forbidden.ffplay
+    if ($null -eq $recordedFfplay) { throw 'the layout section records no ffplay probe.' }
+    $ffplayRelative = [string]$recordedFfplay.path
+    if (-not $ffplayRelative) { throw 'the layout section records an empty ffplay path.' }
+    if ($recordedFfplay.present -ne $false) {
+        throw "the layout section records ffplay present at $ffplayRelative; the bundle carries ffmpeg and ffprobe only."
+    }
+    if ($scan.ffplay.present) {
+        throw "the release ships ffplay.exe at $ffplayRelative; the layout section records it absent and the bundle carries ffmpeg and ffprobe only."
+    }
+
+    # Development-virtualenv markers, at an application folder's root only. A tree-wide Lib or
+    # Scripts scan is deliberately not done: the vendored package trees legitimately contain
+    # numpy/lib, torch/lib and googlemock/scripts, so flagging those names anywhere would reject
+    # a correct bundle. A venv is what got staged at a root by mistake, and that is what this
+    # checks.
+    $recordedVenv = $layout.forbidden.development_venv
+    if ($null -eq $recordedVenv) { throw 'the layout section records no development-virtualenv scan.' }
+    $observedVenv = @($scan.development_venv.matches)
+    if ($observedVenv.Count -gt 0) {
+        throw "the release carries development-virtualenv content: $($observedVenv -join '; '); the bundle ships a vendored runtime, not a virtualenv."
+    }
+    $recordedVenvMatches = @($recordedVenv.matches)
+    if ($recordedVenvMatches.Count -gt 0) {
+        throw "the layout section records development-virtualenv content: $($recordedVenvMatches -join '; '); the bundle ships a vendored runtime, not a virtualenv."
+    }
+
+    # .pth inventory: the two runtime ._pth files by path and hash (already hashed for the
+    # interpreters section, so no second read), and every other .pth only when a vendored RECORD
+    # lists it. Assert-BundlePurity owns the throw for an undeclared one; this proves the record
+    # states the same allowance.
+    $interpreters = @($Manifest.interpreters)
+    $interpreterByPath = @{}
+    foreach ($interpreter in $interpreters) { $interpreterByPath[[string]$interpreter.pth_path] = $interpreter }
+    $recordedPth = $layout.forbidden.pth
+    if ($null -eq $recordedPth) { throw 'the layout section records no .pth inventory.' }
+    $recordedRuntimePth = @($recordedPth.runtime)
+    if ($recordedRuntimePth.Count -ne $interpreterByPath.Count) {
+        throw "the layout section records $($recordedRuntimePth.Count) runtime ._pth files, the interpreters section records $($interpreterByPath.Count)."
+    }
+    for ($i = 0; $i -lt $recordedRuntimePth.Count; $i++) {
+        $entry = $recordedRuntimePth[$i]
+        $path = [string]$entry.path
+        $runtime = [string]$entry.runtime
+        $expected = "runtime/$runtime/python312._pth"
+        if ($path -ne $expected) {
+            throw "the layout section records the $runtime ._pth at $path; the bundle layout puts it at $expected."
+        }
+        $interpreter = $interpreterByPath[$path]
+        if ($null -eq $interpreter) {
+            throw "the layout section records a runtime ._pth at $path that the interpreters section does not record."
+        }
+        if ([string]$entry.sha256 -ne [string]$interpreter.pth_sha256) {
+            throw "the layout section records sha256 $($entry.sha256) for $path, the interpreters section records $($interpreter.pth_sha256)."
+        }
+        $diskSha = Get-BuildSha256 (Get-BundleFullPath -Release $Release -Relative $path)
+        if ($diskSha -ne [string]$interpreter.pth_sha256) {
+            throw "the runtime ._pth $path has sha256 $diskSha on disk, the bundle manifest records $($interpreter.pth_sha256)."
+        }
+    }
+    $observedRuntimePth = @($scan.pth_files | Where-Object { $_ -match '^runtime/[^/]+/python[0-9]+\._pth$' } | Sort-Object)
+    Assert-BundleSet -Label 'runtime ._pth files' -Recorded @($recordedRuntimePth | ForEach-Object { [string]$_.path } | Sort-Object) -OnDisk $observedRuntimePth
+
+    $recordedVendoredPth = @($recordedPth.vendored)
+    foreach ($entry in $recordedVendoredPth) {
+        if ($entry.recorded_by_package -ne $true) {
+            throw "the layout section records $($entry.path) as a shipped .pth that no vendored RECORD lists."
+        }
+    }
+    $observedVendoredPth = @($scan.pth_files | Where-Object { $_ -notmatch '^runtime/[^/]+/python[0-9]+\._pth$' } | Sort-Object)
+    Assert-BundleSet -Label 'vendored .pth files' -Recorded @($recordedVendoredPth | ForEach-Object { [string]$_.path } | Sort-Object) -OnDisk $observedVendoredPth
+
+    # 3. The config.json contract: a shipped example, never this build machine's data path.
+    $recordedConfig = $layout.config
+    if ($null -eq $recordedConfig) { throw 'the layout section records no config.json contract.' }
+    $observedConfig = Get-BundleConfigLayout -Release $Release
+    if (-not $observedConfig.present) {
+        throw "the bundle layout requires a file at $($observedConfig.path), but the release holds none."
+    }
+    if (-not $observedConfig.parses) {
+        throw "$($observedConfig.path) does not parse as JSON: $($observedConfig.error)"
+    }
+    if (-not $observedConfig.data_root_present) {
+        throw "$($observedConfig.path) carries no data_root property; the shipped example must expose the field with an empty value."
+    }
+    if (-not $observedConfig.data_root_is_string) {
+        throw "$($observedConfig.path) carries a non-string data_root value ($($observedConfig.data_root_value)); the field must be a string."
+    }
+    if ($observedConfig.is_absolute) {
+        throw "$($observedConfig.path) ships an absolute data_root '$($observedConfig.data_root_value)'; the bundle must ship the empty placeholder, never a build machine's path."
+    }
+    if ($observedConfig.data_root_value.Trim()) {
+        throw "$($observedConfig.path) ships data_root '$($observedConfig.data_root_value)'; the bundle must ship the empty placeholder, never a machine path."
+    }
+    foreach ($field in @('present', 'parses', 'data_root_present', 'data_root_is_string', 'is_absolute')) {
+        if ([bool]$recordedConfig.$field -ne [bool]$observedConfig.$field) {
+            throw "the layout section records $($observedConfig.path) $field as $($recordedConfig.$field), the file on disk reads $($observedConfig.$field)."
+        }
+    }
+    if ([string]$recordedConfig.data_root_value -ne [string]$observedConfig.data_root_value) {
+        throw "the layout section records $($observedConfig.path) data_root '$($recordedConfig.data_root_value)', the file on disk reads '$($observedConfig.data_root_value)'."
+    }
+
+    # 4. The canonical ._pth contract for each runtime, proven from the manifest's own record: a
+    #    manifest whose lines were recorded wrong cannot pass by agreeing with the disk.
+    $recordedPthContract = @($layout.interpreter_pth)
+    if ($recordedPthContract.Count -ne $interpreters.Count) {
+        throw "the layout section records $($recordedPthContract.Count) interpreter ._pth contracts, the interpreters section records $($interpreters.Count)."
+    }
+    foreach ($contract in $recordedPthContract) {
+        $name = [string]$contract.name
+        $path = [string]$contract.path
+        $lines = @($contract.lines | ForEach-Object { [string]$_ })
+        if (-not (Test-BundleCanonicalPthLines -Runtime $name -Lines $lines)) {
+            throw ("the layout section records ._pth lines for the $name interpreter at $path that are not the " +
+                "canonical four ('python312.zip', '.', 'packages', '../../workers/$name'): $($lines -join ' / ').")
+        }
+        if ($contract.conforms -ne $true) {
+            throw "the layout section records the $name interpreter ._pth at $path as not conforming to the canonical four lines."
+        }
+        $interpreter = $interpreterByPath[$path]
+        if ($null -eq $interpreter) {
+            throw "the layout section records an interpreter ._pth contract for $path that the interpreters section does not record."
+        }
+        $sectionLines = @($interpreter.pth_lines | ForEach-Object { [string]$_ })
+        if (($sectionLines -join "`n") -cne ($lines -join "`n")) {
+            throw ("the layout section records ._pth lines for the $name interpreter at $path that differ from the " +
+                "interpreters section ('$($lines -join ' / ')' vs '$($sectionLines -join ' / ')'); both must be the canonical four lines.")
+        }
     }
 }
 
@@ -1045,6 +1571,11 @@ function Assert-BundleApp {
     proven free of machine state (no pyvenv.cfg, no site-packages, no __pycache__, no compiled
     bytecode, no undeclared .pth), free of ffplay.exe, and equal in size to a fresh walk.
 
+    The spec 15.2 layout section is re-walked too: every required element must exist with the kind the
+    table requires, no development-virtualenv marker may sit at an application folder root, the
+    shipped config.json must carry an empty (never absolute) data_root, and each interpreter's
+    recorded ._pth lines must BE the canonical four for that runtime, not merely agree with disk.
+
     Every failure names the concrete path and what disagreed.
 
 .PARAMETER Release
@@ -1076,6 +1607,7 @@ function Assert-BundleManifest {
     }
     Assert-BundlePurity -Release $Release
     Assert-BundleApp -Release $Release -Manifest $manifest
+    Assert-BundleLayout -Release $Release -Manifest $manifest
     Assert-BundleInterpreters -Release $Release -Manifest $manifest
     Assert-BundlePackages -Release $Release -Manifest $manifest
     Assert-BundlePatches -Release $Release -Manifest $manifest
@@ -1108,9 +1640,13 @@ function New-BundleSelfTestRecordLine {
 .DESCRIPTION
     Builds a small release under $TempDir with the real bundle layout (app files, two Python
     runtimes, one vendored distribution with a RECORD, one checkpoint, one tokenizer snapshot,
-    a spaCy pipeline and the FFmpeg pair), writes the manifest from it, proves the recorded
-    numbers match the fixture, then proves each of the seven mutations makes the assert fail
-    while naming the offending path. No network, no python, no real binaries.
+    a spaCy pipeline, the FFmpeg pair and the worker code), writes the manifest from it, proves
+    the recorded numbers match the fixture, then proves every mutation makes the assert fail
+    while naming the offending path. The spec 15.2 layout mutations cover a missing required
+    directory, a required element of the wrong kind both ways, an absolute and a missing
+    config.json data_root, a .pth at the release root, a .venv at the release root, an
+    interpreter ._pth recorded off the canonical four lines, and a layout record that claims
+    ffplay. No network, no python, no real binaries.
 
 .PARAMETER TempDir
     Scratch directory for the fixture.
@@ -1136,7 +1672,18 @@ function Invoke-BundleManifestSelfTest {
     $null = New-FixtureFile 'StoneText.exe' 'fixture exe'
     $null = New-FixtureFile 'StoneText.dll' 'fixture dll'
     $null = New-FixtureFile 'StoneText.pdb' 'fixture symbols'
-    $null = New-FixtureFile 'config.json' '{ "fixture": true }'
+    $null = New-FixtureFile 'StoneText.deps.json' '{ "targets": {} }'
+    # The shipped config.json is an example: data_root present, empty, never a machine path.
+    $null = New-FixtureFile 'config.json' ("{`r`n  `"schema_version`": 1,`r`n  `"data_root`": `"`",`r`n  `"export`": { `"bitrate_bps`": 48000 }`r`n}`r`n")
+    # The worker manifest ships in the release too; the build also keeps a copy beside the pins.
+    $null = New-FixtureFile 'worker-manifest.json' '{ "fixture": true }'
+    # The worker code the layout table requires. The real bundle also ships analysis.py and
+    # booknlp_result.py beside these; the table names only what must never be absent.
+    foreach ($name in @('booknlp', 'edge')) {
+        $null = New-FixtureFile "workers/$name/worker.py" "FIXTURE = '$name'`r`n"
+        $null = New-FixtureFile "workers/$name/protocol.py" "PROTOCOL = '$name'`r`n"
+    }
+    $null = New-FixtureFile 'workers/shared/protocol.py' "PROTOCOL = 'shared'`r`n"
     $null = New-FixtureFile 'StoneText.runtimeconfig.json' @'
 {
   "runtimeOptions": {
@@ -1344,9 +1891,55 @@ function Invoke-BundleManifestSelfTest {
         throw 'bundle manifest self-test: the pin count or source was not recorded.'
     }
 
-    # --- the seven mutations -----------------------------------------------------------
+    # --- the spec 15.2 layout record ------------------------------------------------------
+    $requiredCount = @(Get-BundleRequiredLayoutElements).Count
+    if ([int]$written.layout.required_count -ne $requiredCount -or [int]@($written.layout.required).Count -ne $requiredCount) {
+        throw ('bundle manifest self-test: the layout section recorded {0} required elements ({1} entries) for the {2}-element table.' -f `
+                $written.layout.required_count, @($written.layout.required).Count, $requiredCount)
+    }
+    foreach ($element in @($written.layout.required)) {
+        if (@('dir', 'file') -notcontains [string]$element.kind) {
+            throw "bundle manifest self-test: the layout section recorded $($element.path) as kind '$($element.kind)'."
+        }
+    }
+    if ($written.layout.config.data_root_present -ne $true -or -not $written.layout.config.data_root_is_string -or
+        $written.layout.config.is_absolute -ne $false -or [string]$written.layout.config.data_root_value -ne '') {
+        throw 'bundle manifest self-test: the layout section did not record an empty, non-absolute string data_root.'
+    }
+    $vendoredPth = @($written.layout.forbidden.pth.vendored)
+    if ($vendoredPth.Count -ne 1 -or [string]$vendoredPth[0].path -ne 'runtime/booknlp/packages/fixturepath.pth' -or
+        $vendoredPth[0].recorded_by_package -ne $true) {
+        throw 'bundle manifest self-test: the layout section did not record the RECORD-listed vendored .pth as covered.'
+    }
+    foreach ($runtimePth in @($written.layout.forbidden.pth.runtime)) {
+        $expectedPath = "runtime/$($runtimePth.runtime)/python312._pth"
+        if ([string]$runtimePth.path -ne $expectedPath) {
+            throw "bundle manifest self-test: the layout section recorded the $($runtimePth.runtime) ._pth at $($runtimePth.path), expected $expectedPath."
+        }
+    }
+    foreach ($contract in @($written.layout.interpreter_pth)) {
+        if ($contract.conforms -ne $true) {
+            throw "bundle manifest self-test: the layout section did not record the $($contract.name) ._pth as conforming."
+        }
+    }
+    if (-not [string]$written.layout.forbidden.machine_state.scope) {
+        throw 'bundle manifest self-test: the layout section did not record the machine-state scan scope.'
+    }
+
+    # --- the mutations -----------------------------------------------------------------
     $checkpointFull = Join-Path $release 'models/booknlp/big/fixture_checkpoint.model'
     $checkpointBytes = [System.IO.File]::ReadAllBytes($checkpointFull)
+    $configFull = Join-Path $release 'config.json'
+    $configText = $utf8.GetString([System.IO.File]::ReadAllBytes($configFull))
+    $manifestBackup = $utf8.GetString([System.IO.File]::ReadAllBytes($manifestPath))
+    # Rewrites the manifest in place from a mutated object, so a rejection that must come from
+    # the manifest's own record (not from disk) can be proven.
+    $rewriteManifest = {
+        param([scriptblock]$Alter)
+        $document = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+        & $Alter $document
+        [System.IO.File]::WriteAllText($manifestPath, ($document | ConvertTo-Json -Depth 12), $utf8)
+    }
     $mutations = @(
         @{ name = 'flipped byte in a pinned file'; path = 'models/booknlp/big/fixture_checkpoint.model'; fragment = 'sha256'
             apply = { $copy = [byte[]]$checkpointBytes.Clone(); $copy[0] = $copy[0] -bxor 0xFF; [System.IO.File]::WriteAllBytes($checkpointFull, $copy) }
@@ -1371,6 +1964,97 @@ function Invoke-BundleManifestSelfTest {
         @{ name = '__pycache__ directory added'; path = 'runtime/edge/packages/fixturepkg/__pycache__'; fragment = '__pycache__'
             apply = { New-Item -ItemType Directory -Force -Path (Join-Path $release 'runtime/edge/packages/fixturepkg/__pycache__') | Out-Null }
             revert = { Remove-Item -LiteralPath (Join-Path $release 'runtime/edge/packages/fixturepkg/__pycache__') -Recurse -Force } }
+
+        # --- the spec 15.2 layout rejections --------------------------------------------
+        # (a) a required directory is gone: the layout table names it, not a byte total.
+        @{ name = 'missing required models/spacy directory'; path = 'models/spacy'; fragment = 'missing a required directory'
+            apply = { Remove-Item -LiteralPath (Join-Path $release 'models/spacy') -Recurse -Force }
+            revert = {
+                $null = New-FixtureFile 'models/spacy/en_core_web_sm/config.cfg' "[nlp]`r`nlang = `"en`"`r`n"
+                $null = New-FixtureFile 'models/spacy/en_core_web_sm/meta.json' '{ "name": "fixture" }'
+                $null = New-FixtureFile 'models/spacy/en_core_web_sm/ner/model.bin' 'fixture ner'
+            } }
+        # (b) a required directory replaced by a file of the same name.
+        @{ name = 'workers/edge replaced by a file'; path = 'workers/edge'; fragment = 'but the release holds a file there'
+            apply = {
+                $edgeFull = Join-Path $release 'workers/edge'
+                $saved = Join-Path $root 'workers-edge-saved'
+                if (Test-Path -LiteralPath $saved) { Remove-Item -LiteralPath $saved -Recurse -Force }
+                Move-Item -LiteralPath $edgeFull -Destination $saved
+                Set-Content -LiteralPath $edgeFull -Value 'not a directory' -Encoding ASCII -NoNewline
+            }
+            revert = {
+                $edgeFull = Join-Path $release 'workers/edge'
+                Remove-Item -LiteralPath $edgeFull -Force
+                Move-Item -LiteralPath (Join-Path $root 'workers-edge-saved') -Destination $edgeFull
+            } }
+        # (b) a required file replaced by a directory of the same name.
+        @{ name = 'StoneText.deps.json replaced by a directory'; path = 'StoneText.deps.json'; fragment = 'but the release holds a directory there'
+            apply = {
+                $depsFull = Join-Path $release 'StoneText.deps.json'
+                Remove-Item -LiteralPath $depsFull -Force
+                New-Item -ItemType Directory -Force -Path $depsFull | Out-Null
+            }
+            revert = {
+                $depsFull = Join-Path $release 'StoneText.deps.json'
+                Remove-Item -LiteralPath $depsFull -Recurse -Force
+                [System.IO.File]::WriteAllText($depsFull, '{ "targets": {} }', $utf8)
+            } }
+        # (c) the layout record itself naming a shipped ffplay, with no ffplay on disk: the
+        #     ffmpeg section would accept the pair, so only the layout record can catch a claim
+        #     the release contradicts.
+        @{ name = 'layout record claims ffplay present'; path = 'runtime/ffmpeg/ffplay.exe'; fragment = 'records ffplay present'
+            apply = { & $rewriteManifest { param($d) $d.layout.forbidden.ffplay.present = $true } }
+            revert = { [System.IO.File]::WriteAllText($manifestPath, $manifestBackup, $utf8) } }
+        # (d) the build machine's own data path shipped in config.json.
+        @{ name = "config.json with an absolute data_root"; path = 'config.json'; fragment = 'absolute data_root'
+            apply = { [System.IO.File]::WriteAllText($configFull, ('{ "schema_version": 1, "data_root": "C:\\Users\\build\\StoneTextData" }' + "`r`n"), $utf8) }
+            revert = { [System.IO.File]::WriteAllText($configFull, $configText, $utf8) } }
+        # (e) config.json with no data_root at all: the field is part of the shipped contract.
+        @{ name = 'config.json without data_root'; path = 'config.json'; fragment = 'carries no data_root property'
+            apply = { [System.IO.File]::WriteAllText($configFull, ('{ "schema_version": 1 }' + "`r`n"), $utf8) }
+            revert = { [System.IO.File]::WriteAllText($configFull, $configText, $utf8) } }
+        # (f) a .pth at the release root, outside any packages tree.
+        @{ name = '.pth at the release root'; path = 'stray.pth'; fragment = 'undeclared import-path file'
+            apply = { Set-Content -LiteralPath (Join-Path $release 'stray.pth') -Value 'C:\python\Lib\site-packages' -Encoding ASCII }
+            revert = { Remove-Item -LiteralPath (Join-Path $release 'stray.pth') -Force } }
+        # (h) a .venv staged at the release root, exactly what a dev-machine publish leaves.
+        @{ name = '.venv directory at the release root'; path = '.venv'; fragment = 'development-virtualenv content'
+            apply = { New-Item -ItemType Directory -Force -Path (Join-Path $release '.venv/Scripts') | Out-Null }
+            revert = { Remove-Item -LiteralPath (Join-Path $release '.venv') -Recurse -Force } }
+        # (g) the manifest's own ._pth record drifts from the canonical four lines while the disk
+        #     still matches it: disk agreement alone must not pass.
+        @{ name = 'interpreter ._pth lines recorded off-canonical'; path = 'runtime/booknlp/python312._pth'; fragment = 'canonical four'
+            apply = {
+                & $rewriteManifest {
+                    param($d)
+                    $pthFull = Join-Path $release 'runtime/booknlp/python312._pth'
+                    $drifted = @('python312.zip', '.', 'packages', '../../workers/edge')
+                    [System.IO.File]::WriteAllText($pthFull, (($drifted -join "`r`n") + "`r`n"), $utf8)
+                    foreach ($interpreter in @($d.interpreters)) {
+                        if ($interpreter.name -eq 'booknlp') {
+                            $interpreter.pth_lines = @($drifted)
+                            $interpreter.pth_sha256 = Get-BuildSha256 $pthFull
+                        }
+                    }
+                    foreach ($entry in @($d.layout.forbidden.pth.runtime)) {
+                        if ($entry.runtime -eq 'booknlp') {
+                            $entry.lines = @($drifted)
+                            $entry.sha256 = Get-BuildSha256 $pthFull
+                        }
+                    }
+                    foreach ($contract in @($d.layout.interpreter_pth)) {
+                        if ($contract.name -eq 'booknlp') { $contract.lines = @($drifted) }
+                    }
+                    # The record and the disk agree on the wrong lines, and only the canonical
+                    # rule can reject it.
+                }
+            }
+            revert = {
+                [System.IO.File]::WriteAllText($manifestPath, $manifestBackup, $utf8)
+                Set-Content -LiteralPath (Join-Path $release 'runtime/booknlp/python312._pth') `
+                    -Value ((@('python312.zip', '.', 'packages', '../../workers/booknlp') -join "`r`n") + "`r`n") -Encoding ASCII -NoNewline
+            } }
     )
     foreach ($mutation in $mutations) {
         & $mutation.apply
@@ -1393,7 +2077,9 @@ function Invoke-BundleManifestSelfTest {
 
     $summary = ('Bundle manifest self-test passed: {0} files/{1} bytes recorded and re-verified; ' +
         'app + host + 2 interpreters + 2 package trees + patches + models + ffmpeg re-hashed; ' +
-        '7 mutations rejected by name ({2}).') -f $fileCount, $byteCount,
-        (($mutations | ForEach-Object { $_.name }) -join ', ')
+        'layout conformed: {2} required elements with kinds + forbidden scan (machine state, ' +
+        'ffplay, development venv, .pth allowance) + config.json empty data_root + canonical ' +
+        '._pth lines; {3} mutations rejected by name ({4}).') -f $fileCount, $byteCount, $requiredCount,
+        $mutations.Count, (($mutations | ForEach-Object { $_.name }) -join ', ')
     Write-Host $summary
 }
