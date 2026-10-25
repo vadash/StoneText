@@ -20,8 +20,8 @@ New-SmokeScenario -Name 'EdgePreview' -OptIn -TimeoutSeconds 600 `
         if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
         New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
         # Any EPUB works: the casting phases need only a live import, no analysis. The
-        # cached whole-book tome keeps the run offline-fast and the picker staging honest.
-        $bookInfo = New-WholeBookEpub -BookDir (Join-Path $smoke.SmokeRoot 'books') -LaunchDir (Join-Path $smoke.SmokeRoot 'book-launch')
+        # committed fixture tome keeps the run offline and the picker staging honest.
+        $bookInfo = Install-FixtureBook -Name 'alice-tome1.epub' -DestinationDir (Join-Path $smoke.SmokeRoot 'book-launch')
         return @{
             AppDir = $appDir; DataRoot = $dataRoot; BookStem = 'alice-tome1'
             LaunchDir = (Join-Path $smoke.SmokeRoot 'book-launch'); Book = $bookInfo

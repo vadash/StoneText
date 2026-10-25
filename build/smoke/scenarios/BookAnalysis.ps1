@@ -1,11 +1,11 @@
 ﻿<#
 .SYNOPSIS
-    BookAnalysis: a staged whole-book EPUB drives the real analysis review controls.
+    BookAnalysis: a committed tome EPUB drives the real analysis review controls.
 #>
 
 New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
     -WorkerFields @('ToggleRows', 'ExpectedRows', 'BookStem', 'AppDir', 'DataRoot') `
-    -Description 'Imports a staged whole-book EPUB and drives the real analysis review controls on a relocated app copy (minutes-scale).' `
+    -Description 'Imports a committed EPUB fixture tome and drives the real analysis review controls on a relocated app copy (minutes-scale).' `
     -Prepare {
         param($smoke)
         # Relocated application path with spaces and non-ASCII, as a real copy.
@@ -21,7 +21,7 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
         $dataRoot = Join-Path $smoke.SmokeRoot 'analysis-data'
         if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
         New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
-        $bookInfo = New-WholeBookEpub -BookDir (Join-Path $smoke.SmokeRoot 'books') -LaunchDir (Join-Path $smoke.SmokeRoot 'book-launch')
+        $bookInfo = Install-FixtureBook -Name 'alice-tome1.epub' -DestinationDir (Join-Path $smoke.SmokeRoot 'book-launch')
         return @{ AppDir = $appDir; DataRoot = $dataRoot; Book = $bookInfo }
     } `
     -ParentFlow {

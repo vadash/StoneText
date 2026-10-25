@@ -12,7 +12,7 @@ New-SmokeScenario -Name 'AnalysisAssets' -TimeoutSeconds 600 `
         # visible item where the dialog opens (the app's working directory).
         $fixtureDir = Join-Path $smoke.SmokeRoot 'fixture-import'
         New-Item -ItemType Directory -Force -Path $fixtureDir | Out-Null
-        New-FixtureEpub (Join-Path $fixtureDir 'fixture.epub')
+        $null = Install-FixtureBook -Name 'fixture.epub' -DestinationDir $fixtureDir
 
         $variants = @(
             @{ tag = 'missing'; dir = 'App Missing Models'; corrupt = $false },

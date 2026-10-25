@@ -15,8 +15,8 @@
       "identifier": "urn:uuid:c64a5eba-2f70-4f42-a3e1-alice0000011",
       "chapters": 2,
       "words": 4274,
-      "bytes": 11768,
-      "sha256": "7e1c754b3eec5f996127e0a2cf6f201ce7715e10144ccafaa0b8a08485464be8",
+      "bytes": 11786,
+      "sha256": "153684ef273507ffdd69fd8c204177edfffebc8b0a672a0b45ff9da53270b848",
       "provenance": "Alice's Adventures in Wonderland, Project Gutenberg ebook #11 (public domain); analysis payload is chapters 1-2, committed as tests/fixtures/epub/sources/alice-tome1",
       "excludedChapterProbe": "“Curiouser and curiouser!” cried Alice (she was so much surp"
     },
@@ -25,8 +25,8 @@
       "identifier": "urn:uuid:0c45e1a2-7d30-4f5e-9a6b-c4a7aa021021",
       "chapters": 2,
       "words": 123,
-      "bytes": 2113,
-      "sha256": "d3adc585125f532b7770396005c2fcdc9ec8967633b1c97c39cb1256e90bfd48",
+      "bytes": 2118,
+      "sha256": "953b5166ac9692e2bb25ff86e6acae2b149863c8c5c8aeea896d0980f04271cc",
       "provenance": "synthetic two-character dialogue engineered for known adjacency: alternating attributed exchanges, one unattributed quote, one narration sentence between quotes",
       "characters": "Ella, Marcus"
     }

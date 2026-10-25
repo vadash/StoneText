@@ -88,41 +88,68 @@ function Wait-Exit {
         -Description "application process $($App.Pid) to exit"
 }
 
-function New-FixtureEpub {
-    param([string]$Path)
-    Add-Type -AssemblyName System.IO.Compression
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    if (Test-Path $Path) { Remove-Item $Path -Force }
-    $zip = [System.IO.Compression.ZipFile]::Open($Path, [System.IO.Compression.ZipArchiveMode]::Create)
-    try {
-        $addEntry = {
-            param([string]$Name, [string]$Content)
-            $entry = $zip.CreateEntry($Name)
-            $writer = New-Object System.IO.StreamWriter($entry.Open())
-            $writer.Write($Content)
-            $writer.Dispose()
-        }
-        & $addEntry 'mimetype' 'application/epub+zip'
-        & $addEntry 'META-INF/container.xml' '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
-        $items = ''
-        foreach ($index in 1..12) {
-            $id = 'itemch{0:d2}xhtml' -f $index
-            $href = 'Text/ch{0:d2}.xhtml' -f $index
-            $items += "<item id=`"$id`" href=`"$href`" media-type=`"application/xhtml+xml`"/>"
-        }
-        $refs = ''
-        foreach ($index in 12..1) {
-            $id = 'itemch{0:d2}xhtml' -f $index
-            $refs += "<itemref idref=`"$id`"/>"
-        }
-        & $addEntry 'OEBPS/content.opf' "<?xml version=`"1.0`" encoding=`"utf-8`"?><package xmlns=`"http://www.idpf.org/2007/opf`" version=`"3.0`" unique-identifier=`"bookid`"><metadata xmlns:dc=`"http://purl.org/dc/elements/1.1/`"><dc:identifier id=`"bookid`">urn:uuid:00000000-0000-0000-0000-000000000002</dc:identifier><dc:title>Smoke Fixture</dc:title><dc:language>en</dc:language></metadata><manifest>$items<item id=`"ncx`" href=`"toc.ncx`" media-type=`"application/x-dtbncx+xml`"/></manifest><spine toc=`"ncx`">$refs</spine></package>"
-        foreach ($index in 1..12) {
-            $name = 'OEBPS/Text/ch{0:d2}.xhtml' -f $index
-            & $addEntry $name "<?xml version=`"1.0`" encoding=`"utf-8`"?><html xmlns=`"http://www.w3.org/1999/xhtml`"><head><title>Ignored Title</title></head><body><h1>Ignored Heading</h1><p>Chapter $index body text.</p></body></html>"
-        }
-    } finally {
-        $zip.Dispose()
+# ---------------- Committed EPUB fixture books. ----------------
+
+# The smoke's books are authored once by the test fixture project
+# (tests/StoneText.App.Tests/Fixtures/EpubFixtureSet.cs) and committed under
+# tests/fixtures/epub with a generated fixtures.json descriptor that pins each book's size and
+# SHA-256. Scenario setup copies a committed book into its staging folder and verifies the pin:
+# the smoke never authors an EPUB and never touches the network.
+function Get-FixtureBookDirectory {
+    return Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'tests/fixtures/epub'
+}
+
+function Get-FixtureBookCatalog {
+    # The generated descriptor: one entry per committed book, pinned by size and SHA-256.
+    $catalogPath = Join-Path (Get-FixtureBookDirectory) 'fixtures.json'
+    if (-not (Test-Path $catalogPath)) {
+        throw "EPUB fixture catalog missing: $catalogPath (generate it with EpubFixtureGeneratorTests)."
     }
+    return Get-Content $catalogPath -Raw -Encoding UTF8 | ConvertFrom-Json
+}
+
+function Install-FixtureBook {
+    # Copies one committed fixture book into a scenario staging folder and proves the copy is
+    # the pinned bytes. The destination is overwritten so a stale book from an earlier run can
+    # never leak into the scenario.
+    param(
+        [Parameter(Mandatory)][string]$Name,
+        [Parameter(Mandatory)][string]$DestinationDir)
+    $fixtureDir = Get-FixtureBookDirectory
+    $catalogPath = Join-Path $fixtureDir 'fixtures.json'
+    $catalog = Get-FixtureBookCatalog
+    $entry = $catalog.books.PSObject.Properties[$Name]
+    if (-not $entry) {
+        throw "EPUB fixture catalog ${catalogPath} has no entry for book '$Name'."
+    }
+    $book = $entry.Value
+    $source = Join-Path $fixtureDir $Name
+    if (-not (Test-Path $source)) { throw "committed EPUB fixture book '$Name' is missing: $source" }
+    New-Item -ItemType Directory -Force -Path $DestinationDir | Out-Null
+    $epubPath = Join-Path $DestinationDir $Name
+    Copy-Item $source $epubPath -Force
+
+    $bytes = (Get-Item $epubPath).Length
+    if ($bytes -ne [long]$book.bytes) {
+        throw "EPUB fixture '$Name' size mismatch at ${epubPath}: expected $($book.bytes) bytes, got $bytes."
+    }
+    $sha256 = Get-BuildSha256 $epubPath
+    if ($sha256 -ne $book.sha256) {
+        throw "EPUB fixture '$Name' SHA-256 mismatch at ${epubPath}: expected $($book.sha256), got $sha256."
+    }
+
+    $info = [ordered]@{
+        title = $book.title
+        provenance = $book.provenance
+        chapters = $book.chapters
+        words = $book.words
+        epub = $epubPath
+        epubBytes = $bytes
+        epubSha256 = $sha256
+    }
+    if ($book.PSObject.Properties['excludedChapterProbe']) { $info.excludedChapterProbe = $book.excludedChapterProbe }
+    if ($book.PSObject.Properties['characters']) { $info.characters = $book.characters }
+    return $info
 }
 
 # ---------------- Contained-network analysis helpers. ----------------
@@ -324,171 +351,6 @@ function Start-StoneTextInContainer {
         (Join-Path $evidenceDir "$Tag.stderr.log"), '')
     $script:smokePids += [int]$handles[1]
     return @{ Handle = $handles[0]; Pid = [int]$handles[1]; Tag = $Tag }
-}
-
-# The representative book: Project Gutenberg #11, Alice's Adventures in Wonderland (public
-# domain), pinned by SHA-256. The analysis smoke runs tome 1 (chapters 1-2, ~4.3k words of real
-# dialogue) so the big-model run stays under ten minutes; the source is still validated whole.
-$script:wholeBook = @{
-    url = 'https://www.gutenberg.org/cache/epub/11/pg11.txt'
-    title = "Alice's Adventures in Wonderland"
-    sha256 = '01b38ea4c710a84bc18d0bd41271a5a1a92b94e97b2812f4dece97d4a694725e'
-    bytes = 174311
-    sourceChapters = 12
-    tomeChapters = 2
-}
-
-function New-WholeBookEpub {
-    param([string]$BookDir, [string]$LaunchDir)
-    New-Item -ItemType Directory -Force -Path $BookDir, $LaunchDir | Out-Null
-    $textFile = Join-Path $BookDir 'alice-pg11.txt'
-    if (-not (Test-Path $textFile)) {
-        # --max-time is the supplementary in-tool limit; the shared runner owns the hard deadline.
-        $curl = Invoke-TreeProcess -FilePath 'curl.exe' `
-            -ArgumentList @('-L', '--fail', '--silent', '--show-error', '--max-time', '300', '-o', "$textFile.part", $script:wholeBook.url) `
-            -WorkingDirectory $BookDir -DeadlineSeconds 330
-        if ($curl.ExitCode -ne 0) { throw "whole-book source download failed with curl exit $($curl.ExitCode)." }
-        Move-Item "$textFile.part" $textFile
-    }
-    $hash = Get-BuildSha256 $textFile
-    if ($hash -ne $script:wholeBook.sha256) {
-        throw "whole-book source hash mismatch: got $hash, pinned $($script:wholeBook.sha256)."
-    }
-    if ((Get-Item $textFile).Length -ne $script:wholeBook.bytes) {
-        throw "whole-book source size mismatch."
-    }
-
-    $text = [System.IO.File]::ReadAllText($textFile)
-    $start = $text.IndexOf('*** START OF THE PROJECT GUTENBERG EBOOK')
-    $end = $text.IndexOf('*** END OF THE PROJECT GUTENBERG EBOOK')
-    if ($start -lt 0 -or $end -lt 0) { throw 'whole-book source lacks the Gutenberg markers.' }
-    $text = $text.Substring($start, $end - $start)
-    # $text is now the truncated body: chapter indices are relative to it, so the final
-    # chapter's end is the body length, not the (pre-truncation) END-marker index.
-    $end = $text.Length
-    $matches = [regex]::Matches($text, '(?m)^CHAPTER\s+[IVXLC]+\.\s*$')
-    if ($matches.Count -ne $script:wholeBook.sourceChapters) {
-        throw "expected $($script:wholeBook.sourceChapters) chapter headers, found $($matches.Count)."
-    }
-
-    $chapterTexts = @()
-    for ($index = 0; $index -lt $matches.Count; $index++) {
-        $chapterStart = $matches[$index].Index + $matches[$index].Length
-        $chapterEnd = if ($index -lt $matches.Count - 1) { $matches[$index + 1].Index } else { $end }
-        # Skip the header line and the chapter title: the paragraph list is the chapter body.
-        $body = $text.Substring($chapterStart, $chapterEnd - $chapterStart).Trim()
-        $body = $body -replace '(?s)^[^\r\n]*\r?\n', ''  # drop the title line under the header
-        $chapterTexts += $body.Trim()
-    }
-
-    # Tome 1: the first $tomeChapters chapters are the analysis payload, minutes-scale on the
-    # big model. The tome boundary is recorded in the evidence.
-    $chapterTexts = $chapterTexts[0..($script:wholeBook.tomeChapters - 1)]
-
-    $epubPath = Join-Path $LaunchDir 'alice-tome1.epub'
-    New-EpubFromChapters -EpubPath $epubPath -Title 'Alice''s Adventures in Wonderland' `
-        -Identifier 'urn:uuid:c64a5eba-2f70-4f42-a3e1-alice0000011' -ChapterBodies $chapterTexts
-    return [ordered]@{
-        source = $script:wholeBook.url
-        title = $script:wholeBook.title
-        provenance = 'Project Gutenberg ebook #11, public domain; source validated whole, analysis payload is tome 1'
-        tome = "chapters 1-$($script:wholeBook.tomeChapters) (minutes-scale analysis run)"
-        sourceChapters = $script:wholeBook.sourceChapters
-        sourceSha256 = $script:wholeBook.sha256
-        sourceBytes = $script:wholeBook.bytes
-        chapters = $chapterTexts.Count
-        words = ([regex]::Matches(($chapterTexts -join ' '), '\S+')).Count
-        epub = $epubPath
-        epubBytes = (Get-Item $epubPath).Length
-        epubSha256 = Get-BuildSha256 $epubPath
-        excludedChapterProbe = ((($chapterTexts[1] -split "(\r?\n){2,}") | Where-Object { $_ -and $_ -notmatch '^\r?\n+$' } | Select-Object -First 1) -replace '\s+', ' ').Trim().Substring(0, 60)
-    }
-}
-
-# Shared EPUB packaging for the smoke books: OPF v3 with one XHTML chapter per entry,
-# byte-shaped exactly like the packaging New-WholeBookEpub inlined before the casting
-# scenarios shared it.
-function New-EpubFromChapters {
-    param([string]$EpubPath, [string]$Title, [string]$Identifier, [string[]]$ChapterBodies)
-    Add-Type -AssemblyName System.IO.Compression
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    if (Test-Path $EpubPath) { Remove-Item $EpubPath -Force }
-    $zip = [System.IO.Compression.ZipFile]::Open($EpubPath, [System.IO.Compression.ZipArchiveMode]::Create)
-    try {
-        $addEntry = {
-            param([string]$Name, [string]$Content)
-            $entry = $zip.CreateEntry($Name)
-            $writer = New-Object System.IO.StreamWriter($entry.Open(), (New-Object System.Text.UTF8Encoding($false)))
-            $writer.Write($Content)
-            $writer.Dispose()
-        }
-        function ConvertTo-Xhtml([string]$ChapterTitle, [string]$Body) {
-            $paragraphs = ($Body -split "(\r?\n){2,}") | Where-Object { $_ -and $_ -notmatch '^\r?\n+$' } | ForEach-Object {
-                $escaped = [System.Security.SecurityElement]::Escape($_.Trim())
-                "<p>$escaped</p>"
-            }
-            "<?xml version=`"1.0`" encoding=`"utf-8`"?><html xmlns=`"http://www.w3.org/1999/xhtml`"><head><title>$([System.Security.SecurityElement]::Escape($ChapterTitle))</title></head><body><h1>$([System.Security.SecurityElement]::Escape($ChapterTitle))</h1>$([string]::Join("`n", $paragraphs))</body></html>"
-        }
-        & $addEntry 'mimetype' 'application/epub+zip'
-        & $addEntry 'META-INF/container.xml' '<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>'
-        $items = ''
-        foreach ($index in 1..$ChapterBodies.Count) {
-            $items += "<item id=`"itemch{0:d2}xhtml`" href=`"Text/ch{0:d2}.xhtml`" media-type=`"application/xhtml+xml`"/>" -f $index
-        }
-        $refs = ''
-        foreach ($index in 1..$ChapterBodies.Count) { $refs += "<itemref idref=`"itemch{0:d2}xhtml`"/>" -f $index }
-        & $addEntry 'OEBPS/content.opf' "<?xml version=`"1.0`" encoding=`"utf-8`"?><package xmlns=`"http://www.idpf.org/2007/opf`" version=`"3.0`" unique-identifier=`"bookid`"><metadata xmlns:dc=`"http://purl.org/dc/elements/1.1/`"><dc:identifier id=`"bookid`">$Identifier</dc:identifier><dc:title>$Title</dc:title><dc:language>en</dc:language></metadata><manifest>$items<item id=`"ncx`" href=`"toc.ncx`" media-type=`"application/x-dtbncx+xml`"/></manifest><spine toc=`"ncx`">$refs</spine></package>"
-        foreach ($index in 1..$ChapterBodies.Count) {
-            $name = 'OEBPS/Text/ch{0:d2}.xhtml' -f $index
-            & $addEntry $name (ConvertTo-Xhtml "Chapter $index" $ChapterBodies[$index - 1])
-        }
-    } finally {
-        $zip.Dispose()
-    }
-    return $EpubPath
-}
-
-function New-CastingAutomaticEpub {
-    # Tiny dialogue-heavy book engineered for known adjacency: chapter 1 alternates two named
-    # characters through both attribution orders ("X said, "…"" and "…," X said."), so the
-    # proximity graph is a dense edge; chapter 2 keeps the pair and adds an unattributed quote
-    # and a pure narration sentence, both sandwiched between their attributed lines. No other
-    # plausible character entity is name-dropped, so the ranked cast stays completable from
-    # the fixture catalog while the real offline BookNLP analysis stays minutes-scale.
-    param([string]$BookDir, [string]$LaunchDir)
-    New-Item -ItemType Directory -Force -Path $BookDir, $LaunchDir | Out-Null
-    $chapter1 = (@(
-        'Ella said, "The tide came in early this morning."',
-        '"Then we launch before dawn," Marcus said.',
-        'Ella said, "The nets are still drying on the pier."',
-        '"We will fetch them together," Marcus said.',
-        'Ella said, "The wind will rise before noon."',
-        '"The forecast always scares the calm water," Marcus said.',
-        'Ella said, "Promise me the boat stays close to shore."',
-        '"It stays close to shore," Marcus said.'
-    ) -join "`n`n")
-    $chapter2 = (@(
-        'Ella said, "The storm missed the cove entirely."',
-        '"The storm missed nothing," Marcus said.',
-        '"The gulls are louder than the rain ever was."',
-        'Ella laughed and shook the salt from her hair, and the morning felt ordinary again.',
-        '"Ordinary is a gift after a storm," Ella said.',
-        '"Then let us keep the whole day," Marcus said.'
-    ) -join "`n`n")
-    $epubPath = Join-Path $LaunchDir 'casting-automatic.epub'
-    New-EpubFromChapters -EpubPath $epubPath -Title 'The Harbor Light' `
-        -Identifier 'urn:uuid:0c45e1a2-7d30-4f5e-9a6b-c4a7aa021021' -ChapterBodies @($chapter1, $chapter2)
-    return [ordered]@{
-        source = 'engineered dialogue fixture written by this scenario (no download)'
-        title = 'The Harbor Light'
-        provenance = 'synthetic two-character dialogue engineered for known adjacency: alternating attributed exchanges, one unattributed quote, one narration sentence between quotes'
-        characters = 'Ella, Marcus'
-        chapters = 2
-        words = ([regex]::Matches(($chapter1 + ' ' + $chapter2), '\S+')).Count
-        epub = $epubPath
-        epubBytes = (Get-Item $epubPath).Length
-        epubSha256 = Get-BuildSha256 $epubPath
-    }
 }
 
 function Install-FixtureEdgeWorker {

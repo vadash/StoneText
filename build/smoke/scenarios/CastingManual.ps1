@@ -25,7 +25,7 @@ New-SmokeScenario -Name 'CastingManual' -OptIn -TimeoutSeconds 540 `
         $dataRoot = Join-Path $smoke.SmokeRoot 'casting-data'
         if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
         New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
-        $bookInfo = New-WholeBookEpub -BookDir (Join-Path $smoke.SmokeRoot 'books') -LaunchDir (Join-Path $smoke.SmokeRoot 'book-launch')
+        $bookInfo = Install-FixtureBook -Name 'alice-tome1.epub' -DestinationDir (Join-Path $smoke.SmokeRoot 'book-launch')
         return @{
             AppDir = $appDir; DataRoot = $dataRoot; BookStem = 'alice-tome1'
             ModeFile = $modeFile

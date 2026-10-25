@@ -25,7 +25,7 @@ New-SmokeScenario -Name 'CastingAutomatic' -OptIn -TimeoutSeconds 540 `
         $dataRoot = Join-Path $smoke.SmokeRoot 'casting-automatic-data'
         if (Test-Path $dataRoot) { Remove-Item $dataRoot -Recurse -Force }
         New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
-        $bookInfo = New-CastingAutomaticEpub -BookDir (Join-Path $smoke.SmokeRoot 'books') -LaunchDir (Join-Path $smoke.SmokeRoot 'book-launch')
+        $bookInfo = Install-FixtureBook -Name 'casting-automatic.epub' -DestinationDir (Join-Path $smoke.SmokeRoot 'book-launch')
         return @{
             AppDir = $appDir; DataRoot = $dataRoot; BookStem = 'casting-automatic'
             ModeFile = $modeFile

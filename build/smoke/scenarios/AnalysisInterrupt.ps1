@@ -16,7 +16,7 @@ New-SmokeScenario -Name 'AnalysisInterrupt' -TimeoutSeconds 900 `
         # visible item where the dialog opens (the app's working directory).
         $fixtureDir = Join-Path $smoke.SmokeRoot 'fixture-import'
         New-Item -ItemType Directory -Force -Path $fixtureDir | Out-Null
-        New-FixtureEpub (Join-Path $fixtureDir 'fixture.epub')
+        $null = Install-FixtureBook -Name 'fixture.epub' -DestinationDir $fixtureDir
         return @{ AppDir = $appDir; FixtureDir = $fixtureDir }
     } `
     -ParentFlow {

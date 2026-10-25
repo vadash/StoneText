@@ -50,17 +50,21 @@ internal sealed class EpubBuilder
     }
 
     /// <summary>
-    /// Adds a document whose body is one heading followed by one paragraph per entry. Elements are
-    /// adjacent with no invented whitespace, so the importer's no-separator text concatenation
-    /// yields the heading immediately followed by the paragraph texts, matching the former in-smoke
-    /// writer. Paragraph text is XML-escaped.
+    /// Adds a document whose body is one heading followed by one paragraph per entry. Paragraphs are
+    /// separated by a newline text node exactly like the former in-smoke writer, so the importer's
+    /// verbatim text concatenation keeps paragraph boundaries; the heading stays adjacent to the
+    /// first paragraph. Paragraph text is XML-escaped.
     /// </summary>
     public EpubBuilder AddChapterParagraphs(string href, string heading, IReadOnlyList<string> paragraphs)
     {
         var body = new StringBuilder();
         body.Append("<h1>").Append(EscapeXml(heading)).Append("</h1>");
-        foreach (string paragraph in paragraphs)
-            body.Append("<p>").Append(EscapeXml(paragraph)).Append("</p>");
+        for (int index = 0; index < paragraphs.Count; index++)
+        {
+            if (index > 0)
+                body.Append('\n');
+            body.Append("<p>").Append(EscapeXml(paragraphs[index])).Append("</p>");
+        }
         string document =
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
             + "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>Ignored Title</title></head><body>"
