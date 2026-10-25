@@ -98,6 +98,35 @@ public sealed class BookWorkflowImportTests
     }
 
     [Fact]
+    public void Empty_chapter_body_stays_an_included_chapter_with_empty_text()
+    {
+        // An empty body is a real spine document, not a reason to renumber or drop rows: the
+        // chapter keeps its position, stays included, and carries the exact empty body text.
+        string caseDirectory = WorkPaths.NewCaseDirectory("empty-chapter");
+        string dataRoot = CreateDataRoot(caseDirectory);
+        string emptyDocument =
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>Empty</title></head><body></body></html>
+            """;
+        string epub = EpubBuilder.Book()
+            .AddChapter("Text/normal.xhtml", "Normal body")
+            .AddRawDocument("Text/empty.xhtml", emptyDocument)
+            .SetSpineOrder("Text/normal.xhtml", "Text/empty.xhtml")
+            .Build(caseDirectory, "empty-chapter.epub");
+
+        var workflow = new BookWorkflow(dataRoot);
+        ImportResult result = workflow.Import(epub);
+
+        Assert.Equal(["Text/normal.xhtml", "Text/empty.xhtml"], result.Chapters.Select(chapter => chapter.SourceHref).ToArray());
+        Chapter empty = result.Chapters[1];
+        Assert.Equal(2, empty.SpinePosition);
+        Assert.Equal(string.Empty, empty.Text);
+        Assert.True(empty.Included);
+        Assert.Equal(["Text/normal.xhtml", "Text/empty.xhtml"], workflow.GetIncludedChapters().Select(chapter => chapter.SourceHref).ToArray());
+    }
+
+    [Fact]
     public async Task Edge_view_beyond_ten_rows_shows_first_and_last_five()
     {
         (BookWorkflow workflow, MainWindowViewModel model, ImportResult _) = await ImportAsync(12, "edge-twelve");

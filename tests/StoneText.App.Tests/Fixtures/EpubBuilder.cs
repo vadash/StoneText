@@ -20,8 +20,21 @@ internal sealed class EpubBuilder
     private List<string>? _tocHrefs;
     private bool _omitContainer;
     private bool _omitSpine;
+    private string _title = "Fixture Book";
+    private string _identifier = "urn:uuid:00000000-0000-0000-0000-000000000001";
 
     public static EpubBuilder Book() => new();
+
+    /// <summary>
+    /// Overrides the deliberately conflicting default metadata. The title appears in both the
+    /// package metadata and the NCX docTitle, so tests can prove neither is trusted.
+    /// </summary>
+    public EpubBuilder WithMetadata(string title, string identifier)
+    {
+        _title = title;
+        _identifier = identifier;
+        return this;
+    }
 
     public EpubBuilder AddChapter(string href, string text, string? manifestHref = null)
     {
@@ -33,6 +46,26 @@ internal sealed class EpubBuilder
             </p></body></html>
             """;
         _documents.Add((href, document, manifestHref ?? href));
+        return this;
+    }
+
+    /// <summary>
+    /// Adds a document whose body is one heading followed by one paragraph per entry. Elements are
+    /// adjacent with no invented whitespace, so the importer's no-separator text concatenation
+    /// yields the heading immediately followed by the paragraph texts, matching the former in-smoke
+    /// writer. Paragraph text is XML-escaped.
+    /// </summary>
+    public EpubBuilder AddChapterParagraphs(string href, string heading, IReadOnlyList<string> paragraphs)
+    {
+        var body = new StringBuilder();
+        body.Append("<h1>").Append(EscapeXml(heading)).Append("</h1>");
+        foreach (string paragraph in paragraphs)
+            body.Append("<p>").Append(EscapeXml(paragraph)).Append("</p>");
+        string document =
+            "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+            + "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>Ignored Title</title></head><body>"
+            + body + "</body></html>";
+        _documents.Add((href, document, href));
         return this;
     }
 
@@ -123,12 +156,12 @@ internal sealed class EpubBuilder
             itemrefs.Append($"<itemref idref=\"{ManifestId(href)}\"/>");
 
         var opf = new StringBuilder();
-        opf.Append("""
+        opf.Append($"""
             <?xml version="1.0" encoding="utf-8"?>
             <package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="bookid">
               <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-                <dc:identifier id="bookid">urn:uuid:00000000-0000-0000-0000-000000000001</dc:identifier>
-                <dc:title>Fixture Book</dc:title>
+                <dc:identifier id="bookid">{EscapeXml(_identifier)}</dc:identifier>
+                <dc:title>{EscapeXml(_title)}</dc:title>
                 <dc:language>en</dc:language>
               </metadata>
               <manifest>
@@ -149,10 +182,10 @@ internal sealed class EpubBuilder
         foreach (string href in toc)
             navPoints.Append($"<navPoint id=\"nav{navOrder}\" playOrder=\"{navOrder}\"><navLabel><text>TOC entry {navOrder}</text></navLabel><content src=\"{href}\"/></navPoint>");
         Write(zip, "OEBPS/toc.ncx",
-            """
+            $"""
             <?xml version="1.0" encoding="utf-8"?>
             <ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
-              <head/><docTitle><text>Fixture Book</text></docTitle>
+              <head/><docTitle><text>{EscapeXml(_title)}</text></docTitle>
             """ + navPoints + "</ncx>\n");
 
         foreach ((string entryName, string document, string _) in _documents)
@@ -170,9 +203,16 @@ internal sealed class EpubBuilder
     private static string ManifestId(string href) =>
         "item" + new string(href.Select(character => char.IsLetterOrDigit(character) ? character : '_').ToArray());
 
+    private static string EscapeXml(string text) =>
+        text.Replace("&", "&amp;", StringComparison.Ordinal)
+            .Replace("<", "&lt;", StringComparison.Ordinal)
+            .Replace(">", "&gt;", StringComparison.Ordinal);
+
     private static void Write(ZipArchive zip, string name, string content)
     {
         ZipArchiveEntry entry = zip.CreateEntry(name, CompressionLevel.Optimal);
+        // Fixed timestamps make the archive bytes reproducible regardless of when it is built.
+        entry.LastWriteTime = new DateTimeOffset(1980, 1, 1, 0, 0, 0, TimeSpan.Zero);
         using var writer = new StreamWriter(entry.Open(), new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
         writer.Write(content);
     }
