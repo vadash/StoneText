@@ -1,6 +1,9 @@
+using System.Security.Cryptography;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
+using StoneText.App.Conversion;
 using StoneText.App.Edge;
+using StoneText.App.Persistence;
 using StoneText.App.Workspace;
 
 namespace StoneText.App.Workflow;
@@ -16,6 +19,9 @@ namespace StoneText.App.Workflow;
 /// worker.
 /// Neither import nor analysis keeps persisted progress: an interrupted stage is a visible
 /// failure, and a new attempt begins at import with a fresh conversion identity.
+/// The conversion checkpoint is the one durable boundary: once it is written, the book is frozen
+/// for the lifetime of this conversion (success, failure, or cancellation) and every cast, review,
+/// and import state change is refused, while progress remains readable.
 /// </summary>
 public sealed class BookWorkflow
 {
@@ -26,6 +32,9 @@ public sealed class BookWorkflow
     private readonly Func<string> _newConversionId;
     private readonly AnalyzeRun _analyzeRun;
     private readonly IEdgeSpeechProvider? _edge;
+    private readonly OutputPolicy _outputPolicy;
+    private readonly int _requestedConcurrency;
+    private readonly Func<SynthesisIdentity> _identitySource;
 
     // Keyed by role key, so a rename or preference edit never orphans an assignment; entries of
     // merged-away members are simply never consulted again.
@@ -36,9 +45,13 @@ public sealed class BookWorkflow
     // assignment. Keyed by role key like the assignments.
     private readonly Dictionary<string, string> _castingNotes = new(StringComparer.Ordinal);
 
-    // The accent selection of the last automatic casting pass, which also governs the pools a
-    // later manual-takeover repair relocates from. Null until a pass ran.
-    private AccentSelection? _lastAccentSelection;
+    private ConversionStatus _conversionStatus = null!;
+    private bool _conversionStarted;
+    private int _conversionCompletedChunks;
+    private int _conversionTotalChunks;
+    private int _conversionEffectiveConcurrency;
+    private bool _conversionConcurrencyCapped;
+    private string? _snapshotPath;
 
     public BookWorkflow(string dataRoot, IEdgeSpeechProvider edge)
         : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, edge)
@@ -55,13 +68,36 @@ public sealed class BookWorkflow
     {
     }
 
-    internal BookWorkflow(string dataRoot, Func<string> newConversionId, AnalyzeRun analyzeRun, IEdgeSpeechProvider? edge = null)
+    internal BookWorkflow(
+        string dataRoot,
+        Func<string> newConversionId,
+        AnalyzeRun analyzeRun,
+        IEdgeSpeechProvider? edge = null,
+        OutputPolicy? outputPolicy = null,
+        int requestedConcurrency = 2,
+        Func<SynthesisIdentity>? identitySource = null)
     {
         _workspace = new ConversionWorkspace(dataRoot);
         _newConversionId = newConversionId;
         _analyzeRun = analyzeRun;
         _edge = edge;
+        // The v1 defaults are the test and legacy values; the application passes configured ones.
+        _outputPolicy = outputPolicy ?? OutputPolicy.Create(48000, 7);
+        _requestedConcurrency = requestedConcurrency;
+        _identitySource = identitySource ?? (() => SynthesisIdentity.Capture(CurrentCatalog, _edge, _requestedConcurrency));
+        _conversionStatus = IdleStatus();
     }
+
+    private ConversionStatus IdleStatus() => new(
+        ConversionPhase.Idle,
+        string.Empty,
+        0,
+        0,
+        _requestedConcurrency,
+        0,
+        false,
+        Failure: null,
+        SnapshotPath: null);
 
     public ImportResult? CurrentImport { get; private set; }
 
@@ -97,8 +133,206 @@ public sealed class BookWorkflow
         remove => _workspace.AnalysisSettled -= value;
     }
 
+    /// <summary>The current conversion state; never null. Idle until the first attempt starts.</summary>
+    public ConversionStatus ConversionStatus => _conversionStatus;
+
+    /// <summary>
+    /// True once this book's checkpoint was written. A conversion then exists and the book stays
+    /// locked for the lifetime of this conversion, whatever its outcome.
+    /// </summary>
+    public bool IsConversionStarted => _conversionStarted;
+
+    /// <summary>True strictly between the start of a conversion attempt and its settle.</summary>
+    public bool IsConversionInFlight => _workspace.IsConversionInFlight;
+
+    /// <summary>Raised on the settling thread once a started conversion has fully settled.</summary>
+    public event Action? ConversionSettled
+    {
+        add => _workspace.ConversionSettled += value;
+        remove => _workspace.ConversionSettled -= value;
+    }
+
+    /// <summary>Graceful-first cancellation of the running conversion; a no-op when idle.</summary>
+    public void CancelConversion() => _workspace.CancelConversion();
+
+    /// <summary>
+    /// Freezes the book and synthesizes the committed speech. The attempt plans the chunk stream,
+    /// writes the checkpoint atomically, and only then starts bounded parallel synthesis. A
+    /// cancellation before the checkpoint lands leaves casting usable and writes nothing; from the
+    /// moment the checkpoint lands the book is locked. Failures are typed and name their stage and
+    /// chunk; cancellation is its own outcome. Both rethrow from here after the status is set.
+    /// </summary>
+    public async Task StartConversionAsync(CancellationToken cancellation, IProgress<ConversionProgress>? progress = null)
+    {
+        if (_conversionStarted || _workspace.IsConversionInFlight)
+        {
+            throw new InvalidOperationException(
+                "A conversion already exists for this book; one conversion may run per imported book.");
+        }
+        ImportResult import = CurrentImport
+            ?? throw new InvalidOperationException("Nothing to convert: import an EPUB first.");
+        AnalysisResult analysis = CurrentAnalysis
+            ?? throw new InvalidOperationException("Nothing to convert: analyze the included chapters first.");
+        CastReadiness readiness = Readiness;
+        if (!readiness.Complete)
+        {
+            throw new InvalidOperationException(
+                "The cast is not ready to convert: "
+                + string.Join(" ", readiness.Problems.Select(problem => problem.Reason)));
+        }
+        IEdgeSpeechProvider provider = _edge
+            ?? throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
+
+        ConversionWorkspace.ConversionRunScope scope = _workspace.BeginConversionRun();
+        try
+        {
+            // A token cancelled before the checkpoint leaves no durable state at all, so the
+            // conversion never starts and its stage stays null: cancellation is not a failure.
+            cancellation.ThrowIfCancellationRequested();
+            progress?.Report(new ConversionProgress("chunking", 0, 0));
+            SetConversionStage("chunking text", effectiveConcurrency: 0, concurrencyCapped: false, completed: 0, total: 0);
+
+            IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan(
+                GetIncludedChapters(), analysis, EdgeProvider.ChunkLimitCharacters);
+            cancellation.ThrowIfCancellationRequested();
+
+            SynthesisIdentity identity = _identitySource();
+            int effectiveConcurrency = Math.Min(_requestedConcurrency, identity.ProviderCapacity);
+            bool concurrencyCapped = _requestedConcurrency > identity.ProviderCapacity;
+            progress?.Report(new ConversionProgress("checkpoint", 0, chunks.Count));
+            SetConversionStage(
+                "writing the conversion checkpoint", effectiveConcurrency, concurrencyCapped, completed: 0, total: chunks.Count);
+
+            ConversionSnapshot snapshot = ConversionSnapshot.Create(
+                import, analysis, chunks, readiness, CastRoles, AssignmentOrNull, CastingAccents, identity,
+                _requestedConcurrency, effectiveConcurrency, concurrencyCapped, _outputPolicy);
+            byte[] snapshotBytes = snapshot.Serialize();
+            string snapshotPath = ConversionWorkspace.SnapshotPath(import.WorkRoot);
+            try
+            {
+                AtomicFile.WriteAllBytesAtomic(snapshotPath, snapshotBytes, overwrite: false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new ConversionFailedException(
+                    ConversionStage.Checkpoint, $"The conversion checkpoint could not be written: {ex.Message}");
+            }
+
+            _snapshotPath = snapshotPath;
+            string snapshotSha256 = AtomicFile.Sha256Hex(snapshotBytes);
+            _conversionStarted = true;
+            try
+            {
+                ConversionRun.WriteInitialRecovery(
+                    ConversionWorkspace.RecoveryPath(import.WorkRoot), import.ConversionId, snapshotSha256);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                throw new ConversionFailedException(
+                    ConversionStage.Checkpoint, $"The unfinished-conversion record could not be written: {ex.Message}");
+            }
+
+            SetConversionStage("synthesizing speech", effectiveConcurrency, concurrencyCapped, completed: 0, total: chunks.Count);
+            progress?.Report(new ConversionProgress("synthesizing", 0, chunks.Count));
+
+            // Synthesis reads only the frozen snapshot: the voices are the checkpoint's assignments,
+            // never the live cast state, and the text is the planned chunk stream.
+            Dictionary<string, VoiceReference> voices = snapshot.Assignments.ToDictionary(
+                assignment => assignment.Role,
+                assignment => new VoiceReference(assignment.Provider, assignment.VoiceId),
+                StringComparer.Ordinal);
+            using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
+            var run = new ConversionRun(
+                provider,
+                chunks,
+                voices,
+                import.WorkRoot,
+                import.ConversionId,
+                snapshotSha256,
+                identity,
+                _identitySource,
+                effectiveConcurrency,
+                runCancellation,
+                committed =>
+                {
+                    _conversionCompletedChunks = committed;
+                    SetConversionStage("synthesizing speech", effectiveConcurrency, concurrencyCapped, committed, chunks.Count);
+                    progress?.Report(new ConversionProgress("synthesizing", committed, chunks.Count));
+                });
+            IReadOnlyList<CommittedChunk> committedChunks = await run.RunAsync().ConfigureAwait(false);
+
+            _conversionCompletedChunks = committedChunks.Count;
+            SetConversionPhase(ConversionPhase.SynthesisComplete, "synthesis complete", failure: null);
+            progress?.Report(new ConversionProgress("complete", chunks.Count, chunks.Count));
+        }
+        catch (ConversionFailedException failure)
+        {
+            SetConversionPhase(ConversionPhase.Failed, "failed", new ConversionFailure(
+                failure.Stage,
+                StageLabel(failure.Stage),
+                failure.ChunkIndex,
+                failure.ChunkId,
+                failure.Role,
+                failure.Reason));
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            SetConversionPhase(ConversionPhase.Cancelled, "cancelled", failure: null);
+            throw;
+        }
+        finally
+        {
+            // Dispose settles the run once and raises ConversionSettled after the status is final.
+            scope.Dispose();
+        }
+    }
+
+    private static string StageLabel(ConversionStage stage) => stage switch
+    {
+        ConversionStage.Chunking => "chunking text",
+        ConversionStage.Checkpoint => "writing the conversion checkpoint",
+        _ => "synthesizing speech",
+    };
+
+    private void SetConversionStage(string stageLabel, int effectiveConcurrency, bool concurrencyCapped, int completed, int total)
+    {
+        _conversionEffectiveConcurrency = effectiveConcurrency;
+        _conversionConcurrencyCapped = concurrencyCapped;
+        _conversionCompletedChunks = completed;
+        _conversionTotalChunks = total;
+        SetConversionPhase(ConversionPhase.Synthesizing, stageLabel, failure: null);
+    }
+
+    private void SetConversionPhase(ConversionPhase phase, string stageLabel, ConversionFailure? failure) =>
+        _conversionStatus = new ConversionStatus(
+            phase,
+            stageLabel,
+            _conversionCompletedChunks,
+            _conversionTotalChunks,
+            _requestedConcurrency,
+            _conversionEffectiveConcurrency,
+            _conversionConcurrencyCapped,
+            failure,
+            _snapshotPath);
+
+    /// <summary>
+    /// The checkpoint freezes the book: from the moment a conversion attempt starts, no import,
+    /// analysis, review, casting, or catalog change may alter what the attempt plans and
+    /// synthesizes. A checkpoint that never lands leaves the state untouched and unlocked.
+    /// </summary>
+    private void RequireConversionUnlocked(string operation)
+    {
+        if (_conversionStarted || _workspace.IsConversionInFlight)
+        {
+            throw new InvalidOperationException(
+                $"{operation} is not available while a conversion exists or is starting; the book and its cast are frozen.");
+        }
+    }
+
     public ImportResult Import(string epubPath)
     {
+        RequireConversionUnlocked("Import");
         if (!File.Exists(epubPath))
             throw new ImportFailedException($"EPUB file not found: {epubPath}");
 
@@ -110,7 +344,8 @@ public sealed class BookWorkflow
         // A failed extraction keeps the owned work tree: only this conversion's disposable work is
         // affected, and discarding owned work belongs to the later conversion-lifecycle tickets.
         IReadOnlyList<Chapter> chapters = EpubImporter.Import(epubPath, ConversionWorkspace.ExtractionDirectory(workRoot));
-        var result = new ImportResult(conversionId, originalFileName, stem, workRoot, chapters);
+        string sourceSha256 = AtomicFile.Sha256HexOfFile(epubPath);
+        var result = new ImportResult(conversionId, originalFileName, stem, workRoot, chapters, sourceSha256);
         CurrentImport = result;
         // Analysis belongs to one conversion: a fresh import drops the previous result; the
         // workspace resets the attempt gate when the fresh work tree is created.
@@ -120,7 +355,8 @@ public sealed class BookWorkflow
         CurrentCatalog = null;
         _assignments.Clear();
         _castingNotes.Clear();
-        _lastAccentSelection = null;
+        CastingAccents = new AccentSelection(true, true, false);
+        _conversionStatus = IdleStatus();
         return result;
     }
 
@@ -140,6 +376,7 @@ public sealed class BookWorkflow
     /// </summary>
     public AnalysisResult Analyze(CancellationToken cancellationToken = default, IProgress<WorkerProtocol.AnalysisProgress>? progress = null)
     {
+        RequireConversionUnlocked("Analysis");
         ImportResult import = CurrentImport
             ?? throw new AnalysisFailedException("Nothing to analyze: import an EPUB first.", AnalysisFailureKind.WorkerReported);
         _workspace.EnsureAttemptAllowed(import.ConversionId, CurrentAnalysis is not null);
@@ -165,6 +402,7 @@ public sealed class BookWorkflow
     /// </summary>
     public AnalysisResult RenameCharacter(string characterId, string displayName)
     {
+        RequireConversionUnlocked("Renaming a character");
         CharacterReview character = RequireCharacter(characterId);
         CurrentAnalysis = CurrentAnalysis!.WithCharacters(
             CurrentAnalysis.Characters.Select(row =>
@@ -185,6 +423,7 @@ public sealed class BookWorkflow
     /// </summary>
     public AnalysisResult MergeCharacters(params string[]? characterIds)
     {
+        RequireConversionUnlocked("Merging characters");
         AnalysisResult analysis = CurrentAnalysis
             ?? throw new ArgumentException("Nothing to merge: analysis has not run for this conversion.", nameof(characterIds));
         var ids = new HashSet<string>(characterIds ?? []);
@@ -243,6 +482,7 @@ public sealed class BookWorkflow
     /// </summary>
     public AnalysisResult SetCastingPreference(string characterId, CastingPreference? preference)
     {
+        RequireConversionUnlocked("Changing a casting preference");
         CharacterReview character = RequireCharacter(characterId);
         var overrides = new Dictionary<string, CastingPreference>();
         if (preference is not null)
@@ -260,6 +500,7 @@ public sealed class BookWorkflow
     /// </summary>
     public CatalogRefreshResult RefreshCatalog(CancellationToken cancellation)
     {
+        RequireConversionUnlocked("Refreshing the voice catalog");
         _ = _edge ?? throw new InvalidOperationException("No Edge provider is wired into the workflow for catalog refresh.");
         try
         {
@@ -273,6 +514,19 @@ public sealed class BookWorkflow
             CurrentCatalog = CurrentCatalog.AsStale();
             return new CatalogRefreshResult(CatalogRefreshOutcome.KeptStale, failure.Message);
         }
+    }
+
+    /// <summary>
+    /// The accent selection of the last automatic casting pass, which also governs the pools a
+    /// later manual-takeover repair relocates from. Starts at the casting screen's US + UK filter.
+    /// </summary>
+    public AccentSelection CastingAccents { get; private set; } = new(Us: true, Uk: true, Other: false);
+
+    /// <summary>Records the current accent selection; the conversion checkpoint freezes it.</summary>
+    public void SetCastingAccents(AccentSelection accents)
+    {
+        RequireConversionUnlocked("Changing the accent selection");
+        CastingAccents = accents;
     }
 
     /// <summary>
@@ -330,6 +584,7 @@ public sealed class BookWorkflow
     /// </summary>
     public void AssignVoice(CastRole role, VoiceReference voice)
     {
+        RequireConversionUnlocked("Assigning a voice");
         RequireRole(role);
         if (IsVoiceReserved(voice, role))
             throw new ArgumentException(
@@ -368,8 +623,9 @@ public sealed class BookWorkflow
     /// </summary>
     public AutoCastResult AutoCast(AccentSelection accents)
     {
+        RequireConversionUnlocked("Running automatic casting");
         AnalysisResult analysis = RequireAnalysisForCasting();
-        _lastAccentSelection = accents;
+        CastingAccents = accents;
         Dictionary<string, VoiceReference> seeds = AutomaticChoices();
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
             analysis, CandidateRoles(), assignmentsSnapshot(), CurrentCatalog, accents, seeds);
@@ -384,8 +640,9 @@ public sealed class BookWorkflow
     /// </summary>
     public AutoCastResult RecastAutomatic(AccentSelection accents)
     {
+        RequireConversionUnlocked("Re-running automatic casting");
         AnalysisResult analysis = RequireAnalysisForCasting();
-        _lastAccentSelection = accents;
+        CastingAccents = accents;
         Dictionary<string, VoiceReference> seeds = AutomaticChoices();
         foreach (string roleKey in seeds.Keys)
             _assignments.Remove(roleKey);
@@ -462,7 +719,7 @@ public sealed class BookWorkflow
         // accent selection of the last casting pass governs the repair pools, defaulting to
         // the screen's US + UK start before any pass ran.
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
-            analysis, affected, snapshot, CurrentCatalog, _lastAccentSelection ?? new AccentSelection(true, true, false), seeds);
+            analysis, affected, snapshot, CurrentCatalog, CastingAccents, seeds);
         Apply(plan);
     }
 
@@ -472,6 +729,7 @@ public sealed class BookWorkflow
     /// </summary>
     internal void ForceAssignment(CastRole role, VoiceReference voice)
     {
+        RequireConversionUnlocked("Forcing an assignment");
         RequireRole(role);
         _assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
     }

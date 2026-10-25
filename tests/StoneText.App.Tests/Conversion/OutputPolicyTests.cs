@@ -1,0 +1,36 @@
+using StoneText.App.Conversion;
+using Xunit;
+
+namespace StoneText.App.Tests.Conversion;
+
+/// <summary>The frozen output policy is validated by field name and never defaults.</summary>
+public sealed class OutputPolicyTests
+{
+    [Theory]
+    [InlineData(499, 7, "nominalBitrateBps")]
+    [InlineData(256001, 7, "nominalBitrateBps")]
+    [InlineData(48000, -1, "compressionLevel")]
+    [InlineData(48000, 11, "compressionLevel")]
+    public void Out_of_range_values_are_rejected_by_field_name(int bitrate, int compression, string field)
+    {
+        ArgumentOutOfRangeException failure = Assert.Throws<ArgumentOutOfRangeException>(
+            () => OutputPolicy.Create(bitrate, compression));
+
+        Assert.Equal(field, failure.ParamName);
+    }
+
+    [Fact]
+    public void The_valid_policy_carries_the_one_v1_shape()
+    {
+        OutputPolicy policy = OutputPolicy.Create(48000, 7);
+
+        Assert.Equal("ogg_opus", policy.Container);
+        Assert.Equal("vbr", policy.RateControl);
+        Assert.Equal("mono", policy.Channels);
+        Assert.Equal(48000, policy.NominalBitrateBps);
+        Assert.Equal(7, policy.CompressionLevel);
+        Assert.Equal("numeric", policy.NamingScheme);
+        Assert.Equal(6, policy.NamingWidth);
+        Assert.Equal(100, policy.ChapterStep);
+    }
+}

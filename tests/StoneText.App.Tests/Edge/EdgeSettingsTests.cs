@@ -80,6 +80,23 @@ public sealed class EdgeSettingsTests
     }
 
     [Fact]
+    public void Chunks_within_the_scalar_limit_are_accepted_even_when_their_utf16_length_exceeds_it()
+    {
+        // 2,000 astral characters are 8,000 UTF-16 code units but exactly the policy's 2,000
+        // Unicode characters; counting UTF-16 units here would reject valid text.
+        EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
+        var provider = new EdgeProvider(options);
+        var request = new EdgeSynthesisRequest(
+            new VoiceReference("edge", "en-US-AriaNeural"),
+            string.Concat(Enumerable.Repeat("🌻", EdgeProvider.ChunkLimitCharacters)),
+            Path.Combine(options.WorkingDirectory, "chunk.mp3"));
+
+        EdgeSynthesisResult result = provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None);
+
+        Assert.Equal(1.5, result.DurationSeconds);
+    }
+
+    [Fact]
     public void Default_settings_synthesize_over_real_ipc_and_declare_the_native_format()
     {
         EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");

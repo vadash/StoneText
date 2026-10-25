@@ -3,11 +3,12 @@ namespace StoneText.App.BookProcessing;
 /// <summary>One spine XHTML document; the spine position is authoritative and never re-derived.</summary>
 public sealed class Chapter
 {
-    public Chapter(int spineIndex, string sourceHref, string text)
+    public Chapter(int spineIndex, string sourceHref, string text, string? title = null)
     {
         SpineIndex = spineIndex;
         SourceHref = sourceHref;
         Text = text;
+        Title = title;
     }
 
     /// <summary>Zero-based position in the spine.</summary>
@@ -22,6 +23,12 @@ public sealed class Chapter
     /// no normalization or removal; head/title and script/style subtrees are not speech.
     /// </summary>
     public string Text { get; }
+
+    /// <summary>
+    /// The document's head title, trimmed, or null when absent or empty. It is provenance for the
+    /// checkpoint, never chunk text and never an ordering input.
+    /// </summary>
+    public string? Title { get; }
 
     public bool Included { get; set; } = true;
 }

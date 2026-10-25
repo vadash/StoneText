@@ -1,0 +1,334 @@
+using System.Security.Cryptography;
+using System.Text.Json;
+using StoneText.App.Analysis;
+using StoneText.App.Conversion;
+using StoneText.App.Edge;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Conversion;
+
+/// <summary>
+/// The conversion checkpoint at the workflow seam: the snapshot lands before the first synthesis
+/// request and freezes the exact book, cast, identity, and output policy; a blocked write is a
+/// typed checkpoint failure that starts no request; an unready cast is refused before any work;
+/// and a started conversion never needs the EPUB or the analysis files again.
+/// </summary>
+public sealed class SnapshotCheckpointTests
+{
+    [Fact]
+    public async Task The_checkpoint_lands_before_the_first_request_and_frees_the_ready_book()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-snapshot");
+        string? workRoot = null;
+        var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, _) =>
+        {
+            // The checkpoint must exist before the provider is asked for any audio.
+            Assert.True(File.Exists(Path.Combine(workRoot!, "snapshot.json")));
+            return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
+        });
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
+        workRoot = ready.WorkRoot;
+        BookWorkflow workflow = ready.Workflow;
+        workflow.SetCastingAccents(new AccentSelection(Us: false, Uk: true, Other: true));
+
+        await workflow.StartConversionAsync(CancellationToken.None);
+
+        string snapshotPath = Path.Combine(ready.WorkRoot, "snapshot.json");
+        byte[] bytes = File.ReadAllBytes(snapshotPath);
+        using JsonDocument document = JsonDocument.Parse(bytes);
+        JsonElement root = document.RootElement;
+
+        Assert.Equal(1, root.GetProperty("schema_version").GetInt32());
+        Assert.Equal(ReadyWorkflow.ConversionId, root.GetProperty("conversion_id").GetString());
+        Assert.NotEqual(0xEF, bytes[0]);
+
+        JsonElement book = root.GetProperty("book");
+        Assert.Equal("ready.epub", book.GetProperty("source_file_name").GetString());
+        Assert.Equal(workflow.CurrentImport!.BookStem, book.GetProperty("book_stem").GetString());
+        Assert.Equal(
+            Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(ready.EpubPath))),
+            book.GetProperty("source_sha256").GetString());
+
+        JsonElement revisions = root.GetProperty("revisions");
+        Assert.Equal("epub-spine-v1", revisions.GetProperty("extraction").GetString());
+        Assert.Equal("booknlp-attribution-v1", revisions.GetProperty("analysis").GetString());
+        Assert.Equal("booknlp-big", revisions.GetProperty("model").GetString());
+        Assert.Equal("lossless-chunk-v1", revisions.GetProperty("chunking").GetString());
+        Assert.Equal("automatic-casting-v1", revisions.GetProperty("casting").GetString());
+        Assert.Equal("edge-default-mp3-24khz-mono-96kbps-v1", revisions.GetProperty("profile").GetString());
+        Assert.Equal("fixture-catalog-1", revisions.GetProperty("package").GetString());
+        Assert.Equal(ExpectedRuntimeRevision(), revisions.GetProperty("runtime").GetString());
+
+        JsonElement[] chapters = Array(root, "chapters");
+        Assert.Equal([0, 1], chapters.Select(chapter => chapter.GetProperty("spine_index").GetInt32()).ToArray());
+        Assert.All(chapters, chapter => Assert.True(chapter.GetProperty("included").GetBoolean()));
+        Assert.Equal("Ignored Title", chapters[0].GetProperty("title").GetString());
+        Assert.Equal("Text/ch01.xhtml", chapters[0].GetProperty("source_href").GetString());
+
+        JsonElement[] chunks = Array(root, "chunks");
+        Assert.Equal(8, chunks.Length);
+        Assert.Equal([0, 1, 2, 3, 4, 5, 6, 7], chunks.Select(chunk => chunk.GetProperty("index").GetInt32()).ToArray());
+        Assert.Equal("chunk-000000", chunks[0].GetProperty("chunk_id").GetString());
+        Assert.Equal(
+            workflow.CurrentImport!.Chapters[0].Text,
+            string.Concat(chunks
+                .Where(chunk => chunk.GetProperty("chapter_spine_index").GetInt32() == 0)
+                .Select(chunk => chunk.GetProperty("text").GetString())));
+        Assert.Equal(
+            Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(chunks[0].GetProperty("text").GetString()!))),
+            chunks[0].GetProperty("text_sha256").GetString());
+
+        JsonElement character = Assert.Single(Array(root, "characters"));
+        Assert.Equal("1", character.GetProperty("character_id").GetString());
+        Assert.Equal("Tom", character.GetProperty("display_name").GetString());
+        Assert.Empty(Array(character, "aliases"));
+        Assert.Equal(["1"], Array(character, "original_ids").Select(id => id.GetString()!).ToArray());
+        Assert.Equal("unrestricted", character.GetProperty("preference").GetString());
+        Assert.Equal(1, character.GetProperty("passage_count").GetInt32());
+
+        JsonElement[] assignments = Array(root, "assignments");
+        Assert.Equal(["narrator", "unknown-speaker", "1"], assignments.Select(row => row.GetProperty("role").GetString()!).ToArray());
+        Assert.All(assignments, row => Assert.Equal("edge", row.GetProperty("provider").GetString()));
+        Assert.All(assignments, row => Assert.Equal("manual", row.GetProperty("provenance").GetString()));
+        Assert.Equal([ReadyBook.NarratorVoice, ReadyBook.UnknownVoice, ReadyBook.TomVoice],
+            assignments.Select(row => row.GetProperty("voice_id").GetString()!).ToArray());
+        Assert.Null(assignments[0].GetProperty("character_id").GetString());
+        Assert.Equal("1", assignments[2].GetProperty("character_id").GetString());
+
+        JsonElement accents = root.GetProperty("accents");
+        Assert.False(accents.GetProperty("us").GetBoolean());
+        Assert.True(accents.GetProperty("uk").GetBoolean());
+        Assert.True(accents.GetProperty("other").GetBoolean());
+
+        JsonElement synthesis = root.GetProperty("synthesis");
+        Assert.Equal("edge", synthesis.GetProperty("provider_id").GetString());
+        Assert.Equal(2000, synthesis.GetProperty("chunk_limit_characters").GetInt32());
+        Assert.Equal(2, synthesis.GetProperty("requested_concurrency").GetInt32());
+        Assert.Equal(2, synthesis.GetProperty("effective_concurrency").GetInt32());
+        Assert.False(synthesis.GetProperty("concurrency_capped").GetBoolean());
+        Assert.Equal("provider-defaults", synthesis.GetProperty("settings").GetString());
+        Assert.Equal("mp3", synthesis.GetProperty("container").GetString());
+        Assert.Equal(24000, synthesis.GetProperty("sample_rate_hz").GetInt32());
+        Assert.Equal(1, synthesis.GetProperty("channels").GetInt32());
+        Assert.Equal(96000, synthesis.GetProperty("target_bitrate_bps").GetInt32());
+        Assert.Equal("mp3/24000hz/mono/96000bps", synthesis.GetProperty("profile").GetString());
+        Assert.Equal("fixture-catalog-1", synthesis.GetProperty("package_revision").GetString());
+        Assert.Equal(revisions.GetProperty("runtime").GetString(), synthesis.GetProperty("runtime_revision").GetString());
+
+        JsonElement policy = root.GetProperty("output_policy");
+        Assert.Equal("ogg_opus", policy.GetProperty("container").GetString());
+        Assert.Equal("vbr", policy.GetProperty("rate_control").GetString());
+        Assert.Equal("mono", policy.GetProperty("channels").GetString());
+        Assert.Equal(48000, policy.GetProperty("nominal_bitrate_bps").GetInt32());
+        Assert.Equal(7, policy.GetProperty("compression_level").GetInt32());
+        JsonElement naming = policy.GetProperty("naming");
+        Assert.Equal("numeric", naming.GetProperty("scheme").GetString());
+        Assert.Equal(6, naming.GetProperty("width").GetInt32());
+        Assert.Equal(100, naming.GetProperty("chapter_step").GetInt32());
+
+        Assert.True(workflow.IsConversionStarted);
+        Assert.Equal(ConversionPhase.SynthesisComplete, workflow.ConversionStatus.Phase);
+        Assert.Equal(snapshotPath, workflow.ConversionStatus.SnapshotPath);
+        Assert.Equal(8, workflow.ConversionStatus.CompletedChunks);
+        Assert.Equal(8, workflow.ConversionStatus.TotalChunks);
+    }
+
+    [Fact]
+    public async Task A_blocked_checkpoint_write_is_a_typed_failure_that_starts_no_request()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-blocked-checkpoint");
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
+        BookWorkflow workflow = ready.Workflow;
+        Directory.CreateDirectory(Path.Combine(ready.WorkRoot, "snapshot.json"));
+
+        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
+            () => workflow.StartConversionAsync(CancellationToken.None));
+
+        Assert.Equal(ConversionStage.Checkpoint, failure.Stage);
+        Assert.Empty(provider.Requests);
+        Assert.False(workflow.IsConversionStarted);
+        Assert.False(File.Exists(Path.Combine(ready.WorkRoot, "recovery.json")));
+        Assert.Equal(ConversionPhase.Failed, workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionStage.Checkpoint, workflow.ConversionStatus.Failure!.Stage);
+        Assert.Null(workflow.ConversionStatus.SnapshotPath);
+
+        // Nothing is frozen: the cast and review state stay usable, so a retry is allowed.
+        workflow.RenameCharacter("1", "Tommy");
+        Assert.Equal("Tommy", workflow.CurrentAnalysis!.Characters[0].DisplayName);
+    }
+
+    [Fact]
+    public async Task An_unready_cast_is_refused_before_any_work()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-unready");
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, assignVoices: false);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None));
+
+        Assert.Empty(provider.Requests);
+        Assert.Equal(ConversionPhase.Idle, ready.Workflow.ConversionStatus.Phase);
+        Assert.False(File.Exists(Path.Combine(ready.WorkRoot, "snapshot.json")));
+    }
+
+    [Fact]
+    public async Task A_book_without_analysis_is_refused_before_any_work()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-unanalyzed");
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        string epub = Fixtures.EpubBuilder.Book()
+            .AddChapter("Text/ch.xhtml", ReadyBook.ChapterOne)
+            .Build(caseDirectory, "plain.epub");
+        var workflow = new BookWorkflow(Path.Combine(caseDirectory, "data"), () => "ignored", (_, _, _) => null!, provider);
+        workflow.Import(epub);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => workflow.StartConversionAsync(CancellationToken.None));
+
+        Assert.Empty(provider.Requests);
+        Assert.False(workflow.IsConversionStarted);
+    }
+
+    [Fact]
+    public async Task A_started_conversion_needs_neither_the_epub_nor_the_analysis_files()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-self-contained");
+        int analysisRuns = 0;
+        string? epubPath = null;
+        var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, _) =>
+        {
+            // The EPUB is deleted again inside the first request; synthesis never reads it.
+            if (epubPath is not null)
+                File.Delete(epubPath);
+            return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
+        });
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, analyzeRan: () => analysisRuns++);
+        BookWorkflow workflow = ready.Workflow;
+        epubPath = ready.EpubPath;
+
+        File.Delete(ready.EpubPath);
+        Directory.Delete(Path.Combine(ready.WorkRoot, "analysis"), recursive: true);
+
+        await workflow.StartConversionAsync(CancellationToken.None);
+
+        Assert.Equal(1, analysisRuns);
+        string native = Path.Combine(ready.WorkRoot, "native");
+        Assert.Equal(8, Directory.GetFiles(native, "*.mp3").Length);
+        Assert.Equal(8, Directory.GetFiles(native, "*.json").Length);
+        Assert.True(File.Exists(Path.Combine(ready.WorkRoot, "recovery.json")));
+        Assert.Equal(8, workflow.ConversionStatus.CompletedChunks);
+    }
+
+    [Fact]
+    public async Task The_output_policy_is_frozen_into_the_checkpoint()
+    {
+        string firstCase = WorkPaths.NewCaseDirectory("conversion-policy-a");
+        ReadyWorkflow first = ReadyWorkflow.Create(
+            firstCase,
+            new ScriptedProvider(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)),
+            outputPolicy: OutputPolicy.Create(64000, 9));
+        await first.Workflow.StartConversionAsync(CancellationToken.None);
+
+        using JsonDocument document = JsonDocument.Parse(
+            File.ReadAllBytes(Path.Combine(first.WorkRoot, "snapshot.json")));
+        JsonElement policy = document.RootElement.GetProperty("output_policy");
+        Assert.Equal(64000, policy.GetProperty("nominal_bitrate_bps").GetInt32());
+        Assert.Equal(9, policy.GetProperty("compression_level").GetInt32());
+
+        string secondCase = WorkPaths.NewCaseDirectory("conversion-policy-b");
+        ReadyWorkflow second = ReadyWorkflow.Create(
+            secondCase,
+            new ScriptedProvider(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)));
+        await second.Workflow.StartConversionAsync(CancellationToken.None);
+
+        Assert.NotEqual(
+            File.ReadAllBytes(Path.Combine(first.WorkRoot, "snapshot.json")),
+            File.ReadAllBytes(Path.Combine(second.WorkRoot, "snapshot.json")));
+    }
+
+    [Fact]
+    public async Task Excluded_chapters_are_recorded_but_never_chunked()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-excluded-chapter");
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            new ScriptedProvider(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)));
+        ready.Workflow.CurrentImport!.Chapters[1].Included = false;
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None);
+
+        using JsonDocument document = JsonDocument.Parse(
+            File.ReadAllBytes(Path.Combine(ready.WorkRoot, "snapshot.json")));
+        JsonElement[] chapters = Array(document.RootElement, "chapters");
+        Assert.Equal([true, false], chapters.Select(chapter => chapter.GetProperty("included").GetBoolean()).ToArray());
+        JsonElement[] chunks = Array(document.RootElement, "chunks");
+        Assert.Equal(5, chunks.Length);
+        Assert.All(chunks, chunk => Assert.Equal(0, chunk.GetProperty("chapter_spine_index").GetInt32()));
+        Assert.Equal(5, ready.Workflow.ConversionStatus.TotalChunks);
+    }
+
+    [Fact]
+    public async Task A_merged_character_row_freezes_its_membership_aliases_and_preference()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-merged-character");
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            provider,
+            assignVoices: false,
+            analysisFactory: chapters =>
+            {
+                string text = chapters[0].Text;
+                int first = text.IndexOf(ReadyBook.ChapterOneDialogue, StringComparison.Ordinal);
+                int second = text.IndexOf(ReadyBook.ChapterOneUnknown, StringComparison.Ordinal);
+                return ConversionTestSupport.AnalysisFor(
+                    ConversionTestSupport.Characters(
+                        ConversionTestSupport.Character(
+                            "1",
+                            $"[{ConversionTestSupport.Span(0, first, first + ReadyBook.ChapterOneDialogue.Length)}]",
+                            "Tom",
+                            aliasesJson: "[\"Tommy\",\"T\"]"),
+                        ConversionTestSupport.Character(
+                            "2",
+                            $"[{ConversionTestSupport.Span(0, second, second + ReadyBook.ChapterOneUnknown.Length)}]",
+                            "Thomas")),
+                    "[]");
+            });
+        BookWorkflow workflow = ready.Workflow;
+        workflow.MergeCharacters("1", "2");
+        workflow.SetCastingPreference("1", CastingPreference.Male);
+        ReadyWorkflow.AssignEveryRole(workflow);
+
+        await workflow.StartConversionAsync(CancellationToken.None);
+
+        using JsonDocument document = JsonDocument.Parse(
+            File.ReadAllBytes(Path.Combine(ready.WorkRoot, "snapshot.json")));
+        JsonElement character = Assert.Single(Array(document.RootElement, "characters"));
+        Assert.Equal("1", character.GetProperty("character_id").GetString());
+        Assert.Equal(["1", "2"], Array(character, "original_ids").Select(id => id.GetString()!).ToArray());
+        Assert.Contains("Tommy", Array(character, "aliases").Select(alias => alias.GetString()));
+        Assert.Equal("male", character.GetProperty("preference").GetString());
+        Assert.Equal(2, character.GetProperty("passage_count").GetInt32());
+        Assert.Equal(["narrator", "unknown-speaker", "1"],
+            Array(document.RootElement, "assignments").Select(row => row.GetProperty("role").GetString()!).ToArray());
+    }
+
+    private static string ExpectedRuntimeRevision()
+    {
+        string manifest = Path.Combine(AppContext.BaseDirectory, "worker-manifest.json");
+        return File.Exists(manifest)
+            ? "sha256:" + Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(manifest)))
+            : "unpublished";
+    }
+
+    private static JsonElement[] Array(JsonElement parent, string name) =>
+        parent.GetProperty(name).EnumerateArray().ToArray();
+}

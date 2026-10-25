@@ -154,7 +154,7 @@ public static class EpubImporter
         {
             (string href, string path) = spineDocuments[index];
             XDocument document = LoadXml(path, $"EPUB spine document is malformed: {href}");
-            chapters.Add(new Chapter(index, href, ExtractText(document)));
+            chapters.Add(new Chapter(index, href, ExtractText(document), ExtractTitle(document)));
         }
         return chapters;
     }
@@ -226,6 +226,22 @@ public static class EpubImporter
         var text = new StringBuilder();
         AppendText(scope, text);
         return text.ToString();
+    }
+
+    /// <summary>
+    /// The document's head title, trimmed, or null when the head has no title or the title is
+    /// empty. Only the head is read: a title element inside the body is content, not metadata.
+    /// </summary>
+    private static string? ExtractTitle(XDocument document)
+    {
+        string? title = document.Root?
+            .Elements()
+            .FirstOrDefault(element => element.Name.LocalName == "head")?
+            .Elements()
+            .FirstOrDefault(element => element.Name.LocalName == "title")?
+            .Value
+            .Trim();
+        return string.IsNullOrEmpty(title) ? null : title;
     }
 
     private static void AppendText(XElement element, StringBuilder text)

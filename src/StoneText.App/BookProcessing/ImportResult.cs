@@ -13,13 +13,15 @@ public sealed class ImportResult
         string originalFileName,
         string bookStem,
         string workRoot,
-        IReadOnlyList<Chapter> chapters)
+        IReadOnlyList<Chapter> chapters,
+        string sourceSha256)
     {
         ConversionId = conversionId;
         OriginalFileName = originalFileName;
         BookStem = bookStem;
         WorkRoot = workRoot;
         Chapters = chapters;
+        SourceSha256 = sourceSha256;
         Naming = new NamingPlan(bookStem, conversionId);
         ConversionTempPath = ConversionWorkspace.TempPath(workRoot);
         ChildEnvironment = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -53,4 +55,10 @@ public sealed class ImportResult
     public IReadOnlyDictionary<string, string> ChildEnvironment { get; }
 
     public IReadOnlyList<Chapter> Chapters { get; }
+
+    /// <summary>
+    /// Lowercase hex SHA-256 of the source EPUB bytes, computed during import. It is provenance
+    /// for the checkpoint; the EPUB itself is not needed after the import.
+    /// </summary>
+    public string SourceSha256 { get; }
 }

@@ -1,0 +1,350 @@
+using StoneText.App.Analysis;
+using StoneText.App.BookProcessing;
+using StoneText.App.Conversion;
+using StoneText.App.Edge;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Workflow;
+
+namespace StoneText.App.Tests.Conversion;
+
+/// <summary>
+/// Shared fixtures for the conversion tests: pinned-format MP3 byte builders, a scripted speech
+/// provider, a progress collector, and the canned analysis used to reach a ready cast without a
+/// worker process.
+/// </summary>
+internal static class ConversionTestSupport
+{
+    /// <summary>Bytes per MPEG-2 Layer III 24 kHz mono 96 kbps frame: 72 * 96000 / 24000.</summary>
+    public const int NativeFrameBytes = 288;
+
+    /// <summary>Seconds per native frame: 576 samples at 24 kHz.</summary>
+    public const double NativeFrameSeconds = 576 / 24000.0;
+
+    public const int NativeSampleRateHz = 24000;
+
+    public const int NativeBitrateBps = 96000;
+
+    /// <summary>The pinned native header: MPEG-2, Layer III, no CRC, 96 kbps, 24 kHz, mono.</summary>
+    private static ReadOnlySpan<byte> NativeHeader => [0xFF, 0xF3, 0xA4, 0xC0];
+
+    public static byte[] NativeFrames(int frames)
+    {
+        byte[] audio = new byte[frames * NativeFrameBytes];
+        for (int index = 0; index < frames; index++)
+            NativeHeader.CopyTo(audio.AsSpan(index * NativeFrameBytes));
+        return audio;
+    }
+
+    /// <summary>Complete frames followed by a truncated trailing frame: a partial download shape.</summary>
+    public static byte[] PartialFrames(int frames)
+    {
+        byte[] audio = NativeFrames(frames);
+        var trailing = new byte[12];
+        NativeHeader.CopyTo(trailing);
+        return [.. audio, .. trailing];
+    }
+
+    /// <summary>MPEG-2 Layer III 24 kHz 96 kbps with stereo mode bits: the wrong channel layout.</summary>
+    public static byte[] StereoFrames(int frames)
+    {
+        byte[] audio = NativeFrames(frames);
+        for (int index = 0; index < frames; index++)
+            audio[(index * NativeFrameBytes) + 3] = 0x00;
+        return audio;
+    }
+
+    /// <summary>MPEG-1 Layer III 44.1 kHz mono 96 kbps frames: the wrong sample rate and version.</summary>
+    public static byte[] Mpeg1Frames(int frames)
+    {
+        const int frameBytes = 313;
+        byte[] audio = new byte[frames * frameBytes];
+        for (int index = 0; index < frames; index++)
+        {
+            audio[index * frameBytes] = 0xFF;
+            audio[(index * frameBytes) + 1] = 0xFB;
+            audio[(index * frameBytes) + 2] = 0x70;
+            audio[(index * frameBytes) + 3] = 0xC0;
+        }
+        return audio;
+    }
+
+    public static int ScalarCount(string text) => text.EnumerateRunes().Count();
+
+    public static AnalysisResult AnalysisFor(string characters, string unknownSpans = "[]") =>
+        AnalysisResult.FromJson($$"""{"characters":{{characters}},"unknown_spans":{{unknownSpans}}}""", "inline");
+
+    /// <summary>A JSON array of character rows, each built by <see cref="Character"/>.</summary>
+    public static string Characters(params string[] rows) => "[" + string.Join(",", rows) + "]";
+
+    public static string Character(
+        string id, string spansJson, string displayName = "Name", int passageCount = 1, string aliasesJson = "[]") =>
+        $$"""
+        {"character_id":"{{id}}","display_name":"{{displayName}}","passage_count":{{passageCount}},"aliases":{{aliasesJson}},"spans":{{spansJson}}}
+        """;
+
+    public static string Span(int spineIndex, int charStart, int charEnd) =>
+        $$"""
+        {"spine_index":{{spineIndex}},"source_href":"h","char_start":{{charStart}},"char_end":{{charEnd}}}
+        """;
+
+    /// <summary>An Edge catalog holding the named voices, all built-in and available.</summary>
+    public static EdgeCatalogResult CatalogFor(params string[] voiceIds) => new(
+        voiceIds.Select(voiceId => new VoiceCatalogRecord(
+            new VoiceReference(EdgeProvider.ProviderId, voiceId),
+            BuiltIn: true,
+            voiceId,
+            Description: null,
+            VoiceGender.Unknown,
+            VoiceAccent.Us,
+            SourceRevision: "fixture-catalog-1",
+            Available: true,
+            ProblemReason: null)).ToArray(),
+        SourceRevision: "fixture-catalog-1",
+        RetrievedAt: DateTimeOffset.UnixEpoch);
+}
+
+/// <summary>
+/// A speech provider bound by the conversion tests: a canned catalog plus a scripted
+/// <see cref="Synthesize"/> body that writes the bytes the test decides.
+/// </summary>
+internal sealed class ScriptedProvider(
+    EdgeCatalogResult catalog,
+    Func<EdgeSynthesisRequest, EdgeSynthesisSettings, CancellationToken, EdgeSynthesisResult> synthesize) : IEdgeSpeechProvider
+{
+    private readonly List<EdgeSynthesisRequest> _requests = [];
+
+    private int _inFlight;
+    private int _maxInFlight;
+
+    public IReadOnlyList<EdgeSynthesisRequest> Requests
+    {
+        get
+        {
+            lock (_requests)
+                return _requests.ToArray();
+        }
+    }
+
+    public int MaxInFlight => Volatile.Read(ref _maxInFlight);
+
+    public EdgeCatalogResult Catalog(CancellationToken cancellation) => catalog;
+
+    public EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation)
+    {
+        lock (_requests)
+            _requests.Add(request);
+        int inFlight = Interlocked.Increment(ref _inFlight);
+        int maxInFlight = Volatile.Read(ref _maxInFlight);
+        while (inFlight > maxInFlight)
+        {
+            int observed = Interlocked.CompareExchange(ref _maxInFlight, inFlight, maxInFlight);
+            if (observed == maxInFlight)
+                break;
+            maxInFlight = observed;
+        }
+
+        try
+        {
+            return synthesize(request, settings, cancellation);
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _inFlight);
+        }
+    }
+
+    public static EdgeSynthesisResult Result(EdgeSynthesisRequest request, int frames) => new(
+        request.Voice,
+        request.DestinationPath,
+        EdgeProvider.OutputContainer,
+        ConversionTestSupport.NativeSampleRateHz,
+        EdgeProvider.OutputChannels,
+        ConversionTestSupport.NativeBitrateBps,
+        frames * ConversionTestSupport.NativeFrameSeconds);
+
+    /// <summary>Writes the given bytes and reports the declared duration the caller names.</summary>
+    public static Func<EdgeSynthesisRequest, EdgeSynthesisSettings, CancellationToken, EdgeSynthesisResult> Writing(
+        byte[] audio, int declaredFrames)
+    {
+        return (request, _, _) =>
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+            File.WriteAllBytes(request.DestinationPath, audio);
+            return Result(request, declaredFrames);
+        };
+    }
+}
+
+/// <summary>Routes the catalog and synthesis to two providers, as the real fixture workers need
+/// one process mode per operation.</summary>
+internal sealed class RoutedProvider(IEdgeSpeechProvider catalog, IEdgeSpeechProvider synth) : IEdgeSpeechProvider
+{
+    public EdgeCatalogResult Catalog(CancellationToken cancellation) => catalog.Catalog(cancellation);
+
+    public EdgeSynthesisResult Synthesize(
+        EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation) =>
+        synth.Synthesize(request, settings, cancellation);
+}
+
+/// <summary>Collects progress reports and raises an awaitable signal for the first report that
+/// satisfies a predicate, which keeps the tests free of polling and sleeps.</summary>
+internal sealed class CollectingProgress(Func<ConversionProgress, bool>? signal = null) : IProgress<ConversionProgress>
+{
+    private readonly List<ConversionProgress> _reports = [];
+    private readonly TaskCompletionSource<ConversionProgress> _signalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public Task<ConversionProgress> Signalled => _signalled.Task;
+
+    public IReadOnlyList<ConversionProgress> Reports
+    {
+        get
+        {
+            lock (_reports)
+                return _reports.ToArray();
+        }
+    }
+
+    public void Report(ConversionProgress value)
+    {
+        lock (_reports)
+            _reports.Add(value);
+        if (signal?.Invoke(value) == true)
+            _signalled.TrySetResult(value);
+    }
+}
+
+/// <summary>The ready fixture book the conversion tests freeze: two chapters, one attributed
+/// character, one unknown passage, and narration between the spans.</summary>
+internal static class ReadyBook
+{
+    public const string ChapterOne = "It began quietly. \"Hello there.\" The room answered. \"Who is it?\" Silence.";
+    public const string ChapterTwo = "Later. \"Again.\" End.";
+
+    public const string NarratorVoice = "voice-narrator";
+    public const string UnknownVoice = "voice-unknown";
+    public const string TomVoice = "voice-tom";
+
+    /// <summary>The attributed passage text of chapter one, which the analysis spans cover.</summary>
+    public const string ChapterOneDialogue = "Hello there.";
+
+    /// <summary>The unattributed passage text of chapter one.</summary>
+    public const string ChapterOneUnknown = "Who is it?";
+
+    /// <summary>The unattributed passage text of chapter two.</summary>
+    public const string ChapterTwoUnknown = "Again";
+
+    /// <summary>
+    /// The canned analysis over the imported chapter texts: one attributed character passage and
+    /// one unknown passage in chapter one, one unknown passage in chapter two. The spans are
+    /// located by the passage text, so they follow the importer's exact extraction.
+    /// </summary>
+    public static AnalysisResult AnalysisForChapters(IReadOnlyList<Chapter> chapters)
+    {
+        Chapter first = chapters.Single(chapter => chapter.SpineIndex == 0);
+        Chapter second = chapters.Single(chapter => chapter.SpineIndex == 1);
+        SourceSpan attributed = Locate(first, ChapterOneDialogue);
+        SourceSpan unknown = Locate(first, ChapterOneUnknown);
+        SourceSpan secondUnknown = Locate(second, ChapterTwoUnknown);
+        return ConversionTestSupport.AnalysisFor(
+            ConversionTestSupport.Characters(
+                ConversionTestSupport.Character(
+                    "1",
+                    $"[{ConversionTestSupport.Span(attributed.SpineIndex, attributed.CharStart, attributed.CharEnd)}]",
+                    "Tom")),
+            $"[{ConversionTestSupport.Span(unknown.SpineIndex, unknown.CharStart, unknown.CharEnd)},"
+            + $"{ConversionTestSupport.Span(secondUnknown.SpineIndex, secondUnknown.CharStart, secondUnknown.CharEnd)}]");
+    }
+
+    private static SourceSpan Locate(Chapter chapter, string text)
+    {
+        int start = chapter.Text.IndexOf(text, StringComparison.Ordinal);
+        if (start < 0)
+            throw new InvalidOperationException($"The fixture passage '{text}' is not in chapter {chapter.SpineIndex}.");
+        return new SourceSpan(chapter.SpineIndex, chapter.SourceHref, start, start + text.Length);
+    }
+
+}
+
+/// <summary>
+/// A workflow with a live import, a canned analysis, a fresh catalog, and a fully assigned cast
+/// over one real fixture EPUB. Every conversion test starts from exactly this ready state.
+/// </summary>
+internal sealed class ReadyWorkflow
+{
+    public const string ConversionId = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f";
+
+    private ReadyWorkflow(BookWorkflow workflow, string epubPath, AnalysisResult analysis)
+    {
+        Workflow = workflow;
+        EpubPath = epubPath;
+        Analysis = analysis;
+    }
+
+    public BookWorkflow Workflow { get; }
+
+    public string EpubPath { get; }
+
+    public AnalysisResult Analysis { get; }
+
+    public string WorkRoot => Workflow.CurrentImport!.WorkRoot;
+
+    public static ReadyWorkflow Create(
+        string caseDirectory,
+        IEdgeSpeechProvider provider,
+        OutputPolicy? outputPolicy = null,
+        int requestedConcurrency = 2,
+        Func<SynthesisIdentity>? identitySource = null,
+        bool assignVoices = true,
+        Action? analyzeRan = null,
+        Func<CastRole, string>? voiceIds = null,
+        Func<IReadOnlyList<Chapter>, AnalysisResult>? analysisFactory = null)
+    {
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        AnalysisResult? canned = null;
+        var workflow = new BookWorkflow(
+            dataRoot,
+            () => ConversionId,
+            (_, _, _) =>
+            {
+                analyzeRan?.Invoke();
+                return canned!;
+            },
+            provider,
+            outputPolicy,
+            requestedConcurrency,
+            identitySource);
+
+        string epub = EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", ReadyBook.ChapterOne)
+            .AddChapter("Text/ch02.xhtml", ReadyBook.ChapterTwo)
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
+            .Build(caseDirectory, "ready.epub");
+        workflow.Import(epub);
+        canned = analysisFactory?.Invoke(workflow.CurrentImport!.Chapters)
+            ?? ReadyBook.AnalysisForChapters(workflow.CurrentImport!.Chapters);
+        workflow.Analyze();
+        workflow.RefreshCatalog(CancellationToken.None);
+        if (assignVoices)
+            AssignEveryRole(workflow, voiceIds);
+        return new ReadyWorkflow(workflow, epub, canned);
+    }
+
+    public static void AssignEveryRole(BookWorkflow workflow, Func<CastRole, string>? voiceIds = null)
+    {
+        foreach (CastRole role in workflow.CastRoles)
+        {
+            string voiceId = voiceIds?.Invoke(role) ?? role.Kind switch
+            {
+                CastRoleKind.Narrator => ReadyBook.NarratorVoice,
+                CastRoleKind.UnknownSpeaker => ReadyBook.UnknownVoice,
+                _ => ReadyBook.TomVoice,
+            };
+            workflow.AssignVoice(role, new VoiceReference(EdgeProvider.ProviderId, voiceId));
+        }
+    }
+
+    /// <summary>The catalog every scripted conversion test binds first.</summary>
+    public static EdgeCatalogResult Catalog() =>
+        ConversionTestSupport.CatalogFor(ReadyBook.NarratorVoice, ReadyBook.UnknownVoice, ReadyBook.TomVoice);
+}

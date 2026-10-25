@@ -130,6 +130,21 @@ def emit_synthesis_failure(stream, correlation_id, mode, dest):
     )
 
 
+# Pinned native output frames: MPEG-2 Layer III, 24 kHz, 96 kbit/s, mono. Each 4-byte header
+# 0xFF 0xF3 0xA4 0xC0 is followed by zero padding to the 288-byte frame length.
+NATIVE_HEADER = bytes([0xFF, 0xF3, 0xA4, 0xC0])
+NATIVE_FRAME = NATIVE_HEADER + b"\x00" * (72 * 96 // 24 - 4)
+NATIVE_SAMPLES_PER_FRAME = 576
+NATIVE_SAMPLE_RATE = 24000
+
+
+def write_native_audio(dest, frames, trailing=b""):
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+    with open(dest, "wb") as output:
+        output.write(NATIVE_FRAME * frames + trailing)
+    return len(NATIVE_FRAME) * frames + len(trailing)
+
+
 def run_cancel_real(stream, correlation_id, request):
     """A genuinely running asyncio synthesize task cancelled through the real protocol path."""
     dest = request.get("dest")
@@ -214,6 +229,20 @@ def main():
             with open(dest, "wb") as output:
                 output.write(b"ID3fixture-canned-audio" * 16)
             stream.send("done", correlation_id, result=dest, duration_seconds=1.5, audio_bytes=352)
+            return 0
+        if mode == "synthesize-mp3":
+            frames = 63
+            written = write_native_audio(dest, frames)
+            duration = frames * NATIVE_SAMPLES_PER_FRAME / NATIVE_SAMPLE_RATE
+            stream.send("done", correlation_id, result=dest, duration_seconds=duration, audio_bytes=written)
+            return 0
+        if mode == "synthesize-empty":
+            written = write_native_audio(dest, 0)
+            stream.send("done", correlation_id, result=dest, duration_seconds=1.5, audio_bytes=written)
+            return 0
+        if mode == "synthesize-partial":
+            written = write_native_audio(dest, 3, trailing=NATIVE_FRAME[:100])
+            stream.send("done", correlation_id, result=dest, duration_seconds=0.2, audio_bytes=written)
             return 0
         if mode in FAILURE_REASONS:
             emit_synthesis_failure(stream, correlation_id, mode, dest)

@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using StoneText.App.ProcessControl;
 
@@ -146,10 +147,10 @@ public sealed class EdgeProvider : IEdgeSpeechProvider
                 "Edge synthesis needs a nonempty text chunk.",
                 EdgeFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
         }
-        if (request.Text.Length > ChunkLimitCharacters)
+        if (ScalarCount(request.Text) > ChunkLimitCharacters)
         {
             throw new EdgeFailedException(
-                $"Edge text chunk is {request.Text.Length} characters; the chunk limit is {ChunkLimitCharacters}.",
+                $"Edge text chunk is {ScalarCount(request.Text)} Unicode characters; the chunk limit is {ChunkLimitCharacters}.",
                 EdgeFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
         }
 
@@ -248,6 +249,16 @@ public sealed class EdgeProvider : IEdgeSpeechProvider
         && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+
+    /// <summary>The chunk limit counts Unicode scalar values, matching the worker's Python
+    /// <c>len()</c>; UTF-16 length would reject valid astral-character text.</summary>
+    private static int ScalarCount(string text)
+    {
+        int count = 0;
+        foreach (Rune _ in text.EnumerateRunes())
+            count++;
+        return count;
+    }
 
     private static string DescribeSettings(EdgeSynthesisSettings settings)
     {
