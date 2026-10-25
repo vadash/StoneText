@@ -356,6 +356,9 @@ internal sealed class ConversionExportRun
                     part.FileStem,
                     part.TrackNumber),
                 _cancellation);
+            // The encode can outlive the cancellation that stopped the conversion, so its late
+            // result must not be moved or recorded.
+            _cancellation.ThrowIfCancellationRequested();
             AssertDurationConsistent(part, inputs, encoded);
             string hash = AtomicFile.Sha256HexOfFile(temporary);
 

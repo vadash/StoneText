@@ -469,6 +469,9 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         string head = $"Unfinished conversion: \"{offer.BookFileName}\" — ";
         if (offer.Finalized)
             return head + "finalized; cleanup is still pending. " + discard;
+        if (offer.FinalizePending)
+            return head + $"all {offer.TotalChunks} chunks are committed; finalization is pending. "
+                + "Resume writes the missing metadata copy; " + discard;
         if (offer.CommittedChunks >= offer.TotalChunks)
             return head + $"all {offer.TotalChunks} chunks are committed. Resume shows the completed speech state; " + discard;
         return head + $"{offer.CommittedChunks} of {offer.TotalChunks} chunks committed. "

@@ -63,14 +63,15 @@ public sealed class FinalizationWorkflowTests
         Assert.Equal(nativeBefore, NativeAudioHashes(ready));
 
         string folder = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);
-        string audioCopy = Path.Combine(ready.DataRoot, "books", folder, $"{folder}.json");
-        string parentCopy = Path.Combine(ready.DataRoot, "books", $"{folder}.json");
+        string booksParent = Path.Combine(ready.DataRoot, "books");
+        string audioCopy = BookOutput.AudioMetadataPath(booksParent, folder);
+        string parentCopy = BookOutput.ParentMetadataPath(booksParent, folder);
         Assert.True(File.Exists(audioCopy));
         Assert.True(File.Exists(parentCopy));
         byte[] metadataBytes = File.ReadAllBytes(audioCopy);
         Assert.Equal(metadataBytes, File.ReadAllBytes(parentCopy));
 
-        JsonNode recovery = ReadNode(Path.Combine(ready.WorkRoot, "recovery.json"));
+        JsonNode recovery = ConversionTestSupport.ReadNode(Path.Combine(ready.WorkRoot, "recovery.json"));
         Assert.Equal("finalize", recovery["phase"]!.GetValue<string>());
         Assert.Null(recovery["failure"]);
         JsonNode finalization = recovery["finalization"]!;
@@ -78,8 +79,8 @@ public sealed class FinalizationWorkflowTests
         Assert.True(finalization["cleanup_pending"]!.GetValue<bool>());
         Assert.True(finalization["audio_copy_committed"]!.GetValue<bool>());
         Assert.True(finalization["parent_copy_committed"]!.GetValue<bool>());
-        Assert.Equal($"books/{folder}/{folder}.json", finalization["audio_metadata_path"]!.GetValue<string>());
-        Assert.Equal($"books/{folder}.json", finalization["parent_metadata_path"]!.GetValue<string>());
+        Assert.Equal(BookOutput.RelativeAudioMetadataPath(folder), finalization["audio_metadata_path"]!.GetValue<string>());
+        Assert.Equal(BookOutput.RelativeParentMetadataPath(folder), finalization["parent_metadata_path"]!.GetValue<string>());
         Assert.Equal(
             Convert.ToHexStringLower(SHA256.HashData(metadataBytes)),
             finalization["content_sha256"]!.GetValue<string>());
@@ -93,7 +94,7 @@ public sealed class FinalizationWorkflowTests
 
         using JsonDocument metadata = JsonDocument.Parse(metadataBytes);
         JsonElement root = metadata.RootElement;
-        JsonNode snapshot = ReadNode(Path.Combine(ready.WorkRoot, "snapshot.json"));
+        JsonNode snapshot = ConversionTestSupport.ReadNode(Path.Combine(ready.WorkRoot, "snapshot.json"));
         Assert.Equal(ExportedBookMetadata.CurrentSchemaVersion, root.GetProperty("schema_version").GetInt32());
         Assert.Equal(ReadyWorkflow.ConversionId, root.GetProperty("conversion_id").GetString());
 
@@ -179,11 +180,12 @@ public sealed class FinalizationWorkflowTests
         Assert.Equal(ConversionPhase.Finalized, ready.Workflow.ConversionStatus.Phase);
 
         string folder = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);
-        string audioCopy = Path.Combine(ready.DataRoot, "books", folder, $"{folder}.json");
-        string parentCopy = Path.Combine(ready.DataRoot, "books", $"{folder}.json");
+        string booksParent = Path.Combine(ready.DataRoot, "books");
+        string audioCopy = BookOutput.AudioMetadataPath(booksParent, folder);
+        string parentCopy = BookOutput.ParentMetadataPath(booksParent, folder);
         byte[] audioMetadata = File.ReadAllBytes(audioCopy);
         byte[] parentMetadata = File.ReadAllBytes(parentCopy);
-        var audioParts = Directory.GetFiles(Path.Combine(ready.DataRoot, "books", folder), "*.opus")
+        var audioParts = Directory.GetFiles(Path.Combine(booksParent, folder), "*.opus")
             .Order(StringComparer.Ordinal)
             .ToDictionary(
                 path => Path.GetFileName(path)!,
@@ -191,20 +193,67 @@ public sealed class FinalizationWorkflowTests
         Assert.Equal(2, audioParts.Count);
 
         var encoder = new ScriptedOpusEncoder();
-        BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: encoder);
+        ScriptedProvider provider = Scripted();
+        BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, provider, encoder: encoder);
         await reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
 
         Assert.Equal(ConversionPhase.Finalized, reopened.ConversionStatus.Phase);
         Assert.Empty(encoder.Requests);
+        Assert.Empty(provider.Requests);
+        Assert.Equal(0, provider.CatalogCalls);
         Assert.Equal(audioMetadata, File.ReadAllBytes(audioCopy));
         Assert.Equal(parentMetadata, File.ReadAllBytes(parentCopy));
         foreach ((string name, (string hash, DateTime written)) in audioParts)
         {
-            string path = Path.Combine(ready.DataRoot, "books", folder, name);
+            string path = Path.Combine(booksParent, folder, name);
             Assert.Equal(hash, ConversionTestSupport.Sha256OfFile(path));
             Assert.Equal(written, File.GetLastWriteTimeUtc(path));
         }
         Assert.True(reopened.UnfinishedConversion!.Finalized);
+    }
+
+    [Fact]
+    public void Exported_metadata_records_the_plan_widened_naming_width_not_the_frozen_one()
+    {
+        SnapshotOutputPolicy frozen = ChapterPartPlannerTests.DefaultPolicy();
+        ConversionSnapshot snapshot = ChapterPartPlannerTests.Snapshot(
+            [ChapterPartPlannerTests.Chapter(0), ChapterPartPlannerTests.Chapter(1)],
+            [
+                ChapterPartPlannerTests.Chunk(0, 0, 100),
+                ChapterPartPlannerTests.Chunk(1, 1, 100),
+            ],
+            frozen with { Naming = frozen.Naming with { Width = 1 } });
+        Assert.Equal(1, snapshot.OutputPolicy.Naming.Width);
+
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+
+        Assert.Equal(3, plan.NamingWidth);
+        Assert.Equal(["100.opus", "200.opus"], plan.Parts.Select(part => part.FileName).ToArray());
+        Assert.All(plan.Parts, part => Assert.Equal(3, part.FileStem.Length));
+
+        string folderName = BookOutput.FolderName(snapshot.Book.BookStem, snapshot.ConversionId);
+        RecoveryPart[] recorded = plan.Parts.Select(part => new RecoveryPart(
+            part.FileName,
+            BookOutput.RelativeAudioPath(folderName, part.FileName),
+            part.ChapterOrdinal,
+            part.SpineIndex,
+            part.PartIndex,
+            part.PartCount,
+            part.TrackNumber,
+            OpusExportPolicy.Identity(snapshot.OutputPolicy),
+            [.. part.Chunks.Select(chunk => new RecoveryPartInput(chunk.ChunkId, chunk.Index, chunk.TextSha256))],
+            new string('a', 64),
+            new RecoveryPartFormat("ogg_opus", "opus", 48000, 1, 48000, 7),
+            1.5)).ToArray();
+
+        ExportedBookMetadata metadata = ExportedBookMetadata.Build(snapshot, plan, recorded);
+
+        Assert.Equal(["100.opus", "200.opus"], metadata.Parts.Select(part => part.FileName).ToArray());
+        Assert.All(metadata.Parts, part =>
+        {
+            Assert.Equal(3, part.OutputPolicy.NamingWidth);
+            Assert.Equal(3, part.FileName[..^".opus".Length].Length);
+        });
     }
 
     private static ScriptedProvider Scripted() =>
@@ -215,8 +264,6 @@ public sealed class FinalizationWorkflowTests
             .Order(StringComparer.Ordinal)
             .Select(ConversionTestSupport.Sha256OfFile)
             .ToArray();
-
-    private static JsonNode ReadNode(string path) => JsonNode.Parse(File.ReadAllText(path))!;
 
     /// <summary>A provider a fully committed resume must never reach.</summary>
     private sealed class FailingProvider : IEdgeSpeechProvider

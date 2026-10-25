@@ -5,6 +5,7 @@ using StoneText.App.Conversion;
 using StoneText.App.Edge;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
+using StoneText.App.Workspace;
 using Xunit;
 
 namespace StoneText.App.Tests.Conversion;
@@ -119,11 +120,11 @@ public sealed class ExportRealAudioWorkflowTests
                 EdgeProvider.OutputTargetBitrateBps,
                 chunkDuration);
         });
-        string folderName = $"ready--{ReadyWorkflow.ConversionId}";
+        string folderName = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);
         string booksParent = Path.Combine(caseDirectory, "data", "books");
         string bookFolder = Path.Combine(booksParent, folderName);
-        string audioCopy = Path.Combine(bookFolder, $"{folderName}.json");
-        string parentCopy = Path.Combine(booksParent, $"{folderName}.json");
+        string audioCopy = BookOutput.AudioMetadataPath(booksParent, folderName);
+        string parentCopy = BookOutput.ParentMetadataPath(booksParent, folderName);
         // The parent copy path is a directory, so the first run commits every part and then
         // fails at finalization.
         Directory.CreateDirectory(parentCopy);

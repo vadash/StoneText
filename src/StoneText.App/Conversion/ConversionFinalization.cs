@@ -51,8 +51,9 @@ internal static class ConversionFinalization
         (bool audioCommitted, string? audioFailure) = InspectCopy(audioPath, metadata);
         (bool parentCommitted, string? parentFailure) = InspectCopy(parentPath, metadata);
 
-        // Each record carries the real state of both copies, so a crash between the writes never
-        // claims a copy is uncommitted after it was committed.
+        // Each record carries the flags known when it is written. A crash between a successful
+        // copy write and its record leaves that copy unrecorded, so a resume re-inspects both
+        // copies on disk instead of trusting these flags.
         recovery.RecordFinalization(BuildState(audioCommitted, parentCommitted));
         if (!audioCommitted && audioFailure is null)
         {
@@ -64,8 +65,6 @@ internal static class ConversionFinalization
             (parentCommitted, parentFailure) = WriteCopy(parentPath, metadata);
             recovery.RecordFinalization(BuildState(audioCommitted, parentCommitted));
         }
-        if (audioCommitted && parentCommitted)
-            recovery.RecordFinalization(BuildState(true, true));
 
         var failures = new List<string>(2);
         if (audioFailure is not null)

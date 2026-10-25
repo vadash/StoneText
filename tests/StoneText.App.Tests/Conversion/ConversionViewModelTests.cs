@@ -6,6 +6,7 @@ using StoneText.App.Edge;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
+using StoneText.App.Workspace;
 using Xunit;
 
 namespace StoneText.App.Tests.Conversion;
@@ -405,6 +406,29 @@ public sealed class ConversionViewModelTests
         Assert.Equal(
             ReadyBook.NarratorVoice,
             workflow.Assignment(workflow.CastRoles[0])!.Voice.VoiceId);
+    }
+
+    [Fact]
+    public async Task A_finalize_pending_offer_says_so_and_keeps_the_book_locked()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-vm-finalize-pending");
+        (BookWorkflow workflow, MainWindowViewModel model, ScriptedProvider _) = ReadyModel(caseDirectory);
+        string folder = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);
+        string booksParent = Path.Combine(caseDirectory, "data", "books");
+        // The parent copy path is a directory, so every chunk commits and finalization fails.
+        Directory.CreateDirectory(BookOutput.ParentMetadataPath(booksParent, folder));
+
+        await model.StartConversionAsync();
+
+        Assert.Equal(ConversionPhase.Failed, workflow.ConversionStatus.Phase);
+        Assert.Equal(
+            "Unfinished conversion: \"ready.epub\" — all 8 chunks are committed; finalization is pending. "
+            + "Resume writes the missing metadata copy; Discard deletes only this conversion's working data.",
+            model.RecoveryNoticeText);
+        Assert.True(model.IsRecoveryOffered);
+        Assert.True(model.IsBookLocked);
+        Assert.True(model.ResumeConversionCommand.CanExecute(null));
+        Assert.True(model.DiscardConversionCommand.CanExecute(null));
     }
 
     [Fact]

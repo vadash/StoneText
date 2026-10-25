@@ -19,32 +19,40 @@ public sealed class FinalizationRecoveryTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
 
-    [Fact]
-    public async Task A_blocked_parent_copy_keeps_the_audio_copy_and_resume_writes_only_the_parent()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_blocked_metadata_copy_keeps_the_other_copy_and_resume_writes_only_the_missing_one(
+        bool blockParent)
     {
-        string caseDirectory = WorkPaths.NewCaseDirectory("finalize-parent-blocked");
+        string caseDirectory = WorkPaths.NewCaseDirectory(
+            blockParent ? "finalize-parent-blocked" : "finalize-audio-blocked");
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
-        Directory.CreateDirectory(ParentCopy(ready));
+        string blocked = blockParent ? ParentCopy(ready) : AudioCopy(ready);
+        string committed = blockParent ? AudioCopy(ready) : ParentCopy(ready);
+        Directory.CreateDirectory(Path.Combine(BooksParent(ready), Folder));
+        // The blocked copy path is a directory, so one write fails while the other copy commits.
+        Directory.CreateDirectory(blocked);
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait));
 
         Assert.Equal(ConversionStage.Finalize, failure.Stage);
         Assert.Equal(ConversionPhase.Failed, ready.Workflow.ConversionStatus.Phase);
-        Assert.True(File.Exists(AudioCopy(ready)));
-        Assert.True(Directory.Exists(ParentCopy(ready)));
+        Assert.True(Directory.Exists(blocked));
+        Assert.True(File.Exists(committed));
         JsonNode finalization = FinalizationOf(ready);
-        Assert.True(finalization["audio_copy_committed"]!.GetValue<bool>());
-        Assert.False(finalization["parent_copy_committed"]!.GetValue<bool>());
+        Assert.Equal(blockParent, finalization["audio_copy_committed"]!.GetValue<bool>());
+        Assert.Equal(!blockParent, finalization["parent_copy_committed"]!.GetValue<bool>());
         Assert.False(finalization["finalize_complete"]!.GetValue<bool>());
         Assert.True(finalization["cleanup_pending"]!.GetValue<bool>());
         Assert.Null(RecoveryNode(ready)["failure"]);
         Assert.Equal(["000100.opus", "000200.opus"], ConversionTestSupport.PartFiles(ready));
         Assert.Equal(8, Directory.GetFiles(Path.Combine(ready.WorkRoot, "native"), "*.mp3").Length);
 
-        byte[] innerBytes = File.ReadAllBytes(AudioCopy(ready));
+        byte[] committedBytes = File.ReadAllBytes(committed);
         Dictionary<string, (string Hash, DateTime Written)> partsBefore = PartState(ready);
-        Directory.Delete(ParentCopy(ready));
+        Directory.Delete(blocked);
 
         var encoder = new ScriptedOpusEncoder();
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: encoder);
@@ -52,48 +60,9 @@ public sealed class FinalizationRecoveryTests
 
         Assert.Equal(ConversionPhase.Finalized, reopened.ConversionStatus.Phase);
         Assert.Empty(encoder.Requests);
-        Assert.Equal(innerBytes, File.ReadAllBytes(AudioCopy(ready)));
-        Assert.True(File.Exists(ParentCopy(ready)));
-        Assert.Equal(innerBytes, File.ReadAllBytes(ParentCopy(ready)));
-        Assert.True(FinalizationOf(ready)["finalize_complete"]!.GetValue<bool>());
-        AssertPartsUnchanged(partsBefore, ready);
-    }
-
-    [Fact]
-    public async Task A_blocked_audio_copy_keeps_the_parent_copy_and_resume_writes_only_the_audio()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("finalize-audio-blocked");
-        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
-        Directory.CreateDirectory(Path.Combine(BooksParent(ready), Folder));
-        Directory.CreateDirectory(AudioCopy(ready));
-
-        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
-            () => ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait));
-
-        Assert.Equal(ConversionStage.Finalize, failure.Stage);
-        Assert.Equal(ConversionPhase.Failed, ready.Workflow.ConversionStatus.Phase);
-        Assert.True(Directory.Exists(AudioCopy(ready)));
-        Assert.True(File.Exists(ParentCopy(ready)));
-        JsonNode finalization = FinalizationOf(ready);
-        Assert.False(finalization["audio_copy_committed"]!.GetValue<bool>());
-        Assert.True(finalization["parent_copy_committed"]!.GetValue<bool>());
-        Assert.False(finalization["finalize_complete"]!.GetValue<bool>());
-        Assert.True(finalization["cleanup_pending"]!.GetValue<bool>());
-        Assert.Null(RecoveryNode(ready)["failure"]);
-
-        byte[] parentBytes = File.ReadAllBytes(ParentCopy(ready));
-        Dictionary<string, (string Hash, DateTime Written)> partsBefore = PartState(ready);
-        Directory.Delete(AudioCopy(ready));
-
-        var encoder = new ScriptedOpusEncoder();
-        BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: encoder);
-        await reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
-
-        Assert.Equal(ConversionPhase.Finalized, reopened.ConversionStatus.Phase);
-        Assert.Empty(encoder.Requests);
-        Assert.Equal(parentBytes, File.ReadAllBytes(ParentCopy(ready)));
-        Assert.True(File.Exists(AudioCopy(ready)));
-        Assert.Equal(parentBytes, File.ReadAllBytes(AudioCopy(ready)));
+        Assert.Equal(committedBytes, File.ReadAllBytes(committed));
+        Assert.True(File.Exists(blocked));
+        Assert.Equal(committedBytes, File.ReadAllBytes(blocked));
         Assert.True(FinalizationOf(ready)["finalize_complete"]!.GetValue<bool>());
         AssertPartsUnchanged(partsBefore, ready);
     }
@@ -116,6 +85,7 @@ public sealed class FinalizationRecoveryTests
         Assert.Contains("never overwritten", failure.Reason, StringComparison.Ordinal);
         Assert.Equal(foreign, File.ReadAllBytes(ParentCopy(ready)));
         JsonNode finalization = FinalizationOf(ready);
+        Assert.True(finalization["audio_copy_committed"]!.GetValue<bool>());
         Assert.False(finalization["parent_copy_committed"]!.GetValue<bool>());
         Assert.False(finalization["finalize_complete"]!.GetValue<bool>());
 
@@ -154,7 +124,8 @@ public sealed class FinalizationRecoveryTests
         }
 
         string otherId = "99999999-9999-4999-8999-999999999999";
-        string otherParent = Path.Combine(BooksParent(ready), $"ready--{otherId}.json");
+        string otherParent = BookOutput.ParentMetadataPath(
+            BooksParent(ready), BookOutput.FolderName("ready", otherId));
         Assert.NotEqual(ParentCopy(ready), otherParent);
         byte[] foreign = Encoding.UTF8.GetBytes("{\"foreign\":true}");
         File.WriteAllBytes(otherParent, foreign);
@@ -179,6 +150,7 @@ public sealed class FinalizationRecoveryTests
 
         Assert.Equal(ConversionPhase.Finalized, reopened.ConversionStatus.Phase);
         Assert.Empty(provider.Requests);
+        Assert.Equal(0, provider.CatalogCalls);
         byte[] metadata = File.ReadAllBytes(AudioCopy(ready));
         Assert.Equal(metadata, File.ReadAllBytes(ParentCopy(ready)));
         Assert.Equal(8, Directory.GetFiles(Path.Combine(ready.WorkRoot, "native"), "*.mp3").Length);
@@ -192,13 +164,13 @@ public sealed class FinalizationRecoveryTests
     private static string BooksParent(ReadyWorkflow ready) => Path.Combine(ready.DataRoot, "books");
 
     private static string AudioCopy(ReadyWorkflow ready) =>
-        Path.Combine(BooksParent(ready), Folder, $"{Folder}.json");
+        BookOutput.AudioMetadataPath(BooksParent(ready), Folder);
 
     private static string ParentCopy(ReadyWorkflow ready) =>
-        Path.Combine(BooksParent(ready), $"{Folder}.json");
+        BookOutput.ParentMetadataPath(BooksParent(ready), Folder);
 
     private static JsonNode RecoveryNode(ReadyWorkflow ready) =>
-        JsonNode.Parse(File.ReadAllBytes(Path.Combine(ready.WorkRoot, "recovery.json")))!;
+        ConversionTestSupport.ReadNode(Path.Combine(ready.WorkRoot, "recovery.json"));
 
     private static JsonNode FinalizationOf(ReadyWorkflow ready) => RecoveryNode(ready)["finalization"]!;
 

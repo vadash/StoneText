@@ -1,5 +1,3 @@
-using System.Security.Cryptography;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
@@ -76,13 +74,13 @@ public sealed class ConversionRecoveryTests
         string disagreement = Path.Combine(workParent, "33333333-3333-3333-3333-333333333333");
         CopyDirectory(reference.WorkRoot, disagreement);
         string disagreementSnapshotPath = Path.Combine(disagreement, "snapshot.json");
-        JsonNode snapshot = ReadNode(disagreementSnapshotPath);
+        JsonNode snapshot = ConversionTestSupport.ReadNode(disagreementSnapshotPath);
         snapshot["conversion_id"] = "33333333-3333-3333-3333-333333333333";
-        WriteJson(disagreementSnapshotPath, snapshot);
+        ConversionTestSupport.WriteJson(disagreementSnapshotPath, snapshot);
         string disagreementRecoveryPath = Path.Combine(disagreement, "recovery.json");
-        JsonNode recovery = ReadNode(disagreementRecoveryPath);
-        recovery["snapshot_sha256"] = Sha256Hex(File.ReadAllBytes(disagreementSnapshotPath));
-        WriteJson(disagreementRecoveryPath, recovery);
+        JsonNode recovery = ConversionTestSupport.ReadNode(disagreementRecoveryPath);
+        recovery["snapshot_sha256"] = ConversionTestSupport.Sha256Of(File.ReadAllBytes(disagreementSnapshotPath));
+        ConversionTestSupport.WriteJson(disagreementRecoveryPath, recovery);
 
         BookWorkflow reopened = ReadyWorkflow.Open(
             dataRoot,
@@ -127,18 +125,18 @@ public sealed class ConversionRecoveryTests
         string recoveryPath = Path.Combine(ready.WorkRoot, "recovery.json");
         byte[] goodRecovery = File.ReadAllBytes(recoveryPath);
 
-        JsonNode recovery = ReadNode(recoveryPath);
+        JsonNode recovery = ConversionTestSupport.ReadNode(recoveryPath);
         recovery["snapshot_sha256"] = new string('0', 64);
-        WriteJson(recoveryPath, recovery);
+        ConversionTestSupport.WriteJson(recoveryPath, recovery);
         BookWorkflow wrongHash = ReadyWorkflow.Open(dataRoot, IdleProvider());
         Assert.Null(wrongHash.UnfinishedConversion);
         Assert.False(wrongHash.HasUnfinishedConversion);
         Assert.True(File.Exists(recoveryPath));
 
         File.WriteAllBytes(recoveryPath, goodRecovery);
-        recovery = ReadNode(recoveryPath);
+        recovery = ConversionTestSupport.ReadNode(recoveryPath);
         recovery["conversion_id"] = "99999999-9999-9999-9999-999999999999";
-        WriteJson(recoveryPath, recovery);
+        ConversionTestSupport.WriteJson(recoveryPath, recovery);
         BookWorkflow wrongId = ReadyWorkflow.Open(dataRoot, IdleProvider());
         Assert.Null(wrongId.UnfinishedConversion);
         Assert.False(wrongId.HasUnfinishedConversion);
@@ -161,24 +159,24 @@ public sealed class ConversionRecoveryTests
         byte[] goodRecovery = File.ReadAllBytes(recoveryPath);
         string folder = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);
 
-        JsonNode recovery = ReadNode(recoveryPath);
+        JsonNode recovery = ConversionTestSupport.ReadNode(recoveryPath);
         recovery["finalization"]!["finalize_complete"] = false;
-        WriteJson(recoveryPath, recovery);
+        ConversionTestSupport.WriteJson(recoveryPath, recovery);
         BookWorkflow contradicted = ReadyWorkflow.Open(dataRoot, IdleProvider());
         Assert.Null(contradicted.UnfinishedConversion);
         Assert.True(File.Exists(recoveryPath));
 
         File.WriteAllBytes(recoveryPath, goodRecovery);
-        recovery = ReadNode(recoveryPath);
+        recovery = ConversionTestSupport.ReadNode(recoveryPath);
         recovery["finalization"]!["audio_metadata_path"] = $"books/elsewhere/{folder}.json";
-        WriteJson(recoveryPath, recovery);
+        ConversionTestSupport.WriteJson(recoveryPath, recovery);
         BookWorkflow wrongPath = ReadyWorkflow.Open(dataRoot, IdleProvider());
         Assert.Null(wrongPath.UnfinishedConversion);
 
         File.WriteAllBytes(recoveryPath, goodRecovery);
-        recovery = ReadNode(recoveryPath);
+        recovery = ConversionTestSupport.ReadNode(recoveryPath);
         recovery["finalization"]!["content_sha256"] = "";
-        WriteJson(recoveryPath, recovery);
+        ConversionTestSupport.WriteJson(recoveryPath, recovery);
         BookWorkflow noHash = ReadyWorkflow.Open(dataRoot, IdleProvider());
         Assert.Null(noHash.UnfinishedConversion);
 
@@ -202,11 +200,11 @@ public sealed class ConversionRecoveryTests
         File.WriteAllBytes(Path.Combine(native, "chunk-000003.mp3"), []);
 
         string recoveryPath = Path.Combine(ready.WorkRoot, "recovery.json");
-        JsonNode recovery = ReadNode(recoveryPath);
+        JsonNode recovery = ConversionTestSupport.ReadNode(recoveryPath);
         JsonArray chunks = recovery["chunks"]!.AsArray();
         chunks[4]!["input_fingerprint"] = new string('0', 64);
         chunks[5]!["content_sha256"] = new string('1', 64);
-        WriteJson(recoveryPath, recovery);
+        ConversionTestSupport.WriteJson(recoveryPath, recovery);
 
         File.WriteAllBytes(Path.Combine(native, "chunk-999999.mp3"), ConversionTestSupport.NativeFrames(1));
         File.WriteAllText(Path.Combine(native, "chunk-000006.json"), "{}");
@@ -228,13 +226,13 @@ public sealed class ConversionRecoveryTests
         Assert.Equal(8, Directory.GetFiles(native, "*.json").Length);
         Assert.Empty(Directory.GetFiles(ready.WorkRoot, "*.tmp", SearchOption.AllDirectories));
 
-        JsonNode final = ReadNode(recoveryPath);
+        JsonNode final = ConversionTestSupport.ReadNode(recoveryPath);
         string[] ids = final["chunks"]!.AsArray()
             .Select(chunk => chunk!["chunk_id"]!.GetValue<string>())
             .ToArray();
         Assert.Equal(Enumerable.Range(0, 8).Select(index => $"chunk-{index:D6}").ToArray(), ids);
         Assert.Null(final["failure"]);
-        Assert.Equal(Sha256Hex(File.ReadAllBytes(Path.Combine(ready.WorkRoot, "snapshot.json"))),
+        Assert.Equal(ConversionTestSupport.Sha256Of(File.ReadAllBytes(Path.Combine(ready.WorkRoot, "snapshot.json"))),
             final["snapshot_sha256"]!.GetValue<string>());
     }
 
@@ -262,7 +260,7 @@ public sealed class ConversionRecoveryTests
         await resume.WaitAsync(Wait);
 
         Assert.Equal(8, reopened.ConversionStatus.CompletedChunks);
-        JsonNode recovery = ReadNode(Path.Combine(ready.WorkRoot, "recovery.json"));
+        JsonNode recovery = ConversionTestSupport.ReadNode(Path.Combine(ready.WorkRoot, "recovery.json"));
         string[] ids = recovery["chunks"]!.AsArray()
             .Select(chunk => chunk!["chunk_id"]!.GetValue<string>())
             .ToArray();
@@ -369,7 +367,7 @@ public sealed class ConversionRecoveryTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory($"recovery-identity-{field}");
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
-        JsonNode snapshot = ReadNode(Path.Combine(ready.WorkRoot, "snapshot.json"));
+        JsonNode snapshot = ConversionTestSupport.ReadNode(Path.Combine(ready.WorkRoot, "snapshot.json"));
         JsonNode synthesis = snapshot["synthesis"]!;
         string package = synthesis["package_revision"]!.GetValue<string>();
         string profile = synthesis["profile"]!.GetValue<string>();
@@ -423,7 +421,7 @@ public sealed class ConversionRecoveryTests
         Assert.Empty(provider.Requests);
         string native = Path.Combine(ready.WorkRoot, "native");
         Assert.Equal(2, Directory.GetFiles(native, "*.mp3").Length);
-        JsonNode recovery = ReadNode(Path.Combine(ready.WorkRoot, "recovery.json"));
+        JsonNode recovery = ConversionTestSupport.ReadNode(Path.Combine(ready.WorkRoot, "recovery.json"));
         Assert.Equal(2, recovery["chunks"]!.AsArray().Count);
         Assert.Equal(ConversionPhase.Failed, reopened.ConversionStatus.Phase);
         Assert.True(reopened.IsConversionStarted);
@@ -507,7 +505,7 @@ public sealed class ConversionRecoveryTests
         Assert.Equal(3, Directory.GetFiles(native, "*.mp3").Length);
         Assert.True(File.Exists(Path.Combine(native, "chunk-000002.mp3")));
         Assert.False(File.Exists(Path.Combine(native, "chunk-000003.mp3")));
-        JsonNode recovery = ReadNode(Path.Combine(ready.WorkRoot, "recovery.json"));
+        JsonNode recovery = ConversionTestSupport.ReadNode(Path.Combine(ready.WorkRoot, "recovery.json"));
         Assert.Equal(3, recovery["chunks"]!.AsArray().Count);
         Assert.NotNull(reopened.UnfinishedConversion);
 
@@ -616,14 +614,14 @@ public sealed class ConversionRecoveryTests
         string secondRoot = Path.Combine(workParent, secondId);
         CopyDirectory(ready.WorkRoot, secondRoot);
         string secondSnapshot = Path.Combine(secondRoot, "snapshot.json");
-        JsonNode snapshot = ReadNode(secondSnapshot);
+        JsonNode snapshot = ConversionTestSupport.ReadNode(secondSnapshot);
         snapshot["conversion_id"] = secondId;
-        WriteJson(secondSnapshot, snapshot);
+        ConversionTestSupport.WriteJson(secondSnapshot, snapshot);
         string secondRecovery = Path.Combine(secondRoot, "recovery.json");
-        JsonNode recovery = ReadNode(secondRecovery);
+        JsonNode recovery = ConversionTestSupport.ReadNode(secondRecovery);
         recovery["conversion_id"] = secondId;
-        recovery["snapshot_sha256"] = Sha256Hex(File.ReadAllBytes(secondSnapshot));
-        WriteJson(secondRecovery, recovery);
+        recovery["snapshot_sha256"] = ConversionTestSupport.Sha256Of(File.ReadAllBytes(secondSnapshot));
+        ConversionTestSupport.WriteJson(secondRecovery, recovery);
 
         DateTime older = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(Path.Combine(ready.WorkRoot, "recovery.json"), older);
@@ -670,13 +668,6 @@ public sealed class ConversionRecoveryTests
 
     private static ScriptedProvider IdleProvider() => new(
         ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
-
-    private static JsonNode ReadNode(string path) => JsonNode.Parse(File.ReadAllBytes(path))!;
-
-    private static void WriteJson(string path, JsonNode node) =>
-        File.WriteAllText(path, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
-
-    private static string Sha256Hex(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
 
     private static void CopyDirectory(string source, string destination)
     {

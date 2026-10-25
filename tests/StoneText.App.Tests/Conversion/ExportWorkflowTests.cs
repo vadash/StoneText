@@ -211,6 +211,46 @@ public sealed class ExportWorkflowTests
     }
 
     [Fact]
+    public async Task A_cancelled_encode_commits_no_part_and_records_nothing()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("export-cancel-part");
+        string workRoot = Path.Combine(caseDirectory, "work");
+        Directory.CreateDirectory(workRoot);
+        string booksParent = Path.Combine(caseDirectory, "books");
+        var snapshot = SnapshotWithOnePartChapters("22222222-2222-4222-8222-222222222222", chapters: 1);
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+        var recovery = new ConversionRecoveryLedger(
+            Path.Combine(workRoot, "recovery.json"), snapshot.ConversionId, "snapshot-sha");
+        using var cancellation = new CancellationTokenSource();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var encoder = new ScriptedOpusEncoder
+        {
+            Handler = (request, _) =>
+            {
+                entered.TrySetResult();
+                Assert.True(release.Task.Wait(TimeSpan.FromSeconds(20)), "The encode gate was never released.");
+                return ScriptedOpusEncoder.WritePart(request, 1.0);
+            },
+        };
+        var export = new ConversionExportRun(
+            snapshot, plan, workRoot, booksParent, encoder, concurrency: 1, recovery, cancellation);
+        export.SeedCommitted(CommittedChunks(snapshot, durationSeconds: 1.0));
+
+        Task run = export.RunAsync();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
+        cancellation.Cancel();
+        release.SetResult();
+        await run.WaitAsync(TimeSpan.FromSeconds(30));
+
+        Assert.Null(export.Failure);
+        Assert.Equal(0, export.CompletedParts);
+        Assert.Empty(recovery.Parts);
+        Assert.Empty(Directory.GetFiles(export.BookDirectory, "*.opus"));
+        Assert.Empty(Directory.GetFiles(export.BookDirectory, "*.tmp"));
+    }
+
+    [Fact]
     public async Task A_crash_mid_encode_leaves_no_part_and_the_next_export_regenerates_partial_files()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("export-crash");

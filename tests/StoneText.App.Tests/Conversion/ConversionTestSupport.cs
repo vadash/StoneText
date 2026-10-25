@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
@@ -109,8 +110,15 @@ internal static class ConversionTestSupport
         SourceRevision: "fixture-catalog-1",
         RetrievedAt: DateTimeOffset.UnixEpoch);
 
-    public static string Sha256OfFile(string path) =>
-        Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+    public static string Sha256Of(byte[] bytes) => Convert.ToHexStringLower(SHA256.HashData(bytes));
+
+    public static string Sha256OfFile(string path) => Sha256Of(File.ReadAllBytes(path));
+
+    /// <summary>A work-tree JSON document, parsed whole so a test can edit one field and write it back.</summary>
+    public static JsonNode ReadNode(string path) => JsonNode.Parse(File.ReadAllBytes(path))!;
+
+    public static void WriteJson(string path, JsonNode node) =>
+        File.WriteAllText(path, node.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
 
     /// <summary>The exported part file names in this conversion's book folder, in name order.</summary>
     public static string[] PartFiles(ReadyWorkflow ready)
@@ -140,12 +148,12 @@ internal static class ConversionTestSupport
 }
 
 /// <summary>A provider whose catalog fails and which records any synthesis request it receives.</summary>
-internal sealed class FailingCatalogProvider(string message = "The voice catalog is unavailable.") : IEdgeSpeechProvider
+internal sealed class FailingCatalogProvider : IEdgeSpeechProvider
 {
     public List<EdgeSynthesisRequest> Requests { get; } = [];
 
     public EdgeCatalogResult Catalog(CancellationToken cancellation) =>
-        throw new EdgeFailedException(message, EdgeFailureKind.WorkerReported);
+        throw new EdgeFailedException("The voice catalog is unavailable.", EdgeFailureKind.WorkerReported);
 
     public EdgeSynthesisResult Synthesize(
         EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation)
@@ -165,6 +173,7 @@ internal sealed class ScriptedProvider(
 {
     private readonly List<EdgeSynthesisRequest> _requests = [];
 
+    private int _catalogCalls;
     private int _inFlight;
     private int _maxInFlight;
 
@@ -179,7 +188,14 @@ internal sealed class ScriptedProvider(
 
     public int MaxInFlight => Volatile.Read(ref _maxInFlight);
 
-    public EdgeCatalogResult Catalog(CancellationToken cancellation) => catalog;
+    /// <summary>How often the catalog was read; an offline resume proves this stays zero.</summary>
+    public int CatalogCalls => Volatile.Read(ref _catalogCalls);
+
+    public EdgeCatalogResult Catalog(CancellationToken cancellation)
+    {
+        Interlocked.Increment(ref _catalogCalls);
+        return catalog;
+    }
 
     public EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation)
     {
@@ -557,12 +573,14 @@ internal sealed class ReadyWorkflow
         string caseDirectory, int commits, int requestedConcurrency = 1)
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        static void WaitForRelease(Task gate) =>
+            Assert.True(gate.Wait(TimeSpan.FromSeconds(20)), "The interrupt gate was never released.");
         int calls = 0;
         var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, cancellation) =>
         {
             if (Interlocked.Increment(ref calls) > commits)
             {
-                release.Task.Wait();
+                WaitForRelease(release.Task);
                 cancellation.ThrowIfCancellationRequested();
                 throw new InvalidOperationException("A cancelled request never completes.");
             }
@@ -573,7 +591,7 @@ internal sealed class ReadyWorkflow
         {
             Handler = (request, _) =>
             {
-                release.Task.Wait();
+                WaitForRelease(release.Task);
                 return ScriptedOpusEncoder.WritePart(request, 0.25);
             },
         };
@@ -583,9 +601,18 @@ internal sealed class ReadyWorkflow
             report.Stage == "synthesizing" && report.CompletedChunks >= commits);
 
         Task run = ready.Workflow.StartConversionAsync(CancellationToken.None, progress);
-        await progress.Signalled.WaitAsync(TimeSpan.FromSeconds(20));
-        ready.Workflow.CancelConversion();
-        release.SetResult();
+        try
+        {
+            bool committed = await Task.WhenAny(progress.Signalled, Task.Delay(TimeSpan.FromSeconds(20)))
+                == progress.Signalled;
+            Assert.True(committed, $"{commits} chunks never committed before the interrupt timeout.");
+            ready.Workflow.CancelConversion();
+        }
+        finally
+        {
+            // A failed gate wait must not leave the run blocked on the release gate.
+            release.TrySetResult();
+        }
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => run.WaitAsync(TimeSpan.FromSeconds(20)));
 
