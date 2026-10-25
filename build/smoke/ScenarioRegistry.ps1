@@ -36,6 +36,7 @@ $script:ScenarioFiles = @(
     'EdgePreview.ps1'
     'CastingManual.ps1'
     'CastingAutomatic.ps1'
+    'ConversionRecovery.ps1'
 )
 
 function Get-SmokeRecordValue {
@@ -424,7 +425,7 @@ function Assert-SmokeSelfTestFailure {
     Proves the registry contract without a desktop or an application launch.
 
 .DESCRIPTION
-    Loads no desktop type and starts no process: checks the eleven loaded records, the fixed
+    Loads no desktop type and starts no process: checks the twelve loaded records, the fixed
     nine-key shape, record/file name equality, verdict coverage, scenario-file coverage,
     catalog order, All selection, named and unknown selection, help text, shape rejection, the
     moved opt-in scenario records and their worker jobs, and parent/worker job validation
@@ -436,11 +437,11 @@ function Assert-SmokeSelfTestFailure {
 function Invoke-SmokeScenarioRegistrySelfTest {
     $catalog = @(Get-SmokeScenarioCatalog)
     $records = @($catalog)
-    if ($records.Count -ne 11) {
-        throw "Registry self-test: expected 11 scenario records; found $($records.Count)."
+    if ($records.Count -ne 12) {
+        throw "Registry self-test: expected 12 scenario records; found $($records.Count)."
     }
-    if ($catalog.Count -ne 11) {
-        throw "Registry self-test: expected 11 catalog entries; found $($catalog.Count)."
+    if ($catalog.Count -ne 12) {
+        throw "Registry self-test: expected 12 catalog entries; found $($catalog.Count)."
     }
 
     $expectedKeys = @('Name', 'Description', 'OptIn', 'TimeoutSeconds', 'Prepare', 'ParentFlow',
@@ -482,7 +483,7 @@ function Invoke-SmokeScenarioRegistrySelfTest {
     $expectedOrder = @(
         'ConfigFailure', 'SecondCopy', 'CrashRelease', 'ImportInteraction', 'ContainerProbe',
         'BookAnalysis', 'AnalysisAssets', 'AnalysisInterrupt', 'EdgePreview', 'CastingManual',
-        'CastingAutomatic'
+        'CastingAutomatic', 'ConversionRecovery'
     )
     $actualOrder = @($catalog | ForEach-Object { [string]$_.Name })
     if (($actualOrder -join ',') -ne ($expectedOrder -join ',')) {
@@ -496,8 +497,8 @@ function Invoke-SmokeScenarioRegistrySelfTest {
         throw "Registry self-test: All selection '$($all -join ', ')' != expected '$($expectedAll -join ', ')'."
     }
     $optIns = @($catalog | Where-Object { $_.OptIn } | ForEach-Object { [string]$_.Name })
-    if ($optIns.Count -ne 4) {
-        throw "Registry self-test: expected 4 opt-in scenarios; found $($optIns.Count) ($($optIns -join ', '))."
+    if ($optIns.Count -ne 5) {
+        throw "Registry self-test: expected 5 opt-in scenarios; found $($optIns.Count) ($($optIns -join ', '))."
     }
     foreach ($optIn in $optIns) {
         if ($all -contains $optIn) {
@@ -526,6 +527,7 @@ function Invoke-SmokeScenarioRegistrySelfTest {
         @{ Name = 'EdgePreview'; TimeoutSeconds = 600; WorkerFields = @('AppDir', 'DataRoot', 'BookStem') }
         @{ Name = 'CastingManual'; TimeoutSeconds = 540; WorkerFields = @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile') }
         @{ Name = 'CastingAutomatic'; TimeoutSeconds = 540; WorkerFields = @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile') }
+        @{ Name = 'ConversionRecovery'; TimeoutSeconds = 540; WorkerFields = @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile', 'Phase', 'IntactChunkIds', 'DamagedChunkIds', 'MissingChunkIds', 'ProtectedPaths') }
     )
     foreach ($moved in $movedRecords) {
         $entry = @($catalog | Where-Object { $_.Name -eq $moved.Name })[0]

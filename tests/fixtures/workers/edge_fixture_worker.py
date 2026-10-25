@@ -8,10 +8,18 @@ diagnostic line to stderr; stdout carries protocol only.
 
 Modes:
   catalog-ok, catalog-outage,
-  synthesize-ok,
+  synthesize-ok, synthesize-mp3, synthesize-slow,
   fail-provider-unavailable, fail-voice-unusable, fail-invalid-request, fail-synthesis,
   fail-local-output,
-  cancel-real (a real asyncio task cancelled through the cancel op).
+  cancel-real (a real asyncio task cancelled through the cancel op),
+  mixed (catalog requests use catalog-ok; synthesize requests take the mode named in
+  smoke-synth-mode.txt, default synthesize-mp3).
+
+Synthesize control files read from this script's directory at each one-shot spawn, so the
+conversion-recovery smoke can change them between runs without rewording a command line:
+  smoke-synth-mode.txt     synthesize mode for the mixed mode
+  smoke-synth-delay-ms.txt sleep before writing the frames (default 0, synthesize-slow 4000)
+  smoke-synth-log.txt      when this file exists, each mp3-modes synthesis appends its chunk id
 """
 
 import asyncio
@@ -145,6 +153,63 @@ def write_native_audio(dest, frames, trailing=b""):
     return len(NATIVE_FRAME) * frames + len(trailing)
 
 
+SCRIPT_DIRECTORY = os.path.dirname(os.path.abspath(__file__))
+SYNTH_MODE_FILE = "smoke-synth-mode.txt"
+SYNTH_DELAY_FILE = "smoke-synth-delay-ms.txt"
+SYNTH_LOG_FILE = "smoke-synth-log.txt"
+MP3_MODES = ("synthesize-mp3", "synthesize-slow")
+
+
+def read_control(name):
+    """The control file's trimmed value, or "" when the file is absent or empty."""
+    path = os.path.join(SCRIPT_DIRECTORY, name)
+    if not os.path.exists(path):
+        return ""
+    with open(path, "r", encoding="ascii", errors="replace") as handle:
+        return handle.read().strip()
+
+
+def synth_delay_ms(default):
+    value = read_control(SYNTH_DELAY_FILE)
+    if not value:
+        return default
+    try:
+        return max(0, int(value))
+    except ValueError:
+        return default
+
+
+def chunk_id_of(dest):
+    """The chunk id of one synthesize destination.
+
+    The application asks for <chunkId>.mp3 and hands the worker that path plus a random
+    suffix ({path}.{guid}.tmp), so the chunk id is everything before the first dot.
+    """
+    return os.path.basename(dest or "").split(".", 1)[0]
+
+
+def log_synth_destination(dest):
+    # Only an existing log file is appended to: absent means the app and the worker tests see
+    # the unchanged fixture behavior, with no state created beside their own outputs.
+    path = os.path.join(SCRIPT_DIRECTORY, SYNTH_LOG_FILE)
+    if not os.path.exists(path):
+        return
+    with open(path, "a", encoding="ascii") as handle:
+        handle.write(chunk_id_of(dest) + "\n")
+
+
+def run_mp3_synthesis(stream, correlation_id, dest, mode):
+    delay = synth_delay_ms(4000 if mode == "synthesize-slow" else 0)
+    if delay > 0:
+        time.sleep(delay / 1000.0)
+    frames = 63
+    written = write_native_audio(dest, frames)
+    duration = frames * NATIVE_SAMPLES_PER_FRAME / NATIVE_SAMPLE_RATE
+    log_synth_destination(dest)
+    stream.send("done", correlation_id, result=dest, duration_seconds=duration, audio_bytes=written)
+    return 0
+
+
 def run_cancel_real(stream, correlation_id, request):
     """A genuinely running asyncio synthesize task cancelled through the real protocol path."""
     dest = request.get("dest")
@@ -201,6 +266,14 @@ def main():
     mode = sys.argv[sys.argv.index("--mode") + 1]
     print("fixture edge worker diagnostic: mode %s" % mode, file=sys.stderr)
 
+    # mixed serves both sides of the recovery smoke: catalog requests use catalog-ok, and the
+    # synthesize mode comes from the control file, so the same staged worker can synthesize
+    # slowly during the first run and quickly during a resume.
+    synth_mode = mode
+    if mode == "mixed":
+        synth_mode = read_control(SYNTH_MODE_FILE) or "synthesize-mp3"
+    print("fixture edge worker diagnostic: synthesize mode %s" % synth_mode, file=sys.stderr)
+
     stream = protocol.ProtocolStream()
 
     stream.send("started", "unknown")
@@ -210,7 +283,7 @@ def main():
     op = request.get("op")
     dest = request.get("dest")
 
-    if mode == "catalog-ok" and op == "catalog":
+    if mode in ("catalog-ok", "mixed") and op == "catalog":
         stream.send("done", correlation_id, result="catalog", voices=VOICES, source_revision=SOURCE_REVISION)
         return 0
 
@@ -224,30 +297,26 @@ def main():
         return 0
 
     if op == "synthesize":
-        if mode == "synthesize-ok":
+        if synth_mode == "synthesize-ok":
             os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
             with open(dest, "wb") as output:
                 output.write(b"ID3fixture-canned-audio" * 16)
             stream.send("done", correlation_id, result=dest, duration_seconds=1.5, audio_bytes=352)
             return 0
-        if mode == "synthesize-mp3":
-            frames = 63
-            written = write_native_audio(dest, frames)
-            duration = frames * NATIVE_SAMPLES_PER_FRAME / NATIVE_SAMPLE_RATE
-            stream.send("done", correlation_id, result=dest, duration_seconds=duration, audio_bytes=written)
-            return 0
-        if mode == "synthesize-empty":
+        if synth_mode in MP3_MODES:
+            return run_mp3_synthesis(stream, correlation_id, dest, synth_mode)
+        if synth_mode == "synthesize-empty":
             written = write_native_audio(dest, 0)
             stream.send("done", correlation_id, result=dest, duration_seconds=1.5, audio_bytes=written)
             return 0
-        if mode == "synthesize-partial":
+        if synth_mode == "synthesize-partial":
             written = write_native_audio(dest, 3, trailing=NATIVE_FRAME[:100])
             stream.send("done", correlation_id, result=dest, duration_seconds=0.2, audio_bytes=written)
             return 0
-        if mode in FAILURE_REASONS:
-            emit_synthesis_failure(stream, correlation_id, mode, dest)
+        if synth_mode in FAILURE_REASONS:
+            emit_synthesis_failure(stream, correlation_id, synth_mode, dest)
             return 0
-        if mode == "cancel-real":
+        if synth_mode == "cancel-real":
             return run_cancel_real(stream, correlation_id, request)
 
     print("fixture edge worker diagnostic: unknown mode/op %s/%s" % (mode, op), file=sys.stderr)

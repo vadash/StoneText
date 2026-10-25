@@ -354,14 +354,16 @@ function Start-StoneTextInContainer {
 }
 
 function Install-FixtureEdgeWorker {
-    # Shared by the CastingManual and CastingAutomatic scenarios: the deterministic fixture
+    # Shared by the casting and conversion-recovery scenarios: the deterministic fixture
     # edge worker is staged OVER the bundle's real worker script because the app hardcodes
     # that path and has no provider override seam. The scenario's catalog is therefore the
     # deterministic fixture, never the live Edge service. Returns the per-spawn control-file
     # path: the app launches the worker with no arguments, so a file read at each one-shot
     # spawn is the minimal deterministic way to flip catalog-ok / catalog-outage mid-session.
+    # -Mode selects the initial dispatcher mode; 'mixed' pairs catalog-ok with a synthesize
+    # mode read from the same folder's smoke-synth-mode.txt.
     # Test infrastructure only; product code untouched.
-    param([string]$AppDir)
+    param([string]$AppDir, [string]$Mode = 'catalog-ok')
     $edgeWorkerDir = Join-Path $AppDir 'workers/edge'
     $fixtureWorkerSource = Join-Path $repo 'tests/fixtures/workers/edge_fixture_worker.py'
     if (-not (Test-Path $fixtureWorkerSource)) { throw "fixture worker missing: $fixtureWorkerSource" }
@@ -369,10 +371,9 @@ function Install-FixtureEdgeWorker {
     @'
 """Smoke-only dispatcher over the deterministic fixture edge worker.
 
-Staged by the casting smoke scenarios (CastingManual, CastingAutomatic) in place of the
-production worker script: the application launches the worker with no arguments, so a mode
-control file read at each one-shot spawn is the deterministic catalog-ok / catalog-outage
-switch.
+Staged by the casting and conversion-recovery smoke scenarios in place of the production
+worker script: the application launches the worker with no arguments, so a mode control file
+read at each one-shot spawn is the deterministic catalog-ok / catalog-outage / mixed switch.
 """
 import os
 import runpy
@@ -387,7 +388,7 @@ sys.argv = [sys.argv[0], "--mode", _mode]
 runpy.run_path(os.path.join(_here, "edge_fixture_worker.py"), run_name="__main__")
 '@ | Set-Content -Path (Join-Path $edgeWorkerDir 'worker.py') -Encoding Ascii
     $modeFile = Join-Path $edgeWorkerDir 'smoke-mode.txt'
-    Set-Content -Path $modeFile -Value 'catalog-ok' -Encoding Ascii
+    Set-Content -Path $modeFile -Value $Mode -Encoding Ascii
     return $modeFile
 }
 

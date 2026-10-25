@@ -52,8 +52,15 @@
       - CastingManual, CastingAutomatic: DERIVED, not live recordings. Each needs a real
         BookNLP analysis of minutes-scale before the casting controls become reachable, so
         neither runs here. The samples mirror the exact worker step/field contract and the
-        parent observations (app exit code, orphan-worker pids, staged fixture-catalog
+        parent observations (app exit code, orphan worker pids, staged fixture-catalog
         presence), including the fixture worker's staged-over-the-bundle arrangement.
+      - ConversionRecovery: LIVE recording, captured from a passing run in this environment
+        (`-Scenario ConversionRecovery`, 2026-10-25). The file is the exact
+        scenario-ConversionRecovery.json that run wrote. The run needs a publish directory
+        and a real offline analysis, so the check suite loads the capture and never reruns
+        the scenario. Its catalog and synthesis are the deterministic fixture worker staged
+        over the bundle worker (the live Edge service was not exercised); its analysis is the
+        real bundled BookNLP worker offline.
     Do not present a derived sample as a live recording.
 
     Verdict functions live under build/verdicts, one family per file; this loader
@@ -79,6 +86,7 @@ $script:VerdictRegistry = [ordered]@{
     EdgePreview       = 'Invoke-EdgePreviewVerdict'
     CastingManual     = 'Invoke-CastingManualVerdict'
     CastingAutomatic  = 'Invoke-CastingAutomaticVerdict'
+    ConversionRecovery = 'Invoke-ConversionRecoveryVerdict'
 }
 
 <#
@@ -275,6 +283,7 @@ $script:VerdictMutations = [ordered]@{
     EdgePreview       = @{ Step = 'app-exit'; Field = 'exitCode'; Value = 1; Criterion = 'app-exit.exitCode' }
     CastingManual     = @{ Step = 'catalog-staging'; Field = 'modeFilePresent'; Value = $false; Criterion = 'catalog-staging.modeFilePresent' }
     CastingAutomatic  = @{ Step = 'catalog-staging'; Field = 'fixtureWorkerPresent'; Value = $false; Criterion = 'catalog-staging.fixtureWorkerPresent' }
+    ConversionRecovery = @{ Step = 'work-tree'; Field = 'abandonedTreePresent'; Value = $true; Criterion = 'work-tree.abandonedTreePresent' }
 }
 
 <#

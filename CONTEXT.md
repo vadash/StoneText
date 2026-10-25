@@ -15,7 +15,11 @@ The module that owns one book project's conversion work tree and its conversion 
 The fixed book text, chapter order, speaking roles, and voice choices for one conversion. Resuming uses the same snapshot rather than analyzing or casting the book again.
 
 **Conversion recovery**:
-Continuing unfinished speech synthesis and audio export while retaining valid completed work. It does not include resuming analysis or editing a finished audiobook.
+Continuing unfinished speech synthesis while retaining valid completed work. The conversion snapshot restores the book, cast, and voice choices, so the book is not analyzed or cast again, and committed audio is reused only after it validates against the snapshot. It does not include resuming analysis or editing a finished audiobook.
+
+**Conversion discard**:
+Deleting one unfinished conversion's owned work while keeping the source book, other books, custom voices, and finished audiobooks. It ends that conversion for good, so the book must be imported and analyzed again to try once more.
+_Avoid_: Delete book, cancel conversion
 
 **Exported book metadata**:
 The saved book and character information, aliases, and voice choices retained with a completed audiobook. A second copy outside its audio folder preserves that information if the audio folder is deleted.

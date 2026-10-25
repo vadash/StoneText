@@ -1,0 +1,480 @@
+﻿{
+    "ok":  true,
+    "steps":  [
+                  {
+                      "step":  "killed-app-exit",
+                      "exitCode":  -1,
+                      "killed":  true
+                  },
+                  {
+                      "step":  "straggler-workers",
+                      "pidsAfterKill":  [
+
+                                        ],
+                      "settledSeconds":  0.06,
+                      "orphanTemporaryFiles":  [
+                                                   "native/crash-leftover.tmp",
+                                                   "recovery.json.809301a4f1f54817aed9f8a7ef6f166a.tmp"
+                                               ]
+                  },
+                  {
+                      "ok":  true,
+                      "step":  "worker-start",
+                      "error":  null,
+                      "steps":  [
+                                    {
+                                        "step":  "import-button-invoked"
+                                    },
+                                    {
+                                        "name":  null,
+                                        "step":  "book-invoked"
+                                    },
+                                    {
+                                        "step":  "file-dialog-accepted"
+                                    },
+                                    {
+                                        "text":  "Not ready: Narrator, Unknown speaker",
+                                        "step":  "readiness-before-analysis"
+                                    },
+                                    {
+                                        "workers":  "216: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\runtime\\booknlp\\python.exe\" -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\workers\\booknlp\\worker.py\"",
+                                        "step":  "worker-python-running"
+                                    },
+                                    {
+                                        "count":  2,
+                                        "step":  "review-rows"
+                                    },
+                                    {
+                                        "rowsAfter":  1,
+                                        "step":  "review-merged"
+                                    },
+                                    {
+                                        "workerGone":  true,
+                                        "step":  "analysis-worker-gone"
+                                    },
+                                    {
+                                        "uiVoiceIds":  [
+                                                           "en-GB-RyanNeural",
+                                                           "en-US-AriaNeural",
+                                                           "en-GB-SoniaNeural"
+                                                       ],
+                                        "step":  "catalog-fresh"
+                                    },
+                                    {
+                                        "step":  "cast-roles",
+                                        "roleRowIds":  [
+                                                           "CastingRoleRow:narrator",
+                                                           "CastingRoleRow:unknown-speaker",
+                                                           "CastingRoleRow:0"
+                                                       ],
+                                        "characterRowId":  "CastingRoleRow:0"
+                                    },
+                                    {
+                                        "assignment":  "en-US-AriaNeural (edge)",
+                                        "step":  "narrator-assigned"
+                                    },
+                                    {
+                                        "assignment":  "en-GB-RyanNeural (edge)",
+                                        "step":  "unknown-assigned"
+                                    },
+                                    {
+                                        "assignment":  "en-AU-NatashaNeural (edge)",
+                                        "step":  "character-assigned"
+                                    },
+                                    {
+                                        "readinessText":  "The cast is ready.",
+                                        "step":  "cast-ready"
+                                    },
+                                    {
+                                        "step":  "synth-controls",
+                                        "mode":  "synthesize-slow",
+                                        "delayMs":  "4000"
+                                    },
+                                    {
+                                        "step":  "mid-synthesis",
+                                        "statusText":  "Synthesizing speech: 4 of 23 chunks committed. 2 synthesis request(s) in parallel.",
+                                        "committedCount":  4,
+                                        "committedIds":  [
+                                                             "chunk-000000",
+                                                             "chunk-000001",
+                                                             "chunk-000002",
+                                                             "chunk-000003"
+                                                         ]
+                                    },
+                                    {
+                                        "step":  "kill",
+                                        "killed":  true,
+                                        "committedCount":  4,
+                                        "committedIds":  [
+                                                             "chunk-000000",
+                                                             "chunk-000001",
+                                                             "chunk-000002",
+                                                             "chunk-000003"
+                                                         ],
+                                        "statusText":  "Synthesizing speech: 4 of 23 chunks committed. 2 synthesis request(s) in parallel."
+                                    }
+                                ]
+                  },
+                  {
+                      "step":  "damage",
+                      "conversionId":  "1ecc6473-bea7-408e-a18f-e28be3668935",
+                      "workTreeName":  "1ecc6473-bea7-408e-a18f-e28be3668935",
+                      "totalChunks":  23,
+                      "committedAtKill":  4,
+                      "damagedIds":  [
+                                         "chunk-000000",
+                                         "chunk-000001"
+                                     ],
+                      "intactIds":  [
+                                        "chunk-000002",
+                                        "chunk-000003"
+                                    ],
+                      "missingIds":  [
+                                         "chunk-000004",
+                                         "chunk-000005",
+                                         "chunk-000006",
+                                         "chunk-000007",
+                                         "chunk-000008",
+                                         "chunk-000009",
+                                         "chunk-000010",
+                                         "chunk-000011",
+                                         "chunk-000012",
+                                         "chunk-000013",
+                                         "chunk-000014",
+                                         "chunk-000015",
+                                         "chunk-000016",
+                                         "chunk-000017",
+                                         "chunk-000018",
+                                         "chunk-000019",
+                                         "chunk-000020",
+                                         "chunk-000021",
+                                         "chunk-000022"
+                                     ],
+                      "extraFiles":  [
+                                         "native/chunk-999999.mp3",
+                                         "native/chunk-999999.json",
+                                         "native/crash-leftover.tmp",
+                                         "recovery.json.809301a4f1f54817aed9f8a7ef6f166a.tmp"
+                                     ],
+                      "intactBefore":  [
+                                           {
+                                               "id":  "chunk-000002",
+                                               "bytes":  18144,
+                                               "sha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
+                                               "mtimeUtc":  "2026-10-25T14:42:30.3812685Z"
+                                           },
+                                           {
+                                               "id":  "chunk-000003",
+                                               "bytes":  18144,
+                                               "sha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
+                                               "mtimeUtc":  "2026-10-25T14:42:30.3892895Z"
+                                           }
+                                       ]
+                  },
+                  {
+                      "ok":  true,
+                      "step":  "worker-recover",
+                      "error":  null,
+                      "steps":  [
+                                    {
+                                        "step":  "offer-shown",
+                                        "notice":  "Unfinished conversion: \"casting-automatic.epub\" — 4 of 23 chunks committed. Resume continues only the missing chunks; Discard deletes only this conversion\u0027s working data.",
+                                        "noticeNamesBook":  true,
+                                        "importEnabled":  false,
+                                        "resumeButtonPresent":  true,
+                                        "discardButtonPresent":  true,
+                                        "workTreeName":  "1ecc6473-bea7-408e-a18f-e28be3668935",
+                                        "workTreeCount":  1
+                                    },
+                                    {
+                                        "step":  "initial-state",
+                                        "intact":  [
+                                                       {
+                                                           "id":  "chunk-000002",
+                                                           "exists":  true,
+                                                           "bytes":  18144,
+                                                           "sha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
+                                                           "mtimeUtc":  "2026-10-25T14:42:30.3812685Z"
+                                                       },
+                                                       {
+                                                           "id":  "chunk-000003",
+                                                           "exists":  true,
+                                                           "bytes":  18144,
+                                                           "sha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
+                                                           "mtimeUtc":  "2026-10-25T14:42:30.3892895Z"
+                                                       }
+                                                   ],
+                                        "damaged":  [
+                                                        {
+                                                            "id":  "chunk-000000",
+                                                            "exists":  false,
+                                                            "bytes":  0,
+                                                            "sha256":  ""
+                                                        },
+                                                        {
+                                                            "id":  "chunk-000001",
+                                                            "exists":  true,
+                                                            "bytes":  60,
+                                                            "sha256":  "50ce1bedc8b7239d217a4251e21d6e308a79ddbc640a78cd46380ab61c8e0624"
+                                                        }
+                                                    ],
+                                        "extras":  [
+                                                       {
+                                                           "relative":  "native/chunk-999999.mp3",
+                                                           "exists":  true
+                                                       },
+                                                       {
+                                                           "relative":  "native/chunk-999999.json",
+                                                           "exists":  true
+                                                       },
+                                                       {
+                                                           "relative":  "recovery.json.809301a4f1f54817aed9f8a7ef6f166a.tmp",
+                                                           "exists":  true
+                                                       },
+                                                       {
+                                                           "relative":  "native/crash-leftover.tmp",
+                                                           "exists":  true
+                                                       }
+                                                   ]
+                                    },
+                                    {
+                                        "step":  "resume-complete",
+                                        "statusText":  "Speech synthesis complete: 23 of 23 chunks committed. The book has not been exported or finalized.",
+                                        "recoveryChunkCount":  23,
+                                        "snapshotChunkCount":  23,
+                                        "failureRecorded":  false
+                                    },
+                                    {
+                                        "step":  "resume-files",
+                                        "intact":  [
+                                                       {
+                                                           "id":  "chunk-000002",
+                                                           "beforeSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
+                                                           "afterSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
+                                                           "beforeMtimeUtc":  "2026-10-25T14:42:30.3812685Z",
+                                                           "afterMtimeUtc":  "2026-10-25T14:42:30.3812685Z",
+                                                           "bytes":  18144
+                                                       },
+                                                       {
+                                                           "id":  "chunk-000003",
+                                                           "beforeSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
+                                                           "afterSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
+                                                           "beforeMtimeUtc":  "2026-10-25T14:42:30.3892895Z",
+                                                           "afterMtimeUtc":  "2026-10-25T14:42:30.3892895Z",
+                                                           "bytes":  18144
+                                                       }
+                                                   ],
+                                        "damaged":  [
+                                                        {
+                                                            "id":  "chunk-000000",
+                                                            "beforeExists":  false,
+                                                            "beforeBytes":  0,
+                                                            "beforeSha256":  "",
+                                                            "afterExists":  true,
+                                                            "afterBytes":  18144,
+                                                            "afterSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
+                                                            "afterMtimeUtc":  "2026-10-25T14:42:37.5295959Z"
+                                                        },
+                                                        {
+                                                            "id":  "chunk-000001",
+                                                            "beforeExists":  true,
+                                                            "beforeBytes":  60,
+                                                            "beforeSha256":  "50ce1bedc8b7239d217a4251e21d6e308a79ddbc640a78cd46380ab61c8e0624",
+                                                            "afterExists":  true,
+                                                            "afterBytes":  18144,
+                                                            "afterSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
+                                                            "afterMtimeUtc":  "2026-10-25T14:42:37.5265952Z"
+                                                        }
+                                                    ],
+                                        "extras":  [
+                                                       {
+                                                           "relative":  "native/chunk-999999.mp3",
+                                                           "exists":  false
+                                                       },
+                                                       {
+                                                           "relative":  "native/chunk-999999.json",
+                                                           "exists":  false
+                                                       },
+                                                       {
+                                                           "relative":  "recovery.json.809301a4f1f54817aed9f8a7ef6f166a.tmp",
+                                                           "exists":  false
+                                                       },
+                                                       {
+                                                           "relative":  "native/crash-leftover.tmp",
+                                                           "exists":  false
+                                                       }
+                                                   ]
+                                    },
+                                    {
+                                        "step":  "synth-log",
+                                        "lines":  [
+                                                      "chunk-000001",
+                                                      "chunk-000000",
+                                                      "chunk-000004",
+                                                      "chunk-000005",
+                                                      "chunk-000006",
+                                                      "chunk-000007",
+                                                      "chunk-000008",
+                                                      "chunk-000009",
+                                                      "chunk-000010",
+                                                      "chunk-000011",
+                                                      "chunk-000012",
+                                                      "chunk-000013",
+                                                      "chunk-000014",
+                                                      "chunk-000015",
+                                                      "chunk-000016",
+                                                      "chunk-000017",
+                                                      "chunk-000018",
+                                                      "chunk-000019",
+                                                      "chunk-000020",
+                                                      "chunk-000021",
+                                                      "chunk-000022"
+                                                  ],
+                                        "expectedIds":  [
+                                                            "chunk-000000",
+                                                            "chunk-000001",
+                                                            "chunk-000004",
+                                                            "chunk-000005",
+                                                            "chunk-000006",
+                                                            "chunk-000007",
+                                                            "chunk-000008",
+                                                            "chunk-000009",
+                                                            "chunk-000010",
+                                                            "chunk-000011",
+                                                            "chunk-000012",
+                                                            "chunk-000013",
+                                                            "chunk-000014",
+                                                            "chunk-000015",
+                                                            "chunk-000016",
+                                                            "chunk-000017",
+                                                            "chunk-000018",
+                                                            "chunk-000019",
+                                                            "chunk-000020",
+                                                            "chunk-000021",
+                                                            "chunk-000022"
+                                                        ],
+                                        "intactIds":  [
+                                                          "chunk-000002",
+                                                          "chunk-000003"
+                                                      ]
+                                    },
+                                    {
+                                        "step":  "discard",
+                                        "workTreeGone":  true,
+                                        "noticeGone":  true,
+                                        "importEnabled":  true,
+                                        "workTreeName":  "1ecc6473-bea7-408e-a18f-e28be3668935",
+                                        "protectedPaths":  [
+                                                               {
+                                                                   "relative":  "custom-voices/pack.bin",
+                                                                   "exists":  true,
+                                                                   "bytes":  52
+                                                               },
+                                                               {
+                                                                   "relative":  "work/keep-out/notes.txt",
+                                                                   "exists":  true,
+                                                                   "bytes":  53
+                                                               },
+                                                               {
+                                                                   "relative":  "output/recovery-book--x/audio.opus",
+                                                                   "exists":  true,
+                                                                   "bytes":  64
+                                                               },
+                                                               {
+                                                                   "relative":  "output/recovery-book--x.json",
+                                                                   "exists":  true,
+                                                                   "bytes":  58
+                                                               }
+                                                           ],
+                                        "remainingWorkTrees":  [
+
+                                                               ]
+                                    },
+                                    {
+                                        "step":  "import-button-invoked"
+                                    },
+                                    {
+                                        "name":  null,
+                                        "step":  "book-invoked"
+                                    },
+                                    {
+                                        "step":  "file-dialog-accepted"
+                                    },
+                                    {
+                                        "step":  "post-import",
+                                        "rows":  2,
+                                        "names":  [
+                                                      "1: Text/ch01.xhtml",
+                                                      "2: Text/ch02.xhtml"
+                                                  ],
+                                        "workTrees":  [
+                                                          "43fb8647-3cb3-4681-bcc3-58251bbd622d",
+                                                          "keep-out"
+                                                      ]
+                                    },
+                                    {
+                                        "step":  "window-closed"
+                                    }
+                                ]
+                  },
+                  {
+                      "exitCode":  0,
+                      "step":  "app-exit"
+                  },
+                  {
+                      "paths":  [
+                                    {
+                                        "relative":  "custom-voices/pack.bin",
+                                        "exists":  true,
+                                        "bytes":  52,
+                                        "sha256":  "da218dc29f9534b69787ba20d36028f74f5c5cf1f47c6f4d39dec7fba842e74a",
+                                        "matchesSeed":  true
+                                    },
+                                    {
+                                        "relative":  "work/keep-out/notes.txt",
+                                        "exists":  true,
+                                        "bytes":  53,
+                                        "sha256":  "d7a9dc13150db0bc2ceed77406b1e91c844070b2b9e4b9fbe8c5ba0428e88950",
+                                        "matchesSeed":  true
+                                    },
+                                    {
+                                        "relative":  "output/recovery-book--x/audio.opus",
+                                        "exists":  true,
+                                        "bytes":  64,
+                                        "sha256":  "eca42eed3a5006008be3041545cc93168dff2dc96c966bbc873526225889cc0c",
+                                        "matchesSeed":  true
+                                    },
+                                    {
+                                        "relative":  "output/recovery-book--x.json",
+                                        "exists":  true,
+                                        "bytes":  58,
+                                        "sha256":  "8cab597e598d9665549b53b193e011f37a24d8f0319aa8ca9153ffd9275541ff",
+                                        "matchesSeed":  true
+                                    }
+                                ],
+                      "step":  "protected-after"
+                  },
+                  {
+                      "pids":  [
+
+                               ],
+                      "step":  "orphan-workers"
+                  },
+                  {
+                      "step":  "catalog-staging",
+                      "fixtureWorkerPresent":  true,
+                      "modeFilePresent":  true,
+                      "synthModeFilePresent":  true,
+                      "mode":  "mixed",
+                      "synthModeFile":  "synthesize-mp3",
+                      "synthDelayMs":  "0"
+                  },
+                  {
+                      "step":  "work-tree",
+                      "abandonedTreePresent":  false,
+                      "remainingWorkTrees":  [
+
+                                             ]
+                  }
+              ]
+}
