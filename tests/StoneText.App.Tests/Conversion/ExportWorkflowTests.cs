@@ -166,16 +166,26 @@ public sealed class ExportWorkflowTests
     public async Task An_export_failure_names_the_chapter_and_part_and_keeps_completed_work()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("export-failure");
+        // Parts export concurrently and a failure stops new export work, so the failing part
+        // waits for the sibling part to be committed. "Completed work stays" is then a fixed
+        // precondition instead of a race between the failure and the sibling's first encode.
+        var completedPart = new CollectingProgress(report => report.CompletedParts >= 1);
         var encoder = new ScriptedOpusEncoder
         {
-            Handler = (request, _) => request.Title == "000200"
-                ? throw new OpusEncodingException("The encoder could not finish this part.")
-                : WriteMeasured(request),
+            Handler = (request, _) =>
+            {
+                if (request.Title != "000200")
+                    return WriteMeasured(request);
+                Assert.True(
+                    completedPart.Signalled.Wait(TimeSpan.FromSeconds(20)),
+                    "The sibling part never committed before the failing part ran.");
+                throw new OpusEncodingException("The encoder could not finish this part.");
+            },
         };
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted(), encoder: encoder);
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
-            () => ready.Workflow.StartConversionAsync(CancellationToken.None));
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None, completedPart));
 
         Assert.Equal(ConversionStage.Export, failure.Stage);
         Assert.Equal(1, failure.ChapterSpineIndex);
@@ -187,7 +197,9 @@ public sealed class ExportWorkflowTests
         Assert.Equal(ConversionPhase.Failed, status.Phase);
         Assert.Equal(ConversionStage.Export, status.Failure!.Stage);
         Assert.Equal("000200.opus", status.Failure.PartFileName);
-        Assert.Equal(2, encoder.Requests.Count);
+        Assert.Equal(
+            ["000100", "000200"],
+            encoder.Requests.Select(request => request.Title).Order(StringComparer.Ordinal));
 
         Assert.Equal(["000100.opus"], PartFiles(ready));
         Assert.Single(RecoveryParts(ready));
