@@ -1,0 +1,260 @@
+using StoneText.App.Conversion;
+using StoneText.App.Workspace;
+using Xunit;
+
+namespace StoneText.App.Tests.Conversion;
+
+/// <summary>
+/// The fixed part-plan policy: the exact 54,000-character formula and its acceptance edges,
+/// contiguous chunk groups that never cut a chunk, empty-speech chapters that produce no part
+/// and consume no number, the numeric naming/allocation scheme including >100-part overflow and
+/// whole-book widened padding, and the frozen-policy gate.
+/// </summary>
+public sealed class ChapterPartPlannerTests
+{
+    [Theory]
+    [InlineData(54_000, 30, new[] { 30 })]
+    [InlineData(54_001, 31, new[] { 16, 15 })]
+    [InlineData(72_000, 40, new[] { 20, 20 })]
+    [InlineData(112_500, 63, new[] { 21, 21, 21 })]
+    public void Part_count_edges_follow_the_fixed_54k_formula(long characters, int chunks, int[] expectedSizes)
+    {
+        ConversionSnapshot snapshot = Snapshot(
+            [Chapter(0)],
+            ChunksAcross(0, chunks, characters));
+
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+
+        Assert.Single(plan.Chapters);
+        Assert.Equal(expectedSizes, plan.Chapters[0].Parts.Select(part => part.Chunks.Count).ToArray());
+        Assert.Equal(expectedSizes.Length, plan.Parts.Count);
+        Assert.Equal(characters, plan.Chapters[0].CharacterCount);
+    }
+
+    [Fact]
+    public void Groups_are_contiguous_cover_every_chunk_once_and_differ_by_at_most_one()
+    {
+        const int chunkCount = 1_000;
+        ConversionSnapshot snapshot = Snapshot(
+            [Chapter(0)],
+            ChunksAcross(0, chunkCount, 3_000_000));
+
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+
+        int[] chunks = plan.Parts.SelectMany(part => part.Chunks).Select(chunk => chunk.Index).ToArray();
+        Assert.Equal(Enumerable.Range(0, chunkCount), chunks);
+        Assert.Equal(56, plan.Parts.Count);
+        int shortest = plan.Parts.Min(part => part.Chunks.Count);
+        int longest = plan.Parts.Max(part => part.Chunks.Count);
+        Assert.Equal(1, longest - shortest);
+        for (int index = 1; index < plan.Parts.Count; index++)
+        {
+            SnapshotChunk previous = plan.Parts[index - 1].Chunks[^1];
+            SnapshotChunk next = plan.Parts[index].Chunks[0];
+            Assert.Equal(previous.Index + 1, next.Index);
+            Assert.Equal(previous.ChapterSpineIndex, next.ChapterSpineIndex);
+        }
+    }
+
+    [Fact]
+    public void An_oversized_single_chunk_stays_one_intact_part()
+    {
+        ConversionSnapshot snapshot = Snapshot(
+            [Chapter(0)],
+            [Chunk(0, 0, 200_000)]);
+
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+
+        PlannedPart part = Assert.Single(plan.Parts);
+        Assert.Equal([0], part.Chunks.Select(chunk => chunk.Index).ToArray());
+        Assert.Equal("000100", part.FileStem);
+    }
+
+    [Fact]
+    public void Empty_speech_chapters_produce_no_part_and_consume_no_number()
+    {
+        ConversionSnapshot snapshot = Snapshot(
+            [Chapter(0), Chapter(1), Chapter(2), Chapter(3)],
+            [Chunk(0, 1, 100), Chunk(1, 3, 100)]);
+
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+
+        Assert.Equal([1, 3], plan.Chapters.Select(chapter => chapter.SpineIndex).ToArray());
+        Assert.Equal(["000100.opus", "000200.opus"], plan.Parts.Select(part => part.FileName).ToArray());
+        Assert.DoesNotContain(plan.Chapters, chapter => chapter.SpineIndex is 0 or 2);
+    }
+
+    [Fact]
+    public void A_split_chapter_increments_its_parts_and_the_next_chapter_still_starts_at_its_hundred_block()
+    {
+        ConversionSnapshot snapshot = Snapshot(
+            [Chapter(0), Chapter(1)],
+            [
+                .. ChunksAcross(0, 3, 3 * ChapterPartPlanner.PlanningCharactersPerPart),
+                Chunk(3, 1, 100),
+            ]);
+
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+
+        Assert.Equal(["000100.opus", "000101.opus", "000102.opus", "000200.opus"],
+            plan.Parts.Select(part => part.FileName).ToArray());
+        Assert.Equal([1, 2, 3, 4], plan.Parts.Select(part => part.TrackNumber).ToArray());
+        Assert.Equal("000100", plan.Parts[0].FileStem);
+    }
+
+    [Fact]
+    public void A_chapter_beyond_one_hundred_parts_keeps_incrementing_and_the_next_starts_at_the_next_hundred()
+    {
+        int partCount = 101;
+        ConversionSnapshot snapshot = Snapshot(
+            [Chapter(0), Chapter(1)],
+            [
+                .. ChunksAcross(0, partCount, (long)partCount * ChapterPartPlanner.PlanningCharactersPerPart),
+                Chunk(partCount, 1, 100),
+            ]);
+
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+
+        Assert.Equal(partCount + 1, plan.Parts.Count);
+        Assert.Equal("000100", plan.Parts[0].FileStem);
+        Assert.Equal("000200", plan.Parts[partCount - 1].FileStem);
+        Assert.Equal("000300", plan.Parts[^1].FileStem);
+        Assert.Equal(plan.Parts.Count, plan.Parts.Select(part => part.FileName).Distinct().Count());
+    }
+
+    [Fact]
+    public void Padding_widens_the_whole_book_beyond_six_digits_so_lexical_order_stays_numeric()
+    {
+        const int chapters = 10_000;
+        var snapshot = Snapshot(
+            Enumerable.Range(0, chapters).Select(Chapter).ToArray(),
+            Enumerable.Range(0, chapters).Select(index => Chunk(index, index, 10)).ToArray());
+
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+
+        Assert.Equal(7, plan.NamingWidth);
+        Assert.All(plan.Parts, part => Assert.Equal(7, part.FileStem.Length));
+        Assert.Equal("0000100", plan.Parts[0].FileStem);
+        Assert.Equal("1000000", plan.Parts[^1].FileStem);
+
+        string[] lexical = plan.Parts.Select(part => part.FileStem).OrderBy(stem => stem, StringComparer.Ordinal).ToArray();
+        string[] numeric = plan.Parts.OrderBy(part => part.FileNumber).Select(part => part.FileStem).ToArray();
+        Assert.Equal(numeric, lexical);
+    }
+
+    [Fact]
+    public void The_plan_is_independent_of_chunk_input_order()
+    {
+        SnapshotChunk[] chunks = ChunksAcross(0, 40, 72_000);
+        ConversionSnapshot ordered = Snapshot([Chapter(0)], chunks);
+        ConversionSnapshot reversed = Snapshot([Chapter(0)], chunks.Reverse().ToArray());
+
+        PartPlan first = ChapterPartPlanner.Plan(ordered);
+        PartPlan second = ChapterPartPlanner.Plan(reversed);
+
+        Assert.Equal(
+            first.Parts.Select(part => (part.FileName, string.Join(",", part.Chunks.Select(chunk => chunk.Index)))),
+            second.Parts.Select(part => (part.FileName, string.Join(",", part.Chunks.Select(chunk => chunk.Index)))));
+    }
+
+    [Fact]
+    public void GroupSizes_rejects_more_parts_than_chunks()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(() => ChapterPartPlanner.GroupSizes(2, 3));
+    }
+
+    [Fact]
+    public void The_frozen_policy_gate_rejects_every_out_of_range_value_and_names_it()
+    {
+        SnapshotOutputPolicy valid = DefaultPolicy();
+        OpusExportPolicy.RequireValid(valid);
+        Assert.Equal("ogg_opus/vbr/mono/48000bps/level-7/numeric-6-100", OpusExportPolicy.Identity(valid));
+
+        AssertPolicyRejected(valid with { NominalBitrateBps = 499 }, "nominal bitrate");
+        AssertPolicyRejected(valid with { NominalBitrateBps = 256_001 }, "nominal bitrate");
+        AssertPolicyRejected(valid with { CompressionLevel = -1 }, "compression level");
+        AssertPolicyRejected(valid with { CompressionLevel = 11 }, "compression level");
+        AssertPolicyRejected(valid with { Container = "mp4" }, "container");
+        AssertPolicyRejected(valid with { RateControl = "cbr" }, "rate control");
+        AssertPolicyRejected(valid with { Channels = "stereo" }, "channel layout");
+        AssertPolicyRejected(valid with { Naming = valid.Naming with { Scheme = "titled" } }, "naming scheme");
+        AssertPolicyRejected(valid with { Naming = valid.Naming with { Width = 5 } }, "naming width");
+        AssertPolicyRejected(valid with { Naming = valid.Naming with { ChapterStep = 50 } }, "chapter step");
+
+        // Boundary values stay valid: the mono wrapper accepts 500 and 256,000 bit/s and 0-10.
+        OpusExportPolicy.RequireValid(valid with { NominalBitrateBps = 500, CompressionLevel = 0 });
+        OpusExportPolicy.RequireValid(valid with { NominalBitrateBps = 256_000, CompressionLevel = 10 });
+    }
+
+    [Fact]
+    public void The_book_folder_is_the_safe_stem_plus_the_conversion_identity()
+    {
+        string books = BookOutput.BooksParent(@"C:\DATA");
+        Assert.Equal(Path.Combine(@"C:\DATA", "books"), books);
+        string directory = BookOutput.DirectoryFor(books, "my book", "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f");
+        Assert.Equal(
+            Path.Combine(books, "my book--0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f"),
+            directory);
+        Assert.Equal(
+            "books/my book--0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f/000100.opus",
+            BookOutput.RelativeAudioPath(Path.GetFileName(directory), "000100.opus"));
+        Assert.Throws<InvalidOperationException>(() =>
+            BookOutput.FolderName("book", "../escape"));
+    }
+
+    private static void AssertPolicyRejected(SnapshotOutputPolicy policy, string field)
+    {
+        InvalidOutputPolicyException failure =
+            Assert.Throws<InvalidOutputPolicyException>(() => OpusExportPolicy.RequireValid(policy));
+        Assert.Contains(field, failure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("not re-encoded", failure.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    internal static SnapshotChapter Chapter(int spine) => new(spine, $"Text/ch{spine:D2}.xhtml", $"Chapter {spine}", true);
+
+    internal static SnapshotChunk Chunk(int index, int spine, int characters, char fill = 'a') =>
+        new(index, $"chunk-{index:D6}", spine, "narrator", new string(fill, characters), $"sha-{index}");
+
+    /// <summary>Chunks whose texts total exactly the requested character count.</summary>
+    internal static SnapshotChunk[] ChunksAcross(int spine, int count, long characters)
+    {
+        long baseLength = characters / count;
+        long remainder = characters % count;
+        var chunks = new SnapshotChunk[count];
+        for (int index = 0; index < count; index++)
+        {
+            int length = checked((int)(baseLength + (index < remainder ? 1 : 0)));
+            chunks[index] = Chunk(index, spine, length);
+        }
+        return chunks;
+    }
+
+    internal static SnapshotOutputPolicy DefaultPolicy()
+    {
+        OutputPolicy created = OutputPolicy.Create(48000, 7);
+        return new SnapshotOutputPolicy(
+            created.Container,
+            created.RateControl,
+            created.Channels,
+            created.NominalBitrateBps,
+            created.CompressionLevel,
+            new SnapshotNaming(created.NamingScheme, created.NamingWidth, created.ChapterStep));
+    }
+
+    internal static ConversionSnapshot Snapshot(
+        IReadOnlyList<SnapshotChapter> chapters,
+        IReadOnlyList<SnapshotChunk> chunks,
+        SnapshotOutputPolicy? policy = null) =>
+        new(
+            ConversionSnapshot.CurrentSchemaVersion,
+            "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f",
+            new SnapshotBook("book.epub", "book", "source-sha"),
+            new SnapshotRevisions("e", "a", "m", "c", "cast", "profile", "package", "runtime"),
+            chapters,
+            chunks,
+            [],
+            [],
+            new SnapshotAccents(Us: true, Uk: true, Other: false),
+            new SnapshotSynthesis("edge", 2000, 2, 2, false, "provider-defaults", "mp3", 24000, 1, 96000, "profile", "package", "runtime"),
+            policy ?? DefaultPolicy());
+}

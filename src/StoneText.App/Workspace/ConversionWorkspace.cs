@@ -26,6 +26,9 @@ internal sealed class ConversionWorkspace
     /// to delete anything outside one direct child of it.</summary>
     public string WorkParent => Path.Combine(_dataRoot, "work");
 
+    /// <summary>The folder holding finished audiobooks: <c>&lt;DATA&gt;/books/</c>.</summary>
+    public string BooksParent => BookOutput.BooksParent(_dataRoot);
+
     /// <summary>Raised on the disposing thread once a started analysis run has fully settled.</summary>
     public event Action? AnalysisSettled;
 
