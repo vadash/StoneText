@@ -216,7 +216,6 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
         $fixtureWorkerPresent = Test-Path (Join-Path $edgeWorkerDir 'edge_fixture_worker.py')
         $modeFilePresent = Test-Path $modeFile
         $synthModeFilePresent = Test-Path $fixture.SynthModeFile
-        $synthLogFilePresent = Test-Path $fixture.SynthLogFile
 
         # Observations only; the pure verdict decides the scenario.
         $steps = New-EvidenceStepList

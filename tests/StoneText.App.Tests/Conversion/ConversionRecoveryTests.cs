@@ -324,6 +324,8 @@ public sealed class ConversionRecoveryTests
     [InlineData("package")]
     [InlineData("profile")]
     [InlineData("runtime")]
+    [InlineData("provider")]
+    [InlineData("chunk-limit")]
     public async Task A_resumed_run_stops_on_a_changed_audio_identity_and_keeps_committed_chunks(string field)
     {
         string caseDirectory = WorkPaths.NewCaseDirectory($"recovery-identity-{field}");
@@ -344,8 +346,8 @@ public sealed class ConversionRecoveryTests
         else
         {
             identitySource = () => new SynthesisIdentity(
-                "edge",
-                chunkLimit,
+                field == "provider" ? "other-provider" : "edge",
+                field == "chunk-limit" ? chunkLimit + 1 : chunkLimit,
                 field == "profile" ? "mp3/changed-profile" : profile,
                 package,
                 field == "runtime" ? "sha256:changed-runtime" : runtime,
@@ -366,13 +368,17 @@ public sealed class ConversionRecoveryTests
         {
             "package" => "package_revision",
             "profile" => "output_profile",
-            _ => "runtime_revision",
+            "runtime" => "runtime_revision",
+            "provider" => "provider_id",
+            _ => "chunk_limit_characters",
         }, failure.Reason, StringComparison.Ordinal);
         Assert.Contains(field switch
         {
             "package" => "changed-catalog",
             "profile" => "mp3/changed-profile",
-            _ => "sha256:changed-runtime",
+            "runtime" => "sha256:changed-runtime",
+            "provider" => "other-provider",
+            _ => (chunkLimit + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
         }, failure.Reason, StringComparison.Ordinal);
         Assert.Contains("restore", failure.Reason, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(provider.Requests);
