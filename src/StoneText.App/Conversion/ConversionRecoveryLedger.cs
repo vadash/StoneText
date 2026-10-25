@@ -86,7 +86,9 @@ internal sealed class ConversionRecoveryLedger
 
     /// <summary>
     /// The durable finalization outcome as last recorded, or null before the first attempt. A
-    /// resumed finalization reads this to tell its own earlier metadata copy from a foreign file.
+    /// resumed finalization keeps the recorded content hash only as record-keeping; whether an
+    /// existing metadata copy is this conversion's own is decided by the conversion id inside the
+    /// parsed document, not by that hash.
     /// </summary>
     public RecoveryFinalization? Finalization
     {

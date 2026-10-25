@@ -309,6 +309,93 @@ public sealed class FinalizationRecoveryTests
         Assert.Equal(durationBefore + 0.05, PartDuration(audioCopy, "000100.opus"), 9);
     }
 
+    [Fact]
+    public async Task A_second_reencode_generation_still_recognizes_the_conversions_own_stale_metadata()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("finalize-own-stale-second-generation");
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
+        // The parent copy path is a directory, so the start run fails after the inner copy commits.
+        Directory.CreateDirectory(ParentCopy(ready));
+
+        ConversionFailedException blocked = await Assert.ThrowsAsync<ConversionFailedException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait));
+
+        Assert.Equal(ConversionStage.Finalize, blocked.Stage);
+        byte[] first = File.ReadAllBytes(AudioCopy(ready));
+        Assert.Equal(
+            ConversionTestSupport.Sha256Of(first),
+            FinalizationOf(ready)["content_sha256"]!.GetValue<string>());
+        double firstPartBefore = PartDuration(first, "000100.opus");
+        double secondPartBefore = PartDuration(first, "000200.opus");
+        string folder = Path.Combine(BooksParent(ready), Folder);
+
+        // First re-encode generation: part A measures 0.05 s longer, so the rebuilt metadata
+        // differs from the copy the start attempt committed while the parent copy stays blocked.
+        File.WriteAllBytes(Path.Combine(folder, "000100.opus"), Encoding.UTF8.GetBytes("corrupt part A"));
+        Directory.CreateDirectory(ParentCopy(ready));
+        var firstEncoder = new ScriptedOpusEncoder
+        {
+            Handler = (request, cancellation) => ScriptedOpusEncoder.WritePart(
+                request,
+                request.SourceAudioPaths.Sum(path => NativeMp3Audio.Measure(path).DurationSeconds) + 0.05),
+        };
+        BookWorkflow firstResume = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: firstEncoder);
+        ConversionFailedException stillBlocked = await Assert.ThrowsAsync<ConversionFailedException>(
+            () => firstResume.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait));
+
+        Assert.Equal(ConversionStage.Finalize, stillBlocked.Stage);
+        Assert.Single(firstEncoder.Requests);
+        Assert.Equal("000100", firstEncoder.Requests[0].Title);
+        byte[] second = File.ReadAllBytes(AudioCopy(ready));
+        Assert.NotEqual(first, second);
+        JsonNode intermediate = FinalizationOf(ready);
+        Assert.False(intermediate["finalize_complete"]!.GetValue<bool>());
+        Assert.True(intermediate["audio_copy_committed"]!.GetValue<bool>());
+        Assert.False(intermediate["parent_copy_committed"]!.GetValue<bool>());
+        // The intermediate record still carries the first attempt's hash. Ownership must not
+        // depend on it: the inner copy is now a generation no recorded hash names.
+        Assert.Equal(
+            ConversionTestSupport.Sha256Of(first),
+            intermediate["content_sha256"]!.GetValue<string>());
+        Assert.Equal(firstPartBefore + 0.05, PartDuration(second, "000100.opus"), 9);
+
+        // Second re-encode generation: part B measures 0.10 s longer, and the unblocked resume
+        // must replace the H2 inner copy because its parsed document names this conversion.
+        File.WriteAllBytes(Path.Combine(folder, "000200.opus"), Encoding.UTF8.GetBytes("corrupt part B"));
+        Directory.Delete(ParentCopy(ready));
+        var secondEncoder = new ScriptedOpusEncoder
+        {
+            Handler = (request, cancellation) => ScriptedOpusEncoder.WritePart(
+                request,
+                request.SourceAudioPaths.Sum(path => NativeMp3Audio.Measure(path).DurationSeconds) + 0.10),
+        };
+        BookWorkflow secondResume = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: secondEncoder);
+        ConversionFailedException? resumedFailure = null;
+        try
+        {
+            await secondResume.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
+        }
+        catch (ConversionFailedException failure)
+        {
+            resumedFailure = failure;
+        }
+
+        Assert.Null(resumedFailure);
+        Assert.Equal(ConversionPhase.Finalized, secondResume.ConversionStatus.Phase);
+        Assert.Single(secondEncoder.Requests);
+        Assert.Equal("000200", secondEncoder.Requests[0].Title);
+        byte[] audioCopy = File.ReadAllBytes(AudioCopy(ready));
+        byte[] parentCopy = File.ReadAllBytes(ParentCopy(ready));
+        Assert.Equal(audioCopy, parentCopy);
+        Assert.NotEqual(second, audioCopy);
+        JsonNode finalization = FinalizationOf(ready);
+        Assert.True(finalization["finalize_complete"]!.GetValue<bool>());
+        Assert.Equal(ConversionTestSupport.Sha256Of(audioCopy), finalization["content_sha256"]!.GetValue<string>());
+        Assert.Equal(firstPartBefore + 0.05, PartDuration(audioCopy, "000100.opus"), 9);
+        Assert.Equal(secondPartBefore + 0.10, PartDuration(audioCopy, "000200.opus"), 9);
+        Assert.Null(RecoveryNode(ready)["failure"]);
+    }
+
     private static double PartDuration(byte[] metadata, string partFileName)
     {
         using JsonDocument document = JsonDocument.Parse(metadata);

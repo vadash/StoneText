@@ -1,3 +1,4 @@
+using System.Text.Json;
 using StoneText.App.Persistence;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
@@ -8,11 +9,14 @@ namespace StoneText.App.Conversion;
 /// The final part of a conversion: verify that every recorded part file is still the bytes the
 /// export committed, build the exported metadata record once, and write the two metadata copies.
 /// An existing copy with different bytes is overwritten only when it is the conversion's own
-/// stale copy — a copy an earlier finalize attempt committed, whose content hash the recovery
-/// record still holds — and any other differing copy is a visible failure that leaves the file
-/// untouched. Each copy is attempted even when the other fails, and each outcome is recorded in
-/// recovery.json so a resumed conversion writes only the missing or the conversion's own stale
-/// copy. This phase performs no cleanup, so a finalized conversion stays unfinished.
+/// stale copy — a copy an earlier finalize attempt committed, recognized because its parsed
+/// document names this conversion id — and any other differing copy, including an unreadable or
+/// malformed document, is a visible failure that leaves the file untouched. Ownership is an
+/// identity, not a byte hash: re-encoding a part changes the metadata bytes, and a second
+/// re-encode generation would no longer match any recorded hash. Each copy is attempted even
+/// when the other fails, and each outcome is recorded in recovery.json so a resumed conversion
+/// writes only the missing or the conversion's own stale copy. This phase performs no cleanup,
+/// so a finalized conversion stays unfinished.
 /// </summary>
 internal static class ConversionFinalization
 {
@@ -29,9 +33,10 @@ internal static class ConversionFinalization
     {
         string folderName = BookOutput.FolderName(snapshot.Book.BookStem, snapshot.ConversionId);
         string bookDirectory = Path.Combine(booksParent, folderName);
-        // The state recorded before this attempt, which names the metadata this conversion itself
-        // wrote earlier. A re-encoded part changes the rebuilt bytes, so that hash is what tells
-        // the conversion's own stale copy from a foreign file.
+        // The content hash of the earlier attempt, kept in the record until both copies commit.
+        // It is record-keeping only: whether an existing copy is this conversion's own is decided
+        // by the conversion id inside the parsed document, because a re-encoded part changes the
+        // rebuilt bytes on every generation.
         string? previousContentSha256 = recovery.Finalization?.ContentSha256;
         IReadOnlyList<RecoveryPart> parts = recovery.Parts;
         foreach (RecoveryPart part in parts)
@@ -54,8 +59,8 @@ internal static class ConversionFinalization
 
         string audioPath = BookOutput.AudioMetadataPath(booksParent, folderName);
         string parentPath = BookOutput.ParentMetadataPath(booksParent, folderName);
-        (CopyInspection audioInspection, string? audioFailure) = InspectCopy(audioPath, metadata, previousContentSha256);
-        (CopyInspection parentInspection, string? parentFailure) = InspectCopy(parentPath, metadata, previousContentSha256);
+        (CopyInspection audioInspection, string? audioFailure) = InspectCopy(audioPath, metadata, snapshot.ConversionId);
+        (CopyInspection parentInspection, string? parentFailure) = InspectCopy(parentPath, metadata, snapshot.ConversionId);
         bool audioCommitted = audioInspection == CopyInspection.Committed;
         bool parentCommitted = parentInspection == CopyInspection.Committed;
 
@@ -91,9 +96,9 @@ internal static class ConversionFinalization
         return BuildState(audioCommitted, parentCommitted);
 
         // Until both copies hold the rebuilt bytes, an intermediate record keeps the content hash of
-        // the earlier attempt: a crash then still lets the next resume recognize the older copy as
-        // its own instead of mistaking it for a foreign file. The completed record carries the new
-        // hash, which is the bytes both copies hold.
+        // the earlier attempt, because that is the bytes this conversion most recently committed.
+        // Ownership of an existing copy never depends on it: the parsed document's conversion id
+        // decides. The completed record carries the new hash, which is the bytes both copies hold.
         RecoveryFinalization BuildState(bool audioCopyCommitted, bool parentCommitted) =>
             new(
                 folderRelative,
@@ -122,31 +127,50 @@ internal static class ConversionFinalization
     /// <summary>
     /// Reports one metadata copy's pre-existing state without touching it. An absent file is
     /// missing and carries no failure; identical bytes are committed. Different bytes are this
-    /// conversion's own stale copy when their sha256 is the content hash the recovery record holds
-    /// from an earlier attempt — that copy is not committed but may be overwritten atomically — and
-    /// a foreign failure otherwise, because foreign metadata is never overwritten.
+    /// conversion's own stale copy when the parsed document names this conversion id — that copy
+    /// is not committed but may be overwritten atomically. Every other differing copy, including
+    /// one that cannot be read or parsed as a JSON object with that id, is a foreign failure,
+    /// because foreign metadata is never overwritten.
     /// </summary>
     private static (CopyInspection State, string? Failure) InspectCopy(
-        string path, byte[] bytes, string? previousContentSha256)
+        string path, byte[] bytes, string conversionId)
     {
         try
         {
             if (!File.Exists(path))
                 return (CopyInspection.Missing, null);
-            if (File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes))
+            byte[] existing = File.ReadAllBytes(path);
+            if (existing.AsSpan().SequenceEqual(bytes))
                 return (CopyInspection.Committed, null);
-            if (previousContentSha256 is not null
-                && string.Equals(
-                    AtomicFile.Sha256HexOfFile(path), previousContentSha256, StringComparison.OrdinalIgnoreCase))
-            {
+            if (NamesConversion(existing, conversionId))
                 return (CopyInspection.OwnStale, null);
-            }
             return (CopyInspection.Foreign,
                 $"'{path}' already exists with different metadata, and existing metadata is never overwritten.");
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return (CopyInspection.Foreign, $"'{path}' could not be read: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Reports whether a metadata document was written by this conversion. The document's
+    /// snake_case <c>conversion_id</c> is the identity, so a re-encoded part's different bytes do
+    /// not make the copy foreign. Anything malformed or unexpected is not this conversion's.
+    /// </summary>
+    private static bool NamesConversion(byte[] document, string conversionId)
+    {
+        try
+        {
+            using JsonDocument parsed = JsonDocument.Parse(document);
+            return parsed.RootElement.ValueKind == JsonValueKind.Object
+                && parsed.RootElement.TryGetProperty("conversion_id", out JsonElement id)
+                && id.ValueKind == JsonValueKind.String
+                && string.Equals(id.GetString(), conversionId, StringComparison.Ordinal);
+        }
+        catch (JsonException)
+        {
+            return false;
         }
     }
 
