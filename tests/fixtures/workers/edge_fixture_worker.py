@@ -188,14 +188,38 @@ def chunk_id_of(dest):
     return os.path.basename(dest or "").split(".", 1)[0]
 
 
+def append_synth_log_line(path, line):
+    with open(path, "a", encoding="ascii") as handle:
+        handle.write(line)
+
+
 def log_synth_destination(dest):
     # Only an existing log file is appended to: absent means the app and the worker tests see
     # the unchanged fixture behavior, with no state created beside their own outputs.
+    #
+    # The app runs several one-shot fixture workers at once, and a plain append is not atomic
+    # on Windows: two workers can seek to the same end offset and one line overwrites the
+    # other. One process-wide named mutex serializes the appends across every worker generation.
     path = os.path.join(SCRIPT_DIRECTORY, SYNTH_LOG_FILE)
     if not os.path.exists(path):
         return
-    with open(path, "a", encoding="ascii") as handle:
-        handle.write(chunk_id_of(dest) + "\n")
+    line = chunk_id_of(dest) + "\n"
+    mutex = None
+    kernel32 = None
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        mutex = kernel32.CreateMutexW(None, False, "Local\\StoneTextEdgeFixtureSynthLog")
+    if mutex:
+        try:
+            kernel32.WaitForSingleObject(mutex, 5000)
+            append_synth_log_line(path, line)
+        finally:
+            kernel32.ReleaseMutex(mutex)
+            kernel32.CloseHandle(mutex)
+        return
+    append_synth_log_line(path, line)
 
 
 def run_mp3_synthesis(stream, correlation_id, dest, mode):

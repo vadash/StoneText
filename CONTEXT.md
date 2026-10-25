@@ -15,7 +15,7 @@ The module that owns one book project's conversion work tree and its conversion 
 The fixed book text, chapter order, speaking roles, and voice choices for one conversion. Resuming uses the same snapshot rather than analyzing or casting the book again.
 
 **Conversion recovery**:
-Continuing unfinished speech synthesis while retaining valid completed work. The conversion snapshot restores the book, cast, and voice choices, so the book is not analyzed or cast again, and committed audio is reused only after it validates against the snapshot. It does not include resuming analysis or editing a finished audiobook.
+Continuing unfinished speech synthesis and audio export while retaining valid completed work. The conversion snapshot restores the book, cast, and voice choices, so the book is not analyzed or cast again, and committed audio and exported parts are reused only after they validate against the snapshot. It does not include resuming analysis or editing a finished audiobook.
 
 **Conversion discard**:
 Deleting one unfinished conversion's owned work while keeping the source book, other books, custom voices, and finished audiobooks. It ends that conversion for good, so the book must be imported and analyzed again to try once more.
@@ -95,5 +95,11 @@ A custom voice's synthesis asset and descriptive metadata saved together. The me
 A section of the source book. A chapter may produce more than one output audio file.
 
 **Chapter part**:
-A contiguous group of a chapter's synthesis chunks exported as one audio file. A part boundary never cuts inside a synthesis chunk.
+A contiguous group of a chapter's synthesis chunks exported as one audio file. A part boundary never cuts inside a synthesis chunk, and its player-visible name and title are numeric rather than the source chapter's.
 _Avoid_: Chunk, when referring to an output audio file
+
+**Audio export**:
+The conversion phase that turns each ready chapter's committed synthesis chunks into the book's final Ogg Opus chapter parts while other chapters may still be synthesizing. It ends when every planned part is committed and validated.
+
+**Export job**:
+One chapter part encoded by one bundled FFmpeg process. The configured export concurrency bounds how many export jobs run at once, independently of synthesis concurrency.

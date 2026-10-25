@@ -10,7 +10,8 @@
 
     A later build re-downloads the pinned Python embeddable zip, get-pip, the spaCy model
     wheel, the three BookNLP checkpoints, the six pinned Hugging Face snapshot files, the
-    thirteen pinned Edge wheels, and every pip, NuGet, and Hugging Face package again.
+    thirteen pinned Edge wheels, the pinned FFmpeg archive, and every pip, NuGet, and Hugging
+    Face package again.
 
 .PARAMETER Force
     Confirms the cost named above.

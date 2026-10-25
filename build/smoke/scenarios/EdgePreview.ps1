@@ -337,7 +337,7 @@ New-SmokeScenario -Name 'EdgePreview' -OptIn -TimeoutSeconds 600 `
 
         # (e) The committed output format: MP3 frame walk through the production
         # measurement code (worker.measure_mp3) plus a first-header parse, and exact
-        # size/duration arithmetic. The repo stages no pinned ffprobe; bundled FFmpeg
+        # size/duration arithmetic. The later export slice stages the pinned bundled FFmpeg;
         # arrives with the Opus export slice, so the probe method is stated honestly.
         $formatProbeSource = @'
 import json, os, sys

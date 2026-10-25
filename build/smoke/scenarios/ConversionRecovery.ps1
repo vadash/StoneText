@@ -529,10 +529,10 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
 
         Invoke-ButtonById $mainHwnd 'ResumeConversionButton'
         $complete = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 400 -TimeoutSeconds 300 `
-            -Description 'the resumed conversion to report synthesis complete' `
+            -Description 'the resumed conversion to report audio export complete' `
             -Probe {
             $status = Read-ConversionStatus $mainHwnd
-            if ($status -like 'Speech synthesis complete:*') { return $status }
+            if ($status -like 'Audio export complete:*') { return $status }
             return $null
         } -StateOf {
             param($value)
@@ -548,6 +548,64 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
                 recoveryChunkCount = $committedAfter.Count
                 snapshotChunkCount = $snapshotIds.Count
                 failureRecorded = ($null -ne $recovery.failure)
+                partCount = @($recovery.parts).Count
+            })
+
+        # ---- Export evidence: the resumed run finished synthesis and exported the book's
+        # ---- ready chapters through the bundled FFmpeg. Probe the produced parts directly.
+        $bookFolder = Join-Path $job.DataRoot (Join-Path 'books' ([string]$snapshot.book.book_stem + '--' + [string]$snapshot.conversion_id))
+        $ffprobePath = Join-Path $job.AppDir 'runtime/ffmpeg/ffprobe.exe'
+        $ffprobePresent = Test-Path -LiteralPath $ffprobePath
+        $partFiles = @()
+        if (Test-Path -LiteralPath $bookFolder) {
+            $partFiles = @(Get-ChildItem -LiteralPath $bookFolder -File -Filter '*.opus' | Sort-Object Name)
+        }
+        $probedParts = @()
+        foreach ($file in $partFiles) {
+            $probe = [ordered]@{
+                fileName = $file.Name; probeOk = $false; codec = ''; container = ''
+                channels = 0; sampleRate = 0; durationSeconds = 0.0; title = ''; track = ''; tagNames = @()
+            }
+            if ($ffprobePresent) {
+                try {
+                    $raw = & $ffprobePath -hide_banner -v error `
+                        -show_entries 'stream=codec_name,channels,sample_rate,duration:stream_tags' `
+                        -show_entries 'format=format_name' -of json $file.FullName
+                    $document = ((@($raw) -join "`n") | ConvertFrom-Json)
+                    $stream = @($document.streams)[0]
+                    $tags = @($stream.tags.PSObject.Properties)
+                    $probe.codec = [string]$stream.codec_name
+                    $probe.container = [string]$document.format.format_name
+                    $probe.channels = [int]$stream.channels
+                    $probe.sampleRate = [int]$stream.sample_rate
+                    $probe.durationSeconds = [double]$stream.duration
+                    $probe.title = [string]$stream.tags.title
+                    $probe.track = [string]$stream.tags.track
+                    $probe.tagNames = @($tags | ForEach-Object { [string]$_.Name })
+                    $probe.probeOk = $true
+                } catch {
+                    $probe.error = [string]$_.Exception.Message
+                }
+            }
+            $probedParts += $probe
+        }
+        $tempLeftovers = @()
+        if (Test-Path -LiteralPath $bookFolder) {
+            $tempLeftovers = @(Get-ChildItem -LiteralPath $bookFolder -File -Filter '*.tmp' -ErrorAction SilentlyContinue)
+        }
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+                step = 'export'
+                statusText = [string]$complete
+                bookFolder = $bookFolder
+                bookFolderPresent = (Test-Path -LiteralPath $bookFolder)
+                ffprobePath = $ffprobePath
+                ffprobePresent = $ffprobePresent
+                partFileNames = @($partFiles | ForEach-Object { [string]$_.Name })
+                parts = @($probedParts)
+                recoveryPartCount = @($recovery.parts).Count
+                nativeChunkCount = @(Get-ChildItem -LiteralPath $nativeDir -File -Filter '*.mp3' -ErrorAction SilentlyContinue).Count
+                snapshotChunkCount = $snapshotIds.Count
+                tempFiles = @($tempLeftovers | ForEach-Object { [string]$_.Name })
             })
 
         # Reuse proof: intact audio unchanged, damaged audio regenerated, extras swept.

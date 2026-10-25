@@ -26,8 +26,8 @@
     the WASAPI per-session peak meter of the app process, cancellation and the close-before-
     delete file release observed in the conversion's preview folder, PCM WAV playback through
     the same MediaPlayer class hosted by the smoke, and the committed 24 kHz/96 kbps mono MP3
-    output probed by MP3 frame-walk arithmetic (the repo stages no pinned ffprobe; bundled
-    FFmpeg arrives with the Opus export slice).
+    output probed by MP3 frame-walk arithmetic (the export slice stages the pinned FFmpeg pair
+    under runtime/ffmpeg, so newer scenarios probe with that bundled FFprobe).
     Analysis scenarios run the published app with its staged worker bundle on a relocated
     (spaces + non-ASCII) application path, with the current directory elsewhere, over a
     representative public-domain book (tome 1 of Project Gutenberg #11, minutes-scale on the

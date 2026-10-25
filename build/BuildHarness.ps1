@@ -241,9 +241,10 @@ function Write-BuildCacheCost {
     Write-Host ("cache re-download cost: {0} files, {1} bytes ({2} MiB) under {3}" -f
         $files.Count, ([int64]$bytes), $mebibytes, $layout.Cache)
     Write-Host ('A later run re-downloads the pinned Python embeddable zip, get-pip, the spaCy model wheel, ' +
-        'the three BookNLP checkpoints, the six pinned Hugging Face snapshot files, and the thirteen pinned ' +
-        'Edge wheels, then resolves every pip, NuGet, and Hugging Face package again, including the resolved ' +
-        'vendor trees and the build interpreter. A rebuild needs network access and several minutes.')
+        'the three BookNLP checkpoints, the six pinned Hugging Face snapshot files, the thirteen pinned ' +
+        'Edge wheels, and the pinned FFmpeg archive, then resolves every pip, NuGet, and Hugging Face ' +
+        'package again, including the resolved vendor trees, the staged FFmpeg tools, and the build ' +
+        'interpreter. A rebuild needs network access and several minutes.')
 }
 
 function Clear-BuildCache {

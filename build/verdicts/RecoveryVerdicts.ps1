@@ -33,6 +33,7 @@ function Invoke-ConversionRecoveryVerdict {
 
     $offer = Get-VerdictStep -Steps $recoverSteps -Name 'offer-shown'
     $complete = Get-VerdictStep -Steps $recoverSteps -Name 'resume-complete'
+    $export = Get-VerdictStep -Steps $recoverSteps -Name 'export'
     $files = Get-VerdictStep -Steps $recoverSteps -Name 'resume-files'
     $log = Get-VerdictStep -Steps $recoverSteps -Name 'synth-log'
     $discard = Get-VerdictStep -Steps $recoverSteps -Name 'discard'
@@ -77,15 +78,49 @@ function Invoke-ConversionRecoveryVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'offer-shown.discardButtonPresent' `
         -Condition ($null -ne $offer -and [bool]$offer.discardButtonPresent)
 
-    # ---- Resume completed the whole snapshot and recorded no failure. ----
+    # ---- Resume completed the whole snapshot, exported the book, and recorded no failure. ----
     Add-VerdictFailure -Failed $Failed -Name 'resume-complete.statusText' `
-        -Condition ($null -ne $complete -and ([string]$complete.statusText) -like 'Speech synthesis complete:*')
+        -Condition ($null -ne $complete -and ([string]$complete.statusText) -like 'Audio export complete:*')
     Add-VerdictFailure -Failed $Failed -Name 'resume-complete.allCommitted' `
         -Condition ($null -ne $complete -and [int]$complete.recoveryChunkCount -gt 0 -and
             [int]$complete.recoveryChunkCount -eq [int]$complete.snapshotChunkCount -and
             ($null -eq $damage -or [int]$complete.recoveryChunkCount -eq [int]$damage.totalChunks))
     Add-VerdictFailure -Failed $Failed -Name 'resume-complete.failureRecorded' `
         -Condition ($null -ne $complete -and -not [bool]$complete.failureRecorded)
+
+    # ---- Export produced the planned parts through the bundled FFmpeg: Ogg Opus, mono,
+    # ---- numeric player title, consecutive track numbers, no inherited source metadata, and
+    # ---- the unfinished conversion retained every native chunk.
+    $partList = if ($null -ne $export) { @($export.parts) } else { @() }
+    Add-VerdictFailure -Failed $Failed -Name 'export.statusText' `
+        -Condition ($null -ne $export -and ([string]$export.statusText) -like 'Audio export complete:*')
+    Add-VerdictFailure -Failed $Failed -Name 'export.ffprobePresent' `
+        -Condition ($null -ne $export -and [bool]$export.ffprobePresent)
+    Add-VerdictFailure -Failed $Failed -Name 'export.bookFolderPresent' `
+        -Condition ($null -ne $export -and [bool]$export.bookFolderPresent)
+    Add-VerdictFailure -Failed $Failed -Name 'export.partCount' `
+        -Condition ($null -ne $export -and $partList.Count -ge 1 -and
+            $partList.Count -eq [int]$export.recoveryPartCount -and
+            @($export.partFileNames).Count -eq $partList.Count)
+    for ($index = 0; $index -lt $partList.Count; $index++) {
+        $part = $partList[$index]
+        $stem = [System.IO.Path]::GetFileNameWithoutExtension([string]$part.fileName)
+        $tagNames = @($part.tagNames | ForEach-Object { [string]$_ })
+        Add-VerdictFailure -Failed $Failed -Name ('export.part.' + [string]$part.fileName) -Condition (
+            [bool]$part.probeOk -and
+            [string]$part.codec -eq 'opus' -and
+            [string]$part.container -match 'ogg' -and
+            [int]$part.channels -eq 1 -and
+            [int]$part.sampleRate -eq 48000 -and
+            [double]$part.durationSeconds -gt 0 -and
+            [string]$part.title -eq $stem -and
+            [string]$part.track -eq ([string]($index + 1)) -and
+            @($tagNames | Where-Object { @('encoder', 'title', 'track') -notcontains $_ }).Count -eq 0)
+    }
+    Add-VerdictFailure -Failed $Failed -Name 'export.nativeChunkCount' `
+        -Condition ($null -ne $export -and [int]$export.nativeChunkCount -eq [int]$export.snapshotChunkCount)
+    Add-VerdictFailure -Failed $Failed -Name 'export.tempFiles' `
+        -Condition ($null -ne $export -and @($export.tempFiles).Count -eq 0)
 
     # ---- Intact audio was reused byte for byte and left untouched on disk. ----
     $intactEntries = if ($null -ne $files) { @($files.intact) } else { @() }
