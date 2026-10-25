@@ -12,8 +12,12 @@ namespace StoneText.App.Workflow;
 /// <summary>
 /// One valid unfinished conversion the launch screen can offer: the conversion identity, the
 /// frozen book name and stem, the committed and total chunk counts claimed by the recovery record,
-/// and the durable finalization state. Cleanup has no phase yet, so a finalized conversion is
-/// still offered. Resume validates every claimed chunk before it reuses one.
+/// the durable finalization state, and the recorded cleanup problem when the last cleanup could not
+/// finish. A finalized offer is cleanup-only: every output and both metadata copies are committed,
+/// so Resume removes the conversion's remaining working data and never re-exports or re-synthesizes.
+/// <see cref="BookFileName"/> is empty when only the retained finalization marker survived a crash,
+/// so the offer is labelled by its stem. Every other offer is resumed by validating each claimed
+/// chunk before it reuses one.
 /// </summary>
 public sealed record ConversionRecoveryOffer(
     string ConversionId,
@@ -21,7 +25,8 @@ public sealed record ConversionRecoveryOffer(
     string BookStem,
     int CommittedChunks,
     int TotalChunks,
-    ConversionFinalizeState FinalizeState = ConversionFinalizeState.None);
+    ConversionFinalizeState FinalizeState = ConversionFinalizeState.None,
+    string? CleanupProblem = null);
 
 /// <summary>
 /// The application-facing book workflow seam used by the UI. One workflow serves one book at a
@@ -35,8 +40,13 @@ public sealed record ConversionRecoveryOffer(
 /// Neither import nor analysis keeps persisted progress: an interrupted stage is a visible
 /// failure, and a new attempt begins at import with a fresh conversion identity.
 /// The conversion checkpoint is the one durable boundary: once it is written, the book is frozen
-/// for the lifetime of this conversion (success, failure, or cancellation) and every cast, review,
-/// and import state change is refused, while progress remains readable.
+/// for the lifetime of this conversion (until it completes, fails, or is cancelled) and every
+/// cast, review, and import state change is refused, while progress remains readable.
+/// A conversion runs finalize → clean → complete: after both metadata copies commit, the owned
+/// work tree is removed and the book is finished. A completed book never resumes, re-exports, or
+/// restarts, and only a fresh import starts another one. A cleanup that cannot finish leaves the
+/// conversion cleanup-pending, still offered and still blocking a new book, until a resume or a
+/// discard removes the remaining working data.
 /// </summary>
 public sealed class BookWorkflow
 {
@@ -75,8 +85,8 @@ public sealed class BookWorkflow
 
     // The valid unfinished conversions on disk, newest first, and the one currently offered.
     // Discovery runs at construction and again whenever a start, resume, or discard settles.
-    private IReadOnlyList<ConversionRecoveryRecord> _recoveryCandidates = [];
-    private ConversionRecoveryRecord? _unfinishedRecord;
+    private IReadOnlyList<UnfinishedConversion> _recoveryCandidates = [];
+    private UnfinishedConversion? _unfinishedWork;
     private ConversionRecoveryOffer? _unfinishedOffer;
 
     // The frozen character rows restored for a recovered conversion; CastRoles reads them while
@@ -210,8 +220,9 @@ public sealed class BookWorkflow
     public bool HasUnfinishedConversion => _unfinishedOffer is not null;
 
     /// <summary>
-    /// True once this book's checkpoint was written. A conversion then exists and the book stays
-    /// locked for the lifetime of this conversion, whatever its outcome.
+    /// True once this book's checkpoint was written and cleared again only when the conversion
+    /// completes and its work tree is gone. Until then the book stays locked for the lifetime of
+    /// this conversion, whatever its outcome.
     /// </summary>
     public bool IsConversionStarted => _conversionStarted;
 
@@ -230,14 +241,16 @@ public sealed class BookWorkflow
 
     /// <summary>
     /// Freezes the book, synthesizes the committed speech, exports the ready chapters' Opus
-    /// parts, and writes both exported metadata copies. The attempt plans the chunk stream, writes
-    /// the checkpoint atomically, and only then starts bounded parallel synthesis; a chapter's
-    /// export starts as soon as its last chunk commits, so synthesis for other chapters keeps
-    /// running. Finalization commits the metadata only after every planned part is committed. A
-    /// cancellation before the checkpoint lands leaves casting usable and writes nothing; from the
-    /// moment the checkpoint lands the book is locked. Failures are typed and name their stage and
-    /// chunk or part; cancellation is its own outcome. Both rethrow from here after the status is
-    /// set.
+    /// parts, writes both exported metadata copies, and finally removes the conversion's owned
+    /// work tree so the book is complete. The attempt plans the chunk stream, writes the
+    /// checkpoint atomically, and only then starts bounded parallel synthesis; a chapter's export
+    /// starts as soon as its last chunk commits, so synthesis for other chapters keeps running.
+    /// Finalization commits the metadata only after every planned part is committed, and cleanup
+    /// runs after it, uncancellable once started. A cancellation before the checkpoint lands
+    /// leaves casting usable and writes nothing; from the moment the checkpoint lands the book is
+    /// locked. Failures are typed and name their stage and chunk or part; a cleanup failure leaves
+    /// the committed outputs intact and the conversion cleanup-pending. Cancellation is its own
+    /// outcome. Both rethrow from here after the status is set.
     /// </summary>
     public async Task StartConversionAsync(CancellationToken cancellation, IProgress<ConversionProgress>? progress = null)
     {
@@ -332,7 +345,7 @@ public sealed class BookWorkflow
         }
         catch (ConversionFailedException failure)
         {
-            SetConversionPhase(ConversionPhase.Failed, failure.Stage, "failed", ToFailure(failure));
+            SetConversionFailure(failure);
             throw;
         }
         catch (OperationCanceledException)
@@ -350,16 +363,20 @@ public sealed class BookWorkflow
     }
 
     /// <summary>
-    /// Continues the newest valid unfinished conversion without the EPUB or an analysis run.
-    /// The snapshot restores the book, cast, accents, naming, and conversion identity; committed
-    /// audio is reused only after validation against that frozen identity, and only the missing
-    /// chunks are synthesized. Changed requested concurrency is honored within the current
-    /// provider capacity while the audio identity and the frozen output policy stay the
+    /// Continues the newest valid unfinished conversion without the EPUB or an analysis run. A
+    /// finalized conversion — every output and both metadata copies committed — is cleanup-only:
+    /// the resume removes its remaining working data and completes the book without restoring the
+    /// snapshot, validating chunks, refreshing the catalog, synthesizing, exporting, or
+    /// finalizing. Otherwise the snapshot restores the book, cast, accents, naming, and conversion
+    /// identity; committed audio is reused only after validation against that frozen identity, and
+    /// only the missing chunks are synthesized. Changed requested concurrency is honored within the
+    /// current provider capacity while the audio identity and the frozen output policy stay the
     /// snapshot's. Already-recorded parts are re-validated and reused; missing or incomplete
-    /// parts are exported again, and both metadata copies are then written (or confirmed) before
-    /// the run reports finalized. A catalog failure, an unusable assigned voice, or a changed
-    /// audio identity stops visibly before any request and keeps the committed chunks.
-    /// Cancellation keeps committed work and never commits a late result.
+    /// parts are exported again, both metadata copies are written (or confirmed), and the work
+    /// tree is then removed. A catalog failure, an unusable assigned voice, or a changed audio
+    /// identity stops visibly before any request and keeps the committed chunks. Cancellation
+    /// keeps committed work and never commits a late result; a cancellation before cleanup starts
+    /// leaves the offer in place.
     /// </summary>
     public async Task ResumeConversionAsync(
         CancellationToken cancellation, IProgress<ConversionProgress>? progress = null)
@@ -369,8 +386,18 @@ public sealed class BookWorkflow
             throw new InvalidOperationException(
                 "A conversion run is already active; one conversion may run at a time.");
         }
-        ConversionRecoveryRecord offered = _unfinishedRecord
+        UnfinishedConversion offered = _unfinishedWork
             ?? throw new InvalidOperationException("No unfinished conversion is available to resume.");
+        // A finalized conversion has every output and both metadata copies committed: only its
+        // working data can still be removed. This covers a full pair and a marker-only survivor
+        // alike, and never consults the provider, snapshot, catalog, encoder, or cast.
+        if (offered.FinalizeState == ConversionFinalizeState.Finalized)
+        {
+            await ResumeCleanupOnlyAsync(offered, cancellation, progress).ConfigureAwait(false);
+            return;
+        }
+        if (offered.Pair is null)
+            throw new InvalidOperationException("No unfinished conversion is available to resume.");
         IEdgeSpeechProvider provider = _edge
             ?? throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
 
@@ -455,6 +482,10 @@ public sealed class BookWorkflow
                 // and the missing-voice reason is established when speech is actually resumed.
                 effectiveConcurrency = Math.Min(_requestedConcurrency, providerCapacity);
                 concurrencyCapped = _requestedConcurrency > providerCapacity;
+                // No synthesis runs, so no stage report carries these; the settled status must
+                // still name the concurrency this resume would have used.
+                _conversionEffectiveConcurrency = effectiveConcurrency;
+                _conversionConcurrencyCapped = concurrencyCapped;
             }
 
             using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
@@ -477,7 +508,7 @@ public sealed class BookWorkflow
         }
         catch (ConversionFailedException failure)
         {
-            SetConversionPhase(ConversionPhase.Failed, failure.Stage, "failed", ToFailure(failure));
+            SetConversionFailure(failure);
             throw;
         }
         catch (OperationCanceledException)
@@ -493,10 +524,70 @@ public sealed class BookWorkflow
     }
 
     /// <summary>
-    /// Runs one frozen conversion to its finalized state: optional bounded synthesis, the
-    /// overlapping chapter export, then the metadata finalization. Every chunk and part commit is
-    /// reported; export failures win over the cancellation they cause in synthesis, and a
-    /// cancelled run keeps its committed work without finalizing.
+    /// Completes an already-finalized conversion by removing only its remaining owned working
+    /// data. No snapshot is restored, no chunk or part is validated, and no catalog, synthesis,
+    /// export, or finalization work runs — the committed audio and both metadata copies are never
+    /// read or rewritten. Cancellation before any deletion leaves the phase and the offer
+    /// untouched, and a failure names the cleanup stage while the offer stays in place.
+    /// </summary>
+    private async Task ResumeCleanupOnlyAsync(
+        UnfinishedConversion work, CancellationToken cancellation, IProgress<ConversionProgress>? progress)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        ConversionWorkspace.ConversionRunScope scope = _workspace.BeginConversionRun();
+        try
+        {
+            _conversionStarted = true;
+            _snapshotPath = work.Pair is null ? null : ConversionWorkspace.SnapshotPath(work.WorkRoot);
+            _conversionCompletedChunks = work.CommittedChunks;
+            _conversionTotalChunks = work.TotalChunks;
+            // Finalization committed every planned part, so the recorded parts are both the
+            // completed and the total count the settled line reports. A marker-only survivor kept
+            // that record even though its snapshot is gone.
+            int finalParts = work.Pair?.Recovery.Parts?.Count ?? 0;
+            if (work.Pair is null && ConversionRecovery.TryLoadCleanupMarker(work.WorkRoot) is { } marker)
+                finalParts = marker.Recovery.Parts?.Count ?? 0;
+            _conversionCompletedParts = finalParts;
+            _conversionTotalParts = finalParts;
+            SetConversionPhase(ConversionPhase.Cleaning, ConversionStage.Cleanup, "cleaning", failure: null);
+            progress?.Report(new ConversionProgress("cleaning", work.TotalChunks, work.TotalChunks));
+            // The delete itself is never cancelled: a half-deleted tree only leaves residue the
+            // next attempt has to remove anyway, and the committed outputs are already final.
+            await Task.Run(() => ConversionCleanup.Run(work.WorkRoot, _workspace.WorkParent), CancellationToken.None)
+                .ConfigureAwait(false);
+            CompleteBook();
+            progress?.Report(new ConversionProgress(
+                "completed",
+                _conversionStatus.CompletedChunks,
+                _conversionStatus.TotalChunks,
+                _conversionStatus.CompletedParts,
+                _conversionStatus.TotalParts));
+        }
+        catch (ConversionCleanupException ex)
+        {
+            ConversionCleanup.RecordFailure(work.WorkRoot, ex.Message);
+            var failure = new ConversionFailedException(ConversionStage.Cleanup, ex.Message);
+            SetConversionFailure(failure);
+            throw failure;
+        }
+        catch (OperationCanceledException)
+        {
+            // Nothing was deleted: keep the phase exactly as it was and leave the offer in place.
+            throw;
+        }
+        finally
+        {
+            RefreshRecoveryOffers();
+            scope.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Runs one frozen conversion through its full lifecycle: optional bounded synthesis, the
+    /// overlapping chapter export, the metadata finalization, and finally the removal of the
+    /// conversion's owned work tree. Every chunk, part, and cleaning step is reported; export
+    /// failures win over the cancellation they cause in synthesis, a cancelled run keeps its
+    /// committed work without finalizing, and a started cleanup always runs to its end.
     /// </summary>
     private async Task RunFrozenConversionAsync(FrozenConversionRequest request)
     {
@@ -643,7 +734,57 @@ public sealed class BookWorkflow
                 ConversionPhase.Finalized, ConversionStage.Finalize, "finalized", failure: null);
             progress?.Report(new ConversionProgress(
                 "finalized", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
+
+            // Cleanup is not cancellable: the run's token was honoured before finalization, and a
+            // delete that stopped midway would only leave residue. Started deletion runs to its
+            // end, so the book either completes or names exactly why it could not.
+            SetConversionPhase(
+                ConversionPhase.Cleaning, ConversionStage.Cleanup, "cleaning", failure: null);
+            progress?.Report(new ConversionProgress(
+                "cleaning", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
+            try
+            {
+                ConversionCleanup.Run(workRoot, _workspace.WorkParent);
+            }
+            catch (ConversionCleanupException ex)
+            {
+                ConversionCleanup.RecordFailure(workRoot, ex.Message);
+                throw new ConversionFailedException(ConversionStage.Cleanup, ex.Message);
+            }
+
+            CompleteBook();
+            progress?.Report(new ConversionProgress(
+                "completed", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
         }
+    }
+
+    /// <summary>
+    /// Settles a conversion whose work tree is gone: the book's import, analysis, cast, and
+    /// recovery state are cleared so a fresh book can be imported, and the completed status keeps
+    /// the counts and concurrency the run reported so the settled line stays truthful.
+    /// </summary>
+    private void CompleteBook()
+    {
+        int completedChunks = _conversionCompletedChunks;
+        int totalChunks = _conversionTotalChunks;
+        int completedParts = _conversionCompletedParts;
+        int totalParts = _conversionTotalParts;
+        int effectiveConcurrency = _conversionEffectiveConcurrency;
+        bool concurrencyCapped = _conversionConcurrencyCapped;
+        ResetBookState();
+        _conversionStatus = new ConversionStatus(
+            ConversionPhase.Completed,
+            Stage: null,
+            "completed",
+            completedChunks,
+            totalChunks,
+            completedParts,
+            totalParts,
+            _requestedConcurrency,
+            effectiveConcurrency,
+            concurrencyCapped,
+            Failure: null,
+            SnapshotPath: null);
     }
 
     private void OnChunkCommitted(
@@ -682,6 +823,22 @@ public sealed class BookWorkflow
             _conversionTotalParts));
     }
 
+    /// <summary>
+    /// Sets the settled failure phase. A cleanup failure is not a lost conversion — every output
+    /// and both metadata copies are committed — so it reads as cleanup pending and the offer stays
+    /// in place; every other stage reads as a failed attempt.
+    /// </summary>
+    private void SetConversionFailure(ConversionFailedException failure)
+    {
+        if (failure.Stage == ConversionStage.Cleanup)
+        {
+            SetConversionPhase(
+                ConversionPhase.CleanupPending, failure.Stage, "cleanup pending", ToFailure(failure));
+            return;
+        }
+        SetConversionPhase(ConversionPhase.Failed, failure.Stage, "failed", ToFailure(failure));
+    }
+
     private static ConversionFailure ToFailure(ConversionFailedException failure) =>
         new(
             failure.Stage,
@@ -694,10 +851,11 @@ public sealed class BookWorkflow
             failure.PartFileName);
 
     /// <summary>
-    /// Discards the offered unfinished conversion's owned work tree after re-validating its
-    /// snapshot and recovery pair. The EPUB, custom voices, other books, unrelated files, and
-    /// final outputs are never touched. The in-session book state resets to an unimported idle
-    /// state, and a failed delete leaves the offer and its import block in place.
+    /// Discards the offered unfinished conversion's owned work tree. It removes only the remaining
+    /// owned working data — never the committed final audio, the two metadata copies, the source
+    /// EPUB, custom voices, or other books — and never follows a reparse point. The in-session book
+    /// state resets to an unimported idle state, and a failed delete propagates a
+    /// <see cref="ConversionCleanupException"/> that leaves the offer and its import block in place.
     /// </summary>
     public void DiscardUnfinishedConversion()
     {
@@ -706,9 +864,9 @@ public sealed class BookWorkflow
             throw new InvalidOperationException(
                 "The unfinished conversion cannot be discarded while its conversion run is in flight; cancel it first.");
         }
-        ConversionRecoveryRecord record = _unfinishedRecord
+        UnfinishedConversion work = _unfinishedWork
             ?? throw new InvalidOperationException("There is no unfinished conversion to discard.");
-        ConversionRecovery.Discard(record, _workspace.WorkParent);
+        ConversionCleanup.Run(work.WorkRoot, _workspace.WorkParent);
         ResetBookState();
         RefreshRecoveryOffers();
     }
@@ -718,24 +876,19 @@ public sealed class BookWorkflow
         _recoveryCandidates = ConversionRecovery.Discover(_workspace.WorkParent);
         if (_recoveryCandidates.Count == 0)
         {
-            _unfinishedRecord = null;
+            _unfinishedWork = null;
             _unfinishedOffer = null;
             return;
         }
-        _unfinishedRecord = _recoveryCandidates[0];
-        ConversionSnapshot snapshot = _unfinishedRecord.Snapshot;
+        _unfinishedWork = _recoveryCandidates[0];
         _unfinishedOffer = new ConversionRecoveryOffer(
-            snapshot.ConversionId,
-            snapshot.Book.SourceFileName,
-            snapshot.Book.BookStem,
-            _unfinishedRecord.Recovery.Chunks.Count,
-            snapshot.Chunks.Count,
-            _unfinishedRecord.Recovery.Finalization switch
-            {
-                null => ConversionFinalizeState.None,
-                { FinalizeComplete: true } => ConversionFinalizeState.Finalized,
-                _ => ConversionFinalizeState.Pending,
-            });
+            _unfinishedWork.ConversionId,
+            _unfinishedWork.BookFileName,
+            _unfinishedWork.BookStem,
+            _unfinishedWork.CommittedChunks,
+            _unfinishedWork.TotalChunks,
+            _unfinishedWork.FinalizeState,
+            _unfinishedWork.CleanupProblem);
     }
 
     private void RestoreFromSnapshot(ConversionRecoveryRecord record)
@@ -855,6 +1008,7 @@ public sealed class BookWorkflow
         ConversionStage.Checkpoint => "writing the conversion checkpoint",
         ConversionStage.Export => "exporting chapter parts",
         ConversionStage.Finalize => "finalizing the book",
+        ConversionStage.Cleanup => "cleanup",
         _ => "synthesizing speech",
     };
 

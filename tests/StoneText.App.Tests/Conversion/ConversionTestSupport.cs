@@ -134,16 +134,233 @@ internal static class ConversionTestSupport
     }
 
     /// <summary>The part entries of the recovery record, or an empty list when it names none.</summary>
-    public static RecoveryPart[] RecordedParts(ReadyWorkflow ready)
+    public static RecoveryPart[] RecordedParts(ReadyWorkflow ready) => RecordedPartsFrom(ready.WorkRoot);
+
+    /// <summary>
+    /// The part entries of the recovery record at a work root, or an empty list when it names none.
+    /// A run that cleaned up has no record left, so a test reads this from a captured copy of the
+    /// tree taken at the <c>"finalized"</c> report.
+    /// </summary>
+    public static RecoveryPart[] RecordedPartsFrom(string workRoot)
     {
-        using JsonDocument document = JsonDocument.Parse(
-            File.ReadAllBytes(Path.Combine(ready.WorkRoot, "recovery.json")));
-        if (!document.RootElement.TryGetProperty("parts", out JsonElement parts)
-            || parts.ValueKind != JsonValueKind.Array)
-        {
+        string recoveryPath = Path.Combine(workRoot, "recovery.json");
+        if (!File.Exists(recoveryPath))
             return [];
+        using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(recoveryPath));
+        if (document.RootElement.TryGetProperty("parts", out JsonElement parts)
+            && parts.ValueKind == JsonValueKind.Array)
+        {
+            return parts.Deserialize<RecoveryPart[]>(ConversionJson.Options) ?? [];
         }
-        return parts.Deserialize<RecoveryPart[]>(ConversionJson.Options) ?? [];
+        return [];
+    }
+
+    /// <summary>The finished book folder: <c>&lt;DATA&gt;/books/&lt;stem&gt;--&lt;id&gt;</c>.</summary>
+    public static string BookFolder(ReadyWorkflow ready) =>
+        Path.Combine(ready.DataRoot, "books", BookOutput.FolderName("ready", ReadyWorkflow.ConversionId));
+
+    /// <summary>The two exported metadata copies of the finished book, read as raw bytes.</summary>
+    public static (byte[] Audio, byte[] Parent) MetadataCopies(ReadyWorkflow ready)
+    {
+        string booksParent = Path.Combine(ready.DataRoot, "books");
+        string folder = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);
+        return (
+            File.ReadAllBytes(BookOutput.AudioMetadataPath(booksParent, folder)),
+            File.ReadAllBytes(BookOutput.ParentMetadataPath(booksParent, folder)));
+    }
+
+    /// <summary>
+    /// The parts the exported metadata records, read from the surviving copy beside the audio. It
+    /// is the durable part identity once cleanup has removed the work tree and its recovery record.
+    /// </summary>
+    public static ExportedPart[] ExportedParts(ReadyWorkflow ready)
+    {
+        string booksParent = Path.Combine(ready.DataRoot, "books");
+        string folder = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);
+        using JsonDocument document = JsonDocument.Parse(
+            File.ReadAllBytes(BookOutput.AudioMetadataPath(booksParent, folder)));
+        return document.RootElement.GetProperty("parts").Deserialize<ExportedPart[]>(ConversionJson.Options)
+            ?? [];
+    }
+
+    /// <summary>Every completed part's hash and write time, keyed by file name, in name order.</summary>
+    public static Dictionary<string, (string Hash, DateTime Written)> PartState(string bookFolder) =>
+        Directory.GetFiles(bookFolder, "*.opus")
+            .Order(StringComparer.Ordinal)
+            .ToDictionary(
+                path => Path.GetFileName(path)!,
+                path => (Sha256OfFile(path), File.GetLastWriteTimeUtc(path)));
+
+    /// <summary>Asserts every recorded part is still present with its original bytes and write time.</summary>
+    public static void AssertPartsUnchanged(
+        Dictionary<string, (string Hash, DateTime Written)> before, string bookFolder)
+    {
+        foreach ((string name, (string hash, DateTime written)) in before)
+        {
+            string path = Path.Combine(bookFolder, name);
+            Assert.True(File.Exists(path), path);
+            Assert.Equal(hash, Sha256OfFile(path));
+            Assert.Equal(written, File.GetLastWriteTimeUtc(path));
+        }
+    }
+}
+
+/// <summary>
+/// Forwards every report to each inner progress in order, so one run can feed a collector and a
+/// work-tree capture at the same time.
+/// </summary>
+internal sealed class TeeProgress(params IProgress<ConversionProgress>[] targets) : IProgress<ConversionProgress>
+{
+    public void Report(ConversionProgress value)
+    {
+        foreach (IProgress<ConversionProgress> target in targets)
+            target.Report(value);
+    }
+}
+
+/// <summary>
+/// An <see cref="IProgress{T}"/> that runs its callback synchronously on the reporting thread.
+/// Workflow progress reporting is synchronous, so a test can observe the durable work tree at the
+/// exact moment a stage is reported — for example copying the tree aside at <c>"finalized"</c>
+/// before the cleanup removes it.
+/// </summary>
+internal sealed class InlineProgress(Action<ConversionProgress> onReport) : IProgress<ConversionProgress>
+{
+    public void Report(ConversionProgress value) => onReport(value);
+}
+
+/// <summary>
+/// A copy of one conversion's work tree, taken at a chosen progress report — the
+/// <c>"finalized"</c> report is the last moment the tree exists — so a test can assert the durable
+/// facts the run proved and can put the pre-cleanup tree back when it needs a real unfinished pair.
+/// The copy lives under the test's own directory and is removed with it.
+/// </summary>
+internal sealed class WorkTreeCapture : IDisposable
+{
+    private bool _captured;
+
+    public WorkTreeCapture(string source, string copyRoot)
+    {
+        Source = source;
+        CopyRoot = copyRoot;
+    }
+
+    public string Source { get; }
+
+    /// <summary>The captured copy's root; paths inside it mirror the work tree's own.</summary>
+    public string CopyRoot { get; }
+
+    public bool Captured => _captured;
+
+    /// <summary>Progress that copies the work tree aside the first time the run reports finalized.</summary>
+    public IProgress<ConversionProgress> AtFinalized => At("finalized");
+
+    /// <summary>Progress that copies the work tree aside at the given stage report.</summary>
+    public IProgress<ConversionProgress> At(string stage) => new InlineProgress(report =>
+    {
+        if (report.Stage == stage)
+            Capture();
+    });
+
+    /// <summary>Copies the work tree aside once; later reports change nothing.</summary>
+    public void Capture()
+    {
+        if (_captured)
+            return;
+        CopyDirectory(Source, CopyRoot);
+        _captured = true;
+    }
+
+    /// <summary>Copies the captured tree back into a work root so discovery offers it again.</summary>
+    public void Restore(string workRoot)
+    {
+        Assert.True(_captured, "The work tree was never captured.");
+        if (Directory.Exists(workRoot))
+            Directory.Delete(workRoot, recursive: true);
+        CopyDirectory(CopyRoot, workRoot);
+    }
+
+    /// <summary>Removes the captured copy; a case directory is disposable test scratch.</summary>
+    public void Dispose()
+    {
+        if (Directory.Exists(CopyRoot))
+            Directory.Delete(CopyRoot, recursive: true);
+    }
+
+    /// <summary>A path inside the captured copy, given the work-tree-relative segments.</summary>
+    public string PathOf(params string[] relativeSegments) =>
+        Path.Combine([CopyRoot, .. relativeSegments]);
+
+    /// <summary>Copies every file of one tree into another, creating the folders it needs.</summary>
+    public static void CopyDirectory(string source, string destination)
+    {
+        Directory.CreateDirectory(destination);
+        foreach (string file in Directory.GetFiles(source, "*", SearchOption.AllDirectories))
+        {
+            string target = Path.Combine(destination, Path.GetRelativePath(source, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target, overwrite: true);
+        }
+    }
+}
+
+/// <summary>
+/// A finalized conversion retained on disk. Finalization is only observable inside the run now
+/// that cleanup follows it, so this fixture copies the work tree aside at the <c>"finalized"</c>
+/// report of a real run and restores it, leaving a valid finalized pair under the work parent.
+/// A marker-only variant then removes the snapshot and the disposable areas, which is exactly the
+/// state a crash that deleted them first leaves behind.
+/// </summary>
+internal static class FinalizedConversion
+{
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
+
+    public static Task<WorkTreeCapture> RetainAsync(ReadyWorkflow ready, bool markerOnly = false) =>
+        RetainAsync(ready, markerOnly, atFinalized: null);
+
+    /// <summary>
+    /// Runs the ready book to completion while keeping its finalized tree, then restores that tree
+    /// so the same data root again offers a finalized conversion. <paramref name="atFinalized"/>
+    /// runs synchronously at the report, which is the only moment the retained tree and the
+    /// committed outputs can be read together.
+    /// </summary>
+    public static async Task<WorkTreeCapture> RetainAsync(
+        ReadyWorkflow ready, bool markerOnly, Action? atFinalized)
+    {
+        var capture = new WorkTreeCapture(
+            ready.WorkRoot, Path.Combine(Path.GetDirectoryName(ready.DataRoot)!, "captured-finalized"));
+        var observer = new InlineProgress(report =>
+        {
+            if (report.Stage == "finalized")
+                atFinalized?.Invoke();
+        });
+        await ready.Workflow.StartConversionAsync(
+            CancellationToken.None,
+            new ProgressChain(capture.AtFinalized, observer)).WaitAsync(Wait);
+        Assert.True(capture.Captured, "The run never reported finalized.");
+        capture.Restore(ready.WorkRoot);
+        if (!markerOnly)
+            return capture;
+
+        File.Delete(Path.Combine(ready.WorkRoot, "snapshot.json"));
+        foreach (string area in new[] { "analysis", "preview" })
+        {
+            string path = Path.Combine(ready.WorkRoot, area);
+            if (Directory.Exists(path))
+                Directory.Delete(path, recursive: true);
+        }
+        return capture;
+    }
+
+    /// <summary>Forwards one report to two progresses, in order.</summary>
+    private sealed class ProgressChain(IProgress<ConversionProgress> first, IProgress<ConversionProgress> second)
+        : IProgress<ConversionProgress>
+    {
+        public void Report(ConversionProgress value)
+        {
+            first.Report(value);
+            second.Report(value);
+        }
     }
 }
 
@@ -447,11 +664,12 @@ internal sealed class ReadyWorkflow
 {
     public const string ConversionId = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f";
 
-    private ReadyWorkflow(BookWorkflow workflow, string epubPath, AnalysisResult analysis)
+    private ReadyWorkflow(BookWorkflow workflow, string epubPath, AnalysisResult analysis, string workRoot)
     {
         Workflow = workflow;
         EpubPath = epubPath;
         Analysis = analysis;
+        WorkRoot = workRoot;
     }
 
     public BookWorkflow Workflow { get; }
@@ -460,7 +678,11 @@ internal sealed class ReadyWorkflow
 
     public AnalysisResult Analysis { get; }
 
-    public string WorkRoot => Workflow.CurrentImport!.WorkRoot;
+    /// <summary>
+    /// The conversion's work root, captured at import. It stays readable after the run because a
+    /// completed conversion clears the live import and removes this tree.
+    /// </summary>
+    public string WorkRoot { get; }
 
     /// <summary>The DATA root this ready book was imported into: the parent of its work parent.</summary>
     public string DataRoot => Directory.GetParent(Directory.GetParent(WorkRoot)!.FullName)!.FullName;
@@ -535,13 +757,14 @@ internal sealed class ReadyWorkflow
             .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
             .Build(caseDirectory, "ready.epub");
         workflow.Import(epub);
+        string workRoot = workflow.CurrentImport!.WorkRoot;
         canned = analysisFactory?.Invoke(workflow.CurrentImport!.Chapters)
             ?? ReadyBook.AnalysisForChapters(workflow.CurrentImport!.Chapters);
         workflow.Analyze();
         workflow.RefreshCatalog(CancellationToken.None);
         if (assignVoices)
             AssignEveryRole(workflow, voiceIds);
-        return new ReadyWorkflow(workflow, epub, canned);
+        return new ReadyWorkflow(workflow, epub, canned, workRoot);
     }
 
     public static void AssignEveryRole(BookWorkflow workflow, Func<CastRole, string>? voiceIds = null)

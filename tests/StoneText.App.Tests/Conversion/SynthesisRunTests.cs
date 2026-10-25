@@ -33,24 +33,29 @@ public sealed class SynthesisRunTests
         var progress = new CollectingProgress(report =>
             report.Stage == "synthesizing" && report.TotalChunks > 1 && report.CompletedChunks == report.TotalChunks - 1);
 
-        Task conversion = ready.Workflow.StartConversionAsync(CancellationToken.None, progress);
+        // The interrupted tree is only readable until cleanup; copy it aside at finalized.
+        using var retained = new WorkTreeCapture(
+            ready.WorkRoot, Path.Combine(caseDirectory, "retained-work"));
+        Task conversion = ready.Workflow.StartConversionAsync(
+            CancellationToken.None, new TeeProgress(progress, retained.AtFinalized));
         // All but the held chunk commit while the first request is still in flight.
         await progress.Signalled;
         held.SetResult();
         await conversion;
 
-        string native = Path.Combine(ready.WorkRoot, "native");
+        string retainedRoot = retained.CopyRoot;
+        string native = Path.Combine(retainedRoot, "native");
         string[] audioFiles = Directory.GetFiles(native, "*.mp3");
         Assert.Equal(8, audioFiles.Length);
         Assert.Equal(8, Directory.GetFiles(native, "*.json").Length);
         Assert.Empty(Directory.GetFiles(native, "*.tmp"));
 
-        using JsonDocument recovery = ReadJson(Path.Combine(ready.WorkRoot, "recovery.json"));
+        using JsonDocument recovery = ReadJson(Path.Combine(retainedRoot, "recovery.json"));
         JsonElement root = recovery.RootElement;
         Assert.Equal(1, root.GetProperty("schema_version").GetInt32());
         Assert.Equal("finalize", root.GetProperty("phase").GetString());
         Assert.Equal(
-            Sha256OfFile(Path.Combine(ready.WorkRoot, "snapshot.json")),
+            Sha256OfFile(Path.Combine(retainedRoot, "snapshot.json")),
             root.GetProperty("snapshot_sha256").GetString());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("failure").ValueKind);
         JsonElement[] chunks = root.GetProperty("chunks").EnumerateArray().ToArray();
@@ -81,9 +86,10 @@ public sealed class SynthesisRunTests
             first.GetProperty("input_fingerprint").GetString(),
             record.RootElement.GetProperty("chunk").GetProperty("input_fingerprint").GetString());
 
-        Assert.Equal(ConversionPhase.Finalized, ready.Workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ConversionStatus.Phase);
         Assert.Equal(8, ready.Workflow.ConversionStatus.CompletedChunks);
         Assert.Contains(progress.Reports, report => report.Stage == "finalized" && report.CompletedChunks == 8);
+        Assert.False(Directory.Exists(ready.WorkRoot));
     }
 
     [Fact]

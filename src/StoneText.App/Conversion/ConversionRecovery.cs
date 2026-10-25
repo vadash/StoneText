@@ -24,14 +24,41 @@ internal sealed record RecoveryValidation(
     IReadOnlyList<CommittedChunk> Committed);
 
 /// <summary>
-/// Discovery, validation, repair, and discard of unfinished conversions under the workspace's
-/// work parent. A pair is valid only when both files parse, both are the current schema, the
-/// folder name, snapshot id, recovery id, phase, and recorded snapshot hash all agree. The phase
-/// is one of synthesis, export, or finalization, and a finalization phase carries its finalization
-/// state. Validation trusts no file merely because it exists: audio must still match the frozen
-/// input fingerprint, the committed content hash, the native profile, and the recorded duration,
-/// or it is deleted and synthesized again. Discard deletes exactly one direct child work tree after
-/// re-validating the pair, and never follows a reparse point or a record path outside that tree.
+/// One offered piece of unfinished conversion work: the full snapshot plus recovery pair, or —
+/// when a crash removed the rest of the tree first — only the retained finalization marker. A
+/// cleanup-only entry carries no snapshot, so it can only be cleaned up or discarded.
+/// </summary>
+internal sealed record UnfinishedConversion(
+    string WorkRoot,
+    string ConversionId,
+    string BookStem,
+    string BookFileName,
+    int CommittedChunks,
+    int TotalChunks,
+    ConversionFinalizeState FinalizeState,
+    string? CleanupProblem,
+    ConversionRecoveryRecord? Pair,
+    DateTime LastWriteUtc);
+
+/// <summary>
+/// A finalization marker read without its snapshot: recovery.json alone, validated as this
+/// conversion's own completed finalization under its own work-root leaf. The snapshot is gone, so
+/// nothing but cleanup can be offered for it.
+/// </summary>
+internal sealed record ConversionCleanupMarker(
+    string ConversionId, RecoveryDocument Recovery, string WorkRoot);
+
+/// <summary>
+/// Discovery, validation, and repair of unfinished conversions under the workspace's work parent,
+/// and the reader that proves a work root is one conversion's own. A pair is valid only when both
+/// files parse, both are the current schema, the folder name, snapshot id, recovery id, phase, and
+/// recorded snapshot hash all agree. The phase is one of synthesis, export, or finalization, and a
+/// finalization phase carries its finalization state. Validation trusts no file merely because it
+/// exists: audio must still match the frozen input fingerprint, the committed content hash, the
+/// native profile, and the recorded duration, or it is deleted and synthesized again. A retained
+/// finalization marker alone is valid when its recorded metadata paths are the canonical pair for
+/// this conversion id, so a crash that removed the snapshot first still leaves cleanup offered.
+/// Deletion of an offered work tree belongs to <see cref="ConversionCleanup"/>.
 /// </summary>
 internal static class ConversionRecovery
 {
@@ -73,6 +100,21 @@ internal static class ConversionRecovery
         string folderName = Path.GetFileName(fullRoot);
         bool finalizing = string.Equals(
             recovery.Phase, ConversionRecoveryLedger.FinalizePhase, StringComparison.Ordinal);
+        bool validFinalization = true;
+        if (recovery.Finalization is { } recordedFinalization)
+        {
+            string? bookFolder;
+            try
+            {
+                bookFolder = BookOutput.FolderName(snapshot.Book.BookStem, snapshot.ConversionId);
+            }
+            catch (InvalidOperationException)
+            {
+                bookFolder = null;
+            }
+            validFinalization = bookFolder is not null
+                && IsValidFinalization(bookFolder, recordedFinalization);
+        }
         if (snapshot.SchemaVersion != ConversionSnapshot.CurrentSchemaVersion
             || recovery.SchemaVersion != RecoverySchemaVersion
             || string.IsNullOrEmpty(snapshot.ConversionId)
@@ -80,7 +122,7 @@ internal static class ConversionRecovery
             || !string.Equals(recovery.ConversionId, snapshot.ConversionId, StringComparison.Ordinal)
             || !IsValidPhase(recovery.Phase)
             || finalizing != (recovery.Finalization is not null)
-            || (recovery.Finalization is { } finalization && !IsValidFinalization(snapshot, finalization)))
+            || !validFinalization)
         {
             return null;
         }
@@ -92,32 +134,111 @@ internal static class ConversionRecovery
     }
 
     /// <summary>
-    /// Every valid unfinished conversion under the work parent, newest committed record first.
+    /// Every valid unfinished conversion under the work parent, newest committed record first: a
+    /// full pair, or a cleanup-only entry when only the retained finalization marker survived.
     /// Equal write times order by conversion id so discovery is deterministic. Invalid and orphan
     /// folders are ignored and never deleted.
     /// </summary>
-    public static IReadOnlyList<ConversionRecoveryRecord> Discover(string workParent)
+    public static IReadOnlyList<UnfinishedConversion> Discover(string workParent)
     {
         if (!Directory.Exists(workParent))
             return [];
-        var records = new List<ConversionRecoveryRecord>();
+        var entries = new List<UnfinishedConversion>();
         try
         {
             foreach (string candidate in Directory.EnumerateDirectories(workParent))
             {
                 if (TryLoad(candidate) is { } record)
-                    records.Add(record);
+                {
+                    entries.Add(new UnfinishedConversion(
+                        record.WorkRoot,
+                        record.Snapshot.ConversionId,
+                        record.Snapshot.Book.BookStem,
+                        record.Snapshot.Book.SourceFileName,
+                        record.Recovery.Chunks.Count,
+                        record.Snapshot.Chunks.Count,
+                        record.Recovery.Finalization switch
+                        {
+                            { FinalizeComplete: true } => ConversionFinalizeState.Finalized,
+                            null => ConversionFinalizeState.None,
+                            _ => ConversionFinalizeState.Pending,
+                        },
+                        record.Recovery.Failure is { Stage: ConversionStage.Cleanup } failure
+                            ? failure.Reason
+                            : null,
+                        record,
+                        LastWriteUtc(record.WorkRoot)));
+                }
+                else if (TryLoadCleanupMarker(candidate) is { } marker)
+                {
+                    // The snapshot is gone, so neither the book's name nor a chunk or part count is
+                    // known any more; the offer carries only the conversion identity.
+                    entries.Add(new UnfinishedConversion(
+                        marker.WorkRoot,
+                        marker.ConversionId,
+                        string.Empty,
+                        string.Empty,
+                        0,
+                        0,
+                        ConversionFinalizeState.Finalized,
+                        marker.Recovery.Failure is { Stage: ConversionStage.Cleanup } failure
+                            ? failure.Reason
+                            : null,
+                        null,
+                        LastWriteUtc(marker.WorkRoot)));
+                }
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return records;
+            return entries;
         }
 
-        return records
-            .OrderByDescending(record => LastWriteUtc(record))
-            .ThenByDescending(record => record.Snapshot.ConversionId, StringComparer.Ordinal)
+        return entries
+            .OrderByDescending(entry => entry.LastWriteUtc)
+            .ThenByDescending(entry => entry.ConversionId, StringComparer.Ordinal)
             .ToArray();
+    }
+
+    /// <summary>
+    /// Reads one work root's retained finalization marker, or null when recovery.json is absent,
+    /// unreadable, or not this conversion's own completed finalization. A marker is valid exactly
+    /// when the document parses with the current schema, its conversion id is the work-root leaf,
+    /// the phase is finalization, and the finalization record contradicts neither itself nor the
+    /// canonical metadata paths derived from the leaf — all without a snapshot to compare against.
+    /// </summary>
+    public static ConversionCleanupMarker? TryLoadCleanupMarker(string workRoot)
+    {
+        string fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workRoot));
+        string recoveryPath = ConversionWorkspace.RecoveryPath(fullRoot);
+        if (!File.Exists(recoveryPath))
+            return null;
+
+        RecoveryDocument? recovery;
+        try
+        {
+            recovery = JsonSerializer.Deserialize<RecoveryDocument>(
+                File.ReadAllBytes(recoveryPath), ConversionJson.Options);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+            return null;
+        }
+
+        if (recovery is null || recovery.SchemaVersion != RecoverySchemaVersion)
+            return null;
+        string folderName = Path.GetFileName(fullRoot);
+        if (string.IsNullOrEmpty(recovery.ConversionId)
+            || !string.Equals(folderName, recovery.ConversionId, StringComparison.Ordinal)
+            || !string.Equals(recovery.Phase, ConversionRecoveryLedger.FinalizePhase, StringComparison.Ordinal)
+            || recovery.Finalization is not { } finalization
+            || !finalization.FinalizeComplete
+            || MarkerFolder(finalization, recovery.ConversionId) is not { } bookFolder
+            || !IsValidFinalization(bookFolder, finalization))
+        {
+            return null;
+        }
+        return new ConversionCleanupMarker(recovery.ConversionId, recovery, fullRoot);
     }
 
     /// <summary>
@@ -239,9 +360,13 @@ internal static class ConversionRecovery
     /// <summary>
     /// A finalization record is trustworthy only when it agrees with itself and with the frozen
     /// identity: the completion flag follows from the two copy flags, the content hash is present,
-    /// and the recorded paths are the canonical ones derived from the snapshot's stem and id.
+    /// cleanup is still recorded as pending, and the recorded paths are the canonical ones derived
+    /// from the book folder. The pair path and the marker path share this one check; the pair
+    /// passes the folder derived from the snapshot's stem and id, the marker the folder its own
+    /// recorded paths must canonically name. A pair may still be finalize-pending, so requiring
+    /// both copies here belongs to the marker reader alone.
     /// </summary>
-    private static bool IsValidFinalization(ConversionSnapshot snapshot, RecoveryFinalization finalization)
+    private static bool IsValidFinalization(string folderName, RecoveryFinalization finalization)
     {
         if (string.IsNullOrEmpty(finalization.ContentSha256)
             || !finalization.CleanupPending
@@ -250,84 +375,72 @@ internal static class ConversionRecovery
             return false;
         }
 
-        string folderName;
-        try
-        {
-            folderName = BookOutput.FolderName(snapshot.Book.BookStem, snapshot.ConversionId);
-        }
-        catch (InvalidOperationException)
-        {
-            return false;
-        }
         return string.Equals(
-                finalization.AudioMetadataPath,
+                NormalizeRelative(finalization.AudioMetadataPath),
                 BookOutput.RelativeAudioMetadataPath(folderName),
                 StringComparison.Ordinal)
             && string.Equals(
-                finalization.ParentMetadataPath,
+                NormalizeRelative(finalization.ParentMetadataPath),
                 BookOutput.RelativeParentMetadataPath(folderName),
                 StringComparison.Ordinal);
     }
 
     /// <summary>
-    /// Deletes one offered conversion's owned work tree after re-loading and re-validating its
-    /// pair. Only a direct child of the work parent whose leaf is the conversion id may be
-    /// touched, reparse points are refused, the four areas are deleted first, then the pair files,
-    /// then the emptied root. Any failure leaves the pair in place and raises a
-    /// <see cref="ConversionRecoveryException"/> that states the conversion still blocks a new book.
+    /// Reads the one book folder a marker's two recorded metadata paths agree on, or null when
+    /// either path escapes the DATA root, is not the canonical shape for that folder, or names a
+    /// folder that the conversion id does not own. Without a snapshot this is the whole identity
+    /// proof, so an unowned folder is refused rather than cleaned.
     /// </summary>
-    public static void Discard(ConversionRecoveryRecord record, string workParent)
+    private static string? MarkerFolder(RecoveryFinalization finalization, string conversionId)
     {
-        ConversionRecoveryRecord? current = TryLoad(record.WorkRoot);
-        if (current is null
-            || !string.Equals(current.Snapshot.ConversionId, record.Snapshot.ConversionId, StringComparison.Ordinal))
+        string? audio = NormalizeRelative(finalization.AudioMetadataPath);
+        string? parent = NormalizeRelative(finalization.ParentMetadataPath);
+        if (audio is null || parent is null
+            || !audio.StartsWith(BookOutput.RootFolderName + "/", StringComparison.Ordinal))
         {
-            throw new ConversionRecoveryException(
-                "The unfinished conversion is no longer readable, so it was not deleted; it remains and still blocks a new book. Reload and try again.");
+            return null;
         }
 
-        string workRoot = Path.GetFullPath(current.WorkRoot);
-        string parent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workParent));
-        string leaf = Path.GetFileName(workRoot);
-        if (!string.Equals(Path.GetDirectoryName(workRoot), parent, StringComparison.OrdinalIgnoreCase)
-            || !string.Equals(leaf, current.Snapshot.ConversionId, StringComparison.Ordinal))
+        string[] audioSegments = audio.Split('/');
+        if (audioSegments.Length != 3)
+            return null;
+        string folderName = audioSegments[1];
+        if (!string.Equals(audio, BookOutput.RelativeAudioMetadataPath(folderName), StringComparison.Ordinal)
+            || !string.Equals(parent, BookOutput.RelativeParentMetadataPath(folderName), StringComparison.Ordinal))
         {
-            throw new ConversionRecoveryException(
-                "Refusing to discard: the work root is not this conversion's direct child of the work parent, "
-                + $"so the unfinished conversion remains and still blocks a new book ({workRoot}).");
+            return null;
         }
 
+        string suffix = "--" + conversionId;
+        if (!folderName.EndsWith(suffix, StringComparison.Ordinal) || folderName.Length == suffix.Length)
+            return null;
+        string stem = folderName[..^suffix.Length];
         try
         {
-            RequireNotReparsePoint(workRoot);
-            foreach (string area in ConversionWorkspace.WorkAreas)
-            {
-                string areaPath = Path.Combine(workRoot, area);
-                if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(areaPath)), workRoot, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new ConversionRecoveryException(
-                        "Refusing to discard: an area resolves outside the conversion work root, "
-                        + $"so the unfinished conversion remains and still blocks a new book ({areaPath}).");
-                }
-                if (!Directory.Exists(areaPath))
-                    continue;
-                RequireNotReparsePoint(areaPath);
-                Directory.Delete(areaPath, recursive: true);
-            }
-
-            string snapshotPath = ConversionWorkspace.SnapshotPath(workRoot);
-            string recoveryPath = ConversionWorkspace.RecoveryPath(workRoot);
-            File.Delete(snapshotPath);
-            File.Delete(recoveryPath);
-            Directory.Delete(workRoot, recursive: false);
+            return string.Equals(BookOutput.FolderName(stem, conversionId), folderName, StringComparison.Ordinal)
+                ? folderName
+                : null;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (InvalidOperationException)
         {
-            throw new ConversionRecoveryException(
-                "The unfinished conversion remains and still blocks a new book; its working data could not be deleted: "
-                + ex.Message,
-                ex);
+            return null;
         }
+    }
+
+    /// <summary>
+    /// A record path stays usable only when it is relative, contains no <c>..</c> segment, and
+    /// uses the one <c>/</c> separator the record format is written with. Rooted and escaping
+    /// paths are refused outright instead of being reinterpreted.
+    /// </summary>
+    private static string? NormalizeRelative(string path)
+    {
+        if (string.IsNullOrEmpty(path)
+            || Path.IsPathRooted(path)
+            || path.Split('/', '\\').Any(segment => segment == ".."))
+        {
+            return null;
+        }
+        return path.Replace('\\', '/');
     }
 
     /// <summary>
@@ -444,24 +557,14 @@ internal static class ConversionRecovery
             AtomicFile.DeleteQuietly(fullPath);
     }
 
-    private static void RequireNotReparsePoint(string path)
-    {
-        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
-        {
-            throw new ConversionRecoveryException(
-                "Refusing to discard: the conversion work tree contains a reparse point, "
-                + $"so the unfinished conversion remains and still blocks a new book ({path}).");
-        }
-    }
-
     private static SynthesisChunk ToSynthesisChunk(SnapshotChunk chunk) =>
         new(chunk.Index, chunk.ChunkId, chunk.ChapterSpineIndex, chunk.Role, chunk.Text, chunk.TextSha256);
 
-    private static DateTime LastWriteUtc(ConversionRecoveryRecord record)
+    private static DateTime LastWriteUtc(string workRoot)
     {
         try
         {
-            return File.GetLastWriteTimeUtc(ConversionWorkspace.RecoveryPath(record.WorkRoot));
+            return File.GetLastWriteTimeUtc(ConversionWorkspace.RecoveryPath(workRoot));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

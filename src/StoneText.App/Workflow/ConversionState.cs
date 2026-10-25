@@ -3,8 +3,8 @@ using StoneText.App.Edge;
 namespace StoneText.App.Workflow;
 
 /// <summary>The stage a conversion failure belongs to: planning the text, freezing the checkpoint,
-/// synthesizing speech, exporting chapter parts, or finalizing the exported book. Every failure
-/// names exactly one.</summary>
+/// synthesizing speech, exporting chapter parts, finalizing the exported book, or removing the
+/// conversion's owned work tree. Every failure names exactly one.</summary>
 public enum ConversionStage
 {
     Chunking,
@@ -12,6 +12,9 @@ public enum ConversionStage
     Synthesis,
     Export,
     Finalize,
+
+    /// <summary>Removing the conversion's owned temporary work tree after finalization.</summary>
+    Cleanup,
 }
 
 /// <summary>The lifecycle phase of a book conversion. The snapshot and recovery files are the
@@ -33,6 +36,17 @@ public enum ConversionPhase
     /// <summary>Every output and both metadata copies are committed, but cleanup is still pending,
     /// so the conversion is still unfinished.</summary>
     Finalized,
+
+    /// <summary>Every output and both metadata copies are committed and the work tree is being
+    /// removed.</summary>
+    Cleaning,
+
+    /// <summary>Finalization is complete and permanently recorded, but the work tree could not be
+    /// removed; the conversion is still unfinished and still blocks a new book.</summary>
+    CleanupPending,
+
+    /// <summary>The work tree is gone; only the final audio and both metadata copies remain.</summary>
+    Completed,
 
     /// <summary>The attempt failed visibly; the failure names its stage and chunk.</summary>
     Failed,
@@ -141,17 +155,17 @@ public sealed class ConversionFailedException : Exception
 }
 
 /// <summary>
-/// A discard of unfinished conversion work that could not complete. The work tree is still
-/// present, so the unfinished conversion remains offered and still blocks another book.
+/// A cleanup or discard of a conversion's owned work tree that could not complete. The work tree
+/// is still present, so the unfinished conversion remains offered and still blocks another book.
 /// </summary>
-public sealed class ConversionRecoveryException : Exception
+public sealed class ConversionCleanupException : Exception
 {
-    public ConversionRecoveryException(string message)
+    public ConversionCleanupException(string message)
         : base(message)
     {
     }
 
-    public ConversionRecoveryException(string message, Exception innerException)
+    public ConversionCleanupException(string message, Exception innerException)
         : base(message, innerException)
     {
     }

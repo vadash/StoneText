@@ -54,7 +54,7 @@ public sealed class ExportWorkflowTests
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
         ConversionStatus status = ready.Workflow.ConversionStatus;
-        Assert.Equal(ConversionPhase.Finalized, status.Phase);
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
         Assert.Equal(2, status.TotalParts);
         Assert.Equal(2, status.CompletedParts);
         Assert.Contains(encoder.Requests, request => request.Title == "000100");
@@ -99,7 +99,7 @@ public sealed class ExportWorkflowTests
         Assert.Equal("000200", encoder.Requests[0].Title);
         Assert.Equal("000100", encoder.Requests[1].Title);
         Assert.Equal(["000100.opus", "000200.opus"], ConversionTestSupport.PartFiles(ready));
-        RecoveryPart[] parts = ConversionTestSupport.RecordedParts(ready);
+        ExportedPart[] parts = ConversionTestSupport.ExportedParts(ready);
         Assert.Equal(["000100.opus", "000200.opus"], parts.Select(part => part.FileName).ToArray());
         Assert.Equal([1, 2], parts.Select(part => part.TrackNumber).ToArray());
     }
@@ -280,24 +280,34 @@ public sealed class ExportWorkflowTests
 
         await reopened.ResumeConversionAsync(CancellationToken.None);
 
-        Assert.Equal(ConversionPhase.Finalized, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
         Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
         Assert.Equal(["000100.opus", "000200.opus"], ConversionTestSupport.PartFiles(ready));
         Assert.Equal(2, encoder.Requests.Count);
-        Assert.Equal(2, ConversionTestSupport.RecordedParts(ready).Length);
+        Assert.Equal(2, ConversionTestSupport.ExportedParts(ready).Length);
+        Assert.False(Directory.Exists(ready.WorkRoot));
     }
 
     [Fact]
     public async Task Resume_reuses_valid_recorded_parts_under_the_frozen_policy_and_regenerates_a_corrupt_one()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("export-reuse");
+        // A blocked parent metadata copy stops the run at finalization, so every part is committed
+        // and recorded while the work tree stays offered for a real resume.
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
-        await ready.Workflow.StartConversionAsync(CancellationToken.None);
+        Directory.CreateDirectory(Path.Combine(
+            ready.DataRoot, "books", $"ready--{ReadyWorkflow.ConversionId}.json"));
+        await Assert.ThrowsAsync<ConversionFailedException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None));
+        Assert.Equal(ConversionPhase.Failed, ready.Workflow.ConversionStatus.Phase);
         string first = Path.Combine(BookDirectory(ready), "000100.opus");
         string second = Path.Combine(BookDirectory(ready), "000200.opus");
         string firstHash = ConversionTestSupport.Sha256OfFile(first);
         string secondHash = ConversionTestSupport.Sha256OfFile(second);
 
+        // The recorded parts are reused as-is even though the live workflow now configures a
+        // different output policy: reuse follows the frozen one.
+        Directory.Delete(Path.Combine(ready.DataRoot, "books", $"ready--{ReadyWorkflow.ConversionId}.json"));
         var reuseEncoder = new ScriptedOpusEncoder();
         BookWorkflow reopened = ReadyWorkflow.Open(
             ready.DataRoot,
@@ -306,29 +316,42 @@ public sealed class ExportWorkflowTests
             encoder: reuseEncoder);
         await reopened.ResumeConversionAsync(CancellationToken.None);
 
-        Assert.Equal(ConversionPhase.Finalized, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
         Assert.Empty(reuseEncoder.Requests);
         Assert.Equal(firstHash, ConversionTestSupport.Sha256OfFile(first));
         Assert.Equal(secondHash, ConversionTestSupport.Sha256OfFile(second));
+        Assert.False(Directory.Exists(ready.WorkRoot));
 
-        // A damaged recorded part is discarded and re-encoded with the snapshot's 48 kbps / 7,
-        // never with the live workflow's 64 kbps / 3.
-        File.WriteAllText(first, "not an opus part");
+        // A damaged recorded part in an unfinished conversion is discarded and re-encoded with the
+        // snapshot's 48 kbps / 7, never with the live workflow's 64 kbps / 3.
+        string secondCase = WorkPaths.NewCaseDirectory("export-reuse-repair");
+        ReadyWorkflow interrupted = ReadyWorkflow.Create(secondCase, Scripted());
+        Directory.CreateDirectory(Path.Combine(
+            interrupted.DataRoot, "books", $"ready--{ReadyWorkflow.ConversionId}.json"));
+        await Assert.ThrowsAsync<ConversionFailedException>(
+            () => interrupted.Workflow.StartConversionAsync(CancellationToken.None));
+        string folder = BookDirectory(interrupted);
+        string damaged = Path.Combine(folder, "000100.opus");
+        File.WriteAllText(damaged, "not an opus part");
+        string keptHash = ConversionTestSupport.Sha256OfFile(Path.Combine(folder, "000200.opus"));
+        Directory.Delete(Path.Combine(interrupted.DataRoot, "books", $"ready--{ReadyWorkflow.ConversionId}.json"));
         var repairEncoder = new ScriptedOpusEncoder();
         BookWorkflow repaired = ReadyWorkflow.Open(
-            ready.DataRoot,
+            interrupted.DataRoot,
             Scripted(),
             outputPolicy: OutputPolicy.Create(64000, 3),
             encoder: repairEncoder);
         await repaired.ResumeConversionAsync(CancellationToken.None);
 
+        Assert.Equal(ConversionPhase.Completed, repaired.ConversionStatus.Phase);
         PartEncodingRequest request = Assert.Single(repairEncoder.Requests);
         Assert.Equal("000100", request.Title);
         Assert.Equal(48000, request.NominalBitrateBps);
         Assert.Equal(7, request.CompressionLevel);
-        Assert.Equal(secondHash, ConversionTestSupport.Sha256OfFile(second));
-        Assert.NotEqual("not an opus part", File.ReadAllText(first));
-        Assert.Equal(2, ConversionTestSupport.RecordedParts(ready).Length);
+        Assert.Equal(keptHash, ConversionTestSupport.Sha256OfFile(Path.Combine(folder, "000200.opus")));
+        Assert.NotEqual("not an opus part", File.ReadAllText(damaged));
+        Assert.Equal(2, ConversionTestSupport.ExportedParts(interrupted).Length);
+        Assert.False(Directory.Exists(interrupted.WorkRoot));
     }
 
     [Fact]
@@ -336,7 +359,12 @@ public sealed class ExportWorkflowTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("export-policy");
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
-        await ready.Workflow.StartConversionAsync(CancellationToken.None);
+        // A blocked parent copy stops the run at finalization, keeping the tree and its snapshot.
+        Directory.CreateDirectory(Path.Combine(
+            ready.DataRoot, "books", $"ready--{ReadyWorkflow.ConversionId}.json"));
+        await Assert.ThrowsAsync<ConversionFailedException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None));
+        Directory.Delete(Path.Combine(ready.DataRoot, "books", $"ready--{ReadyWorkflow.ConversionId}.json"));
         string snapshotPath = Path.Combine(ready.WorkRoot, "snapshot.json");
         string recoveryPath = Path.Combine(ready.WorkRoot, "recovery.json");
         File.WriteAllText(
@@ -370,19 +398,18 @@ public sealed class ExportWorkflowTests
         await ready.Workflow.StartConversionAsync(CancellationToken.None);
 
         ConversionStatus status = ready.Workflow.ConversionStatus;
-        Assert.Equal(ConversionPhase.Finalized, status.Phase);
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
         Assert.Equal(0, status.TotalParts);
         Assert.Equal(0, status.CompletedParts);
-        string folder = BookOutput.FolderName(
-            ready.Workflow.CurrentImport!.BookStem, ready.Workflow.CurrentImport.ConversionId);
+        string folder = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);
         string booksParent = Path.Combine(ready.DataRoot, "books");
         string audioCopy = Path.Combine(booksParent, folder, $"{folder}.json");
         string parentCopy = Path.Combine(booksParent, $"{folder}.json");
         Assert.True(File.Exists(audioCopy));
         Assert.True(File.Exists(parentCopy));
         Assert.Equal(File.ReadAllBytes(audioCopy), File.ReadAllBytes(parentCopy));
-        Assert.Empty(ConversionTestSupport.RecordedParts(ready));
-        Assert.Empty(Directory.GetFiles(Path.Combine(ready.WorkRoot, "native"), "*.mp3"));
+        Assert.Empty(ConversionTestSupport.ExportedParts(ready));
+        Assert.False(Directory.Exists(ready.WorkRoot));
     }
 
     [Fact]

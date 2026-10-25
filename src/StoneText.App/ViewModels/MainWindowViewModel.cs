@@ -410,7 +410,7 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
                 CommandManager.InvalidateRequerySuggested();
             });
         }
-        catch (ConversionRecoveryException failure)
+        catch (ConversionCleanupException failure)
         {
             _marshal(() =>
             {
@@ -455,9 +455,9 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     {
         ConversionRecoveryOffer? offer = _workflow.UnfinishedConversion;
         RecoveryNoticeText = offer is null ? "" : RecoveryNoticeFor(offer);
-        ConversionLockedText = offer is not null
-            ? "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen."
-            : "A conversion is unfinished; casting, previews, and starting another book are unavailable.";
+        ConversionLockedText = offer is null && !_workflow.IsConversionStarted && !_workflow.IsConversionInFlight
+            ? ""
+            : "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen.";
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsRecoveryOffered)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasUnfinishedConversion)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
@@ -466,13 +466,23 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     private static string RecoveryNoticeFor(ConversionRecoveryOffer offer)
     {
         const string discard = "Discard deletes only this conversion's working data.";
-        string head = $"Unfinished conversion: \"{offer.BookFileName}\" — ";
+        // A marker-only survivor lost its snapshot, so no book name survives; the conversion
+        // identity is then the only name the offer still carries.
+        string name = offer.BookFileName.Length > 0
+            ? offer.BookFileName
+            : offer.BookStem.Length > 0 ? offer.BookStem : offer.ConversionId;
+        string head = $"Unfinished conversion: \"{name}\" — ";
+        string cleanupProblem = offer.CleanupProblem is { Length: > 0 } problem
+            ? "Cleanup could not finish: " + problem + " "
+            : "";
         switch (offer.FinalizeState)
         {
             case ConversionFinalizeState.Finalized:
-                return head + "finalized; cleanup is still pending. " + discard;
+                return head + "finalized; only cleanup remains. " + cleanupProblem
+                    + "Resume removes only this conversion's remaining working data, never the final audio or "
+                    + "either metadata copy; " + discard;
             case ConversionFinalizeState.Pending:
-                return head + $"all {offer.TotalChunks} chunks are committed; finalization is pending. "
+                return head + $"all {offer.TotalChunks} chunks are committed; finalization is pending. " + cleanupProblem
                     + "Resume writes the missing metadata copy; " + discard;
         }
         if (offer.CommittedChunks >= offer.TotalChunks)
@@ -484,6 +494,14 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     private void SyncConversionStatus()
     {
         ConversionStatus status = _workflow.ConversionStatus;
+        // A completed conversion no longer has a book: its import, analysis, and cast are gone
+        // with the working data, so the surfaces clear instead of showing the finished book.
+        if (status.Phase == ConversionPhase.Completed)
+        {
+            Rows.Clear();
+            ReviewRows.Clear();
+            Casting.ResetForNewImport();
+        }
         ConversionStageText = StageTextFor(status);
         ConversionFailureText = status.Failure is { } failure
             ? FailureTextFor(failure)
@@ -513,6 +531,17 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
                         + "Both metadata copies are committed; cleanup is still pending."
                     : $"Book finalized: {status.CompletedParts} of {status.TotalParts} chapter parts and both metadata copies "
                         + "committed. Cleanup is still pending.";
+            case ConversionPhase.Cleaning:
+                return "Cleaning up: removing the book's working data.";
+            case ConversionPhase.CleanupPending:
+                return "Cleanup pending: the book's final audio and both metadata copies are saved, but its working "
+                    + "data could not be removed. Resume cleanup or discard the working data before starting another book.";
+            case ConversionPhase.Completed:
+                return status.TotalParts == 0
+                    ? "Book complete: the book has no included speech, so no audio parts were produced; both metadata "
+                        + "copies are saved. The working data was removed; import an EPUB to start another book."
+                    : $"Book complete: {status.CompletedParts} of {status.TotalParts} chapter parts and both metadata "
+                        + "copies saved. The working data was removed; import an EPUB to start another book.";
             case ConversionPhase.Exporting:
                 return $"Exporting chapter parts: {status.CompletedParts} of {status.TotalParts} parts committed.";
             case ConversionPhase.Cancelled:

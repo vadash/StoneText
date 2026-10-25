@@ -83,7 +83,7 @@ public sealed class ConversionViewModelTests
     }
 
     [Fact]
-    public async Task Starting_a_conversion_synthesizes_every_chunk_and_locks_the_book()
+    public async Task Starting_a_conversion_synthesizes_every_chunk_and_completes_the_book()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("conversion-vm-complete");
         (BookWorkflow workflow, MainWindowViewModel model, ScriptedProvider provider) = ReadyModel(
@@ -92,77 +92,81 @@ public sealed class ConversionViewModelTests
                 ReadyBook.NarratorVoice, ReadyBook.UnknownVoice, ReadyBook.TomVoice, "voice-spare"));
         var failures = new List<string>();
         model.ConversionFailed += failures.Add;
-        CastRole character = workflow.CastRoles.Single(role => role.Kind == CastRoleKind.Character);
-        VoiceReference chosenVoice = workflow.Assignment(character)!.Voice;
+        string workRoot = workflow.CurrentImport!.WorkRoot;
 
         await model.StartConversionAsync();
 
         ConversionStatus status = workflow.ConversionStatus;
-        Assert.Equal(ConversionPhase.Finalized, status.Phase);
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
         Assert.Equal(8, status.TotalChunks);
         Assert.Equal(8, status.CompletedChunks);
+        Assert.Equal(2, status.CompletedParts);
         Assert.Equal(8, provider.Requests.Count);
         Assert.Equal(
-            "Book finalized: 2 of 2 chapter parts and both metadata copies committed. Cleanup is still pending.",
+            "Book complete: 2 of 2 chapter parts and both metadata copies saved. "
+            + "The working data was removed; import an EPUB to start another book.",
             model.ConversionStageText);
         Assert.Equal(100, model.ConversionProgressPercent);
         Assert.Equal("", model.ConversionFailureText);
         Assert.Empty(failures);
         Assert.False(model.IsConverting);
         Assert.False(model.CancelConversionCommand.CanExecute(null));
-        Assert.False(model.StartConversionCommand.CanExecute(null));
-        Assert.True(model.IsBookLocked);
-        Assert.Equal(
-            "An unfinished conversion exists. Resume it or discard its working data before starting another book; "
-            + "the book and its cast stay frozen.",
-            model.ConversionLockedText);
-        Assert.True(model.IsRecoveryOffered);
-        Assert.Equal(8, Directory.GetFiles(NativeDirectory(workflow), "*.mp3").Length);
 
-        // The lock gates every book and cast command. The rows are the analysis rows, because
-        // this seam drives the workflow directly instead of the import/analyze VM path.
-        Assert.False(model.ImportCommand.CanExecute(null));
-        Assert.False(model.AnalyzeCommand.CanExecute(null));
-        CharacterReview tom = workflow.CurrentAnalysis!.Characters[0];
-        var reviewSelection = new List<CharacterReviewRowViewModel>
+        // A completed book is not locked: the tree is gone, no offer exists, and a fresh import is
+        // the only way to start another book.
+        Assert.False(model.IsBookLocked);
+        Assert.False(model.IsRecoveryOffered);
+        Assert.Equal("", model.ConversionLockedText);
+        Assert.True(model.ImportCommand.CanExecute(null));
+        Assert.False(workflow.IsConversionStarted);
+        Assert.Null(workflow.CurrentImport);
+        Assert.False(Directory.Exists(workRoot));
+        Assert.False(Directory.Exists(Path.Combine(workRoot, "native")));
+    }
+
+    [Fact]
+    public async Task An_unfinished_conversion_locks_every_book_and_cast_command()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-vm-locked");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        // The workflow seam restores the cast from the snapshot only on resume, so drive one
+        // resume far enough to have the book and cast live, then cancel it.
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var lockedProvider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, _) =>
         {
-            new(tom, 1),
-            new(tom, 2),
-        };
-        Assert.False(model.RenameCommand.CanExecute(reviewSelection.Take(1).ToList()));
-        Assert.False(model.MergeCommand.CanExecute(reviewSelection));
-        Assert.False(model.Casting.RefreshCommand.CanExecute(null));
-        Assert.False(model.Casting.AutoCastCommand.CanExecute(null));
-        Assert.False(model.Casting.RecastCommand.CanExecute(null));
-        Assert.False(model.Casting.IsEditable);
+            entered.TrySetResult();
+            release.Task.Wait();
+            return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
+                request, settings, CancellationToken.None);
+        });
+        BookWorkflow locked = ReadyWorkflow.Open(ready.DataRoot, lockedProvider, requestedConcurrency: 1);
+        var lockedModel = new MainWindowViewModel(locked, lockedProvider, MarshalInline);
+        Task run = lockedModel.ResumeConversionAsync();
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
 
-        // A click through the picker, a preference edit, and a preview change nothing and never
-        // reach the provider: the checkpoint froze the cast.
-        CastingViewModel casting = model.Casting;
-        CastRoleRowViewModel characterRow = casting.RoleRows.Single(row => row.Kind == CastRoleKind.Character);
-        casting.SelectedRoleRow = characterRow;
-        CastingRowViewModel offered = casting.Rows.First(row => row.IsSelectable && !row.IsCurrentChoice);
-        int requestsBefore = provider.Requests.Count;
-        AnalysisResult analysisBefore = workflow.CurrentAnalysis!;
-        casting.SelectedRow = offered;
-        casting.SelectedRoleRow!.Preference = CastingPreference.Male;
-        await casting.PreviewAsync(offered);
+        Assert.True(lockedModel.IsConverting);
+        Assert.True(lockedModel.IsBookLocked);
+        Assert.False(lockedModel.ImportCommand.CanExecute(null));
+        Assert.False(lockedModel.AnalyzeCommand.CanExecute(null));
+        Assert.False(lockedModel.Casting.RefreshCommand.CanExecute(null));
+        Assert.False(lockedModel.Casting.AutoCastCommand.CanExecute(null));
+        Assert.False(lockedModel.Casting.RecastCommand.CanExecute(null));
+        Assert.False(lockedModel.Casting.IsEditable);
+        Assert.False(lockedModel.StartConversionCommand.CanExecute(null));
+        Assert.False(lockedModel.ResumeConversionCommand.CanExecute(null));
+        Assert.False(lockedModel.DiscardConversionCommand.CanExecute(null));
 
-        Assert.Equal(chosenVoice, workflow.Assignment(character)!.Voice);
-        Assert.Equal(requestsBefore, provider.Requests.Count);
-        Assert.Same(analysisBefore, workflow.CurrentAnalysis);
-        Assert.Equal(
-            CastingPreference.Unrestricted,
-            workflow.CastRoles.Single(role => role.Kind == CastRoleKind.Character).Preference);
-        Assert.Empty(Directory.GetFiles(Path.Combine(workflow.CurrentImport!.WorkRoot, "preview"), "*", SearchOption.AllDirectories));
+        lockedModel.CancelConversionCommand.Execute(null);
+        release.SetResult();
+        await run.WaitAsync(TimeSpan.FromSeconds(20));
 
-        // The direct paths refuse too: import and analysis return without touching the book.
-        ImportResult? imported = workflow.CurrentImport;
-        AnalysisResult? analysis = workflow.CurrentAnalysis;
-        await model.ImportPathAsync(Path.Combine(caseDirectory, "never.epub"));
-        await model.AnalyzeAsync();
-        Assert.Same(imported, workflow.CurrentImport);
-        Assert.Same(analysis, workflow.CurrentAnalysis);
+        Assert.Equal(ConversionPhase.Cancelled, locked.ConversionStatus.Phase);
+        Assert.True(lockedModel.IsBookLocked);
+        Assert.True(lockedModel.IsRecoveryOffered);
+        Assert.True(lockedModel.ResumeConversionCommand.CanExecute(null));
+        Assert.True(lockedModel.DiscardConversionCommand.CanExecute(null));
+        Assert.False(lockedModel.ImportCommand.CanExecute(null));
     }
 
     [Fact]
@@ -352,29 +356,27 @@ public sealed class ConversionViewModelTests
 
         await model.ResumeConversionAsync();
 
-        Assert.Equal(ConversionPhase.Finalized, workflow.ConversionStatus.Phase);
+        // The resume finishes the book: the remaining chunks synthesize, both metadata copies
+        // commit, the work tree is removed, and the book is complete and unlocked.
+        Assert.Equal(ConversionPhase.Completed, workflow.ConversionStatus.Phase);
         Assert.Equal(8, workflow.ConversionStatus.CompletedChunks);
         Assert.Equal(6, provider.Requests.Count);
-        Assert.Equal(2, model.Rows.Count);
-        Assert.Equal(3, model.Casting.RoleRows.Count);
-        Assert.True(model.IsRecoveryOffered);
-        Assert.Equal(
-            "Unfinished conversion: \"ready.epub\" — finalized; cleanup is still pending. "
-            + "Discard deletes only this conversion's working data.",
-            model.RecoveryNoticeText);
-        Assert.True(model.IsBookLocked);
-        Assert.False(model.ImportCommand.CanExecute(null));
-        Assert.False(model.StartConversionCommand.CanExecute(null));
-
-        await model.DiscardConversionAsync();
-
+        // The finished book's surfaces are cleared with its working data: the chapter rows and the
+        // review are gone, and only the two book-independent roles remain.
+        Assert.Empty(model.Rows);
+        Assert.Empty(model.ReviewRows);
+        Assert.Equal(2, model.Casting.RoleRows.Count);
         Assert.False(model.IsRecoveryOffered);
         Assert.False(model.HasUnfinishedConversion);
         Assert.False(model.IsBookLocked);
-        Assert.Empty(model.Rows);
-        Assert.Empty(model.ReviewRows);
-        Assert.DoesNotContain(model.Casting.RoleRows, row => row.Kind == CastRoleKind.Character);
+        Assert.Equal("", model.RecoveryNoticeText);
+        Assert.Equal("", model.ConversionLockedText);
+        Assert.Equal(
+            "Book complete: 2 of 2 chapter parts and both metadata copies saved. "
+            + "The working data was removed; import an EPUB to start another book.",
+            model.ConversionStageText);
         Assert.True(model.ImportCommand.CanExecute(null));
+        Assert.False(model.StartConversionCommand.CanExecute(null));
         Assert.False(Directory.Exists(ready.WorkRoot));
     }
 
@@ -430,6 +432,59 @@ public sealed class ConversionViewModelTests
         Assert.True(model.ResumeConversionCommand.CanExecute(null));
         Assert.True(model.DiscardConversionCommand.CanExecute(null));
     }
+
+    [Fact]
+    public async Task A_cleanup_pending_conversion_names_the_problem_locks_the_book_and_completes_on_resume()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-vm-cleanup-pending");
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
+        string workRoot = ready.WorkRoot;
+        using WorkTreeCapture retained = await FinalizedConversion.RetainAsync(ready);
+        string lockedPath = Path.Combine(workRoot, "native", "chunk-000000.mp3");
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            (request, _, _) => throw new InvalidOperationException("A cleanup-only resume must never synthesize."));
+        BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider);
+        var model = new MainWindowViewModel(workflow, provider, MarshalInline);
+        var failures = new List<string>();
+        model.ConversionFailed += failures.Add;
+
+        using (new FileStream(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await model.ResumeConversionAsync();
+        }
+
+        Assert.Equal(ConversionPhase.CleanupPending, workflow.ConversionStatus.Phase);
+        Assert.Equal("Cleanup pending: the book's final audio and both metadata copies are saved, but its working "
+            + "data could not be removed. Resume cleanup or discard the working data before starting another book.",
+            model.ConversionStageText);
+        Assert.Contains("cleanup", model.ConversionFailureText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("could not be deleted", model.ConversionFailureText, StringComparison.Ordinal);
+        Assert.Single(failures);
+        Assert.True(model.IsRecoveryOffered);
+        Assert.Contains("Cleanup could not finish:", model.RecoveryNoticeText, StringComparison.Ordinal);
+        Assert.Contains("only cleanup remains", model.RecoveryNoticeText, StringComparison.Ordinal);
+        Assert.True(model.IsBookLocked);
+        Assert.False(model.ImportCommand.CanExecute(null));
+        Assert.True(model.ResumeConversionCommand.CanExecute(null));
+        Assert.True(model.DiscardConversionCommand.CanExecute(null));
+
+        await model.ResumeConversionAsync();
+
+        Assert.Equal(ConversionPhase.Completed, workflow.ConversionStatus.Phase);
+        Assert.Equal(
+            "Book complete: 2 of 2 chapter parts and both metadata copies saved. "
+            + "The working data was removed; import an EPUB to start another book.",
+            model.ConversionStageText);
+        Assert.False(model.IsRecoveryOffered);
+        Assert.False(model.IsBookLocked);
+        Assert.True(model.ImportCommand.CanExecute(null));
+        Assert.Empty(provider.Requests);
+        Assert.False(Directory.Exists(workRoot));
+    }
+
+    private static ScriptedProvider Scripted() =>
+        new(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
 
     [Fact]
     public async Task Cancelling_a_resumed_run_keeps_the_offer_and_the_lock()

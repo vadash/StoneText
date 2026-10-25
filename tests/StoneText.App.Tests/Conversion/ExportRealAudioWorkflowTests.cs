@@ -45,12 +45,16 @@ public sealed class ExportRealAudioWorkflowTests
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory, provider, requestedConcurrency: 1, encoder: encoder);
 
-        await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromMinutes(3));
+        using var retained = new WorkTreeCapture(
+            ready.WorkRoot, Path.Combine(caseDirectory, "retained-work"));
+        await ready.Workflow.StartConversionAsync(
+            CancellationToken.None, retained.AtFinalized).WaitAsync(TimeSpan.FromMinutes(3));
 
         ConversionStatus status = ready.Workflow.ConversionStatus;
-        Assert.Equal(ConversionPhase.Finalized, status.Phase);
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
         Assert.Equal(2, status.TotalParts);
         Assert.Equal(2, status.CompletedParts);
+        Assert.False(Directory.Exists(ready.WorkRoot));
 
         string folder = Path.Combine(ready.DataRoot, "books", $"ready--{ReadyWorkflow.ConversionId}");
         Assert.Equal(
@@ -59,7 +63,7 @@ public sealed class ExportRealAudioWorkflowTests
         Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
 
         using JsonDocument recovery = JsonDocument.Parse(
-            File.ReadAllBytes(Path.Combine(ready.WorkRoot, "recovery.json")));
+            File.ReadAllBytes(Path.Combine(retained.CopyRoot, "recovery.json")));
         var chunkDurations = recovery.RootElement.GetProperty("chunks").EnumerateArray()
             .ToDictionary(
                 chunk => chunk.GetProperty("chunk_id").GetString()!,
@@ -93,9 +97,9 @@ public sealed class ExportRealAudioWorkflowTests
             Assert.Equal(7, part.Format.CompressionLevel);
         }
 
-        // Native retention: the unfinished conversion keeps every committed chunk, including the
-        // chapters whose parts are already exported.
-        string native = Path.Combine(ready.WorkRoot, "native");
+        // Native retention before cleanup: the finalized conversion keeps every committed chunk,
+        // including the chapters whose parts were already exported. The capture proves it.
+        string native = Path.Combine(retained.CopyRoot, "native");
         Assert.Equal(8, Directory.GetFiles(native, "*.mp3").Length);
         Assert.Equal(8, Directory.GetFiles(native, "*.json").Length);
     }
@@ -149,7 +153,8 @@ public sealed class ExportRealAudioWorkflowTests
             ready.DataRoot, new FailingCatalogProvider(), encoder: new BundledOpusPartEncoder(FfmpegFixture.Tools));
         await reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromMinutes(3));
 
-        Assert.Equal(ConversionPhase.Finalized, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
+        Assert.False(Directory.Exists(ready.WorkRoot));
         Assert.Equal(secondHash, ConversionTestSupport.Sha256OfFile(second));
         Assert.Equal(secondWritten, File.GetLastWriteTimeUtc(second));
         ProbedPart repaired = Probe(first);
