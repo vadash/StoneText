@@ -97,12 +97,12 @@ public sealed class ConversionViewModelTests
         await model.StartConversionAsync();
 
         ConversionStatus status = workflow.ConversionStatus;
-        Assert.Equal(ConversionPhase.ExportComplete, status.Phase);
+        Assert.Equal(ConversionPhase.Finalized, status.Phase);
         Assert.Equal(8, status.TotalChunks);
         Assert.Equal(8, status.CompletedChunks);
         Assert.Equal(8, provider.Requests.Count);
         Assert.Equal(
-            "Audio export complete: 2 of 2 chapter parts committed. The book has not been finalized.",
+            "Book finalized: 2 of 2 chapter parts and both metadata copies committed. Cleanup is still pending.",
             model.ConversionStageText);
         Assert.Equal(100, model.ConversionProgressPercent);
         Assert.Equal("", model.ConversionFailureText);
@@ -351,15 +351,15 @@ public sealed class ConversionViewModelTests
 
         await model.ResumeConversionAsync();
 
-        Assert.Equal(ConversionPhase.ExportComplete, workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Finalized, workflow.ConversionStatus.Phase);
         Assert.Equal(8, workflow.ConversionStatus.CompletedChunks);
         Assert.Equal(6, provider.Requests.Count);
         Assert.Equal(2, model.Rows.Count);
         Assert.Equal(3, model.Casting.RoleRows.Count);
         Assert.True(model.IsRecoveryOffered);
         Assert.Equal(
-            "Unfinished conversion: \"ready.epub\" — all 8 chunks are committed. "
-            + "Resume shows the completed speech state; Discard deletes only this conversion's working data.",
+            "Unfinished conversion: \"ready.epub\" — finalized; cleanup is still pending. "
+            + "Discard deletes only this conversion's working data.",
             model.RecoveryNoticeText);
         Assert.True(model.IsBookLocked);
         Assert.False(model.ImportCommand.CanExecute(null));

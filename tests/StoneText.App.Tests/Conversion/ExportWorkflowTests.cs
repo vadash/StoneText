@@ -6,6 +6,7 @@ using StoneText.App.Conversion;
 using StoneText.App.Edge;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
+using StoneText.App.Workspace;
 using Xunit;
 
 namespace StoneText.App.Tests.Conversion;
@@ -53,7 +54,7 @@ public sealed class ExportWorkflowTests
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
         ConversionStatus status = ready.Workflow.ConversionStatus;
-        Assert.Equal(ConversionPhase.ExportComplete, status.Phase);
+        Assert.Equal(ConversionPhase.Finalized, status.Phase);
         Assert.Equal(2, status.TotalParts);
         Assert.Equal(2, status.CompletedParts);
         Assert.Contains(encoder.Requests, request => request.Title == "000100");
@@ -239,7 +240,7 @@ public sealed class ExportWorkflowTests
 
         await reopened.ResumeConversionAsync(CancellationToken.None);
 
-        Assert.Equal(ConversionPhase.ExportComplete, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Finalized, reopened.ConversionStatus.Phase);
         Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
         Assert.Equal(["000100.opus", "000200.opus"], PartFiles(ready));
         Assert.Equal(2, encoder.Requests.Count);
@@ -265,7 +266,7 @@ public sealed class ExportWorkflowTests
             encoder: reuseEncoder);
         await reopened.ResumeConversionAsync(CancellationToken.None);
 
-        Assert.Equal(ConversionPhase.ExportComplete, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Finalized, reopened.ConversionStatus.Phase);
         Assert.Empty(reuseEncoder.Requests);
         Assert.Equal(firstHash, Sha256(first));
         Assert.Equal(secondHash, Sha256(second));
@@ -319,7 +320,7 @@ public sealed class ExportWorkflowTests
     }
 
     [Fact]
-    public async Task A_book_with_no_included_speech_produces_no_parts_and_creates_no_book_folder()
+    public async Task A_book_with_no_included_speech_produces_no_parts_but_writes_both_metadata_copies()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("export-empty");
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
@@ -329,10 +330,17 @@ public sealed class ExportWorkflowTests
         await ready.Workflow.StartConversionAsync(CancellationToken.None);
 
         ConversionStatus status = ready.Workflow.ConversionStatus;
-        Assert.Equal(ConversionPhase.ExportComplete, status.Phase);
+        Assert.Equal(ConversionPhase.Finalized, status.Phase);
         Assert.Equal(0, status.TotalParts);
         Assert.Equal(0, status.CompletedParts);
-        Assert.False(Directory.Exists(Path.Combine(ready.DataRoot, "books")));
+        string folder = BookOutput.FolderName(
+            ready.Workflow.CurrentImport!.BookStem, ready.Workflow.CurrentImport.ConversionId);
+        string booksParent = Path.Combine(ready.DataRoot, "books");
+        string audioCopy = Path.Combine(booksParent, folder, $"{folder}.json");
+        string parentCopy = Path.Combine(booksParent, $"{folder}.json");
+        Assert.True(File.Exists(audioCopy));
+        Assert.True(File.Exists(parentCopy));
+        Assert.Equal(File.ReadAllBytes(audioCopy), File.ReadAllBytes(parentCopy));
         Assert.Empty(RecoveryParts(ready));
         Assert.Empty(Directory.GetFiles(Path.Combine(ready.WorkRoot, "native"), "*.mp3"));
     }

@@ -3,13 +3,15 @@ using StoneText.App.Edge;
 namespace StoneText.App.Workflow;
 
 /// <summary>The stage a conversion failure belongs to: planning the text, freezing the checkpoint,
-/// synthesizing speech, or exporting chapter parts. Every failure names exactly one.</summary>
+/// synthesizing speech, exporting chapter parts, or finalizing the exported book. Every failure
+/// names exactly one.</summary>
 public enum ConversionStage
 {
     Chunking,
     Checkpoint,
     Synthesis,
     Export,
+    Finalize,
 }
 
 /// <summary>The lifecycle phase of a book conversion. The snapshot and recovery files are the
@@ -25,8 +27,12 @@ public enum ConversionPhase
     /// <summary>Synthesis finished and chapter parts are still being exported.</summary>
     Exporting,
 
-    /// <summary>Every planned part committed; the unfinished conversion stays locked.</summary>
-    ExportComplete,
+    /// <summary>Every planned part committed and both metadata copies are being written.</summary>
+    Finalizing,
+
+    /// <summary>Every output and both metadata copies are committed, but cleanup is still pending,
+    /// so the conversion is still unfinished.</summary>
+    Finalized,
 
     /// <summary>The attempt failed visibly; the failure names its stage and chunk.</summary>
     Failed,

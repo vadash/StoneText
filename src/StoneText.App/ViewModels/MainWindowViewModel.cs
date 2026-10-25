@@ -456,11 +456,14 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         ConversionRecoveryOffer? offer = _workflow.UnfinishedConversion;
         RecoveryNoticeText = offer is null
             ? ""
-            : offer.CommittedChunks >= offer.TotalChunks
-                ? $"Unfinished conversion: \"{offer.BookFileName}\" — all {offer.TotalChunks} chunks are committed. "
-                  + "Resume shows the completed speech state; Discard deletes only this conversion's working data."
-                : $"Unfinished conversion: \"{offer.BookFileName}\" — {offer.CommittedChunks} of {offer.TotalChunks} chunks committed. "
-                  + "Resume continues only the missing chunks; Discard deletes only this conversion's working data.";
+            : offer.Finalized
+                ? $"Unfinished conversion: \"{offer.BookFileName}\" — finalized; cleanup is still pending. "
+                  + "Discard deletes only this conversion's working data."
+                : offer.CommittedChunks >= offer.TotalChunks
+                    ? $"Unfinished conversion: \"{offer.BookFileName}\" — all {offer.TotalChunks} chunks are committed. "
+                      + "Resume shows the completed speech state; Discard deletes only this conversion's working data."
+                    : $"Unfinished conversion: \"{offer.BookFileName}\" — {offer.CommittedChunks} of {offer.TotalChunks} chunks committed. "
+                      + "Resume continues only the missing chunks; Discard deletes only this conversion's working data.";
         ConversionLockedText = offer is not null
             ? "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen."
             : "A conversion is unfinished; casting, previews, and starting another book are unavailable.";
@@ -490,14 +493,17 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         {
             case ConversionPhase.Idle:
                 return "";
-            case ConversionPhase.ExportComplete:
-                // Completion is validated Opus parts on disk; metadata and finalization have not
-                // run, so the line must not claim a finished audiobook.
+            case ConversionPhase.Finalizing:
                 return status.TotalParts == 0
-                    ? "Audio export complete: the book has no included speech, so no parts were produced. "
-                        + "The book has not been finalized."
-                    : $"Audio export complete: {status.CompletedParts} of {status.TotalParts} chapter parts committed. "
-                        + "The book has not been finalized.";
+                    ? "Finalizing the book: writing both metadata copies."
+                    : $"Finalizing the book: {status.CompletedParts} of {status.TotalParts} chapter parts committed; "
+                        + "writing both metadata copies.";
+            case ConversionPhase.Finalized:
+                return status.TotalParts == 0
+                    ? "Book finalized: the book has no included speech, so no audio parts were produced. "
+                        + "Both metadata copies are committed; cleanup is still pending."
+                    : $"Book finalized: {status.CompletedParts} of {status.TotalParts} chapter parts and both metadata copies "
+                        + "committed. Cleanup is still pending.";
             case ConversionPhase.Exporting:
                 return $"Exporting chapter parts: {status.CompletedParts} of {status.TotalParts} parts committed.";
             case ConversionPhase.Cancelled:

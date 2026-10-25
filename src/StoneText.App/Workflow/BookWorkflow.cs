@@ -11,15 +11,18 @@ namespace StoneText.App.Workflow;
 
 /// <summary>
 /// One valid unfinished conversion the launch screen can offer: the conversion identity, the
-/// frozen book name and stem, and the committed and total chunk counts claimed by the recovery
-/// record. Resume validates every claimed chunk before it reuses one.
+/// frozen book name and stem, the committed and total chunk counts claimed by the recovery record,
+/// and whether finalization already committed both metadata copies. Cleanup has no phase yet, so a
+/// finalized conversion is still offered. Resume validates every claimed chunk before it reuses
+/// one.
 /// </summary>
 public sealed record ConversionRecoveryOffer(
     string ConversionId,
     string BookFileName,
     string BookStem,
     int CommittedChunks,
-    int TotalChunks);
+    int TotalChunks,
+    bool Finalized = false);
 
 /// <summary>
 /// The application-facing book workflow seam used by the UI. One workflow serves one book at a
@@ -227,13 +230,15 @@ public sealed class BookWorkflow
     public void CancelConversion() => _workspace.CancelConversion();
 
     /// <summary>
-    /// Freezes the book, synthesizes the committed speech, and exports the ready chapters' Opus
-    /// parts. The attempt plans the chunk stream, writes the checkpoint atomically, and only then
-    /// starts bounded parallel synthesis; a chapter's export starts as soon as its last chunk
-    /// commits, so synthesis for other chapters keeps running. A cancellation before the
-    /// checkpoint lands leaves casting usable and writes nothing; from the moment the checkpoint
-    /// lands the book is locked. Failures are typed and name their stage and chunk or part;
-    /// cancellation is its own outcome. Both rethrow from here after the status is set.
+    /// Freezes the book, synthesizes the committed speech, exports the ready chapters' Opus
+    /// parts, and writes both exported metadata copies. The attempt plans the chunk stream, writes
+    /// the checkpoint atomically, and only then starts bounded parallel synthesis; a chapter's
+    /// export starts as soon as its last chunk commits, so synthesis for other chapters keeps
+    /// running. Finalization commits the metadata only after every planned part is committed. A
+    /// cancellation before the checkpoint lands leaves casting usable and writes nothing; from the
+    /// moment the checkpoint lands the book is locked. Failures are typed and name their stage and
+    /// chunk or part; cancellation is its own outcome. Both rethrow from here after the status is
+    /// set.
     /// </summary>
     public async Task StartConversionAsync(CancellationToken cancellation, IProgress<ConversionProgress>? progress = null)
     {
@@ -322,7 +327,9 @@ public sealed class BookWorkflow
                 EffectiveConcurrency: effectiveConcurrency,
                 ConcurrencyCapped: concurrencyCapped,
                 RunCancellation: runCancellation,
-                Progress: progress)).ConfigureAwait(false);
+                Progress: progress,
+                RecoveryPhase: null,
+                Finalization: null)).ConfigureAwait(false);
         }
         catch (ConversionFailedException failure)
         {
@@ -350,7 +357,8 @@ public sealed class BookWorkflow
     /// chunks are synthesized. Changed requested concurrency is honored within the current
     /// provider capacity while the audio identity and the frozen output policy stay the
     /// snapshot's. Already-recorded parts are re-validated and reused; missing or incomplete
-    /// parts are exported again. A catalog failure, an unusable assigned voice, or a changed
+    /// parts are exported again, and both metadata copies are then written (or confirmed) before
+    /// the run reports finalized. A catalog failure, an unusable assigned voice, or a changed
     /// audio identity stops visibly before any request and keeps the committed chunks.
     /// Cancellation keeps committed work and never commits a late result.
     /// </summary>
@@ -464,7 +472,9 @@ public sealed class BookWorkflow
                 EffectiveConcurrency: effectiveConcurrency,
                 ConcurrencyCapped: concurrencyCapped,
                 RunCancellation: runCancellation,
-                Progress: progress)).ConfigureAwait(false);
+                Progress: progress,
+                RecoveryPhase: record.Recovery.Phase,
+                Finalization: record.Recovery.Finalization)).ConfigureAwait(false);
         }
         catch (ConversionFailedException failure)
         {
@@ -484,9 +494,10 @@ public sealed class BookWorkflow
     }
 
     /// <summary>
-    /// Runs one frozen conversion to its exported state: optional bounded synthesis, the
-    /// overlapping chapter export, and the terminal status. Every chunk and part commit is
-    /// reported; export failures win over the cancellation they cause in synthesis.
+    /// Runs one frozen conversion to its finalized state: optional bounded synthesis, the
+    /// overlapping chapter export, then the metadata finalization. Every chunk and part commit is
+    /// reported; export failures win over the cancellation they cause in synthesis, and a
+    /// cancelled run keeps its committed work without finalizing.
     /// </summary>
     private async Task RunFrozenConversionAsync(FrozenConversionRequest request)
     {
@@ -503,7 +514,9 @@ public sealed class BookWorkflow
             int effectiveConcurrency,
             bool concurrencyCapped,
             CancellationTokenSource runCancellation,
-            IProgress<ConversionProgress>? progress) = request;
+            IProgress<ConversionProgress>? progress,
+            string? recoveryPhase,
+            RecoveryFinalization? finalization) = request;
         PartPlan plan = ChapterPartPlanner.Plan(snapshot);
         _conversionTotalParts = plan.TotalParts;
         _conversionCompletedParts = 0;
@@ -513,7 +526,9 @@ public sealed class BookWorkflow
             snapshot.ConversionId,
             snapshotSha256,
             seededEntries,
-            seededParts);
+            seededParts,
+            recoveryPhase,
+            finalization);
 
         IOpusPartEncoder encoder;
         try
@@ -569,6 +584,7 @@ public sealed class BookWorkflow
             }
 
             Task? synthesis = run?.RunAsync();
+            recovery.BeginExport();
             Task exportTask = export.RunAsync();
             if (synthesis is null)
                 export.SettleSynthesis();
@@ -617,10 +633,17 @@ public sealed class BookWorkflow
 
             _conversionCompletedChunks = chunks.Count;
             _conversionCompletedParts = export.CompletedParts;
+            // A cancelled run keeps its committed work and never finalizes a book the user stopped.
+            runCancellation.Token.ThrowIfCancellationRequested();
             SetConversionPhase(
-                ConversionPhase.ExportComplete, ConversionStage.Export, "export complete", failure: null);
+                ConversionPhase.Finalizing, ConversionStage.Finalize, StageLabel(ConversionStage.Finalize), failure: null);
             progress?.Report(new ConversionProgress(
-                "complete", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
+                "finalizing", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
+            ConversionFinalization.Run(snapshot, plan, _workspace.BooksParent, recovery);
+            SetConversionPhase(
+                ConversionPhase.Finalized, ConversionStage.Finalize, "finalized", failure: null);
+            progress?.Report(new ConversionProgress(
+                "finalized", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
         }
     }
 
@@ -707,7 +730,8 @@ public sealed class BookWorkflow
             snapshot.Book.SourceFileName,
             snapshot.Book.BookStem,
             _unfinishedRecord.Recovery.Chunks.Count,
-            snapshot.Chunks.Count);
+            snapshot.Chunks.Count,
+            _unfinishedRecord.Recovery.Finalization?.FinalizeComplete == true);
     }
 
     private void RestoreFromSnapshot(ConversionRecoveryRecord record)
@@ -826,6 +850,7 @@ public sealed class BookWorkflow
         ConversionStage.Chunking => "chunking text",
         ConversionStage.Checkpoint => "writing the conversion checkpoint",
         ConversionStage.Export => "exporting chapter parts",
+        ConversionStage.Finalize => "finalizing the book",
         _ => "synthesizing speech",
     };
 
@@ -1369,7 +1394,9 @@ public sealed class BookWorkflow
 
     /// <summary>
     /// Everything one frozen conversion run needs: the checkpoint and identity it validates
-    /// against, the retained work, and the already-committed state a resume starts from.
+    /// against, the retained work, and the already-committed state a resume starts from. The
+    /// recovery phase and finalization state are the record's own, so a resume keeps a record that
+    /// already reached finalization from moving backwards.
     /// </summary>
     private sealed record FrozenConversionRequest(
         ConversionSnapshot Snapshot,
@@ -1384,7 +1411,9 @@ public sealed class BookWorkflow
         int EffectiveConcurrency,
         bool ConcurrencyCapped,
         CancellationTokenSource RunCancellation,
-        IProgress<ConversionProgress>? Progress);
+        IProgress<ConversionProgress>? Progress,
+        string? RecoveryPhase,
+        RecoveryFinalization? Finalization);
 }
 
 /// <summary>The analysis seam the workflow drives; the production run targets the bundled worker.</summary>

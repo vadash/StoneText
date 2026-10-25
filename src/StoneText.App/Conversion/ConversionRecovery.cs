@@ -26,21 +26,24 @@ internal sealed record RecoveryValidation(
 /// <summary>
 /// Discovery, validation, repair, and discard of unfinished conversions under the workspace's
 /// work parent. A pair is valid only when both files parse, both are the current schema, the
-/// folder name, snapshot id, recovery id, phase, and recorded snapshot hash all agree. Validation
-/// trusts no file merely because it exists: audio must still match the frozen input fingerprint,
-/// the committed content hash, the native profile, and the recorded duration, or it is deleted and
-/// synthesized again. Discard deletes exactly one direct child work tree after re-validating the
-/// pair, and never follows a reparse point or a record path outside that tree.
+/// folder name, snapshot id, recovery id, phase, and recorded snapshot hash all agree. The phase
+/// is one of synthesis, export, or finalization, and a finalization phase carries its finalization
+/// state. Validation trusts no file merely because it exists: audio must still match the frozen
+/// input fingerprint, the committed content hash, the native profile, and the recorded duration,
+/// or it is deleted and synthesized again. Discard deletes exactly one direct child work tree after
+/// re-validating the pair, and never follows a reparse point or a record path outside that tree.
 /// </summary>
 internal static class ConversionRecovery
 {
     private const int RecoverySchemaVersion = 1;
 
-    private const string SynthesisPhase = "tts";
-
     private const double DurationToleranceSeconds = 0.05;
 
-    /// <summary>Loads one work tree's pair, or null when the pair is absent, unreadable, or invalid.</summary>
+    /// <summary>
+    /// Loads one work tree's pair, or null when the pair is absent, unreadable, or invalid. A
+    /// phase outside synthesis, export, and finalization is invalid, and a finalization phase
+    /// without its finalization state is invalid.
+    /// </summary>
     public static ConversionRecoveryRecord? TryLoad(string workRoot)
     {
         string fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workRoot));
@@ -67,12 +70,15 @@ internal static class ConversionRecovery
         if (snapshot is null || recovery is null)
             return null;
         string folderName = Path.GetFileName(fullRoot);
+        bool finalizing = string.Equals(
+            recovery.Phase, ConversionRecoveryLedger.FinalizePhase, StringComparison.Ordinal);
         if (snapshot.SchemaVersion != ConversionSnapshot.CurrentSchemaVersion
             || recovery.SchemaVersion != RecoverySchemaVersion
             || string.IsNullOrEmpty(snapshot.ConversionId)
             || !string.Equals(folderName, snapshot.ConversionId, StringComparison.Ordinal)
             || !string.Equals(recovery.ConversionId, snapshot.ConversionId, StringComparison.Ordinal)
-            || !string.Equals(recovery.Phase, SynthesisPhase, StringComparison.Ordinal))
+            || !IsValidPhase(recovery.Phase)
+            || finalizing != (recovery.Finalization is not null))
         {
             return null;
         }
@@ -204,8 +210,9 @@ internal static class ConversionRecovery
 
     /// <summary>
     /// Rewrites recovery.json with exactly the validated chunk entries, in chunk index order, the
-    /// preserved part entries, and no failure recorded. The snapshot hash and conversion identity
-    /// stay those of the pair; part reuse and re-validation belong to the export phase.
+    /// preserved part entries, the preserved phase and finalization state, and no failure
+    /// recorded. The snapshot hash and conversion identity stay those of the pair; part reuse and
+    /// re-validation belong to the export phase.
     /// </summary>
     public static void WriteRecovery(
         ConversionRecoveryRecord record,
@@ -217,8 +224,15 @@ internal static class ConversionRecovery
             record.Snapshot.ConversionId,
             record.SnapshotSha256,
             entries,
-            parts).Write();
+            parts,
+            record.Recovery.Phase,
+            record.Recovery.Finalization).Write();
     }
+
+    private static bool IsValidPhase(string phase) =>
+        string.Equals(phase, ConversionRecoveryLedger.TtsPhase, StringComparison.Ordinal)
+        || string.Equals(phase, ConversionRecoveryLedger.ExportPhase, StringComparison.Ordinal)
+        || string.Equals(phase, ConversionRecoveryLedger.FinalizePhase, StringComparison.Ordinal);
 
     /// <summary>
     /// Deletes one offered conversion's owned work tree after re-loading and re-validating its

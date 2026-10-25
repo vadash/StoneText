@@ -7,13 +7,19 @@ namespace StoneText.App.Conversion;
 /// through this ledger's single lock: a chunk entry is added only after its audio and record are
 /// in place, a part entry only after its final file is validated, and every commit rewrites the
 /// whole document atomically. A failed write rolls back its in-memory entry, so a caller that
-/// deletes the file it just moved never leaves a record without content.
+/// deletes the file it just moved never leaves a record without content. The phase advances
+/// forward only: synthesis, then export, then finalization. The phase and the finalization state
+/// are written by the same document rewrite, so a reader never sees one without the other.
 /// </summary>
 internal sealed class ConversionRecoveryLedger
 {
-    private const int SchemaVersion = 1;
+    public const string TtsPhase = "tts";
 
-    private const string Phase = "tts";
+    public const string ExportPhase = "export";
+
+    public const string FinalizePhase = "finalize";
+
+    private const int SchemaVersion = 1;
 
     private readonly object _lock = new();
     private readonly string _path;
@@ -21,6 +27,8 @@ internal sealed class ConversionRecoveryLedger
     private readonly string _snapshotSha256;
     private readonly List<RecoveryChunk> _chunks = [];
     private readonly List<RecoveryPart> _parts = [];
+    private string _phase;
+    private RecoveryFinalization? _finalization;
 
     /// <summary>
     /// Writes the unfinished-conversion record before a run exists, without overwriting any file
@@ -31,7 +39,7 @@ internal sealed class ConversionRecoveryLedger
         AtomicFile.WriteAllBytesAtomic(
             path,
             ConversionJson.SerializeToUtf8(
-                new RecoveryDocument(SchemaVersion, conversionId, snapshotSha256, Phase, null, [], [])),
+                new RecoveryDocument(SchemaVersion, conversionId, snapshotSha256, TtsPhase, null, [], [])),
             overwrite: false);
 
     public ConversionRecoveryLedger(
@@ -39,11 +47,15 @@ internal sealed class ConversionRecoveryLedger
         string conversionId,
         string snapshotSha256,
         IEnumerable<RecoveryChunk>? chunks = null,
-        IEnumerable<RecoveryPart>? parts = null)
+        IEnumerable<RecoveryPart>? parts = null,
+        string? phase = null,
+        RecoveryFinalization? finalization = null)
     {
         _path = path;
         _conversionId = conversionId;
         _snapshotSha256 = snapshotSha256;
+        _phase = phase ?? TtsPhase;
+        _finalization = finalization;
         if (chunks is not null)
             _chunks.AddRange(chunks);
         if (parts is not null)
@@ -154,16 +166,66 @@ internal sealed class ConversionRecoveryLedger
         }
     }
 
+    /// <summary>
+    /// Advances the phase from synthesis to export and persists it before any part work starts.
+    /// A record that already passed this phase is left untouched, which keeps a resume from moving
+    /// a finalized record backwards.
+    /// </summary>
+    public void BeginExport()
+    {
+        lock (_lock)
+        {
+            if (!string.Equals(_phase, TtsPhase, StringComparison.Ordinal))
+                return;
+            _phase = ExportPhase;
+            try
+            {
+                WriteLocked(failure: null);
+            }
+            catch
+            {
+                _phase = TtsPhase;
+                throw;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Records the finalization outcome and moves the phase to finalization. Finalization writes
+    /// one copy at a time, so each outcome is durable before the next attempt.
+    /// </summary>
+    public void RecordFinalization(RecoveryFinalization state)
+    {
+        lock (_lock)
+        {
+            string previousPhase = _phase;
+            RecoveryFinalization? previous = _finalization;
+            _phase = FinalizePhase;
+            _finalization = state;
+            try
+            {
+                WriteLocked(failure: null);
+            }
+            catch
+            {
+                _phase = previousPhase;
+                _finalization = previous;
+                throw;
+            }
+        }
+    }
+
     private void WriteLocked(RecoveryFailure? failure)
     {
         var document = new RecoveryDocument(
             SchemaVersion,
             _conversionId,
             _snapshotSha256,
-            Phase,
+            _phase,
             failure,
             [.. _chunks.OrderBy(entry => entry.ChunkIndex)],
-            [.. _parts.OrderBy(entry => entry.FileName, StringComparer.Ordinal)]);
+            [.. _parts.OrderBy(entry => entry.FileName, StringComparer.Ordinal)],
+            _finalization);
         AtomicFile.WriteAllBytesAtomic(_path, ConversionJson.SerializeToUtf8(document), overwrite: true);
     }
 }

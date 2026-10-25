@@ -47,7 +47,7 @@ public sealed class ExportRealAudioWorkflowTests
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromMinutes(3));
 
         ConversionStatus status = ready.Workflow.ConversionStatus;
-        Assert.Equal(ConversionPhase.ExportComplete, status.Phase);
+        Assert.Equal(ConversionPhase.Finalized, status.Phase);
         Assert.Equal(2, status.TotalParts);
         Assert.Equal(2, status.CompletedParts);
 

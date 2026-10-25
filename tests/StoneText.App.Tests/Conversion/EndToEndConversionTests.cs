@@ -33,7 +33,7 @@ public sealed class EndToEndConversionTests
 
         await workflow.StartConversionAsync(CancellationToken.None);
 
-        Assert.Equal(ConversionPhase.ExportComplete, workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Finalized, workflow.ConversionStatus.Phase);
         Assert.Equal(8, workflow.ConversionStatus.CompletedChunks);
         Assert.Equal(8, workflow.ConversionStatus.TotalChunks);
         Assert.True(workflow.IsConversionStarted);
@@ -53,7 +53,7 @@ public sealed class EndToEndConversionTests
         using JsonDocument recovery = JsonDocument.Parse(
             File.ReadAllBytes(Path.Combine(ready.WorkRoot, "recovery.json")));
         JsonElement root = recovery.RootElement;
-        Assert.Equal("tts", root.GetProperty("phase").GetString());
+        Assert.Equal("finalize", root.GetProperty("phase").GetString());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("failure").ValueKind);
         JsonElement[] chunks = root.GetProperty("chunks").EnumerateArray().ToArray();
         Assert.Equal(8, chunks.Length);

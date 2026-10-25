@@ -129,7 +129,7 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal(100, naming.GetProperty("chapter_step").GetInt32());
 
         Assert.True(workflow.IsConversionStarted);
-        Assert.Equal(ConversionPhase.ExportComplete, workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Finalized, workflow.ConversionStatus.Phase);
         Assert.Equal(snapshotPath, workflow.ConversionStatus.SnapshotPath);
         Assert.Equal(8, workflow.ConversionStatus.CompletedChunks);
         Assert.Equal(8, workflow.ConversionStatus.TotalChunks);

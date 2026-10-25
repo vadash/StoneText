@@ -166,10 +166,13 @@ internal sealed class ConversionExportRun
 
         if (Directory.Exists(_bookDirectory))
         {
+            string metadataName = BookOutput.MetadataFileName(_bookFolderName);
             foreach (string file in Directory.EnumerateFiles(_bookDirectory))
             {
                 string name = Path.GetFileName(file);
-                if (!_partsByName.ContainsKey(name) && !name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                if (!_partsByName.ContainsKey(name)
+                    && !string.Equals(name, metadataName, StringComparison.OrdinalIgnoreCase)
+                    && !name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
                 {
                     throw new ConversionFailedException(
                         ConversionStage.Export,

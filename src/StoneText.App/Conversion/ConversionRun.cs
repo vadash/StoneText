@@ -336,9 +336,9 @@ internal sealed class ConversionRun
 }
 
 /// <summary>The unfinished-conversion record: the checkpoint identity, the phase, the failure
-/// when the attempt ended failed, every committed chunk in index order, and every committed
-/// chapter part. A part entry exists only after its file was validated; partial files are never
-/// recorded.</summary>
+/// when the attempt ended failed, every committed chunk in index order, every committed chapter
+/// part, and the finalization state once the book metadata was attempted. A part entry exists
+/// only after its file was validated; partial files are never recorded.</summary>
 internal sealed record RecoveryDocument(
     int SchemaVersion,
     string ConversionId,
@@ -346,7 +346,20 @@ internal sealed record RecoveryDocument(
     string Phase,
     RecoveryFailure? Failure,
     IReadOnlyList<RecoveryChunk> Chunks,
-    IReadOnlyList<RecoveryPart>? Parts = null);
+    IReadOnlyList<RecoveryPart>? Parts = null,
+    RecoveryFinalization? Finalization = null);
+
+/// <summary>The durable finalization outcome: both DATA-root-relative metadata paths, the hash of
+/// the metadata bytes, which copies are committed, and whether cleanup is still pending. Cleanup
+/// never runs in this phase, so the conversion stays unfinished after finalization.</summary>
+internal sealed record RecoveryFinalization(
+    string AudioMetadataPath,
+    string ParentMetadataPath,
+    string ContentSha256,
+    bool AudioCopyCommitted,
+    bool ParentCopyCommitted,
+    bool FinalizeComplete,
+    bool CleanupPending);
 
 internal sealed record RecoveryFailure(
     ConversionStage Stage, string? ChunkId, int? ChunkIndex, string? Role, string Reason);
