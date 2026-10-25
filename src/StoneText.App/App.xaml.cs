@@ -40,7 +40,11 @@ public partial class App : Application
         var outputPolicy = OutputPolicy.Create(
             _bootstrap.Config.ExportBitrateBps, _bootstrap.Config.ExportCompressionLevel);
         var workflow = new BookWorkflow(
-            _bootstrap.Config.DataRoot, edgeProvider, outputPolicy, _bootstrap.Config.EdgeConcurrency);
+            _bootstrap.Config.DataRoot,
+            edgeProvider,
+            outputPolicy,
+            _bootstrap.Config.EdgeConcurrency,
+            _bootstrap.Config.ExportConcurrency);
         var window = new MainWindow(workflow, edgeProvider);
         window.Show();
     }

@@ -50,7 +50,7 @@ public sealed class ConversionLockTests
         Assert.Equal(narratorVoice, workflow.Assignment(narrator)!.Voice);
         Assert.True(workflow.Readiness.Complete);
         Assert.True(workflow.CastingAccents.Us);
-        Assert.Equal(ConversionPhase.SynthesisComplete, workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.ExportComplete, workflow.ConversionStatus.Phase);
     }
 
     [Fact]

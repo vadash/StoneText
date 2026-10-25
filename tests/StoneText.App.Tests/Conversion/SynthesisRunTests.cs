@@ -81,7 +81,7 @@ public sealed class SynthesisRunTests
             first.GetProperty("input_fingerprint").GetString(),
             record.RootElement.GetProperty("chunk").GetProperty("input_fingerprint").GetString());
 
-        Assert.Equal(ConversionPhase.SynthesisComplete, ready.Workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.ExportComplete, ready.Workflow.ConversionStatus.Phase);
         Assert.Equal(8, ready.Workflow.ConversionStatus.CompletedChunks);
         Assert.Contains(progress.Reports, report => report.Stage == "complete" && report.CompletedChunks == 8);
     }

@@ -1,0 +1,147 @@
+using StoneText.App.Persistence;
+
+namespace StoneText.App.Conversion;
+
+/// <summary>
+/// The one writer of <c>recovery.json</c>. Synthesis and export commit concurrently, so both go
+/// through this ledger's single lock: a chunk entry is added only after its audio and record are
+/// in place, a part entry only after its final file is validated, and every commit rewrites the
+/// whole document atomically. A failed write rolls back its in-memory entry, so a caller that
+/// deletes the file it just moved never leaves a record without content.
+/// </summary>
+internal sealed class ConversionRecoveryLedger
+{
+    private const int SchemaVersion = 1;
+
+    private const string Phase = "tts";
+
+    private readonly object _lock = new();
+    private readonly string _path;
+    private readonly string _conversionId;
+    private readonly string _snapshotSha256;
+    private readonly List<RecoveryChunk> _chunks = [];
+    private readonly List<RecoveryPart> _parts = [];
+
+    public ConversionRecoveryLedger(
+        string path,
+        string conversionId,
+        string snapshotSha256,
+        IEnumerable<RecoveryChunk>? chunks = null,
+        IEnumerable<RecoveryPart>? parts = null)
+    {
+        _path = path;
+        _conversionId = conversionId;
+        _snapshotSha256 = snapshotSha256;
+        if (chunks is not null)
+            _chunks.AddRange(chunks);
+        if (parts is not null)
+            _parts.AddRange(parts);
+    }
+
+    public string Path => _path;
+
+    public string ConversionId => _conversionId;
+
+    public IReadOnlyList<RecoveryChunk> Chunks
+    {
+        get
+        {
+            lock (_lock)
+                return [.. _chunks.OrderBy(entry => entry.ChunkIndex)];
+        }
+    }
+
+    public IReadOnlyList<RecoveryPart> Parts
+    {
+        get
+        {
+            lock (_lock)
+                return [.. _parts.OrderBy(entry => entry.FileName, StringComparer.Ordinal)];
+        }
+    }
+
+    public void CommitChunk(RecoveryChunk entry)
+    {
+        lock (_lock)
+        {
+            _chunks.Add(entry);
+            try
+            {
+                WriteLocked(failure: null);
+            }
+            catch
+            {
+                _chunks.Remove(entry);
+                throw;
+            }
+        }
+    }
+
+    public void CommitPart(RecoveryPart entry)
+    {
+        lock (_lock)
+        {
+            _parts.Add(entry);
+            try
+            {
+                WriteLocked(failure: null);
+            }
+            catch
+            {
+                _parts.Remove(entry);
+                throw;
+            }
+        }
+    }
+
+    /// <summary>Drops one recorded part after its file failed re-validation; the export regenerates it.</summary>
+    public void RemovePart(string fileName)
+    {
+        lock (_lock)
+        {
+            int index = _parts.FindIndex(entry => string.Equals(entry.FileName, fileName, StringComparison.Ordinal));
+            if (index < 0)
+                return;
+            RecoveryPart removed = _parts[index];
+            _parts.RemoveAt(index);
+            try
+            {
+                WriteLocked(failure: null);
+            }
+            catch
+            {
+                _parts.Insert(index, removed);
+                throw;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Records the terminal outcome. A write failure never replaces the failure being reported;
+    /// the caller uses this only on paths that are already ending the attempt.
+    /// </summary>
+    public void WriteFailureBestEffort(RecoveryFailure? failure)
+    {
+        try
+        {
+            lock (_lock)
+                WriteLocked(failure);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private void WriteLocked(RecoveryFailure? failure)
+    {
+        var document = new RecoveryDocument(
+            SchemaVersion,
+            _conversionId,
+            _snapshotSha256,
+            Phase,
+            failure,
+            [.. _chunks.OrderBy(entry => entry.ChunkIndex)],
+            [.. _parts.OrderBy(entry => entry.FileName, StringComparer.Ordinal)]);
+        AtomicFile.WriteAllBytesAtomic(_path, ConversionJson.SerializeToUtf8(document), overwrite: true);
+    }
+}

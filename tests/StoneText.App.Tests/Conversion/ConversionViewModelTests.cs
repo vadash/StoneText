@@ -97,12 +97,12 @@ public sealed class ConversionViewModelTests
         await model.StartConversionAsync();
 
         ConversionStatus status = workflow.ConversionStatus;
-        Assert.Equal(ConversionPhase.SynthesisComplete, status.Phase);
+        Assert.Equal(ConversionPhase.ExportComplete, status.Phase);
         Assert.Equal(8, status.TotalChunks);
         Assert.Equal(8, status.CompletedChunks);
         Assert.Equal(8, provider.Requests.Count);
         Assert.Equal(
-            "Speech synthesis complete: 8 of 8 chunks committed. The book has not been exported or finalized.",
+            "Audio export complete: 2 of 2 chapter parts committed. The book has not been finalized.",
             model.ConversionStageText);
         Assert.Equal(100, model.ConversionProgressPercent);
         Assert.Equal("", model.ConversionFailureText);
@@ -205,7 +205,8 @@ public sealed class ConversionViewModelTests
         Assert.DoesNotContain("exported", model.ConversionStageText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("finalized", model.ConversionStageText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("synthesis complete", model.ConversionStageText, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(25, model.ConversionProgressPercent);
+        // Progress covers the whole pipeline: 2 of 8 chunks plus 0 of 2 planned parts.
+        Assert.Equal(20, model.ConversionProgressPercent);
 
         // The two chunks that committed before the failure stay on disk, and the failing chunk
         // committed nothing.
@@ -350,7 +351,7 @@ public sealed class ConversionViewModelTests
 
         await model.ResumeConversionAsync();
 
-        Assert.Equal(ConversionPhase.SynthesisComplete, workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.ExportComplete, workflow.ConversionStatus.Phase);
         Assert.Equal(8, workflow.ConversionStatus.CompletedChunks);
         Assert.Equal(6, provider.Requests.Count);
         Assert.Equal(2, model.Rows.Count);

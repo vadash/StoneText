@@ -3,12 +3,13 @@ using StoneText.App.Edge;
 namespace StoneText.App.Workflow;
 
 /// <summary>The stage a conversion failure belongs to: planning the text, freezing the checkpoint,
-/// or synthesizing speech. Every failure names exactly one.</summary>
+/// synthesizing speech, or exporting chapter parts. Every failure names exactly one.</summary>
 public enum ConversionStage
 {
     Chunking,
     Checkpoint,
     Synthesis,
+    Export,
 }
 
 /// <summary>The lifecycle phase of a book conversion. The snapshot and recovery files are the
@@ -21,8 +22,11 @@ public enum ConversionPhase
     /// <summary>The checkpoint is frozen and chunks are being synthesized.</summary>
     Synthesizing,
 
-    /// <summary>Every planned chunk committed; the unfinished conversion stays locked.</summary>
-    SynthesisComplete,
+    /// <summary>Synthesis finished and chapter parts are still being exported.</summary>
+    Exporting,
+
+    /// <summary>Every planned part committed; the unfinished conversion stays locked.</summary>
+    ExportComplete,
 
     /// <summary>The attempt failed visibly; the failure names its stage and chunk.</summary>
     Failed,
@@ -31,8 +35,10 @@ public enum ConversionPhase
     Cancelled,
 }
 
-/// <summary>One progress report of a conversion run; the counters are chunk counts.</summary>
-public sealed record ConversionProgress(string Stage, int CompletedChunks, int TotalChunks);
+/// <summary>One progress report of a conversion run; chunk and part counters are reported together
+/// because export overlaps synthesis.</summary>
+public sealed record ConversionProgress(
+    string Stage, int CompletedChunks, int TotalChunks, int CompletedParts = 0, int TotalParts = 0);
 
 /// <summary>One visible conversion failure: the stage, the failing chunk when one is known, and
 /// the user-visible reason.</summary>
@@ -42,7 +48,9 @@ public sealed record ConversionFailure(
     int? ChunkIndex,
     string? ChunkId,
     string? Role,
-    string? Reason);
+    string? Reason,
+    int? ChapterSpineIndex = null,
+    string? PartFileName = null);
 
 /// <summary>The current conversion state the UI renders: the phase with its user-visible stage
 /// label, chunk progress, the concurrency the run requested and actually used, and the failure
@@ -53,6 +61,8 @@ public sealed record ConversionStatus(
     string StageLabel,
     int CompletedChunks,
     int TotalChunks,
+    int CompletedParts,
+    int TotalParts,
     int RequestedConcurrency,
     int EffectiveConcurrency,
     bool ConcurrencyCapped,
@@ -70,7 +80,9 @@ public sealed class ConversionFailedException : Exception
         string? chunkId = null,
         string? role = null,
         TtsFailureCategory? category = null,
-        bool isMismatch = false)
+        bool isMismatch = false,
+        int? chapterSpineIndex = null,
+        string? partFileName = null)
         : base(reason)
     {
         Stage = stage;
@@ -79,6 +91,8 @@ public sealed class ConversionFailedException : Exception
         Role = role;
         Category = category;
         IsMismatch = isMismatch;
+        ChapterSpineIndex = chapterSpineIndex;
+        PartFileName = partFileName;
     }
 
     public ConversionStage Stage { get; }
@@ -95,6 +109,12 @@ public sealed class ConversionFailedException : Exception
 
     /// <summary>True when the run stopped because the synthesis profile changed mid-conversion.</summary>
     public bool IsMismatch { get; }
+
+    /// <summary>The source chapter of a failed export part, when one is known.</summary>
+    public int? ChapterSpineIndex { get; }
+
+    /// <summary>The planned file name of a failed export part, when one is known.</summary>
+    public string? PartFileName { get; }
 }
 
 /// <summary>

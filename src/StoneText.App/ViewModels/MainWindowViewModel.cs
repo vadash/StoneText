@@ -476,9 +476,10 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         ConversionFailureText = status.Failure is { } failure
             ? FailureTextFor(failure)
             : _conversionFailureOverride;
-        ConversionProgressPercent = status.TotalChunks == 0
+        int totalWork = status.TotalChunks + status.TotalParts;
+        ConversionProgressPercent = totalWork == 0
             ? 0
-            : (int)((long)status.CompletedChunks * 100 / status.TotalChunks);
+            : (int)((long)(status.CompletedChunks + status.CompletedParts) * 100 / totalWork);
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsConverting)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
     }
@@ -489,11 +490,16 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         {
             case ConversionPhase.Idle:
                 return "";
-            case ConversionPhase.SynthesisComplete:
-                // Completion is validated native audio on disk; export and finalization have not
+            case ConversionPhase.ExportComplete:
+                // Completion is validated Opus parts on disk; metadata and finalization have not
                 // run, so the line must not claim a finished audiobook.
-                return $"Speech synthesis complete: {status.CompletedChunks} of {status.TotalChunks} chunks committed. "
-                    + "The book has not been exported or finalized.";
+                return status.TotalParts == 0
+                    ? "Audio export complete: the book has no included speech, so no parts were produced. "
+                        + "The book has not been finalized."
+                    : $"Audio export complete: {status.CompletedParts} of {status.TotalParts} chapter parts committed. "
+                        + "The book has not been finalized.";
+            case ConversionPhase.Exporting:
+                return $"Exporting chapter parts: {status.CompletedParts} of {status.TotalParts} parts committed.";
             case ConversionPhase.Cancelled:
                 if (!_workflow.IsConversionStarted)
                     return "Conversion cancelled before the checkpoint: nothing was written and the book stays editable.";
@@ -517,6 +523,8 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
                         ? $" (configured {status.RequestedConcurrency}, capped at {status.EffectiveConcurrency})."
                         : ".";
                 }
+                if (status.TotalParts > 0)
+                    text += $" {status.CompletedParts} of {status.TotalParts} chapter parts committed.";
                 return text;
         }
     }
@@ -525,9 +533,13 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     {
         string stage = Capitalize(failure.StageLabel);
         var details = new List<string>();
-        if (failure.ChunkId is not null)
+        if (failure.PartFileName is not null)
+            details.Add(failure.PartFileName);
+        else if (failure.ChunkId is not null)
             details.Add(failure.ChunkId);
         var inside = new List<string>();
+        if (failure.ChapterSpineIndex is not null)
+            inside.Add($"chapter {failure.ChapterSpineIndex}");
         if (failure.ChunkIndex is not null)
             inside.Add($"index {failure.ChunkIndex}");
         if (failure.Role is not null)

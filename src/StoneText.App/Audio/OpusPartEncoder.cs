@@ -31,6 +31,12 @@ internal sealed record EncodedPart(
 internal interface IOpusPartEncoder : IDisposable
 {
     EncodedPart Encode(PartEncodingRequest request, CancellationToken cancellation);
+
+    /// <summary>
+    /// Inspects an existing part without re-encoding it: the declared format, the measured
+    /// duration, and the player-visible tags a resumed export must find before reusing it.
+    /// </summary>
+    EncodedPart Inspect(string path, string expectedTitle, int expectedTrack, CancellationToken cancellation);
 }
 
 /// <summary>
@@ -78,6 +84,13 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
             if (File.Exists(listPath))
                 File.Delete(listPath);
         }
+    }
+
+    public EncodedPart Inspect(string path, string expectedTitle, int expectedTrack, CancellationToken cancellation)
+    {
+        EncodedPart measured = Probe(path, cancellation);
+        AssertDeclaredTags(measured, expectedTitle, expectedTrack);
+        return measured;
     }
 
     public void Dispose() => _process.Dispose();
@@ -244,6 +257,11 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         if (measured.DurationSeconds <= 0)
             throw new OpusEncodingException("The encoded part has no positive duration.");
 
+        AssertDeclaredTags(measured, request.Title, request.TrackNumber);
+    }
+
+    private static void AssertDeclaredTags(EncodedPart measured, string expectedTitle, int expectedTrack)
+    {
         foreach (string key in measured.Tags.Keys)
         {
             if (!string.Equals(key, "encoder", StringComparison.OrdinalIgnoreCase)
@@ -254,15 +272,15 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
             }
         }
         if (!measured.Tags.TryGetValue("title", out string? title)
-            || !string.Equals(title, request.Title, StringComparison.Ordinal))
+            || !string.Equals(title, expectedTitle, StringComparison.Ordinal))
         {
-            throw new OpusEncodingException($"The encoded part title is '{title ?? "<missing>"}'; expected '{request.Title}'.");
+            throw new OpusEncodingException($"The encoded part title is '{title ?? "<missing>"}'; expected '{expectedTitle}'.");
         }
         if (!measured.Tags.TryGetValue("track", out string? track)
-            || track != request.TrackNumber.ToString(CultureInfo.InvariantCulture))
+            || track != expectedTrack.ToString(CultureInfo.InvariantCulture))
         {
             throw new OpusEncodingException(
-                $"The encoded part track is '{track ?? "<missing>"}'; expected {request.TrackNumber}.");
+                $"The encoded part track is '{track ?? "<missing>"}'; expected {expectedTrack}.");
         }
     }
 

@@ -33,7 +33,7 @@ public sealed class EndToEndConversionTests
 
         await workflow.StartConversionAsync(CancellationToken.None);
 
-        Assert.Equal(ConversionPhase.SynthesisComplete, workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.ExportComplete, workflow.ConversionStatus.Phase);
         Assert.Equal(8, workflow.ConversionStatus.CompletedChunks);
         Assert.Equal(8, workflow.ConversionStatus.TotalChunks);
         Assert.True(workflow.IsConversionStarted);

@@ -180,7 +180,7 @@ public sealed class ConversionRecoveryTests
 
         await reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
 
-        Assert.Equal(ConversionPhase.SynthesisComplete, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.ExportComplete, reopened.ConversionStatus.Phase);
         Assert.Equal(8, reopened.ConversionStatus.CompletedChunks);
         Assert.Equal(7, provider.Requests.Count);
         Assert.Equal(chunk0Bytes, File.ReadAllBytes(chunk0));
@@ -264,7 +264,7 @@ public sealed class ConversionRecoveryTests
         Assert.False(analyzed);
         Assert.Equal(6, provider.Requests.Count);
         Assert.Null(reopened.CurrentAnalysis);
-        Assert.Equal(ConversionPhase.SynthesisComplete, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.ExportComplete, reopened.ConversionStatus.Phase);
         Assert.Equal(before.ConversionId, reopened.CurrentImport!.ConversionId);
         Assert.Equal(workRoot, reopened.CurrentImport.WorkRoot);
         Assert.Equal(before.BookStem, reopened.CurrentImport.BookStem);
@@ -479,7 +479,7 @@ public sealed class ConversionRecoveryTests
 
         Assert.Equal(5, nextProvider.Requests.Count);
         Assert.Equal(8, Directory.GetFiles(native, "*.mp3").Length);
-        Assert.Equal(ConversionPhase.SynthesisComplete, next.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.ExportComplete, next.ConversionStatus.Phase);
     }
 
     [Fact]
@@ -496,7 +496,7 @@ public sealed class ConversionRecoveryTests
         Assert.Equal(ReadyWorkflow.ConversionId, reopened.UnfinishedConversion!.ConversionId);
         await reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
 
-        Assert.Equal(ConversionPhase.SynthesisComplete, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.ExportComplete, reopened.ConversionStatus.Phase);
         Assert.Equal(8, reopened.ConversionStatus.CompletedChunks);
         Assert.Equal(8, Directory.GetFiles(Path.Combine(reopened.CurrentImport!.WorkRoot, "native"), "*.mp3").Length);
         Assert.StartsWith(moved, reopened.CurrentImport.WorkRoot, StringComparison.OrdinalIgnoreCase);

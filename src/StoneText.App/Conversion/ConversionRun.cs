@@ -22,17 +22,14 @@ internal sealed class ConversionRun
     private readonly IReadOnlyList<SynthesisChunk> _chunks;
     private readonly IReadOnlyDictionary<string, VoiceReference> _voices;
     private readonly string _workRoot;
-    private readonly string _conversionId;
-    private readonly string _snapshotSha256;
+    private readonly ConversionRecoveryLedger _recovery;
     private readonly SynthesisIdentity _identity;
     private readonly Func<SynthesisIdentity> _currentIdentity;
     private readonly int _effectiveConcurrency;
     private readonly CancellationTokenSource _cancellation;
-    private readonly Action<int>? _committed;
-    private readonly string _recoveryPath;
+    private readonly Action<CommittedChunk>? _committed;
 
     private readonly object _commitLock = new();
-    private readonly List<RecoveryChunk> _entries = [];
     private readonly Dictionary<int, CommittedChunk> _committedChunks = [];
     private readonly HashSet<int> _seeded = [];
     private ConversionFailedException? _failure;
@@ -44,28 +41,24 @@ internal sealed class ConversionRun
         IReadOnlyList<SynthesisChunk> chunks,
         IReadOnlyDictionary<string, VoiceReference> voices,
         string workRoot,
-        string conversionId,
-        string snapshotSha256,
+        ConversionRecoveryLedger recovery,
         SynthesisIdentity identity,
         Func<SynthesisIdentity> currentIdentity,
         int effectiveConcurrency,
         CancellationTokenSource cancellation,
-        Action<int>? committed = null,
-        IReadOnlyList<RecoveryChunk>? existing = null)
+        Action<CommittedChunk>? committed = null)
     {
         _provider = provider;
         _chunks = chunks;
         _voices = voices;
         _workRoot = workRoot;
-        _conversionId = conversionId;
-        _snapshotSha256 = snapshotSha256;
+        _recovery = recovery;
         _identity = identity;
         _currentIdentity = currentIdentity;
         _effectiveConcurrency = Math.Max(1, effectiveConcurrency);
         _cancellation = cancellation;
         _committed = committed;
-        _recoveryPath = ConversionWorkspace.RecoveryPath(workRoot);
-        SeedExisting(existing);
+        SeedExisting(_recovery.Chunks);
     }
 
     /// <summary>
@@ -73,10 +66,8 @@ internal sealed class ConversionRun
     /// dispatched again, and the returned and reported commit counts include it, so the run
     /// covers the whole snapshot even though it only synthesizes the missing chunks.
     /// </summary>
-    private void SeedExisting(IReadOnlyList<RecoveryChunk>? existing)
+    private void SeedExisting(IReadOnlyList<RecoveryChunk> existing)
     {
-        if (existing is null)
-            return;
         foreach (RecoveryChunk entry in existing.OrderBy(candidate => candidate.ChunkIndex))
         {
             if (entry.ChunkIndex < 0 || entry.ChunkIndex >= _chunks.Count)
@@ -85,7 +76,6 @@ internal sealed class ConversionRun
             if (!string.Equals(chunk.ChunkId, entry.ChunkId, StringComparison.Ordinal))
                 continue;
             _seeded.Add(entry.ChunkIndex);
-            _entries.Add(entry);
             _committedChunks[entry.ChunkIndex] = new CommittedChunk(
                 chunk, entry.RelativeNativePath, entry.ContentSha256, entry.DurationSeconds);
         }
@@ -98,7 +88,7 @@ internal sealed class ConversionRun
     public static void WriteInitialRecovery(string recoveryPath, string conversionId, string snapshotSha256) =>
         AtomicFile.WriteAllBytesAtomic(
             recoveryPath,
-            ConversionJson.SerializeToUtf8(new RecoveryDocument(1, conversionId, snapshotSha256, "tts", null, [])),
+            ConversionJson.SerializeToUtf8(new RecoveryDocument(1, conversionId, snapshotSha256, "tts", null, [], [])),
             overwrite: false);
 
     public async Task<IReadOnlyList<CommittedChunk>> RunAsync()
@@ -115,17 +105,17 @@ internal sealed class ConversionRun
 
         if (_failure is not null)
         {
-            WriteRecoveryBestEffort(_failure);
+            _recovery.WriteFailureBestEffort(RecoveryFailureFor(_failure));
             throw _failure;
         }
         if (_cancellation.IsCancellationRequested)
         {
-            WriteRecoveryBestEffort(failure: null);
+            _recovery.WriteFailureBestEffort(failure: null);
             throw new OperationCanceledException("The conversion was cancelled.", _cancellation.Token);
         }
         if (!IdentityHolds(null))
         {
-            WriteRecoveryBestEffort(_failure);
+            _recovery.WriteFailureBestEffort(RecoveryFailureFor(_failure!));
             throw _failure!;
         }
 
@@ -276,23 +266,21 @@ internal sealed class ConversionRun
                 }
                 AtomicFile.WriteAllBytesAtomic(
                     recordPath,
-                    ConversionJson.SerializeToUtf8(new ChunkRecordDocument(1, _conversionId, entry)),
+                    ConversionJson.SerializeToUtf8(new ChunkRecordDocument(1, _recovery.ConversionId, entry)),
                     overwrite: false);
-                _entries.Add(entry);
-                WriteRecovery(failure: null);
-                _committedChunks[chunk.Index] = new CommittedChunk(
+                _recovery.CommitChunk(entry);
+                var committed = new CommittedChunk(
                     chunk, entry.RelativeNativePath, entry.ContentSha256, entry.DurationSeconds);
+                _committedChunks[chunk.Index] = committed;
+                _committed?.Invoke(committed);
             }
             catch
             {
                 AtomicFile.DeleteQuietly(audioPath);
                 AtomicFile.DeleteQuietly(recordPath);
-                if (entry is not null)
-                    _entries.Remove(entry);
                 throw;
             }
 
-            _committed?.Invoke(_entries.Count);
             return true;
         }
     }
@@ -336,31 +324,8 @@ internal sealed class ConversionRun
         _cancellation.Cancel();
     }
 
-    /// <summary>
-    /// Rewrites the recovery record atomically. On the terminal path a write failure never
-    /// replaces the outcome already being reported; a commit path uses the throwing overload so a
-    /// chunk is never left on disk without its recovery entry.
-    /// </summary>
-    private void WriteRecoveryBestEffort(ConversionFailedException? failure)
-    {
-        try
-        {
-            WriteRecovery(failure);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-        }
-    }
-
-    private void WriteRecovery(ConversionFailedException? failure)
-    {
-        RecoveryFailure? recorded = failure is null
-            ? null
-            : new RecoveryFailure(failure.Stage, failure.ChunkId, failure.ChunkIndex, failure.Role, failure.Reason!);
-        RecoveryDocument document = new(1, _conversionId, _snapshotSha256, "tts", recorded,
-            [.. _entries.OrderBy(entry => entry.ChunkIndex)]);
-        AtomicFile.WriteAllBytesAtomic(_recoveryPath, ConversionJson.SerializeToUtf8(document), overwrite: true);
-    }
+    private static RecoveryFailure RecoveryFailureFor(ConversionFailedException failure) =>
+        new(failure.Stage, failure.ChunkId, failure.ChunkIndex, failure.Role, failure.Reason!);
 
     /// <summary>
     /// The one chunk input fingerprint formula: the provider, voice, output profile, runtime
@@ -378,15 +343,18 @@ internal sealed class ConversionRun
     private static string RelativeNativePath(string chunkId) => "native/" + chunkId + ".mp3";
 }
 
-/// <summary>The unfinished-conversion record: the checkpoint identity, the phase, the failure when
-/// the attempt ended failed, and every committed chunk in index order.</summary>
+/// <summary>The unfinished-conversion record: the checkpoint identity, the phase, the failure
+/// when the attempt ended failed, every committed chunk in index order, and every committed
+/// chapter part. A part entry exists only after its file was validated; partial files are never
+/// recorded.</summary>
 internal sealed record RecoveryDocument(
     int SchemaVersion,
     string ConversionId,
     string SnapshotSha256,
     string Phase,
     RecoveryFailure? Failure,
-    IReadOnlyList<RecoveryChunk> Chunks);
+    IReadOnlyList<RecoveryChunk> Chunks,
+    IReadOnlyList<RecoveryPart>? Parts = null);
 
 internal sealed record RecoveryFailure(
     ConversionStage Stage, string? ChunkId, int? ChunkIndex, string? Role, string Reason);
@@ -405,6 +373,30 @@ internal sealed record RecoveryChunk(
     double DurationSeconds);
 
 internal sealed record RecoveryFormat(string Container, int SampleRateHz, int Channels, int TargetBitrateBps);
+
+/// <summary>One committed input of an exported part: the chunk identity and the content hash
+/// that was encoded. The ordered list is the part's input-result identity.</summary>
+internal sealed record RecoveryPartInput(string ChunkId, int ChunkIndex, string ContentSha256);
+
+internal sealed record RecoveryPartFormat(
+    string Container, string Codec, int SampleRateHz, int Channels, int NominalBitrateBps, int CompressionLevel);
+
+/// <summary>One committed chapter part: naming identity, ordered inputs, output-policy identity,
+/// the relative final path, content hash, declared format, and the measured duration. It is
+/// written only after the final file has been probed, decoded, hashed, and moved into place.</summary>
+internal sealed record RecoveryPart(
+    string FileName,
+    string RelativePath,
+    int ChapterOrdinal,
+    int SpineIndex,
+    int PartIndex,
+    int PartCount,
+    int TrackNumber,
+    string OutputPolicyIdentity,
+    IReadOnlyList<RecoveryPartInput> Inputs,
+    string ContentSha256,
+    RecoveryPartFormat Format,
+    double DurationSeconds);
 
 /// <summary>One chunk's committed record; it repeats the recovery entry so a single file is
 /// self-describing.</summary>

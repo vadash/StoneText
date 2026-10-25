@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using StoneText.App.Analysis;
+using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
@@ -46,6 +47,8 @@ public sealed class BookWorkflow
     private readonly IEdgeSpeechProvider? _edge;
     private readonly OutputPolicy _outputPolicy;
     private readonly int _requestedConcurrency;
+    private readonly int _exportConcurrency;
+    private readonly Func<IOpusPartEncoder> _exportEncoderFactory;
     private readonly Func<SynthesisIdentity> _identitySource;
 
     // Keyed by role key, so a rename or preference edit never orphans an assignment; entries of
@@ -61,8 +64,11 @@ public sealed class BookWorkflow
     private bool _conversionStarted;
     private int _conversionCompletedChunks;
     private int _conversionTotalChunks;
+    private int _conversionCompletedParts;
+    private int _conversionTotalParts;
     private int _conversionEffectiveConcurrency;
     private bool _conversionConcurrencyCapped;
+    private bool _conversionSynthesisSettled;
     private string? _snapshotPath;
 
     // The valid unfinished conversions on disk, newest first, and the one currently offered.
@@ -81,18 +87,27 @@ public sealed class BookWorkflow
     }
 
     /// <summary>
-    /// The application wiring: the output policy and requested concurrency come from configuration
-    /// once at startup and are frozen into the conversion checkpoint, so no later slice re-reads
-    /// settings. The policy must already be the one the startup configuration produced.
+    /// The application wiring: the output policy, synthesis concurrency, and export concurrency
+    /// come from configuration once at startup and are frozen into the conversion checkpoint, so
+    /// no later slice re-reads settings. The policy must already be the one the startup
+    /// configuration produced. The bundled encoder is resolved only when export actually starts,
+    /// so a missing FFmpeg pair is a visible export failure.
     /// </summary>
-    public BookWorkflow(string dataRoot, IEdgeSpeechProvider edge, OutputPolicy outputPolicy, int requestedConcurrency)
+    public BookWorkflow(
+        string dataRoot,
+        IEdgeSpeechProvider edge,
+        OutputPolicy outputPolicy,
+        int requestedConcurrency,
+        int exportConcurrency)
         : this(
             dataRoot,
             () => Guid.NewGuid().ToString("D"),
             new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze,
             edge,
             outputPolicy,
-            requestedConcurrency)
+            requestedConcurrency,
+            identitySource: null,
+            exportConcurrency)
     {
     }
 
@@ -113,7 +128,9 @@ public sealed class BookWorkflow
         IEdgeSpeechProvider? edge = null,
         OutputPolicy? outputPolicy = null,
         int requestedConcurrency = 2,
-        Func<SynthesisIdentity>? identitySource = null)
+        Func<SynthesisIdentity>? identitySource = null,
+        int exportConcurrency = 4,
+        Func<IOpusPartEncoder>? exportEncoderFactory = null)
     {
         _workspace = new ConversionWorkspace(dataRoot);
         _newConversionId = newConversionId;
@@ -122,6 +139,9 @@ public sealed class BookWorkflow
         // The v1 defaults are the test and legacy values; the application passes configured ones.
         _outputPolicy = outputPolicy ?? OutputPolicy.Create(48000, 7);
         _requestedConcurrency = requestedConcurrency;
+        _exportConcurrency = exportConcurrency;
+        _exportEncoderFactory = exportEncoderFactory
+            ?? (() => new BundledOpusPartEncoder(FfmpegTools.Resolve(AppContext.BaseDirectory)));
         _identitySource = identitySource ?? (() => SynthesisIdentity.Capture(CurrentCatalog, _edge, _requestedConcurrency));
         _conversionStatus = IdleStatus();
         RefreshRecoveryOffers();
@@ -131,6 +151,8 @@ public sealed class BookWorkflow
         ConversionPhase.Idle,
         Stage: null,
         string.Empty,
+        0,
+        0,
         0,
         0,
         _requestedConcurrency,
@@ -205,11 +227,13 @@ public sealed class BookWorkflow
     public void CancelConversion() => _workspace.CancelConversion();
 
     /// <summary>
-    /// Freezes the book and synthesizes the committed speech. The attempt plans the chunk stream,
-    /// writes the checkpoint atomically, and only then starts bounded parallel synthesis. A
-    /// cancellation before the checkpoint lands leaves casting usable and writes nothing; from the
-    /// moment the checkpoint lands the book is locked. Failures are typed and name their stage and
-    /// chunk; cancellation is its own outcome. Both rethrow from here after the status is set.
+    /// Freezes the book, synthesizes the committed speech, and exports the ready chapters' Opus
+    /// parts. The attempt plans the chunk stream, writes the checkpoint atomically, and only then
+    /// starts bounded parallel synthesis; a chapter's export starts as soon as its last chunk
+    /// commits, so synthesis for other chapters keeps running. A cancellation before the
+    /// checkpoint lands leaves casting usable and writes nothing; from the moment the checkpoint
+    /// lands the book is locked. Failures are typed and name their stage and chunk or part;
+    /// cancellation is its own outcome. Both rethrow from here after the status is set.
     /// </summary>
     public async Task StartConversionAsync(CancellationToken cancellation, IProgress<ConversionProgress>? progress = null)
     {
@@ -284,45 +308,25 @@ public sealed class BookWorkflow
             SetConversionStage(ConversionStage.Synthesis, effectiveConcurrency, concurrencyCapped, completed: 0, total: chunks.Count);
             progress?.Report(new ConversionProgress("synthesizing", 0, chunks.Count));
 
-            // Synthesis reads only the frozen snapshot: the voices are the checkpoint's assignments,
-            // never the live cast state, and the text is the planned chunk stream.
-            Dictionary<string, VoiceReference> voices = snapshot.Assignments.ToDictionary(
-                assignment => assignment.Role,
-                assignment => new VoiceReference(assignment.Provider, assignment.VoiceId),
-                StringComparer.Ordinal);
             using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
-            var run = new ConversionRun(
-                provider,
-                chunks,
-                voices,
+            await RunFrozenConversionAsync(
+                snapshot,
                 import.WorkRoot,
-                import.ConversionId,
                 snapshotSha256,
                 identity,
-                _identitySource,
+                chunks,
+                seededChunks: [],
+                seededEntries: [],
+                seededParts: [],
+                provider,
                 effectiveConcurrency,
+                concurrencyCapped,
                 runCancellation,
-                committed =>
-                {
-                    _conversionCompletedChunks = committed;
-                    SetConversionStage(ConversionStage.Synthesis, effectiveConcurrency, concurrencyCapped, committed, chunks.Count);
-                    progress?.Report(new ConversionProgress("synthesizing", committed, chunks.Count));
-                });
-            IReadOnlyList<CommittedChunk> committedChunks = await run.RunAsync().ConfigureAwait(false);
-
-            _conversionCompletedChunks = committedChunks.Count;
-            SetConversionPhase(ConversionPhase.SynthesisComplete, ConversionStage.Synthesis, "synthesis complete", failure: null);
-            progress?.Report(new ConversionProgress("complete", chunks.Count, chunks.Count));
+                progress).ConfigureAwait(false);
         }
         catch (ConversionFailedException failure)
         {
-            SetConversionPhase(ConversionPhase.Failed, failure.Stage, "failed", new ConversionFailure(
-                failure.Stage,
-                StageLabel(failure.Stage),
-                failure.ChunkIndex,
-                failure.ChunkId,
-                failure.Role,
-                failure.Reason));
+            SetConversionPhase(ConversionPhase.Failed, failure.Stage, "failed", ToFailure(failure));
             throw;
         }
         catch (OperationCanceledException)
@@ -344,10 +348,11 @@ public sealed class BookWorkflow
     /// The snapshot restores the book, cast, accents, naming, and conversion identity; committed
     /// audio is reused only after validation against that frozen identity, and only the missing
     /// chunks are synthesized. Changed requested concurrency is honored within the current
-    /// provider capacity while the audio identity stays the snapshot's. A catalog failure, an
-    /// unusable assigned voice, or a changed audio identity stops visibly before any request and
-    /// keeps the committed chunks and assignments. Cancellation keeps committed work and never
-    /// commits a late result.
+    /// provider capacity while the audio identity and the frozen output policy stay the
+    /// snapshot's. Already-recorded parts are re-validated and reused; missing or incomplete
+    /// parts are exported again. A catalog failure, an unusable assigned voice, or a changed
+    /// audio identity stops visibly before any request and keeps the committed chunks.
+    /// Cancellation keeps committed work and never commits a late result.
     /// </summary>
     public async Task ResumeConversionAsync(
         CancellationToken cancellation, IProgress<ConversionProgress>? progress = null)
@@ -376,7 +381,8 @@ public sealed class BookWorkflow
             RestoreFromSnapshot(record);
 
             RecoveryValidation validation = ConversionRecovery.ValidateAndRepair(record);
-            ConversionRecovery.WriteRecovery(record, validation.Entries);
+            IReadOnlyList<RecoveryPart> recordedParts = record.Recovery.Parts ?? [];
+            ConversionRecovery.WriteRecovery(record, validation.Entries, recordedParts);
             IReadOnlyList<SynthesisChunk> chunks = SnapshotChunks(record.Snapshot);
             var validIndices = validation.Entries.Select(entry => entry.ChunkIndex).ToHashSet();
             SynthesisChunk[] remaining = chunks
@@ -385,7 +391,14 @@ public sealed class BookWorkflow
             _conversionCompletedChunks = validation.Entries.Count;
             _conversionTotalChunks = chunks.Count;
 
-            if (remaining.Length > 0)
+            int providerCapacity = _edge is EdgeProvider edgeProvider
+                ? edgeProvider.Describe().UsableConcurrency
+                : Math.Min(_requestedConcurrency, EdgeProvider.MaxUsableConcurrency);
+            SynthesisIdentity frozen = SnapshotIdentity(record.Snapshot, providerCapacity);
+            bool needsSynthesis = remaining.Length > 0;
+            int effectiveConcurrency;
+            bool concurrencyCapped;
+            if (needsSynthesis)
             {
                 // The catalog is a blocking worker round-trip; keep it off the caller's thread so
                 // the launch screen stays responsive while the offer is being resumed.
@@ -404,7 +417,6 @@ public sealed class BookWorkflow
                 }
 
                 SynthesisIdentity current = _identitySource();
-                SynthesisIdentity frozen = SnapshotIdentity(record.Snapshot, current.ProviderCapacity);
                 if (current.AudioDifference(frozen) is { } difference)
                 {
                     throw new ConversionFailedException(
@@ -419,8 +431,8 @@ public sealed class BookWorkflow
                 }
 
                 RequireUsableVoices(remaining);
-                int effectiveConcurrency = Math.Min(_requestedConcurrency, current.ProviderCapacity);
-                bool concurrencyCapped = _requestedConcurrency > current.ProviderCapacity;
+                effectiveConcurrency = Math.Min(_requestedConcurrency, current.ProviderCapacity);
+                concurrencyCapped = _requestedConcurrency > current.ProviderCapacity;
                 SetConversionStage(
                     ConversionStage.Synthesis,
                     effectiveConcurrency,
@@ -428,62 +440,35 @@ public sealed class BookWorkflow
                     validation.Entries.Count,
                     chunks.Count);
                 progress?.Report(new ConversionProgress("synthesizing", validation.Entries.Count, chunks.Count));
-
-                Dictionary<string, VoiceReference> voices = record.Snapshot.Assignments.ToDictionary(
-                    assignment => assignment.Role,
-                    assignment => new VoiceReference(assignment.Provider, assignment.VoiceId),
-                    StringComparer.Ordinal);
-                using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
-                var run = new ConversionRun(
-                    provider,
-                    chunks,
-                    voices,
-                    record.WorkRoot,
-                    record.Snapshot.ConversionId,
-                    record.SnapshotSha256,
-                    frozen,
-                    _identitySource,
-                    effectiveConcurrency,
-                    runCancellation,
-                    committed =>
-                    {
-                        _conversionCompletedChunks = committed;
-                        SetConversionStage(
-                            ConversionStage.Synthesis,
-                            effectiveConcurrency,
-                            concurrencyCapped,
-                            committed,
-                            chunks.Count);
-                        progress?.Report(new ConversionProgress("synthesizing", committed, chunks.Count));
-                    },
-                    existing: validation.Entries);
-                IReadOnlyList<CommittedChunk> committedChunks = await run.RunAsync().ConfigureAwait(false);
-
-                _conversionCompletedChunks = committedChunks.Count;
-                SetConversionPhase(
-                    ConversionPhase.SynthesisComplete, ConversionStage.Synthesis, "synthesis complete", failure: null);
-                progress?.Report(new ConversionProgress("complete", chunks.Count, chunks.Count));
             }
             else
             {
                 // Every chunk is already committed: nothing will be synthesized, so resume needs
                 // no network round-trip. The restored cast reads as unverified until a refresh,
                 // and the missing-voice reason is established when speech is actually resumed.
-                _conversionCompletedChunks = chunks.Count;
-                SetConversionPhase(
-                    ConversionPhase.SynthesisComplete, ConversionStage.Synthesis, "synthesis complete", failure: null);
-                progress?.Report(new ConversionProgress("complete", chunks.Count, chunks.Count));
+                effectiveConcurrency = Math.Min(_requestedConcurrency, providerCapacity);
+                concurrencyCapped = _requestedConcurrency > providerCapacity;
             }
+
+            using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
+            await RunFrozenConversionAsync(
+                record.Snapshot,
+                record.WorkRoot,
+                record.SnapshotSha256,
+                frozen,
+                chunks,
+                validation.Committed,
+                validation.Entries,
+                recordedParts,
+                needsSynthesis ? provider : null,
+                effectiveConcurrency,
+                concurrencyCapped,
+                runCancellation,
+                progress).ConfigureAwait(false);
         }
         catch (ConversionFailedException failure)
         {
-            SetConversionPhase(ConversionPhase.Failed, failure.Stage, "failed", new ConversionFailure(
-                failure.Stage,
-                StageLabel(failure.Stage),
-                failure.ChunkIndex,
-                failure.ChunkId,
-                failure.Role,
-                failure.Reason));
+            SetConversionPhase(ConversionPhase.Failed, failure.Stage, "failed", ToFailure(failure));
             throw;
         }
         catch (OperationCanceledException)
@@ -497,6 +482,193 @@ public sealed class BookWorkflow
             scope.Dispose();
         }
     }
+
+    /// <summary>
+    /// Runs one frozen conversion to its exported state: optional bounded synthesis, the
+    /// overlapping chapter export, and the terminal status. Every chunk and part commit is
+    /// reported; export failures win over the cancellation they cause in synthesis.
+    /// </summary>
+    private async Task RunFrozenConversionAsync(
+        ConversionSnapshot snapshot,
+        string workRoot,
+        string snapshotSha256,
+        SynthesisIdentity frozenIdentity,
+        IReadOnlyList<SynthesisChunk> chunks,
+        IReadOnlyList<CommittedChunk> seededChunks,
+        IReadOnlyList<RecoveryChunk> seededEntries,
+        IReadOnlyList<RecoveryPart> seededParts,
+        IEdgeSpeechProvider? synthesisProvider,
+        int effectiveConcurrency,
+        bool concurrencyCapped,
+        CancellationTokenSource runCancellation,
+        IProgress<ConversionProgress>? progress)
+    {
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+        _conversionTotalParts = plan.TotalParts;
+        _conversionCompletedParts = 0;
+        _conversionSynthesisSettled = synthesisProvider is null;
+        var recovery = new ConversionRecoveryLedger(
+            ConversionWorkspace.RecoveryPath(workRoot),
+            snapshot.ConversionId,
+            snapshotSha256,
+            seededEntries,
+            seededParts);
+
+        IOpusPartEncoder encoder;
+        try
+        {
+            encoder = _exportEncoderFactory();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            throw new ConversionFailedException(ConversionStage.Export, ex.Message);
+        }
+
+        using (encoder)
+        {
+            var export = new ConversionExportRun(
+                snapshot,
+                plan,
+                workRoot,
+                _workspace.BooksParent,
+                encoder,
+                _exportConcurrency,
+                recovery,
+                runCancellation,
+                completed => OnPartsCommitted(completed, chunks.Count, progress));
+            export.SeedCommitted(seededChunks);
+
+            ConversionRun? run = null;
+            if (synthesisProvider is not null)
+            {
+                Dictionary<string, VoiceReference> voices = snapshot.Assignments.ToDictionary(
+                    assignment => assignment.Role,
+                    assignment => new VoiceReference(assignment.Provider, assignment.VoiceId),
+                    StringComparer.Ordinal);
+                run = new ConversionRun(
+                    synthesisProvider,
+                    chunks,
+                    voices,
+                    workRoot,
+                    recovery,
+                    frozenIdentity,
+                    _identitySource,
+                    effectiveConcurrency,
+                    runCancellation,
+                    committed => OnChunkCommitted(
+                        committed, export, effectiveConcurrency, concurrencyCapped, chunks.Count, progress));
+            }
+
+            if (run is null)
+            {
+                SetConversionPhase(
+                    ConversionPhase.Exporting, ConversionStage.Export, StageLabel(ConversionStage.Export), failure: null);
+                progress?.Report(new ConversionProgress(
+                    "exporting", chunks.Count, chunks.Count, 0, plan.TotalParts));
+            }
+
+            Task? synthesis = run?.RunAsync();
+            Task exportTask = export.RunAsync();
+            if (synthesis is null)
+                export.SettleSynthesis();
+
+            Exception? synthesisError = null;
+            if (synthesis is not null)
+            {
+                try
+                {
+                    await synthesis.ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    synthesisError = ex;
+                }
+                _conversionSynthesisSettled = true;
+                export.SettleSynthesis();
+                if (synthesisError is null)
+                {
+                    SetConversionPhase(
+                        ConversionPhase.Exporting, ConversionStage.Export, StageLabel(ConversionStage.Export), failure: null);
+                    progress?.Report(new ConversionProgress(
+                        "exporting", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
+                }
+            }
+
+            Exception? exportError = null;
+            try
+            {
+                await exportTask.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                exportError = ex;
+            }
+
+            if (export.Failure is { } exportFailure)
+                throw exportFailure;
+            if (exportError is not null)
+            {
+                throw new ConversionFailedException(
+                    ConversionStage.Export, $"The export stopped unexpectedly: {exportError.Message}");
+            }
+            if (synthesisError is not null)
+                throw synthesisError;
+
+            _conversionCompletedChunks = chunks.Count;
+            _conversionCompletedParts = export.CompletedParts;
+            SetConversionPhase(
+                ConversionPhase.ExportComplete, ConversionStage.Export, "export complete", failure: null);
+            progress?.Report(new ConversionProgress(
+                "complete", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
+        }
+    }
+
+    private void OnChunkCommitted(
+        CommittedChunk committed,
+        ConversionExportRun export,
+        int effectiveConcurrency,
+        bool concurrencyCapped,
+        int totalChunks,
+        IProgress<ConversionProgress>? progress)
+    {
+        int completed = Interlocked.Increment(ref _conversionCompletedChunks);
+        SetConversionStage(ConversionStage.Synthesis, effectiveConcurrency, concurrencyCapped, completed, totalChunks);
+        export.ChunkCommitted(committed);
+        progress?.Report(new ConversionProgress(
+            "synthesizing",
+            completed,
+            totalChunks,
+            Volatile.Read(ref _conversionCompletedParts),
+            Volatile.Read(ref _conversionTotalParts)));
+    }
+
+    private void OnPartsCommitted(int completed, int totalChunks, IProgress<ConversionProgress>? progress)
+    {
+        Volatile.Write(ref _conversionCompletedParts, completed);
+        bool synthesisSettled = Volatile.Read(ref _conversionSynthesisSettled);
+        if (synthesisSettled && completed < _conversionTotalParts)
+        {
+            SetConversionPhase(
+                ConversionPhase.Exporting, ConversionStage.Export, StageLabel(ConversionStage.Export), failure: null);
+        }
+        progress?.Report(new ConversionProgress(
+            synthesisSettled ? "exporting" : "synthesizing",
+            Volatile.Read(ref _conversionCompletedChunks),
+            totalChunks,
+            completed,
+            _conversionTotalParts));
+    }
+
+    private static ConversionFailure ToFailure(ConversionFailedException failure) =>
+        new(
+            failure.Stage,
+            StageLabel(failure.Stage),
+            failure.ChunkIndex,
+            failure.ChunkId,
+            failure.Role,
+            failure.Reason,
+            failure.ChapterSpineIndex,
+            failure.PartFileName);
 
     /// <summary>
     /// Discards the offered unfinished conversion's owned work tree after re-validating its
@@ -557,8 +729,11 @@ public sealed class BookWorkflow
         CastingAccents = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);
         _conversionCompletedChunks = 0;
         _conversionTotalChunks = snapshot.Chunks.Count;
+        _conversionCompletedParts = 0;
+        _conversionTotalParts = 0;
         _conversionEffectiveConcurrency = 0;
         _conversionConcurrencyCapped = false;
+        _conversionSynthesisSettled = false;
         _conversionStatus = IdleStatus();
     }
 
@@ -575,8 +750,11 @@ public sealed class BookWorkflow
         _snapshotPath = null;
         _conversionCompletedChunks = 0;
         _conversionTotalChunks = 0;
+        _conversionCompletedParts = 0;
+        _conversionTotalParts = 0;
         _conversionEffectiveConcurrency = 0;
         _conversionConcurrencyCapped = false;
+        _conversionSynthesisSettled = false;
         _conversionStatus = IdleStatus();
     }
 
@@ -646,6 +824,7 @@ public sealed class BookWorkflow
     {
         ConversionStage.Chunking => "chunking text",
         ConversionStage.Checkpoint => "writing the conversion checkpoint",
+        ConversionStage.Export => "exporting chapter parts",
         _ => "synthesizing speech",
     };
 
@@ -667,6 +846,8 @@ public sealed class BookWorkflow
             stageLabel,
             _conversionCompletedChunks,
             _conversionTotalChunks,
+            _conversionCompletedParts,
+            _conversionTotalParts,
             _requestedConcurrency,
             _conversionEffectiveConcurrency,
             _conversionConcurrencyCapped,

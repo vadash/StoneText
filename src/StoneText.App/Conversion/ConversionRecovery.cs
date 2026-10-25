@@ -203,10 +203,14 @@ internal static class ConversionRecovery
     }
 
     /// <summary>
-    /// Rewrites recovery.json with exactly the validated entries, in chunk index order, and with
-    /// no failure recorded. The snapshot hash and conversion identity stay those of the pair.
+    /// Rewrites recovery.json with exactly the validated chunk entries, in chunk index order, the
+    /// preserved part entries, and no failure recorded. The snapshot hash and conversion identity
+    /// stay those of the pair; part reuse and re-validation belong to the export phase.
     /// </summary>
-    public static void WriteRecovery(ConversionRecoveryRecord record, IReadOnlyList<RecoveryChunk> entries)
+    public static void WriteRecovery(
+        ConversionRecoveryRecord record,
+        IReadOnlyList<RecoveryChunk> entries,
+        IReadOnlyList<RecoveryPart> parts)
     {
         var document = new RecoveryDocument(
             RecoverySchemaVersion,
@@ -214,7 +218,8 @@ internal static class ConversionRecovery
             record.SnapshotSha256,
             SynthesisPhase,
             Failure: null,
-            [.. entries.OrderBy(entry => entry.ChunkIndex)]);
+            [.. entries.OrderBy(entry => entry.ChunkIndex)],
+            [.. parts.OrderBy(part => part.FileName, StringComparer.Ordinal)]);
         AtomicFile.WriteAllBytesAtomic(
             ConversionWorkspace.RecoveryPath(record.WorkRoot),
             ConversionJson.SerializeToUtf8(document),
