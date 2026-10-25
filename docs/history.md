@@ -119,3 +119,16 @@ StartupUri; with it, the minimal window walks completely, including an empty
 ItemsControl. No product code changed; republishing fixed it. The EdgePreview smoke
 covers the section end to end without a BookNLP analysis, because casting refresh and
 previews require only a live import.
+
+## Cleanup deletes only through the conversion's own identity (resolved 2026-10-25, do not re-debug)
+
+An interrupted cleanup can leave a work tree with no `snapshot.json` at all — the delete order
+removes the snapshot before the recovery record — so "discovery = snapshot plus recovery pair"
+cannot be the only thing that offers a finalized conversion. The resolution is that the retained
+`recovery.json` is itself the cleanup marker: it is valid once its conversion id is the work-root
+leaf, its phase is `finalize`, and its committed finalization names the canonical
+`books/<stem>--<id>/<stem>--<id>.json` plus `books/<stem>--<id>.json` for that same id, without a
+snapshot to compare against. Such a marker-only offer carries no book name and no chunk counts,
+because only the snapshot held them; naming it by a guessed stem from the folder is wrong (the
+folder is the bare conversion id). The marker is deleted last, so every crash point still leaves
+either a full pair or a valid marker, and both are cleaned up by the same single deletion site.

@@ -102,7 +102,10 @@ _Avoid_: Chunk, when referring to an output audio file
 The conversion phase that turns each ready chapter's committed synthesis chunks into the book's final Ogg Opus chapter parts while other chapters may still be synthesizing. It ends when every planned part is committed and validated.
 
 **Finalization**:
-The conversion phase that writes the exported book metadata twice — beside the audio parts and under the books root — and marks the conversion finalize-complete while cleanup is still pending. It runs only after every planned chapter part is committed and validated. Two durable states follow: a *finalized* conversion has both metadata copies committed, while a *finalize-pending* conversion has a recorded finalization attempt still to complete. Both states remain unfinished and keep blocking a new book until cleanup (#26).
+The conversion phase that writes the exported book metadata twice — beside the audio parts and under the books root — and marks the conversion finalize-complete while cleanup is still pending. It runs only after every planned chapter part is committed and validated. Two durable states follow: a *finalized* conversion has both metadata copies committed, while a *finalize-pending* conversion has a recorded finalization attempt still to complete.
+
+**Cleanup**:
+The conversion phase that removes exactly one finalized conversion's owned work tree — extracted text, raw NLP outputs, native synthesis chunks, temporaries, preview audio, the snapshot, and the recovery record — leaving only the final Opus files and both metadata copies. Its scope comes from the conversion's own identity records under the work root, never from path guessing or directory classification, and the finalization record is deleted last, so an interrupted cleanup resumes cleanup only. A cleanup that cannot delete is *cleanup-pending*: the book stays finished and its audio and metadata stay intact, but the conversion keeps blocking a new book until resume-cleanup or discard succeeds. A *completed* conversion can never resume, re-export, or restart.
 
 **Export job**:
 One chapter part encoded by one bundled FFmpeg process. The configured export concurrency bounds how many export jobs run at once, independently of synthesis concurrency.
