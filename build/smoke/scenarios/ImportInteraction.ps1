@@ -1,10 +1,10 @@
 <#
 .SYNOPSIS
-    ImportInteraction: the real Import EPUB picker flow on the caller's desktop.
+    ImportInteraction: the real Import EPUB picker flow on the scenario's per-run ghost desktop.
 #>
 
 New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 90 -WorkerFields @('ToggleRows') `
-    -Description 'Real Import EPUB picker flow on the caller desktop, chapter rows toggled, clean exit.' `
+    -Description 'Real Import EPUB picker flow on the per-run ghost desktop, chapter rows toggled, clean exit.' `
     -Prepare {
         param($smoke)
         # One file per folder: the picker view is virtualized, so the fixture must be the
@@ -18,20 +18,21 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 90 -WorkerFields @('
     } `
     -ParentFlow {
         param($smoke, $fixture)
-        # The import window runs on the caller's default desktop: WPF's render pipeline
-        # and the OS file picker need an interactive desktop. The smoke never owns the
-        # user's foreground window; the final focus check fails the run if it ever did.
+        # The import window runs on this scenario's per-run desktop like every other
+        # smoke: the OS file picker works there (proven by the casting scenarios), so no
+        # smoke window ever appears on the user's desktop. The final focus check still
+        # fails the run if a smoke process ever owned the foreground window.
         # Working directory = the fixture folder: the app's picker starts in the launch
         # directory, so the dialog opens straight at fixture.epub.
         $app = $smoke.StartApp(@{
-            DesktopName = ''; AppDir = $smoke.PublishDir; DataRoot = $fixture.DataRoot
+            AppDir = $smoke.PublishDir; DataRoot = $fixture.DataRoot
             Tag = 'import-run'; WorkingDirectory = $fixture.FixtureDir
         })
         try {
             $job = $smoke.InvokeWorker(@{
                 Scenario = 'ImportInteraction'; ProcessId = $app.Pid; TimeoutSeconds = 90
                 ToggleRows = @(1, 9)
-            }, '')
+            })
             $exitCode = $smoke.WaitExit($app, 30)
             $workTrees = @(Get-ChildItem (Join-Path $fixture.DataRoot 'work') -Directory -ErrorAction SilentlyContinue | ForEach-Object {
                 [ordered]@{ id = $_.Name; areas = @(Get-ChildItem $_.FullName -Directory | ForEach-Object Name) }
@@ -187,7 +188,9 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 90 -WorkerFields @('
         Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'toggle-states-verified'; toggledOff = @($worker.Job.ToggleRows) })
         Save-UiaScreenshot -Driver $worker.Driver -Element $window -Name 'edge-rows-toggled'
 
-        Close-UiaWindow -Element $window
+        # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/history.md),
+        # so post WM_CLOSE and prove the window gone; the parent's exit code is the proof.
+        Close-AppWindow $window
         Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'window-closed' })
     } `
     -Verdict 'ImportInteraction'

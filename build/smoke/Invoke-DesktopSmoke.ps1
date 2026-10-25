@@ -11,16 +11,17 @@
     logs) under .work/scratch/smoke/evidence. The harness appends each scenario's registered
     pure verdict to its report entry and derives the exit code from the verdicts.
 
-    ImportInteraction, EdgePreview, and CastingManual launch on the caller's default desktop
-    because their OS file-picker flow needs an interactive desktop; they never take focus (the
-    launcher uses SW_SHOWNOACTIVATE and a background process cannot seize the foreground), and
-    the run fails if any smoke process ends up owning the user's foreground window, sampled
-    before and after. The analysis scenarios and CastingAutomatic run on their per-run desktop.
+    Every scenario runs its app and worker on that scenario's per-run desktop, so no smoke
+    window ever appears on the user's desktop and scenarios cannot choose a desktop. The run
+    still fails if any smoke process ends up owning the user's foreground window, sampled
+    before and after.
 
     EdgePreview is opt-in: it drives the real Edge TTS service (catalog
     fetch, audible MP3 previews of the fixed preview sentence, real synthesis cancellation)
     through the staged runtime/edge worker bundle and needs internet plus an audio output
-    device. It records, with honest evidence fields: catalog voice count and source revision
+    device. Its preview speech and the committed 440 Hz WAV fixture are audible on the
+    default audio device even though the windows live on the ghost desktop: the desktop
+    hides windows and input, not sound. It records, with honest evidence fields: catalog voice count and source revision
     (through the app's real refresh and a direct worker-protocol probe), playback started via
     the WASAPI per-session peak meter of the app process, cancellation and the close-before-
     delete file release observed in the conversion's preview folder, PCM WAV playback through
@@ -253,7 +254,6 @@ $script:smokeMethodTable = @{
             Arguments        = ''
             WorkingDirectory = ''
         }
-        if ($Options.ContainsKey('DesktopName')) { $resolved['DesktopName'] = [string]$Options['DesktopName'] }
         if ($Options.ContainsKey('AppDir')) { $resolved['AppDir'] = [string]$Options['AppDir'] }
         if ($Options.ContainsKey('Arguments')) { $resolved['Arguments'] = [string]$Options['Arguments'] }
         if ($Options.ContainsKey('WorkingDirectory')) { $resolved['WorkingDirectory'] = [string]$Options['WorkingDirectory'] }
@@ -262,9 +262,8 @@ $script:smokeMethodTable = @{
     StopApp = { param($App) Stop-App $App }
     WaitExit = { param($App, [int]$TimeoutSeconds) return Wait-Exit -App $App -TimeoutSeconds $TimeoutSeconds }
     InvokeWorker = {
-        param([hashtable]$WorkerArgs, $DesktopName = $null)
-        if ($null -eq $DesktopName) { $DesktopName = $this.DesktopName }
-        return Invoke-WorkerOnDesktop -WorkerArgs $WorkerArgs -DesktopName ([string]$DesktopName)
+        param([hashtable]$WorkerArgs)
+        return Invoke-WorkerOnDesktop -WorkerArgs $WorkerArgs -DesktopName ([string]$this.DesktopName)
     }
     KillApp = { param($App) [System.Diagnostics.Process]::GetProcessById([int]$App.Pid).Kill() }
     ExitCode = { param($App) return [StoneTextSmoke.Launcher]::ExitCode($App.Handle) }

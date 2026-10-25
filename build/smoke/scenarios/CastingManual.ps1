@@ -40,7 +40,7 @@ New-SmokeScenario -Name 'CastingManual' -OptIn -TimeoutSeconds 540 `
         $edgeWorkerDir = Join-Path $appDir 'workers/edge'
 
         $app = $smoke.StartApp(@{
-            DesktopName = ''; AppDir = $appDir; DataRoot = $dataRoot; Tag = 'casting-manual'
+            AppDir = $appDir; DataRoot = $dataRoot; Tag = 'casting-manual'
             WorkingDirectory = $fixture.LaunchDir
         })
         try {
@@ -48,7 +48,7 @@ New-SmokeScenario -Name 'CastingManual' -OptIn -TimeoutSeconds 540 `
                 Scenario = 'CastingManual'; ProcessId = $app.Pid; TimeoutSeconds = 540
                 AppDir = $appDir; DataRoot = $dataRoot; BookStem = $fixture.BookStem
                 WorkerModeFile = $modeFile
-            }, '')
+            })
             $exitCode = $smoke.WaitExit($app, 30)
 
             $freshStep = Get-VerdictStep -Steps $job.steps -Name 'catalog-fresh'
@@ -451,7 +451,9 @@ New-SmokeScenario -Name 'CastingManual' -OptIn -TimeoutSeconds 540 `
         })
         Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-ready-final'
 
-        Close-UiaWindow -Element $window
+        # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/history.md),
+        # so post WM_CLOSE and prove the window gone; the parent's exit code is the proof.
+        Close-AppWindow $window
         Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
     } `
     -Verdict 'CastingManual'

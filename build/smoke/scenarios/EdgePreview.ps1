@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-    EdgePreview: the live Edge TTS catalog, previews, cancellation, and MP3 output on the caller desktop.
+    EdgePreview: the live Edge TTS catalog, previews, cancellation, and MP3 output on the
+    scenario's per-run ghost desktop.
 #>
 
 New-SmokeScenario -Name 'EdgePreview' -OptIn -TimeoutSeconds 600 `
@@ -33,14 +34,14 @@ New-SmokeScenario -Name 'EdgePreview' -OptIn -TimeoutSeconds 600 `
         $dataRoot = $fixture.DataRoot
 
         $app = $smoke.StartApp(@{
-            DesktopName = ''; AppDir = $appDir; DataRoot = $dataRoot; Tag = 'edge-preview'
+            AppDir = $appDir; DataRoot = $dataRoot; Tag = 'edge-preview'
             WorkingDirectory = $fixture.LaunchDir
         })
         try {
             $job = $smoke.InvokeWorker(@{
                 Scenario = 'EdgePreview'; ProcessId = $app.Pid; TimeoutSeconds = 600
                 AppDir = $appDir; DataRoot = $dataRoot; BookStem = $fixture.BookStem
-            }, '')
+            })
             $exitCode = $smoke.WaitExit($app, 60)
 
             $catalogStep = Get-VerdictStep -Steps $job.steps -Name 'live-catalog'
@@ -431,7 +432,9 @@ print(json.dumps({
 
         Add-EvidenceStep -Steps $steps -Step (@{ step = 'workers-gone'; workerGone = (Wait-EdgeWorkerGone 90) })
 
-        Close-UiaWindow -Element $window
+        # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/history.md),
+        # so post WM_CLOSE and prove the window gone; the parent's exit code is the proof.
+        Close-AppWindow $window
         Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
 
         # (d) PCM WAV through the production player class, hosted by this smoke process:

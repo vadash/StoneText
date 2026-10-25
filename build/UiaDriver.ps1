@@ -597,16 +597,6 @@ function Set-UiaExpanded {
 
 <#
 .SYNOPSIS
-    Closes the window through WindowPattern.
-#>
-function Close-UiaWindow {
-    param($Element)
-    $live = Get-UiaLiveElement -Element $Element
-    ($live.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern)).Close()
-}
-
-<#
-.SYNOPSIS
     Saves a PNG screenshot of one element's native window under the evidence directory.
 
 .PARAMETER Name

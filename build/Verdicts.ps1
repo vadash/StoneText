@@ -30,9 +30,9 @@
       - ConfigFailure, SecondCopy, CrashRelease, ImportInteraction: captured from live
         smoke runs in this environment after the verdict migration; each file is the exact
         scenario-<Name>.json document that run wrote. The ImportInteraction capture is a
-        passing run on the caller's desktop (its edge-row probe is scoped to the chapter
-        rows: the 12-spine fixture renders the first five and last five); the check suite
-        loads the capture but never reruns the scenario, which would risk focus.
+        passing run on the scenario's per-run ghost desktop (its edge-row probe is scoped to
+        the chapter rows: the 12-spine fixture renders the first five and last five); the
+        check suite loads the capture but never reruns the scenario, which needs a publish
       - ContainerProbe: DERIVED, not a live recording. It is not runnable here: the
         AppContainer launch needs elevated traverse grants on this repository's ancestor
         chain (AGENTS.md, "AppContainer network-block"). The sample mirrors the raw
