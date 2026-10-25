@@ -58,6 +58,22 @@ public sealed class BookWorkflow
     {
     }
 
+    /// <summary>
+    /// The application wiring: the output policy and requested concurrency come from configuration
+    /// once at startup and are frozen into the conversion checkpoint, so no later slice re-reads
+    /// settings. The policy must already be the one the startup configuration produced.
+    /// </summary>
+    public BookWorkflow(string dataRoot, IEdgeSpeechProvider edge, OutputPolicy outputPolicy, int requestedConcurrency)
+        : this(
+            dataRoot,
+            () => Guid.NewGuid().ToString("D"),
+            new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze,
+            edge,
+            outputPolicy,
+            requestedConcurrency)
+    {
+    }
+
     internal BookWorkflow(string dataRoot)
         : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, null)
     {
@@ -90,6 +106,7 @@ public sealed class BookWorkflow
 
     private ConversionStatus IdleStatus() => new(
         ConversionPhase.Idle,
+        Stage: null,
         string.Empty,
         0,
         0,
@@ -190,7 +207,7 @@ public sealed class BookWorkflow
             // conversion never starts and its stage stays null: cancellation is not a failure.
             cancellation.ThrowIfCancellationRequested();
             progress?.Report(new ConversionProgress("chunking", 0, 0));
-            SetConversionStage("chunking text", effectiveConcurrency: 0, concurrencyCapped: false, completed: 0, total: 0);
+            SetConversionStage(ConversionStage.Chunking, effectiveConcurrency: 0, concurrencyCapped: false, completed: 0, total: 0);
 
             IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan(
                 GetIncludedChapters(), analysis, EdgeProvider.ChunkLimitCharacters);
@@ -201,7 +218,7 @@ public sealed class BookWorkflow
             bool concurrencyCapped = _requestedConcurrency > identity.ProviderCapacity;
             progress?.Report(new ConversionProgress("checkpoint", 0, chunks.Count));
             SetConversionStage(
-                "writing the conversion checkpoint", effectiveConcurrency, concurrencyCapped, completed: 0, total: chunks.Count);
+                ConversionStage.Checkpoint, effectiveConcurrency, concurrencyCapped, completed: 0, total: chunks.Count);
 
             ConversionSnapshot snapshot = ConversionSnapshot.Create(
                 import, analysis, chunks, readiness, CastRoles, AssignmentOrNull, CastingAccents, identity,
@@ -232,7 +249,7 @@ public sealed class BookWorkflow
                     ConversionStage.Checkpoint, $"The unfinished-conversion record could not be written: {ex.Message}");
             }
 
-            SetConversionStage("synthesizing speech", effectiveConcurrency, concurrencyCapped, completed: 0, total: chunks.Count);
+            SetConversionStage(ConversionStage.Synthesis, effectiveConcurrency, concurrencyCapped, completed: 0, total: chunks.Count);
             progress?.Report(new ConversionProgress("synthesizing", 0, chunks.Count));
 
             // Synthesis reads only the frozen snapshot: the voices are the checkpoint's assignments,
@@ -256,18 +273,18 @@ public sealed class BookWorkflow
                 committed =>
                 {
                     _conversionCompletedChunks = committed;
-                    SetConversionStage("synthesizing speech", effectiveConcurrency, concurrencyCapped, committed, chunks.Count);
+                    SetConversionStage(ConversionStage.Synthesis, effectiveConcurrency, concurrencyCapped, committed, chunks.Count);
                     progress?.Report(new ConversionProgress("synthesizing", committed, chunks.Count));
                 });
             IReadOnlyList<CommittedChunk> committedChunks = await run.RunAsync().ConfigureAwait(false);
 
             _conversionCompletedChunks = committedChunks.Count;
-            SetConversionPhase(ConversionPhase.SynthesisComplete, "synthesis complete", failure: null);
+            SetConversionPhase(ConversionPhase.SynthesisComplete, ConversionStage.Synthesis, "synthesis complete", failure: null);
             progress?.Report(new ConversionProgress("complete", chunks.Count, chunks.Count));
         }
         catch (ConversionFailedException failure)
         {
-            SetConversionPhase(ConversionPhase.Failed, "failed", new ConversionFailure(
+            SetConversionPhase(ConversionPhase.Failed, failure.Stage, "failed", new ConversionFailure(
                 failure.Stage,
                 StageLabel(failure.Stage),
                 failure.ChunkIndex,
@@ -278,7 +295,7 @@ public sealed class BookWorkflow
         }
         catch (OperationCanceledException)
         {
-            SetConversionPhase(ConversionPhase.Cancelled, "cancelled", failure: null);
+            SetConversionPhase(ConversionPhase.Cancelled, _conversionStatus.Stage, "cancelled", failure: null);
             throw;
         }
         finally
@@ -295,18 +312,21 @@ public sealed class BookWorkflow
         _ => "synthesizing speech",
     };
 
-    private void SetConversionStage(string stageLabel, int effectiveConcurrency, bool concurrencyCapped, int completed, int total)
+    private void SetConversionStage(
+        ConversionStage stage, int effectiveConcurrency, bool concurrencyCapped, int completed, int total)
     {
         _conversionEffectiveConcurrency = effectiveConcurrency;
         _conversionConcurrencyCapped = concurrencyCapped;
         _conversionCompletedChunks = completed;
         _conversionTotalChunks = total;
-        SetConversionPhase(ConversionPhase.Synthesizing, stageLabel, failure: null);
+        SetConversionPhase(ConversionPhase.Synthesizing, stage, StageLabel(stage), failure: null);
     }
 
-    private void SetConversionPhase(ConversionPhase phase, string stageLabel, ConversionFailure? failure) =>
+    private void SetConversionPhase(
+        ConversionPhase phase, ConversionStage? stage, string stageLabel, ConversionFailure? failure) =>
         _conversionStatus = new ConversionStatus(
             phase,
+            stage,
             stageLabel,
             _conversionCompletedChunks,
             _conversionTotalChunks,

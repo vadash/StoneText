@@ -23,6 +23,26 @@
             <Button Content="Merge selected" AutomationProperties.AutomationId="MergeReviewButton" Command="{Binding MergeCommand}"
                     CommandParameter="{Binding SelectedItems, ElementName=ReviewList}" Padding="16,4" Margin="16,0,0,0" />
         </StackPanel>
+        <!-- Conversion controls: start is separate from Auto cast; the locked note is a status
+             line, not a control, because recovery belongs to a later ticket. -->
+        <StackPanel DockPanel.Dock="Top" Margin="8,0,8,8">
+            <StackPanel Orientation="Horizontal">
+                <Button Content="Start converting" AutomationProperties.AutomationId="StartConvertingButton"
+                        Command="{Binding StartConversionCommand}" Padding="16,4" />
+                <Button Content="Cancel converting" AutomationProperties.AutomationId="CancelConversionButton"
+                        Command="{Binding CancelConversionCommand}" Padding="16,4" Margin="16,0,0,0" />
+            </StackPanel>
+            <ProgressBar Minimum="0" Maximum="100" Height="16" Margin="0,8,0,2"
+                         Value="{Binding ConversionProgressPercent, Mode=OneWay}"
+                         AutomationProperties.AutomationId="ConversionProgressBar" />
+            <TextBlock Text="{Binding ConversionStageText}" TextWrapping="Wrap" Margin="2,2,2,0"
+                       AutomationProperties.AutomationId="ConversionStatus" />
+            <TextBlock Text="{Binding ConversionFailureText}" TextWrapping="Wrap" Margin="2,2,2,0"
+                       AutomationProperties.AutomationId="ConversionFailure" />
+            <TextBlock Text="{Binding ConversionLockedText}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="2,4,2,0"
+                       Visibility="{Binding IsBookLocked, Converter={StaticResource BoolToVisibility}}"
+                       AutomationProperties.AutomationId="ConversionLockedNotice" />
+        </StackPanel>
         <ScrollViewer VerticalScrollBarVisibility="Auto">
             <StackPanel Margin="8,0,8,8">
                 <ItemsControl ItemsSource="{Binding Rows}">
@@ -90,6 +110,7 @@
                 <TextBlock Text="Casting" FontSize="16" FontWeight="Bold" Margin="0,12,0,4"
                            AutomationProperties.AutomationId="CastingHeader" />
                 <Button Content="Refresh voices" Command="{Binding Casting.RefreshCommand}" Padding="16,4"
+                        IsEnabled="{Binding Casting.IsEditable}"
                         HorizontalAlignment="Left" Margin="2,0,2,4"
                         AutomationProperties.AutomationId="CastingRefreshButton" />
                 <TextBlock Text="{Binding Casting.StaleNotice}" TextWrapping="Wrap" Margin="2,0,2,4"
@@ -101,20 +122,25 @@
                 <StackPanel Orientation="Horizontal" Margin="2,0,2,4">
                     <CheckBox Content="US accent" Margin="0,0,12,0"
                               IsChecked="{Binding Casting.IsUsAccentEnabled, Mode=TwoWay}"
+                              IsEnabled="{Binding Casting.IsEditable}"
                               AutomationProperties.AutomationId="CastingFilterUsAccent" />
                     <CheckBox Content="UK accent" Margin="0,0,12,0"
                               IsChecked="{Binding Casting.IsUkAccentEnabled, Mode=TwoWay}"
+                              IsEnabled="{Binding Casting.IsEditable}"
                               AutomationProperties.AutomationId="CastingFilterUkAccent" />
                     <CheckBox Content="Other accents"
                               IsChecked="{Binding Casting.IsOtherAccentsEnabled, Mode=TwoWay}"
+                              IsEnabled="{Binding Casting.IsEditable}"
                               AutomationProperties.AutomationId="CastingFilterOtherAccents" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="2,0,2,4">
                     <Button Content="Auto cast" Command="{Binding Casting.AutoCastCommand}" Padding="16,4"
+                            IsEnabled="{Binding Casting.IsEditable}"
                             AutomationProperties.AutomationId="CastingAutoCastButton" />
                     <TextBlock Text="{Binding Casting.AutoCastCountText}" VerticalAlignment="Center" Margin="8,0,0,0"
                                AutomationProperties.AutomationId="CastingAutoCastCount" />
                     <Button Content="Recast automatic characters" Command="{Binding Casting.RecastCommand}" Padding="16,4" Margin="16,0,0,0"
+                            IsEnabled="{Binding Casting.IsEditable}"
                             AutomationProperties.AutomationId="CastingRecastButton" />
                 </StackPanel>
                 <TextBlock Text="{Binding Casting.AutoCastBlockedText}" TextWrapping="Wrap" Margin="2,0,2,4"
@@ -174,6 +200,7 @@
                      stack. -->
                 <ListBox ItemsSource="{Binding Source={StaticResource CastingRows}}" SelectionMode="Single"
                          BorderThickness="0" Background="Transparent" Padding="0"
+                         IsEnabled="{Binding Casting.IsEditable}"
                          ScrollViewer.VerticalScrollBarVisibility="Disabled"
                          SelectedItem="{Binding Casting.SelectedRow, Mode=TwoWay}">
                     <ListBox.GroupStyle>

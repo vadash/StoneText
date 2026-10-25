@@ -1,5 +1,6 @@
 using System.Windows;
 using StoneText.App.Bootstrap;
+using StoneText.App.Conversion;
 using StoneText.App.Edge;
 using StoneText.App.Workflow;
 
@@ -34,7 +35,13 @@ public partial class App : Application
             ConfiguredConcurrency = _bootstrap.Config.EdgeConcurrency,
         });
 
-        var window = new MainWindow(new BookWorkflow(_bootstrap.Config.DataRoot, edgeProvider), edgeProvider);
+        // The policy is created once here and frozen into the conversion checkpoint, so later
+        // slices never re-read configuration.
+        var outputPolicy = OutputPolicy.Create(
+            _bootstrap.Config.ExportBitrateBps, _bootstrap.Config.ExportCompressionLevel);
+        var workflow = new BookWorkflow(
+            _bootstrap.Config.DataRoot, edgeProvider, outputPolicy, _bootstrap.Config.EdgeConcurrency);
+        var window = new MainWindow(workflow, edgeProvider);
         window.Show();
     }
 

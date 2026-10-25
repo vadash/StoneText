@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
+using StoneText.App.Text;
 using StoneText.App.Workflow;
 
 namespace StoneText.App.Conversion;
@@ -115,7 +116,7 @@ internal static class SynthesisChunkPlanner
         int start = 0;
         while (start < text.Length)
         {
-            int remaining = ScalarCount(text.AsSpan(start));
+            int remaining = UnicodeText.ScalarCount(text.AsSpan(start));
             if (remaining <= limit)
             {
                 yield return text[start..];
@@ -140,14 +141,6 @@ internal static class SynthesisChunkPlanner
             }
         }
         return boundary;
-    }
-
-    private static int ScalarCount(ReadOnlySpan<char> text)
-    {
-        int count = 0;
-        foreach (Rune _ in text.EnumerateRunes())
-            count++;
-        return count;
     }
 
     private static int Utf16OffsetAfterScalars(string text, int start, int scalarCount)

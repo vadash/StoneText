@@ -10,9 +10,10 @@ namespace StoneText.App.ViewModels;
 
 /// <summary>
 /// UI view model for the import control, chapter edge view, the analysis review with its
-/// explicit rename/merge commands over selected rows, and the casting picker.
-/// Import and analysis work runs off the dispatcher; rows and failure messages are marshalled
-/// back to the caller's context.
+/// explicit rename/merge commands over selected rows, the casting picker, and the conversion
+/// start/cancel with its stage, progress, failure, and unfinished-conversion lock.
+/// Import, analysis, and conversion work runs off the dispatcher; rows and failure messages are
+/// marshalled back to the caller's context.
 /// </summary>
 internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
@@ -21,16 +22,19 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     private bool _importing;
     private ConversionWorkspace.AnalysisRunScope? _analysisRun;
 
-    public MainWindowViewModel(BookWorkflow workflow, EdgeProvider edgeProvider, Action<Action> marshal)
+    public MainWindowViewModel(BookWorkflow workflow, IEdgeSpeechProvider edgeProvider, Action<Action> marshal)
     {
         _workflow = workflow;
         _marshal = marshal;
         Casting = new CastingViewModel(workflow, edgeProvider, marshal, new MediaPlayerPreviewPlayer());
-        ImportCommand = new RelayCommand(() => _ = ImportAsync(), () => !_importing && !_workflow.IsAnalysisInFlight);
+        ImportCommand = new RelayCommand(
+            () => _ = ImportAsync(), () => !_importing && !_workflow.IsAnalysisInFlight && !IsBookLocked);
         AnalyzeCommand = new RelayCommand(() => _ = AnalyzeAsync(), () => CanAnalyze);
         CancelAnalysisCommand = new RelayCommand(() => _workflow.CancelAnalysis(), () => IsAnalyzing);
         RenameCommand = new RelayCommand(RenameSelected, parameter => CanEditReview && SelectedRows(parameter).Count() == 1);
         MergeCommand = new RelayCommand(MergeSelected, parameter => CanEditReview && SelectedRows(parameter).Count() >= 2);
+        StartConversionCommand = new RelayCommand(() => _ = StartConversionAsync(), () => CanStartConversion);
+        CancelConversionCommand = new RelayCommand(() => _workflow.CancelConversion(), () => IsConverting);
     }
 
     /// <summary>
@@ -58,16 +62,17 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     /// workflow's already-ran failure after a completed review.
     /// </summary>
     private bool CanAnalyze =>
-        !_importing && !_workflow.IsAnalysisInFlight
+        !_importing && !_workflow.IsAnalysisInFlight && !IsBookLocked
         && _workflow.CurrentImport is not null
         && !_workflow.AnalysisAttempted;
 
     /// <summary>
-    /// Review edits operate on the live analysis: they gate during import and analysis work and
+    /// Review edits operate on the live analysis: they gate during import and analysis work,
     /// whenever no successful result is committed (unanalysed, cancelled, failed, or after a
-    /// fresh import cleared the review).
+    /// fresh import cleared the review), and once a conversion holds the book.
     /// </summary>
-    private bool CanEditReview => !_importing && !_workflow.IsAnalysisInFlight && _workflow.CurrentAnalysis is not null;
+    private bool CanEditReview =>
+        !_importing && !_workflow.IsAnalysisInFlight && !IsBookLocked && _workflow.CurrentAnalysis is not null;
 
     public ObservableCollection<ChapterRowViewModel> Rows { get; } = [];
 
@@ -124,6 +129,233 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         }
     }
 
+    public ICommand StartConversionCommand { get; }
+
+    public ICommand CancelConversionCommand { get; }
+
+    /// <summary>True while a conversion attempt owns the speech provider; enables Cancel.</summary>
+    public bool IsConverting => _workflow.IsConversionInFlight;
+
+    /// <summary>
+    /// The book and its cast are frozen once a conversion exists or is starting: import,
+    /// analysis, review, and casting stay unavailable, while progress and status stay readable.
+    /// </summary>
+    public bool IsBookLocked => _workflow.IsConversionStarted || _workflow.IsConversionInFlight;
+
+    /// <summary>
+    /// Shown while the lock holds: recovery and discard belong to a later ticket, so the screen
+    /// states plainly that they are absent instead of offering them.
+    /// </summary>
+    public string ConversionLockedText { get; } =
+        "A conversion is unfinished; casting, previews, and starting another book are unavailable. "
+        + "Recovery is not part of this build.";
+
+    private int _conversionProgressPercent;
+
+    /// <summary>Committed chunk share (0-100) for the progress bar; 0 while no chunk is planned.</summary>
+    public int ConversionProgressPercent
+    {
+        get => _conversionProgressPercent;
+        private set
+        {
+            if (_conversionProgressPercent == value) return;
+            _conversionProgressPercent = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionProgressPercent)));
+        }
+    }
+
+    private string _conversionStageText = "";
+
+    /// <summary>The user-visible conversion stage with its committed chunk count and concurrency.</summary>
+    public string ConversionStageText
+    {
+        get => _conversionStageText;
+        private set
+        {
+            if (_conversionStageText == value) return;
+            _conversionStageText = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionStageText)));
+        }
+    }
+
+    private string _conversionFailureText = "";
+
+    // Carries a failure that never reached the workflow's typed status, so the visible line
+    // survives the settle sync instead of being blanked.
+    private string _conversionFailureOverride = "";
+
+    /// <summary>
+    /// The visible failure of the settled attempt: its stage, the failing chunk when one is known,
+    /// and the reason. Empty when the attempt did not fail, and it stays visible after settling.
+    /// </summary>
+    public string ConversionFailureText
+    {
+        get => _conversionFailureText;
+        private set
+        {
+            if (_conversionFailureText == value) return;
+            _conversionFailureText = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionFailureText)));
+        }
+    }
+
+    /// <summary>
+    /// Raised on the marshal context exactly once when a conversion attempt settles failed, with
+    /// the same message as <see cref="ConversionFailureText"/>. Cancellation is its own outcome
+    /// and never raises it.
+    /// </summary>
+    public event Action<string>? ConversionFailed;
+
+    /// <summary>
+    /// Set by the view while a window close is draining the conversion: the settlement keeps its
+    /// visible line, but no dialog interrupts the close.
+    /// </summary>
+    public bool SuppressConversionFailures { get; set; }
+
+    private bool CanStartConversion =>
+        !_importing && !_workflow.IsAnalysisInFlight
+        && !_workflow.IsConversionInFlight && !_workflow.IsConversionStarted
+        && _workflow.CurrentImport is not null
+        && _workflow.CurrentAnalysis is not null
+        && _workflow.Readiness.Complete;
+
+    /// <summary>
+    /// Freezes the book and runs the bounded synthesis off the workflow. The attempt starts
+    /// without a confirmation prompt; a typed failure becomes the visible failure line and one
+    /// ConversionFailed event, cancellation keeps its committed chunks and raises nothing, and
+    /// the status is re-read once the attempt settles.
+    /// </summary>
+    public async Task StartConversionAsync()
+    {
+        if (!CanStartConversion)
+            return;
+        Casting.StopPreview();
+        _conversionFailureOverride = "";
+        try
+        {
+            // Progress<T> captures the dispatcher's context at construction: workflow progress
+            // updates land on the UI thread without extra marshalling. The callback only mirrors
+            // the workflow's status; the casting screen is rebuilt on the calling context, never
+            // from a report.
+            var progress = new System.Progress<ConversionProgress>(_ => SyncConversionStatus());
+            Task run = _workflow.StartConversionAsync(CancellationToken.None, progress);
+            // The workflow freezes the checkpoint synchronously before its first await, so the
+            // in-flight state is readable now rather than at the next progress report.
+            SyncConversionStatus();
+            Casting.RefreshRoles();
+            CommandManager.InvalidateRequerySuggested();
+            await run.ConfigureAwait(true);
+        }
+        catch (ConversionFailedException)
+        {
+            _marshal(() =>
+            {
+                SyncConversionStatus();
+                if (!SuppressConversionFailures && ConversionFailureText.Length > 0)
+                    ConversionFailed?.Invoke(ConversionFailureText);
+            });
+        }
+        catch (OperationCanceledException)
+        {
+            // Cancellation is its own outcome: the settle sync renders its committed count.
+        }
+        catch (Exception unexpected)
+        {
+            _marshal(() =>
+            {
+                _conversionFailureOverride = $"The conversion failed: {unexpected.Message}";
+                SyncConversionStatus();
+                if (!SuppressConversionFailures)
+                    ConversionFailed?.Invoke(ConversionFailureText);
+            });
+        }
+        finally
+        {
+            _marshal(() =>
+            {
+                SyncConversionStatus();
+                Casting.RefreshRoles();
+                CommandManager.InvalidateRequerySuggested();
+            });
+        }
+    }
+
+    private void SyncConversionStatus()
+    {
+        ConversionStatus status = _workflow.ConversionStatus;
+        ConversionStageText = StageTextFor(status);
+        ConversionFailureText = status.Failure is { } failure
+            ? FailureTextFor(failure)
+            : _conversionFailureOverride;
+        ConversionProgressPercent = status.TotalChunks == 0
+            ? 0
+            : (int)((long)status.CompletedChunks * 100 / status.TotalChunks);
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsConverting)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
+    }
+
+    private string StageTextFor(ConversionStatus status)
+    {
+        switch (status.Phase)
+        {
+            case ConversionPhase.Idle:
+                return "";
+            case ConversionPhase.SynthesisComplete:
+                // Completion is validated native audio on disk; export and finalization have not
+                // run, so the line must not claim a finished audiobook.
+                return $"Speech synthesis complete: {status.CompletedChunks} of {status.TotalChunks} chunks committed. "
+                    + "The book has not been exported or finalized.";
+            case ConversionPhase.Cancelled:
+                if (!_workflow.IsConversionStarted)
+                    return "Conversion cancelled before the checkpoint: nothing was written and the book stays editable.";
+                return $"Conversion cancelled: {status.CompletedChunks} of {status.TotalChunks} chunks committed; "
+                    + "the conversion is unfinished.";
+            case ConversionPhase.Failed:
+                string failedStage = Capitalize(status.Failure?.StageLabel ?? status.StageLabel);
+                string tail = _workflow.IsConversionStarted
+                    ? "the conversion is unfinished."
+                    : "nothing was written and the book stays editable.";
+                return $"{failedStage} failed: {status.CompletedChunks} of {status.TotalChunks} chunks committed; {tail}";
+            default:
+                string label = Capitalize(status.StageLabel);
+                if (status.TotalChunks == 0)
+                    return label + ".";
+                string text = $"{label}: {status.CompletedChunks} of {status.TotalChunks} chunks committed.";
+                if (status.Stage == ConversionStage.Synthesis)
+                {
+                    text += $" {status.EffectiveConcurrency} synthesis request(s) in parallel";
+                    text += status.ConcurrencyCapped
+                        ? $" (configured {status.RequestedConcurrency}, capped at {status.EffectiveConcurrency})."
+                        : ".";
+                }
+                return text;
+        }
+    }
+
+    private static string FailureTextFor(ConversionFailure failure)
+    {
+        string stage = Capitalize(failure.StageLabel);
+        var details = new List<string>();
+        if (failure.ChunkId is not null)
+            details.Add(failure.ChunkId);
+        var inside = new List<string>();
+        if (failure.ChunkIndex is not null)
+            inside.Add($"index {failure.ChunkIndex}");
+        if (failure.Role is not null)
+            inside.Add($"role {failure.Role}");
+        if (details.Count > 0 && inside.Count > 0)
+            details.Add("(" + string.Join(", ", inside) + ")");
+        else if (details.Count == 0)
+            details.AddRange(inside);
+        string reason = failure.Reason ?? "the conversion stopped without a reason";
+        return details.Count > 0
+            ? $"{stage} failed — {string.Join(" ", details)}: {reason}"
+            : $"{stage} failed — {reason}";
+    }
+
+    private static string Capitalize(string value) =>
+        value.Length == 0 ? value : char.ToUpperInvariant(value[0]) + value[1..];
+
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>
@@ -155,7 +387,7 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     /// </summary>
     public async Task ImportPathAsync(string? path)
     {
-        if (_importing || path is null)
+        if (_importing || path is null || IsBookLocked)
             return;
 
         _importing = true;
@@ -189,7 +421,7 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     /// </summary>
     public async Task AnalyzeAsync()
     {
-        if (_workflow.IsAnalysisInFlight || _importing)
+        if (_workflow.IsAnalysisInFlight || _importing || IsBookLocked)
             return;
 
         _analysisRun = _workflow.BeginAnalysisRun();

@@ -1,7 +1,6 @@
 using System.Text.Json;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
-using StoneText.App.Tests.Edge;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
 using Xunit;
@@ -22,9 +21,9 @@ public sealed class EndToEndConversionTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("conversion-end-to-end");
         var routed = new RoutedProvider(
-            new EdgeProvider(FixtureOptions("catalog-ok")),
-            new EdgeProvider(FixtureOptions("synthesize-mp3")));
-        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, routed, voiceIds: RealFixtureVoice);
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")),
+            new EdgeProvider(EdgeFixtureSupport.Options("synthesize-mp3")));
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, routed, voiceIds: EdgeFixtureSupport.VoiceFor);
         BookWorkflow workflow = ready.Workflow;
 
         // The conversion must run from its frozen checkpoint: neither the EPUB nor the analysis
@@ -64,19 +63,4 @@ public sealed class EndToEndConversionTests
             Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(committedAudio))),
             chunks[0].GetProperty("content_sha256").GetString());
     }
-
-    /// <summary>The fixture operations finish in about a second; tight budgets turn a wedged
-    /// worker into a fast typed failure instead of a hang.</summary>
-    private static EdgeProviderOptions FixtureOptions(string mode) => EdgeCatalogTests.Options(mode) with
-    {
-        HandshakeTimeout = TimeSpan.FromSeconds(20),
-        TotalTimeout = TimeSpan.FromSeconds(45),
-    };
-
-    private static string RealFixtureVoice(CastRole role) => role.Kind switch
-    {
-        CastRoleKind.Narrator => "en-US-AriaNeural",
-        CastRoleKind.UnknownSpeaker => "en-GB-RyanNeural",
-        _ => "en-AU-NatashaNeural",
-    };
 }

@@ -49,6 +49,7 @@ public sealed record ConversionFailure(
 /// when the attempt failed.</summary>
 public sealed record ConversionStatus(
     ConversionPhase Phase,
+    ConversionStage? Stage,
     string StageLabel,
     int CompletedChunks,
     int TotalChunks,

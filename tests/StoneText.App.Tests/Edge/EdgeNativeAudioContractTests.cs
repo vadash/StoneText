@@ -21,16 +21,10 @@ public sealed class EdgeNativeAudioContractTests
         "Hello.",
         Path.Combine(options.WorkingDirectory, "chunk.mp3"));
 
-    private static EdgeProviderOptions Options(string mode) => EdgeCatalogTests.Options(mode) with
-    {
-        HandshakeTimeout = TimeSpan.FromSeconds(20),
-        TotalTimeout = TimeSpan.FromSeconds(45),
-    };
-
     [Fact]
     public void The_native_mode_reports_the_pinned_profile_and_the_file_measures_as_native_audio()
     {
-        EdgeProviderOptions options = Options("synthesize-mp3");
+        EdgeProviderOptions options = EdgeFixtureSupport.Options("synthesize-mp3");
         var provider = new EdgeProvider(options);
         EdgeSynthesisRequest request = Request(options);
 
@@ -49,7 +43,7 @@ public sealed class EdgeNativeAudioContractTests
     [Fact]
     public void The_empty_mode_declares_a_duration_but_its_file_holds_no_audio()
     {
-        EdgeProviderOptions options = Options("synthesize-empty");
+        EdgeProviderOptions options = EdgeFixtureSupport.Options("synthesize-empty");
         var provider = new EdgeProvider(options);
         EdgeSynthesisRequest request = Request(options);
 
@@ -64,7 +58,7 @@ public sealed class EdgeNativeAudioContractTests
     [Fact]
     public void The_partial_mode_declares_a_duration_but_its_file_is_rejected_as_partial()
     {
-        EdgeProviderOptions options = Options("synthesize-partial");
+        EdgeProviderOptions options = EdgeFixtureSupport.Options("synthesize-partial");
         var provider = new EdgeProvider(options);
         EdgeSynthesisRequest request = Request(options);
 
@@ -82,13 +76,13 @@ public sealed class EdgeNativeAudioContractTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory($"edge-native-{mode}");
         var routed = new RoutedProvider(
-            new EdgeProvider(Options("catalog-ok")),
-            new EdgeProvider(Options(mode)));
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")),
+            new EdgeProvider(EdgeFixtureSupport.Options(mode)));
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory,
             routed,
             requestedConcurrency: 1,
-            voiceIds: RealFixtureVoice);
+            voiceIds: EdgeFixtureSupport.VoiceFor);
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
@@ -100,11 +94,4 @@ public sealed class EdgeNativeAudioContractTests
         Assert.Empty(Directory.GetFiles(native, "*.mp3"));
         Assert.Empty(Directory.GetFiles(native, "*.json"));
     }
-
-    private static string RealFixtureVoice(CastRole role) => role.Kind switch
-    {
-        CastRoleKind.Narrator => "en-US-AriaNeural",
-        CastRoleKind.UnknownSpeaker => "en-GB-RyanNeural",
-        _ => "en-AU-NatashaNeural",
-    };
 }

@@ -26,6 +26,9 @@ namespace StoneText.App.ViewModels;
 /// lacks a manual assignment through the workflow's plan, gated on the analysis being present;
 /// the standing count text shows how many characters the next pass would fill before it runs,
 /// and the blocked text lists the roles a pass could not fill with the remedies to fix them.
+/// Once a conversion exists or is starting the checkpoint froze the cast, so the screen is not
+/// editable: selection, preference, preview, refresh, and casting passes change nothing while
+/// Stop still releases a running preview.
 /// </summary>
 internal sealed class CastingViewModel : INotifyPropertyChanged
 {
@@ -75,18 +78,26 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
             _marshal(() => PreviewFailed?.Invoke($"Voice preview playback failed: {message}"));
         RefreshCommand = new RelayCommand(
             () => _ = RefreshAsync(),
-            () => !_refreshing && HasImport);
+            () => !_refreshing && HasImport && IsEditable);
         AutoCastCommand = new RelayCommand(
             () => RunAutomaticCast(_workflow.AutoCast),
-            () => _workflow.CurrentAnalysis is not null);
+            () => _workflow.CurrentAnalysis is not null && IsEditable);
         RecastCommand = new RelayCommand(
             () => RunAutomaticCast(_workflow.RecastAutomatic),
-            () => _workflow.CurrentAnalysis is not null);
+            () => _workflow.CurrentAnalysis is not null && IsEditable);
         RefreshRoles();
     }
 
-    /// <summary>The live import's presence is the workflow's truth; every casting gate reads it here.</summary>
+    /// <summary>
+    /// The live import's presence is the workflow's truth; every casting gate reads it here.
+    /// </summary>
     private bool HasImport => _workflow.CurrentImport is not null;
+
+    /// <summary>
+    /// False once a conversion exists or is starting: the checkpoint froze the cast, so the
+    /// screen refuses every change instead of surfacing the workflow's lock as an error.
+    /// </summary>
+    public bool IsEditable => !_workflow.IsConversionStarted && !_workflow.IsConversionInFlight;
 
     /// <summary>The speaking roles: narrator and unknown speaker first, then the ranked characters.</summary>
     public ObservableCollection<CastRoleRowViewModel> RoleRows { get; } = [];
@@ -125,6 +136,12 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         {
             if (_selectedRow == value)
                 return;
+            if (!IsEditable)
+            {
+                // The checkpoint froze the cast: restore the visible choice and change nothing.
+                RestoreSelection();
+                return;
+            }
             if (value is null || _selectedRoleRow is null || !value.IsSelectable)
             {
                 RestoreSelection();
@@ -323,6 +340,9 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
             RoleRows.FirstOrDefault(row => row.Kind == kind && row.Role.CharacterId == characterId)
             ?? RoleRows.FirstOrDefault();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
+        // The lock is a computed read: the screen binds IsEditable on the controls, so the
+        // rebuild must publish it whenever the conversion state moved.
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
         PickerTitle = _selectedRoleRow is null ? "" : $"Voice picker — {_selectedRoleRow.DisplayName}";
         RebuildPickerRows();
         SyncFromWorkflow();
@@ -378,7 +398,7 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     public async Task PreviewAsync(CastingRowViewModel row)
     {
-        if (!row.IsAvailable || !HasImport)
+        if (!IsEditable || !row.IsAvailable || !HasImport)
             return;
         StopPreview();
         int generation = ++_previewGeneration;
@@ -470,7 +490,7 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
 
     private void SetPreference(CastRoleRowViewModel row, CastingPreference preference)
     {
-        if (row.Role.CharacterId is null)
+        if (!IsEditable || row.Role.CharacterId is null)
             return;
         _workflow.SetCastingPreference(row.Role.CharacterId, preference);
         SyncFromWorkflow();
@@ -513,12 +533,14 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         }));
     }
 
-    private string? ProblemFor(CastRole role, CastReadiness readiness) =>
+    private string? ProblemFor(CastRole role, CastReadiness readiness)
+    {
         // A pass-blocked or takeover-stranded role's own reason names the accent filter, the
         // preference, and the reservations with remedies; readiness's generic unassigned text
         // is the fallback for roles without such a note.
-        _workflow.CastingNote(role)
-        ?? readiness.Problems.FirstOrDefault(problem => problem.Role.RoleKey == role.RoleKey)?.Reason;
+        return _workflow.CastingNote(role)
+            ?? readiness.Problems.FirstOrDefault(problem => problem.Role.RoleKey == role.RoleKey)?.Reason;
+    }
 
     /// <summary>
     /// Re-syncs every mirrored value from the workflow without mutating any collection: role
@@ -626,7 +648,7 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
             record.Reference, record.DisplayName, record.Gender, record.Accent,
             record.Available, record.ProblemReason, null,
             play: () => _ = PreviewAsync(row),
-            canPlay: () => row.IsAvailable && HasImport);
+            canPlay: () => row.IsAvailable && HasImport && IsEditable);
         return row;
     }
 
@@ -638,7 +660,7 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
             voice, voice.VoiceId, VoiceGender.Unknown, VoiceAccent.Unknown,
             isAvailable: false, problemReason: reason, groupHeaderOverride: "Saved choice",
             play: () => _ = PreviewAsync(row),
-            canPlay: () => row.IsAvailable && HasImport);
+            canPlay: () => row.IsAvailable && HasImport && IsEditable);
         return row;
     }
 

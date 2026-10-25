@@ -3,6 +3,7 @@ using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
 using StoneText.App.Tests.Fixtures;
+using StoneText.App.Text;
 using StoneText.App.Workflow;
 
 namespace StoneText.App.Tests.Conversion;
@@ -68,7 +69,7 @@ internal static class ConversionTestSupport
         return audio;
     }
 
-    public static int ScalarCount(string text) => text.EnumerateRunes().Count();
+    public static int ScalarCount(string text) => UnicodeText.ScalarCount(text);
 
     public static AnalysisResult AnalysisFor(string characters, string unknownSpans = "[]") =>
         AnalysisResult.FromJson($$"""{"characters":{{characters}},"unknown_spans":{{unknownSpans}}}""", "inline");
