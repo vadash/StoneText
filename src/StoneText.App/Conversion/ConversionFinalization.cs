@@ -31,7 +31,7 @@ internal static class ConversionFinalization
         foreach (RecoveryPart part in parts)
         {
             string path = Path.Combine(bookDirectory, part.FileName);
-            if (MatchesRecord(path, part))
+            if (MatchesRecordedPart(path, part))
                 continue;
             throw new ConversionFailedException(
                 ConversionStage.Finalize,
@@ -46,14 +46,26 @@ internal static class ConversionFinalization
         string folderRelative = BookOutput.RelativeAudioMetadataPath(folderName);
         string parentRelative = BookOutput.RelativeParentMetadataPath(folderName);
 
-        (bool audioCommitted, string? audioFailure) =
-            WriteCopy(BookOutput.AudioMetadataPath(booksParent, folderName), metadata);
-        recovery.RecordFinalization(BuildState(audioCommitted, parentCommitted: false));
+        string audioPath = BookOutput.AudioMetadataPath(booksParent, folderName);
+        string parentPath = BookOutput.ParentMetadataPath(booksParent, folderName);
+        (bool audioCommitted, string? audioFailure) = InspectCopy(audioPath, metadata);
+        (bool parentCommitted, string? parentFailure) = InspectCopy(parentPath, metadata);
 
-        (bool parentCommitted, string? parentFailure) =
-            WriteCopy(BookOutput.ParentMetadataPath(booksParent, folderName), metadata);
-        RecoveryFinalization state = BuildState(audioCommitted, parentCommitted);
-        recovery.RecordFinalization(state);
+        // Each record carries the real state of both copies, so a crash between the writes never
+        // claims a copy is uncommitted after it was committed.
+        recovery.RecordFinalization(BuildState(audioCommitted, parentCommitted));
+        if (!audioCommitted && audioFailure is null)
+        {
+            (audioCommitted, audioFailure) = WriteCopy(audioPath, metadata);
+            recovery.RecordFinalization(BuildState(audioCommitted, parentCommitted));
+        }
+        if (!parentCommitted && parentFailure is null)
+        {
+            (parentCommitted, parentFailure) = WriteCopy(parentPath, metadata);
+            recovery.RecordFinalization(BuildState(audioCommitted, parentCommitted));
+        }
+        if (audioCommitted && parentCommitted)
+            recovery.RecordFinalization(BuildState(true, true));
 
         var failures = new List<string>(2);
         if (audioFailure is not null)
@@ -67,7 +79,7 @@ internal static class ConversionFinalization
                 string.Join(" ", failures)
                 + " The conversion stays unfinished with finalization pending; Resume writes the missing copy.");
         }
-        return state;
+        return BuildState(audioCommitted, parentCommitted);
 
         RecoveryFinalization BuildState(bool audioCopyCommitted, bool parentCommitted) =>
             new(
@@ -80,7 +92,7 @@ internal static class ConversionFinalization
                 CleanupPending: true);
     }
 
-    private static bool MatchesRecord(string path, RecoveryPart part)
+    private static bool MatchesRecordedPart(string path, RecoveryPart part)
     {
         try
         {
@@ -95,21 +107,32 @@ internal static class ConversionFinalization
     }
 
     /// <summary>
-    /// Writes one metadata copy. An existing file is compared byte for byte: identical bytes mean
-    /// the copy is already committed, and different bytes are never overwritten. A missing file is
-    /// written without replacing anything that appeared in between.
+    /// Reports one metadata copy's pre-existing state without touching it. An absent file is
+    /// missing and carries no failure; identical bytes are committed; different bytes are a
+    /// failure, because existing metadata is never overwritten.
     /// </summary>
+    private static (bool Committed, string? Failure) InspectCopy(string path, byte[] bytes)
+    {
+        try
+        {
+            if (!File.Exists(path))
+                return (false, null);
+            return File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes)
+                ? (true, null)
+                : (false, $"'{path}' already exists with different metadata, and existing metadata is never overwritten.");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (false, $"'{path}' could not be read: {ex.Message}");
+        }
+    }
+
+    /// <summary>Writes one missing metadata copy without replacing anything that appeared in between.</summary>
     private static (bool Committed, string? Failure) WriteCopy(string path, byte[] bytes)
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            if (File.Exists(path))
-            {
-                return File.ReadAllBytes(path).AsSpan().SequenceEqual(bytes)
-                    ? (true, null)
-                    : (false, $"'{path}' already exists with different metadata, and existing metadata is never overwritten.");
-            }
             AtomicFile.WriteAllBytesAtomic(path, bytes, overwrite: false);
             return (true, null);
         }

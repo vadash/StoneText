@@ -6,6 +6,7 @@ using StoneText.App.Conversion;
 using StoneText.App.Edge;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
+using StoneText.App.Workspace;
 using Xunit;
 
 namespace StoneText.App.Tests.Conversion;
@@ -142,6 +143,44 @@ public sealed class ConversionRecoveryTests
         Assert.Null(wrongId.UnfinishedConversion);
         Assert.False(wrongId.HasUnfinishedConversion);
         Assert.True(File.Exists(recoveryPath));
+
+        File.WriteAllBytes(recoveryPath, goodRecovery);
+        BookWorkflow restored = ReadyWorkflow.Open(dataRoot, IdleProvider());
+        Assert.NotNull(restored.UnfinishedConversion);
+    }
+
+    [Fact]
+    public async Task A_finalization_record_that_contradicts_its_copies_is_not_offered()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-finalization-contradiction");
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, IdleProvider());
+        await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait);
+        Assert.Equal(ConversionPhase.Finalized, ready.Workflow.ConversionStatus.Phase);
+        string dataRoot = ready.DataRoot;
+        string recoveryPath = Path.Combine(ready.WorkRoot, "recovery.json");
+        byte[] goodRecovery = File.ReadAllBytes(recoveryPath);
+        string folder = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);
+
+        JsonNode recovery = ReadNode(recoveryPath);
+        recovery["finalization"]!["finalize_complete"] = false;
+        WriteJson(recoveryPath, recovery);
+        BookWorkflow contradicted = ReadyWorkflow.Open(dataRoot, IdleProvider());
+        Assert.Null(contradicted.UnfinishedConversion);
+        Assert.True(File.Exists(recoveryPath));
+
+        File.WriteAllBytes(recoveryPath, goodRecovery);
+        recovery = ReadNode(recoveryPath);
+        recovery["finalization"]!["audio_metadata_path"] = $"books/elsewhere/{folder}.json";
+        WriteJson(recoveryPath, recovery);
+        BookWorkflow wrongPath = ReadyWorkflow.Open(dataRoot, IdleProvider());
+        Assert.Null(wrongPath.UnfinishedConversion);
+
+        File.WriteAllBytes(recoveryPath, goodRecovery);
+        recovery = ReadNode(recoveryPath);
+        recovery["finalization"]!["content_sha256"] = "";
+        WriteJson(recoveryPath, recovery);
+        BookWorkflow noHash = ReadyWorkflow.Open(dataRoot, IdleProvider());
+        Assert.Null(noHash.UnfinishedConversion);
 
         File.WriteAllBytes(recoveryPath, goodRecovery);
         BookWorkflow restored = ReadyWorkflow.Open(dataRoot, IdleProvider());
@@ -647,21 +686,6 @@ public sealed class ConversionRecoveryTests
             string target = Path.Combine(destination, relative);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(file, target, overwrite: true);
-        }
-    }
-
-    private sealed class FailingCatalogProvider : IEdgeSpeechProvider
-    {
-        public List<EdgeSynthesisRequest> Requests { get; } = [];
-
-        public EdgeCatalogResult Catalog(CancellationToken cancellation) =>
-            throw new EdgeFailedException("The voice catalog is unavailable.", EdgeFailureKind.WorkerReported);
-
-        public EdgeSynthesisResult Synthesize(
-            EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation)
-        {
-            Requests.Add(request);
-            throw new InvalidOperationException("No synthesis request may run after a catalog failure.");
         }
     }
 }

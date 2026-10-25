@@ -78,7 +78,7 @@ internal sealed record ExportedBookMetadata(
                     snapshot.OutputPolicy.NominalBitrateBps,
                     snapshot.OutputPolicy.CompressionLevel,
                     snapshot.OutputPolicy.Naming.Scheme,
-                    snapshot.OutputPolicy.Naming.Width,
+                    plan.NamingWidth,
                     snapshot.OutputPolicy.Naming.ChapterStep)));
         }
 

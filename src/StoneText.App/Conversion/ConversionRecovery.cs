@@ -41,8 +41,9 @@ internal static class ConversionRecovery
 
     /// <summary>
     /// Loads one work tree's pair, or null when the pair is absent, unreadable, or invalid. A
-    /// phase outside synthesis, export, and finalization is invalid, and a finalization phase
-    /// without its finalization state is invalid.
+    /// phase outside synthesis, export, and finalization is invalid, a finalization phase without
+    /// its finalization state is invalid, and a finalization state that contradicts itself or the
+    /// frozen identity is invalid.
     /// </summary>
     public static ConversionRecoveryRecord? TryLoad(string workRoot)
     {
@@ -78,7 +79,8 @@ internal static class ConversionRecovery
             || !string.Equals(folderName, snapshot.ConversionId, StringComparison.Ordinal)
             || !string.Equals(recovery.ConversionId, snapshot.ConversionId, StringComparison.Ordinal)
             || !IsValidPhase(recovery.Phase)
-            || finalizing != (recovery.Finalization is not null))
+            || finalizing != (recovery.Finalization is not null)
+            || (recovery.Finalization is { } finalization && !IsValidFinalization(snapshot, finalization)))
         {
             return null;
         }
@@ -233,6 +235,38 @@ internal static class ConversionRecovery
         string.Equals(phase, ConversionRecoveryLedger.TtsPhase, StringComparison.Ordinal)
         || string.Equals(phase, ConversionRecoveryLedger.ExportPhase, StringComparison.Ordinal)
         || string.Equals(phase, ConversionRecoveryLedger.FinalizePhase, StringComparison.Ordinal);
+
+    /// <summary>
+    /// A finalization record is trustworthy only when it agrees with itself and with the frozen
+    /// identity: the completion flag follows from the two copy flags, the content hash is present,
+    /// and the recorded paths are the canonical ones derived from the snapshot's stem and id.
+    /// </summary>
+    private static bool IsValidFinalization(ConversionSnapshot snapshot, RecoveryFinalization finalization)
+    {
+        if (string.IsNullOrEmpty(finalization.ContentSha256)
+            || finalization.FinalizeComplete != (finalization.AudioCopyCommitted && finalization.ParentCopyCommitted))
+        {
+            return false;
+        }
+
+        string folderName;
+        try
+        {
+            folderName = BookOutput.FolderName(snapshot.Book.BookStem, snapshot.ConversionId);
+        }
+        catch (InvalidOperationException)
+        {
+            return false;
+        }
+        return string.Equals(
+                finalization.AudioMetadataPath,
+                BookOutput.RelativeAudioMetadataPath(folderName),
+                StringComparison.Ordinal)
+            && string.Equals(
+                finalization.ParentMetadataPath,
+                BookOutput.RelativeParentMetadataPath(folderName),
+                StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// Deletes one offered conversion's owned work tree after re-loading and re-validating its

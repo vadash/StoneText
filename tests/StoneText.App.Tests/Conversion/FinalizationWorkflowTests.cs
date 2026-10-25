@@ -48,7 +48,7 @@ public sealed class FinalizationWorkflowTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Wait));
 
         Assert.Equal(ConversionPhase.Cancelled, ready.Workflow.ConversionStatus.Phase);
-        Assert.Empty(PartFiles(ready));
+        Assert.Empty(ConversionTestSupport.PartFiles(ready));
         string[] nativeBefore = NativeAudioHashes(ready);
         Assert.Equal(8, nativeBefore.Length);
 
@@ -136,7 +136,7 @@ public sealed class FinalizationWorkflowTests
         Assert.True(casting.GetProperty("uk").GetBoolean());
         Assert.False(casting.GetProperty("other").GetBoolean());
 
-        RecoveryPart[] recorded = RecoveryParts(ready);
+        RecoveryPart[] recorded = ConversionTestSupport.RecordedParts(ready);
         JsonElement[] exported = root.GetProperty("parts").EnumerateArray().ToArray();
         Assert.Equal(recorded.Select(part => part.FileName), exported.Select(part => part.GetProperty("file_name").GetString()));
         for (int index = 0; index < exported.Length; index++)
@@ -187,7 +187,7 @@ public sealed class FinalizationWorkflowTests
             .Order(StringComparer.Ordinal)
             .ToDictionary(
                 path => Path.GetFileName(path)!,
-                path => (Hash: Sha256(path), Written: File.GetLastWriteTimeUtc(path)));
+                path => (Hash: ConversionTestSupport.Sha256OfFile(path), Written: File.GetLastWriteTimeUtc(path)));
         Assert.Equal(2, audioParts.Count);
 
         var encoder = new ScriptedOpusEncoder();
@@ -201,7 +201,7 @@ public sealed class FinalizationWorkflowTests
         foreach ((string name, (string hash, DateTime written)) in audioParts)
         {
             string path = Path.Combine(ready.DataRoot, "books", folder, name);
-            Assert.Equal(hash, Sha256(path));
+            Assert.Equal(hash, ConversionTestSupport.Sha256OfFile(path));
             Assert.Equal(written, File.GetLastWriteTimeUtc(path));
         }
         Assert.True(reopened.UnfinishedConversion!.Finalized);
@@ -210,32 +210,13 @@ public sealed class FinalizationWorkflowTests
     private static ScriptedProvider Scripted() =>
         new(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
 
-    private static string[] PartFiles(ReadyWorkflow ready)
-    {
-        string folder = Path.Combine(
-            ready.DataRoot, "books", BookOutput.FolderName("ready", ReadyWorkflow.ConversionId));
-        return Directory.Exists(folder)
-            ? Directory.GetFiles(folder, "*.opus").Select(path => Path.GetFileName(path)!).Order(StringComparer.Ordinal).ToArray()
-            : [];
-    }
-
     private static string[] NativeAudioHashes(ReadyWorkflow ready) =>
         Directory.GetFiles(Path.Combine(ready.WorkRoot, "native"), "*.mp3")
             .Order(StringComparer.Ordinal)
-            .Select(Sha256)
+            .Select(ConversionTestSupport.Sha256OfFile)
             .ToArray();
 
-    private static string Sha256(string path) =>
-        Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
-
     private static JsonNode ReadNode(string path) => JsonNode.Parse(File.ReadAllText(path))!;
-
-    private static RecoveryPart[] RecoveryParts(ReadyWorkflow ready)
-    {
-        using JsonDocument document = JsonDocument.Parse(
-            File.ReadAllBytes(Path.Combine(ready.WorkRoot, "recovery.json")));
-        return document.RootElement.GetProperty("parts").Deserialize<RecoveryPart[]>(ConversionJson.Options) ?? [];
-    }
 
     /// <summary>A provider a fully committed resume must never reach.</summary>
     private sealed class FailingProvider : IEdgeSpeechProvider

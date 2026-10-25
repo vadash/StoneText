@@ -58,7 +58,7 @@ public sealed class ExportWorkflowTests
         Assert.Equal(2, status.TotalParts);
         Assert.Equal(2, status.CompletedParts);
         Assert.Contains(encoder.Requests, request => request.Title == "000100");
-        Assert.Equal(["000100.opus", "000200.opus"], PartFiles(ready));
+        Assert.Equal(["000100.opus", "000200.opus"], ConversionTestSupport.PartFiles(ready));
         Assert.Equal(1, provider.MaxInFlight);
     }
 
@@ -98,8 +98,8 @@ public sealed class ExportWorkflowTests
         // earlier chapter's output 000100 with the earlier track number.
         Assert.Equal("000200", encoder.Requests[0].Title);
         Assert.Equal("000100", encoder.Requests[1].Title);
-        Assert.Equal(["000100.opus", "000200.opus"], PartFiles(ready));
-        RecoveryPart[] parts = RecoveryParts(ready);
+        Assert.Equal(["000100.opus", "000200.opus"], ConversionTestSupport.PartFiles(ready));
+        RecoveryPart[] parts = ConversionTestSupport.RecordedParts(ready);
         Assert.Equal(["000100.opus", "000200.opus"], parts.Select(part => part.FileName).ToArray());
         Assert.Equal([1, 2], parts.Select(part => part.TrackNumber).ToArray());
     }
@@ -202,8 +202,8 @@ public sealed class ExportWorkflowTests
             ["000100", "000200"],
             encoder.Requests.Select(request => request.Title).Order(StringComparer.Ordinal));
 
-        Assert.Equal(["000100.opus"], PartFiles(ready));
-        Assert.Single(RecoveryParts(ready));
+        Assert.Equal(["000100.opus"], ConversionTestSupport.PartFiles(ready));
+        Assert.Single(ConversionTestSupport.RecordedParts(ready));
         Assert.Empty(Directory.GetFiles(BookDirectory(ready), "*.tmp"));
         string native = Path.Combine(ready.WorkRoot, "native");
         Assert.Equal(8, Directory.GetFiles(native, "*.mp3").Length);
@@ -226,8 +226,8 @@ public sealed class ExportWorkflowTests
         await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
 
-        Assert.Empty(PartFiles(ready));
-        Assert.Empty(RecoveryParts(ready));
+        Assert.Empty(ConversionTestSupport.PartFiles(ready));
+        Assert.Empty(ConversionTestSupport.RecordedParts(ready));
         Assert.Empty(Directory.GetFiles(BookDirectory(ready), "*.tmp"));
 
         // A crash can leave the sibling temporary file and an unrecorded final part. Neither is
@@ -242,9 +242,9 @@ public sealed class ExportWorkflowTests
 
         Assert.Equal(ConversionPhase.Finalized, reopened.ConversionStatus.Phase);
         Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
-        Assert.Equal(["000100.opus", "000200.opus"], PartFiles(ready));
+        Assert.Equal(["000100.opus", "000200.opus"], ConversionTestSupport.PartFiles(ready));
         Assert.Equal(2, encoder.Requests.Count);
-        Assert.Equal(2, RecoveryParts(ready).Length);
+        Assert.Equal(2, ConversionTestSupport.RecordedParts(ready).Length);
     }
 
     [Fact]
@@ -255,8 +255,8 @@ public sealed class ExportWorkflowTests
         await ready.Workflow.StartConversionAsync(CancellationToken.None);
         string first = Path.Combine(BookDirectory(ready), "000100.opus");
         string second = Path.Combine(BookDirectory(ready), "000200.opus");
-        string firstHash = Sha256(first);
-        string secondHash = Sha256(second);
+        string firstHash = ConversionTestSupport.Sha256OfFile(first);
+        string secondHash = ConversionTestSupport.Sha256OfFile(second);
 
         var reuseEncoder = new ScriptedOpusEncoder();
         BookWorkflow reopened = ReadyWorkflow.Open(
@@ -268,8 +268,8 @@ public sealed class ExportWorkflowTests
 
         Assert.Equal(ConversionPhase.Finalized, reopened.ConversionStatus.Phase);
         Assert.Empty(reuseEncoder.Requests);
-        Assert.Equal(firstHash, Sha256(first));
-        Assert.Equal(secondHash, Sha256(second));
+        Assert.Equal(firstHash, ConversionTestSupport.Sha256OfFile(first));
+        Assert.Equal(secondHash, ConversionTestSupport.Sha256OfFile(second));
 
         // A damaged recorded part is discarded and re-encoded with the snapshot's 48 kbps / 7,
         // never with the live workflow's 64 kbps / 3.
@@ -286,9 +286,9 @@ public sealed class ExportWorkflowTests
         Assert.Equal("000100", request.Title);
         Assert.Equal(48000, request.NominalBitrateBps);
         Assert.Equal(7, request.CompressionLevel);
-        Assert.Equal(secondHash, Sha256(second));
+        Assert.Equal(secondHash, ConversionTestSupport.Sha256OfFile(second));
         Assert.NotEqual("not an opus part", File.ReadAllText(first));
-        Assert.Equal(2, RecoveryParts(ready).Length);
+        Assert.Equal(2, ConversionTestSupport.RecordedParts(ready).Length);
     }
 
     [Fact]
@@ -316,7 +316,7 @@ public sealed class ExportWorkflowTests
         Assert.Contains("nominal bitrate 100", failure.Reason, StringComparison.Ordinal);
         Assert.Contains("not re-encoded", failure.Reason, StringComparison.Ordinal);
         Assert.Empty(encoder.Requests);
-        Assert.Equal(["000100.opus", "000200.opus"], PartFiles(ready));
+        Assert.Equal(["000100.opus", "000200.opus"], ConversionTestSupport.PartFiles(ready));
     }
 
     [Fact]
@@ -341,7 +341,7 @@ public sealed class ExportWorkflowTests
         Assert.True(File.Exists(audioCopy));
         Assert.True(File.Exists(parentCopy));
         Assert.Equal(File.ReadAllBytes(audioCopy), File.ReadAllBytes(parentCopy));
-        Assert.Empty(RecoveryParts(ready));
+        Assert.Empty(ConversionTestSupport.RecordedParts(ready));
         Assert.Empty(Directory.GetFiles(Path.Combine(ready.WorkRoot, "native"), "*.mp3"));
     }
 
@@ -374,31 +374,8 @@ public sealed class ExportWorkflowTests
         ScriptedOpusEncoder.WritePart(
             request, request.SourceAudioPaths.Sum(path => NativeMp3Audio.Measure(path).DurationSeconds));
 
-    private static string[] PartFiles(ReadyWorkflow ready)
-    {
-        string folder = BookDirectory(ready);
-        return Directory.Exists(folder)
-            ? Directory.GetFiles(folder, "*.opus").Select(path => Path.GetFileName(path)!).Order(StringComparer.Ordinal).ToArray()
-            : [];
-    }
-
     private static string BookDirectory(ReadyWorkflow ready) =>
         Path.Combine(ready.DataRoot, "books", $"ready--{ReadyWorkflow.ConversionId}");
-
-    private static string Sha256(string path) =>
-        Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
-
-    private static RecoveryPart[] RecoveryParts(ReadyWorkflow ready)
-    {
-        using JsonDocument document = JsonDocument.Parse(
-            File.ReadAllBytes(Path.Combine(ready.WorkRoot, "recovery.json")));
-        if (!document.RootElement.TryGetProperty("parts", out JsonElement parts)
-            || parts.ValueKind != JsonValueKind.Array)
-        {
-            return [];
-        }
-        return parts.Deserialize<RecoveryPart[]>(ConversionJson.Options) ?? [];
-    }
 
     private static ConversionSnapshot SnapshotWithOnePartChapters(string conversionId, int chapters) =>
         ChapterPartPlannerTests.Snapshot(

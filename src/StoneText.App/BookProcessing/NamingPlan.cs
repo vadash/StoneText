@@ -9,5 +9,8 @@ public sealed record NamingPlan(string Stem, string ConversionId)
 {
     public string FolderName => $"{Stem}--{ConversionId}";
 
-    public string MetadataFileName => $"{FolderName}.json";
+    /// <summary>The one metadata file name rule, shared by the record beside the audio and above the folder.</summary>
+    public static string MetadataNameFor(string folderName) => folderName + ".json";
+
+    public string MetadataFileName => MetadataNameFor(FolderName);
 }

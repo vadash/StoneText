@@ -28,7 +28,7 @@ internal static class BookOutput
     public static string DirectoryFor(string booksParent, string bookStem, string conversionId) =>
         Path.Combine(booksParent, FolderName(bookStem, conversionId));
 
-    public static string MetadataFileName(string folderName) => $"{folderName}.json";
+    public static string MetadataFileName(string folderName) => NamingPlan.MetadataNameFor(folderName);
 
     /// <summary>The metadata copy beside the audio parts.</summary>
     public static string AudioMetadataPath(string booksParent, string folderName) =>

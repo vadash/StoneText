@@ -1,4 +1,6 @@
+using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
@@ -7,6 +9,7 @@ using StoneText.App.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Text;
 using StoneText.App.Workflow;
+using StoneText.App.Workspace;
 using Xunit;
 
 namespace StoneText.App.Tests.Conversion;
@@ -105,6 +108,51 @@ internal static class ConversionTestSupport
             ProblemReason: null)).ToArray(),
         SourceRevision: "fixture-catalog-1",
         RetrievedAt: DateTimeOffset.UnixEpoch);
+
+    public static string Sha256OfFile(string path) =>
+        Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(path)));
+
+    /// <summary>The exported part file names in this conversion's book folder, in name order.</summary>
+    public static string[] PartFiles(ReadyWorkflow ready)
+    {
+        string folder = Path.Combine(
+            ready.DataRoot, "books", BookOutput.FolderName("ready", ReadyWorkflow.ConversionId));
+        return Directory.Exists(folder)
+            ? Directory.GetFiles(folder, "*.opus")
+                .Select(path => Path.GetFileName(path)!)
+                .Order(StringComparer.Ordinal)
+                .ToArray()
+            : [];
+    }
+
+    /// <summary>The part entries of the recovery record, or an empty list when it names none.</summary>
+    public static RecoveryPart[] RecordedParts(ReadyWorkflow ready)
+    {
+        using JsonDocument document = JsonDocument.Parse(
+            File.ReadAllBytes(Path.Combine(ready.WorkRoot, "recovery.json")));
+        if (!document.RootElement.TryGetProperty("parts", out JsonElement parts)
+            || parts.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+        return parts.Deserialize<RecoveryPart[]>(ConversionJson.Options) ?? [];
+    }
+}
+
+/// <summary>A provider whose catalog fails and which records any synthesis request it receives.</summary>
+internal sealed class FailingCatalogProvider(string message = "The voice catalog is unavailable.") : IEdgeSpeechProvider
+{
+    public List<EdgeSynthesisRequest> Requests { get; } = [];
+
+    public EdgeCatalogResult Catalog(CancellationToken cancellation) =>
+        throw new EdgeFailedException(message, EdgeFailureKind.WorkerReported);
+
+    public EdgeSynthesisResult Synthesize(
+        EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation)
+    {
+        Requests.Add(request);
+        throw new InvalidOperationException("No synthesis request may run after a catalog failure.");
+    }
 }
 
 /// <summary>
@@ -500,20 +548,20 @@ internal sealed class ReadyWorkflow
 
     /// <summary>
     /// Starts a ready conversion, lets exactly the given number of chunks commit, then cancels
-    /// while the next request is held. The result is a real interrupted conversion: a valid
-    /// snapshot and recovery pair with committed native audio under the DATA root.
+    /// while the run is still unfinished. The result is a real interrupted conversion: a valid
+    /// snapshot and recovery pair with committed native audio under the DATA root. Parts are held
+    /// back until the cancellation lands, so a run whose every chunk commits is interrupted
+    /// before it can finalize.
     /// </summary>
     public static async Task<ReadyWorkflow> InterruptAfterCommitsAsync(
         string caseDirectory, int commits, int requestedConcurrency = 1)
     {
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int calls = 0;
         var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, cancellation) =>
         {
             if (Interlocked.Increment(ref calls) > commits)
             {
-                blocked.TrySetResult();
                 release.Task.Wait();
                 cancellation.ThrowIfCancellationRequested();
                 throw new InvalidOperationException("A cancelled request never completes.");
@@ -521,12 +569,21 @@ internal sealed class ReadyWorkflow
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
                 request, settings, CancellationToken.None);
         });
-        ReadyWorkflow ready = Create(caseDirectory, provider, requestedConcurrency: requestedConcurrency);
+        var encoder = new ScriptedOpusEncoder
+        {
+            Handler = (request, _) =>
+            {
+                release.Task.Wait();
+                return ScriptedOpusEncoder.WritePart(request, 0.25);
+            },
+        };
+        ReadyWorkflow ready = Create(
+            caseDirectory, provider, requestedConcurrency: requestedConcurrency, encoder: encoder);
         var progress = new CollectingProgress(report =>
             report.Stage == "synthesizing" && report.CompletedChunks >= commits);
 
         Task run = ready.Workflow.StartConversionAsync(CancellationToken.None, progress);
-        await Task.WhenAll(progress.Signalled, blocked.Task).WaitAsync(TimeSpan.FromSeconds(20));
+        await progress.Signalled.WaitAsync(TimeSpan.FromSeconds(20));
         ready.Workflow.CancelConversion();
         release.SetResult();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(

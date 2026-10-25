@@ -99,6 +99,83 @@ public sealed class ExportRealAudioWorkflowTests
         Assert.Equal(8, Directory.GetFiles(native, "*.json").Length);
     }
 
+    [Fact]
+    public async Task A_corrupt_real_part_is_re_encoded_on_resume_and_the_book_stays_finalized()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("export-real-audio-resume");
+        string nativeMp3 = CreateNativeMp3(caseDirectory);
+        double chunkDuration = NativeMp3Audio.Measure(nativeMp3).DurationSeconds;
+        byte[] nativeBytes = File.ReadAllBytes(nativeMp3);
+        var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, _, _) =>
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+            File.WriteAllBytes(request.DestinationPath, nativeBytes);
+            return new EdgeSynthesisResult(
+                request.Voice,
+                request.DestinationPath,
+                EdgeProvider.OutputContainer,
+                EdgeProvider.OutputSampleRateHz,
+                EdgeProvider.OutputChannels,
+                EdgeProvider.OutputTargetBitrateBps,
+                chunkDuration);
+        });
+        string folderName = $"ready--{ReadyWorkflow.ConversionId}";
+        string booksParent = Path.Combine(caseDirectory, "data", "books");
+        string bookFolder = Path.Combine(booksParent, folderName);
+        string audioCopy = Path.Combine(bookFolder, $"{folderName}.json");
+        string parentCopy = Path.Combine(booksParent, $"{folderName}.json");
+        // The parent copy path is a directory, so the first run commits every part and then
+        // fails at finalization.
+        Directory.CreateDirectory(parentCopy);
+
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory, provider, requestedConcurrency: 1, encoder: new BundledOpusPartEncoder(FfmpegFixture.Tools));
+
+        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromMinutes(3)));
+
+        Assert.Equal(ConversionStage.Finalize, failure.Stage);
+        Assert.Equal(["000100.opus", "000200.opus"], ConversionTestSupport.PartFiles(ready));
+
+        string first = Path.Combine(bookFolder, "000100.opus");
+        string second = Path.Combine(bookFolder, "000200.opus");
+        File.WriteAllText(first, "not an opus part");
+        string secondHash = ConversionTestSupport.Sha256OfFile(second);
+        DateTime secondWritten = File.GetLastWriteTimeUtc(second);
+        Directory.Delete(parentCopy);
+
+        BookWorkflow reopened = ReadyWorkflow.Open(
+            ready.DataRoot, new FailingCatalogProvider(), encoder: new BundledOpusPartEncoder(FfmpegFixture.Tools));
+        await reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromMinutes(3));
+
+        Assert.Equal(ConversionPhase.Finalized, reopened.ConversionStatus.Phase);
+        Assert.Equal(secondHash, ConversionTestSupport.Sha256OfFile(second));
+        Assert.Equal(secondWritten, File.GetLastWriteTimeUtc(second));
+        ProbedPart repaired = Probe(first);
+        Assert.Equal("ogg", repaired.Container);
+        Assert.Equal("opus", repaired.Codec);
+        AssertDecodes(first);
+
+        byte[] metadata = File.ReadAllBytes(audioCopy);
+        Assert.Equal(metadata, File.ReadAllBytes(parentCopy));
+        using JsonDocument document = JsonDocument.Parse(metadata);
+        JsonElement[] parts = document.RootElement.GetProperty("parts").EnumerateArray().ToArray();
+        Assert.Equal(
+            ["000100.opus", "000200.opus"],
+            parts.Select(part => part.GetProperty("file_name").GetString()!).ToArray());
+        foreach (JsonElement part in parts)
+        {
+            string path = Path.Combine(bookFolder, part.GetProperty("file_name").GetString()!);
+            ProbedPart probed = Probe(path);
+            Assert.Equal("ogg", probed.Container);
+            Assert.Equal("opus", probed.Codec);
+            Assert.Equal(1, probed.Channels);
+            Assert.Equal(48000, probed.SampleRate);
+            Assert.Equal(part.GetProperty("duration_seconds").GetDouble(), probed.Duration, 2);
+            AssertDecodes(path);
+        }
+    }
+
     private static string CreateNativeMp3(string directory)
     {
         string destination = Path.Combine(directory, "native-source.mp3");
