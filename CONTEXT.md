@@ -22,7 +22,7 @@ Deleting one unfinished conversion's owned work while keeping the source book, o
 _Avoid_: Delete book, cancel conversion
 
 **Exported book metadata**:
-The saved book and character information, aliases, and voice choices retained with a completed audiobook. A second copy outside its audio folder preserves that information if the audio folder is deleted.
+The saved book and character information, aliases, and voice choices retained with a completed audiobook. It is written twice as byte-identical copies: one beside the audio parts and a second outside its audio folder, so that information survives if the audio folder is deleted.
 
 **Character**:
 A person or other speaking entity in the book. A character may be referred to by several aliases.
@@ -100,6 +100,9 @@ _Avoid_: Chunk, when referring to an output audio file
 
 **Audio export**:
 The conversion phase that turns each ready chapter's committed synthesis chunks into the book's final Ogg Opus chapter parts while other chapters may still be synthesizing. It ends when every planned part is committed and validated.
+
+**Finalization**:
+The conversion phase that writes the exported book metadata twice — beside the audio parts and under the books root — and marks the conversion finalize-complete while cleanup is still pending. It runs only after every planned chapter part is committed and validated.
 
 **Export job**:
 One chapter part encoded by one bundled FFmpeg process. The configured export concurrency bounds how many export jobs run at once, independently of synthesis concurrency.

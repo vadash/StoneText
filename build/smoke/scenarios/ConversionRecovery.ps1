@@ -6,7 +6,7 @@
 New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
     -WorkerFields @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile', 'Phase',
         'IntactChunkIds', 'DamagedChunkIds', 'MissingChunkIds', 'ProtectedPaths') `
-    -Description 'Interrupted conversion: launch offer, resume of validated and missing chunks, protected discard, then a new import (minutes-scale analysis).' `
+    -Description 'Interrupted conversion: launch offer, resume of validated and missing chunks, finalization of both metadata copies, protected discard, then a new import (minutes-scale analysis).' `
     -Prepare {
         param($smoke)
         # Fresh app copy per run. The deterministic fixture edge worker is staged OVER the
@@ -529,10 +529,10 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
 
         Invoke-ButtonById $mainHwnd 'ResumeConversionButton'
         $complete = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 400 -TimeoutSeconds 300 `
-            -Description 'the resumed conversion to report audio export complete' `
+            -Description 'the resumed conversion to report the book finalized' `
             -Probe {
             $status = Read-ConversionStatus $mainHwnd
-            if ($status -like 'Audio export complete:*') { return $status }
+            if ($status -like 'Book finalized:*') { return $status }
             return $null
         } -StateOf {
             param($value)
@@ -606,6 +606,89 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
                 nativeChunkCount = @(Get-ChildItem -LiteralPath $nativeDir -File -Filter '*.mp3' -ErrorAction SilentlyContinue).Count
                 snapshotChunkCount = $snapshotIds.Count
                 tempFiles = @($tempLeftovers | ForEach-Object { [string]$_.Name })
+            })
+
+        # ---- Finalization evidence: both metadata copies, the recovery record's finalize
+        # ---- state, and the retained native chunks. A missing copy leaves its fields falsy.
+        $folderName = Split-Path -Leaf $bookFolder
+        $innerPath = Join-Path $bookFolder ($folderName + '.json')
+        $parentPath = Join-Path (Split-Path -Parent $bookFolder) ($folderName + '.json')
+        $innerFacts = Get-FileFacts $innerPath
+        $parentFacts = Get-FileFacts $parentPath
+        $metadataText = ''
+        if ($innerFacts.exists) { $metadataText = [System.IO.File]::ReadAllText($innerPath) }
+        $metadata = $null
+        if ($metadataText.Length -gt 0) {
+            try { $metadata = $metadataText | ConvertFrom-Json } catch { $metadata = $null }
+        }
+        $identical = ($innerFacts.exists -and $parentFacts.exists -and
+            [long]$innerFacts.bytes -gt 0 -and [long]$innerFacts.bytes -eq [long]$parentFacts.bytes -and
+            -not [string]::IsNullOrEmpty([string]$innerFacts.sha256) -and
+            [string]$innerFacts.sha256 -eq [string]$parentFacts.sha256)
+        $absoluteNeedles = @()
+        foreach ($needle in @([string]$job.DataRoot, [string]$treesBeforeResume[0].FullName)) {
+            if ($needle) {
+                # A JSON string escapes each backslash, so search the plain and escaped forms.
+                $absoluteNeedles += $needle
+                $absoluteNeedles += $needle.Replace('\', '\\')
+            }
+        }
+        $containsAbsolutePath = $false
+        foreach ($needle in $absoluteNeedles) {
+            if ($metadataText.IndexOf($needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
+                $containsAbsolutePath = $true
+            }
+        }
+        $metadataPartCount = if ($null -ne $metadata) { @($metadata.parts).Count } else { 0 }
+        $recoveryPartCount = @($recovery.parts).Count
+        $schemaVersion = if ($null -ne $metadata) { [int]$metadata.schema_version } else { 0 }
+        $metadataConversionId = if ($null -ne $metadata) { [string]$metadata.conversion_id } else { '' }
+        $conversionIdMatches = ($metadataConversionId -eq [string]$snapshot.conversion_id)
+        $chapterCount = if ($null -ne $metadata) { @($metadata.chapters).Count } else { 0 }
+        $characterCount = if ($null -ne $metadata) { @($metadata.characters).Count } else { 0 }
+        $assignmentCount = if ($null -ne $metadata) { @($metadata.assignments).Count } else { 0 }
+        $state = $recovery.finalization
+        $finalizeComplete = $false
+        $cleanupPending = $false
+        $audioCopyCommitted = $false
+        $parentCopyCommitted = $false
+        if ($null -ne $state) {
+            $finalizeComplete = [bool]$state.finalize_complete
+            $cleanupPending = [bool]$state.cleanup_pending
+            $audioCopyCommitted = [bool]$state.audio_copy_committed
+            $parentCopyCommitted = [bool]$state.parent_copy_committed
+        }
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+                step = 'finalization'
+                statusText = [string]$complete
+                folderName = $folderName
+                innerPath = $innerPath
+                parentPath = $parentPath
+                innerExists = [bool]$innerFacts.exists
+                parentExists = [bool]$parentFacts.exists
+                innerBytes = [long]$innerFacts.bytes
+                parentBytes = [long]$parentFacts.bytes
+                innerSha256 = [string]$innerFacts.sha256
+                parentSha256 = [string]$parentFacts.sha256
+                identical = [bool]$identical
+                metadataParsed = ($null -ne $metadata)
+                schemaVersion = [int]$schemaVersion
+                metadataConversionId = [string]$metadataConversionId
+                conversionIdMatches = [bool]$conversionIdMatches
+                metadataPartCount = [int]$metadataPartCount
+                recoveryPartCount = [int]$recoveryPartCount
+                partCountMatches = [bool]($metadataPartCount -eq $recoveryPartCount)
+                chapterCount = [int]$chapterCount
+                characterCount = [int]$characterCount
+                assignmentCount = [int]$assignmentCount
+                containsAbsolutePath = [bool]$containsAbsolutePath
+                containsNativeReference = [bool]($metadataText -match '(?i)native[/\\]|\.mp3|\.tmp')
+                recoveryPhase = [string]$recovery.phase
+                finalizeComplete = [bool]$finalizeComplete
+                cleanupPending = [bool]$cleanupPending
+                audioCopyCommitted = [bool]$audioCopyCommitted
+                parentCopyCommitted = [bool]$parentCopyCommitted
+                nativeChunkCount = @(Get-ChildItem -LiteralPath $nativeDir -File -Filter '*.mp3' -ErrorAction SilentlyContinue).Count
             })
 
         # Reuse proof: intact audio unchanged, damaged audio regenerated, extras swept.

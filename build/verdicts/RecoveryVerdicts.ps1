@@ -8,8 +8,10 @@
 # offers it. The verdict re-encodes every criterion from the raw observations: both workers
 # succeeded, the offer appeared before any other book, intact audio was reused, damaged audio
 # was regenerated, unrecorded and temporary files were swept, the fixture's synth log names
-# exactly the damaged plus missing chunks, the discard removed only the work tree, the
-# protected DATA-root files survived, and a brand-new import worked afterwards.
+# exactly the damaged plus missing chunks, finalization wrote both metadata copies
+# byte-identically with a finalize-complete and cleanup-pending record and kept every native
+# chunk, the discard removed only the work tree, the protected DATA-root files survived, and a
+# brand-new import worked afterwards.
 function Invoke-ConversionRecoveryVerdict {
     param($Evidence, $Failed)
     $steps = $Evidence.steps
@@ -34,6 +36,7 @@ function Invoke-ConversionRecoveryVerdict {
     $offer = Get-VerdictStep -Steps $recoverSteps -Name 'offer-shown'
     $complete = Get-VerdictStep -Steps $recoverSteps -Name 'resume-complete'
     $export = Get-VerdictStep -Steps $recoverSteps -Name 'export'
+    $finalization = Get-VerdictStep -Steps $recoverSteps -Name 'finalization'
     $files = Get-VerdictStep -Steps $recoverSteps -Name 'resume-files'
     $log = Get-VerdictStep -Steps $recoverSteps -Name 'synth-log'
     $discard = Get-VerdictStep -Steps $recoverSteps -Name 'discard'
@@ -80,7 +83,7 @@ function Invoke-ConversionRecoveryVerdict {
 
     # ---- Resume completed the whole snapshot, exported the book, and recorded no failure. ----
     Add-VerdictFailure -Failed $Failed -Name 'resume-complete.statusText' `
-        -Condition ($null -ne $complete -and ([string]$complete.statusText) -like 'Audio export complete:*')
+        -Condition ($null -ne $complete -and ([string]$complete.statusText) -like 'Book finalized:*')
     Add-VerdictFailure -Failed $Failed -Name 'resume-complete.allCommitted' `
         -Condition ($null -ne $complete -and [int]$complete.recoveryChunkCount -gt 0 -and
             [int]$complete.recoveryChunkCount -eq [int]$complete.snapshotChunkCount -and
@@ -93,7 +96,7 @@ function Invoke-ConversionRecoveryVerdict {
     # ---- the unfinished conversion retained every native chunk.
     $partList = if ($null -ne $export) { @($export.parts) } else { @() }
     Add-VerdictFailure -Failed $Failed -Name 'export.statusText' `
-        -Condition ($null -ne $export -and ([string]$export.statusText) -like 'Audio export complete:*')
+        -Condition ($null -ne $export -and ([string]$export.statusText) -like 'Book finalized:*')
     Add-VerdictFailure -Failed $Failed -Name 'export.ffprobePresent' `
         -Condition ($null -ne $export -and [bool]$export.ffprobePresent)
     Add-VerdictFailure -Failed $Failed -Name 'export.bookFolderPresent' `
@@ -121,6 +124,56 @@ function Invoke-ConversionRecoveryVerdict {
         -Condition ($null -ne $export -and [int]$export.nativeChunkCount -eq [int]$export.snapshotChunkCount)
     Add-VerdictFailure -Failed $Failed -Name 'export.tempFiles' `
         -Condition ($null -ne $export -and @($export.tempFiles).Count -eq 0)
+
+    # ---- Finalization committed two byte-identical metadata copies, recorded a genuine
+    # ---- finalize-complete and cleanup-pending state, and kept every native chunk.
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.statusText' `
+        -Condition ($null -ne $finalization -and ([string]$finalization.statusText) -like 'Book finalized:*')
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.innerExists' `
+        -Condition ($null -ne $finalization -and [bool]$finalization.innerExists)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.parentExists' `
+        -Condition ($null -ne $finalization -and [bool]$finalization.parentExists)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.identical' `
+        -Condition ($null -ne $finalization -and [bool]$finalization.identical)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.innerBytes' `
+        -Condition ($null -ne $finalization -and [long]$finalization.innerBytes -gt 0)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.parentBytes' `
+        -Condition ($null -ne $finalization -and [long]$finalization.parentBytes -gt 0)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.metadataParsed' `
+        -Condition ($null -ne $finalization -and [bool]$finalization.metadataParsed)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.schemaVersion' `
+        -Condition ($null -ne $finalization -and [int]$finalization.schemaVersion -eq 1)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.conversionIdMatches' `
+        -Condition ($null -ne $finalization -and [bool]$finalization.conversionIdMatches)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.partCountMatches' `
+        -Condition ($null -ne $finalization -and [bool]$finalization.partCountMatches)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.metadataPartCount' `
+        -Condition ($null -ne $finalization -and
+            [int]$finalization.metadataPartCount -eq [int]$finalization.recoveryPartCount -and
+            [int]$finalization.metadataPartCount -ge 1)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.chapterCount' `
+        -Condition ($null -ne $finalization -and [int]$finalization.chapterCount -gt 0)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.characterCount' `
+        -Condition ($null -ne $finalization -and [int]$finalization.characterCount -gt 0)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.assignmentCount' `
+        -Condition ($null -ne $finalization -and [int]$finalization.assignmentCount -gt 0)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.containsAbsolutePath' `
+        -Condition ($null -ne $finalization -and -not [bool]$finalization.containsAbsolutePath)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.containsNativeReference' `
+        -Condition ($null -ne $finalization -and -not [bool]$finalization.containsNativeReference)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.recoveryPhase' `
+        -Condition ($null -ne $finalization -and [string]$finalization.recoveryPhase -eq 'finalize')
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.finalizeComplete' `
+        -Condition ($null -ne $finalization -and [bool]$finalization.finalizeComplete)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.cleanupPending' `
+        -Condition ($null -ne $finalization -and [bool]$finalization.cleanupPending)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.audioCopyCommitted' `
+        -Condition ($null -ne $finalization -and [bool]$finalization.audioCopyCommitted)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.parentCopyCommitted' `
+        -Condition ($null -ne $finalization -and [bool]$finalization.parentCopyCommitted)
+    Add-VerdictFailure -Failed $Failed -Name 'finalization.nativeChunkCount' `
+        -Condition ($null -ne $finalization -and $null -ne $export -and
+            [int]$finalization.nativeChunkCount -eq [int]$export.snapshotChunkCount)
 
     # ---- Intact audio was reused byte for byte and left untouched on disk. ----
     $intactEntries = if ($null -ne $files) { @($files.intact) } else { @() }

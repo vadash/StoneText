@@ -14,7 +14,7 @@
                       "settledSeconds":  0.05,
                       "orphanTemporaryFiles":  [
                                                    "native/crash-leftover.tmp",
-                                                   "recovery.json.41f01d9a1bb4485690bcbddbfc7e8c5a.tmp"
+                                                   "recovery.json.c400f99b84594f6ab1081dd12198c0f9.tmp"
                                                ]
                   },
                   {
@@ -37,7 +37,7 @@
                                         "step":  "readiness-before-analysis"
                                     },
                                     {
-                                        "workers":  "19016: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\runtime\\booknlp\\python.exe\" -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\workers\\booknlp\\worker.py\"",
+                                        "workers":  "13304: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\runtime\\booknlp\\python.exe\" -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\workers\\booknlp\\worker.py\"",
                                         "step":  "worker-python-running"
                                     },
                                     {
@@ -117,8 +117,8 @@
                   },
                   {
                       "step":  "damage",
-                      "conversionId":  "4309071b-99e4-4789-9461-e099237b1e6a",
-                      "workTreeName":  "4309071b-99e4-4789-9461-e099237b1e6a",
+                      "conversionId":  "ba20c91e-251a-423b-ace4-a2a1a104607f",
+                      "workTreeName":  "ba20c91e-251a-423b-ace4-a2a1a104607f",
                       "totalChunks":  23,
                       "committedAtKill":  4,
                       "damagedIds":  [
@@ -154,20 +154,20 @@
                                          "native/chunk-999999.mp3",
                                          "native/chunk-999999.json",
                                          "native/crash-leftover.tmp",
-                                         "recovery.json.41f01d9a1bb4485690bcbddbfc7e8c5a.tmp"
+                                         "recovery.json.c400f99b84594f6ab1081dd12198c0f9.tmp"
                                      ],
                       "intactBefore":  [
                                            {
                                                "id":  "chunk-000002",
                                                "bytes":  18144,
                                                "sha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                               "mtimeUtc":  "2026-10-25T16:04:28.1095391Z"
+                                               "mtimeUtc":  "2026-10-25T17:55:39.0703071Z"
                                            },
                                            {
                                                "id":  "chunk-000003",
                                                "bytes":  18144,
                                                "sha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                               "mtimeUtc":  "2026-10-25T16:04:28.1185870Z"
+                                               "mtimeUtc":  "2026-10-25T17:55:39.0741765Z"
                                            }
                                        ]
                   },
@@ -183,7 +183,7 @@
                                         "importEnabled":  false,
                                         "resumeButtonPresent":  true,
                                         "discardButtonPresent":  true,
-                                        "workTreeName":  "4309071b-99e4-4789-9461-e099237b1e6a",
+                                        "workTreeName":  "ba20c91e-251a-423b-ace4-a2a1a104607f",
                                         "workTreeCount":  1
                                     },
                                     {
@@ -194,14 +194,14 @@
                                                            "exists":  true,
                                                            "bytes":  18144,
                                                            "sha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                                           "mtimeUtc":  "2026-10-25T16:04:28.1095391Z"
+                                                           "mtimeUtc":  "2026-10-25T17:55:39.0703071Z"
                                                        },
                                                        {
                                                            "id":  "chunk-000003",
                                                            "exists":  true,
                                                            "bytes":  18144,
                                                            "sha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                                           "mtimeUtc":  "2026-10-25T16:04:28.1185870Z"
+                                                           "mtimeUtc":  "2026-10-25T17:55:39.0741765Z"
                                                        }
                                                    ],
                                         "damaged":  [
@@ -228,7 +228,7 @@
                                                            "exists":  true
                                                        },
                                                        {
-                                                           "relative":  "recovery.json.41f01d9a1bb4485690bcbddbfc7e8c5a.tmp",
+                                                           "relative":  "recovery.json.c400f99b84594f6ab1081dd12198c0f9.tmp",
                                                            "exists":  true
                                                        },
                                                        {
@@ -239,7 +239,7 @@
                                     },
                                     {
                                         "step":  "resume-complete",
-                                        "statusText":  "Audio export complete: 2 of 2 chapter parts committed. The book has not been finalized.",
+                                        "statusText":  "Book finalized: 2 of 2 chapter parts and both metadata copies committed. Cleanup is still pending.",
                                         "recoveryChunkCount":  23,
                                         "snapshotChunkCount":  23,
                                         "failureRecorded":  false,
@@ -247,8 +247,8 @@
                                     },
                                     {
                                         "step":  "export",
-                                        "statusText":  "Audio export complete: 2 of 2 chapter parts committed. The book has not been finalized.",
-                                        "bookFolder":  "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-data\\books\\casting-automatic--4309071b-99e4-4789-9461-e099237b1e6a",
+                                        "statusText":  "Book finalized: 2 of 2 chapter parts and both metadata copies committed. Cleanup is still pending.",
+                                        "bookFolder":  "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-data\\books\\casting-automatic--ba20c91e-251a-423b-ace4-a2a1a104607f",
                                         "bookFolderPresent":  true,
                                         "ffprobePath":  "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\runtime\\ffmpeg\\ffprobe.exe",
                                         "ffprobePresent":  true,
@@ -298,22 +298,54 @@
                                                       ]
                                     },
                                     {
+                                        "step":  "finalization",
+                                        "statusText":  "Book finalized: 2 of 2 chapter parts and both metadata copies committed. Cleanup is still pending.",
+                                        "folderName":  "casting-automatic--ba20c91e-251a-423b-ace4-a2a1a104607f",
+                                        "innerPath":  "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-data\\books\\casting-automatic--ba20c91e-251a-423b-ace4-a2a1a104607f\\casting-automatic--ba20c91e-251a-423b-ace4-a2a1a104607f.json",
+                                        "parentPath":  "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-data\\books\\casting-automatic--ba20c91e-251a-423b-ace4-a2a1a104607f.json",
+                                        "innerExists":  true,
+                                        "parentExists":  true,
+                                        "innerBytes":  4035,
+                                        "parentBytes":  4035,
+                                        "innerSha256":  "881461d554949606cc6cbb2e46e869e1f69ecaf4bb1b9b8ecd6eca43dd1273be",
+                                        "parentSha256":  "881461d554949606cc6cbb2e46e869e1f69ecaf4bb1b9b8ecd6eca43dd1273be",
+                                        "identical":  true,
+                                        "metadataParsed":  true,
+                                        "schemaVersion":  1,
+                                        "metadataConversionId":  "ba20c91e-251a-423b-ace4-a2a1a104607f",
+                                        "conversionIdMatches":  true,
+                                        "metadataPartCount":  2,
+                                        "recoveryPartCount":  2,
+                                        "partCountMatches":  true,
+                                        "chapterCount":  2,
+                                        "characterCount":  1,
+                                        "assignmentCount":  3,
+                                        "containsAbsolutePath":  false,
+                                        "containsNativeReference":  false,
+                                        "recoveryPhase":  "finalize",
+                                        "finalizeComplete":  true,
+                                        "cleanupPending":  true,
+                                        "audioCopyCommitted":  true,
+                                        "parentCopyCommitted":  true,
+                                        "nativeChunkCount":  23
+                                    },
+                                    {
                                         "step":  "resume-files",
                                         "intact":  [
                                                        {
                                                            "id":  "chunk-000002",
                                                            "beforeSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
                                                            "afterSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                                           "beforeMtimeUtc":  "2026-10-25T16:04:28.1095391Z",
-                                                           "afterMtimeUtc":  "2026-10-25T16:04:28.1095391Z",
+                                                           "beforeMtimeUtc":  "2026-10-25T17:55:39.0703071Z",
+                                                           "afterMtimeUtc":  "2026-10-25T17:55:39.0703071Z",
                                                            "bytes":  18144
                                                        },
                                                        {
                                                            "id":  "chunk-000003",
                                                            "beforeSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
                                                            "afterSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                                           "beforeMtimeUtc":  "2026-10-25T16:04:28.1185870Z",
-                                                           "afterMtimeUtc":  "2026-10-25T16:04:28.1185870Z",
+                                                           "beforeMtimeUtc":  "2026-10-25T17:55:39.0741765Z",
+                                                           "afterMtimeUtc":  "2026-10-25T17:55:39.0741765Z",
                                                            "bytes":  18144
                                                        }
                                                    ],
@@ -326,7 +358,7 @@
                                                             "afterExists":  true,
                                                             "afterBytes":  18144,
                                                             "afterSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                                            "afterMtimeUtc":  "2026-10-25T16:04:35.2736346Z"
+                                                            "afterMtimeUtc":  "2026-10-25T17:55:46.7138154Z"
                                                         },
                                                         {
                                                             "id":  "chunk-000001",
@@ -336,7 +368,7 @@
                                                             "afterExists":  true,
                                                             "afterBytes":  18144,
                                                             "afterSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                                            "afterMtimeUtc":  "2026-10-25T16:04:35.2776443Z"
+                                                            "afterMtimeUtc":  "2026-10-25T17:55:46.7118128Z"
                                                         }
                                                     ],
                                         "extras":  [
@@ -349,7 +381,7 @@
                                                            "exists":  false
                                                        },
                                                        {
-                                                           "relative":  "recovery.json.41f01d9a1bb4485690bcbddbfc7e8c5a.tmp",
+                                                           "relative":  "recovery.json.c400f99b84594f6ab1081dd12198c0f9.tmp",
                                                            "exists":  false
                                                        },
                                                        {
@@ -361,8 +393,8 @@
                                     {
                                         "step":  "synth-log",
                                         "lines":  [
-                                                      "chunk-000000",
                                                       "chunk-000001",
+                                                      "chunk-000000",
                                                       "chunk-000004",
                                                       "chunk-000005",
                                                       "chunk-000006",
@@ -416,7 +448,7 @@
                                         "workTreeGone":  true,
                                         "noticeGone":  true,
                                         "importEnabled":  true,
-                                        "workTreeName":  "4309071b-99e4-4789-9461-e099237b1e6a",
+                                        "workTreeName":  "ba20c91e-251a-423b-ace4-a2a1a104607f",
                                         "protectedPaths":  [
                                                                {
                                                                    "relative":  "custom-voices/pack.bin",
@@ -447,7 +479,7 @@
                                         "step":  "import-button-invoked"
                                     },
                                     {
-                                        "name":  "casting-automatic.epub",
+                                        "name":  null,
                                         "step":  "book-invoked"
                                     },
                                     {
@@ -461,7 +493,7 @@
                                                       "2: Text/ch02.xhtml"
                                                   ],
                                         "workTrees":  [
-                                                          "8571c5ac-4670-49f4-b7fe-6c3fe5e76f36",
+                                                          "b2cb31fd-3362-4969-9b84-9dbfa88a1ec8",
                                                           "keep-out"
                                                       ]
                                     },
