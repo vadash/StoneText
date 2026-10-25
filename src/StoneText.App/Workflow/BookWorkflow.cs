@@ -296,7 +296,7 @@ public sealed class BookWorkflow
             _conversionStarted = true;
             try
             {
-                ConversionRun.WriteInitialRecovery(
+                ConversionRecoveryLedger.WriteInitial(
                     ConversionWorkspace.RecoveryPath(import.WorkRoot), import.ConversionId, snapshotSha256);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -309,20 +309,20 @@ public sealed class BookWorkflow
             progress?.Report(new ConversionProgress("synthesizing", 0, chunks.Count));
 
             using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
-            await RunFrozenConversionAsync(
-                snapshot,
-                import.WorkRoot,
-                snapshotSha256,
-                identity,
-                chunks,
-                seededChunks: [],
-                seededEntries: [],
-                seededParts: [],
-                provider,
-                effectiveConcurrency,
-                concurrencyCapped,
-                runCancellation,
-                progress).ConfigureAwait(false);
+            await RunFrozenConversionAsync(new FrozenConversionRequest(
+                Snapshot: snapshot,
+                WorkRoot: import.WorkRoot,
+                SnapshotSha256: snapshotSha256,
+                FrozenIdentity: identity,
+                Chunks: chunks,
+                SeededChunks: [],
+                SeededEntries: [],
+                SeededParts: [],
+                SynthesisProvider: provider,
+                EffectiveConcurrency: effectiveConcurrency,
+                ConcurrencyCapped: concurrencyCapped,
+                RunCancellation: runCancellation,
+                Progress: progress)).ConfigureAwait(false);
         }
         catch (ConversionFailedException failure)
         {
@@ -451,20 +451,20 @@ public sealed class BookWorkflow
             }
 
             using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
-            await RunFrozenConversionAsync(
-                record.Snapshot,
-                record.WorkRoot,
-                record.SnapshotSha256,
-                frozen,
-                chunks,
-                validation.Committed,
-                validation.Entries,
-                recordedParts,
-                needsSynthesis ? provider : null,
-                effectiveConcurrency,
-                concurrencyCapped,
-                runCancellation,
-                progress).ConfigureAwait(false);
+            await RunFrozenConversionAsync(new FrozenConversionRequest(
+                Snapshot: record.Snapshot,
+                WorkRoot: record.WorkRoot,
+                SnapshotSha256: record.SnapshotSha256,
+                FrozenIdentity: frozen,
+                Chunks: chunks,
+                SeededChunks: validation.Committed,
+                SeededEntries: validation.Entries,
+                SeededParts: recordedParts,
+                SynthesisProvider: needsSynthesis ? provider : null,
+                EffectiveConcurrency: effectiveConcurrency,
+                ConcurrencyCapped: concurrencyCapped,
+                RunCancellation: runCancellation,
+                Progress: progress)).ConfigureAwait(false);
         }
         catch (ConversionFailedException failure)
         {
@@ -488,21 +488,22 @@ public sealed class BookWorkflow
     /// overlapping chapter export, and the terminal status. Every chunk and part commit is
     /// reported; export failures win over the cancellation they cause in synthesis.
     /// </summary>
-    private async Task RunFrozenConversionAsync(
-        ConversionSnapshot snapshot,
-        string workRoot,
-        string snapshotSha256,
-        SynthesisIdentity frozenIdentity,
-        IReadOnlyList<SynthesisChunk> chunks,
-        IReadOnlyList<CommittedChunk> seededChunks,
-        IReadOnlyList<RecoveryChunk> seededEntries,
-        IReadOnlyList<RecoveryPart> seededParts,
-        IEdgeSpeechProvider? synthesisProvider,
-        int effectiveConcurrency,
-        bool concurrencyCapped,
-        CancellationTokenSource runCancellation,
-        IProgress<ConversionProgress>? progress)
+    private async Task RunFrozenConversionAsync(FrozenConversionRequest request)
     {
+        (
+            ConversionSnapshot snapshot,
+            string workRoot,
+            string snapshotSha256,
+            SynthesisIdentity frozenIdentity,
+            IReadOnlyList<SynthesisChunk> chunks,
+            IReadOnlyList<CommittedChunk> seededChunks,
+            IReadOnlyList<RecoveryChunk> seededEntries,
+            IReadOnlyList<RecoveryPart> seededParts,
+            IEdgeSpeechProvider? synthesisProvider,
+            int effectiveConcurrency,
+            bool concurrencyCapped,
+            CancellationTokenSource runCancellation,
+            IProgress<ConversionProgress>? progress) = request;
         PartPlan plan = ChapterPartPlanner.Plan(snapshot);
         _conversionTotalParts = plan.TotalParts;
         _conversionCompletedParts = 0;
@@ -1365,6 +1366,25 @@ public sealed class BookWorkflow
         var seen = new HashSet<string>(StringComparer.Ordinal);
         return values.Where(value => seen.Add(value)).ToArray();
     }
+
+    /// <summary>
+    /// Everything one frozen conversion run needs: the checkpoint and identity it validates
+    /// against, the retained work, and the already-committed state a resume starts from.
+    /// </summary>
+    private sealed record FrozenConversionRequest(
+        ConversionSnapshot Snapshot,
+        string WorkRoot,
+        string SnapshotSha256,
+        SynthesisIdentity FrozenIdentity,
+        IReadOnlyList<SynthesisChunk> Chunks,
+        IReadOnlyList<CommittedChunk> SeededChunks,
+        IReadOnlyList<RecoveryChunk> SeededEntries,
+        IReadOnlyList<RecoveryPart> SeededParts,
+        IEdgeSpeechProvider? SynthesisProvider,
+        int EffectiveConcurrency,
+        bool ConcurrencyCapped,
+        CancellationTokenSource RunCancellation,
+        IProgress<ConversionProgress>? Progress);
 }
 
 /// <summary>The analysis seam the workflow drives; the production run targets the bundled worker.</summary>

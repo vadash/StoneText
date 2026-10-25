@@ -22,6 +22,18 @@ internal sealed class ConversionRecoveryLedger
     private readonly List<RecoveryChunk> _chunks = [];
     private readonly List<RecoveryPart> _parts = [];
 
+    /// <summary>
+    /// Writes the unfinished-conversion record before a run exists, without overwriting any file
+    /// already at the path. This is the same writer that later records chunks and parts, so the
+    /// document shape has one owner.
+    /// </summary>
+    public static void WriteInitial(string path, string conversionId, string snapshotSha256) =>
+        AtomicFile.WriteAllBytesAtomic(
+            path,
+            ConversionJson.SerializeToUtf8(
+                new RecoveryDocument(SchemaVersion, conversionId, snapshotSha256, Phase, null, [], [])),
+            overwrite: false);
+
     public ConversionRecoveryLedger(
         string path,
         string conversionId,
@@ -92,6 +104,16 @@ internal sealed class ConversionRecoveryLedger
                 throw;
             }
         }
+    }
+
+    /// <summary>
+    /// Rewrites the current entries with no failure recorded. Resume validation calls this before a
+    /// run starts, after it has dropped every entry whose audio failed re-validation.
+    /// </summary>
+    public void Write()
+    {
+        lock (_lock)
+            WriteLocked(failure: null);
     }
 
     /// <summary>Drops one recorded part after its file failed re-validation; the export regenerates it.</summary>

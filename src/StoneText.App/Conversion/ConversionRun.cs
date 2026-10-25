@@ -83,14 +83,6 @@ internal sealed class ConversionRun
 
     private bool StopRequested => Volatile.Read(ref _stop) != 0;
 
-    /// <summary>Writes the unfinished-conversion record before the first request: the snapshot is
-    /// the checkpoint, and this file makes the committed work discoverable even after a crash.</summary>
-    public static void WriteInitialRecovery(string recoveryPath, string conversionId, string snapshotSha256) =>
-        AtomicFile.WriteAllBytesAtomic(
-            recoveryPath,
-            ConversionJson.SerializeToUtf8(new RecoveryDocument(1, conversionId, snapshotSha256, "tts", null, [], [])),
-            overwrite: false);
-
     public async Task<IReadOnlyList<CommittedChunk>> RunAsync()
     {
         // A cancellation from the caller or from CancelConversion must stop dispatch and commit

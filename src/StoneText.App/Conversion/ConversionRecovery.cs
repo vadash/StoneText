@@ -212,18 +212,12 @@ internal static class ConversionRecovery
         IReadOnlyList<RecoveryChunk> entries,
         IReadOnlyList<RecoveryPart> parts)
     {
-        var document = new RecoveryDocument(
-            RecoverySchemaVersion,
+        new ConversionRecoveryLedger(
+            ConversionWorkspace.RecoveryPath(record.WorkRoot),
             record.Snapshot.ConversionId,
             record.SnapshotSha256,
-            SynthesisPhase,
-            Failure: null,
-            [.. entries.OrderBy(entry => entry.ChunkIndex)],
-            [.. parts.OrderBy(part => part.FileName, StringComparer.Ordinal)]);
-        AtomicFile.WriteAllBytesAtomic(
-            ConversionWorkspace.RecoveryPath(record.WorkRoot),
-            ConversionJson.SerializeToUtf8(document),
-            overwrite: true);
+            entries,
+            parts).Write();
     }
 
     /// <summary>
