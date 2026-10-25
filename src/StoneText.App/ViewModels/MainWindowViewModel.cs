@@ -456,8 +456,11 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
         ConversionRecoveryOffer? offer = _workflow.UnfinishedConversion;
         RecoveryNoticeText = offer is null
             ? ""
-            : $"Unfinished conversion: \"{offer.BookFileName}\" — {offer.CommittedChunks} of {offer.TotalChunks} chunks committed. "
-              + "Resume continues only the missing chunks; Discard deletes only this conversion's working data.";
+            : offer.CommittedChunks >= offer.TotalChunks
+                ? $"Unfinished conversion: \"{offer.BookFileName}\" — all {offer.TotalChunks} chunks are committed. "
+                  + "Resume shows the completed speech state; Discard deletes only this conversion's working data."
+                : $"Unfinished conversion: \"{offer.BookFileName}\" — {offer.CommittedChunks} of {offer.TotalChunks} chunks committed. "
+                  + "Resume continues only the missing chunks; Discard deletes only this conversion's working data.";
         ConversionLockedText = offer is not null
             ? "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen."
             : "A conversion is unfinished; casting, previews, and starting another book are unavailable.";

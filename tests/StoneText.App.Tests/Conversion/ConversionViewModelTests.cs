@@ -356,6 +356,10 @@ public sealed class ConversionViewModelTests
         Assert.Equal(2, model.Rows.Count);
         Assert.Equal(3, model.Casting.RoleRows.Count);
         Assert.True(model.IsRecoveryOffered);
+        Assert.Equal(
+            "Unfinished conversion: \"ready.epub\" — all 8 chunks are committed. "
+            + "Resume shows the completed speech state; Discard deletes only this conversion's working data.",
+            model.RecoveryNoticeText);
         Assert.True(model.IsBookLocked);
         Assert.False(model.ImportCommand.CanExecute(null));
         Assert.False(model.StartConversionCommand.CanExecute(null));

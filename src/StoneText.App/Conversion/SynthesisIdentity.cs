@@ -63,13 +63,6 @@ internal sealed record SynthesisIdentity(
         return null;
     }
 
-    /// <summary>The first field that differs, including scheduling capacity, or null.</summary>
-    public (string Field, string Expected, string Actual)? Difference(SynthesisIdentity other) =>
-        AudioDifference(other)
-        ?? (ProviderCapacity != other.ProviderCapacity
-            ? ("provider_capacity", Invariant(ProviderCapacity), Invariant(other.ProviderCapacity))
-            : null);
-
     private static string Invariant(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
