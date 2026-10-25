@@ -36,6 +36,10 @@ Tests run in two tiers: default checks run the fast tier only (`Tier!=Slow`). Ru
 slow tier (`build/Invoke-Checks.ps1 -Slow`) when changing process lifetime, bootstrap,
 or worker-runtime code.
 
+## Critical: code style that the formatter enforces
+
+- Read `docs/code-style.md` before editing C#. Never put a `//` comment inside a multi-line expression body, argument list, or literal: `dotnet format --verify-no-changes` reports a phantom `error WHITESPACE` for it and no re-indent fixes it. Line endings are LF everywhere, pinned by `.gitattributes` (`text=auto eol=lf`) and repo config; never convert a file to CRLF to make a check pass.
+
 ## Resolved investigations
 
 - AppContainer network-block in the issue #17 smoke: known state, do not re-debug — see `docs/history.md`.

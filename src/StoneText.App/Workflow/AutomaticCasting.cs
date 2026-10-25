@@ -115,19 +115,17 @@ internal static class AutomaticCasting
                 continue;
             }
 
+            // The ranking tuple, in tie-break order: the added weighted collision cost against
+            // already-assigned neighbors, then an unused voice (no other role holds it), then the
+            // character's existing eligible automatic choice preserved among equals, then the
+            // least-used eligible voice, and finally the stable provider-qualified identity.
             VoiceReference chosen = pool
                 .Select(voice => (
                     Voice: voice,
-                    // Step 1: the added weighted collision cost against already-assigned neighbors.
                     Cost: Cost(role, voice, neighbors, weights, usage),
-                    // Step 2: an unused voice — no other role currently holds it.
                     UsedByOther: usage.Values.Any(assignment => assignment.Voice == voice),
-                    // Step 3: the character's existing eligible automatic choice is preserved
-                    // among equally good candidates.
                     IsPrevious: previousAutomaticChoices.TryGetValue(role.RoleKey, out VoiceReference? seed) && seed == voice,
-                    // Step 4: least-used eligible voice.
                     Usage: usage.Values.Count(assignment => assignment.Voice == voice),
-                    // Step 5: stable provider-qualified voice identity.
                     voice.Provider,
                     voice.VoiceId))
                 .OrderBy(candidate => candidate.Cost)

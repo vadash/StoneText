@@ -1,0 +1,22 @@
+# One line-ending policy for the whole repository: LF in the index and LF in every working
+# tree, on every platform. Mixing is what makes `dotnet format --verify-no-changes` report
+# phantom WHITESPACE errors on comments inside multi-line statements (dotnet/format#1566), so
+# the on-disk and in-index form is pinned here instead of depending on each machine's
+# core.autocrlf. Binary assets are listed so no EOL rewrite can ever touch them.
+* text=auto eol=lf
+
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.gif binary
+*.zip binary
+*.whl binary
+*.epub binary
+*.wav binary
+*.mp3 binary
+*.dll binary
+*.exe binary
+*.pyc binary
+*.gz binary
+*.nupkg binary
