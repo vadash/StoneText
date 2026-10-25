@@ -153,15 +153,39 @@ function Install-FfmpegTools {
             Copy-Item -LiteralPath (Join-Path $sourceBin $tool.name) -Destination (Join-Path $bin $tool.name) -Force
         }
         foreach ($tool in @($pin.tools)) {
-            $staged = Join-Path $bin $tool.name
-            $hash = Get-BuildSha256 $staged
-            $bytes = [long](Get-Item -LiteralPath $staged).Length
-            if ($hash -ne [string]$tool.sha256 -or $bytes -ne [long]$tool.bytes) {
-                throw "Extracted FFmpeg tool $($tool.name) does not match its pin: $bytes bytes, sha256 $hash."
-            }
+            Assert-PinnedFfmpegTool -Path (Join-Path $bin $tool.name) -Tool $tool
         }
     }
     return $bin
+}
+
+<#
+.SYNOPSIS
+    Verifies one staged tool against its pin: exact byte count and SHA-256.
+
+.PARAMETER Path
+    The tool file.
+
+.PARAMETER Tool
+    The manifest entry (name, bytes, sha256).
+#>
+function Assert-PinnedFfmpegTool {
+    param(
+        [Parameter(Mandatory)] [string]$Path,
+        [Parameter(Mandatory)] $Tool
+    )
+
+    if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
+        throw "Staged FFmpeg tool is missing: $Path."
+    }
+    $bytes = [long](Get-Item -LiteralPath $Path).Length
+    if ($bytes -ne [long]$Tool.bytes) {
+        throw "FFmpeg tool $($Tool.name) is $bytes bytes; expected $([long]$Tool.bytes)."
+    }
+    $hash = Get-BuildSha256 $Path
+    if ($hash -ne [string]$Tool.sha256) {
+        throw "FFmpeg tool $($Tool.name) hash mismatch: expected $($Tool.sha256), found $hash."
+    }
 }
 
 <#
@@ -289,18 +313,7 @@ function Assert-FfmpegStage {
         throw "Staged FFmpeg directory is missing: $staged. Run build/Invoke-Checks.ps1 -Mode Publish after this module is wired in."
     }
     foreach ($tool in @($pin.tools)) {
-        $path = Join-Path $staged $tool.name
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-            throw "Staged FFmpeg tool is missing: $path."
-        }
-        $bytes = [long](Get-Item -LiteralPath $path).Length
-        if ($bytes -ne [long]$tool.bytes) {
-            throw "Staged FFmpeg tool $($tool.name) is $bytes bytes; expected $([long]$tool.bytes)."
-        }
-        $hash = Get-BuildSha256 $path
-        if ($hash -ne [string]$tool.sha256) {
-            throw "Staged FFmpeg tool $($tool.name) hash mismatch: expected $($tool.sha256), found $hash."
-        }
+        Assert-PinnedFfmpegTool -Path (Join-Path $staged $tool.name) -Tool $tool
     }
     $extra = @(Get-ChildItem -LiteralPath $staged -File | Where-Object { @($pin.tools | ForEach-Object { $_.name }) -notcontains $_.Name })
     if ($extra.Count -gt 0) {

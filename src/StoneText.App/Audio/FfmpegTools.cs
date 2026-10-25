@@ -17,7 +17,7 @@ internal sealed record FfmpegTools(string FfmpegPath, string FfprobePath)
     public const string FfprobeName = "ffprobe.exe";
 
     public static FfmpegTools Resolve(string appDirectory) =>
-        ResolveFrom(Path.Combine(appDirectory, "runtime", "ffmpeg"));
+        ResolveFrom(Path.Combine(appDirectory, RelativeDirectory.Replace('/', Path.DirectorySeparatorChar)));
 
     /// <summary>Resolves the pair from one directory; each missing binary is named in the failure.</summary>
     public static FfmpegTools ResolveFrom(string directory)
