@@ -41,6 +41,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'smoke/ScenarioRegistry.ps1')
 . (Join-Path $PSScriptRoot 'WorkerRuntimeRail.ps1')
 . (Join-Path $PSScriptRoot 'WorkerBundle.ps1')
+. (Join-Path $PSScriptRoot 'FfmpegBundle.ps1')
 $paths = Initialize-BuildHarness -EntryPoint 'checks'
 $repo = $paths.Repo
 $work = $paths.Work
@@ -99,6 +100,7 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'scenario-registry-selftest' { Invoke-SmokeScenarioRegistrySelfTest }
     Invoke-Step 'worker-runtime-rail-selftest' { Invoke-WorkerRuntimeRailSelfTest }
     Invoke-Step 'worker-bundle-selftest' { Invoke-WorkerBundleSelfTest -TempDir $paths.Temp }
+    Invoke-Step 'ffmpeg-bundle-selftest' { Invoke-FfmpegBundleSelfTest -TempDir $paths.Temp }
 }
 
 if ($Mode -eq 'Publish') {
@@ -138,9 +140,27 @@ if ($Mode -eq 'Publish') {
             -EvidencePath (Join-Path $checks 'worker-bundle-staging.json') -WorkingDirectory $repo
     }
 
+    $ffmpegManifest = Join-Path $PSScriptRoot 'ffmpeg-manifest.json'
+    Invoke-Step 'stage-ffmpeg' {
+        $record = Publish-FfmpegStage -ManifestPath $ffmpegManifest -Downloads $paths.CacheDownloads `
+            -Vendor $paths.CacheVendor -Release $release -TempDir $temp
+        $record | ConvertTo-Json -Depth 4 | Set-Content -Path (Join-Path $checks 'ffmpeg-staging.json') -Encoding UTF8
+    }
+    Invoke-Step 'verify-ffmpeg' {
+        Assert-FfmpegStage -ManifestPath $ffmpegManifest -Release $release | Out-Null
+    }
+
     Write-Host "Publish complete: $release"
     exit 0
 }
+
+# The real-audio tests run against the pinned tools from the cache path; the release stage is
+# the same pinned pair, so the environment points at one verified copy.
+$ffmpegBin = Invoke-Step 'install-ffmpeg-tools' {
+    Install-FfmpegTools -ManifestPath (Join-Path $PSScriptRoot 'ffmpeg-manifest.json') `
+        -Downloads $paths.CacheDownloads -Vendor $paths.CacheVendor
+}
+$env:STONETEXT_FFMPEG_DIR = $ffmpegBin
 
 Invoke-ToolStep -Name 'restore' -FilePath 'dotnet' -ArgumentList @('restore', $solution) -DeadlineSeconds 1800 -WorkingDirectory $repo
 Invoke-ToolStep -Name 'build' -FilePath 'dotnet' -ArgumentList @('build', $solution, '-c', 'Debug', '--no-restore') -DeadlineSeconds 1800 -WorkingDirectory $repo
