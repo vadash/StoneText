@@ -181,6 +181,13 @@ public sealed class ConversionRecoveryTests
         Assert.Null(noHash.UnfinishedConversion);
 
         File.WriteAllBytes(recoveryPath, goodRecovery);
+        recovery = ConversionTestSupport.ReadNode(recoveryPath);
+        recovery["finalization"]!["cleanup_pending"] = false;
+        ConversionTestSupport.WriteJson(recoveryPath, recovery);
+        BookWorkflow cleanupDone = ReadyWorkflow.Open(dataRoot, IdleProvider());
+        Assert.Null(cleanupDone.UnfinishedConversion);
+
+        File.WriteAllBytes(recoveryPath, goodRecovery);
         BookWorkflow restored = ReadyWorkflow.Open(dataRoot, IdleProvider());
         Assert.NotNull(restored.UnfinishedConversion);
     }

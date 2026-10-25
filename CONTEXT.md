@@ -102,7 +102,7 @@ _Avoid_: Chunk, when referring to an output audio file
 The conversion phase that turns each ready chapter's committed synthesis chunks into the book's final Ogg Opus chapter parts while other chapters may still be synthesizing. It ends when every planned part is committed and validated.
 
 **Finalization**:
-The conversion phase that writes the exported book metadata twice — beside the audio parts and under the books root — and marks the conversion finalize-complete while cleanup is still pending. It runs only after every planned chapter part is committed and validated.
+The conversion phase that writes the exported book metadata twice — beside the audio parts and under the books root — and marks the conversion finalize-complete while cleanup is still pending. It runs only after every planned chapter part is committed and validated. Two durable states follow: a *finalized* conversion has both metadata copies committed, while a *finalize-pending* conversion has a recorded finalization attempt still to complete. Both states remain unfinished and keep blocking a new book until cleanup (#26).
 
 **Export job**:
 One chapter part encoded by one bundled FFmpeg process. The configured export concurrency bounds how many export jobs run at once, independently of synthesis concurrency.

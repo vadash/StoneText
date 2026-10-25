@@ -52,7 +52,14 @@ internal sealed record ExportedBookMetadata(
                     chapterSpineIndex: planned.SpineIndex,
                     partFileName: planned.FileName);
             }
-            AssertSameIdentity(planned, part);
+            if (!ConversionExportRun.SamePlanIdentity(part, planned))
+            {
+                throw new ConversionFailedException(
+                    ConversionStage.Finalize,
+                    $"The committed part '{part.FileName}' does not match the frozen part plan, so the export must complete before finalization.",
+                    chapterSpineIndex: planned.SpineIndex,
+                    partFileName: planned.FileName);
+            }
             PlannedChapter chapter = chaptersBySpine[planned.SpineIndex];
             exportedParts.Add(new ExportedPart(
                 part.FileName,
@@ -110,25 +117,6 @@ internal sealed record ExportedBookMetadata(
                 assignment.Role, assignment.CharacterId, assignment.Provider, assignment.VoiceId, assignment.Provenance))],
             new ExportedCasting(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other),
             exportedParts);
-    }
-
-    private static void AssertSameIdentity(PlannedPart planned, RecoveryPart part)
-    {
-        if (part.ChapterOrdinal == planned.ChapterOrdinal
-            && part.SpineIndex == planned.SpineIndex
-            && part.PartIndex == planned.PartIndex
-            && part.PartCount == planned.PartCount
-            && part.TrackNumber == planned.TrackNumber
-            && part.Inputs.Select(input => input.ChunkId)
-                .SequenceEqual(planned.Chunks.Select(chunk => chunk.ChunkId), StringComparer.Ordinal))
-        {
-            return;
-        }
-        throw new ConversionFailedException(
-            ConversionStage.Finalize,
-            $"The committed part '{part.FileName}' does not match the frozen part plan, so the export must complete before finalization.",
-            chapterSpineIndex: planned.SpineIndex,
-            partFileName: planned.FileName);
     }
 }
 

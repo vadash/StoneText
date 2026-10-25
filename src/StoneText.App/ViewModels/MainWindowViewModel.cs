@@ -467,11 +467,14 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
     {
         const string discard = "Discard deletes only this conversion's working data.";
         string head = $"Unfinished conversion: \"{offer.BookFileName}\" — ";
-        if (offer.Finalized)
-            return head + "finalized; cleanup is still pending. " + discard;
-        if (offer.FinalizePending)
-            return head + $"all {offer.TotalChunks} chunks are committed; finalization is pending. "
-                + "Resume writes the missing metadata copy; " + discard;
+        switch (offer.FinalizeState)
+        {
+            case ConversionFinalizeState.Finalized:
+                return head + "finalized; cleanup is still pending. " + discard;
+            case ConversionFinalizeState.Pending:
+                return head + $"all {offer.TotalChunks} chunks are committed; finalization is pending. "
+                    + "Resume writes the missing metadata copy; " + discard;
+        }
         if (offer.CommittedChunks >= offer.TotalChunks)
             return head + $"all {offer.TotalChunks} chunks are committed. Resume shows the completed speech state; " + discard;
         return head + $"{offer.CommittedChunks} of {offer.TotalChunks} chunks committed. "

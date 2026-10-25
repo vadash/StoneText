@@ -447,16 +447,24 @@ internal sealed class ConversionExportRun
             && Math.Abs(inspected.DurationSeconds - recorded.DurationSeconds) <= 0.1;
     }
 
+    /// <summary>
+    /// The one definition of part identity: a recorded part is the planned part when it names the
+    /// same file and carries the same chapter ordinal, spine index, part index, part count, track
+    /// number, and ordered chunk ids. Export reuse and the finalization gate both read this.
+    /// </summary>
+    internal static bool SamePlanIdentity(RecoveryPart recorded, PlannedPart planned) =>
+        string.Equals(recorded.FileName, planned.FileName, StringComparison.Ordinal)
+        && recorded.ChapterOrdinal == planned.ChapterOrdinal
+        && recorded.SpineIndex == planned.SpineIndex
+        && recorded.PartIndex == planned.PartIndex
+        && recorded.PartCount == planned.PartCount
+        && recorded.TrackNumber == planned.TrackNumber
+        && recorded.Inputs.Select(input => input.ChunkId)
+            .SequenceEqual(planned.Chunks.Select(chunk => chunk.ChunkId), StringComparer.Ordinal);
+
     private void AssertPlanIdentity(RecoveryPart recorded, PlannedPart planned, string policyIdentity)
     {
-        bool samePlan = recorded.ChapterOrdinal == planned.ChapterOrdinal
-            && recorded.SpineIndex == planned.SpineIndex
-            && recorded.PartIndex == planned.PartIndex
-            && recorded.PartCount == planned.PartCount
-            && recorded.TrackNumber == planned.TrackNumber
-            && recorded.Inputs.Select(input => input.ChunkId)
-                .SequenceEqual(planned.Chunks.Select(chunk => chunk.ChunkId), StringComparer.Ordinal);
-        if (!samePlan)
+        if (!SamePlanIdentity(recorded, planned))
         {
             throw new ConversionFailedException(
                 ConversionStage.Export,

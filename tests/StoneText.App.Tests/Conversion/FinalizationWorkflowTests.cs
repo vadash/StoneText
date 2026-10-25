@@ -209,7 +209,7 @@ public sealed class FinalizationWorkflowTests
             Assert.Equal(hash, ConversionTestSupport.Sha256OfFile(path));
             Assert.Equal(written, File.GetLastWriteTimeUtc(path));
         }
-        Assert.True(reopened.UnfinishedConversion!.Finalized);
+        Assert.Equal(ConversionFinalizeState.Finalized, reopened.UnfinishedConversion!.FinalizeState);
     }
 
     [Fact]
@@ -231,8 +231,64 @@ public sealed class FinalizationWorkflowTests
         Assert.Equal(["100.opus", "200.opus"], plan.Parts.Select(part => part.FileName).ToArray());
         Assert.All(plan.Parts, part => Assert.Equal(3, part.FileStem.Length));
 
+        RecoveryPart[] recorded = Recorded(snapshot, plan);
+
+        ExportedBookMetadata metadata = ExportedBookMetadata.Build(snapshot, plan, recorded);
+
+        Assert.Equal(["100.opus", "200.opus"], metadata.Parts.Select(part => part.FileName).ToArray());
+        Assert.All(metadata.Parts, part =>
+        {
+            Assert.Equal(3, part.OutputPolicy.NamingWidth);
+            Assert.Equal(3, part.FileName[..^".opus".Length].Length);
+        });
+    }
+
+    [Fact]
+    public void The_gate_refuses_a_planned_part_the_export_record_does_not_name()
+    {
+        (ConversionSnapshot snapshot, PartPlan plan, RecoveryPart[] recorded) = TwoPartExport();
+
+        ConversionFailedException failure = Assert.Throws<ConversionFailedException>(
+            () => ExportedBookMetadata.Build(snapshot, plan, recorded[..1]));
+
+        Assert.Equal(ConversionStage.Finalize, failure.Stage);
+        Assert.Equal(plan.Parts[1].FileName, failure.PartFileName);
+        Assert.Equal(plan.Parts[1].SpineIndex, failure.ChapterSpineIndex);
+    }
+
+    [Fact]
+    public void The_gate_refuses_an_export_record_part_the_plan_does_not_contain()
+    {
+        (ConversionSnapshot snapshot, PartPlan plan, RecoveryPart[] recorded) = TwoPartExport();
+        RecoveryPart unplanned = recorded[0] with { FileName = "000300.opus" };
+
+        ConversionFailedException failure = Assert.Throws<ConversionFailedException>(
+            () => ExportedBookMetadata.Build(snapshot, plan, [.. recorded, unplanned]));
+
+        Assert.Equal(ConversionStage.Finalize, failure.Stage);
+        Assert.Equal("000300.opus", failure.PartFileName);
+    }
+
+    /// <summary>One chapter per planned part, with a recorded part for each planned part.</summary>
+    private static (ConversionSnapshot Snapshot, PartPlan Plan, RecoveryPart[] Recorded) TwoPartExport()
+    {
+        ConversionSnapshot snapshot = ChapterPartPlannerTests.Snapshot(
+            [ChapterPartPlannerTests.Chapter(0), ChapterPartPlannerTests.Chapter(1)],
+            [
+                ChapterPartPlannerTests.Chunk(0, 0, 100),
+                ChapterPartPlannerTests.Chunk(1, 1, 100),
+            ]);
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+        RecoveryPart[] recorded = Recorded(snapshot, plan);
+        Assert.Equal(2, recorded.Length);
+        return (snapshot, plan, recorded);
+    }
+
+    /// <summary>What the export records for the plan: its files, identities, and inputs as committed.</summary>
+    private static RecoveryPart[] Recorded(ConversionSnapshot snapshot, PartPlan plan)
+    {
         string folderName = BookOutput.FolderName(snapshot.Book.BookStem, snapshot.ConversionId);
-        RecoveryPart[] recorded = plan.Parts.Select(part => new RecoveryPart(
+        return [.. plan.Parts.Select(part => new RecoveryPart(
             part.FileName,
             BookOutput.RelativeAudioPath(folderName, part.FileName),
             part.ChapterOrdinal,
@@ -244,16 +300,7 @@ public sealed class FinalizationWorkflowTests
             [.. part.Chunks.Select(chunk => new RecoveryPartInput(chunk.ChunkId, chunk.Index, chunk.TextSha256))],
             new string('a', 64),
             new RecoveryPartFormat("ogg_opus", "opus", 48000, 1, 48000, 7),
-            1.5)).ToArray();
-
-        ExportedBookMetadata metadata = ExportedBookMetadata.Build(snapshot, plan, recorded);
-
-        Assert.Equal(["100.opus", "200.opus"], metadata.Parts.Select(part => part.FileName).ToArray());
-        Assert.All(metadata.Parts, part =>
-        {
-            Assert.Equal(3, part.OutputPolicy.NamingWidth);
-            Assert.Equal(3, part.FileName[..^".opus".Length].Length);
-        });
+            1.5))];
     }
 
     private static ScriptedProvider Scripted() =>

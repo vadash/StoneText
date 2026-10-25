@@ -12,9 +12,8 @@ namespace StoneText.App.Workflow;
 /// <summary>
 /// One valid unfinished conversion the launch screen can offer: the conversion identity, the
 /// frozen book name and stem, the committed and total chunk counts claimed by the recovery record,
-/// whether finalization already committed both metadata copies, and whether finalization was
-/// attempted but is still pending. Cleanup has no phase yet, so a finalized conversion is still
-/// offered. Resume validates every claimed chunk before it reuses one.
+/// and the durable finalization state. Cleanup has no phase yet, so a finalized conversion is
+/// still offered. Resume validates every claimed chunk before it reuses one.
 /// </summary>
 public sealed record ConversionRecoveryOffer(
     string ConversionId,
@@ -22,8 +21,7 @@ public sealed record ConversionRecoveryOffer(
     string BookStem,
     int CommittedChunks,
     int TotalChunks,
-    bool Finalized = false,
-    bool FinalizePending = false);
+    ConversionFinalizeState FinalizeState = ConversionFinalizeState.None);
 
 /// <summary>
 /// The application-facing book workflow seam used by the UI. One workflow serves one book at a
@@ -732,8 +730,12 @@ public sealed class BookWorkflow
             snapshot.Book.BookStem,
             _unfinishedRecord.Recovery.Chunks.Count,
             snapshot.Chunks.Count,
-            _unfinishedRecord.Recovery.Finalization?.FinalizeComplete == true,
-            _unfinishedRecord.Recovery.Finalization is { FinalizeComplete: false });
+            _unfinishedRecord.Recovery.Finalization switch
+            {
+                null => ConversionFinalizeState.None,
+                { FinalizeComplete: true } => ConversionFinalizeState.Finalized,
+                _ => ConversionFinalizeState.Pending,
+            });
     }
 
     private void RestoreFromSnapshot(ConversionRecoveryRecord record)

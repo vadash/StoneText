@@ -41,6 +41,23 @@ public enum ConversionPhase
     Cancelled,
 }
 
+/// <summary>
+/// The durable finalization state of one conversion, as the recovery record holds it: no metadata
+/// was attempted, an attempt is recorded but not both copies committed, or both copies are
+/// committed. A finalized conversion is still unfinished, because cleanup has not run.
+/// </summary>
+public enum ConversionFinalizeState
+{
+    /// <summary>No finalization attempt was recorded; the metadata copies were never written.</summary>
+    None,
+
+    /// <summary>A finalization attempt is recorded but at least one copy is not committed yet.</summary>
+    Pending,
+
+    /// <summary>Both metadata copies are committed; only cleanup (#26) remains.</summary>
+    Finalized,
+}
+
 /// <summary>One progress report of a conversion run; chunk and part counters are reported together
 /// because export overlaps synthesis.</summary>
 public sealed record ConversionProgress(

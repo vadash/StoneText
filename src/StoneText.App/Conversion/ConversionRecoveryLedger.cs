@@ -84,6 +84,19 @@ internal sealed class ConversionRecoveryLedger
         }
     }
 
+    /// <summary>
+    /// The durable finalization outcome as last recorded, or null before the first attempt. A
+    /// resumed finalization reads this to tell its own earlier metadata copy from a foreign file.
+    /// </summary>
+    public RecoveryFinalization? Finalization
+    {
+        get
+        {
+            lock (_lock)
+                return _finalization;
+        }
+    }
+
     public void CommitChunk(RecoveryChunk entry)
     {
         lock (_lock)

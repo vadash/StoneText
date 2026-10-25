@@ -12,7 +12,8 @@ namespace StoneText.App.Tests.Conversion;
 /// <summary>
 /// Finalization over real directories and real metadata files: a metadata copy that cannot be
 /// written leaves the other copy committed, the record honest, and Resume writing only the
-/// missing copy; an existing file with different bytes is never overwritten; the copy beside the
+/// missing copy; a foreign file with different bytes is never overwritten, while the conversion's
+/// own stale copy is; a changed part stops the phase before either copy; the copy beside the
 /// audio and the copy above the book folder stay independent.
 /// </summary>
 public sealed class FinalizationRecoveryTests
@@ -213,6 +214,107 @@ public sealed class FinalizationRecoveryTests
         var imported = ready.Workflow.Import(epubPath);
         Assert.NotNull(imported);
         Assert.Equal(ConversionPhase.Idle, ready.Workflow.ConversionStatus.Phase);
+    }
+
+    [Fact]
+    public void A_changed_part_stops_finalization_before_either_metadata_copy_is_written()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("finalize-changed-part");
+        ConversionSnapshot snapshot = ChapterPartPlannerTests.Snapshot(
+            [ChapterPartPlannerTests.Chapter(0)],
+            [ChapterPartPlannerTests.Chunk(0, 0, 100)]);
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+        PlannedPart planned = Assert.Single(plan.Parts);
+        string folder = BookOutput.FolderName(snapshot.Book.BookStem, snapshot.ConversionId);
+        string booksParent = Path.Combine(caseDirectory, "books");
+        string bookDirectory = Path.Combine(booksParent, folder);
+        Directory.CreateDirectory(bookDirectory);
+        File.WriteAllBytes(Path.Combine(bookDirectory, planned.FileName), [1, 2, 3]);
+        var recovery = new ConversionRecoveryLedger(
+            Path.Combine(caseDirectory, "recovery.json"),
+            snapshot.ConversionId,
+            "snapshot-sha",
+            parts:
+            [
+                new RecoveryPart(
+                    planned.FileName,
+                    BookOutput.RelativeAudioPath(folder, planned.FileName),
+                    planned.ChapterOrdinal,
+                    planned.SpineIndex,
+                    planned.PartIndex,
+                    planned.PartCount,
+                    planned.TrackNumber,
+                    OpusExportPolicy.Identity(snapshot.OutputPolicy),
+                    [.. planned.Chunks.Select(chunk => new RecoveryPartInput(chunk.ChunkId, chunk.Index, chunk.TextSha256))],
+                    new string('b', 64),
+                    new RecoveryPartFormat("ogg_opus", "opus", 48000, 1, 48000, 7),
+                    1.5),
+            ]);
+
+        ConversionFailedException failure = Assert.Throws<ConversionFailedException>(
+            () => ConversionFinalization.Run(snapshot, plan, booksParent, recovery));
+
+        Assert.Equal(ConversionStage.Finalize, failure.Stage);
+        Assert.Equal(planned.FileName, failure.PartFileName);
+        Assert.False(File.Exists(BookOutput.AudioMetadataPath(booksParent, folder)));
+        Assert.False(File.Exists(BookOutput.ParentMetadataPath(booksParent, folder)));
+        Assert.Null(recovery.Finalization);
+    }
+
+    [Fact]
+    public async Task A_reencoded_part_lets_resume_replace_the_conversions_own_stale_metadata_copy()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("finalize-own-stale-copy");
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
+        string booksParent = BooksParent(ready);
+        string folder = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);
+        // The parent copy path is a directory, so the start run fails after the inner copy commits.
+        Directory.CreateDirectory(ParentCopy(ready));
+
+        ConversionFailedException blocked = await Assert.ThrowsAsync<ConversionFailedException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait));
+
+        Assert.Equal(ConversionStage.Finalize, blocked.Stage);
+        byte[] committed = File.ReadAllBytes(AudioCopy(ready));
+        Assert.Equal(
+            ConversionTestSupport.Sha256Of(committed),
+            FinalizationOf(ready)["content_sha256"]!.GetValue<string>());
+        double durationBefore = PartDuration(committed, "000100.opus");
+
+        // A part that no longer matches its record is re-encoded on resume, so the rebuilt
+        // metadata differs from the copy the first attempt committed.
+        string changed = Path.Combine(booksParent, folder, "000100.opus");
+        File.WriteAllBytes(changed, Encoding.UTF8.GetBytes("corrupt part"));
+        Directory.Delete(ParentCopy(ready));
+
+        var encoder = new ScriptedOpusEncoder
+        {
+            Handler = (request, cancellation) => ScriptedOpusEncoder.WritePart(
+                request,
+                request.SourceAudioPaths.Sum(path => NativeMp3Audio.Measure(path).DurationSeconds) + 0.05),
+        };
+        BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: encoder);
+        await reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Equal(ConversionPhase.Finalized, reopened.ConversionStatus.Phase);
+        Assert.Single(encoder.Requests);
+        Assert.Equal("000100", encoder.Requests[0].Title);
+        byte[] audioCopy = File.ReadAllBytes(AudioCopy(ready));
+        byte[] parentCopy = File.ReadAllBytes(ParentCopy(ready));
+        Assert.Equal(audioCopy, parentCopy);
+        Assert.NotEqual(committed, audioCopy);
+        JsonNode finalization = FinalizationOf(ready);
+        Assert.True(finalization["finalize_complete"]!.GetValue<bool>());
+        Assert.Equal(ConversionTestSupport.Sha256Of(audioCopy), finalization["content_sha256"]!.GetValue<string>());
+        Assert.Equal(durationBefore + 0.05, PartDuration(audioCopy, "000100.opus"), 9);
+    }
+
+    private static double PartDuration(byte[] metadata, string partFileName)
+    {
+        using JsonDocument document = JsonDocument.Parse(metadata);
+        return document.RootElement.GetProperty("parts").EnumerateArray()
+            .Single(part => part.GetProperty("file_name").GetString() == partFileName)
+            .GetProperty("duration_seconds").GetDouble();
     }
 
     private static ScriptedProvider Scripted() =>

@@ -42,8 +42,8 @@ internal static class ConversionRecovery
     /// <summary>
     /// Loads one work tree's pair, or null when the pair is absent, unreadable, or invalid. A
     /// phase outside synthesis, export, and finalization is invalid, a finalization phase without
-    /// its finalization state is invalid, and a finalization state that contradicts itself or the
-    /// frozen identity is invalid.
+    /// its finalization state is invalid, and a finalization state that contradicts itself, does
+    /// not keep cleanup pending, or contradicts the frozen identity is invalid.
     /// </summary>
     public static ConversionRecoveryRecord? TryLoad(string workRoot)
     {
@@ -244,6 +244,7 @@ internal static class ConversionRecovery
     private static bool IsValidFinalization(ConversionSnapshot snapshot, RecoveryFinalization finalization)
     {
         if (string.IsNullOrEmpty(finalization.ContentSha256)
+            || !finalization.CleanupPending
             || finalization.FinalizeComplete != (finalization.AudioCopyCommitted && finalization.ParentCopyCommitted))
         {
             return false;
