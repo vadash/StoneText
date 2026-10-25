@@ -75,6 +75,38 @@ public sealed record CastRoleProblem(CastRole Role, CastProblemKind Kind, string
 /// </summary>
 public sealed record CastReadiness(bool Complete, IReadOnlyList<CastRoleProblem> Problems);
 
+/// <summary>
+/// One role's whole cast state as one read of the workflow saw it: the role, its assignment, and
+/// its user-visible problem (the automatic-casting note first, then the readiness problem).
+/// </summary>
+internal sealed record CastRoleState(CastRole Role, CastAssignment? Assignment, string? Problem);
+
+/// <summary>
+/// One consistent read of the whole cast: the ordered roles, each role's assignment and problem,
+/// the readiness gate with its problem list, the standing automatic-casting count, and the voice
+/// catalog the readiness was judged against. The casting screen consumes one of these instead of
+/// re-reading the workflow per row, so it can never pair a role list with an assignment or a
+/// readiness answer from a different state of the book — including a book that is being cleared
+/// on a conversion's background thread.
+/// </summary>
+internal sealed record CastSnapshot(
+    IReadOnlyList<CastRole> Roles,
+    IReadOnlyList<CastRoleState> RoleStates,
+    CastReadiness Readiness,
+    int PendingAutoCastCount,
+    EdgeCatalogResult? Catalog)
+{
+    /// <summary>The state of the role with this identity, or null when this snapshot does not have it.</summary>
+    public CastRoleState? StateOf(CastRole role) =>
+        RoleStates.FirstOrDefault(state => state.Role.RoleKey == role.RoleKey);
+
+    /// <summary>Whether the voice is a reserved voice of any role in this snapshot other than the given one.</summary>
+    public bool IsReservedByOther(VoiceReference voice, CastRole forRole) =>
+        RoleStates.Any(state => state.Role.RoleKey != forRole.RoleKey
+            && state.Assignment is { Provenance: VoiceProvenance.Manual } manual
+            && manual.Voice == voice);
+}
+
 /// <summary>The outcome of one catalog refresh at the workflow seam.</summary>
 public enum CatalogRefreshOutcome
 {

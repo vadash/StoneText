@@ -46,6 +46,13 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     private readonly IPreviewPlayer _player;
     private readonly Dispatcher _dispatcher;
 
+    // Serializes the screen's own publications. A conversion settles on whichever thread
+    // completed it, and the settle sync of the main view model reaches ResetForNewImport and
+    // RefreshRoles from there while a progress report reaches it from the reporting thread; two
+    // rebuilds interleaved would clear and fill RoleRows at the same time. Publication is short
+    // and never waits on the UI thread, so the gate is held only for the state transfer itself.
+    private readonly object _stateGate = new();
+
     private bool _refreshing;
     private bool _isStale;
     private string _staleNotice = "";
@@ -315,37 +322,50 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>
-    /// Rebuilds the role rows from the workflow's cast state and re-syncs readiness. Called
-    /// when the workflow's role list changes: after the analysis lands, after review edits, and
-    /// on a fresh import. The active role stays the same role where it still exists.
+    /// Rebuilds the role rows from one consistent cast snapshot and re-syncs readiness from that
+    /// same read. Called when the workflow's role list changes: after the analysis lands, after
+    /// review edits, and on a fresh import. The active role stays the same role where it still
+    /// exists; a role that the snapshot no longer holds is never looked up again.
     /// </summary>
     public void RefreshRoles()
     {
-        (CastRoleKind kind, string? characterId) = _selectedRoleRow is null
-            ? default
-            : (_selectedRoleRow.Kind, _selectedRoleRow.Role.CharacterId);
-        RoleRows.Clear();
-        bool firstCharacter = true;
-        foreach (CastRole role in _workflow.CastRoles)
+        CastSnapshot snapshot = _workflow.ReadCastSnapshot();
+        // The analysis lands on a background task: without an explicit requery the auto-cast
+        // commands' CanExecute (analysis gate) can read a stale answer on the next UIA click.
+        CommandManager.InvalidateRequerySuggested();
+        // The whole publication is exclusive: the role list, the picker, the readiness mirrors,
+        // and the notifications that announce them all come from one snapshot and land as one
+        // unit. Monitor is re-entrant, so a binding handler that calls back into the screen on
+        // this thread (selection restore, preference edit) simply continues this publication.
+        lock (_stateGate)
         {
-            bool isCharacter = role.Kind == CastRoleKind.Character;
-            RoleRows.Add(new CastRoleRowViewModel(
-                role, _workflow.Assignment(role), ProblemFor(role, _workflow.Readiness),
-                isCharacter && firstCharacter,
-                (row, preference) => SetPreference(row, preference)));
-            if (isCharacter)
-                firstCharacter = false;
+            (CastRoleKind kind, string? characterId) = _selectedRoleRow is null
+                ? default
+                : (_selectedRoleRow.Kind, _selectedRoleRow.Role.CharacterId);
+            RoleRows.Clear();
+            bool firstCharacter = true;
+            foreach (CastRoleState state in snapshot.RoleStates)
+            {
+                CastRole role = state.Role;
+                bool isCharacter = role.Kind == CastRoleKind.Character;
+                RoleRows.Add(new CastRoleRowViewModel(
+                    role, state.Assignment, state.Problem,
+                    isCharacter && firstCharacter,
+                    (row, preference) => SetPreference(row, preference)));
+                if (isCharacter)
+                    firstCharacter = false;
+            }
+            _selectedRoleRow =
+                RoleRows.FirstOrDefault(row => row.Kind == kind && row.Role.CharacterId == characterId)
+                ?? RoleRows.FirstOrDefault();
+            PickerTitle = _selectedRoleRow is null ? "" : $"Voice picker — {_selectedRoleRow.DisplayName}";
+            RebuildPickerRowsCore(snapshot);
+            SyncFromSnapshotCore(snapshot);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
+            // The lock is a computed read: the screen binds IsEditable on the controls, so the
+            // rebuild must publish it whenever the conversion state moved.
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
         }
-        _selectedRoleRow =
-            RoleRows.FirstOrDefault(row => row.Kind == kind && row.Role.CharacterId == characterId)
-            ?? RoleRows.FirstOrDefault();
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
-        // The lock is a computed read: the screen binds IsEditable on the controls, so the
-        // rebuild must publish it whenever the conversion state moved.
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
-        PickerTitle = _selectedRoleRow is null ? "" : $"Voice picker — {_selectedRoleRow.DisplayName}";
-        RebuildPickerRows();
-        SyncFromWorkflow();
     }
 
     /// <summary>
@@ -474,18 +494,23 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
     public void ResetForNewImport()
     {
         StopPreview();
-        _isUsAccentEnabled = true;
-        _isUkAccentEnabled = true;
-        _isOtherAccentsEnabled = false;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUsAccentEnabled)));
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUkAccentEnabled)));
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsOtherAccentsEnabled)));
-        _selectedRow = null;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
-        IsStale = false;
-        StaleNotice = "";
-        AutoCastBlockedText = "";
-        RefreshRoles();
+        lock (_stateGate)
+        {
+            _isUsAccentEnabled = true;
+            _isUkAccentEnabled = true;
+            _isOtherAccentsEnabled = false;
+            _selectedRow = null;
+            IsStale = false;
+            StaleNotice = "";
+            AutoCastBlockedText = "";
+            // Re-entrant by design: the role rebuild takes the same gate and must land as part
+            // of this one publication, not as a second, separately ordered one.
+            RefreshRoles();
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUsAccentEnabled)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUkAccentEnabled)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsOtherAccentsEnabled)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
+        }
     }
 
     private void SetPreference(CastRoleRowViewModel row, CastingPreference preference)
@@ -533,60 +558,92 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
         }));
     }
 
-    private string? ProblemFor(CastRole role, CastReadiness readiness)
-    {
-        // A pass-blocked or takeover-stranded role's own reason names the accent filter, the
-        // preference, and the reservations with remedies; readiness's generic unassigned text
-        // is the fallback for roles without such a note.
-        return _workflow.CastingNote(role)
-            ?? readiness.Problems.FirstOrDefault(problem => problem.Role.RoleKey == role.RoleKey)?.Reason;
-    }
-
     /// <summary>
     /// Re-syncs every mirrored value from the workflow without mutating any collection: role
     /// assignments and problems, the readiness status, and the picker's reserved/current flags.
     /// Safe inside selection and preference callbacks, where a rebuild would re-enter the view.
     /// </summary>
-    private void SyncFromWorkflow()
+    private void SyncFromWorkflow() => SyncFromSnapshot(_workflow.ReadCastSnapshot());
+
+    /// <summary>
+    /// Re-syncs every mirrored value from one cast snapshot, so the rows, the readiness status,
+    /// and the picker flags all describe the same state of the book. Rows are matched to roles by
+    /// role identity; a row whose role the snapshot no longer holds is cleared rather than looked
+    /// up through the workflow, because that lookup would refuse a role that no longer exists.
+    /// </summary>
+    private void SyncFromSnapshot(CastSnapshot snapshot)
     {
         // The analysis lands on a background task: without an explicit requery the auto-cast
         // commands' CanExecute (analysis gate) can read a stale answer on the next UIA click.
         CommandManager.InvalidateRequerySuggested();
-        CastReadiness readiness = _workflow.Readiness;
+        lock (_stateGate)
+            SyncFromSnapshotCore(snapshot);
+    }
+
+    /// <summary>
+    /// The state transfer itself, called with <see cref="_stateGate"/> held (or from
+    /// <see cref="RefreshRoles"/>, which holds it across the rebuild and this sync together).
+    /// </summary>
+    private void SyncFromSnapshotCore(CastSnapshot snapshot)
+    {
+        CastReadiness readiness = snapshot.Readiness;
         foreach (CastRoleRowViewModel row in RoleRows)
-            row.Sync(_workflow.Assignment(row.Role), ProblemFor(row.Role, readiness));
+        {
+            CastRoleState? state = snapshot.StateOf(row.Role);
+            row.Sync(state?.Assignment, state?.Problem);
+        }
         IsReady = readiness.Complete;
         ReadinessText = readiness.Complete
             ? "The cast is ready."
             : "Not ready: " + string.Join(", ", readiness.Problems.Select(problem => problem.Role.DisplayName));
-        int pendingAutoCast = _workflow.PendingAutoCastCount;
+        int pendingAutoCast = snapshot.PendingAutoCastCount;
         AutoCastCountText = pendingAutoCast == 0
             ? "Auto cast has no characters to fill."
             : $"Auto cast will fill {pendingAutoCast} {(pendingAutoCast == 1 ? "character" : "characters")}.";
         CastRole? activeRole = _selectedRoleRow?.Role;
-        CastAssignment? activeAssignment = activeRole is null ? null : _workflow.Assignment(activeRole);
+        CastAssignment? activeAssignment = activeRole is null
+            ? null
+            : snapshot.StateOf(activeRole)?.Assignment;
         foreach (CastingRowViewModel row in Rows)
         {
-            row.IsReservedByOther = activeRole is not null && _workflow.IsVoiceReserved(row.Reference, activeRole);
+            row.IsReservedByOther = activeRole is not null && snapshot.IsReservedByOther(row.Reference, activeRole);
             row.IsCurrentChoice = activeAssignment is not null && activeAssignment.Voice == row.Reference;
         }
     }
 
     /// <summary>
-    /// Rebuilds the picker rows for the active role from the workflow-held catalog. Offered rows
-    /// pass the accent filter; the active role's own choice and every voice reserved by another
-    /// role stay visible even out of filter, and a needed voice the catalog no longer lists
-    /// stays as a retained row with its reason — never erased. The active role's current choice
-    /// is the selection.
+    /// Rebuilds the picker rows for the active role from one cast snapshot's catalog and roles.
+    /// Offered rows pass the accent filter; the active role's own choice and every voice reserved
+    /// by another role stay visible even out of filter, and a needed voice the catalog no longer
+    /// lists stays as a retained row with its reason — never erased. The active role's current
+    /// choice is the selection. The snapshot's roles are matched by identity, so a role the
+    /// snapshot does not hold is simply never rendered.
     /// </summary>
-    private void RebuildPickerRows()
+    private void RebuildPickerRows() => RebuildPickerRows(_workflow.ReadCastSnapshot());
+
+    private void RebuildPickerRows(CastSnapshot snapshot)
+    {
+        lock (_stateGate)
+        {
+            RebuildPickerRowsCore(snapshot);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
+        }
+    }
+
+    /// <summary>
+    /// The rebuild itself, called with <see cref="_stateGate"/> held. The selection notification
+    /// is raised by the caller after the gate is released, so a handler that re-enters the screen
+    /// never deadlocks against its own publication.
+    /// </summary>
+    private void RebuildPickerRowsCore(CastSnapshot snapshot)
     {
         Rows.Clear();
-        EdgeCatalogResult? catalog = _workflow.CurrentCatalog;
+        EdgeCatalogResult? catalog = snapshot.Catalog;
         CastRole? activeRole = _selectedRoleRow?.Role;
-        if (catalog is not null && activeRole is not null)
+        CastRoleState? activeState = activeRole is null ? null : snapshot.StateOf(activeRole);
+        if (catalog is not null && activeRole is not null && activeState is not null)
         {
-            VoiceReference? ownChoice = _workflow.Assignment(activeRole)?.Voice;
+            VoiceReference? ownChoice = activeState.Assignment?.Voice;
             var offered = new List<CastingRowViewModel>();
             var held = new List<CastingRowViewModel>();
             var listed = new HashSet<VoiceReference>();
@@ -594,7 +651,7 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
             {
                 CastingRowViewModel row = CreateRow(record);
                 listed.Add(record.Reference);
-                bool reserved = _workflow.IsVoiceReserved(record.Reference, activeRole);
+                bool reserved = snapshot.IsReservedByOther(record.Reference, activeRole);
                 bool own = ownChoice == record.Reference;
                 row.IsReservedByOther = reserved;
                 row.IsCurrentChoice = own;
@@ -608,16 +665,16 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
             }
             // Voices the catalog dropped keep their place: the active role's own choice and
             // any other role's reserved voice stay visible with the reason new use is blocked.
-            foreach (CastRole holder in _workflow.CastRoles)
+            foreach (CastRoleState holder in snapshot.RoleStates)
             {
-                VoiceReference? voice = _workflow.Assignment(holder)?.Voice;
+                VoiceReference? voice = holder.Assignment?.Voice;
                 if (voice is null || listed.Contains(voice))
                     continue;
-                bool own = holder.RoleKey == activeRole.RoleKey;
+                bool own = holder.Role.RoleKey == activeRole.RoleKey;
                 CastingRowViewModel retained = CreateRetainedRow(voice,
                     own
                         ? "The saved voice is no longer in the service catalog."
-                        : $"{voice.VoiceId} is the reserved voice of {holder.DisplayName} and no longer in the service catalog.");
+                        : $"{voice.VoiceId} is the reserved voice of {holder.Role.DisplayName} and no longer in the service catalog.");
                 retained.IsCurrentChoice = own;
                 retained.IsReservedByOther = !own;
                 held.Add(retained);
@@ -630,7 +687,6 @@ internal sealed class CastingViewModel : INotifyPropertyChanged
                 Rows.Add(row);
         }
         _selectedRow = Rows.FirstOrDefault(row => row.IsCurrentChoice);
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
     }
 
     private bool PassesAccentFilter(CastingRowViewModel row) => row.Accent switch

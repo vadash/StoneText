@@ -203,13 +203,35 @@ public sealed class SynthesisRunTests
         Assert.True(ready.Workflow.IsConversionStarted);
         Assert.Equal(ConversionPhase.Cancelled, ready.Workflow.ConversionStatus.Phase);
         string native = Path.Combine(ready.WorkRoot, "native");
-        Assert.True(File.Exists(Path.Combine(native, "chunk-000000.mp3")));
+        // The blocked request's chunk never commits: no audio and no record for it, and the
+        // interrupted request leaves no temporary sibling behind.
         Assert.False(File.Exists(Path.Combine(native, "chunk-000001.mp3")));
+        Assert.False(File.Exists(Path.Combine(native, "chunk-000001.json")));
         Assert.Empty(Directory.GetFiles(native, "*.tmp"));
 
         using JsonDocument recovery = ReadJson(Path.Combine(ready.WorkRoot, "recovery.json"));
         Assert.Equal(JsonValueKind.Null, recovery.RootElement.GetProperty("failure").ValueKind);
-        Assert.Equal(1, recovery.RootElement.GetProperty("chunks").GetArrayLength());
+        // Which chunks committed before the cancel landed is the run's own business — commits
+        // that happened before the cancellation are kept whatever order the workers reached
+        // them. The recovery record must therefore agree with the durable inventory it claims:
+        // exactly the chunks whose audio exists on disk, at least one of them, none of them the
+        // blocked chunk, and every one of them backed by a parseable record naming itself.
+        string[] onDisk = Directory.GetFiles(native, "*.mp3")
+            .Select(path => Path.GetFileNameWithoutExtension(path))
+            .OrderBy(id => id, StringComparer.Ordinal)
+            .ToArray();
+        string[] recorded = recovery.RootElement.GetProperty("chunks").EnumerateArray()
+            .Select(chunk => chunk.GetProperty("chunk_id").GetString()!)
+            .OrderBy(id => id, StringComparer.Ordinal)
+            .ToArray();
+        Assert.NotEmpty(onDisk);
+        Assert.DoesNotContain("chunk-000001", onDisk);
+        Assert.Equal(onDisk, recorded);
+        foreach (string chunkId in recorded)
+        {
+            using JsonDocument record = ReadJson(Path.Combine(native, chunkId + ".json"));
+            Assert.Equal(chunkId, record.RootElement.GetProperty("chunk").GetProperty("chunk_id").GetString());
+        }
     }
 
     [Theory]
