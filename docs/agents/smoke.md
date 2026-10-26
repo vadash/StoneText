@@ -38,4 +38,4 @@ Declare it with `New-SmokeScenario` in `build/smoke/scenarios/`, giving it a des
 
 A scenario whose prerequisites this machine lacks ships with no sample and its name in `$script:UnprovenScenarios`; that is a recorded gap, not a licence to hand-write evidence.
 
-The registry loader rejects a scenario file that is not listed in its manifest, a record whose name differs from its file, a duplicated scenario name, a record whose shape or verdict registration is wrong, and a job carrying an undeclared field. The registry self-test keeps one rejection proof for a malformed record and one for a duplicated name.
+The registry loader rejects a scenario file that is not listed in its manifest, a record whose name differs from its file, a duplicated scenario name, and a record whose shape or verdict registration is wrong; the harness rejects a worker job carrying an undeclared field at dispatch. The registry self-test keeps one rejection proof for a malformed record and one for a duplicated name.
