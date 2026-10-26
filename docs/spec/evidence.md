@@ -1,0 +1,59 @@
+# Evidence
+
+What has actually been observed, and what each observation does **not** cover. One entry per area, newest last. A number here is a measurement from a named run, never a specification; the requirements are in [acceptance.md](acceptance.md) and the product in [v1.md](v1.md).
+
+Rule for this file: state the measurement, the run it came from, and its limit. Narrative of how a bug was found belongs in the commit that fixed it.
+
+## Build and bundle (2026-10-26, development host)
+
+Host: Windows 11 IoT Enterprise LTSC, build 26100, 17,098,334,208 bytes RAM, non-admin. Not a clean-Windows observation.
+
+- Release: `.work/scratch/release/StoneText-win-x64`, published under pinned SDK 10.0.303 and runtime 10.0.13, self-contained `win-x64`.
+- Totals from `bundle-manifest.json`: 23,002 files, 3,958,626,086 bytes recorded. A recursive walk counts 23,003 files / 3,958,730,608 bytes including the manifest itself. Areas: runtime 22,555 files / 1,888,726,695 B, models 38 / 1,922,747,445 B, app 402 / 147,107,735 B, workers 7 / 44,211 B. Three independent publishes agreed.
+- Publish wall time 167–203 s; `build/Invoke-WorkerBundle.ps1` alone ~90 s and re-derives 125 pins.
+- Runtime versions reported by the bundle probe: python 3.12.10, torch 2.14.1, transformers 5.20.2, spacy 3.8.16, booknlp 1.0.8.
+- Purity: zero `__pycache__` directories and zero `.pyc` files in the release.
+- Containment: a publish (167 s) followed by the `BundleRelocation` smoke (97 s) left machine state identical across seven sampled areas — zero differences. The probe is a **bounded sample** of plausible write locations, not a syscall audit; it cannot see a write to an unprobed path or registry key, and it samples the contained `%TEMP%`, not the real one.
+- Limit: `site_imported_after_imports: true` in the relocation record. `weasel` performs a late `import site`; `site_user_site_enabled: false`, `site_path_unchanged: true`, and an empty `path_outside_app` prove it enables nothing.
+
+## Relocation (2026-10-26)
+
+`build/smoke/Invoke-DesktopSmoke.ps1 -Scenario BundleRelocation` is in the default selection and must run. App at `.work/scratch/smoke/bundle-relocation/Stöne Böök Äpp 27` (space and non-ASCII), cwd `.work/scratch/smoke/neutral cwd 27`, separate data root. 144 s on the first run, 97 s on the containment rerun. Through the real workflow: OS file picker import, real offline analysis of `casting-automatic`, two review rows, exit 0. The app folder was byte-identical afterwards (23,003 files, four pinned sha256, `config.json` excluded because the harness writes it). FFmpeg probe from the relocated folder with PATH replaced by an empty directory: `ffmpeg version 8.1.2-essentials_build-www.gyan.dev`, libopus present. Zero new executables in every temp root, zero orphan worker pids.
+
+Limit: development host with global Python, FFmpeg and .NET present. This proves the bundle did not *add* to the machine, not that it runs where nothing exists.
+
+## BookNLP analysis (2026-10-23, Alice tome 1, chapters 1–2)
+
+Peak working set 2,159,968,256 B (≈2.16 GB); analysis elapsed 44.22 s; analysis work-disk sampled peak 261,208 B on a 5 s cadence (largest sample, not an unsampled maximum). Thread policy: `OMP_NUM_THREADS`/`MKL_NUM_THREADS`/`OPENBLAS_NUM_THREADS` = 4, runtime-reported `at::get_num_threads()` = 4, inter-op 1. One worker process, `-B -I -X utf8`.
+
+Result quality: 4 review rows — Alice 36 passages (alias "poor Alice"), then three 1-passage clusters. Chapter 2 was excluded and its probe sentence is absent from analysis input, source spans, and model input.
+
+Network: `network.exercised = false`. Production offline env (`HF_HUB_OFFLINE=1` et al.) is env-only, not kernel enforcement; nothing downloaded.
+
+Limit: tome-scale, not a whole-book envelope. Kernel-enforced network denial was not exercised — see [history.md, AppContainer](../history.md).
+
+## Casting (2026-10-24, `CastingManual` and `CastingAutomatic` smokes)
+
+Both ran on a per-run ghost desktop against the deterministic six-voice fixture catalog, not the live Edge service. Observations: catalog normalization by metadata field only (deprecated voices listed but unavailable); refresh outcomes fresh / kept-stale / failed; reservations refused at both the assignment and the container-selection path with the checked box returning to the owner's choice; accent narrowing hiding only unowned off-filter rows; preference edits surviving refresh; readiness text naming deficient roles before the catalog and before assignments; proximity weights 3/2/1 with unknown turns lengthening distance but never becoming nodes and no edge across a chapter boundary; identical recast reproducing the identical vector.
+
+Screen-capture limit: per-state screenshots show a blank WPF client area because `PrintWindow` cannot capture the hardware-rendered surface. State evidence is the report JSON and UIA reads; the images prove window presence only.
+
+## Conversion (2026-10-26, `ConversionRecovery` smoke, 111 s wall)
+
+Killed the real application after 4 of 23 chunks committed. Relaunch offered the interrupted conversion with import disabled; resume reached 23 of 23 with no synthesis or export failure; both intact chunks kept their sha256 and `LastWriteTimeUtc` while both damaged chunks were regenerated as valid 18,144-byte native files; all planted unrecorded and temporary files were swept; only the damaged plus missing chunks were synthesized.
+
+This run also forces the one outcome the success path hides: the scenario holds one file in the analysis area open without sharing, so the single deletion site cannot remove it and the conversion settles at `Cleanup pending` instead of `Completed`. Recorded: the settled line names cleanup as pending and both remedies; the failed delete reached `recovery.json` as stage `cleanup` with its reason; the offer named the book, said only cleanup remains, and repeated the reason; import stayed disabled while both recovery controls stayed present; and the audit dialog fired once. Releasing the handle and discarding removed the work tree only — the notice cleared, import re-enabled, and all four seeded protected DATA-root files kept their exact bytes.
+
+Export produced `000100.opus` 19.6625 s and `000200.opus` 15.1265 s — 13 and 10 chunks of 1.512 s plus 6.5 ms priming — Ogg Opus, mono, 48 kHz, `title` equal to the numeric stem, tracks 1 and 2, only encoder/title/track tags. Finalization wrote two 4,035-byte copies under sha256 `7d9642c35298edb95693e25fc1cf17a3f59b44c55a01d25bd6ce5753a249bc11`.
+
+Fixture worker is deterministic: live Edge synthesis and a real service catalog were **not** exercised, and the analysis was real offline BookNLP. Because this run's finalization followed a mixed interruption, export-only offline resume is proven at the workflow seam with a throwing provider rather than with the network physically disabled.
+
+## Test tiers
+
+The default tier (`Tier!=Slow`) runs in ~58–60 s with the whole self-test suite. Real-process proofs carry `[Trait("Tier","Slow")]`: worker bootstrap, job ownership and kill, the production Edge offline probe, real FFmpeg encode, real import.
+
+## Never observed
+
+Never publishable as proven: the pinned Python patch at runtime; clean-Windows execution of any kind; big-model RAM and time at whole-book scale; clean-Windows WPF playback; strict-checkpoint big-model loading; live Edge synthesis through the casting screen; cast persistence across restart ([#9][recovery]); and every row of [acceptance.md](acceptance.md) as a whole scenario.
+
+[recovery]: https://github.com/vadash/StoneText/issues/9#issuecomment-6323867066

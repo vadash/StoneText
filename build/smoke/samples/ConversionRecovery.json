@@ -14,7 +14,7 @@
                       "settledSeconds":  0.05,
                       "orphanTemporaryFiles":  [
                                                    "native/crash-leftover.tmp",
-                                                   "recovery.json.c400f99b84594f6ab1081dd12198c0f9.tmp"
+                                                   "recovery.json.4673d8728a42487bb719cbc5062c50f0.tmp"
                                                ]
                   },
                   {
@@ -26,7 +26,7 @@
                                         "step":  "import-button-invoked"
                                     },
                                     {
-                                        "name":  null,
+                                        "name":  "casting-automatic.epub",
                                         "step":  "book-invoked"
                                     },
                                     {
@@ -37,7 +37,7 @@
                                         "step":  "readiness-before-analysis"
                                     },
                                     {
-                                        "workers":  "13304: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\runtime\\booknlp\\python.exe\" -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\workers\\booknlp\\worker.py\"",
+                                        "workers":  "11608: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\workers\\booknlp\\worker.py\"",
                                         "step":  "worker-python-running"
                                     },
                                     {
@@ -117,8 +117,8 @@
                   },
                   {
                       "step":  "damage",
-                      "conversionId":  "ba20c91e-251a-423b-ace4-a2a1a104607f",
-                      "workTreeName":  "ba20c91e-251a-423b-ace4-a2a1a104607f",
+                      "conversionId":  "95445618-3d36-4133-999c-78fb96ab106b",
+                      "workTreeName":  "95445618-3d36-4133-999c-78fb96ab106b",
                       "totalChunks":  23,
                       "committedAtKill":  4,
                       "damagedIds":  [
@@ -154,20 +154,20 @@
                                          "native/chunk-999999.mp3",
                                          "native/chunk-999999.json",
                                          "native/crash-leftover.tmp",
-                                         "recovery.json.c400f99b84594f6ab1081dd12198c0f9.tmp"
+                                         "recovery.json.4673d8728a42487bb719cbc5062c50f0.tmp"
                                      ],
                       "intactBefore":  [
                                            {
                                                "id":  "chunk-000002",
                                                "bytes":  18144,
                                                "sha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                               "mtimeUtc":  "2026-10-25T17:55:39.0703071Z"
+                                               "mtimeUtc":  "2026-10-26T12:41:25.2683134Z"
                                            },
                                            {
                                                "id":  "chunk-000003",
                                                "bytes":  18144,
                                                "sha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                               "mtimeUtc":  "2026-10-25T17:55:39.0741765Z"
+                                               "mtimeUtc":  "2026-10-26T12:41:25.2748198Z"
                                            }
                                        ]
                   },
@@ -183,7 +183,7 @@
                                         "importEnabled":  false,
                                         "resumeButtonPresent":  true,
                                         "discardButtonPresent":  true,
-                                        "workTreeName":  "ba20c91e-251a-423b-ace4-a2a1a104607f",
+                                        "workTreeName":  "95445618-3d36-4133-999c-78fb96ab106b",
                                         "workTreeCount":  1
                                     },
                                     {
@@ -194,14 +194,14 @@
                                                            "exists":  true,
                                                            "bytes":  18144,
                                                            "sha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                                           "mtimeUtc":  "2026-10-25T17:55:39.0703071Z"
+                                                           "mtimeUtc":  "2026-10-26T12:41:25.2683134Z"
                                                        },
                                                        {
                                                            "id":  "chunk-000003",
                                                            "exists":  true,
                                                            "bytes":  18144,
                                                            "sha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                                           "mtimeUtc":  "2026-10-25T17:55:39.0741765Z"
+                                                           "mtimeUtc":  "2026-10-26T12:41:25.2748198Z"
                                                        }
                                                    ],
                                         "damaged":  [
@@ -228,7 +228,7 @@
                                                            "exists":  true
                                                        },
                                                        {
-                                                           "relative":  "recovery.json.c400f99b84594f6ab1081dd12198c0f9.tmp",
+                                                           "relative":  "recovery.json.4673d8728a42487bb719cbc5062c50f0.tmp",
                                                            "exists":  true
                                                        },
                                                        {
@@ -239,16 +239,30 @@
                                     },
                                     {
                                         "step":  "resume-complete",
-                                        "statusText":  "Book finalized: 2 of 2 chapter parts and both metadata copies committed. Cleanup is still pending.",
+                                        "statusText":  "Cleanup pending: the book\u0027s final audio and both metadata copies are saved, but its working data could not be removed. Resume cleanup or discard the working data before starting another book.",
                                         "recoveryChunkCount":  23,
                                         "snapshotChunkCount":  23,
-                                        "failureRecorded":  false,
-                                        "partCount":  2
+                                        "failureStage":  "cleanup",
+                                        "failureReason":  "The unfinished conversion remains and still blocks a new book; its working data could not be deleted: The process cannot access the file \u0027cleanup-lock.bin\u0027 because it is being used by another process.",
+                                        "partCount":  2,
+                                        "cleanupDialogSeen":  true,
+                                        "cleanupDialogLines":  [
+                                                                   "Cleanup failed — The unfinished conversion remains and still blocks a new book; its working data could not be deleted: The process cannot access the file \u0027cleanup-lock.bin\u0027 because it is being used by another process."
+                                                               ]
+                                    },
+                                    {
+                                        "step":  "cleanup-blocked",
+                                        "workTreePresent":  true,
+                                        "noticePresent":  true,
+                                        "noticeText":  "Unfinished conversion: \"casting-automatic.epub\" — finalized; only cleanup remains. Cleanup could not finish: The unfinished conversion remains and still blocks a new book; its working data could not be deleted: The process cannot access the file \u0027cleanup-lock.bin\u0027 because it is being used by another process. Resume removes only this conversion\u0027s remaining working data, never the final audio or either metadata copy; Discard deletes only this conversion\u0027s working data.",
+                                        "importEnabled":  false,
+                                        "resumePresent":  true,
+                                        "discardPresent":  true
                                     },
                                     {
                                         "step":  "export",
-                                        "statusText":  "Book finalized: 2 of 2 chapter parts and both metadata copies committed. Cleanup is still pending.",
-                                        "bookFolder":  "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-data\\books\\casting-automatic--ba20c91e-251a-423b-ace4-a2a1a104607f",
+                                        "statusText":  "Cleanup pending: the book\u0027s final audio and both metadata copies are saved, but its working data could not be removed. Resume cleanup or discard the working data before starting another book.",
+                                        "bookFolder":  "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-data\\books\\casting-automatic--95445618-3d36-4133-999c-78fb96ab106b",
                                         "bookFolderPresent":  true,
                                         "ffprobePath":  "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\runtime\\ffmpeg\\ffprobe.exe",
                                         "ffprobePresent":  true,
@@ -299,20 +313,20 @@
                                     },
                                     {
                                         "step":  "finalization",
-                                        "statusText":  "Book finalized: 2 of 2 chapter parts and both metadata copies committed. Cleanup is still pending.",
-                                        "folderName":  "casting-automatic--ba20c91e-251a-423b-ace4-a2a1a104607f",
-                                        "innerPath":  "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-data\\books\\casting-automatic--ba20c91e-251a-423b-ace4-a2a1a104607f\\casting-automatic--ba20c91e-251a-423b-ace4-a2a1a104607f.json",
-                                        "parentPath":  "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-data\\books\\casting-automatic--ba20c91e-251a-423b-ace4-a2a1a104607f.json",
+                                        "statusText":  "Cleanup pending: the book\u0027s final audio and both metadata copies are saved, but its working data could not be removed. Resume cleanup or discard the working data before starting another book.",
+                                        "folderName":  "casting-automatic--95445618-3d36-4133-999c-78fb96ab106b",
+                                        "innerPath":  "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-data\\books\\casting-automatic--95445618-3d36-4133-999c-78fb96ab106b\\casting-automatic--95445618-3d36-4133-999c-78fb96ab106b.json",
+                                        "parentPath":  "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-data\\books\\casting-automatic--95445618-3d36-4133-999c-78fb96ab106b.json",
                                         "innerExists":  true,
                                         "parentExists":  true,
                                         "innerBytes":  4035,
                                         "parentBytes":  4035,
-                                        "innerSha256":  "881461d554949606cc6cbb2e46e869e1f69ecaf4bb1b9b8ecd6eca43dd1273be",
-                                        "parentSha256":  "881461d554949606cc6cbb2e46e869e1f69ecaf4bb1b9b8ecd6eca43dd1273be",
+                                        "innerSha256":  "7d9642c35298edb95693e25fc1cf17a3f59b44c55a01d25bd6ce5753a249bc11",
+                                        "parentSha256":  "7d9642c35298edb95693e25fc1cf17a3f59b44c55a01d25bd6ce5753a249bc11",
                                         "identical":  true,
                                         "metadataParsed":  true,
                                         "schemaVersion":  1,
-                                        "metadataConversionId":  "ba20c91e-251a-423b-ace4-a2a1a104607f",
+                                        "metadataConversionId":  "95445618-3d36-4133-999c-78fb96ab106b",
                                         "conversionIdMatches":  true,
                                         "metadataPartCount":  2,
                                         "recoveryPartCount":  2,
@@ -336,16 +350,16 @@
                                                            "id":  "chunk-000002",
                                                            "beforeSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
                                                            "afterSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                                           "beforeMtimeUtc":  "2026-10-25T17:55:39.0703071Z",
-                                                           "afterMtimeUtc":  "2026-10-25T17:55:39.0703071Z",
+                                                           "beforeMtimeUtc":  "2026-10-26T12:41:25.2683134Z",
+                                                           "afterMtimeUtc":  "2026-10-26T12:41:25.2683134Z",
                                                            "bytes":  18144
                                                        },
                                                        {
                                                            "id":  "chunk-000003",
                                                            "beforeSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
                                                            "afterSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                                           "beforeMtimeUtc":  "2026-10-25T17:55:39.0741765Z",
-                                                           "afterMtimeUtc":  "2026-10-25T17:55:39.0741765Z",
+                                                           "beforeMtimeUtc":  "2026-10-26T12:41:25.2748198Z",
+                                                           "afterMtimeUtc":  "2026-10-26T12:41:25.2748198Z",
                                                            "bytes":  18144
                                                        }
                                                    ],
@@ -358,7 +372,7 @@
                                                             "afterExists":  true,
                                                             "afterBytes":  18144,
                                                             "afterSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                                            "afterMtimeUtc":  "2026-10-25T17:55:46.7138154Z"
+                                                            "afterMtimeUtc":  "2026-10-26T12:41:32.5129145Z"
                                                         },
                                                         {
                                                             "id":  "chunk-000001",
@@ -368,7 +382,7 @@
                                                             "afterExists":  true,
                                                             "afterBytes":  18144,
                                                             "afterSha256":  "2419e4e0f4e5fad0617d280f5cfe2cdd4d0d93ed3f3ee87c3315f6bdb30ca247",
-                                                            "afterMtimeUtc":  "2026-10-25T17:55:46.7118128Z"
+                                                            "afterMtimeUtc":  "2026-10-26T12:41:32.5216780Z"
                                                         }
                                                     ],
                                         "extras":  [
@@ -381,7 +395,7 @@
                                                            "exists":  false
                                                        },
                                                        {
-                                                           "relative":  "recovery.json.c400f99b84594f6ab1081dd12198c0f9.tmp",
+                                                           "relative":  "recovery.json.4673d8728a42487bb719cbc5062c50f0.tmp",
                                                            "exists":  false
                                                        },
                                                        {
@@ -393,8 +407,8 @@
                                     {
                                         "step":  "synth-log",
                                         "lines":  [
-                                                      "chunk-000001",
                                                       "chunk-000000",
+                                                      "chunk-000001",
                                                       "chunk-000004",
                                                       "chunk-000005",
                                                       "chunk-000006",
@@ -405,8 +419,8 @@
                                                       "chunk-000011",
                                                       "chunk-000012",
                                                       "chunk-000013",
-                                                      "chunk-000014",
                                                       "chunk-000015",
+                                                      "chunk-000014",
                                                       "chunk-000016",
                                                       "chunk-000017",
                                                       "chunk-000018",
@@ -448,7 +462,7 @@
                                         "workTreeGone":  true,
                                         "noticeGone":  true,
                                         "importEnabled":  true,
-                                        "workTreeName":  "ba20c91e-251a-423b-ace4-a2a1a104607f",
+                                        "workTreeName":  "95445618-3d36-4133-999c-78fb96ab106b",
                                         "protectedPaths":  [
                                                                {
                                                                    "relative":  "custom-voices/pack.bin",
@@ -493,7 +507,7 @@
                                                       "2: Text/ch02.xhtml"
                                                   ],
                                         "workTrees":  [
-                                                          "b2cb31fd-3362-4969-9b84-9dbfa88a1ec8",
+                                                          "58e79be3-349a-4653-87d7-a4ecf6d90adb",
                                                           "keep-out"
                                                       ]
                                     },

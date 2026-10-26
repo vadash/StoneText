@@ -1,0 +1,13 @@
+# Architecture decisions
+
+One file per decision, numbered from 0001, never renumbered and never deleted while its successor does not fully restate it. Titles are the decision; each record carries only the trade-off a future reader would otherwise re-litigate.
+
+| ADR | Decision | Status |
+| --- | --- | --- |
+| [0001](0001-wpf-with-isolated-python-workers.md) | WPF with isolated Python workers | accepted |
+
+When a decision is replaced, set `status: superseded by ADR-NNNN` in its frontmatter. If the successor restates it in full, retire the old file and add its number and title to the table below.
+
+## Retired
+
+None yet. A retired number is never reused; the next number is one past the highest in use here or in the table above.

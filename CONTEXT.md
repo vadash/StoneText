@@ -80,16 +80,7 @@ A voice chosen by the user for the narrator, the unknown speaker, or a character
 The check that every speaking role of the book project holds a voice assignment that is available in the current voice catalog and distinct from every other role's. An incomplete readiness names the deficient roles; a stale catalog counts as not checked.
 
 **TTS provider**:
-The synthesis system that produces speech with a voice, such as Edge or Phonon. A voice's identity includes its provider, not only its name.
-
-**Fallback voice assignment**:
-An explicit alternative voice for a speaking role when its primary provider fails. It preserves the role instead of replacing every role with one emergency voice.
-
-**Custom voice**:
-A saved voice based on a user-supplied synthesis asset. Its identity stays the same when its display name changes; replacing the asset changes its content, not its identity.
-
-**Voice package**:
-A custom voice's synthesis asset and descriptive metadata saved together. The metadata describes the voice, not the book's characters or their aliases.
+The synthesis system that produces speech with a voice. Edge is the only one v1 ships; a voice's identity includes its provider, not only its name.
 
 **Chapter**:
 A section of the source book. A chapter may produce more than one output audio file.
@@ -109,3 +100,16 @@ The conversion phase that removes exactly one finalized conversion's owned work 
 
 **Export job**:
 One chapter part encoded by one bundled FFmpeg process. The configured export concurrency bounds how many export jobs run at once, independently of synthesis concurrency.
+
+## Not yet in the app
+
+Terms the design already fixes for surfaces v1 does not ship. They are recorded so the names do not drift, not because the app has them; see [the v2 scope notes](docs/spec/v2.md).
+
+**Fallback voice assignment**:
+An explicit alternative voice for a speaking role when its primary provider fails. It preserves the role instead of replacing every role with one emergency voice.
+
+**Custom voice**:
+A saved voice based on a user-supplied synthesis asset. Its identity stays the same when its display name changes; replacing the asset changes its content, not its identity.
+
+**Voice package**:
+A custom voice's synthesis asset and descriptive metadata saved together. The metadata describes the voice, not the book's characters or their aliases.

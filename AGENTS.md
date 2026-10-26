@@ -1,60 +1,39 @@
+# StoneText
 
-## Critical: build containment
+An audiobook app: C# WPF on .NET 10, with pinned CPython workers for BookNLP and Edge TTS. [docs/spec/v1.md](docs/spec/v1.md) states the product and [CONTEXT.md](CONTEXT.md) the vocabulary; neither is required before a code edit.
 
-- Put all agent-created build, test, research, and prototype artifacts under `C:/projects/_hobby/StoneText/.work/`. This Git-ignored folder is the single build/probe location, including work from research branches or worktrees.
-- The work root has two roots. `.work/cache` survives clearing: downloads, pip, hf, nuget, nuget-http, dotnet-home, python (the build interpreter), vendor, vendor-edge. `.work/scratch` is disposable: checks, release, worker-bundle, smoke, test-run, probe, obj, bin, agent, and one temp directory per entry point.
-- Delete the scratch root with `build/Clear-WorkScratch.ps1` (or `build/Clear-WorkRoot.ps1`, which does the same). Both delete every entry with one robocopy /MIR pass — seconds for several GB, where Explorer or `Remove-Item` can take minutes — and keep the cache root.
-- Delete the cache root with `build/Clear-WorkCache.ps1 -Force` (or `build/Clear-WorkRoot.ps1 -IncludeCache -Force`): the same fast pass, cache only. It first prints the re-download cost: the pinned interpreter zip, get-pip, the spaCy wheel, three BookNLP checkpoints, six pinned Hugging Face snapshot files, thirteen pinned Edge wheels, and every pip, NuGet, and Hugging Face package, plus the resolved vendor trees. A rebuild then needs network access and several minutes. It refuses without `-Force`.
-- Every entry point loads `build/BuildHarness.ps1`, which redirects the tool cache, home, and temp environment variables into the two roots before any child runs and gives each entry point its own temp directory.
-- Keep virtual environments, downloaded executables, dependency/model caches, temporary scripts/files, compiler output, and release staging inside `.work/`. Set tool output/cache paths and child-process `TEMP`/`TMP` before execution; do not rely on system-temp defaults.
-- Use existing installed tools or repo-local tools in `.work/`. Do not install global tools, change global toolchain defaults, or build/run generated tools from external worktrees or system folders. If a tool cannot stay contained, stop that execution and report the prerequisite.
-- Keep source, tests, and requested docs in their normal tracked locations; `.work/` is disposable, not source or permanent user data. Never disable antivirus, add exclusions, or dismiss an alert as a false positive on the user's behalf.
+## Containment
 
-## Critical: hard execution timeouts
+Every agent-created build, test, research, and prototype artifact goes under `.work/`. It is the single build and probe location, git-ignored, and it has two roots: `.work/cache` survives a clear, `.work/scratch` is disposable.
 
-- Every agent-started run — command, build, test, probe, download, smoke, model run — and every subprocess it spawns starts with a finite positive hard wall-clock deadline. Enforce it with the tool's timeout parameter plus runner-owned terminate/reap of the whole process tree on expiry, so no child survives the deadline.
-- Never launch with `timeout=0`, an unbounded wait, or a runner that cannot enforce the deadline; when enforcement is not possible, stop before launch and report the prerequisite.
-- Deadline expiry is a named failure, never completion or partial success; a rerun with a longer deadline is a deliberate, stated choice.
-- Background execution and no-focus remain mandatory: tests and smoke runs still go through the background CLI under "tests never steal focus".
+Every entry point loads `build/BuildHarness.ps1`, which redirects the tool caches, homes, and temp into those two roots before any child runs and gives each entry point its own temp directory. Run entry points through it; do not set cache or temp paths by hand, and do not install a global tool, change a global toolchain default, or build outside the repository to work around a missing one. A tool that cannot stay contained is a prerequisite to report, not an exception to make.
 
-## Critical: tests never steal focus
+Clear with `build/Clear-WorkScratch.ps1` (cache kept) or `build/Clear-WorkCache.ps1 -Force` (cache too, after printing what a rebuild re-downloads). Both delete with one `robocopy /MIR` pass.
 
-- Run all tests from a CLI started in the background; never steal focus from the user's active window. Use `build/Invoke-Checks.ps1` or a hidden/background console for every test run.
-- WPF or UI-adjacent tests and smoke runs must isolate their windows on a separate Windows desktop (or as a never-activating background process); dialogs are created and dismissed on the isolated desktop, never by hand on the active desktop. Only a smoke step that genuinely needs the interactive desktop's WPF render pipeline or OS file picker may show a window there, launched background and never activated, with the run failing if any smoke process ends up owning the user's foreground window.
+## Deadlines
 
-## Hard test-run time cap
+Every agent-started run and every subprocess it spawns starts with a finite positive hard wall-clock deadline, enforced by the tool's timeout plus a whole-tree terminate and reap on expiry. Never launch with an unbounded wait or a runner that cannot enforce the deadline; if enforcement is impossible, stop before launch and report the prerequisite.
 
-Every agent-run test, smoke, or probe must finish within 10 minutes wall clock; the ideal
-run is about 5. Do not put multi-minute model or live-service acceptance into routine
-loops: keep the most important end-to-end proofs only, everything else stays at
-unit-test speed. Live-service scenarios (Edge catalog, BookNLP analysis) are
-once-and-done: the Edge voice list refreshes about monthly and old voices keep working
-for years, so a scenario that already proved the live path is not re-run unless the code
-it exercises changed.
+Expiry is a named failure, never completion and never partial success. A rerun with a longer deadline is a deliberate, stated choice.
 
-Tests run in two tiers: default checks run the fast tier only (`Tier!=Slow`). Run the
-slow tier (`build/Invoke-Checks.ps1 -Slow`) when changing process lifetime, bootstrap,
-or worker-runtime code.
+## Focus
 
-## Critical: code style that the formatter enforces
+Start every test, build, and smoke run from a background or hidden console, so nothing steals focus from the user's active window. UI work runs on a separate Windows desktop or as a never-activating background process; only a step that genuinely needs the interactive desktop's render pipeline or OS file picker may show a window there, launched background and never activated, and the run fails if any smoke process ends up owning the user's foreground window.
 
-- Read `docs/code-style.md` before editing C#. Never put a `//` comment inside a multi-line expression body, argument list, or literal: `dotnet format --verify-no-changes` reports a phantom `error WHITESPACE` for it and no re-indent fixes it. Line endings are LF everywhere, pinned by `.gitattributes` (`text=auto eol=lf`) and repo config; never convert a file to CRLF to make a check pass.
+Every run finishes inside 10 minutes wall clock; aim for 5. Keep only the most important end-to-end proofs in routine loops. A live-service scenario (Edge catalog, Edge synthesis, BookNLP big-model analysis) is once-and-done: it is not re-run unless the code it exercises changed.
 
-## Resolved investigations
+## Verification
 
-- AppContainer network-block in the issue #17 smoke: known state, do not re-debug — see `docs/history.md`.
-- UIA tree and the Casting section: resolved 2026-10-23, do not re-debug — see `docs/history.md`.
+Run `build/Invoke-Checks.ps1 -Mode Verify` before calling work done; add `-Slow` when you changed process lifetime, worker bootstrap, or worker-runtime launch code. Tests alone do not prove a UI surface — a claim about the app is earned by a smoke run. Details: [build](docs/agents/build.md), [tests](docs/agents/tests.md), [smoke](docs/agents/smoke.md).
 
-## Agent skills
+## C# style
 
-### Issue tracker
+Read [docs/code-style.md](docs/code-style.md) before editing C#. Two rules bind every change: no `//` comment inside a multi-line expression body, argument list, or literal (`dotnet format` reports a phantom `WHITESPACE` error for it that no re-indent fixes), and LF line endings everywhere.
 
-Track issues and specs in GitHub Issues. Before ticket operations, read `docs/agents/issue-tracker.md`.
+## Resolved failures
 
-### Triage labels
+[docs/history.md](docs/history.md) indexes every failure that is already guarded, names the guard, and records the constraints a test cannot state. Read the entry whose guard you are about to touch; do not re-debug any of them.
 
-Use the five default triage labels. Before triage, read `docs/agents/triage-labels.md`.
+## Skills
 
-### Domain docs
-
-Use single-context domain docs. Before codebase exploration, read `docs/agents/domain.md`.
+Track issues and specs in GitHub Issues — read [issue-tracker](docs/agents/issue-tracker.md) before a ticket operation. Use the five default triage labels — read [triage-labels](docs/agents/triage-labels.md) before triage. Use single-context domain docs — read [domain](docs/agents/domain.md) before codebase exploration, and keep the glossary and ADRs current as decisions land.

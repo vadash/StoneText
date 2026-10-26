@@ -1,190 +1,58 @@
-# History: resolved investigations
+# Resolved investigations
 
-Closed investigations moved out of `AGENTS.md` so the guide holds rules only. These are records, not instructions — do not re-debug per their conclusions.
+**Shape of an entry: a symptom line, the guard, and at most three lines of the fact a test cannot state. One entry is one screen at most.** Debugging narrative — what was tried, what each run showed, commit-by-commit accounting — belongs in the commit that fixed it, not here. This file grows by one row in the table and one short section; if your edit needs a paragraph to explain a run, it is the wrong file. When a guard replaces the story, cut the story.
 
-## preshed 3.0.14 breaks every spaCy model load (resolved 2026-10-25, do not re-debug)
+Each record is one failure that is now guarded, and the guard that holds it. The guard is the truth; this file is the index so the next explorer knows the failure is known and does not re-debug it. Nothing here is an instruction to change code.
 
-On 2026-10-25 the publish-time self-containment proof failed with
-`OverflowError: Python int too large to convert to C ssize_t` at `spacy/tokenizer.pyx:239`
-(`Tokenizer._flush_specials`, `del self._specials[k]`), so BookNLP analysis could not start.
-Facts verified so nobody has to rediscover them: the bundled interpreter's `PreshMap`
-cannot delete any key above `2**63-1` (`PreshMap()[2**63] = 1; del m[2**63]` fails), and
-671 of `en_core_web_sm`'s 1347 tokenizer special-case hashes are that large, so
-`Tokenizer.rules = {}` fails while loading the pipeline. The trigger was the dependency
-release, not our code: preshed 3.0.14 shipped on 2026-10-24 and breaks `spacy.load` for
-everyone (explosion/spaCy#14058, #14047); the resolve step had only free ranges below it.
+Read a record only when its guard is what you are about to touch.
 
-The fix is a lock, not a patch: `build/pip-booknlp-constraints.txt` pins every resolved
-package (`preshed==3.0.13`), the resolve step passes it as pip constraints, and the skip
-guard now checks that every pinned package is present at that exact version instead of
-testing one guard folder — the old guard let a vendor tree missing preshed be reused. The
-publish self-containment proof now also loads the staged spaCy pipeline and reports its
-components and probe tokens, so a hash-verified-but-unloadable model fails at build time.
-Residual: the vendor dedupe still keeps the lexicographically last dist-info, which is not
-the newest version; check it whenever a pinned package version moves.
+## Index
 
-## Review-row wait unrolled a single row (resolved 2026-10-25, do not re-debug)
+| Failure | Guard |
+| --- | --- |
+| preshed 3.0.14 broke every spaCy model load | `build/pip-booknlp-constraints.txt` + the publish's staged-pipeline load proof |
+| A review-rows wait returned one row as a hashtable | `return ,@($rows)` in `build/smoke/WorkerDesktop.ps1` |
+| `WindowPattern.Close()` no-ops on a ghost desktop | `Request-AppClose` / `Close-AppWindow` (raw `WM_CLOSE`) |
+| Picker selection desynced when the workflow refused a voice | `CastingViewModel.RestoreSelection` + the `CastingManual` smoke's `attemptedStillUnchecked` / `ownerStillChecked` fields |
+| `__pycache__` shipped in the release | `-B` first at every spawn site + `sys.dont_write_bytecode` and a throwaway `cfile` in the compile step + `Assert-WorkerBundleBytecodeFree` |
+| `dotnet format` reported a phantom `WHITESPACE` error | the one-line rule in [code-style.md](code-style.md) + `.gitattributes` LF pin |
+| A cleanup marker could not be found without a snapshot | `recovery.json` is the marker, deleted last, resolved through the conversion's own identity |
+| The `ConversionRecovery` smoke asserted the pre-#26 world | the scenario's `cleanup-blocked` step + its verdict criteria |
+| "UIA cannot reach the Casting section" | none — the release was stale. Publish before citing a smoke. |
 
-`CastingManual` reached the cast screen with a real analysis but failed at
-"picker title wait needs a nonempty role display name", reporting `rowsAfter = 6` after a
-merge that left one row. Cause: `Wait-ReviewRows` returned the probe value without a comma,
-so a one-row result unrolled from an array into a hashtable; `.Count` then read the
-hashtable's six keys and `[0]` read nothing. The same shape would hit any caller that ends
-with one row. Fixed in `build/smoke/WorkerDesktop.ps1` with `return ,@($rows)`; keep the
-comma when touching that helper.
+## Constraints a test cannot state
 
-## UIA WindowPattern.Close() is lossy on a ghost win32 desktop (resolved 2026-10-24, do not re-debug)
+Keep these; they are the residue that costs a day to rediscover.
 
-The `CastingAutomatic` smoke scenario runs the app and its UIA driver on the scenario's per-run
-ghost desktop (`CreateDesktopW` + `CreateProcessW` `lpDesktop`; same-session, no
-`SwitchDesktop` — the user's desktop never changes). In that setup `WindowPattern.Close()` on
-the correctly identified main window returned success while the window stayed open and the
-process stayed alive indefinitely: exit code stayed `STILL_ACTIVE` through the shell's 30 s
-wait, with the app's stderr empty and no dialog present. Facts verified 2026-10-24 so nobody
-has to rediscover them: a contained probe closed the identical published app on an identical
-ghost desktop through the same pattern call and the app exited 0 in seconds — so the app is
-not the cause; the raw `WM_CLOSE` (`PostMessageW` to the window's hwnd) closes it reliably
-there; and the same pattern call keeps working on the session's main desktop (at the time,
-`ImportInteraction`, `EdgePreview`, and `CastingManual` ran there; since 2026-10-25 every
-scenario runs on its per-run ghost desktop and closes via `Request-AppClose`/`Close-AppWindow`).
-The `CastingAutomatic` scenario therefore closes via `PostMessageW` and
-verifies window-gone plus process-exit in its step evidence; keep that close path if the
-scenario stays on the ghost desktop. The analysis scenarios moved to the ghost desktop in
-#43 and use the same raw close path (`Request-AppClose`/`Close-AppWindow`).
+- **`-I` implies `-E`.** `PYTHONDONTWRITEBYTECODE` can never reach a worker child. `-B` is the only lever, and it must lead the argument list.
+- **`py_compile.compile` without `cfile` writes bytecode into the tree it compiles.** Reaching a staged tree means writing into it.
+- **The vendor dedupe keeps the lexicographically last dist-info, not the newest version.** Check it whenever a pinned package version moves.
+- **An isolated interpreter can still perform a late `import site`** (spaCy's `weasel` does). Judge isolation by `site_user_site_enabled`, `site_path_unchanged`, and the path set, not by the late flag alone.
+- **A preserved array needs the comma:** `return ,@($rows)`. Without it a one-element result unrolls and `.Count` reads the hashtable's keys.
+- **The phantom `WHITESPACE` diagnostic is spurious and CRLF masks it.** Never convert a file to CRLF to make the format gate pass.
 
-## Picker selection desync on refused container-level selection (resolved 2026-10-24, do not re-debug)
+## The conversion smoke and the cleanup-pending state
 
-The casting picker's select checkbox is bound TwoWay to `ListBoxItem.IsSelected`, and the
-ListBox's `SelectedItem` is TwoWay-bound to `CastingViewModel.SelectedRow`. When a selection
-enters through the container (mouse on the row body, or a UIA `SelectionItemPattern.Select()`)
-and the workflow refuses the voice, the data path reverts on its own, but the selector skips the
-container sync for that re-entrant revert: the refused row keeps a checked box and the owner's
-box reads unchecked, while `SelectedItem`/assignment/readiness are already correct. Facts
-verified by a contained WPF repro on 2026-10-24, so nobody has to rediscover them: a raise
-carrying an equal value is a binding no-op (cannot re-sync), a synchronous raise is swallowed
-inside the in-flight update, and only two deferred transfers whose values each differ from the
-target's current value (null, then the restored choice) make the selector re-run both container
-syncs. `CastingViewModel.RestoreSelection` implements exactly that; the `CastingManual` smoke's
-`reservation.visualSelectionAfterForcedSelect` field proves it on the real app (reserved row
-unchecked, owner row checked after a forced select). A later real selection change also heals
-the container layer, which is why the desync was invisible in earlier states.
+Short version: the scenario models the blocked cleanup on purpose, because a cleanup that succeeds is invisible.
 
-## AppContainer network-block (issue #17 smoke): known state, do not re-debug
+The resume in `build/smoke/scenarios/ConversionRecovery.ps1` holds `analysis/cleanup-lock.bin` open without sharing, so the run's single deletion site cannot remove that area. Nothing else in the resume reads the analysis area, so synthesis, export, and finalization all complete and the run settles at `Cleanup pending`. That is the only way the blocking behaviour is observable on a running app: the success path ends at `Completed` with the work tree simply gone, and the existing workflow tests already cover it.
 
-The opt-in smoke scenario `build/smoke/Invoke-DesktopSmoke.ps1 -Scenario ContainerProbe` proves
-kernel-enforced network denial for the whole app+worker tree via a no-capability AppContainer.
-Status on this machine (Windows 11 build 26100, non-admin): the interop is correct and works up
-to the launch, but the launch is blocked by filesystem ACLs, not by code. Facts verified by
-runtime inspection on 2026-10-22, so nobody has to rediscover them:
+The scenario then proves the pending state keeps everything it must — the work tree, the offer naming cleanup plus both remedies, an enabled-nowhere import — releases the handle, and discards, which removes only the work tree. Regenerating `build/smoke/samples/ConversionRecovery.json` is what makes it the #26 proof; the [spec evidence](spec/evidence.md) cites that run.
 
-- The AppContainer profile APIs (`CreateAppContainerProfile`,
-  `DeriveAppContainerSidFromAppContainerName`, `DeleteAppContainerProfile`) are exported by
-  **userenv.dll** on this build. `user32.dll` and `advapi32.dll` do not export them (GetProcAddress
-  returns NULL), despite Microsoft docs listing User32.dll. The smoke's P/Invoke uses userenv.
-- `ntdll!NtCreateLowboxToken` is **not exported** on this build; the lowbox-token approach is
-  dead. The smoke uses the documented path: `CreateProcessW` +
-  `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` (0x00020009) with zero capabilities.
-- An AppContainer token's user/group SIDs are deny-only, so the container can only traverse
-  directories that grant its package SID (or `ALL APPLICATION PACKAGES`). Launching any exe
-  under `C:\projects\...` without grants fails with **CreateProcessW error 2** (file-not-found —
-  that is how a denied image open reports). Granting `(OI)(CI)RX` on the whole ancestor chain
-  fixes it, but the chain starts at `C:\`, and **icacls on `C:\` needs elevation** — a plain
-  console gets "Access is denied" there. That is the current blocker; it is environmental.
-- To finish the proof later, run ONE elevated console (every command under a finite hard wall-clock
-  timeout per the `AGENTS.md` "hard execution timeouts" rule: each `icacls` grant ~60s, the smoke 900s; expiry is a
-  named failure, never a partial success):
-  `icacls C:\ /grant "*<container-SID>:(OI)(CI)RX"` (plus the same on `C:\projects`,
-  `C:\projects\_hobby`, `C:\projects\_hobby\StoneText`, `...\StoneText\.work`, `...\work\smoke`;
-  leaf dirs are already granted by the scenario), then
-  `powershell -File build/smoke/Invoke-DesktopSmoke.ps1 -Scenario ContainerProbe`. The SID is
-  printed by the scenario; the leaf grants and the profile are created/deleted per run. BookNLP
-  analysis scenarios meanwhile run the production offline path (HF_HUB_OFFLINE et al.) and record
-  `network.exercised = $false` honestly in the smoke report; the strict-loading proof is the
-  bundle-local pins, not the network state.
-- Probe scripts from the 2026-10-22 diagnosis: `.work/smoke/tmp/ac-lib.ps1`, `ac-probe3.ps1`
-  (disposable evidence; `.work` is git-ignored).
+Do not "fix" a pending result in that scenario by removing the lock: a run that reaches `Book complete` there proved nothing about cleanup failure.
 
-## UIA tree and the Casting section (resolved 2026-10-23, do not re-debug)
+## Prerequisite: the AppContainer network block
 
-The 2026-10-23 report "automation cannot reach the Casting section" was a stale build
-artifact, not a WPF/UIA defect. `.work/release/StoneText-win-x64` had been published at
-14:41, before the casting picker commit landed (slice 2, 15:57), so its StoneText.dll
-contained no casting elements at all: the UIA walk stopped after ReviewRows because
-nothing existed after it. Proof: a per-node timed TreeWalker walk of the stale binary
-(23 elements, tail after ReviewRows missing) versus a fresh build of the same sources
-(28 elements, CastingHeader, CastingRefreshButton, CastingStaleNotice and CastingRow:*
-reachable through FindAll/FindFirst in every state, empty or populated). The
-`.work/tmp/uia-repro` harness "never surfaced" only because its App.xaml lacked
-StartupUri; with it, the minimal window walks completely, including an empty
-ItemsControl. No product code changed; republishing fixed it. The EdgePreview smoke
-covers the section end to end without a BookNLP analysis, because casting refresh and
-previews require only a live import.
+Not a resolved investigation — an unmet prerequisite for one proof, kept here because no test states it. Kernel-enforced network denial for the whole app+worker tree is provable with a no-capability AppContainer, and `build/smoke/Invoke-DesktopSmoke.ps1 -Scenario ContainerProbe` implements it. On this machine (Windows 11 build 26100, non-admin) the interop is correct and the launch is blocked by filesystem ACLs, not by code.
 
-## Cleanup deletes only through the conversion's own identity (resolved 2026-10-25, do not re-debug)
+Verified on 2026-10-22:
 
-An interrupted cleanup can leave a work tree with no `snapshot.json` at all — the delete order
-removes the snapshot before the recovery record — so "discovery = snapshot plus recovery pair"
-cannot be the only thing that offers a finalized conversion. The resolution is that the retained
-`recovery.json` is itself the cleanup marker: it is valid once its conversion id is the work-root
-leaf, its phase is `finalize`, and its committed finalization names the canonical
-`books/<stem>--<id>/<stem>--<id>.json` plus `books/<stem>--<id>.json` for that same id, without a
-snapshot to compare against. Such a marker-only offer carries no book name and no chunk counts,
-because only the snapshot held them; naming it by a guessed stem from the folder is wrong (the
-folder is the bare conversion id). The marker is deleted last, so every crash point still leaves
-either a full pair or a valid marker, and both are cleaned up by the same single deletion site.
+- The AppContainer profile APIs (`CreateAppContainerProfile`, `DeriveAppContainerSidFromAppContainerName`, `DeleteAppContainerProfile`) are exported by **`userenv.dll`** on this build. `user32.dll` and `advapi32.dll` do not export them, despite the documentation listing User32.
+- `ntdll!NtCreateLowboxToken` is **not exported**; the lowbox-token approach is dead. The working path is `CreateProcessW` with `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` (0x00020009) and zero capabilities.
+- An AppContainer token's user and group SIDs are deny-only, so the container can only traverse directories granting its package SID or `ALL APPLICATION PACKAGES`. Launching under `C:\projects\…` without grants fails with **CreateProcessW error 2** — a denied image open reports as file-not-found. Granting `(OI)(CI)RX` on the ancestor chain fixes it, but the chain starts at `C:\`, and `icacls` there needs elevation.
 
-## `__pycache__` in the shipped bundle (resolved 2026-10-26, do not re-debug)
+To finish it: run one elevated console under a finite hard deadline per the [hard execution timeouts](../AGENTS.md) rule (each `icacls` grant ~60 s, the smoke 900 s), grant `*<container-SID>:(OI)(CI)RX` on `C:\`, `C:\projects`, `C:\projects\_hobby`, `C:\projects\_hobby\StoneText`, `.work`, and `.work/scratch/smoke`, then run `-Scenario ContainerProbe`. The scenario prints the SID and creates and deletes the profile and leaf grants per run.
 
-The published release carried bytecode when it should carry none: the stale build held **265
-`__pycache__` directories and 1,665 `.pyc` files**, and the staged worker tree itself held
-`.work/scratch/worker-bundle/workers/edge/__pycache__/{protocol,worker}.cpython-312.pyc`. Facts
-verified on 2026-10-26 so nobody has to rediscover them: there were **two independent causes**,
-and either alone was enough.
+Meanwhile the analysis scenarios use the production offline path and record `network.exercised = $false` honestly. The strict-loading proof is the bundle-local pins, not the network state.
 
-- Every worker launch ran `-I` and never `-B`. `-I` implies `-E`, so
-  `PYTHONDONTWRITEBYTECODE` never reached the child interpreter — an environment variable is
-  exactly the lever `-I` removes. The flag is the only remaining lever, and `-B` must come
-  first.
-- The runtime-assembly compile step called `py_compile.compile(f, doraise=True)` with no
-  `cfile` in the build interpreter, so it wrote `__pycache__` into the staged tree by design.
-
-`PIP_NO_COMPILE=1` in the build harness covers neither path: one is import-time bytecode from a
-child interpreter, the other an explicit `py_compile` call. Both fixes are in the same commit:
-`-B` now leads every spawn site (`WorkerClientLaunch.Arguments` renders `-B -I -X utf8 …`, and
-the bundle self-check, the staging self-containment proof, the isolation probe, the edge
-catalog probe and both recorded `launchArguments` in the manifest carry it), and the compile
-step sets `sys.dont_write_bytecode = True` and compiles to one throwaway `cfile` under the
-run's temp.
-
-Two guards name a regression rather than letting it land quietly: `Assert-WorkerRuntimeCompilePurity`
-(rail self-test, 3 accepted plans plus 2 rejection proofs) checks the plan carries both
-`dont_write_bytecode` and `cfile=`, and `Assert-WorkerBundleBytecodeFree` runs before the copy
-and after it and rejects planted bytecode by path. `WorkerLaunchArgumentsTests` (3 tests, one
-`Tier=Slow`) proves an isolated runtime writes bytecode only when `-B` is absent. Residual: the
-purity guards run at build time, so a release folder edited afterwards is caught by the layout
-section's machine-state counts on re-verify, not by anything the app checks at launch.
-
-## `dotnet format` reports phantom WHITESPACE inside a multi-line expression (resolved 2026-10-26, do not re-debug)
-
-`dotnet format --verify-no-changes` in `build/Invoke-Checks.ps1 -Mode Verify` failed with a
-phantom `error WHITESPACE` on code that was correctly indented, and no amount of re-indenting
-fixed it: the diagnostic moved to the new column and stayed. Two files hit:
-`WorkerLaunchOptions.Arguments` and `AutomaticCasting`'s ranking tuple. Facts verified on
-2026-10-26 so nobody has to rediscover them: this is
-[dotnet/format#1566](https://github.com/dotnet/format/issues/1566), a `//` comment inside a
-multi-line expression-bodied member, argument list, or collection/tuple literal. The diagnostic
-is spurious — the code is fine — and it is reachable only on an LF working tree: a CRLF
-checkout masks it and passes by accident. That is why it looked machine-local: the repo had no
-EOL policy and each machine's `core.autocrlf` decided. Never "fix" it by converting a file to
-CRLF.
-
-The resolution is a rule and a pin rather than a workaround, landed together: `docs/code-style.md`
-states the rule in one line — never put a `//` comment inside a multi-line expression; put the
-rationale above the statement or fold it into the XML doc comment — and `.gitattributes` pins
-`* text=auto eol=lf` for the whole tree with binary assets listed so no EOL rewrite can touch
-them. Both hits were rewritten that way: `AutomaticCasting`'s per-step comments became one
-comment above the ranking tuple with the tie-break order spelled out in order, and
-`WorkerLaunchOptions.Arguments`' inline `-I` comment became XML doc paragraphs on the member
-(the same edit that prepended `-B`, in the bytecode commit). `AGENTS.md` points at the style doc
-before any C# edit. Residual: the rule is enforced by review and by the format gate, not by an
-analyzer, because the diagnostic itself is the false positive.
+[final]: https://github.com/vadash/StoneText/issues/25

@@ -5,13 +5,16 @@
 
 # ConversionRecovery: one real book is imported, analysed, and cast; its conversion is killed
 # mid-synthesis, its committed audio is deliberately damaged, and the relaunched application
-# offers it. The verdict re-encodes every criterion from the raw observations: both workers
-# succeeded, the offer appeared before any other book, intact audio was reused, damaged audio
-# was regenerated, unrecorded and temporary files were swept, the fixture's synth log names
-# exactly the damaged plus missing chunks, finalization wrote both metadata copies
-# byte-identically with a finalize-complete and cleanup-pending record and kept every native
-# chunk, the discard removed only the work tree, the protected DATA-root files survived, and a
-# brand-new import worked afterwards.
+# offers it. A file inside the analysis area is then held open, so the resume completes
+# synthesis, export, and finalization but cannot delete that area: the run settles in the
+# cleanup-pending state, which is where the blocking behaviour is observable. The verdict
+# re-encodes every criterion from the raw observations: both workers succeeded, the offer
+# appeared before any other book, intact audio was reused, damaged audio was regenerated,
+# unrecorded and temporary files were swept, the fixture's synth log names exactly the damaged
+# plus missing chunks, finalization wrote both metadata copies byte-identically and recorded
+# finalize-complete with cleanup pending, the pending state kept the work tree and the offer and
+# blocked a new book, the discard then removed only the work tree, the protected DATA-root files
+# survived, and a brand-new import worked afterwards.
 function Invoke-ConversionRecoveryVerdict {
     param($Evidence, $Failed)
     $steps = $Evidence.steps
@@ -40,6 +43,7 @@ function Invoke-ConversionRecoveryVerdict {
     $files = Get-VerdictStep -Steps $recoverSteps -Name 'resume-files'
     $log = Get-VerdictStep -Steps $recoverSteps -Name 'synth-log'
     $discard = Get-VerdictStep -Steps $recoverSteps -Name 'discard'
+    $blocked = Get-VerdictStep -Steps $recoverSteps -Name 'cleanup-blocked'
     $postImport = Get-VerdictStep -Steps $recoverSteps -Name 'post-import'
 
     # ---- Both workers and both application exits. ----
@@ -83,20 +87,29 @@ function Invoke-ConversionRecoveryVerdict {
 
     # ---- Resume completed the whole snapshot, exported the book, and recorded no failure. ----
     Add-VerdictFailure -Failed $Failed -Name 'resume-complete.statusText' `
-        -Condition ($null -ne $complete -and ([string]$complete.statusText) -like 'Book finalized:*')
+        -Condition ($null -ne $complete -and ([string]$complete.statusText) -like 'Cleanup pending:*')
     Add-VerdictFailure -Failed $Failed -Name 'resume-complete.allCommitted' `
         -Condition ($null -ne $complete -and [int]$complete.recoveryChunkCount -gt 0 -and
             [int]$complete.recoveryChunkCount -eq [int]$complete.snapshotChunkCount -and
             ($null -eq $damage -or [int]$complete.recoveryChunkCount -eq [int]$damage.totalChunks))
-    Add-VerdictFailure -Failed $Failed -Name 'resume-complete.failureRecorded' `
-        -Condition ($null -ne $complete -and -not [bool]$complete.failureRecorded)
+    # Every chunk committed; the only recorded failure is the blocked cleanup, naming its stage
+    # and the file it could not delete. A synthesis or export failure would name a different stage.
+    Add-VerdictFailure -Failed $Failed -Name 'resume-complete.failureStage' `
+        -Condition ($null -ne $complete -and [string]$complete.failureStage -eq 'cleanup')
+    Add-VerdictFailure -Failed $Failed -Name 'resume-complete.failureReason' `
+        -Condition ($null -ne $complete -and ([string]$complete.failureReason) -match 'cleanup-lock')
+    # The blocked delete surfaced as one visible failure naming the reason, never silently.
+    Add-VerdictFailure -Failed $Failed -Name 'resume-complete.cleanupDialogSeen' `
+        -Condition ($null -ne $complete -and [bool]$complete.cleanupDialogSeen -and
+            @($complete.cleanupDialogLines).Count -gt 0 -and
+            ((@($complete.cleanupDialogLines) -join ' ') -match 'Cleanup failed'))
 
     # ---- Export produced the planned parts through the bundled FFmpeg: Ogg Opus, mono,
     # ---- numeric player title, consecutive track numbers, no inherited source metadata, and
     # ---- the unfinished conversion retained every native chunk.
     $partList = if ($null -ne $export) { @($export.parts) } else { @() }
     Add-VerdictFailure -Failed $Failed -Name 'export.statusText' `
-        -Condition ($null -ne $export -and ([string]$export.statusText) -like 'Book finalized:*')
+        -Condition ($null -ne $export -and ([string]$export.statusText) -like 'Cleanup pending:*')
     Add-VerdictFailure -Failed $Failed -Name 'export.ffprobePresent' `
         -Condition ($null -ne $export -and [bool]$export.ffprobePresent)
     Add-VerdictFailure -Failed $Failed -Name 'export.bookFolderPresent' `
@@ -128,7 +141,7 @@ function Invoke-ConversionRecoveryVerdict {
     # ---- Finalization committed two byte-identical metadata copies, recorded a genuine
     # ---- finalize-complete and cleanup-pending state, and kept every native chunk.
     Add-VerdictFailure -Failed $Failed -Name 'finalization.statusText' `
-        -Condition ($null -ne $finalization -and ([string]$finalization.statusText) -like 'Book finalized:*')
+        -Condition ($null -ne $finalization -and ([string]$finalization.statusText) -like 'Cleanup pending:*')
     Add-VerdictFailure -Failed $Failed -Name 'finalization.innerExists' `
         -Condition ($null -ne $finalization -and [bool]$finalization.innerExists)
     Add-VerdictFailure -Failed $Failed -Name 'finalization.parentExists' `
@@ -226,6 +239,23 @@ function Invoke-ConversionRecoveryVerdict {
             (@($expected | Sort-Object -Unique) -join ',') -eq (@($expectedFromDamage | Sort-Object -Unique) -join ','))
     Add-VerdictFailure -Failed $Failed -Name 'synth-log.noIntact' `
         -Condition (@($logLines | Where-Object { @($log.intactIds) -contains $_ }).Count -eq 0)
+
+    # ---- The cleanup-pending state keeps everything it must: the audio, both copies, the work
+    # ---- tree, the offer, and the refusal of another book.
+    Add-VerdictFailure -Failed $Failed -Name 'cleanup-blocked.workTreePresent' `
+        -Condition ($null -ne $blocked -and [bool]$blocked.workTreePresent)
+    Add-VerdictFailure -Failed $Failed -Name 'cleanup-blocked.noticePresent' `
+        -Condition ($null -ne $blocked -and [bool]$blocked.noticePresent)
+    Add-VerdictFailure -Failed $Failed -Name 'cleanup-blocked.noticeNamesRemedy' `
+        -Condition ($null -ne $blocked -and
+            (([string]$blocked.noticeText) -match '(?i)cleanup') -and
+            (([string]$blocked.noticeText) -match '(?i)resume|discard'))
+    Add-VerdictFailure -Failed $Failed -Name 'cleanup-blocked.importEnabled' `
+        -Condition ($null -ne $blocked -and -not [bool]$blocked.importEnabled)
+    Add-VerdictFailure -Failed $Failed -Name 'cleanup-blocked.resumePresent' `
+        -Condition ($null -ne $blocked -and [bool]$blocked.resumePresent)
+    Add-VerdictFailure -Failed $Failed -Name 'cleanup-blocked.discardPresent' `
+        -Condition ($null -ne $blocked -and [bool]$blocked.discardPresent)
 
     # ---- Discard deleted exactly the abandoned work tree and nothing else. ----
     Add-VerdictFailure -Failed $Failed -Name 'discard.workTreeGone' `

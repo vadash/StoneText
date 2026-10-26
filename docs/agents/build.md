@@ -1,0 +1,53 @@
+# Build
+
+Steps for anything that compiles, stages, or publishes. The commands are the interface; `build/BuildHarness.ps1` owns the work-root layout and the environment redirection, so run them from a background console under the [local rules](../../AGENTS.md) and never re-create the layout by hand.
+
+## Entry points
+
+Run every one from the repository root. Each loads `build/BuildHarness.ps1` before its first child, so containment and deadlines hold for the whole tree.
+
+| Command | Does | Wall time |
+| --- | --- | --- |
+| `build/Invoke-Checks.ps1 -Mode Verify` | twelve self-tests, then restore, build, `dotnet format --verify-no-changes`, fast test tier | ~60 s (measured 64 s) |
+| `build/Invoke-Checks.ps1 -Mode Verify -Slow` | the same, then the slow tier | +8 test files |
+| `build/Invoke-Checks.ps1 -Mode Publish` | self-contained `win-x64` publish, worker runtimes, FFmpeg, bundle manifest, then re-verify every number | 167–203 s |
+| `build/Invoke-WorkerBundle.ps1` | re-derive `build/worker-manifest.json` from its pins | ~90 s |
+| `build/smoke/Invoke-DesktopSmoke.ps1 -ListScenarios` | list smoke scenarios | instant |
+| `build/smoke/Invoke-DesktopSmoke.ps1 -Scenario <Name\|All>` | run smoke scenarios; see [smoke.md](smoke.md) | per scenario |
+| `build/Clear-WorkScratch.ps1` | delete `.work/scratch`, keep the cache | seconds |
+| `build/Clear-WorkCache.ps1 -Force` | delete `.work/cache` after printing the re-download cost | seconds |
+| `build/Invoke-ContainmentProbe.ps1 -Phase Before\|After\|Compare` | capture machine state, then diff the captures | seconds |
+
+Only `-Mode Publish` produces a release. Verify and Publish both refuse a machine whose SDK is not the pinned one.
+
+## The work root
+
+Two roots, both driven by `Get-BuildLayout` in `build/BuildHarness.ps1`. Everything generated goes under them.
+
+- `.work/cache` survives scratch clears: `downloads`, `pip`, `hf`, `nuget`, `nuget-http`, `dotnet-home`, `python`, `vendor`, `vendor-edge`.
+- `.work/scratch` is disposable: `checks`, `release`, `worker-bundle`, `smoke`, `test-run`, `probe`, `containment`, `obj`, `bin`, `agent`, and `tmp/<entry point>`.
+
+`Initialize-BuildHarness` creates those directories, migrates any legacy single-root path, and points `TEMP`, `TMP`, `DOTNET_CLI_HOME`, `DOTNET_BUNDLE_EXTRACT_BASE_DIR`, `NUGET_PACKAGES`, `NUGET_HTTP_CACHE_PATH`, `PIP_CACHE_DIR`, `HF_HOME`, `HF_HUB_CACHE`, `PYTHONDONTWRITEBYTECODE`, and the pip and dotnet no-prompt variables into them. Each entry point gets its own `tmp` child, so two runs cannot share a temp directory.
+
+Both clear scripts delete with one `robocopy /MIR` pass from `.work/.clear` — seconds for several GB, where Explorer or `Remove-Item` can take minutes — and refuse any target that is not the absolute layout root, a strict child of `.work`, inside this repository, and not a reparse point. Leftover entries after a clear are a named failure listing them.
+
+## Deadlines
+
+Every child starts through `build/ProcessRunner.ps1` with a finite positive wall-clock deadline and kill-on-close job ownership. Expiry terminates the whole process tree and is a **named failure** — never a success, a report, or a partial result. When adding a step, pass a `-DeadlineSeconds`; there is no unbounded form.
+
+## Adding a self-test
+
+`Invoke-Checks.ps1 -Mode Verify` runs twelve named self-tests before restore: the process-tree runner, build clear, evidence recorder, UIA driver, the verdict suite and its self-test, the scenario registry, the worker-runtime rail, the worker bundle, the FFmpeg bundle, the bundle manifest, and the containment probe. A new guard belongs there: write `Invoke-<Thing>SelfTest` in its module, call it from the self-test block, and let it prove both acceptance and rejection rather than asserting that a happy path did not throw.
+
+## Pinned facts
+
+Doctrine, not discovery: versions, hashes, pins, and thresholds live in the build records and the manifest — `build/publish.json`, `build/worker-manifest.json`, `build/ffmpeg-manifest.json`, `build/WorkerRuntimes.ps1`, `build/pip-booknlp-constraints.txt`. Read the record; never restate the number in prose. Every number in `bundle-manifest.json` is computed by hashing the release's own bytes at write time, and `build/BundleManifest.ps1` re-verifies every section in the same run, so a record that disagrees with the release fails the publish instead of shipping.
+
+Two record formats matter when you touch them: the layout table (`Get-BundleRequiredLayoutElements`) feeds both the writer and `Assert-BundleLayout`, so the record and the verifier cannot describe two layouts; and a manifest written before a section existed is a named failure telling you to re-publish, never a crash.
+
+## Owned patches
+
+Vendored packages stay upstream except for the narrow patches under `build/patches/`, each of which exists because a pinned dependency cannot meet a frozen contract. `build/patches/edge/select_96kbps_output.py` selects the 24 kHz 96 kbps mono MP3 output format that `edge-tts` hardcodes differently, and changes nothing else. Every patch fails loudly unless each target snippet matches exactly once, compiles, and is verified by the staging step — so an upstream release either matches or breaks the bundle at build time, never ships half-patched.
+
+Prefer updating the dependency when the service changes; write a patch only for a contract upstream will not honour.
+

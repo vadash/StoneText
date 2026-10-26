@@ -527,17 +527,56 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
                 extras = $extrasInitial
             })
 
+        # Hold one file inside the analysis area open without sharing, so the run's single
+        # deletion site cannot remove that area. Nothing in the resume reads the analysis area,
+        # so every other step still runs; only cleanup is blocked, which is exactly the
+        # cleanup-pending state. The handle is released after the pending line is observed.
+        $lockPath = Join-Path $treesBeforeResume[0].FullName 'analysis/cleanup-lock.bin'
+        $analysisDir = Split-Path -Parent $lockPath
+        if (-not (Test-Path -LiteralPath $analysisDir)) { New-Item -ItemType Directory -Force -Path $analysisDir | Out-Null }
+        Set-Content -LiteralPath $lockPath -Value 'held open by the smoke' -Encoding ASCII
+        $lockStream = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
+
         Invoke-ButtonById $mainHwnd 'ResumeConversionButton'
-        $complete = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 400 -TimeoutSeconds 300 `
-            -Description 'the resumed conversion to report the book finalized' `
+        # The cleanup failure is an expected outcome of this run, not an unexpected failure: it
+        # raises one dialog naming the reason. Dismiss it in each poll and keep its text as
+        # evidence, so the probe can still read the settled status line.
+        $cleanupDialog = @{ lines = @(); seen = $false }
+        $pending = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 400 -TimeoutSeconds 300 `
+            -Description 'the resumed conversion to report cleanup pending' `
             -Probe {
             $status = Read-ConversionStatus $mainHwnd
-            if ($status -like 'Book finalized:*') { return $status }
+            if ($status -like 'Cleanup pending:*') { return $status }
             return $null
         } -StateOf {
             param($value)
             "status line: '$(Read-ConversionStatus $mainHwnd)'"
-        } -EachPoll { Assert-NoFailureDialog }
+        } -EachPoll {
+            $lines = Read-AppDialogLines
+            if ($null -ne $lines) {
+                $cleanupDialog.lines = @($lines)
+                $cleanupDialog.seen = $true
+                $dialogHwnd = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
+                if ($dialogHwnd -ne [IntPtr]::Zero) {
+                    [void][StoneTextSmoke.DialogNative]::PostMessageW($dialogHwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+                }
+            }
+        }
+        $complete = $pending
+        # The dialog can arrive on the same tick as the settled line, after the last poll. Dismiss
+        # whatever is still up and record it, so the offer and discard steps below run on an
+        # unblocked window.
+        for ($attempt = 0; $attempt -lt 40; $attempt++) {
+            $lines = Read-AppDialogLines
+            if ($null -eq $lines) { break }
+            $cleanupDialog.lines = @($lines)
+            $cleanupDialog.seen = $true
+            $dialogHwnd = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
+            if ($dialogHwnd -ne [IntPtr]::Zero) {
+                [void][StoneTextSmoke.DialogNative]::PostMessageW($dialogHwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+            }
+            Start-Sleep -Milliseconds 250
+        }
         $recovery = Get-Content -LiteralPath (Join-Path $treesBeforeResume[0].FullName 'recovery.json') -Raw | ConvertFrom-Json
         $snapshot = Get-Content -LiteralPath (Join-Path $treesBeforeResume[0].FullName 'snapshot.json') -Raw | ConvertFrom-Json
         $committedAfter = @($recovery.chunks | Sort-Object chunk_index | ForEach-Object { [string]$_.chunk_id })
@@ -547,9 +586,28 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
                 statusText = [string]$complete
                 recoveryChunkCount = $committedAfter.Count
                 snapshotChunkCount = $snapshotIds.Count
-                failureRecorded = ($null -ne $recovery.failure)
+                failureStage = if ($null -ne $recovery.failure) { [string]$recovery.failure.stage } else { '' }
+                failureReason = if ($null -ne $recovery.failure) { [string]$recovery.failure.reason } else { '' }
                 partCount = @($recovery.parts).Count
+                cleanupDialogSeen = [bool]$cleanupDialog.seen
+                cleanupDialogLines = @($cleanupDialog.lines)
             })
+
+        # The pending state must keep blocking: the work tree is still there, the offer still
+        # stands, and no other book can start.
+        $pendingTreePresent = Test-Path -LiteralPath $treesBeforeResume[0].FullName
+        $pendingNotice = Find-ElementById $mainHwnd 'ConversionRecoveryNotice'
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+                step = 'cleanup-blocked'
+                workTreePresent = [bool]$pendingTreePresent
+                noticePresent = ($null -ne $pendingNotice)
+                noticeText = if ($null -ne $pendingNotice) { [string]$pendingNotice.Current.Name } else { '' }
+                importEnabled = (Test-IsEnabled $mainHwnd 'ImportButton')
+                resumePresent = ($null -ne (Find-ElementById $mainHwnd 'ResumeConversionButton'))
+                discardPresent = ($null -ne (Find-ElementById $mainHwnd 'DiscardConversionButton'))
+            })
+        # Release the handle so the discard's own cleanup can finish.
+        $lockStream.Dispose()
 
         # ---- Export evidence: the resumed run finished synthesis and exported the book's
         # ---- ready chapters through the bundled FFmpeg. Probe the produced parts directly.
