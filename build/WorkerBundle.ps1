@@ -18,8 +18,8 @@
     to prove by data, never by name.
 
     Invoke-WorkerBundleSelfTest proves these rules against a synthetic staged release: a clean
-    release passes, and a corrupted pin, a deleted asset, a site-enabling ._pth and planted
-    bytecode are each refused by name.
+    release passes, and a corrupted pin, a deleted asset, a site-enabling ._pth, a vendored file
+    that drifted from its RECORD and planted bytecode are each refused by name.
 #>
 
 . (Join-Path $PSScriptRoot 'WorkerRuntimes.ps1')
@@ -472,6 +472,14 @@ function Invoke-WorkerBundleSelfTest {
         -Action { Assert-WorkerBundlePackages -Release $release -Manifest $staged -Specs $specs }
     Set-Content -LiteralPath $pth -Value $intact -NoNewline -Encoding ASCII
 
+    # A vendored file whose bytes drifted from its RECORD must fail on the recorded hash.
+    $recordedFile = "$release/runtime/$($specs[0].Name)/packages/$($specs[0].Name)_fixture/module.py"
+    $intact = Get-Content -LiteralPath $recordedFile -Raw
+    Set-Content -LiteralPath $recordedFile -Value ('Z' + $intact.Substring(1)) -NoNewline -Encoding ASCII
+    Assert-Refused 'a vendored file that drifted from its RECORD' -Needles @('RECORD records', 'fixture/module.py') `
+        -Action { Assert-WorkerBundlePackages -Release $release -Manifest $staged -Specs $specs }
+    Set-Content -LiteralPath $recordedFile -Value $intact -NoNewline -Encoding ASCII
+
     # An accidental compile writes __pycache__ beside a shipped worker; the scan names the directory
     # and the .pyc, so this arm covers both traversals.
     $bytecode = "$($specs[0].WorkerSource)\__pycache__\worker.cpython-312.pyc" -replace '/', '\'
@@ -483,6 +491,6 @@ function Invoke-WorkerBundleSelfTest {
 
     # Every corruption was restored in place, so the same release must pass again.
     Assert-CleanBundle
-    Write-Host ('worker bundle self-test passed: 4 refusals by name (corrupted pin, deleted asset, ' +
-        'site ._pth, planted bytecode) and a clean pass after every restore.')
+    Write-Host ('worker bundle self-test passed: 5 refusals by name (corrupted pin, deleted asset, ' +
+        'site ._pth, drifted RECORD, planted bytecode) and a clean pass after every restore.')
 }

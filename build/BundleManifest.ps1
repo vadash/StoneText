@@ -1657,7 +1657,7 @@ function Invoke-BundleManifestSelfTest {
     New-FixtureFile 'StoneText.runtimeconfig.json' ('{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.13"}]}}')
     New-FixtureFile 'config.json' '{ "schema_version": 1, "data_root": "" }'
     New-FixtureFile 'models/huggingface/hub/models--fixture--bert/refs/main' 'abc123'
-    $maps = @{}
+    $packageMaps = @{}
     foreach ($name in @('booknlp', 'edge')) {
         $packages = "runtime/$name/packages"
         foreach ($path in @("workers/$name/worker.py", "workers/$name/protocol.py",
@@ -1670,7 +1670,7 @@ function Invoke-BundleManifestSelfTest {
         $lines = (New-BundleSelfTestRecordLine -Root "$release/$packages" -Relative 'fixturepkg/__init__.py'),
             (New-BundleSelfTestRecordLine -Root "$release/$packages" -Relative "$dist/METADATA"), "$dist/RECORD,,"
         New-FixtureFile "$packages/$dist/RECORD" (($lines -join "`n") + "`n")
-        $maps[$name] = @{ $dist = @{ distribution = 'fixturepkg'; version = '1.0.0'; path = "$packages/$dist" } }
+        $packageMaps[$name] = @{ $dist = @{ distribution = 'fixturepkg'; version = '1.0.0'; path = "$packages/$dist" } }
     }
     # The three manifests the writer consumes, written beside the fixture release.
     $documents = @{
@@ -1680,7 +1680,7 @@ function Invoke-BundleManifestSelfTest {
         'worker-manifest.json' = [ordered]@{
             interpreter = @{ pythonExePath = 'runtime/booknlp/python.exe'; pthPath = 'runtime/booknlp/python312._pth' }
             edge        = @{ pythonExePath = 'runtime/edge/python.exe'; pthPath = 'runtime/edge/python312._pth' }
-            packages    = $maps['booknlp']; edgePackages = $maps['edge']
+            packages    = $packageMaps['booknlp']; edgePackages = $packageMaps['edge']
             patches     = @(@{ source = 'build/patches/fixture.py'
                     targets = @(@{ path = 'runtime/booknlp/packages/fixturepkg/patched.py' }) })
             models      = @{ fixture_checkpoint = @{ path = $checkpoint } }

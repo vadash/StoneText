@@ -356,7 +356,7 @@ function Invoke-FfmpegBundleSelfTest {
     function Assert-Refused {
         param([string]$Label, [scriptblock]$Action, [string]$Needle)
         $message = try { & $Action | Out-Null; '' } catch { [string]$_.Exception.Message }
-        if ($message -notmatch $Needle) { throw "ffmpeg bundle self-test: $Label was not refused for '$Needle': $message" }
+        if (-not $message.Contains($Needle)) { throw "ffmpeg bundle self-test: $Label was not refused for '$Needle': $message" }
     }
     $withoutTools = [ordered]@{}
     foreach ($key in $manifest.Keys) { if ($key -ne 'tools') { $withoutTools[$key] = $manifest[$key] } }
