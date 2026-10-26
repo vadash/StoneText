@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Stages the pinned PSScriptAnalyzer module and runs the repository's PowerShell lint and
     format gate.
@@ -110,8 +110,7 @@ function Install-PssaModule {
     $manifest = Join-Path $staged 'PSScriptAnalyzer.psd1'
     $stagedVersion = if (Test-Path -LiteralPath $manifest -PathType Leaf) {
         (Test-ModuleManifest -Path $manifest).Version.ToString()
-    }
-    else { $null }
+    } else { $null }
     if ("$stagedVersion" -ne [string]$pin.version) {
         $extract = Join-Path $Vendor 'pssa/extract'
         if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
@@ -153,8 +152,7 @@ function Import-PssaModule {
         Remove-Module PSScriptAnalyzer -Force -ErrorAction SilentlyContinue
         Import-Module (Join-Path $ModulePath 'PSScriptAnalyzer.psd1') -Force -ErrorAction Stop
         return Get-Module PSScriptAnalyzer
-    }
-    finally {
+    } finally {
         $env:PSModulePath = $previous
     }
 }

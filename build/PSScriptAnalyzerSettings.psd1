@@ -1,4 +1,4 @@
-@{
+﻿@{
     # One settings file for both halves of the gate: Invoke-Formatter uses the rules below to
     # write the layout, and Invoke-ScriptAnalyzer reports the same findings on the result. The
     # curated rule set and the exclusions carry the reasons this repository departs from the
@@ -25,9 +25,9 @@
         'PSReviewUnusedParameter'
     )
 
-    Rules = @{
+    Rules        = @{
         # Open brace on the same line as its statement, as the C# in this repository does.
-        PSPlaceOpenBrace = @{
+        PSPlaceOpenBrace           = @{
             Enable             = $true
             OnSameLine         = $true
             NewLineAfter       = $true
@@ -36,7 +36,7 @@
 
         # Close brace on its own line, with the exception of the one-line block the reviewer
         # reads as a unit: try { ... } catch [SystemException] { }.
-        PSPlaceCloseBrace = @{
+        PSPlaceCloseBrace          = @{
             Enable             = $true
             NewLineAfter       = $false
             IgnoreOneLineBlock = $true
@@ -50,7 +50,7 @@
             IndentationSize     = 4
         }
 
-        PSUseConsistentWhitespace = @{
+        PSUseConsistentWhitespace  = @{
             Enable                                  = $true
             CheckInnerBrace                         = $true
             CheckOpenBrace                          = $true
@@ -70,22 +70,22 @@
             CheckHashtable = $true
         }
 
-        PSUseCorrectCasing = @{
+        PSUseCorrectCasing         = @{
             Enable = $true
         }
 
         # The scripts must keep running under Windows PowerShell 5.1 until the move to 7.
-        PSUseCompatibleSyntax = @{
+        PSUseCompatibleSyntax      = @{
             Enable         = $true
             TargetVersions = @('5.1')
         }
 
-        PSUseCompatibleCommands = @{
-            Enable         = $false
+        PSUseCompatibleCommands    = @{
+            Enable = $false
         }
 
-        PSUseCompatibleTypes = @{
-            Enable         = $false
+        PSUseCompatibleTypes       = @{
+            Enable = $false
         }
     }
 }

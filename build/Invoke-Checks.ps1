@@ -45,6 +45,8 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'BundleManifest.ps1')
 . (Join-Path $PSScriptRoot 'ContainmentProbe.ps1')
 . (Join-Path $PSScriptRoot 'LineCount.ps1')
+. (Join-Path $PSScriptRoot 'SourceSize.ps1')
+. (Join-Path $PSScriptRoot 'Pssa.ps1')
 $paths = Initialize-BuildHarness -EntryPoint 'checks'
 $repo = $paths.Repo
 $work = $paths.Work
@@ -107,6 +109,7 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'bundle-manifest-selftest' { Invoke-BundleManifestSelfTest -TempDir $paths.Temp }
     Invoke-Step 'containment-probe-selftest' { Invoke-ContainmentProbeSelfTest -TempDir $paths.Temp }
     Invoke-Step 'line-count-selftest' { Invoke-LineCountSelfTest -TempDir $paths.Temp }
+    Invoke-Step 'source-size-selftest' { Invoke-SourceSizeSelfTest -TempDir $paths.Temp }
 }
 
 if ($Mode -eq 'Publish') {
@@ -191,6 +194,20 @@ $env:STONETEXT_FFMPEG_DIR = $ffmpegBin
 Invoke-ToolStep -Name 'restore' -FilePath 'dotnet' -ArgumentList @('restore', $solution) -DeadlineSeconds 1800 -WorkingDirectory $repo
 Invoke-ToolStep -Name 'build' -FilePath 'dotnet' -ArgumentList @('build', $solution, '-c', 'Debug', '--no-restore') -DeadlineSeconds 1800 -WorkingDirectory $repo
 Invoke-ToolStep -Name 'format' -FilePath 'dotnet' -ArgumentList @('format', $solution, '--verify-no-changes', '--no-restore') -DeadlineSeconds 1800 -WorkingDirectory $repo
+
+# One formatter, one linter for the PowerShell half. The pinned PSScriptAnalyzer is installed
+# once beside the FFmpeg pin; the two steps never write, so a run that reports is a run that
+# would pass after `build/Format-PowerShell.ps1`.
+$pssaModule = Invoke-Step 'install-pssa' {
+    Install-PssaModule -ManifestPath (Join-Path $PSScriptRoot 'pssa-manifest.json') `
+        -Downloads $paths.CacheDownloads -Vendor $paths.CacheVendor
+}
+Import-PssaModule -ModulePath $pssaModule | Out-Null
+$pssaSettings = Join-Path $PSScriptRoot 'PSScriptAnalyzerSettings.psd1'
+Invoke-Step 'powershell-format' { Assert-PowerShellFormat -Repo $repo -Settings $pssaSettings }
+Invoke-Step 'powershell-lint' { Assert-PowerShellLint -Repo $repo -Settings $pssaSettings }
+
+Invoke-Step 'source-size' { Assert-SourceSize -Repo $repo }
 Invoke-ToolStep -Name 'test' -FilePath 'dotnet' -ArgumentList @(
     'test', $solution, '-c', 'Debug', '--no-build', '--filter', 'Tier!=Slow',
     '--logger', 'trx;LogFileName=results.trx',
