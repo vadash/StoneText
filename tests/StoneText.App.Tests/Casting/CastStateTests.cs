@@ -42,8 +42,8 @@ public sealed class CastStateTests
         };
 
     private static AnalysisResult FixtureAnalyze(
-        AnalysisJob job, CancellationToken cancellation, IProgress<WorkerProtocol.AnalysisProgress>? progress,
-        string fixtureDirectory)
+        AnalysisJob job, IProgress<WorkerProtocol.AnalysisProgress>? progress,
+        string fixtureDirectory, CancellationToken cancellation)
     {
         (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
         using var jobObject = JobObject.CreateKillOnClose();
@@ -88,7 +88,7 @@ public sealed class CastStateTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = new BookWorkflow(dataRoot, () => "44444444-4444-4444-4444-444444444444",
-            (job, cancellation, progress) => FixtureAnalyze(job, cancellation, progress, fixtureDirectory), edge);
+            (job, cancellation, progress) => FixtureAnalyze(job, progress, fixtureDirectory, cancellation), edge);
         workflow.Import(epubPath);
         workflow.Analyze();
         return workflow;
@@ -339,7 +339,7 @@ public sealed class CastStateTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"),
-            (job, cancellation, progress) => FixtureAnalyze(job, cancellation, progress, "booknlp_output_merge"),
+            (job, cancellation, progress) => FixtureAnalyze(job, progress, "booknlp_output_merge", cancellation),
             new EdgeProvider(FixtureOptions("catalog-ok")));
         workflow.Import(MergeEpub(caseDirectory, "cast.epub"));
         workflow.Analyze();

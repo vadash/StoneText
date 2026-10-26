@@ -292,9 +292,17 @@ public static class WinProcess
         {
             if (_thread != IntPtr.Zero)
             {
-                ResumeThread(_thread);
+                // A resume that fails leaves the child suspended, so the caller must see it
+                // instead of a process that silently never runs. The handle is closed either
+                // way; ReleaseHandle is the one place that owns that.
+                uint resumed = ResumeThread(_thread);
                 CloseHandle(_thread);
                 _thread = IntPtr.Zero;
+                if (resumed == uint.MaxValue)
+                {
+                    throw new System.ComponentModel.Win32Exception(
+                        Marshal.GetLastWin32Error(), "Could not resume the suspended child process.");
+                }
             }
         }
 

@@ -39,7 +39,7 @@ public sealed class ExportWorkflowTests
         {
             if (heldText is not null && request.Text == heldText)
             {
-                if (!firstPart.Task.Wait(TimeSpan.FromSeconds(20)))
+                if (!firstPart.Task.Wait(TimeSpan.FromSeconds(20), CancellationToken.None))
                     throw new InvalidOperationException("Chapter one never exported while chapter two was held.");
             }
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, cancellation);
@@ -80,7 +80,7 @@ public sealed class ExportWorkflowTests
         var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, cancellation) =>
         {
             if (heldText is not null && request.Text == heldText
-                && !secondChapterExported.Task.Wait(TimeSpan.FromSeconds(20)))
+                && !secondChapterExported.Task.Wait(TimeSpan.FromSeconds(20), CancellationToken.None))
             {
                 throw new InvalidOperationException("Chapter two never exported before chapter one finished.");
             }
@@ -135,7 +135,7 @@ public sealed class ExportWorkflowTests
                     observed = previous;
                 }
                 starts.Release();
-                Assert.True(gate.Wait(TimeSpan.FromSeconds(20)), "The bounded export never released a job.");
+                Assert.True(gate.Wait(TimeSpan.FromSeconds(20), CancellationToken.None), "The bounded export never released a job.");
                 Interlocked.Decrement(ref inFlight);
                 return ScriptedOpusEncoder.WritePart(request, 1.0);
             },
@@ -178,7 +178,7 @@ public sealed class ExportWorkflowTests
                 if (request.Title != "000200")
                     return WriteMeasured(request);
                 Assert.True(
-                    completedPart.Signalled.Wait(TimeSpan.FromSeconds(20)),
+                    completedPart.Signalled.Wait(TimeSpan.FromSeconds(20), CancellationToken.None),
                     "The sibling part never committed before the failing part ran.");
                 throw new OpusEncodingException("The encoder could not finish this part.");
             },
@@ -229,7 +229,7 @@ public sealed class ExportWorkflowTests
             Handler = (request, _) =>
             {
                 entered.TrySetResult();
-                Assert.True(release.Task.Wait(TimeSpan.FromSeconds(20)), "The encode gate was never released.");
+                Assert.True(release.Task.Wait(TimeSpan.FromSeconds(20), CancellationToken.None), "The encode gate was never released.");
                 return ScriptedOpusEncoder.WritePart(request, 1.0);
             },
         };
@@ -448,7 +448,7 @@ public sealed class ExportWorkflowTests
             Enumerable.Range(0, chapters).Select(ChapterPartPlannerTests.Chapter).ToArray(),
             Enumerable.Range(0, chapters).Select(index => ChapterPartPlannerTests.Chunk(index, index, 100)).ToArray());
 
-    private static IReadOnlyList<CommittedChunk> CommittedChunks(ConversionSnapshot snapshot, double durationSeconds) =>
+    private static CommittedChunk[] CommittedChunks(ConversionSnapshot snapshot, double durationSeconds) =>
         snapshot.Chunks
             .Select(chunk => new CommittedChunk(
                 new SynthesisChunk(

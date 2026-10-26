@@ -265,7 +265,7 @@ public sealed class ConversionRecoveryTests
         var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, _) =>
         {
             if (Interlocked.Increment(ref arrivals) == 1)
-                held.Task.Wait();
+                held.Task.Wait(CancellationToken.None);
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
         });
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, provider);
@@ -389,7 +389,7 @@ public sealed class ConversionRecoveryTests
         {
             if (Interlocked.Increment(ref inFlight) >= 2)
                 bothInFlight.TrySetResult();
-            bothInFlight.Task.Wait();
+            bothInFlight.Task.Wait(CancellationToken.None);
             Interlocked.Decrement(ref inFlight);
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
         });
@@ -545,7 +545,7 @@ public sealed class ConversionRecoveryTests
             if (Interlocked.Increment(ref calls) == 1)
                 return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, cancellation);
             blocked.TrySetResult();
-            release.Task.Wait();
+            release.Task.Wait(CancellationToken.None);
             cancellation.ThrowIfCancellationRequested();
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
         });
@@ -653,7 +653,7 @@ public sealed class ConversionRecoveryTests
         var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, _) =>
         {
             entered.TrySetResult();
-            release.Task.Wait();
+            release.Task.Wait(CancellationToken.None);
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
         });
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, provider, requestedConcurrency: 1);

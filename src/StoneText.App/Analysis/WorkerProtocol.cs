@@ -23,8 +23,15 @@ public static class WorkerProtocol
     /// <summary>One coarse worker phase update surfaced to the review UI.</summary>
     public sealed record AnalysisProgress(int Percent, string Stage);
 
+    /// <summary>One read-only options instance: the worker emits snake_case and the client is case-insensitive.</summary>
+    private static readonly JsonSerializerOptions ParseOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        PropertyNameCaseInsensitive = true,
+    };
+
     public static WorkerEvent? Parse(string line) =>
-        JsonSerializer.Deserialize<WorkerEvent>(line, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower, PropertyNameCaseInsensitive = true });
+        JsonSerializer.Deserialize<WorkerEvent>(line, ParseOptions);
 
     public static string AnalyzeRequest(string correlationId, string input, string outputDirectory, string resultFile, string modelsRoot) =>
         JsonSerializer.Serialize(new

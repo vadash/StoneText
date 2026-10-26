@@ -35,7 +35,6 @@ public sealed class EdgeFailureMappingTests
 
         Assert.Equal(EdgeFailureKind.WorkerReported, failure.Kind);
         Assert.Equal(category, failure.Category);
-        Assert.Equal("edge", failure.ProviderId);
         // The canned native reason is the whole contract: no package traceback, no raw stack.
         Assert.DoesNotContain("Traceback", failure.Message, StringComparison.Ordinal);
         // Partial output is never committed for a failed synthesis.

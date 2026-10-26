@@ -109,14 +109,13 @@ function Get-EvidenceStepNames {
 .PARAMETER Ok
     Success verdict written as the first field; defaults to $true.
 
-.PARAMETER Error
+.PARAMETER ErrorText
     Failure text; written between ok and steps only when non-empty.
 #>
 function Write-EvidenceDocument {
-    param($Path, $Steps, [bool]$Ok = $true, [string]$Error)
-    $errorText = $Error
+    param($Path, $Steps, [bool]$Ok = $true, [string]$ErrorText)
     $document = [ordered]@{ ok = [bool]$Ok }
-    if (-not [string]::IsNullOrEmpty($errorText)) { $document['error'] = $errorText }
+    if (-not [string]::IsNullOrEmpty($ErrorText)) { $document['error'] = $ErrorText }
     $document['steps'] = @($Steps | ForEach-Object { $_ })
     $document | ConvertTo-Json -Depth 10 | Set-Content -Path $Path -Encoding UTF8
 }

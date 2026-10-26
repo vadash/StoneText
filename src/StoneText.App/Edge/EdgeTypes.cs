@@ -50,8 +50,6 @@ public sealed class EdgeFailedException(string message, EdgeFailureKind kind, Tt
     public EdgeFailureKind Kind { get; } = kind;
 
     public TtsFailureCategory? Category { get; } = category;
-
-    public string ProviderId => EdgeProvider.ProviderId;
 }
 
 /// <summary>

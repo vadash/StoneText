@@ -19,6 +19,10 @@ namespace StoneText.App.Tests.Analysis;
 [Collection("WorkerProcesses")]
 public sealed class ReviewWorkflowTests
 {
+    private static readonly string[] HeHis = ["He", "His"];
+
+    private static readonly string[] HeThey = ["He", "They"];
+
     // Two near-identically named clusters (Anna/Annamary) that only a user may combine, a
     // rename target with passages in both chapters, an equal-count tie broken numerically,
     // and one unattributed quotation that belongs to no review character.
@@ -146,8 +150,8 @@ public sealed class ReviewWorkflowTests
         // Mixed-case surfaces keep the worker's raw casing; they carry their families without
         // being recased, and the mixed-case other row stays outside the binary families.
         CharacterReview mixedCase = Row(workflow, "50");
-        Assert.Equal(new[] { "He", "His" }.Order(), mixedCase.PronounsByOriginalId["50"].Keys.Order());
+        Assert.Equal(HeHis.Order(), mixedCase.PronounsByOriginalId["50"].Keys.Order());
         CharacterReview mixedOther = Row(workflow, "60");
-        Assert.Equal(new[] { "He", "They" }.Order(), mixedOther.PronounsByOriginalId["60"].Keys.Order());
+        Assert.Equal(HeThey.Order(), mixedOther.PronounsByOriginalId["60"].Keys.Order());
     }
 }

@@ -136,7 +136,7 @@ public sealed class ConversionViewModelTests
         var lockedProvider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, _) =>
         {
             entered.TrySetResult();
-            release.Task.Wait();
+            release.Task.Wait(CancellationToken.None);
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
                 request, settings, CancellationToken.None);
         });
@@ -443,7 +443,7 @@ public sealed class ConversionViewModelTests
         var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, _) =>
         {
             entered.TrySetResult();
-            release.Task.Wait();
+            release.Task.Wait(CancellationToken.None);
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
         });
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider, requestedConcurrency: 1);

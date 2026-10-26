@@ -21,6 +21,8 @@ namespace StoneText.App.Tests.Conversion;
 [Trait("Tier", "Slow")]
 public sealed class ExportRealAudioWorkflowTests
 {
+    private static readonly string[] PartTags = ["encoder", "title", "track"];
+
     [Fact]
     public async Task Real_native_chunks_export_into_probe_verified_ogg_opus_parts_with_numeric_tags()
     {
@@ -82,7 +84,7 @@ public sealed class ExportRealAudioWorkflowTests
             Assert.True(probed.Duration > 0);
             Assert.Equal(part.FileName[..^".opus".Length], probed.Title);
             Assert.Equal(expectedTrack.ToString(CultureInfo.InvariantCulture), probed.Track);
-            Assert.All(probed.Tags.Keys, key => Assert.Contains(key, new[] { "encoder", "title", "track" }));
+            Assert.All(probed.Tags.Keys, key => Assert.Contains(key, PartTags));
             Assert.DoesNotContain(probed.Tags.Keys, key => key.Contains("chapter", StringComparison.OrdinalIgnoreCase));
 
             double expected = part.Inputs.Sum(input => chunkDurations[input.ChunkId]);

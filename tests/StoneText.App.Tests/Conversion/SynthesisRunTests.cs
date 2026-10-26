@@ -26,7 +26,7 @@ public sealed class SynthesisRunTests
         var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, _) =>
         {
             if (Interlocked.Increment(ref arrivals) == 1)
-                held.Task.Wait();
+                held.Task.Wait(CancellationToken.None);
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
         });
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
@@ -101,7 +101,7 @@ public sealed class SynthesisRunTests
         {
             if (Interlocked.Increment(ref inFlight) >= 2)
                 bothInFlight.TrySetResult();
-            bothInFlight.Task.Wait();
+            bothInFlight.Task.Wait(CancellationToken.None);
             Interlocked.Decrement(ref inFlight);
             Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
             File.WriteAllBytes(request.DestinationPath, ConversionTestSupport.NativeFrames(2));
@@ -183,7 +183,7 @@ public sealed class SynthesisRunTests
             if (request.Text == ReadyBook.ChapterOneDialogue)
             {
                 blockedRequestSeen.TrySetResult();
-                release.Task.Wait();
+                release.Task.Wait(CancellationToken.None);
                 lateRequestObservedCancellation = cancellation.IsCancellationRequested;
             }
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
@@ -379,7 +379,7 @@ public sealed class SynthesisRunTests
             if (Interlocked.Increment(ref arrivals) == 1)
             {
                 firstRequestSeen.TrySetResult();
-                held.Task.Wait();
+                held.Task.Wait(CancellationToken.None);
             }
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
         });
@@ -416,8 +416,8 @@ public sealed class SynthesisRunTests
             if (request.Text == ReadyBook.ChapterOneDialogue)
             {
                 blockedSeen.TrySetResult();
-                using CancelRegistrationAuto registration = new(cancellation, cancellationObserved);
-                release.Task.Wait();
+                using CancelRegistrationAuto registration = new(cancellationObserved, cancellation);
+                release.Task.Wait(CancellationToken.None);
                 tokenSignalledAtReturn = cancellation.IsCancellationRequested;
                 return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
                     request, settings, CancellationToken.None);
@@ -463,7 +463,7 @@ internal sealed class CancelRegistrationAuto : IDisposable
 {
     private readonly CancellationTokenRegistration _registration;
 
-    public CancelRegistrationAuto(CancellationToken token, TaskCompletionSource signal) =>
+    public CancelRegistrationAuto(TaskCompletionSource signal, CancellationToken token) =>
         _registration = token.Register(() => signal.TrySetResult());
 
     public void Dispose() => _registration.Dispose();

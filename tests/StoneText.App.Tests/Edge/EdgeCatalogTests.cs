@@ -80,7 +80,6 @@ public sealed class EdgeCatalogTests
 
         Assert.Equal(EdgeFailureKind.WorkerReported, failure.Kind);
         Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
-        Assert.Equal("edge", failure.ProviderId);
         Assert.Contains("voice list endpoint was unreachable", failure.Message, StringComparison.Ordinal);
     }
 

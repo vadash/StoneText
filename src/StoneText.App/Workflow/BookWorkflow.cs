@@ -430,13 +430,13 @@ public sealed class BookWorkflow
             RecoveryValidation validation = ConversionRecovery.ValidateAndRepair(record);
             IReadOnlyList<RecoveryPart> recordedParts = record.Recovery.Parts ?? [];
             ConversionRecovery.WriteRecovery(record, validation.Entries, recordedParts);
-            IReadOnlyList<SynthesisChunk> chunks = SnapshotChunks(record.Snapshot);
+            SynthesisChunk[] chunks = SnapshotChunks(record.Snapshot);
             var validIndices = validation.Entries.Select(entry => entry.ChunkIndex).ToHashSet();
             SynthesisChunk[] remaining = chunks
                 .Where(chunk => !validIndices.Contains(chunk.Index))
                 .ToArray();
             _conversionCompletedChunks = validation.Entries.Count;
-            _conversionTotalChunks = chunks.Count;
+            _conversionTotalChunks = chunks.Length;
 
             int providerCapacity = _edge is EdgeProvider edgeProvider
                 ? edgeProvider.Describe().UsableConcurrency
@@ -485,8 +485,8 @@ public sealed class BookWorkflow
                     effectiveConcurrency,
                     concurrencyCapped,
                     validation.Entries.Count,
-                    chunks.Count);
-                progress?.Report(new ConversionProgress("synthesizing", validation.Entries.Count, chunks.Count));
+                    chunks.Length);
+                progress?.Report(new ConversionProgress("synthesizing", validation.Entries.Count, chunks.Length));
             }
             else
             {
@@ -1139,7 +1139,9 @@ public sealed class BookWorkflow
     /// a visible AnalysisFailedException with no partial or persisted result. A new attempt after
     /// a failure restarts at import with a fresh conversion identity.
     /// </summary>
-    public AnalysisResult Analyze(CancellationToken cancellationToken = default, IProgress<WorkerProtocol.AnalysisProgress>? progress = null)
+    public AnalysisResult Analyze(
+        IProgress<WorkerProtocol.AnalysisProgress>? progress = null,
+        CancellationToken cancellationToken = default)
     {
         RequireConversionUnlocked("Analysis");
         ImportResult import = CurrentImport
@@ -1476,7 +1478,7 @@ public sealed class BookWorkflow
         .Where(pair => pair.Value.Provenance == VoiceProvenance.Automatic)
         .ToDictionary(pair => pair.Key, pair => pair.Value.Voice, StringComparer.Ordinal);
 
-    private IReadOnlyList<CastRole> CandidateRolesCore(AnalysisResult analysis)
+    private List<CastRole> CandidateRolesCore(AnalysisResult analysis)
     {
         var candidates = new List<CastRole>();
         foreach (CastRole role in CastRolesCore(analysis))
@@ -1648,7 +1650,7 @@ public sealed class BookWorkflow
         return new CastReadiness(problems.Length == 0, problems);
     }
 
-    private IReadOnlyList<CastRole> CastRolesCore(AnalysisResult? analysis)
+    private List<CastRole> CastRolesCore(AnalysisResult? analysis)
     {
         var roles = new List<CastRole>
         {

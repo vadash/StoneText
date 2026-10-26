@@ -484,7 +484,7 @@ internal sealed class ConversionExportRun
         }
     }
 
-    private static void AssertDurationConsistent(PlannedPart part, IReadOnlyList<CommittedChunk> inputs, EncodedPart encoded)
+    private static void AssertDurationConsistent(PlannedPart part, List<CommittedChunk> inputs, EncodedPart encoded)
     {
         double expected = inputs.Sum(input => input.DurationSeconds);
         double tolerance = Math.Max(0.25, expected * 0.01);
@@ -514,7 +514,7 @@ internal sealed class ConversionExportRun
         _signal.Release(_concurrency + 1);
     }
 
-    private ConversionFailedException PartFailure(PlannedChapter chapter, PlannedPart part, Exception failure) =>
+    private static ConversionFailedException PartFailure(PlannedChapter chapter, PlannedPart part, Exception failure) =>
         new(
             ConversionStage.Export,
             $"Chapter {chapter.SpineIndex} ({chapter.ChapterOrdinal}) part {part.PartIndex + 1} of {part.PartCount} "

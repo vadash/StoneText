@@ -132,7 +132,7 @@ public sealed class EdgeWorkerClient
                     $"Edge operation exceeded its time budget of {stop.TimeBudget}. {stop.StdErrTail}",
                     EdgeFailureKind.WorkerExited),
             WorkerStopReason.WorkerCancelledEvent or WorkerStopReason.ClientCancel =>
-                Cancelled(cancellation, stop.StdErrTail),
+                Cancelled(stop.StdErrTail, cancellation),
             WorkerStopReason.NoExitAfterDone =>
                 new EdgeFailedException($"Edge worker did not exit after reporting completion. {stop.StdErrTail}", EdgeFailureKind.WorkerExited),
             WorkerStopReason.ExitCodeAfterDone =>
@@ -174,6 +174,6 @@ public sealed class EdgeWorkerClient
         };
     }
 
-    private static OperationCanceledException Cancelled(CancellationToken cancellation, string stderrTail) =>
+    private static OperationCanceledException Cancelled(string stderrTail, CancellationToken cancellation) =>
         new($"Edge synthesis was cancelled; no output was committed. {stderrTail}", cancellation);
 }

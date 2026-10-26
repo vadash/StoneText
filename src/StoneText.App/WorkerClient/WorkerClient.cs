@@ -77,7 +77,7 @@ internal sealed class WorkerClientMachine(IWorkerTransport transport)
 
                 try
                 {
-                    return RunCore(run, cancellation, child, lines, stderrTail);
+                    return RunCore(run, child, lines, stderrTail, cancellation);
                 }
                 finally
                 {
@@ -97,10 +97,10 @@ internal sealed class WorkerClientMachine(IWorkerTransport transport)
 
     private WorkerClientDone RunCore(
         WorkerClientRun run,
-        CancellationToken cancellation,
         IWorkerChild child,
         LineReader stdout,
-        ConcurrentQueue<string> stderrTail)
+        ConcurrentQueue<string> stderrTail,
+        CancellationToken cancellation)
     {
         WorkerLine started = ExpectEvent(
             stdout, child, stderrTail, run.HandshakeTimeout, run.ExpectedProtocol, requiredEvent: "started");

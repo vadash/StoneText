@@ -32,7 +32,7 @@ public sealed class FinalizationWorkflowTests
             Handler = (request, cancellation) =>
             {
                 entered.TrySetResult();
-                release.Task.Wait(Wait);
+                release.Task.Wait(Wait, CancellationToken.None);
                 cancellation.ThrowIfCancellationRequested();
                 return ScriptedOpusEncoder.WritePart(request, 0.25);
             },

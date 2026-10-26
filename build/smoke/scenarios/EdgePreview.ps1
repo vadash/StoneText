@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     EdgePreview: the live Edge TTS catalog, previews, cancellation, and MP3 output on the
     scenario's per-run ghost desktop.
@@ -448,7 +448,7 @@ print(json.dumps({
         $script:wavFailed = ''
         $wavPlayer = New-Object System.Windows.Media.MediaPlayer
         $wavPlayer.add_MediaOpened({ $script:wavOpened = $true })
-        $wavPlayer.add_MediaFailed({ param($sender, $args) $script:wavFailed = $args.ErrorException.Message })
+        $wavPlayer.add_MediaFailed({ param($mediaSender, $mediaArgs) $script:wavFailed = $mediaArgs.ErrorException.Message })
         $emptyAction = [Action]{ }
         $pump = {
             [void][System.Windows.Threading.Dispatcher]::CurrentDispatcher.Invoke(

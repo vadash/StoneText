@@ -194,7 +194,7 @@ internal static class EpubFixtureSet
             ["title"] = title,
             ["identifier"] = identifier,
             ["chapters"] = chapters,
-            ["words"] = Regex.Matches(string.Join(' ', texts), @"\S+").Count,
+            ["words"] = Regex.Count(string.Join(' ', texts), @"\S+"),
             ["bytes"] = bytes.LongLength,
             ["sha256"] = Convert.ToHexStringLower(SHA256.HashData(bytes)),
             ["provenance"] = provenance,

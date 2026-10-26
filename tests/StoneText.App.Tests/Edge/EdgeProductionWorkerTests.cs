@@ -76,7 +76,6 @@ public sealed class EdgeProductionWorkerTests
             () => provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None));
 
         Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
-        Assert.Equal("edge", failure.ProviderId);
         // The native reason is preserved without leaking a package traceback as the contract.
         Assert.DoesNotContain("Traceback", failure.Message, StringComparison.Ordinal);
         Assert.False(File.Exists(destination));

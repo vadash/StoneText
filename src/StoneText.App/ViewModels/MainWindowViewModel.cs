@@ -684,7 +684,7 @@ internal sealed class MainWindowViewModel : System.ComponentModel.INotifyPropert
                 AnalysisStage = update.Stage;
             });
             AnalysisResult result = await Task.Run(
-                () => _workflow.Analyze(_analysisRun.Token, progress),
+                () => _workflow.Analyze(progress, _analysisRun.Token),
                 _analysisRun.Token).ConfigureAwait(true);
             _marshal(() =>
             {

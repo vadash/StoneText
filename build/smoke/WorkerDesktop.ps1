@@ -847,18 +847,18 @@ namespace StoneTextSmoke
             $probeProcess.StandardInput.Flush()
             while ($true) {
                 $line = & $readLine $probeProcess $probeDeadline
-                $event = $line | ConvertFrom-Json
-                if ($event.event -eq 'done') {
-                    $voices = @($event.voices)
+                $message = $line | ConvertFrom-Json
+                if ($message.event -eq 'done') {
+                    $voices = @($message.voices)
                     $available = @($voices | Where-Object { ($null -eq $_.Status) -or ($_.Status -eq 'GA') } | ForEach-Object { [string]$_.ShortName })
                     return [ordered]@{
                         voiceCount = $voices.Count
                         availableCount = $available.Count
                         availableShortNames = $available
-                        sourceRevision = [string]$event.source_revision
+                        sourceRevision = [string]$message.source_revision
                     }
                 }
-                if ($event.event -eq 'error') { throw "edge catalog probe failed: $($event.category): $($event.message)" }
+                if ($message.event -eq 'error') { throw "edge catalog probe failed: $($message.category): $($message.message)" }
             }
         } finally {
             try {

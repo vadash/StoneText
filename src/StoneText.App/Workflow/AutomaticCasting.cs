@@ -163,7 +163,7 @@ internal static class AutomaticCasting
     }
 
     /// <summary>The graph neighbors of every character id.</summary>
-    private static IReadOnlyDictionary<string, IReadOnlyList<string>> NeighborMap(
+    private static Dictionary<string, IReadOnlyList<string>> NeighborMap(
         IEnumerable<string> characterIds, IReadOnlyDictionary<(string, string), int> weights)
     {
         var neighbors = characterIds.ToDictionary(id => id, _ => new List<string>(), StringComparer.Ordinal);
@@ -179,9 +179,9 @@ internal static class AutomaticCasting
     /// role's edges to already-assigned neighbors whose current assignment holds the voice.</summary>
     private static int Cost(
         CastRole role, VoiceReference voice,
-        IReadOnlyDictionary<string, IReadOnlyList<string>> neighbors,
+        Dictionary<string, IReadOnlyList<string>> neighbors,
         IReadOnlyDictionary<(string, string), int> weights,
-        IReadOnlyDictionary<string, CastAssignment> usage)
+        Dictionary<string, CastAssignment> usage)
     {
         int cost = 0;
         foreach (string neighborId in neighbors[role.RoleKey])
@@ -201,7 +201,7 @@ internal static class AutomaticCasting
     /// user-reserved voice. Unavailability never narrows the pool — it surfaces through the
     /// readiness gate instead.</summary>
     private static List<VoiceReference> EligibleVoices(
-        EdgeCatalogResult catalog, CastRole role, AccentSelection accents, IReadOnlySet<VoiceReference> manualVoices)
+        EdgeCatalogResult catalog, CastRole role, AccentSelection accents, HashSet<VoiceReference> manualVoices)
     {
         CastingPreference preference = role.Preference ?? CastingPreference.Unrestricted;
         return catalog.Records

@@ -11,6 +11,10 @@ namespace StoneText.App.Tests.Workspace;
 /// </summary>
 public sealed class ConversionWorkspaceLayoutTests
 {
+    private static readonly string[] WorkAreas = ["analysis", "native", "tmp", "preview"];
+
+    private static readonly string[] SortedWorkAreas = ["analysis", "native", "preview", "tmp"];
+
     [Fact]
     public void CreateConversionTree_creates_exactly_the_four_areas_under_data_work_id()
     {
@@ -22,11 +26,9 @@ public sealed class ConversionWorkspaceLayoutTests
 
         Assert.Equal(Path.Combine(dataRoot, "work"), workspace.WorkParent);
         Assert.Equal(Path.Combine(workspace.WorkParent, "00000000-0000-0000-0000-000000000001"), workRoot);
+        Assert.Equal(WorkAreas, ConversionWorkspace.WorkAreas);
         Assert.Equal(
-            ["analysis", "native", "tmp", "preview"],
-            ConversionWorkspace.WorkAreas);
-        Assert.Equal(
-            new[] { "analysis", "native", "preview", "tmp" },
+            SortedWorkAreas,
             Directory.GetDirectories(workRoot).Select(Path.GetFileName).OrderBy(name => name).ToArray());
     }
 

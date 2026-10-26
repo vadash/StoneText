@@ -5,6 +5,10 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
     <AnalysisLevel>latest</AnalysisLevel>
+    <!-- Minimum, not Recommended: Recommended is 594 CA1707 hits in this solution, all of them
+         the underscored test-name convention. The warnings it adds beyond Minimum are triaged
+         here instead of silently switched off per rule. -->
+    <AnalysisMode>Minimum</AnalysisMode>
     <!-- A build with no network must still restore. NU1900 only says the advisory feed could
          not be reached; findings from a reachable feed (NU1901-NU1904) still fail the build. -->
     <NoWarn>$(NoWarn);NU1900</NoWarn>

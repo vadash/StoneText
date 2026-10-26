@@ -156,7 +156,7 @@ if ($Worker) {
         & $workerFlow $workerContext
         Write-EvidenceDocument -Path $job.ResultFile -Steps $steps
     } catch {
-        Write-EvidenceDocument -Path $job.ResultFile -Steps $steps -Ok $false -Error ([string]$_)
+        Write-EvidenceDocument -Path $job.ResultFile -Steps $steps -Ok $false -ErrorText ([string]$_)
         exit 1
     }
     exit 0

@@ -107,7 +107,7 @@ public static class EpubImporter
         return packagePath;
     }
 
-    private static IReadOnlyList<Chapter> ReadChapters(string epubPath, string extractionRoot, string packagePath)
+    private static List<Chapter> ReadChapters(string epubPath, string extractionRoot, string packagePath)
     {
         XDocument package = LoadXml(packagePath, $"EPUB package document is malformed: {epubPath}");
 

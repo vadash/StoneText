@@ -17,6 +17,8 @@ namespace StoneText.App.Tests.Audio;
 [Trait("Tier", "Slow")]
 public sealed class OpusPartEncoderTests
 {
+    private static readonly string[] PartTags = ["encoder", "title", "track"];
+
     [Fact]
     public void Encodes_ordered_24khz_native_chunks_into_one_mono_ogg_opus_part_with_numeric_tags()
     {
@@ -44,7 +46,7 @@ public sealed class OpusPartEncoderTests
         Assert.Equal(1, part.Channels);
         Assert.Equal(48000, part.SampleRateHz);
         Assert.InRange(part.DurationSeconds, 1.0, 1.12);
-        Assert.Equal(new[] { "encoder", "title", "track" }, part.Tags.Keys.OrderBy(key => key).ToArray());
+        Assert.Equal(PartTags, part.Tags.Keys.OrderBy(key => key).ToArray());
         Assert.Equal("000100", part.Tags["title"]);
         Assert.Equal("1", part.Tags["track"]);
 

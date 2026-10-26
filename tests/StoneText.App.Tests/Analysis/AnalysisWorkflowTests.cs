@@ -19,6 +19,8 @@ namespace StoneText.App.Tests.Analysis;
 [Collection("WorkerProcesses")]
 public sealed class AnalysisWorkflowTests
 {
+    private static readonly string[] ChapterHrefs = ["Text/ch01.xhtml", "Text/ch02.xhtml"];
+
     private static int _sequence;
 
     private static string AttributionEpub(string caseDirectory)
@@ -178,7 +180,7 @@ public sealed class AnalysisWorkflowTests
             tom.Spans.Select(span => (span.SpineIndex,
                 (span.SpineIndex == 1 ? chapterOne.Text : chapterTwo.Text)[span.CharStart..span.CharEnd])).ToArray());
         Assert.All(tom.Spans, span => Assert.Contains(
-            span.SourceHref, new[] { "Text/ch01.xhtml", "Text/ch02.xhtml" }));
+            span.SourceHref, ChapterHrefs));
     }
 
     [Fact]
@@ -255,7 +257,7 @@ public sealed class AnalysisWorkflowTests
         workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
         using var cancellation = new CancellationTokenSource();
 
-        Task run = Task.Run(() => workflow.Analyze(cancellation.Token));
+        Task run = Task.Run(() => workflow.Analyze(cancellationToken: cancellation.Token));
         cancellation.Cancel();
         AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(() => run.GetAwaiter().GetResult());
 
