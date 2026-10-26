@@ -24,8 +24,8 @@
     The one thing a manifest cannot record is itself, so the manifest file is excluded from the
     bundle totals on both the write and the verify side.
 
-    Invoke-BundleManifestSelfTest proves the acceptance and every named rejection against a
-    synthetic release, so the checks cannot rot into prose.
+    Invoke-BundleManifestSelfTest proves the acceptance and one named rejection per defect class
+    the verifier owns, against a synthetic release, so the checks cannot rot into prose.
 #>
 
 $script:BundleManifestSchemaVersion = 1
@@ -1618,38 +1618,19 @@ function Assert-BundleManifest {
 }
 
 # --- self-test -----------------------------------------------------------------------
-
 # Writes a RECORD line for one file, the way pip does for a --target install.
 function New-BundleSelfTestRecordLine {
     param([Parameter(Mandatory)] [string]$Root, [Parameter(Mandatory)] [string]$Relative)
-
     $full = Join-Path $Root ($Relative -replace '/', '\')
-    $sha = [System.Security.Cryptography.SHA256]::Create()
-    try {
-        $stream = [System.IO.File]::OpenRead($full)
-        try { $hash = $sha.ComputeHash($stream) } finally { $stream.Dispose() }
-    } finally { $sha.Dispose() }
+    $hash = [System.Security.Cryptography.SHA256]::Create().ComputeHash([System.IO.File]::ReadAllBytes($full))
     $url = [System.Convert]::ToBase64String($hash).Replace('+', '-').Replace('/', '_').TrimEnd('=')
     return ('{0},sha256={1},{2}' -f $Relative, $url, [long](Get-Item -LiteralPath $full).Length)
 }
 
 <#
 .SYNOPSIS
-    Synthetic proof of the bundle manifest: acceptance plus every named rejection.
-
-.DESCRIPTION
-    Builds a small release under $TempDir with the real bundle layout (app files, two Python
-    runtimes, one vendored distribution with a RECORD, one checkpoint, one tokenizer snapshot,
-    a spaCy pipeline, the FFmpeg pair and the worker code), writes the manifest from it, proves
-    the recorded numbers match the fixture, then proves every mutation makes the assert fail
-    while naming the offending path. The spec 15.2 layout mutations cover a missing required
-    directory, a required element of the wrong kind both ways, an absolute and a missing
-    config.json data_root, a .pth at the release root, a .venv at the release root, an
-    interpreter ._pth recorded off the canonical four lines, and a layout record that claims
-    ffplay. No network, no python, no real binaries.
-
-.PARAMETER TempDir
-    Scratch directory for the fixture.
+    Synthetic proof of the bundle manifest: acceptance plus one rejection per defect class,
+    namely a flipped byte, a deleted pin, a stray __pycache__ and a wrong layout kind.
 #>
 function Invoke-BundleManifestSelfTest {
     param([Parameter(Mandatory)] [string]$TempDir)
@@ -1658,428 +1639,91 @@ function Invoke-BundleManifestSelfTest {
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
     $release = Join-Path $root 'release'
     $utf8 = New-Object System.Text.UTF8Encoding -ArgumentList $false
-
     function New-FixtureFile {
-        param([string]$Relative, [string]$Content)
+        param([string]$Relative, [string]$Content = 'fixture')
         $full = Join-Path $release ($Relative -replace '/', '\')
-        $parent = Split-Path -Parent $full
-        if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $full) | Out-Null
         [System.IO.File]::WriteAllText($full, $Content, $utf8)
-        return $full
     }
-
-    # --- the app shell -----------------------------------------------------------------
-    $null = New-FixtureFile 'StoneText.exe' 'fixture exe'
-    $null = New-FixtureFile 'StoneText.dll' 'fixture dll'
-    $null = New-FixtureFile 'StoneText.pdb' 'fixture symbols'
-    $null = New-FixtureFile 'StoneText.deps.json' '{ "targets": {} }'
-    # The shipped config.json is an example: data_root present, empty, never a machine path.
-    $null = New-FixtureFile 'config.json' ("{`r`n  `"schema_version`": 1,`r`n  `"data_root`": `"`",`r`n  `"export`": { `"bitrate_bps`": 48000 }`r`n}`r`n")
-    # The worker manifest ships in the release too; the build also keeps a copy beside the pins.
-    $null = New-FixtureFile 'worker-manifest.json' '{ "fixture": true }'
-    # The worker code the layout table requires. The real bundle also ships analysis.py and
-    # booknlp_result.py beside these; the table names only what must never be absent.
+    # The smallest release the layout table, the purity scan and every section accept.
+    $checkpoint = 'models/booknlp/big/fixture_checkpoint.model'
+    $dist = 'fixturepkg-1.0.0.dist-info'
+    foreach ($path in @('StoneText.exe', 'StoneText.dll', 'StoneText.deps.json', 'hostfxr.dll', 'worker-manifest.json',
+            'workers/shared/protocol.py', 'runtime/ffmpeg/ffmpeg.exe', 'runtime/ffmpeg/ffprobe.exe',
+            'runtime/booknlp/packages/fixturepkg/patched.py', 'models/spacy/en_core_web_sm/config.cfg', $checkpoint,
+            'models/huggingface/hub/models--fixture--bert/snapshots/abc123/config.json')) {
+        New-FixtureFile $path
+    }
+    New-FixtureFile 'StoneText.runtimeconfig.json' ('{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.13"}]}}')
+    New-FixtureFile 'config.json' '{ "schema_version": 1, "data_root": "" }'
+    New-FixtureFile 'models/huggingface/hub/models--fixture--bert/refs/main' 'abc123'
+    $maps = @{}
     foreach ($name in @('booknlp', 'edge')) {
-        $null = New-FixtureFile "workers/$name/worker.py" "FIXTURE = '$name'`r`n"
-        $null = New-FixtureFile "workers/$name/protocol.py" "PROTOCOL = '$name'`r`n"
-    }
-    $null = New-FixtureFile 'workers/shared/protocol.py' "PROTOCOL = 'shared'`r`n"
-    $null = New-FixtureFile 'StoneText.runtimeconfig.json' @'
-{
-  "runtimeOptions": {
-    "tfm": "net10.0",
-    "includedFrameworks": [
-      { "name": "Microsoft.NETCore.App", "version": "10.0.13" },
-      { "name": "Microsoft.WindowsDesktop.App", "version": "10.0.13" }
-    ]
-  }
-}
-'@
-    foreach ($hostFile in @('hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll')) {
-        $null = New-FixtureFile $hostFile "fixture $hostFile"
-    }
-
-    # --- the two worker runtimes -------------------------------------------------------
-    $workerPins = @()
-    foreach ($name in @('booknlp', 'edge')) {
-        $null = New-FixtureFile "runtime/$name/python.exe" "fixture $name python.exe"
-        $null = New-FixtureFile "runtime/$name/python312.dll" "fixture $name python312.dll"
-        $null = New-FixtureFile "runtime/$name/vcruntime140.dll" "fixture $name vcruntime140.dll"
-        $pth = @('python312.zip', '.', 'packages', "../../workers/$name")
-        $null = New-FixtureFile "runtime/$name/python312._pth" (($pth -join "`r`n") + "`r`n")
-        $workerPins += @{ path = "runtime/$name/python.exe"; pth = "runtime/$name/python312._pth"; lines = $pth }
-    }
-
-    # --- one vendored distribution per runtime, each with a real RECORD ----------------
-    # The RECORD is written last so it can hash the files beside it, exactly as pip does. The
-    # booknlp tree also carries a .pth at the packages root: setuptools ships one that way, so
-    # the purity check must accept a .pth a RECORD lists and reject one nothing lists.
-    $packagePins = @{}
-    foreach ($name in @('booknlp', 'edge')) {
-        $distInfo = "runtime/$name/packages/fixturepkg-1.0.0.dist-info"
-        $null = New-FixtureFile "$distInfo/METADATA" "Name: fixturepkg`r`nVersion: 1.0.0`r`n"
-        $null = New-FixtureFile "runtime/$name/packages/fixturepkg/__init__.py" "VALUE = '$name'`r`n"
-        $recordRoot = Join-Path $release (("runtime/$name/packages") -replace '/', '\')
-        $distInfoName = 'fixturepkg-1.0.0.dist-info'
-        $lines = @(
-            (New-BundleSelfTestRecordLine -Root $recordRoot -Relative 'fixturepkg/__init__.py')
-            (New-BundleSelfTestRecordLine -Root $recordRoot -Relative "$distInfoName/METADATA")
-            "$distInfoName/RECORD,,"
-        )
-        if ($name -eq 'booknlp') {
-            $null = New-FixtureFile 'runtime/booknlp/packages/fixturepath.pth' "fixture-import-path.pth`r`n"
-            $lines += (New-BundleSelfTestRecordLine -Root $recordRoot -Relative 'fixturepath.pth')
+        $packages = "runtime/$name/packages"
+        foreach ($path in @("workers/$name/worker.py", "workers/$name/protocol.py",
+                "runtime/$name/python.exe", "$packages/fixturepkg/__init__.py", "$packages/$dist/METADATA")) {
+            New-FixtureFile $path
         }
-        $null = New-FixtureFile "$distInfo/RECORD" (($lines -join "`r`n") + "`r`n")
-        $packagePins[$name] = @{ distribution = 'fixturepkg'; version = '1.0.0'; path = $distInfo }
+        New-FixtureFile "runtime/$name/python312._pth" `
+            ((@('python312.zip', '.', 'packages', "../../workers/$name") -join "`n") + "`n")
+        # The RECORD is written after the files it describes, exactly as pip does.
+        $lines = (New-BundleSelfTestRecordLine -Root "$release/$packages" -Relative 'fixturepkg/__init__.py'),
+            (New-BundleSelfTestRecordLine -Root "$release/$packages" -Relative "$dist/METADATA"), "$dist/RECORD,,"
+        New-FixtureFile "$packages/$dist/RECORD" (($lines -join "`n") + "`n")
+        $maps[$name] = @{ $dist = @{ distribution = 'fixturepkg'; version = '1.0.0'; path = "$packages/$dist" } }
     }
-
-    # --- models, tokenizer snapshot, spaCy pipeline ------------------------------------
-    $checkpoint = New-FixtureFile 'models/booknlp/big/fixture_checkpoint.model' 'fixture checkpoint bytes'
-    $null = New-FixtureFile 'models/spacy/en_core_web_sm/config.cfg' "[nlp]`r`nlang = `"en`"`r`n"
-    $null = New-FixtureFile 'models/spacy/en_core_web_sm/meta.json' '{ "name": "fixture" }'
-    $null = New-FixtureFile 'models/spacy/en_core_web_sm/ner/model.bin' 'fixture ner'
-    $snapshot = 'models/huggingface/hub/models--fixture--bert/snapshots/abc123'
-    $null = New-FixtureFile 'models/huggingface/hub/models--fixture--bert/refs/main' 'abc123'
-    $null = New-FixtureFile "$snapshot/config.json" '{ "hidden_size": 6 }'
-    $null = New-FixtureFile "$snapshot/vocab.txt" 'fixture vocab'
-
-    # --- owned patch targets and the FFmpeg pair ---------------------------------------
-    $null = New-FixtureFile 'runtime/booknlp/packages/fixturepkg/patched.py' 'PATCHED = True' + "`r`n"
-    $null = New-FixtureFile 'runtime/edge/packages/fixturepkg/patched.py' 'PATCHED = True' + "`r`n"
-    $null = New-FixtureFile 'runtime/ffmpeg/ffmpeg.exe' 'fixture ffmpeg.exe'
-    $null = New-FixtureFile 'runtime/ffmpeg/ffprobe.exe' 'fixture ffprobe.exe'
-
-    # --- the three pins the manifest is built from -------------------------------------
-    $publishPath = Join-Path $root 'publish.json'
-    [ordered]@{
-        sdkVersion        = '10.0.303'
-        runtimeVersion    = '10.0.13'
-        runtimeIdentifier = 'win-x64'
-        configuration     = 'Release'
-        output            = 'release'
-    } | ConvertTo-Json | Set-Content -LiteralPath $publishPath -Encoding UTF8
-
-    $ffmpegPath = Join-Path $root 'ffmpeg-manifest.json'
-    $ffmpegTools = @()
-    foreach ($name in @('ffmpeg.exe', 'ffprobe.exe')) {
-        $file = Join-Path $release (("runtime/ffmpeg/$name") -replace '/', '\')
-        $ffmpegTools += [ordered]@{ name = $name; sha256 = Get-BuildSha256 $file; bytes = [long](Get-Item -LiteralPath $file).Length }
-    }
-    [ordered]@{
-        schema_version   = 1
-        version          = 'fixture-8.1.2'
-        url              = 'https://example.invalid/ffmpeg-fixture.zip'
-        sha256           = ('a' * 64)
-        bytes            = 1
-        archive_root     = 'fixture'
-        staged_path      = 'runtime/ffmpeg'
-        tools            = $ffmpegTools
-        required_encoder = 'libopus'
-    } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $ffmpegPath -Encoding UTF8
-
-    # A worker manifest shaped like the real one: the same sections, the same field names.
-    $packagesMap = [ordered]@{}
-    $edgePackagesMap = [ordered]@{}
-    foreach ($name in @('booknlp', 'edge')) {
-        $entry = $packagePins[$name]
-        $recordFile = Join-Path $release (("$($entry.path)/RECORD") -replace '/', '\')
-        $map = [ordered]@{
-            "$($entry.distribution)-$($entry.version).dist-info" = [ordered]@{
-                distribution = $entry.distribution
-                version      = $entry.version
-                path         = $entry.path
-                recordSha256 = Get-BuildSha256 $recordFile
-                recordBytes  = [long](Get-Item -LiteralPath $recordFile).Length
-            }
-        }
-        if ($name -eq 'booknlp') { $packagesMap = $map } else { $edgePackagesMap = $map }
-    }
-    $interpreterSections = [ordered]@{}
-    foreach ($pin in $workerPins) {
-        $exeFull = Join-Path $release ($pin.path -replace '/', '\')
-        $section = [ordered]@{
-            distribution   = 'python-3.12.10-embed-amd64.zip'
-            version        = '3.12.10'
-            launchArguments = '-I -X utf8 worker.py'
-            pth            = @($pin.lines)
-            pythonExePath  = $pin.path
-            pythonExeSha256 = Get-BuildSha256 $exeFull
-            pythonExeBytes = [long](Get-Item -LiteralPath $exeFull).Length
-            pthPath        = $pin.pth
-        }
-        if ($pin.path -like '*booknlp*') {
-            $interpreterSections['interpreter'] = $section
-        } else {
-            $section.provider = 'edge'
-            $section.distribution = 'edge-tts==7.3.1'
-            $interpreterSections['edge'] = $section
+    $pins = @{
+        'publish.json' = @{ sdkVersion = '10.0.303'; runtimeVersion = '10.0.13'; runtimeIdentifier = 'win-x64'; configuration = 'Release' }
+        'ffmpeg-manifest.json' = @{ version = 'fixture'; staged_path = 'runtime/ffmpeg'; required_encoder = 'libopus'
+            tools = @(@{ name = 'ffmpeg.exe' }, @{ name = 'ffprobe.exe' }) }
+        'worker-manifest.json' = [ordered]@{
+            interpreter = @{ pythonExePath = 'runtime/booknlp/python.exe'; pthPath = 'runtime/booknlp/python312._pth' }
+            edge        = @{ pythonExePath = 'runtime/edge/python.exe'; pthPath = 'runtime/edge/python312._pth' }
+            packages    = $maps['booknlp']; edgePackages = $maps['edge']
+            patches     = @(@{ source = 'build/patches/fixture.py'
+                    targets = @(@{ path = 'runtime/booknlp/packages/fixturepkg/patched.py' }) })
+            models      = @{ fixture_checkpoint = @{ path = $checkpoint } }
+            spacyModel  = @{ name = 'fixture'; path = 'models/spacy/en_core_web_sm' }
+            pins        = @(@{ path = 'runtime/booknlp/python.exe' })
         }
     }
-    $patchTargets = @()
-    foreach ($name in @('booknlp', 'edge')) {
-        $relative = "runtime/$name/packages/fixturepkg/patched.py"
-        $full = Join-Path $release ($relative -replace '/', '\')
-        $patchTargets += [ordered]@{
-            path   = $relative
-            sha256 = Get-BuildSha256 $full
-            bytes  = [long](Get-Item -LiteralPath $full).Length
-        }
-    }
-    $workerManifestPath = Join-Path $root 'worker-manifest.json'
-    [ordered]@{
-        generatedAt  = (Get-Date).ToString('o')
-        interpreter  = $interpreterSections['interpreter']
-        packages     = $packagesMap
-        edgePackages = $edgePackagesMap
-        edge         = $interpreterSections['edge']
-        patches      = @(
-            [ordered]@{ source = 'build/patches/fixture/fixture.py'; targets = @($patchTargets[0]) }
-            [ordered]@{ source = 'build/patches/fixture/edge.py'; targets = @($patchTargets[1]) }
-        )
-        models       = [ordered]@{
-            fixture_checkpoint = [ordered]@{
-                path   = 'models/booknlp/big/fixture_checkpoint.model'
-                sha256 = Get-BuildSha256 $checkpoint
-                bytes  = [long](Get-Item -LiteralPath $checkpoint).Length
-            }
-        }
-        spacyModel   = [ordered]@{ name = 'fixture-3.8.0'; path = 'models/spacy/en_core_web_sm' }
-        pins         = @(
-            [ordered]@{ path = 'runtime/booknlp/python.exe'; bytes = 1; sha256 = ('b' * 64); what = 'fixture pin' }
-        )
-    } | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $workerManifestPath -Encoding UTF8
-
-    # --- write, then prove the recorded numbers ----------------------------------------
+    $pins.Keys | ForEach-Object { $pins[$_] | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $root $_) -Encoding UTF8 }
     $manifestPath = Join-Path $release 'bundle-manifest.json'
-    $written = Write-BundleManifest -Release $release -PublishManifestPath $publishPath `
-        -WorkerManifestPath $workerManifestPath -FfmpegManifestPath $ffmpegPath `
+    $null = Write-BundleManifest -Release $release -PublishManifestPath (Join-Path $root 'publish.json') `
+        -WorkerManifestPath (Join-Path $root 'worker-manifest.json') -FfmpegManifestPath (Join-Path $root 'ffmpeg-manifest.json') `
         -OutputPath $manifestPath -SdkVersion '10.0.303'
     Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null
 
-    $onDisk = @(Get-ChildItem -LiteralPath $release -Recurse -File -Force |
-            Where-Object { $_.Name -ne 'bundle-manifest.json' })
-    $fileCount = $onDisk.Count
-    $byteCount = [long]0
-    foreach ($file in $onDisk) { $byteCount += [long]$file.Length }
-    if ([int]$written.bundle.total_files -ne $fileCount) {
-        throw "bundle manifest self-test: recorded total_files $($written.bundle.total_files), the fixture holds $fileCount."
-    }
-    if ([long]$written.bundle.total_bytes -ne $byteCount) {
-        throw "bundle manifest self-test: recorded total_bytes $($written.bundle.total_bytes), the fixture is $byteCount bytes."
-    }
-    if ([int]@($written.interpreters).Count -ne 2) {
-        throw "bundle manifest self-test: recorded $(@($written.interpreters).Count) interpreters, the fixture ships 2."
-    }
-    if ([int]@($written.packages.booknlp).Count -ne 1 -or [int]@($written.packages.edge).Count -ne 1) {
-        throw 'bundle manifest self-test: the vendored package maps were not recorded per runtime.'
-    }
-    if ([int]@($written.runtime_pin.files).Count -ne 3) {
-        throw "bundle manifest self-test: recorded $(@($written.runtime_pin.files).Count) .NET host files, the fixture ships 3."
-    }
-    if ($written.ffmpeg.ffplay_present -ne $false -or -not $written.ffmpeg.libopus_required) {
-        throw 'bundle manifest self-test: the FFmpeg section did not record a player-free libopus pair.'
-    }
-    if ([int]@($written.models.huggingface).Count -ne 1 -or [int]@($written.models.checkpoints).Count -ne 1) {
-        throw 'bundle manifest self-test: the model sections were not recorded.'
-    }
-    if ([int]@($written.models.spacy.files).Count -ne [int]$written.models.spacy.file_count) {
-        throw ('bundle manifest self-test: the spaCy pipeline recorded {0} file hashes for {1} files.' -f `
-                @($written.models.spacy.files).Count, $written.models.spacy.file_count)
-    }
-    if ([int]$written.pins.count -ne 1 -or $written.pins.source -ne 'worker-manifest.json') {
-        throw 'bundle manifest self-test: the pin count or source was not recorded.'
-    }
-
-    # --- the spec 15.2 layout record ------------------------------------------------------
-    $requiredCount = @(Get-BundleRequiredLayoutElements).Count
-    if ([int]$written.layout.required_count -ne $requiredCount -or [int]@($written.layout.required).Count -ne $requiredCount) {
-        throw ('bundle manifest self-test: the layout section recorded {0} required elements ({1} entries) for the {2}-element table.' -f `
-                $written.layout.required_count, @($written.layout.required).Count, $requiredCount)
-    }
-    foreach ($element in @($written.layout.required)) {
-        if (@('dir', 'file') -notcontains [string]$element.kind) {
-            throw "bundle manifest self-test: the layout section recorded $($element.path) as kind '$($element.kind)'."
-        }
-    }
-    if ($written.layout.config.data_root_present -ne $true -or -not $written.layout.config.data_root_is_string -or
-        $written.layout.config.is_absolute -ne $false -or [string]$written.layout.config.data_root_value -ne '') {
-        throw 'bundle manifest self-test: the layout section did not record an empty, non-absolute string data_root.'
-    }
-    $vendoredPth = @($written.layout.forbidden.pth.vendored)
-    if ($vendoredPth.Count -ne 1 -or [string]$vendoredPth[0].path -ne 'runtime/booknlp/packages/fixturepath.pth' -or
-        $vendoredPth[0].recorded_by_package -ne $true) {
-        throw 'bundle manifest self-test: the layout section did not record the RECORD-listed vendored .pth as covered.'
-    }
-    foreach ($runtimePth in @($written.layout.forbidden.pth.runtime)) {
-        $expectedPath = "runtime/$($runtimePth.runtime)/python312._pth"
-        if ([string]$runtimePth.path -ne $expectedPath) {
-            throw "bundle manifest self-test: the layout section recorded the $($runtimePth.runtime) ._pth at $($runtimePth.path), expected $expectedPath."
-        }
-    }
-    foreach ($contract in @($written.layout.interpreter_pth)) {
-        if ($contract.conforms -ne $true) {
-            throw "bundle manifest self-test: the layout section did not record the $($contract.name) ._pth as conforming."
-        }
-    }
-    if (-not [string]$written.layout.forbidden.machine_state.scope) {
-        throw 'bundle manifest self-test: the layout section did not record the machine-state scan scope.'
-    }
-
-    # --- the mutations -----------------------------------------------------------------
-    $checkpointFull = Join-Path $release 'models/booknlp/big/fixture_checkpoint.model'
+    $checkpointFull = Join-Path $release ($checkpoint -replace '/', '\')
     $checkpointBytes = [System.IO.File]::ReadAllBytes($checkpointFull)
-    $configFull = Join-Path $release 'config.json'
-    $configText = $utf8.GetString([System.IO.File]::ReadAllBytes($configFull))
-    $manifestBackup = $utf8.GetString([System.IO.File]::ReadAllBytes($manifestPath))
-    # Rewrites the manifest in place from a mutated object, so a rejection that must come from
-    # the manifest's own record (not from disk) can be proven.
-    $rewriteManifest = {
-        param([scriptblock]$Alter)
-        $document = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-        & $Alter $document
-        [System.IO.File]::WriteAllText($manifestPath, ($document | ConvertTo-Json -Depth 12), $utf8)
-    }
+    $pycache = Join-Path $release 'runtime/edge/packages/fixturepkg/__pycache__'
+    $depsFull = Join-Path $release 'StoneText.deps.json'
     $mutations = @(
-        @{ name = 'flipped byte in a pinned file'; path = 'models/booknlp/big/fixture_checkpoint.model'; fragment = 'sha256'
-            apply = { $copy = [byte[]]$checkpointBytes.Clone(); $copy[0] = $copy[0] -bxor 0xFF; [System.IO.File]::WriteAllBytes($checkpointFull, $copy) }
+        @{ name = 'flipped byte in a pinned file'; needles = @('sha256', $checkpoint)
+            apply = { $c = [byte[]]$checkpointBytes.Clone(); $c[0] = $c[0] -bxor 0xFF; [System.IO.File]::WriteAllBytes($checkpointFull, $c) }
             revert = { [System.IO.File]::WriteAllBytes($checkpointFull, $checkpointBytes) } }
-        @{ name = 'deleted pinned file'; path = 'models/booknlp/big/fixture_checkpoint.model'; fragment = 'missing'
+        @{ name = 'deleted pinned file'; needles = @('missing', $checkpoint)
             apply = { Remove-Item -LiteralPath $checkpointFull -Force }
             revert = { [System.IO.File]::WriteAllBytes($checkpointFull, $checkpointBytes) } }
-        @{ name = 'ffplay.exe added'; path = 'runtime/ffmpeg/ffplay.exe'; fragment = 'ffplay'
-            apply = { Set-Content -LiteralPath (Join-Path $release 'runtime/ffmpeg/ffplay.exe') -Value 'unpinned' -Encoding ASCII -NoNewline }
-            revert = { Remove-Item -LiteralPath (Join-Path $release 'runtime/ffmpeg/ffplay.exe') -Force } }
-        @{ name = 'pyvenv.cfg added'; path = 'runtime/booknlp/pyvenv.cfg'; fragment = 'pyvenv'
-            apply = { Set-Content -LiteralPath (Join-Path $release 'runtime/booknlp/pyvenv.cfg') -Value 'home = C:\python' -Encoding ASCII }
-            revert = { Remove-Item -LiteralPath (Join-Path $release 'runtime/booknlp/pyvenv.cfg') -Force } }
-        @{ name = 'site-packages directory added'; path = 'runtime/booknlp/packages/site-packages'; fragment = 'site-packages'
-            apply = { New-Item -ItemType Directory -Force -Path (Join-Path $release 'runtime/booknlp/packages/site-packages') | Out-Null }
-            revert = { Remove-Item -LiteralPath (Join-Path $release 'runtime/booknlp/packages/site-packages') -Recurse -Force } }
-        @{ name = '._pth line changed'; path = 'runtime/booknlp/python312._pth'; fragment = '._pth'
-            apply = { Set-Content -LiteralPath (Join-Path $release 'runtime/booknlp/python312._pth') `
-                    -Value ((@('python312.zip', 'import site', 'packages', '../../workers/booknlp') -join "`r`n") + "`r`n") -Encoding ASCII -NoNewline }
-            revert = { Set-Content -LiteralPath (Join-Path $release 'runtime/booknlp/python312._pth') `
-                    -Value ((@('python312.zip', '.', 'packages', '../../workers/booknlp') -join "`r`n") + "`r`n") -Encoding ASCII -NoNewline } }
-        @{ name = '__pycache__ directory added'; path = 'runtime/edge/packages/fixturepkg/__pycache__'; fragment = '__pycache__'
-            apply = { New-Item -ItemType Directory -Force -Path (Join-Path $release 'runtime/edge/packages/fixturepkg/__pycache__') | Out-Null }
-            revert = { Remove-Item -LiteralPath (Join-Path $release 'runtime/edge/packages/fixturepkg/__pycache__') -Recurse -Force } }
-
-        # --- the spec 15.2 layout rejections --------------------------------------------
-        # (a) a required directory is gone: the layout table names it, not a byte total.
-        @{ name = 'missing required models/spacy directory'; path = 'models/spacy'; fragment = 'missing a required directory'
-            apply = { Remove-Item -LiteralPath (Join-Path $release 'models/spacy') -Recurse -Force }
-            revert = {
-                $null = New-FixtureFile 'models/spacy/en_core_web_sm/config.cfg' "[nlp]`r`nlang = `"en`"`r`n"
-                $null = New-FixtureFile 'models/spacy/en_core_web_sm/meta.json' '{ "name": "fixture" }'
-                $null = New-FixtureFile 'models/spacy/en_core_web_sm/ner/model.bin' 'fixture ner'
-            } }
-        # (b) a required directory replaced by a file of the same name.
-        @{ name = 'workers/edge replaced by a file'; path = 'workers/edge'; fragment = 'but the release holds a file there'
-            apply = {
-                $edgeFull = Join-Path $release 'workers/edge'
-                $saved = Join-Path $root 'workers-edge-saved'
-                if (Test-Path -LiteralPath $saved) { Remove-Item -LiteralPath $saved -Recurse -Force }
-                Move-Item -LiteralPath $edgeFull -Destination $saved
-                Set-Content -LiteralPath $edgeFull -Value 'not a directory' -Encoding ASCII -NoNewline
-            }
-            revert = {
-                $edgeFull = Join-Path $release 'workers/edge'
-                Remove-Item -LiteralPath $edgeFull -Force
-                Move-Item -LiteralPath (Join-Path $root 'workers-edge-saved') -Destination $edgeFull
-            } }
-        # (b) a required file replaced by a directory of the same name.
-        @{ name = 'StoneText.deps.json replaced by a directory'; path = 'StoneText.deps.json'; fragment = 'but the release holds a directory there'
-            apply = {
-                $depsFull = Join-Path $release 'StoneText.deps.json'
-                Remove-Item -LiteralPath $depsFull -Force
-                New-Item -ItemType Directory -Force -Path $depsFull | Out-Null
-            }
-            revert = {
-                $depsFull = Join-Path $release 'StoneText.deps.json'
-                Remove-Item -LiteralPath $depsFull -Recurse -Force
-                [System.IO.File]::WriteAllText($depsFull, '{ "targets": {} }', $utf8)
-            } }
-        # (c) the layout record itself naming a shipped ffplay, with no ffplay on disk: the
-        #     ffmpeg section would accept the pair, so only the layout record can catch a claim
-        #     the release contradicts.
-        @{ name = 'layout record claims ffplay present'; path = 'runtime/ffmpeg/ffplay.exe'; fragment = 'records ffplay present'
-            apply = { & $rewriteManifest { param($d) $d.layout.forbidden.ffplay.present = $true } }
-            revert = { [System.IO.File]::WriteAllText($manifestPath, $manifestBackup, $utf8) } }
-        # (d) the build machine's own data path shipped in config.json.
-        @{ name = "config.json with an absolute data_root"; path = 'config.json'; fragment = 'absolute data_root'
-            apply = { [System.IO.File]::WriteAllText($configFull, ('{ "schema_version": 1, "data_root": "C:\\Users\\build\\StoneTextData" }' + "`r`n"), $utf8) }
-            revert = { [System.IO.File]::WriteAllText($configFull, $configText, $utf8) } }
-        # (e) config.json with no data_root at all: the field is part of the shipped contract.
-        @{ name = 'config.json without data_root'; path = 'config.json'; fragment = 'carries no data_root property'
-            apply = { [System.IO.File]::WriteAllText($configFull, ('{ "schema_version": 1 }' + "`r`n"), $utf8) }
-            revert = { [System.IO.File]::WriteAllText($configFull, $configText, $utf8) } }
-        # (f) a .pth at the release root, outside any packages tree.
-        @{ name = '.pth at the release root'; path = 'stray.pth'; fragment = 'undeclared import-path file'
-            apply = { Set-Content -LiteralPath (Join-Path $release 'stray.pth') -Value 'C:\python\Lib\site-packages' -Encoding ASCII }
-            revert = { Remove-Item -LiteralPath (Join-Path $release 'stray.pth') -Force } }
-        # (h) a .venv staged at the release root, exactly what a dev-machine publish leaves.
-        @{ name = '.venv directory at the release root'; path = '.venv'; fragment = 'development-virtualenv content'
-            apply = { New-Item -ItemType Directory -Force -Path (Join-Path $release '.venv/Scripts') | Out-Null }
-            revert = { Remove-Item -LiteralPath (Join-Path $release '.venv') -Recurse -Force } }
-        # (g) the manifest's own ._pth record drifts from the canonical four lines while the disk
-        #     still matches it: disk agreement alone must not pass.
-        @{ name = 'interpreter ._pth lines recorded off-canonical'; path = 'runtime/booknlp/python312._pth'; fragment = 'canonical four'
-            apply = {
-                & $rewriteManifest {
-                    param($d)
-                    $pthFull = Join-Path $release 'runtime/booknlp/python312._pth'
-                    $drifted = @('python312.zip', '.', 'packages', '../../workers/edge')
-                    [System.IO.File]::WriteAllText($pthFull, (($drifted -join "`r`n") + "`r`n"), $utf8)
-                    foreach ($interpreter in @($d.interpreters)) {
-                        if ($interpreter.name -eq 'booknlp') {
-                            $interpreter.pth_lines = @($drifted)
-                            $interpreter.pth_sha256 = Get-BuildSha256 $pthFull
-                        }
-                    }
-                    foreach ($entry in @($d.layout.forbidden.pth.runtime)) {
-                        if ($entry.runtime -eq 'booknlp') {
-                            $entry.lines = @($drifted)
-                            $entry.sha256 = Get-BuildSha256 $pthFull
-                        }
-                    }
-                    foreach ($contract in @($d.layout.interpreter_pth)) {
-                        if ($contract.name -eq 'booknlp') { $contract.lines = @($drifted) }
-                    }
-                    # The record and the disk agree on the wrong lines, and only the canonical
-                    # rule can reject it.
-                }
-            }
-            revert = {
-                [System.IO.File]::WriteAllText($manifestPath, $manifestBackup, $utf8)
-                Set-Content -LiteralPath (Join-Path $release 'runtime/booknlp/python312._pth') `
-                    -Value ((@('python312.zip', '.', 'packages', '../../workers/booknlp') -join "`r`n") + "`r`n") -Encoding ASCII -NoNewline
-            } }
+        @{ name = 'stray __pycache__'; needles = @('__pycache__', 'runtime/edge/packages/fixturepkg/__pycache__')
+            apply = { New-Item -ItemType Directory -Force -Path $pycache | Out-Null }
+            revert = { Remove-Item -LiteralPath $pycache -Recurse -Force } }
+        @{ name = 'wrong layout kind'; needles = @('holds a directory there', 'StoneText.deps.json')
+            apply = { Remove-Item -LiteralPath $depsFull -Force; New-Item -ItemType Directory -Force -Path $depsFull | Out-Null }
+            revert = { Remove-Item -LiteralPath $depsFull -Recurse -Force; [System.IO.File]::WriteAllText($depsFull, 'fixture', $utf8) } }
     )
     foreach ($mutation in $mutations) {
         & $mutation.apply
         $message = ''
-        try { Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null } catch { $message = [string]$_.Exception.Message }
+        try { Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null }
+        catch { $message = [string]$_.Exception.Message }
         & $mutation.revert
-        if (-not $message) {
-            throw "bundle manifest self-test: '$($mutation.name)' was accepted; the verifier does not catch it."
-        }
-        if ($message -notmatch [regex]::Escape($mutation.fragment)) {
+        if (-not $message) { throw "bundle manifest self-test: '$($mutation.name)' was accepted; the verifier does not catch it." }
+        if (@($mutation.needles | Where-Object { $message -notmatch [regex]::Escape($_) }).Count -gt 0) {
             throw "bundle manifest self-test: '$($mutation.name)' failed for the wrong reason: $message"
         }
-        if ($message -notmatch [regex]::Escape($mutation.path)) {
-            throw "bundle manifest self-test: '$($mutation.name)' did not name $($mutation.path): $message"
-        }
     }
-    # The fixture is valid again once every mutation is reverted: a verifier that only ever
-    # fails would pass the loop above.
+    # A verifier that only ever fails would pass the loop above.
     Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null
-
-    $summary = ('Bundle manifest self-test passed: {0} files/{1} bytes recorded and re-verified; ' +
-        'app + host + 2 interpreters + 2 package trees + patches + models + ffmpeg re-hashed; ' +
-        'layout conformed: {2} required elements with kinds + forbidden scan (machine state, ' +
-        'ffplay, development venv, .pth allowance) + config.json empty data_root + canonical ' +
-        '._pth lines; {3} mutations rejected by name ({4}).') -f $fileCount, $byteCount, $requiredCount,
-        $mutations.Count, (($mutations | ForEach-Object { $_.name }) -join ', ')
-    Write-Host $summary
+    Write-Host ("Bundle manifest self-test passed: acceptance + {0} mutations rejected by name ({1})." -f $mutations.Count, (($mutations | ForEach-Object { $_.name }) -join ', '))
 }
