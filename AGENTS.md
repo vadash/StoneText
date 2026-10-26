@@ -26,6 +26,8 @@ Every run finishes inside 10 minutes wall clock; aim for 5. Keep only the most i
 
 Run `build/Invoke-Checks.ps1 -Mode Verify` before calling work done; add `-Slow` when you changed process lifetime, worker bootstrap, or worker-runtime launch code. Tests alone do not prove a UI surface — a claim about the app is earned by a smoke run. Details: [build](docs/agents/build.md), [tests](docs/agents/tests.md), [smoke](docs/agents/smoke.md).
 
+Each rule is proven once, by the layer that can see it ([ADR-0002](docs/adr/0002-prove-each-rule-once.md)); delete a proof when you cannot name a plausible consumer-visible bug it alone catches. `-Mode Verify` prints the verification-to-product line ratio, and that ratio is a report, never a gate.
+
 ## C# style
 
 Read [docs/code-style.md](docs/code-style.md) before editing C#. Two rules bind every change: no `//` comment inside a multi-line expression body, argument list, or literal (`dotnet format` reports a phantom `WHITESPACE` error for it that no re-indent fixes), and LF line endings everywhere.

@@ -21,6 +21,16 @@ The deliberate exception is a contract the workflow cannot prove: real IPC and p
 
 Do not add a pass-through interface so a test can call a private step. If a rule is only observable past the seam, the module is the wrong shape — say so rather than adding a seam for one test.
 
+## Which layer owns which rule
+
+A rule is proven by exactly one layer, and a new rule goes to the layer that can see it ([ADR-0002](../adr/0002-prove-each-rule-once.md)).
+
+- A seam test owns logic, state transitions, and invariants over real files.
+- A smoke scenario owns only what a seam cannot see: the real WPF surface, UIA reachability, the real process tree, and a real bundled binary.
+- A verdict is a pure function over recorded evidence.
+
+A smoke criterion that restates a seam assertion is a defect in the smoke, not extra safety.
+
 ## Adapters you get for free
 
 - `ScriptedWorkerTransport` (`Infrastructure/`) satisfies the worker-client transport seam in-process: script malformed responses, version mismatches, EOF, out-of-order correlation, and cancel failures with no interpreter spawn. `Tier!=Slow`.

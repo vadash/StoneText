@@ -22,7 +22,7 @@ Deleting one unfinished conversion's owned work while keeping the source book, o
 _Avoid_: Delete book, cancel conversion
 
 **Exported book metadata**:
-The saved book and character information, aliases, and voice choices retained with a completed audiobook. It is written twice as byte-identical copies: one beside the audio parts and a second outside its audio folder, so that information survives if the audio folder is deleted.
+The saved book and character information, aliases, and voice choices retained with a completed audiobook. It is one content hash written twice, the same bytes beside the audio parts and again outside that audio folder, so the information survives deletion of the audio folder.
 
 **Character**:
 A person or other speaking entity in the book. A character may be referred to by several aliases.

@@ -5,6 +5,7 @@ One file per decision, numbered from 0001, never renumbered and never deleted wh
 | ADR | Decision | Status |
 | --- | --- | --- |
 | [0001](0001-wpf-with-isolated-python-workers.md) | WPF with isolated Python workers | accepted |
+| [0002](0002-prove-each-rule-once.md) | Prove each rule once, in the layer that can see it | accepted |
 
 When a decision is replaced, set `status: superseded by ADR-NNNN` in its frontmatter. If the successor restates it in full, retire the old file and add its number and title to the table below.
 
