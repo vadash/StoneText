@@ -176,11 +176,18 @@ function Get-PssaFormatResult {
         [Parameter(Mandatory)] [string]$Settings
     )
 
-    $text = [System.IO.File]::ReadAllText($Path)
+    # Windows PowerShell 5.1 parses a BOM-less UTF-8 file with the ANSI code page, so a non-ASCII
+    # character inside a string literal breaks the parse. Every file carries the mark, and a
+    # missing one is a formatting change like any other. The project's .editorconfig sets
+    # charset = utf-8, which is the BOM-less form; this rule is the one that adds it back.
+    $bytes = [System.IO.File]::ReadAllBytes($Path)
+    $hasBom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+    $offset = if ($hasBom) { 3 } else { 0 }
+    $text = [System.Text.Encoding]::UTF8.GetString($bytes, $offset, $bytes.Length - $offset)
     $formatted = Invoke-Formatter -ScriptDefinition $text -Settings $Settings
     return [pscustomobject]@{
         path      = $Path
-        changed   = ($formatted -ne $text)
+        changed   = ($formatted -ne $text -or -not $hasBom)
         formatted = $formatted
     }
 }

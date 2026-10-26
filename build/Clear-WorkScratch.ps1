@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Fast clear of the build scratch root; the cache root survives.
 

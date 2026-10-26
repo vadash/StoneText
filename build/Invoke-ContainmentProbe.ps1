@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Captures, and then compares, the global machine state a contained publish + relocation must
     leave unchanged.

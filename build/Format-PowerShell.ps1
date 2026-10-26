@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Formats every tracked PowerShell file with the pinned PSScriptAnalyzer.
 

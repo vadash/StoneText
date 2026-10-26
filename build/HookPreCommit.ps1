@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Pre-commit gate for StoneText: formats the staged files and refuses the commit on any finding.
 

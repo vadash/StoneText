@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Deletes the build harness scratch root, and optionally the cache root.
 

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Pre-commit gate: format and lint the staged C#/PowerShell, and refuse an oversized file.
 
@@ -31,7 +31,9 @@ function Get-StagedPath {
     if ($LASTEXITCODE -ne 0) {
         throw "git diff --cached failed with exit $LASTEXITCODE."
     }
-    return , @($paths | Where-Object { $_ })
+    # Strings unroll, which is what every caller wants: `@(Get-StagedPath ...)` re-wraps them.
+    # The comma-wrapped form used for object arrays would hand back one nested array instead.
+    return @($paths | Where-Object { $_ })
 }
 
 <#
@@ -77,17 +79,25 @@ function Get-IndexBlobBytes {
         [Parameter(Mandatory)] [string]$TempDir
     )
 
-    $capture = Join-Path $TempDir ('blob-' + [Guid]::NewGuid().ToString('N'))
-    $result = Invoke-TreeProcess -FilePath 'git' -ArgumentList @('cat-file', 'blob', ":$Path") `
-        -WorkingDirectory $Repo -DeadlineSeconds 120 -StdoutFile $capture
+    # checkout-index writes the index blob with no text translation. A captured stdout stream
+    # would arrive through the runner's text decoder, which turns every LF into CRLF and makes
+    # Invoke-Formatter refuse the mixed result; the file on disk is the staged bytes exactly.
+    $scratch = Join-Path $TempDir ('blob-' + [Guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $scratch | Out-Null
+    $result = Invoke-TreeProcess -FilePath 'git' `
+        -ArgumentList @('checkout-index', '--force', "--prefix=$scratch/", '--', $Path) `
+        -WorkingDirectory $Repo -DeadlineSeconds 120
     if ($result.ExitCode -ne 0) {
-        throw "git cat-file blob ':$Path' failed with exit $($result.ExitCode)."
+        throw "git checkout-index '$Path' failed with exit $($result.ExitCode)."
     }
     try {
-        return , [System.IO.File]::ReadAllBytes($capture)
-    }
-    finally {
-        Remove-Item -LiteralPath $capture -Force -ErrorAction SilentlyContinue
+        $written = Join-Path $scratch ($Path -replace '/', '\')
+        if (-not (Test-Path -LiteralPath $written -PathType Leaf)) {
+            throw "git checkout-index wrote no blob for '$Path' under $scratch."
+        }
+        return , [System.IO.File]::ReadAllBytes($written)
+    } finally {
+        Remove-Item -LiteralPath $scratch -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
 
@@ -128,10 +138,36 @@ function Set-IndexBlobBytes {
         if ($LASTEXITCODE -ne 0) {
             throw "git update-index failed for '$Path' with exit $LASTEXITCODE."
         }
-    }
-    finally {
+    } finally {
         Remove-Item -LiteralPath $blob -Force -ErrorAction SilentlyContinue
     }
+}
+
+<#
+.SYNOPSIS
+    Whether bytes start with a UTF-8 byte-order mark.
+
+.PARAMETER Bytes
+    File content.
+#>
+function Test-Utf8Bom {
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [byte[]]$Bytes)
+
+    return ($Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF)
+}
+
+<#
+.SYNOPSIS
+    The same bytes with a UTF-8 byte-order mark in front.
+
+.PARAMETER Bytes
+    File content, with or without one.
+#>
+function Add-Utf8Bom {
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [byte[]]$Bytes)
+
+    if (Test-Utf8Bom -Bytes $Bytes) { return , $Bytes }
+    return , ([byte[]](0xEF, 0xBB, 0xBF) + $Bytes)
 }
 
 <#
@@ -163,14 +199,13 @@ function Format-StagedPowerShell {
         $staged = Get-IndexBlobBytes -Repo $Repo -Path $path -TempDir $TempDir
         # The staged bytes are what the commit takes, so the BOM and the line endings the file
         # already carries are preserved by decoding with BOM detection and never round-tripping.
-        $hasBom = $staged.Length -ge 3 -and $staged[0] -eq 0xEF -and $staged[1] -eq 0xBB -and $staged[2] -eq 0xBF
+        $hasBom = Test-Utf8Bom -Bytes $staged
         $offset = if ($hasBom) { 3 } else { 0 }
         $text = [System.Text.Encoding]::UTF8.GetString($staged, $offset, $staged.Length - $offset)
         $formatted = Invoke-Formatter -ScriptDefinition $text -Settings $Settings
-        if ($formatted -eq $text) { continue }
+        if ($formatted -eq $text -and $hasBom) { continue }
 
-        $body = [System.Text.Encoding]::UTF8.GetBytes($formatted)
-        $bytes = if ($hasBom) { [byte[]](0xEF, 0xBB, 0xBF) + $body } else { $body }
+        $bytes = Add-Utf8Bom -Bytes ([System.Text.Encoding]::UTF8.GetBytes($formatted))
         Set-IndexBlobBytes -Repo $Repo -Path $path -Bytes $bytes -TempDir $TempDir
         # Only a file whose working copy still matched the old blob is rewritten on disk; a
         # developer's unstaged edits are never touched.
@@ -206,15 +241,18 @@ function Assert-StagedPowerShellLint {
     $findings = [System.Collections.Generic.List[string]]::new()
     foreach ($path in @(Get-StagedPath -Repo $Repo | Where-Object { $_ -match '\.ps(m)?1$|\.psd1$' })) {
         $staged = Get-IndexBlobBytes -Repo $Repo -Path $path -TempDir $TempDir
-        $copy = Join-Path $TempDir ('lint-' + [Guid]::NewGuid().ToString('N') + '.ps1')
+        # The copy keeps the original file name under its own root: a rule that names the file
+        # in its message then names the file the developer is looking at.
+        $root = Join-Path $TempDir ('lint-' + [Guid]::NewGuid().ToString('N'))
+        $copy = Join-Path $root ($path -replace '/', '\')
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $copy) | Out-Null
         [System.IO.File]::WriteAllBytes($copy, $staged)
         try {
             foreach ($finding in (Invoke-ScriptAnalyzer -Path $copy -Settings $Settings -Severity Warning, Error)) {
                 $findings.Add(('  {0}({1}): {2} {3}' -f $path, $finding.Line, $finding.RuleName, $finding.Message))
             }
-        }
-        finally {
-            Remove-Item -LiteralPath $copy -Force -ErrorAction SilentlyContinue
+        } finally {
+            Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
         }
     }
     if ($findings.Count -gt 0) {

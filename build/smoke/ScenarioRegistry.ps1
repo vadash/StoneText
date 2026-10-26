@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Scenario registry for the StoneText desktop smoke.
 
