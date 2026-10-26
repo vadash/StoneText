@@ -65,22 +65,22 @@
 
 # Each family file only defines functions; nothing resolves a desktop-only type at load.
 $verdictFamilies = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'verdicts') -Filter '*.ps1' -File -ErrorAction SilentlyContinue |
-    Sort-Object -Property Name)
+        Sort-Object -Property Name)
 foreach ($family in $verdictFamilies) { . $family.FullName }
 
 # Ordered registry: scenario name -> verdict function name.
 $script:VerdictRegistry = [ordered]@{
-    ConfigFailure     = 'Invoke-ConfigFailureVerdict'
-    SecondCopy        = 'Invoke-SecondCopyVerdict'
-    CrashRelease      = 'Invoke-CrashReleaseVerdict'
-    ImportInteraction = 'Invoke-ImportInteractionVerdict'
-    BookAnalysis      = 'Invoke-BookAnalysisVerdict'
-    BundleRelocation  = 'Invoke-BundleRelocationVerdict'
-    AnalysisAssets    = 'Invoke-AnalysisAssetsVerdict'
-    AnalysisInterrupt = 'Invoke-AnalysisInterruptVerdict'
-    EdgePreview       = 'Invoke-EdgePreviewVerdict'
-    CastingManual     = 'Invoke-CastingManualVerdict'
-    CastingAutomatic  = 'Invoke-CastingAutomaticVerdict'
+    ConfigFailure      = 'Invoke-ConfigFailureVerdict'
+    SecondCopy         = 'Invoke-SecondCopyVerdict'
+    CrashRelease       = 'Invoke-CrashReleaseVerdict'
+    ImportInteraction  = 'Invoke-ImportInteractionVerdict'
+    BookAnalysis       = 'Invoke-BookAnalysisVerdict'
+    BundleRelocation   = 'Invoke-BundleRelocationVerdict'
+    AnalysisAssets     = 'Invoke-AnalysisAssetsVerdict'
+    AnalysisInterrupt  = 'Invoke-AnalysisInterruptVerdict'
+    EdgePreview        = 'Invoke-EdgePreviewVerdict'
+    CastingManual      = 'Invoke-CastingManualVerdict'
+    CastingAutomatic   = 'Invoke-CastingAutomaticVerdict'
     ConversionRecovery = 'Invoke-ConversionRecoveryVerdict'
 }
 
@@ -314,11 +314,11 @@ function Invoke-VerdictSuite {
 # criterion. A scenario with no committed sample has no entry: a mutation is only meaningful
 # against the recording it breaks, so recording one means adding its entry here.
 $script:VerdictMutations = [ordered]@{
-    ConfigFailure     = @{ Step = 'app-exit'; Field = 'exitCode'; Value = 0; Criterion = 'app-exit.exitCode' }
-    SecondCopy        = @{ Step = 'second-exit'; Field = 'exitCode'; Value = 0; Criterion = 'second-exit.exitCode' }
-    CrashRelease      = @{ Step = 'lock-after-crash'; Field = 'free'; Value = $false; Criterion = 'lock-after-crash.free' }
-    ImportInteraction = @{ Step = 'app-exit'; Field = 'exitCode'; Value = $null; Criterion = 'app-exit.exitCode' }
-    BundleRelocation  = @{ Step = 'app-tree'; Field = 'addedFileCount'; Value = 1; Criterion = 'app-tree.addedFileCount' }
+    ConfigFailure      = @{ Step = 'app-exit'; Field = 'exitCode'; Value = 0; Criterion = 'app-exit.exitCode' }
+    SecondCopy         = @{ Step = 'second-exit'; Field = 'exitCode'; Value = 0; Criterion = 'second-exit.exitCode' }
+    CrashRelease       = @{ Step = 'lock-after-crash'; Field = 'free'; Value = $false; Criterion = 'lock-after-crash.free' }
+    ImportInteraction  = @{ Step = 'app-exit'; Field = 'exitCode'; Value = $null; Criterion = 'app-exit.exitCode' }
+    BundleRelocation   = @{ Step = 'app-tree'; Field = 'addedFileCount'; Value = 1; Criterion = 'app-tree.addedFileCount' }
     ConversionRecovery = @{ Step = 'work-tree'; Field = 'abandonedTreePresent'; Value = $true; Criterion = 'work-tree.abandonedTreePresent' }
 }
 

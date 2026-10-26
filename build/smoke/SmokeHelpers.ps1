@@ -27,10 +27,14 @@ function Test-LockHeld {
     }
 }
 
-$runtimeIsolation = @{
-    'DOTNET_ROOT' = 'C:\nonexistent-stonetext-runtime'
-    'DOTNET_ROOT_X86' = 'C:\nonexistent-stonetext-runtime'
-    'DOTNET_MULTILEVEL_LOOKUP' = '0'
+# The isolation the bundle must survive: a DOTNET_ROOT that does not exist plus no multilevel
+# lookup. A getter, not a variable, because the caller lives in another file.
+function Get-RuntimeIsolationEnvironment {
+    return @{
+        'DOTNET_ROOT'              = 'C:\nonexistent-stonetext-runtime'
+        'DOTNET_ROOT_X86'          = 'C:\nonexistent-stonetext-runtime'
+        'DOTNET_MULTILEVEL_LOOKUP' = '0'
+    }
 }
 
 function Write-AppConfig {
@@ -76,8 +80,8 @@ function Stop-App {
     param([hashtable]$App)
     [StoneTextSmoke.Launcher]::Kill($App.Handle)
     [void](Wait-UiaProcessClosed -Driver $driver -TimeoutSeconds 10 -Optional `
-        -ExitCodeProbe { [StoneTextSmoke.Launcher]::ExitCode($App.Handle) } `
-        -Description "application process $($App.Pid) to exit after kill")
+            -ExitCodeProbe { [StoneTextSmoke.Launcher]::ExitCode($App.Handle) } `
+            -Description "application process $($App.Pid) to exit after kill")
     [StoneTextSmoke.Launcher]::Close($App.Handle)
 }
 
@@ -139,12 +143,12 @@ function Install-FixtureBook {
     }
 
     $info = [ordered]@{
-        title = $book.title
+        title      = $book.title
         provenance = $book.provenance
-        chapters = $book.chapters
-        words = $book.words
-        epub = $epubPath
-        epubBytes = $bytes
+        chapters   = $book.chapters
+        words      = $book.words
+        epub       = $epubPath
+        epubBytes  = $bytes
         epubSha256 = $sha256
     }
     if ($book.PSObject.Properties['excludedChapterProbe']) { $info.excludedChapterProbe = $book.excludedChapterProbe }
@@ -154,7 +158,8 @@ function Install-FixtureBook {
 
 # ---------------- Runtime probes. ----------------
 
-$versionsProbeSource = @'
+function Get-VersionsProbeSource {
+    return @'
 import json, sys
 import importlib.metadata as metadata
 import torch, transformers, tokenizers, spacy, thinc, booknlp
@@ -170,10 +175,12 @@ info = {
 }
 print(json.dumps(info))
 '@
+}
 
 # Mirrors workers/booknlp/worker.py apply_thread_policy(): env exists before torch loads,
 # intra-op 4 and inter-op 1 are set before any model work.
-$policyProbeSource = @'
+function Get-PolicyProbeSource {
+    return @'
 import json, os
 for name in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS"):
     os.environ.setdefault(name, "4")
@@ -186,6 +193,7 @@ info = {
 }
 print(json.dumps(info))
 '@
+}
 
 function Invoke-RuntimeProbe {
     param([string]$RuntimeDir, [string]$Script, [string]$ScriptName, [hashtable]$Environment = @{})
@@ -397,11 +405,11 @@ function Compare-AppTreeState {
         }
     }
     return [ordered]@{
-        addedFiles      = @($added | Sort-Object)
-        removedFiles    = @($removed | Sort-Object)
-        changedFiles    = @($changed | Sort-Object)
-        fileCountBefore = [int]$Before.fileCount
-        fileCountAfter  = [int]$After.fileCount
+        addedFiles       = @($added | Sort-Object)
+        removedFiles     = @($removed | Sort-Object)
+        changedFiles     = @($changed | Sort-Object)
+        fileCountBefore  = [int]$Before.fileCount
+        fileCountAfter   = [int]$After.fileCount
         totalBytesBefore = [int64]$Before.totalBytes
         totalBytesAfter  = [int64]$After.totalBytes
     }
@@ -412,8 +420,8 @@ function Get-AppBytecodePaths {
     # child must never leave behind.
     param([Parameter(Mandatory)] [string]$AppDir)
     return @(Get-ChildItem -LiteralPath $AppDir -Recurse -Force -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -eq '__pycache__' -or $_.Extension -eq '.pyc' } |
-        ForEach-Object { $_.FullName })
+            Where-Object { $_.Name -eq '__pycache__' -or $_.Extension -eq '.pyc' } |
+            ForEach-Object { $_.FullName })
 }
 
 function Get-TempExecutableState {
@@ -434,11 +442,11 @@ function Get-TempExecutableState {
         $seen[$key] = $true
         if (-not (Test-Path -LiteralPath $full -PathType Container)) { continue }
         $names = @(Get-ChildItem -LiteralPath $full -File -ErrorAction SilentlyContinue |
-            Where-Object { $_.Extension -eq '.exe' -or $_.Extension -eq '.dll' } |
-            ForEach-Object { $_.Name } | Sort-Object)
+                Where-Object { $_.Extension -eq '.exe' -or $_.Extension -eq '.dll' } |
+                ForEach-Object { $_.Name } | Sort-Object)
         $state += [ordered]@{ root = $full; names = @($names) }
     }
-    return ,@($state)
+    return , @($state)
 }
 
 function Compare-TempExecutableState {
@@ -453,7 +461,7 @@ function Compare-TempExecutableState {
         $names = @(@($entry.names) | Where-Object { $known -notcontains $_ })
         if ($names.Count -gt 0) { $new += [ordered]@{ root = [string]$entry.root; names = @($names) } }
     }
-    return ,@($new)
+    return , @($new)
 }
 
 function Invoke-RelocationRuntimeProbe {
@@ -523,10 +531,10 @@ function Invoke-RelocationFfmpegProbe {
     $text = [string]$result.StdOut
     $versionLine = @(($text -split "`r?`n") | Where-Object { $_ -match '^ffmpeg version ' }) | Select-Object -First 1
     return [ordered]@{
-        exitCode          = [int]$result.ExitCode
-        hasLibopus        = $text.Contains('libopus')
-        versionLine       = [string]$versionLine
-        pathEmptied       = $true
+        exitCode           = [int]$result.ExitCode
+        hasLibopus         = $text.Contains('libopus')
+        versionLine        = [string]$versionLine
+        pathEmptied        = $true
         emptyPathDirectory = $emptyDir
     }
 }

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Builds the pinned worker bundles under .work/scratch/worker-bundle and emits build/worker-manifest.json.
 
@@ -65,8 +65,8 @@ $temp = $paths.Temp
 $buildPython = Join-Path $paths.CachePython 'build/python.exe'
 if ($CleanVendor) {
     Write-Host (('clean vendored resolve requested: removing {0} and {1}. The next resolve downloads and installs the ' +
-        'BookNLP and Edge package sets from the network again and rebuilds both vendor trees from scratch; the ' +
-        'cached build interpreter at {2} is kept.') -f $vendor, $vendorEdge, $paths.CachePython)
+            'BookNLP and Edge package sets from the network again and rebuilds both vendor trees from scratch; the ' +
+            'cached build interpreter at {2} is kept.') -f $vendor, $vendorEdge, $paths.CachePython)
     Remove-Item $vendor, $vendorEdge -Recurse -Force
     New-Item -ItemType Directory -Force -Path $vendor, $vendorEdge | Out-Null
 }
@@ -86,19 +86,19 @@ $pins = @(
     @{ name = 'hf_L12_vocab.txt'; url = 'https://huggingface.co/google/bert_uncased_L-12_H-768_A-12/resolve/main/vocab.txt'; sha256 = '07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3' }
     @{ name = 'hf_L12_pytorch_model.bin'; url = 'https://huggingface.co/google/bert_uncased_L-12_H-768_A-12/resolve/main/pytorch_model.bin'; sha256 = '874977abfe5eb5c3c1ce5156314da7ee75b00661556b94fc7167201860dd489a' }
     # --- Edge worker bundle: pinned edge-tts and its full dependency closure (wheels only). ---
-    @{ name = 'edge_tts-7.3.1-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/35/86/3b97d755992777d5a9ca0e45a8ec96cc9858b2d6dd8f65f3f688d60e8709/edge_tts-7.3.1-py3-none-any.whl';; sha256 = '2a3c79d6235a7a736d681233823ce5492e829b43eb47beae49aa181237a8f9a4' }
-    @{ name = 'aiohttp-3.14.5-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/ae/ce/1f08114679d49655b30a6e0a29858375c94b82c1de1a0bd0a20c2fee8b02/aiohttp-3.14.5-cp312-cp312-win_amd64.whl';; sha256 = '2cc38a4f2b516bef1714e690df87a0e043faf1a7693c82d860091684453d5111' }
-    @{ name = 'aiohappyeyeballs-2.7.1-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/71/43/1947f06babed6b3f1d7f38b0c767f52df66bfb2bc10b468c4a7de9eceff2/aiohappyeyeballs-2.7.1-py3-none-any.whl';; sha256 = '9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472' }
-    @{ name = 'aiosignal-1.4.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/fb/76/641ae371508676492379f16e2fa48f4e2c11741bd63c48be4b12a6b09cba/aiosignal-1.4.0-py3-none-any.whl';; sha256 = '053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e' }
-    @{ name = 'attrs-26.1.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl';; sha256 = 'c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309' }
-    @{ name = 'certifi-2026.10.19-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/c4/51/29046e48f693c54e5b7412216d447a1d8362c9653148d98c02cdf65fa733/certifi-2026.10.19-py3-none-any.whl';; sha256 = '42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b' }
-    @{ name = 'frozenlist-1.8.0-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/b8/af/38e51a553dd66eb064cdf193841f16f077585d4d28394c2fa6235cb41765/frozenlist-1.8.0-cp312-cp312-win_amd64.whl';; sha256 = '34187385b08f866104f0c0617404c8eb08165ab1272e884abc89c112e9c00746' }
-    @{ name = 'idna-3.20-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl';; sha256 = 'ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c' }
-    @{ name = 'multidict-7.1.0-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/61/0a/11240e5e7d2e986e288f4a6090f569ad00225b7c2c513d4096b36643f9ab/multidict-7.1.0-cp312-cp312-win_amd64.whl';; sha256 = '10202ba98cfb3f7eb60da7ca87a2c458a69b7d0d6e4d4388cd6773ebbce89085' }
-    @{ name = 'propcache-0.5.4-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/58/7b/6e8ef26f6d510a7916064fec68d55fcbfbdf7eb01e377480d66a122152d8/propcache-0.5.4-cp312-cp312-win_amd64.whl';; sha256 = '98914de2c4d7f0f9f4a8c6ea4bf05841f4175796941e3ef7d47eb718f22311fb' }
-    @{ name = 'tabulate-0.10.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/99/55/db07de81b5c630da5cbf5c7df646580ca26dfaefa593667fc6f2fe016d2e/tabulate-0.10.0-py3-none-any.whl';; sha256 = 'f0b0622e567335c8fabaaa659f1b33bcb6ddfe2e496071b743aa113f8774f2d3' }
-    @{ name = 'typing_extensions-4.16.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl';; sha256 = '481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8' }
-    @{ name = 'yarl-1.25.1-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/bb/cc/51a7b4abf4ac593b8e7eb3794b28e5a35ae26eed8bc04787628d215af82f/yarl-1.25.1-cp312-cp312-win_amd64.whl';; sha256 = '7d575b54cb3863ef9bc290ea4b009999d55dc237326131e4853cf33e888fee03' }
+    @{ name = 'edge_tts-7.3.1-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/35/86/3b97d755992777d5a9ca0e45a8ec96cc9858b2d6dd8f65f3f688d60e8709/edge_tts-7.3.1-py3-none-any.whl'; ; sha256 = '2a3c79d6235a7a736d681233823ce5492e829b43eb47beae49aa181237a8f9a4' }
+    @{ name = 'aiohttp-3.14.5-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/ae/ce/1f08114679d49655b30a6e0a29858375c94b82c1de1a0bd0a20c2fee8b02/aiohttp-3.14.5-cp312-cp312-win_amd64.whl'; ; sha256 = '2cc38a4f2b516bef1714e690df87a0e043faf1a7693c82d860091684453d5111' }
+    @{ name = 'aiohappyeyeballs-2.7.1-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/71/43/1947f06babed6b3f1d7f38b0c767f52df66bfb2bc10b468c4a7de9eceff2/aiohappyeyeballs-2.7.1-py3-none-any.whl'; ; sha256 = '9243213661e29250eb41368e5daa826fc017156c3b8a11440826b2e3ed376472' }
+    @{ name = 'aiosignal-1.4.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/fb/76/641ae371508676492379f16e2fa48f4e2c11741bd63c48be4b12a6b09cba/aiosignal-1.4.0-py3-none-any.whl'; ; sha256 = '053243f8b92b990551949e63930a839ff0cf0b0ebbe0597b0f3fb19e1a0fe82e' }
+    @{ name = 'attrs-26.1.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/64/b4/17d4b0b2a2dc85a6df63d1157e028ed19f90d4cd97c36717afef2bc2f395/attrs-26.1.0-py3-none-any.whl'; ; sha256 = 'c647aa4a12dfbad9333ca4e71fe62ddc36f4e63b2d260a37a8b83d2f043ac309' }
+    @{ name = 'certifi-2026.10.19-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/c4/51/29046e48f693c54e5b7412216d447a1d8362c9653148d98c02cdf65fa733/certifi-2026.10.19-py3-none-any.whl'; ; sha256 = '42d35340cc5b9ba78e818ddbff0c5b1c2b779de448a340fd1b989f5fa8670e1b' }
+    @{ name = 'frozenlist-1.8.0-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/b8/af/38e51a553dd66eb064cdf193841f16f077585d4d28394c2fa6235cb41765/frozenlist-1.8.0-cp312-cp312-win_amd64.whl'; ; sha256 = '34187385b08f866104f0c0617404c8eb08165ab1272e884abc89c112e9c00746' }
+    @{ name = 'idna-3.20-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/58/a2/bb081bab032533a855d44de1d56f8e8426114ff1ba5d1f07a438a0a654f8/idna-3.20-py3-none-any.whl'; ; sha256 = 'ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c' }
+    @{ name = 'multidict-7.1.0-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/61/0a/11240e5e7d2e986e288f4a6090f569ad00225b7c2c513d4096b36643f9ab/multidict-7.1.0-cp312-cp312-win_amd64.whl'; ; sha256 = '10202ba98cfb3f7eb60da7ca87a2c458a69b7d0d6e4d4388cd6773ebbce89085' }
+    @{ name = 'propcache-0.5.4-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/58/7b/6e8ef26f6d510a7916064fec68d55fcbfbdf7eb01e377480d66a122152d8/propcache-0.5.4-cp312-cp312-win_amd64.whl'; ; sha256 = '98914de2c4d7f0f9f4a8c6ea4bf05841f4175796941e3ef7d47eb718f22311fb' }
+    @{ name = 'tabulate-0.10.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/99/55/db07de81b5c630da5cbf5c7df646580ca26dfaefa593667fc6f2fe016d2e/tabulate-0.10.0-py3-none-any.whl'; ; sha256 = 'f0b0622e567335c8fabaaa659f1b33bcb6ddfe2e496071b743aa113f8774f2d3' }
+    @{ name = 'typing_extensions-4.16.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/49/d3/b8441a820a491ddfc024b0b0cf0393375b75ea13866d9c66727e54c2fc80/typing_extensions-4.16.0-py3-none-any.whl'; ; sha256 = '481caa481374e813c1b176ada14e97f1f67a4539ce9cfeb3f350d78d6370c2e8' }
+    @{ name = 'yarl-1.25.1-cp312-cp312-win_amd64.whl'; url = 'https://files.pythonhosted.org/packages/bb/cc/51a7b4abf4ac593b8e7eb3794b28e5a35ae26eed8bc04787628d215af82f/yarl-1.25.1-cp312-cp312-win_amd64.whl'; ; sha256 = '7d575b54cb3863ef9bc290ea4b009999d55dc237326131e4853cf33e888fee03' }
 )
 
 function Get-PinnedArtifact {
@@ -216,23 +216,23 @@ $patchEntries = @(foreach ($spec in $specs) {
         }
     })
 $manifest = [ordered]@{
-    generatedAt = (Get-Date).ToString('o')
+    generatedAt  = (Get-Date).ToString('o')
     # The fixed key order is the published manifest layout. Each runtime section and package
     # map is filled from its spec record below; a further spec appends its own keys at the end.
-    interpreter = [ordered]@{}
-    packages    = [ordered]@{}
+    interpreter  = [ordered]@{}
+    packages     = [ordered]@{}
     edgePackages = [ordered]@{}
-    edge        = [ordered]@{}
-    patches     = $patchEntries
-    models      = [ordered]@{}
-    spacyModel  = [ordered]@{
+    edge         = [ordered]@{}
+    patches      = $patchEntries
+    models       = [ordered]@{}
+    spacyModel   = [ordered]@{
         name      = 'en_core_web_sm-3.8.0'
         wheel     = 'en_core_web_sm-3.8.0-py3-none-any.whl'
         sha256    = $pins[2].sha256
         loadedVia = 'explicit model location models/spacy/en_core_web_sm'
         path      = 'models/spacy/en_core_web_sm'
     }
-    layout      = [ordered]@{
+    layout       = [ordered]@{
         runtime     = 'runtime/booknlp (embeddable CPython, packages, native DLLs)'
         workers     = 'workers/booknlp (worker.py, protocol.py, analysis.py, booknlp_result.py)'
         checkpoints = 'models/booknlp/big'

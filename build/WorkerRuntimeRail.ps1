@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     One spec-driven assembly rail for the worker runtimes.
 
@@ -36,7 +36,7 @@ function Expand-WorkerRuntimeTemplate {
         $name = $match.Groups['name'].Value
         if (-not $Pins.ContainsKey($name)) { throw "worker runtime rail: unknown pin '$name'." }
         $result = $result.Substring(0, $match.Index) + [string]$Pins[$name].sha256 +
-            $result.Substring($match.Index + $match.Length)
+        $result.Substring($match.Index + $match.Length)
     }
     while ($true) {
         $match = [regex]::Match($result, '\{\{(?<key>[A-Za-z][A-Za-z0-9]*)\}\}')
@@ -44,7 +44,7 @@ function Expand-WorkerRuntimeTemplate {
         $key = $match.Groups['key'].Value
         if (-not $Context.ContainsKey($key)) { throw "worker runtime rail: unknown context key '$key'." }
         $result = $result.Substring(0, $match.Index) + [string]$Context[$key] +
-            $result.Substring($match.Index + $match.Length)
+        $result.Substring($match.Index + $match.Length)
     }
     if ($result.Contains('{{')) { throw "worker runtime rail: unexpanded placeholder in '$Value'." }
     return $result
@@ -156,7 +156,7 @@ function Get-WorkerRuntimePlan {
     # The patch module's apply() verifies its own target snippets and prints what it changed.
     $patchDirectory = Join-Path $expand['Repo'] $Spec.Patch.Directory
     $patchScript = "import sys`nsys.path.insert(0, r'" + $patchDirectory + "')`nimport " +
-        $Spec.Patch.Module + "`nprint('\n'.join(" + $Spec.Patch.Module + ".apply(r'" + $vendor + "')))"
+    $Spec.Patch.Module + "`nprint('\n'.join(" + $Spec.Patch.Module + ".apply(r'" + $vendor + "')))"
     $plan.Add(@{
             Kind            = 'patch'
             Exe             = $expand['BuildPython']
@@ -170,13 +170,13 @@ function Get-WorkerRuntimePlan {
         })
 
     $plan.Add(@{
-            Kind      = 'scaffold'
-            Bundle    = $expand['Bundle']
+            Kind       = 'scaffold'
+            Bundle     = $expand['Bundle']
             RuntimeDir = $runtimeDir
             WorkersDir = $workersDir
-            EmbedZip  = Expand-WorkerRuntimeTemplate -Value $Spec.EmbedZip -Context $expand -Pins $Pins
-            PthLines  = @(Expand-WorkerRuntimeList -Values @($Spec.PthLines) -Context $expand -Pins $Pins)
-            PthPath   = Join-Path $runtimeDir 'python312._pth'
+            EmbedZip   = Expand-WorkerRuntimeTemplate -Value $Spec.EmbedZip -Context $expand -Pins $Pins
+            PthLines   = @(Expand-WorkerRuntimeList -Values @($Spec.PthLines) -Context $expand -Pins $Pins)
+            PthPath    = Join-Path $runtimeDir 'python312._pth'
         })
 
     $plan.Add(@{
@@ -192,12 +192,12 @@ function Get-WorkerRuntimePlan {
         })
 
     $plan.Add(@{
-            Kind                    = 'native-dlls'
-            RuntimeDir              = $runtimeDir
-            PackagesDir             = Join-Path $runtimeDir 'packages'
-            RequiredDlls            = @($Spec.NativeDlls)
-            OptionalDll             = $Spec.OptionalNativeDll
-            MissingDllErrorMessage  = $Spec.MissingNativeDllErrorMessage
+            Kind                   = 'native-dlls'
+            RuntimeDir             = $runtimeDir
+            PackagesDir            = Join-Path $runtimeDir 'packages'
+            RequiredDlls           = @($Spec.NativeDlls)
+            OptionalDll            = $Spec.OptionalNativeDll
+            MissingDllErrorMessage = $Spec.MissingNativeDllErrorMessage
         })
 
     $plan.Add(@{
@@ -216,9 +216,9 @@ function Get-WorkerRuntimePlan {
     # sends every compiled file to one throwaway path under the run's temp dir.
     $compileCfile = Join-Path $tempDir 'rail-compile.pyc'
     $compileScript = "import sys`nsys.dont_write_bytecode = True`nimport py_compile" +
-        "`ncfile = r'" + $compileCfile + "'`nfiles = [`n" + ($fileLines -join "`n") + "`n]" +
-        "`nfor f in files:`n    py_compile.compile(f, cfile=cfile, doraise=True)" +
-        "`nprint('" + $Spec.Compile.SuccessMessage + "')"
+    "`ncfile = r'" + $compileCfile + "'`nfiles = [`n" + ($fileLines -join "`n") + "`n]" +
+    "`nfor f in files:`n    py_compile.compile(f, cfile=cfile, doraise=True)" +
+    "`nprint('" + $Spec.Compile.SuccessMessage + "')"
     $plan.Add(@{
             Kind            = 'compile'
             Exe             = $expand['BuildPython']
@@ -299,7 +299,7 @@ function Invoke-WorkerRuntimeAssembly {
                 # pip --target can leave two versions of one distribution; the newest dist-info
                 # RECORD is the one that describes the tree after the later install overwrote it.
                 foreach ($group in @(Get-ChildItem -LiteralPath $step.VendorDir -Directory -Filter '*.dist-info' |
-                        Group-Object { ($_.Name -replace '\.dist-info$', '') -replace '-[^-]+$', '' })) {
+                            Group-Object { ($_.Name -replace '\.dist-info$', '') -replace '-[^-]+$', '' })) {
                     if ($group.Count -gt 1) {
                         $keep = $group.Group | Sort-Object Name | Select-Object -Last 1
                         foreach ($stale in @($group.Group | Where-Object { $_.FullName -ne $keep.FullName })) {
@@ -327,7 +327,7 @@ function Invoke-WorkerRuntimeAssembly {
             }
             'packages' {
                 $arguments = @($step.Source, $step.Destination, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD') +
-                    @($step.ExcludeDirs)
+                @($step.ExcludeDirs)
                 Invoke-BuildRobocopy -Name $step.RobocopyName -ArgumentList $arguments `
                     -DeadlineSeconds $step.DeadlineSeconds -WorkingDirectory $step.WorkingDirectory
                 foreach ($relative in @($step.RemoveAfterCopy)) {
@@ -420,7 +420,7 @@ print(json.dumps(info))
                         $full = if ($resolved) { $resolved.Path } else { $entry }
                         $normalized = $full.TrimEnd('\')
                         $owned = $normalized -eq $bundleRoot -or
-                            $normalized.StartsWith($bundleRoot + '\', [System.StringComparison]::OrdinalIgnoreCase)
+                        $normalized.StartsWith($bundleRoot + '\', [System.StringComparison]::OrdinalIgnoreCase)
                         if (-not $owned) { throw "runtime isolation probe: sys.path carries a non-bundle location: $entry" }
                     }
                 }
@@ -598,11 +598,14 @@ function Invoke-WorkerRuntimeRailSelfTest {
     $cfile = "cfile = r'C:\rail-selftest\temp\rail-compile.pyc'"
     $cases = @(
         @{ label = 'a compile script that writes beside each source'; needle = 'still writes __pycache__'
-            text = 'for f in files:' + "`n    " + $leaking }
+            text = 'for f in files:' + "`n    " + $leaking 
+        }
         @{ label = 'dont_write_bytecode without cfile='; needle = 'cfile='
-            text = 'sys.dont_write_bytecode = True' + "`nfor f in files:" + "`n    py_compile.compile(f, optimize=0, doraise=True)" }
+            text = 'sys.dont_write_bytecode = True' + "`nfor f in files:" + "`n    py_compile.compile(f, optimize=0, doraise=True)" 
+        }
         @{ label = 'cfile= without dont_write_bytecode'; needle = 'dont_write_bytecode'
-            text = $cfile + "`nfor f in files:" + "`n    py_compile.compile(f, cfile=cfile, doraise=True)" }
+            text = $cfile + "`nfor f in files:" + "`n    py_compile.compile(f, cfile=cfile, doraise=True)" 
+        }
     )
     foreach ($case in $cases) {
         $message = ''

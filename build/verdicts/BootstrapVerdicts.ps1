@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Verdicts for the bootstrap desktop-smoke scenarios.
 
@@ -22,7 +22,7 @@ function Invoke-ConfigFailureVerdict {
         -Condition ($null -ne $exit -and [int]$exit.exitCode -eq 1)
     Add-VerdictFailure -Failed $Failed -Name 'data-root.workTreeCreated' `
         -Condition ($null -ne $dataRoot -and $null -ne $dataRoot.workTreeCreated -and
-            -not [bool]$dataRoot.workTreeCreated)
+        -not [bool]$dataRoot.workTreeCreated)
 }
 
 # SecondCopy: the first copy keeps the data lock and stays running while the second copy is

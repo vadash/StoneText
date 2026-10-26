@@ -172,16 +172,17 @@ $driver = New-UiaDriver -TimeoutSeconds 600 -EvidenceDirectory $evidenceDir
 
 # Prove the self-contained bundle starts from its bundled runtime only: point DOTNET_ROOT at a
 # directory that does not exist and disable multilevel lookup; every launched child inherits this.
-$env:DOTNET_ROOT = $runtimeIsolation['DOTNET_ROOT']
-$env:DOTNET_ROOT_X86 = $runtimeIsolation['DOTNET_ROOT_X86']
-$env:DOTNET_MULTILEVEL_LOOKUP = $runtimeIsolation['DOTNET_MULTILEVEL_LOOKUP']
+$isolation = Get-RuntimeIsolationEnvironment
+$env:DOTNET_ROOT = $isolation['DOTNET_ROOT']
+$env:DOTNET_ROOT_X86 = $isolation['DOTNET_ROOT_X86']
+$env:DOTNET_MULTILEVEL_LOOKUP = $isolation['DOTNET_MULTILEVEL_LOOKUP']
 
 $foregroundBefore = [StoneTextSmoke.Launcher]::GetForegroundWindow()
 $script:smokePids = @()
 $report = [ordered]@{
-    started = (Get-Date).ToString('o')
+    started          = (Get-Date).ToString('o')
     foregroundBefore = $foregroundBefore.ToInt64()
-    scenarios = [ordered]@{}
+    scenarios        = [ordered]@{}
 }
 $workerScript = $PSCommandPath
 
@@ -193,12 +194,14 @@ $workerScript = $PSCommandPath
 # cannot emit.
 function ConvertFrom-JsonCaseSensitive {
     param([Parameter(Mandatory = $true, ValueFromPipeline = $true)] [string]$Json)
-    if (-not ('System.Web.Script.Serialization.JavaScriptSerializer' -as [type])) {
-        Add-Type -AssemblyName System.Web.Extensions
+    process {
+        if (-not ('System.Web.Script.Serialization.JavaScriptSerializer' -as [type])) {
+            Add-Type -AssemblyName System.Web.Extensions
+        }
+        $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
+        $serializer.MaxJsonLength = [int]::MaxValue
+        return $serializer.DeserializeObject($Json)
     }
-    $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-    $serializer.MaxJsonLength = [int]::MaxValue
-    return $serializer.DeserializeObject($Json)
 }
 
 function Invoke-WorkerOnDesktop {
@@ -218,8 +221,8 @@ function Invoke-WorkerOnDesktop {
     $workerApp = @{ Handle = $handles[0]; Pid = [int]$handles[1] }
     try {
         [void](Wait-UiaProcessClosed -Driver $driver -TimeoutSeconds ([int]$WorkerArgs.TimeoutSeconds + 30) -Optional `
-            -ExitCodeProbe { [StoneTextSmoke.Launcher]::ExitCode($workerApp.Handle) } `
-            -Description "the UIA worker for $($WorkerArgs.Scenario) to exit")
+                -ExitCodeProbe { [StoneTextSmoke.Launcher]::ExitCode($workerApp.Handle) } `
+                -Description "the UIA worker for $($WorkerArgs.Scenario) to exit")
     } finally {
         [StoneTextSmoke.Launcher]::Kill($workerApp.Handle)
         [StoneTextSmoke.Launcher]::Close($workerApp.Handle)
@@ -243,7 +246,7 @@ $script:scenarioVerdicts = [ordered]@{}
 # their own apps only through these methods (and the shared recorder/UIA waits); child
 # process creation and handle close stay here.
 $script:smokeMethodTable = @{
-    StartApp = {
+    StartApp     = {
         param([hashtable]$Options)
         $resolved = @{
             DesktopName      = $this.DesktopName
@@ -258,15 +261,15 @@ $script:smokeMethodTable = @{
         if ($Options.ContainsKey('WorkingDirectory')) { $resolved['WorkingDirectory'] = [string]$Options['WorkingDirectory'] }
         return Start-StoneText @resolved
     }
-    StopApp = { param($App) Stop-App $App }
-    WaitExit = { param($App, [int]$TimeoutSeconds) return Wait-Exit -App $App -TimeoutSeconds $TimeoutSeconds }
+    StopApp      = { param($App) Stop-App $App }
+    WaitExit     = { param($App, [int]$TimeoutSeconds) return Wait-Exit -App $App -TimeoutSeconds $TimeoutSeconds }
     InvokeWorker = {
         param([hashtable]$WorkerArgs)
         return Invoke-WorkerOnDesktop -WorkerArgs $WorkerArgs -DesktopName ([string]$this.DesktopName)
     }
-    KillApp = { param($App) [System.Diagnostics.Process]::GetProcessById([int]$App.Pid).Kill() }
-    ExitCode = { param($App) return [StoneTextSmoke.Launcher]::ExitCode($App.Handle) }
-    CloseApp = { param($App) [StoneTextSmoke.Launcher]::Close($App.Handle) }
+    KillApp      = { param($App) [System.Diagnostics.Process]::GetProcessById([int]$App.Pid).Kill() }
+    ExitCode     = { param($App) return [StoneTextSmoke.Launcher]::ExitCode($App.Handle) }
+    CloseApp     = { param($App) [StoneTextSmoke.Launcher]::Close($App.Handle) }
 }
 
 foreach ($scenario in $scenarios) {

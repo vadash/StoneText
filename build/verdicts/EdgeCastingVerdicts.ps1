@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Verdicts for the Edge preview and the manual/automatic casting desktop-smoke scenarios.
 
@@ -86,7 +86,7 @@ function Invoke-EdgePreviewVerdict {
         -Condition ($null -ne $format -and [int]$format.headerBitrateBps -eq 96000)
     Add-VerdictFailure -Failed $Failed -Name 'format-probe.arithmeticBitrateBps' `
         -Condition ($null -ne $format -and [int]$format.arithmeticBitrateBps -ge 94000 -and
-            [int]$format.arithmeticBitrateBps -le 98000)
+        [int]$format.arithmeticBitrateBps -le 98000)
 
     Add-VerdictFailure -Failed $Failed -Name 'workers-gone.workerGone' `
         -Condition ($null -ne $gone -and [bool]$gone.workerGone)
@@ -148,7 +148,7 @@ function Invoke-CastingManualVerdict {
         -Condition ($null -ne $character -and [string]$character.assignment -eq 'en-AU-NatashaNeural (edge)')
     Add-VerdictFailure -Failed $Failed -Name 'character-preference.readback' `
         -Condition ($null -ne $preference -and $null -ne $preference.readback -and $null -ne $preference.set -and
-            [string]$preference.readback -eq [string]$preference.set)
+        [string]$preference.readback -eq [string]$preference.set)
 
     # Reserved-voice refusal: disabled control, refused selection, unchanged assignment, and
     # the clean per-role view after a role round-trip.
@@ -206,19 +206,19 @@ function Invoke-CastingManualVerdict {
         -Condition ($null -ne $outage -and ([string]$outage.readinessText -like 'Not ready:*'))
     Add-VerdictFailure -Failed $Failed -Name 'stale-outage.assignments.narrator' `
         -Condition ($null -ne $outage -and $null -ne $outage.assignments -and
-            [string]$outage.assignments.narrator -eq 'en-US-AriaNeural (edge)')
+        [string]$outage.assignments.narrator -eq 'en-US-AriaNeural (edge)')
     Add-VerdictFailure -Failed $Failed -Name 'stale-outage.assignments.unknown' `
         -Condition ($null -ne $outage -and $null -ne $outage.assignments -and
-            [string]$outage.assignments.unknown -eq 'en-GB-RyanNeural (edge)')
+        [string]$outage.assignments.unknown -eq 'en-GB-RyanNeural (edge)')
     Add-VerdictFailure -Failed $Failed -Name 'stale-outage.assignments.character' `
         -Condition ($null -ne $outage -and $null -ne $outage.assignments -and
-            [string]$outage.assignments.character -eq 'en-AU-NatashaNeural (edge)')
+        [string]$outage.assignments.character -eq 'en-AU-NatashaNeural (edge)')
     Add-VerdictFailure -Failed $Failed -Name 'stale-outage.reservedStillBlocked' `
         -Condition ($null -ne $outage -and [bool]$outage.reservedStillBlocked)
     $outageIds = if ($null -ne $outage) { @($outage.uiVoiceIds) } else { @() }
     Add-VerdictFailure -Failed $Failed -Name 'stale-outage.uiVoiceIds' `
         -Condition (($outageIds -contains 'en-US-AriaNeural') -and ($outageIds -contains 'en-GB-RyanNeural') -and
-            ($outageIds -contains 'en-AU-NatashaNeural'))
+        ($outageIds -contains 'en-AU-NatashaNeural'))
     Add-VerdictFailure -Failed $Failed -Name 'restored-ready.staleNotice' `
         -Condition ($null -ne $restored -and $null -ne $restored.staleNotice -and [string]$restored.staleNotice -eq '')
     Add-VerdictFailure -Failed $Failed -Name 'restored-ready.readinessText' `
@@ -289,7 +289,7 @@ function Invoke-CastingAutomaticVerdict {
     # voice and the row must stay selectable (automatic holdings never reserve).
     Add-VerdictFailure -Failed $Failed -Name 'takeover.narratorAssignment' `
         -Condition ($null -ne $takeover -and
-            [string]$takeover.narratorAssignment -eq (([string]$takeover.voiceId) + ' (edge)'))
+        [string]$takeover.narratorAssignment -eq (([string]$takeover.voiceId) + ' (edge)'))
     Add-VerdictFailure -Failed $Failed -Name 'takeover.pickerRowSelectable' `
         -Condition ($null -ne $takeover -and [bool]$takeover.pickerRowSelectable)
     Add-VerdictFailure -Failed $Failed -Name 'takeover.holderChanged' `

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Contained build/check/publish runner for StoneText.
 
@@ -173,7 +173,7 @@ if ($Mode -eq 'Publish') {
         $record = Assert-BundleManifest -Release $release -ManifestPath $bundleManifestPath
         Write-Host ('bundle manifest verified: {0} files, {1} bytes; runtime {2}; FFmpeg {3}; {4} pinned paths' -f `
                 $record.bundle.total_files, $record.bundle.total_bytes, $record.sdk.runtime_version_pinned,
-                $record.ffmpeg.version, $record.pins.count)
+            $record.ffmpeg.version, $record.pins.count)
     }
 
     Write-Host "Publish complete: $release"

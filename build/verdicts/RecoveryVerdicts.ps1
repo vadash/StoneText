@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Verdict for the conversion resume and discard desktop-smoke scenario.
 #>
@@ -91,8 +91,8 @@ function Invoke-ConversionRecoveryVerdict {
         -Condition ($null -ne $complete -and ([string]$complete.statusText) -like 'Cleanup pending:*')
     Add-VerdictFailure -Failed $Failed -Name 'resume-complete.allCommitted' `
         -Condition ($null -ne $complete -and [int]$complete.recoveryChunkCount -gt 0 -and
-            [int]$complete.recoveryChunkCount -eq [int]$complete.snapshotChunkCount -and
-            ($null -eq $damage -or [int]$complete.recoveryChunkCount -eq [int]$damage.totalChunks))
+        [int]$complete.recoveryChunkCount -eq [int]$complete.snapshotChunkCount -and
+        ($null -eq $damage -or [int]$complete.recoveryChunkCount -eq [int]$damage.totalChunks))
     # Every chunk committed; the only recorded failure is the blocked cleanup, naming its stage
     # and the file it could not delete. A synthesis or export failure would name a different stage.
     Add-VerdictFailure -Failed $Failed -Name 'resume-complete.failureStage' `
@@ -102,8 +102,8 @@ function Invoke-ConversionRecoveryVerdict {
     # The blocked delete surfaced as one visible failure naming the reason, never silently.
     Add-VerdictFailure -Failed $Failed -Name 'resume-complete.cleanupDialogSeen' `
         -Condition ($null -ne $complete -and [bool]$complete.cleanupDialogSeen -and
-            @($complete.cleanupDialogLines).Count -gt 0 -and
-            ((@($complete.cleanupDialogLines) -join ' ') -match 'Cleanup failed'))
+        @($complete.cleanupDialogLines).Count -gt 0 -and
+        ((@($complete.cleanupDialogLines) -join ' ') -match 'Cleanup failed'))
 
     # ---- Export produced the planned parts through the bundled FFmpeg: Ogg Opus, mono,
     # ---- numeric player title, consecutive track numbers, no inherited source metadata, and
@@ -117,8 +117,8 @@ function Invoke-ConversionRecoveryVerdict {
         -Condition ($null -ne $export -and [bool]$export.bookFolderPresent)
     Add-VerdictFailure -Failed $Failed -Name 'export.partCount' `
         -Condition ($null -ne $export -and $partList.Count -ge 1 -and
-            $partList.Count -eq [int]$export.recoveryPartCount -and
-            @($export.partFileNames).Count -eq $partList.Count)
+        $partList.Count -eq [int]$export.recoveryPartCount -and
+        @($export.partFileNames).Count -eq $partList.Count)
     for ($index = 0; $index -lt $partList.Count; $index++) {
         $part = $partList[$index]
         $stem = [System.IO.Path]::GetFileNameWithoutExtension([string]$part.fileName)
@@ -153,10 +153,10 @@ function Invoke-ConversionRecoveryVerdict {
     } else { @() }
     Add-VerdictFailure -Failed $Failed -Name 'synth-log.exact' `
         -Condition ($logLines.Count -gt 0 -and
-            (@($logLines | Sort-Object -Unique) -join ',') -eq (@($expected | Sort-Object -Unique) -join ','))
+        (@($logLines | Sort-Object -Unique) -join ',') -eq (@($expected | Sort-Object -Unique) -join ','))
     Add-VerdictFailure -Failed $Failed -Name 'synth-log.matchesDamage' `
-        -Condition ($damage -ne $null -and
-            (@($expected | Sort-Object -Unique) -join ',') -eq (@($expectedFromDamage | Sort-Object -Unique) -join ','))
+        -Condition ($null -ne $damage -and
+        (@($expected | Sort-Object -Unique) -join ',') -eq (@($expectedFromDamage | Sort-Object -Unique) -join ','))
     Add-VerdictFailure -Failed $Failed -Name 'synth-log.noIntact' `
         -Condition (@($logLines | Where-Object { @($log.intactIds) -contains $_ }).Count -eq 0)
 
@@ -168,8 +168,8 @@ function Invoke-ConversionRecoveryVerdict {
         -Condition ($null -ne $blocked -and [bool]$blocked.noticePresent)
     Add-VerdictFailure -Failed $Failed -Name 'cleanup-blocked.noticeNamesRemedy' `
         -Condition ($null -ne $blocked -and
-            (([string]$blocked.noticeText) -match '(?i)cleanup') -and
-            (([string]$blocked.noticeText) -match '(?i)resume|discard'))
+        (([string]$blocked.noticeText) -match '(?i)cleanup') -and
+        (([string]$blocked.noticeText) -match '(?i)resume|discard'))
     Add-VerdictFailure -Failed $Failed -Name 'cleanup-blocked.importEnabled' `
         -Condition ($null -ne $blocked -and -not [bool]$blocked.importEnabled)
     Add-VerdictFailure -Failed $Failed -Name 'cleanup-blocked.resumePresent' `
@@ -186,7 +186,7 @@ function Invoke-ConversionRecoveryVerdict {
         -Condition ($null -ne $discard -and [bool]$discard.importEnabled)
     Add-VerdictFailure -Failed $Failed -Name 'discard.workTreeName' `
         -Condition ($null -ne $discard -and $null -ne $damage -and
-            [string]$discard.workTreeName -eq [string]$damage.workTreeName)
+        [string]$discard.workTreeName -eq [string]$damage.workTreeName)
     Add-VerdictFailure -Failed $Failed -Name 'discard.remainingWorkTrees' `
         -Condition ($null -ne $discard -and @($discard.remainingWorkTrees).Count -eq 0)
     $discardProtected = if ($null -ne $discard) { @($discard.protectedPaths) } else { @() }
@@ -215,7 +215,7 @@ function Invoke-ConversionRecoveryVerdict {
         -Condition ($null -ne $postImport -and [int]$postImport.rows -ge 1)
     Add-VerdictFailure -Failed $Failed -Name 'post-import.freshWorkTree' `
         -Condition ($null -ne $postImport -and @($postImport.workTrees).Count -ge 1 -and
-            ($null -eq $damage -or @($postImport.workTrees) -notcontains [string]$damage.workTreeName))
+        ($null -eq $damage -or @($postImport.workTrees) -notcontains [string]$damage.workTreeName))
 
     Add-VerdictFailure -Failed $Failed -Name 'orphan-workers.pids' `
         -Condition ($null -ne $orphans -and $null -ne $orphans.pids -and @($orphans.pids).Count -eq 0)

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     One bounded process-tree runner shared by the build, bundle, and smoke scripts.
 
@@ -107,7 +107,7 @@ namespace StoneText.Build
 "@ | Out-Null
 }
 
-function Quote-TreeArgument {
+function Format-TreeArgument {
     param([string]$Value)
     if ($Value -and $Value.Contains(' ')) { return '"' + $Value + '"' }
     return $Value
@@ -144,7 +144,7 @@ function Start-TreeProcess {
 
     $psi = New-Object System.Diagnostics.ProcessStartInfo
     $psi.FileName = $FilePath
-    $quoted = @($ArgumentList | ForEach-Object { Quote-TreeArgument $_ })
+    $quoted = @($ArgumentList | ForEach-Object { Format-TreeArgument $_ })
     $psi.Arguments = ($quoted -join ' ')
     $psi.UseShellExecute = $false
     # CreateNoWindow keeps a hidden CLI launch from flashing a console on the user's desktop.
@@ -160,10 +160,11 @@ function Start-TreeProcess {
     try {
         [void]$process.Handle
         [StoneText.Build.TreeJob]::Assign($job, $process.Handle)
-    }
-    catch {
+    } catch {
         [StoneText.Build.TreeJob]::Terminate($job)
-        try { $process.Kill(); $process.WaitForExit(5000) | Out-Null } catch [SystemException] { }
+        try { $process.Kill(); $process.WaitForExit(5000) | Out-Null } catch [SystemException] {
+            Write-Verbose "cleanup only: $($_.Exception.Message)"
+        }
         [StoneText.Build.TreeJob]::Close($job)
         $process.Dispose()
         throw
@@ -218,7 +219,9 @@ function Wait-TreeProcess {
                     if ($Handle.StdoutFile) { Set-Content -Path $Handle.StdoutFile -Value $stdout -Encoding UTF8 }
                     if ($Handle.StderrFile) { Set-Content -Path $Handle.StderrFile -Value $stderr -Encoding UTF8 }
                     $salvaged = (Format-RunnerDiagnostics 'captured stdout' $stdout) + (Format-RunnerDiagnostics 'captured stderr' $stderr)
-                } catch [SystemException] { }
+                } catch [SystemException] {
+                    Write-Verbose "cleanup only: $($_.Exception.Message)"
+                }
                 throw ("DEADLINE EXPIRED: '{0}' passed its {1}s wall-clock deadline; the process tree was terminated and nothing it produced counts as a result.{2}" -f $Handle.FilePath, $Handle.DeadlineSet, $salvaged)
             }
         }
@@ -231,8 +234,7 @@ function Wait-TreeProcess {
         if ($Handle.StderrFile) { Set-Content -Path $Handle.StderrFile -Value $stderr -Encoding UTF8 }
 
         return [pscustomobject]@{ ExitCode = $Handle.Process.ExitCode; StdOut = $stdout; StdErr = $stderr }
-    }
-    finally {
+    } finally {
         # The job handle closes last: kill-on-close reaps anything the child left behind.
         [StoneText.Build.TreeJob]::Close($Handle.Job)
         $Handle.Process.Dispose()
@@ -298,8 +300,14 @@ function Invoke-TreeRunnerSelfTest {
 
 function Stop-TreeHandle {
     param($Handle)
-    try { [StoneText.Build.TreeJob]::Terminate($Handle.Job) } catch [SystemException] { }
-    try { [void]$Handle.Process.WaitForExit(5000) } catch [SystemException] { }
-    try { [StoneText.Build.TreeJob]::Close($Handle.Job) } catch [SystemException] { }
+    try { [StoneText.Build.TreeJob]::Terminate($Handle.Job) } catch [SystemException] {
+        Write-Verbose "cleanup only: $($_.Exception.Message)"
+    }
+    try { [void]$Handle.Process.WaitForExit(5000) } catch [SystemException] {
+        Write-Verbose "cleanup only: $($_.Exception.Message)"
+    }
+    try { [StoneText.Build.TreeJob]::Close($Handle.Job) } catch [SystemException] {
+        Write-Verbose "cleanup only: $($_.Exception.Message)"
+    }
     $Handle.Process.Dispose()
 }

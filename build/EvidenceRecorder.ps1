@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     One evidence step recorder shared by the desktop smoke's parent and worker processes.
 
@@ -25,7 +25,7 @@
 #>
 function New-EvidenceStepList {
     # The unary comma keeps the pipeline from enumerating the new list into nothing.
-    return ,(New-Object System.Collections.Generic.List[object])
+    return , (New-Object System.Collections.Generic.List[object])
 }
 
 <#
@@ -99,7 +99,7 @@ function Get-EvidenceStep {
 function Get-EvidenceStepNames {
     param($Steps)
     $names = [string[]]@(foreach ($step in $Steps) { [string]$step.step })
-    return ,$names
+    return , $names
 }
 
 <#

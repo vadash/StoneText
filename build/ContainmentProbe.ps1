@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Bounded, read-only capture of the global machine state a contained build must not touch, and
     the comparator that names every difference between two captures.
@@ -349,9 +349,9 @@ function Get-ContainmentToolSection {
     $records = [System.Collections.Generic.List[object]]::new()
     foreach ($name in $script:ContainmentToolCommands) {
         $resolved = @(Get-Command -Name $name -All -ErrorAction SilentlyContinue |
-            ForEach-Object { [string]$_.Source } |
-            Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
-            Sort-Object)
+                ForEach-Object { [string]$_.Source } |
+                Where-Object { -not [string]::IsNullOrWhiteSpace($_) } |
+                Sort-Object)
         [void]$records.Add([ordered]@{ name = $name; resolved = @($resolved) })
     }
     return @($records)
@@ -414,7 +414,7 @@ function Get-ContainmentAppDataSection {
             continue
         }
         $section[$pair.name] = @(Get-ChildItem -LiteralPath $base -Directory -Force -ErrorAction SilentlyContinue |
-            ForEach-Object { $_.Name } | Sort-Object)
+                ForEach-Object { $_.Name } | Sort-Object)
     }
     return $section
 }
@@ -436,11 +436,11 @@ function Get-ContainmentTempSection {
         $names = @()
         if (Test-Path -LiteralPath $full -PathType Container) {
             $names = @(Get-ChildItem -LiteralPath $full -File -Force -ErrorAction SilentlyContinue |
-                Where-Object { $_.Extension -eq '.exe' -or $_.Extension -eq '.dll' } |
-                ForEach-Object { $_.Name } | Sort-Object)
+                    Where-Object { $_.Extension -eq '.exe' -or $_.Extension -eq '.dll' } |
+                    ForEach-Object { $_.Name } | Sort-Object)
         }
         [void]$records.Add([ordered]@{
-                root = $full
+                root  = $full
                 names = @($names)
                 scope = 'top-level *.exe/*.dll names per temp root (a recursive walk of a real user temp is unbounded, so it is deliberately not attempted)'
             })
@@ -595,7 +595,7 @@ function Compare-ContainmentEnvironmentArea {
         $map = @{}
         foreach ($entry in (Get-ContainmentItems $Value)) {
             $key = ([string](Get-ContainmentField -Record $entry -Name 'name')) + '|' +
-                ([string](Get-ContainmentField -Record $entry -Name 'scope'))
+            ([string](Get-ContainmentField -Record $entry -Name 'scope'))
             $map[$key] = $entry
         }
         return $map
@@ -638,7 +638,7 @@ function Compare-ContainmentRegistryArea {
         $map = @{}
         foreach ($entry in (Get-ContainmentItems (Get-ContainmentField -Record $Value -Name 'values'))) {
             $key = ([string](Get-ContainmentField -Record $entry -Name 'key')) + '|' +
-                ([string](Get-ContainmentField -Record $entry -Name 'name'))
+            ([string](Get-ContainmentField -Record $entry -Name 'name'))
             $map[$key] = $entry
         }
         return $map
@@ -666,7 +666,7 @@ function Compare-ContainmentRegistryArea {
         $map = @{}
         foreach ($entry in (Get-ContainmentItems (Get-ContainmentField -Record $Section -Name 'uninstall'))) {
             $map[[string](Get-ContainmentField -Record $entry -Name 'hive')] =
-                Get-ContainmentItems (Get-ContainmentField -Record $entry -Name 'names')
+            Get-ContainmentItems (Get-ContainmentField -Record $entry -Name 'names')
         }
         return $map
     }
@@ -701,7 +701,7 @@ function Compare-ContainmentToolsArea {
         $map = @{}
         foreach ($entry in (Get-ContainmentItems $Value)) {
             $map[[string](Get-ContainmentField -Record $entry -Name 'name')] =
-                @(Get-ContainmentItems (Get-ContainmentField -Record $entry -Name 'resolved') | ForEach-Object { [string]$_ })
+            @(Get-ContainmentItems (Get-ContainmentField -Record $entry -Name 'resolved') | ForEach-Object { [string]$_ })
         }
         return $map
     }
@@ -945,8 +945,8 @@ function New-ContainmentSelfTestState {
             [ordered]@{ path = 'C:\fixture\.nuget\packages'; exists = $true; entryCount = 12; lastWriteUtc = $stamp }
         )
         appData         = [ordered]@{
-            localAppData     = @('FixtureTool', 'Microsoft')
-            roamingAppData   = @('FixtureConfig')
+            localAppData   = @('FixtureTool', 'Microsoft')
+            roamingAppData = @('FixtureConfig')
         }
         tempExecutables = @(
             [ordered]@{ root = 'C:\fixture\Temp'; names = @('seed.exe'); scope = 'top-level *.exe/*.dll names per temp root' }
@@ -1050,19 +1050,26 @@ function Invoke-ContainmentProbeSelfTest {
 
     $mutations = @(
         @{ name = 'user PATH hash'; area = 'path'; needles = @('path.user')
-            apply = { param($state) $state.path.user.sha256 = Get-ContainmentTextSha256 'C:\fixture\bin;C:\extra' } }
+            apply = { param($state) $state.path.user.sha256 = Get-ContainmentTextSha256 'C:\fixture\bin;C:\extra' } 
+        }
         @{ name = 'process PYTHONPATH hash'; area = 'environment'; needles = @('PYTHONPATH', 'process')
-            apply = { param($state) $state.environment[2].valueSha256 = Get-ContainmentTextSha256 'C:\fixture\pylib;C:\extra' } }
+            apply = { param($state) $state.environment[2].valueSha256 = Get-ContainmentTextSha256 'C:\fixture\pylib;C:\extra' } 
+        }
         @{ name = 'added LocalMachine uninstall subkey'; area = 'registry'; needles = @('LocalMachine', 'Fixture.NewTool')
-            apply = { param($state) $state.registry.uninstall[1].names = @('Fixture.MachineApp', 'Fixture.NewTool') } }
+            apply = { param($state) $state.registry.uninstall[1].names = @('Fixture.MachineApp', 'Fixture.NewTool') } 
+        }
         @{ name = 'added ffmpeg resolution source'; area = 'tools'; needles = @('ffmpeg', 'C:\fixture\new\ffmpeg.exe')
-            apply = { param($state) $state.tools[1].resolved = @('C:\fixture\ffmpeg\ffmpeg.exe', 'C:\fixture\new\ffmpeg.exe') } }
+            apply = { param($state) $state.tools[1].resolved = @('C:\fixture\ffmpeg\ffmpeg.exe', 'C:\fixture\new\ffmpeg.exe') } 
+        }
         @{ name = 'NuGet root entryCount'; area = 'globalRoots'; needles = @('C:\fixture\.nuget\packages', '12 -> 13')
-            apply = { param($state) $state.globalRoots[1].entryCount = 13 } }
+            apply = { param($state) $state.globalRoots[1].entryCount = 13 } 
+        }
         @{ name = 'added LOCALAPPDATA folder'; area = 'appData'; needles = @('localAppData', 'FixtureNewApp')
-            apply = { param($state) $state.appData.localAppData = @('FixtureNewApp', 'FixtureTool', 'Microsoft') } }
+            apply = { param($state) $state.appData.localAppData = @('FixtureNewApp', 'FixtureTool', 'Microsoft') } 
+        }
         @{ name = 'added temp executable'; area = 'tempExecutables'; needles = @('C:\fixture\Temp', 'newtool.exe')
-            apply = { param($state) $state.tempExecutables[0].names = @('newtool.exe', 'seed.exe') } }
+            apply = { param($state) $state.tempExecutables[0].names = @('newtool.exe', 'seed.exe') } 
+        }
     )
     foreach ($mutation in $mutations) {
         $after = New-ContainmentSelfTestState
@@ -1101,7 +1108,7 @@ function Invoke-ContainmentProbeSelfTest {
         '({0}) areas with AllowedRoots recorded, a reloaded JSON capture compares identical to the ' +
         'live record, {1} mutations are each rejected by area and name ({2}), and a lastWriteUtc-only ' +
         'change in the registry values, uninstall inventories and global roots is not a difference.') -f
-        ($expectedAreas -join ', '), $mutations.Count, (($mutations | ForEach-Object { $_.name }) -join ', ')
+    ($expectedAreas -join ', '), $mutations.Count, (($mutations | ForEach-Object { $_.name }) -join ', ')
     Write-Host $summary
 }
 

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Verdicts for the BookNLP analysis desktop-smoke scenarios.
 
@@ -78,13 +78,13 @@ function Invoke-BookAnalysisVerdict {
 
     Add-VerdictFailure -Failed $Failed -Name 'excluded-chapter.inputChapters' `
         -Condition ($null -ne $excluded -and $null -ne $excluded.inputChapters -and
-            [int]$excluded.inputChapters -eq 0)
+        [int]$excluded.inputChapters -eq 0)
     Add-VerdictFailure -Failed $Failed -Name 'excluded-chapter.resultSpans' `
         -Condition ($null -ne $excluded -and $null -ne $excluded.resultSpans -and
-            [int]$excluded.resultSpans -eq 0)
+        [int]$excluded.resultSpans -eq 0)
     Add-VerdictFailure -Failed $Failed -Name 'excluded-chapter.bookTxtContainsExcluded' `
         -Condition ($null -ne $excluded -and $null -ne $excluded.bookTxtContainsExcluded -and
-            -not [bool]$excluded.bookTxtContainsExcluded)
+        -not [bool]$excluded.bookTxtContainsExcluded)
 
     $rowStep = Get-VerdictStep -Steps $workerSteps -Name 'review-rows'
     $reviewRows = if ($null -ne $rowStep) { @($rowStep.rows) } else { @() }
@@ -137,13 +137,13 @@ function Invoke-BookAnalysisEditVerdicts {
     $renamedAfter = Get-VerdictFirst @($afterRenameRows | Where-Object { [string]$_.characterId -eq $renamedId })
 
     $renameApplied = $renameReady -and $null -ne $renamedAfter -and $null -ne $renamedAfter.parsed -and
-        ([string]$renamedAfter.parsed.name -eq $newName)
+    ([string]$renamedAfter.parsed.name -eq $newName)
     $renameCountUnchanged = $renameReady -and $null -ne $renamedBefore -and $null -ne $renamedAfter -and
-        ([int]$renamedBefore.parsed.count -eq [int]$renamedAfter.parsed.count)
+    ([int]$renamedBefore.parsed.count -eq [int]$renamedAfter.parsed.count)
     $renameAliasesUnchanged = $renameReady -and
-        ((Get-VerdictAliasKey $renamedBefore) -eq (Get-VerdictAliasKey $renamedAfter))
+    ((Get-VerdictAliasKey $renamedBefore) -eq (Get-VerdictAliasKey $renamedAfter))
     $renameRankUnchanged = $renameReady -and $null -ne $renamedBefore -and $null -ne $renamedAfter -and
-        ([int]$renamedBefore.parsed.rank -eq [int]$renamedAfter.parsed.rank)
+    ([int]$renamedBefore.parsed.rank -eq [int]$renamedAfter.parsed.rank)
 
     $renameOtherUnchanged = $renameReady
     if ($renameOtherUnchanged) {
@@ -190,10 +190,10 @@ function Invoke-BookAnalysisEditVerdicts {
     $survivorRankBefore = if ($null -ne $survivorBefore -and $null -ne $survivorBefore.parsed) { [int]$survivorBefore.parsed.rank } else { -1 }
     $survivorRankAfter = if ($null -ne $survivorRow -and $null -ne $survivorRow.parsed) { [int]$survivorRow.parsed.rank } else { -1 }
     $rowCountReduced = $mergeReady -and
-        ($beforeMergeRows.Count - $afterMergeRows.Count -eq ($mergedRowIds.Count - 1))
+    ($beforeMergeRows.Count - $afterMergeRows.Count -eq ($mergedRowIds.Count - 1))
     $mergedRowsGone = $mergeReady -and
-        (@($afterMergeRows | Where-Object {
-                ($mergedRowIds -contains [string]$_.characterId) -and ([string]$_.characterId -ne $survivorId) }).Count -eq 0)
+    (@($afterMergeRows | Where-Object {
+            ($mergedRowIds -contains [string]$_.characterId) -and ([string]$_.characterId -ne $survivorId) }).Count -eq 0)
     $countSumPreserved = $mergeReady -and ($survivorCount -eq $memberCountSum)
     $aliasUnionMatched = $mergeReady -and ((Get-VerdictAliasKey $survivorRow) -eq $unionKey)
     $survivorIsSmallestId = $mergeReady -and ($null -ne $survivorRow)
@@ -239,21 +239,21 @@ function Invoke-BookAnalysisEditVerdicts {
     Add-VerdictFailure -Failed $Failed -Name 'review-edits.merge.otherRowsUnchanged' -Condition $mergeOtherUnchanged
 
     $noSelectionEditsDisabled = $null -ne $gatesNoSelection -and
-        $null -ne $gatesNoSelection.renameEnabled -and $null -ne $gatesNoSelection.mergeEnabled -and
-        (-not [bool]$gatesNoSelection.renameEnabled) -and (-not [bool]$gatesNoSelection.mergeEnabled)
+    $null -ne $gatesNoSelection.renameEnabled -and $null -ne $gatesNoSelection.mergeEnabled -and
+    (-not [bool]$gatesNoSelection.renameEnabled) -and (-not [bool]$gatesNoSelection.mergeEnabled)
     $oneSelectedRenameOnly = $null -ne $gatesOneSelected -and
-        $null -ne $gatesOneSelected.renameEnabled -and $null -ne $gatesOneSelected.mergeEnabled -and
-        $null -ne $gatesOneSelected.selectedIds -and
-        ([bool]$gatesOneSelected.renameEnabled) -and (-not [bool]$gatesOneSelected.mergeEnabled) -and
-        (@($gatesOneSelected.selectedIds).Count -eq 1)
+    $null -ne $gatesOneSelected.renameEnabled -and $null -ne $gatesOneSelected.mergeEnabled -and
+    $null -ne $gatesOneSelected.selectedIds -and
+    ([bool]$gatesOneSelected.renameEnabled) -and (-not [bool]$gatesOneSelected.mergeEnabled) -and
+    (@($gatesOneSelected.selectedIds).Count -eq 1)
     $twoSelectedMergeOnly = $null -ne $gatesTwoSelected -and
-        $null -ne $gatesTwoSelected.renameEnabled -and $null -ne $gatesTwoSelected.mergeEnabled -and
-        $null -ne $gatesTwoSelected.selectedIds -and
-        (-not [bool]$gatesTwoSelected.renameEnabled) -and ([bool]$gatesTwoSelected.mergeEnabled) -and
-        (@($gatesTwoSelected.selectedIds).Count -eq 2)
+    $null -ne $gatesTwoSelected.renameEnabled -and $null -ne $gatesTwoSelected.mergeEnabled -and
+    $null -ne $gatesTwoSelected.selectedIds -and
+    (-not [bool]$gatesTwoSelected.renameEnabled) -and ([bool]$gatesTwoSelected.mergeEnabled) -and
+    (@($gatesTwoSelected.selectedIds).Count -eq 2)
     $clearedAfterMerge = $null -ne $gatesAfterMerge -and
-        $null -ne $gatesAfterMerge.renameEnabled -and $null -ne $gatesAfterMerge.mergeEnabled -and
-        (-not [bool]$gatesAfterMerge.renameEnabled) -and (-not [bool]$gatesAfterMerge.mergeEnabled)
+    $null -ne $gatesAfterMerge.renameEnabled -and $null -ne $gatesAfterMerge.mergeEnabled -and
+    (-not [bool]$gatesAfterMerge.renameEnabled) -and (-not [bool]$gatesAfterMerge.mergeEnabled)
     $noRerunAfterEdits = $null -ne $noRerun -and $null -ne $noRerun.workerGone -and [bool]$noRerun.workerGone
 
     Add-VerdictFailure -Failed $Failed -Name 'review-edits.gates.noSelectionEditsDisabled' -Condition $noSelectionEditsDisabled
@@ -278,7 +278,7 @@ function Invoke-AnalysisAssetsVerdict {
             -Condition ($null -ne $worker -and [bool]$worker.ok)
         Add-VerdictFailure -Failed $Failed -Name "$($variant.Tag).failureText" `
             -Condition ($null -ne $step -and $null -ne $step.failureText -and
-                ([string]$step.failureText -match $variant.Pattern))
+            ([string]$step.failureText -match $variant.Pattern))
         Add-VerdictFailure -Failed $Failed -Name "$($variant.Tag).analyzeGated" `
             -Condition ($null -ne $step -and [bool]$step.analyzeGated)
     }

@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Stages the pinned worker bundle into the release folder and verifies it there.
 
@@ -434,7 +434,8 @@ function Invoke-WorkerBundleSelfTest {
         $manifest[$spec.Manifest.SectionName] = [ordered]@{ pythonExePath = "$prefix/python.exe"; pthPath = "$prefix/python312._pth" }
     }
     $manifest.pins = @(foreach ($path in $pinned) {
-            [ordered]@{ path = $path; bytes = (Get-Item "$release/$path").Length; sha256 = Get-BuildSha256 "$release/$path"; what = 'fixture pin' } })
+            [ordered]@{ path = $path; bytes = (Get-Item "$release/$path").Length; sha256 = Get-BuildSha256 "$release/$path"; what = 'fixture pin' } 
+        })
     $json = $manifest | ConvertTo-Json -Depth 6
     Set-Content -LiteralPath "$release/worker-manifest.json" -Value $json -Encoding UTF8
     $staged = $json | ConvertFrom-Json
@@ -453,7 +454,7 @@ function Invoke-WorkerBundleSelfTest {
     $intact = Get-Content -LiteralPath $pin -Raw
     Set-Content -LiteralPath $pin -Value ('Z' + $intact.Substring(1)) -NoNewline -Encoding ASCII
     Assert-Refused 'a corrupted pinned file' `
-        { Assert-WorkerBundlePins -Release $release -Manifest $staged } @($model, $recorded, (Get-BuildSha256 $pin))
+    { Assert-WorkerBundlePins -Release $release -Manifest $staged } @($model, $recorded, (Get-BuildSha256 $pin))
     Set-Content -LiteralPath $pin -Value $intact -NoNewline -Encoding ASCII
 
     # A staged copy that lost a required tree must fail here, not at first run.

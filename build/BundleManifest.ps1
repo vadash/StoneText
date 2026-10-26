@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Records the assembled portable bundle and re-verifies it from the release's own files.
 
@@ -116,9 +116,9 @@ function Get-BundleFileIndex {
     foreach ($file in @(Get-ChildItem -LiteralPath $root -Recurse -File -Force -ErrorAction Stop)) {
         if ($exclude -and $file.FullName.Equals($exclude, [System.StringComparison]::OrdinalIgnoreCase)) { continue }
         $records.Add([pscustomobject]@{
-            path  = (Get-BundleRelativePath -Release $root -Full $file.FullName)
-            bytes = [long]$file.Length
-        })
+                path  = (Get-BundleRelativePath -Release $root -Full $file.FullName)
+                bytes = [long]$file.Length
+            })
     }
     return @($records | Sort-Object -Property path)
 }
@@ -158,15 +158,15 @@ function Get-BundleHostIdentity {
     $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
     $computer = Get-CimInstance -ClassName Win32_ComputerSystem -ErrorAction Stop
     return [ordered]@{
-        os_caption          = [string]$os.Caption
-        os_version          = [string]$os.Version
-        os_build            = [string]$os.BuildNumber
-        os_architecture     = [string]$env:PROCESSOR_ARCHITECTURE
-        processor_count     = [int][System.Environment]::ProcessorCount
-        total_memory_bytes  = [long]$computer.TotalPhysicalMemory
-        is_64bit_process    = [bool][System.Environment]::Is64BitProcess
-        is_64bit_os         = [bool][System.Environment]::Is64BitOperatingSystem
-        powershell_version  = $PSVersionTable.PSVersion.ToString()
+        os_caption         = [string]$os.Caption
+        os_version         = [string]$os.Version
+        os_build           = [string]$os.BuildNumber
+        os_architecture    = [string]$env:PROCESSOR_ARCHITECTURE
+        processor_count    = [int][System.Environment]::ProcessorCount
+        total_memory_bytes = [long]$computer.TotalPhysicalMemory
+        is_64bit_process   = [bool][System.Environment]::Is64BitProcess
+        is_64bit_os        = [bool][System.Environment]::Is64BitOperatingSystem
+        powershell_version = $PSVersionTable.PSVersion.ToString()
     }
 }
 
@@ -196,14 +196,14 @@ function Get-BundleAppSection {
     }
     $frameworkNames = @($frameworks | ForEach-Object { [string]$_.name })
     return [ordered]@{
-        exe                        = $files['StoneText.exe']
-        dll                        = $files['StoneText.dll']
-        runtimeconfig              = $files['StoneText.runtimeconfig.json']
-        target_framework           = [string]$config.runtimeOptions.tfm
-        framework                  = [string]$frameworks[0].name
-        framework_version          = [string]$frameworks[0].version
-        frameworks                 = $frameworkNames
-        pinned_framework_version   = [string]$PublishPin.runtimeVersion
+        exe                      = $files['StoneText.exe']
+        dll                      = $files['StoneText.dll']
+        runtimeconfig            = $files['StoneText.runtimeconfig.json']
+        target_framework         = [string]$config.runtimeOptions.tfm
+        framework                = [string]$frameworks[0].name
+        framework_version        = [string]$frameworks[0].version
+        frameworks               = $frameworkNames
+        pinned_framework_version = [string]$PublishPin.runtimeVersion
     }
 }
 
@@ -232,14 +232,14 @@ function Get-BundleRuntimePinSection {
         $record = Get-BundleFileRecord -Release $Release -Relative $name
         $observed = Get-BundleFileVersion -Path (Get-BundleFullPath -Release $Release -Relative $name)
         $files.Add([ordered]@{
-            name               = $name
-            path               = $record.path
-            bytes              = $record.bytes
-            sha256             = $record.sha256
-            product_version    = $observed
-            version_checked    = [bool]$observed
-            version_matches_pin = if ($observed) { $observed.StartsWith($pinned, [System.StringComparison]::Ordinal) } else { $false }
-        })
+                name                = $name
+                path                = $record.path
+                bytes               = $record.bytes
+                sha256              = $record.sha256
+                product_version     = $observed
+                version_checked     = [bool]$observed
+                version_matches_pin = if ($observed) { $observed.StartsWith($pinned, [System.StringComparison]::Ordinal) } else { $false }
+            })
     }
     if ($files.Count -lt 1) {
         throw "the release ships no .NET host files: $Release"
@@ -292,16 +292,16 @@ function Get-BundleInterpreterSection {
             $pthLines.Add([string]$line)
         }
         $interpreters.Add([ordered]@{
-            name           = $name
-            runtime_path   = $runtimeDirectory
-            distribution   = [string]$section.distribution
-            version        = [string]$section.version
-            python_exe     = $exe
-            pth_path       = $pthRelative
-            pth_lines      = $pthLines
-            pth_sha256     = Get-BuildSha256 $pthFull
-            native_dlls    = @(Get-BundleNativeDlls -Release $Release -RuntimeDirectory $runtimeDirectory)
-        })
+                name         = $name
+                runtime_path = $runtimeDirectory
+                distribution = [string]$section.distribution
+                version      = [string]$section.version
+                python_exe   = $exe
+                pth_path     = $pthRelative
+                pth_lines    = $pthLines
+                pth_sha256   = Get-BuildSha256 $pthFull
+                native_dlls  = @(Get-BundleNativeDlls -Release $Release -RuntimeDirectory $runtimeDirectory)
+            })
     }
     return @($interpreters)
 }
@@ -360,14 +360,14 @@ function Get-BundlePackageSection {
             }
             $digest = Get-BundleRecordDigest -RecordPath $recordFull
             $packages.Add([ordered]@{
-                name          = [string]$entry.distribution
-                version       = [string]$entry.version
-                path          = $distInfo
-                record_path   = $recordRelative
-                record_sha256 = $digest.sha256
-                record_bytes  = $digest.bytes
-                record_entries = $digest.entries
-            })
+                    name           = [string]$entry.distribution
+                    version        = [string]$entry.version
+                    path           = $distInfo
+                    record_path    = $recordRelative
+                    record_sha256  = $digest.sha256
+                    record_bytes   = $digest.bytes
+                    record_entries = $digest.entries
+                })
         }
         $sections[$name] = @($packages | Sort-Object -Property name)
     }
@@ -385,16 +385,16 @@ function Get-BundlePatchSection {
         foreach ($target in @($patch.targets)) {
             $record = Get-BundleFileRecord -Release $Release -Relative ([string]$target.path)
             $targets.Add([ordered]@{
-                path   = $record.path
-                bytes  = $record.bytes
-                sha256 = $record.sha256
-            })
+                    path   = $record.path
+                    bytes  = $record.bytes
+                    sha256 = $record.sha256
+                })
         }
         if ($targets.Count -lt 1) { throw "owned patch $($patch.source) declares no targets." }
         $patches.Add([ordered]@{
-            source  = [string]$patch.source
-            targets = @($targets)
-        })
+                source  = [string]$patch.source
+                targets = @($targets)
+            })
     }
     if ($patches.Count -lt 1) { throw 'worker-manifest.json declares no owned patches.' }
     return @($patches)
@@ -415,11 +415,11 @@ function Get-BundleCheckpointSection {
         if (-not $relative.StartsWith('models/booknlp/', [System.StringComparison]::Ordinal)) { continue }
         $record = Get-BundleFileRecord -Release $Release -Relative $relative
         $checkpoints.Add([ordered]@{
-            name   = [System.IO.Path]::GetFileName($relative)
-            path   = $record.path
-            bytes  = $record.bytes
-            sha256 = $record.sha256
-        })
+                name   = [System.IO.Path]::GetFileName($relative)
+                path   = $record.path
+                bytes  = $record.bytes
+                sha256 = $record.sha256
+            })
         $recorded.Add($relative)
     }
     if ($checkpoints.Count -lt 1) { throw 'worker-manifest.json pins no BookNLP checkpoints.' }
@@ -463,20 +463,20 @@ function Get-BundleHuggingFaceSection {
         foreach ($file in @(Get-ChildItem -LiteralPath $snapshotFull -Recurse -File -Force | Sort-Object -Property FullName)) {
             $record = Get-BundleFileRecord -Release $Release -Relative (Get-BundleRelativePath -Release $Release -Full $file.FullName)
             $files.Add([ordered]@{
-                path   = $record.path
-                name   = $file.Name
-                bytes  = $record.bytes
-                sha256 = $record.sha256
-            })
+                    path   = $record.path
+                    name   = $file.Name
+                    bytes  = $record.bytes
+                    sha256 = $record.sha256
+                })
         }
         if ($files.Count -lt 1) { throw "Hugging Face snapshot $snapshotRelative is empty." }
         $repos.Add([ordered]@{
-            repo      = [string]$repo
-            commit    = [string]$commit
-            refs_path = $refsPath
-            snapshot  = $snapshotRelative
-            files     = @($files)
-        })
+                repo      = [string]$repo
+                commit    = [string]$commit
+                refs_path = $refsPath
+                snapshot  = $snapshotRelative
+                files     = @($files)
+            })
     }
     if ($repos.Count -lt 1) { throw "the Hugging Face cache ships no repositories: $hubRelative" }
     return @($repos)
@@ -499,10 +499,10 @@ function Get-BundleSpacySection {
         # the right size. Every file is hashed, so the model is pinned, not merely measured.
         $record = Get-BundleFileRecord -Release $Release -Relative (Get-BundleRelativePath -Release $Release -Full $file.FullName)
         $records.Add([ordered]@{
-            path   = $record.path
-            bytes  = $record.bytes
-            sha256 = $record.sha256
-        })
+                path   = $record.path
+                bytes  = $record.bytes
+                sha256 = $record.sha256
+            })
     }
     $configRelative = "$relative/config.cfg"
     $config = Get-BundleFileRecord -Release $Release -Relative $configRelative
@@ -542,11 +542,11 @@ function Get-BundleFfmpegSection {
         $relative = "$directory/$($tool.name)"
         $record = Get-BundleFileRecord -Release $Release -Relative $relative
         $tools.Add([ordered]@{
-            name   = [string]$tool.name
-            path   = $record.path
-            bytes  = $record.bytes
-            sha256 = $record.sha256
-        })
+                name   = [string]$tool.name
+                path   = $record.path
+                bytes  = $record.bytes
+                sha256 = $record.sha256
+            })
     }
     if ($tools.Count -lt 1) { throw 'ffmpeg-manifest.json pins no tools.' }
     $ffplay = "$directory/ffplay.exe"
@@ -554,12 +554,12 @@ function Get-BundleFfmpegSection {
         throw "the release ships $ffplay; the bundle carries ffmpeg and ffprobe only."
     }
     return [ordered]@{
-        version         = [string]$FfmpegPin.version
-        directory       = $directory
-        tools           = @($tools | Sort-Object -Property name)
+        version          = [string]$FfmpegPin.version
+        directory        = $directory
+        tools            = @($tools | Sort-Object -Property name)
         required_encoder = [string]$FfmpegPin.required_encoder
         libopus_required = ([string]$FfmpegPin.required_encoder -eq 'libopus')
-        ffplay_present  = $false
+        ffplay_present   = $false
     }
 }
 
@@ -862,18 +862,18 @@ function Get-BundleLayoutSection {
         $canonical = @(Get-BundleCanonicalPthLines -Runtime $name)
         $conforms = Test-BundleCanonicalPthLines -Runtime $name -Lines $lines
         $runtimePth.Add([ordered]@{
-            path    = $path
-            runtime = $name
-            sha256  = [string]$interpreter.pth_sha256
-            lines   = $lines
-        })
+                path    = $path
+                runtime = $name
+                sha256  = [string]$interpreter.pth_sha256
+                lines   = $lines
+            })
         $interpreterPth.Add([ordered]@{
-            name            = $name
-            path            = $path
-            lines           = $lines
-            canonical_lines = $canonical
-            conforms        = $conforms
-        })
+                name            = $name
+                path            = $path
+                lines           = $lines
+                canonical_lines = $canonical
+                conforms        = $conforms
+            })
     }
     $runtimePaths = @($runtimePth | ForEach-Object { [string]$_.path })
 
@@ -882,10 +882,10 @@ function Get-BundleLayoutSection {
         if ($runtimePaths -contains $relative) { continue }
         $coverage = Get-BundlePthCoverage -Release $Release -Relative $relative
         $vendoredPth.Add([ordered]@{
-            path                = $relative
-            packages_root       = [string]$coverage.packages_root
-            recorded_by_package = [bool]$coverage.covered
-        })
+                path                = $relative
+                packages_root       = [string]$coverage.packages_root
+                recorded_by_package = [bool]$coverage.covered
+            })
     }
 
     return [ordered]@{
@@ -1665,24 +1665,26 @@ function Invoke-BundleManifestSelfTest {
             New-FixtureFile $path
         }
         New-FixtureFile "runtime/$name/python312._pth" `
-            ((@('python312.zip', '.', 'packages', "../../workers/$name") -join "`n") + "`n")
+        ((@('python312.zip', '.', 'packages', "../../workers/$name") -join "`n") + "`n")
         # The RECORD is written after the files it describes, exactly as pip does.
         $lines = (New-BundleSelfTestRecordLine -Root "$release/$packages" -Relative 'fixturepkg/__init__.py'),
-            (New-BundleSelfTestRecordLine -Root "$release/$packages" -Relative "$dist/METADATA"), "$dist/RECORD,,"
+        (New-BundleSelfTestRecordLine -Root "$release/$packages" -Relative "$dist/METADATA"), "$dist/RECORD,,"
         New-FixtureFile "$packages/$dist/RECORD" (($lines -join "`n") + "`n")
         $packageMaps[$name] = @{ $dist = @{ distribution = 'fixturepkg'; version = '1.0.0'; path = "$packages/$dist" } }
     }
     # The three manifests the writer consumes, written beside the fixture release.
     $documents = @{
-        'publish.json' = @{ sdkVersion = '10.0.303'; runtimeVersion = '10.0.13'; runtimeIdentifier = 'win-x64'; configuration = 'Release' }
+        'publish.json'         = @{ sdkVersion = '10.0.303'; runtimeVersion = '10.0.13'; runtimeIdentifier = 'win-x64'; configuration = 'Release' }
         'ffmpeg-manifest.json' = @{ version = 'fixture'; staged_path = 'runtime/ffmpeg'; required_encoder = 'libopus'
-            tools = @(@{ name = 'ffmpeg.exe' }, @{ name = 'ffprobe.exe' }) }
+            tools = @(@{ name = 'ffmpeg.exe' }, @{ name = 'ffprobe.exe' }) 
+        }
         'worker-manifest.json' = [ordered]@{
             interpreter = @{ pythonExePath = 'runtime/booknlp/python.exe'; pthPath = 'runtime/booknlp/python312._pth' }
             edge        = @{ pythonExePath = 'runtime/edge/python.exe'; pthPath = 'runtime/edge/python312._pth' }
             packages    = $packageMaps['booknlp']; edgePackages = $packageMaps['edge']
             patches     = @(@{ source = 'build/patches/fixture.py'
-                    targets = @(@{ path = 'runtime/booknlp/packages/fixturepkg/patched.py' }) })
+                    targets           = @(@{ path = 'runtime/booknlp/packages/fixturepkg/patched.py' }) 
+                })
             models      = @{ fixture_checkpoint = @{ path = $checkpoint } }
             spacyModel  = @{ name = 'fixture'; path = 'models/spacy/en_core_web_sm' }
             pins        = @(@{ path = 'runtime/booknlp/python.exe' })
@@ -1701,17 +1703,21 @@ function Invoke-BundleManifestSelfTest {
     $depsFull = Join-Path $release 'StoneText.deps.json'
     $mutations = @(
         @{ name = 'flipped byte in a pinned file'; needles = @('sha256', $checkpoint)
-            apply = { $copy = [byte[]]$checkpointBytes.Clone(); $copy[0] = $copy[0] -bxor 0xFF; [System.IO.File]::WriteAllBytes($checkpointFull, $copy) }
-            revert = { [System.IO.File]::WriteAllBytes($checkpointFull, $checkpointBytes) } }
+            apply  = { $copy = [byte[]]$checkpointBytes.Clone(); $copy[0] = $copy[0] -bxor 0xFF; [System.IO.File]::WriteAllBytes($checkpointFull, $copy) }
+            revert = { [System.IO.File]::WriteAllBytes($checkpointFull, $checkpointBytes) } 
+        }
         @{ name = 'deleted pinned file'; needles = @('missing', $checkpoint)
-            apply = { Remove-Item -LiteralPath $checkpointFull -Force }
-            revert = { [System.IO.File]::WriteAllBytes($checkpointFull, $checkpointBytes) } }
+            apply  = { Remove-Item -LiteralPath $checkpointFull -Force }
+            revert = { [System.IO.File]::WriteAllBytes($checkpointFull, $checkpointBytes) } 
+        }
         @{ name = 'stray __pycache__'; needles = @('__pycache__', 'runtime/edge/packages/fixturepkg/__pycache__')
-            apply = { New-Item -ItemType Directory -Force -Path $pycache | Out-Null }
-            revert = { Remove-Item -LiteralPath $pycache -Recurse -Force } }
+            apply  = { New-Item -ItemType Directory -Force -Path $pycache | Out-Null }
+            revert = { Remove-Item -LiteralPath $pycache -Recurse -Force } 
+        }
         @{ name = 'wrong layout kind'; needles = @('holds a directory there', 'StoneText.deps.json')
-            apply = { Remove-Item -LiteralPath $depsFull -Force; New-Item -ItemType Directory -Force -Path $depsFull | Out-Null }
-            revert = { Remove-Item -LiteralPath $depsFull -Recurse -Force; [System.IO.File]::WriteAllText($depsFull, 'fixture', $utf8) } }
+            apply  = { Remove-Item -LiteralPath $depsFull -Force; New-Item -ItemType Directory -Force -Path $depsFull | Out-Null }
+            revert = { Remove-Item -LiteralPath $depsFull -Recurse -Force; [System.IO.File]::WriteAllText($depsFull, 'fixture', $utf8) } 
+        }
     )
     foreach ($mutation in $mutations) {
         & $mutation.apply

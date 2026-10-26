@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Counts the repository's lines per proof layer and prints the verification-to-product ratio.
 
@@ -169,21 +169,21 @@ function Get-LineCountSummary {
     $baselineVerification = [int]$baseline.layers.seam + [int]$baseline.layers.smokeAndVerdicts
     $baselineProduct = [int]$baseline.layers.product
     return [pscustomobject]@{
-        Layers                = $layers
-        ProductLines          = $layers.product.Lines
-        VerificationLines     = $verification
-        Ratio                 = $verification / $layers.product.Lines
-        SeamLines             = $layers.seam.Lines
-        SeamRatio             = $layers.seam.Lines / $layers.product.Lines
-        BaselineCommit        = [string]$baseline.measured_at
-        BaselineMeasuredOn    = [string]$baseline.measured_on
-        BaselineProduct       = $baselineProduct
-        BaselineVerification  = $baselineVerification
-        BaselineRatio         = $baselineVerification / $baselineProduct
-        BaselineSeamLines     = [int]$baseline.layers.seam
-        BaselineSeamRatio     = [int]$baseline.layers.seam / $baselineProduct
-        ReductionLines        = $baselineVerification - $verification
-        SeamReductionLines    = [int]$baseline.layers.seam - $layers.seam.Lines
+        Layers               = $layers
+        ProductLines         = $layers.product.Lines
+        VerificationLines    = $verification
+        Ratio                = $verification / $layers.product.Lines
+        SeamLines            = $layers.seam.Lines
+        SeamRatio            = $layers.seam.Lines / $layers.product.Lines
+        BaselineCommit       = [string]$baseline.measured_at
+        BaselineMeasuredOn   = [string]$baseline.measured_on
+        BaselineProduct      = $baselineProduct
+        BaselineVerification = $baselineVerification
+        BaselineRatio        = $baselineVerification / $baselineProduct
+        BaselineSeamLines    = [int]$baseline.layers.seam
+        BaselineSeamRatio    = [int]$baseline.layers.seam / $baselineProduct
+        ReductionLines       = $baselineVerification - $verification
+        SeamReductionLines   = [int]$baseline.layers.seam - $layers.seam.Lines
     }
 }
 
@@ -210,18 +210,18 @@ function Write-LineCountReport {
     }
     Write-Host ('  Verification {0} / product {1} = {2}x   baseline {3} ({4}): {5} = {6}x, {7} lines, {8} ratio' -f `
             $summary.VerificationLines.ToString('N0', $invariant), $summary.ProductLines.ToString('N0', $invariant),
-            $summary.Ratio.ToString('F2', $invariant),
-            $summary.BaselineCommit, $summary.BaselineMeasuredOn,
-            $summary.BaselineVerification.ToString('N0', $invariant),
-            $summary.BaselineRatio.ToString('F2', $invariant),
-            (-$summary.ReductionLines).ToString('+#,0;-#,0;0', $invariant),
-            (-($summary.BaselineRatio - $summary.Ratio)).ToString('+0.00;-0.00;0.00', $invariant))
+        $summary.Ratio.ToString('F2', $invariant),
+        $summary.BaselineCommit, $summary.BaselineMeasuredOn,
+        $summary.BaselineVerification.ToString('N0', $invariant),
+        $summary.BaselineRatio.ToString('F2', $invariant),
+        (-$summary.ReductionLines).ToString('+#,0;-#,0;0', $invariant),
+        ( - ($summary.BaselineRatio - $summary.Ratio)).ToString('+0.00;-0.00;0.00', $invariant))
     Write-Host ('  Seam tests alone {0} / {1} = {2}x   baseline {3}x ({4} lines), {5} lines' -f `
             $summary.SeamLines.ToString('N0', $invariant), $summary.ProductLines.ToString('N0', $invariant),
-            $summary.SeamRatio.ToString('F2', $invariant),
-            $summary.BaselineSeamRatio.ToString('F2', $invariant),
-            $summary.BaselineSeamLines.ToString('N0', $invariant),
-            (-$summary.SeamReductionLines).ToString('+#,0;-#,0;0', $invariant))
+        $summary.SeamRatio.ToString('F2', $invariant),
+        $summary.BaselineSeamRatio.ToString('F2', $invariant),
+        $summary.BaselineSeamLines.ToString('N0', $invariant),
+        (-$summary.SeamReductionLines).ToString('+#,0;-#,0;0', $invariant))
     Write-Host '  Reported, never gated: a ratio is not a check, so no value here fails the run.'
 }
 

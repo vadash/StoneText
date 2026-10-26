@@ -25,7 +25,7 @@
 # 'name=hash' strings, so the before/after sets compare without object ordering.
 function Get-BundlePinnedHashSet {
     param($PinnedHashes)
-    if ($null -eq $PinnedHashes) { return ,@() }
+    if ($null -eq $PinnedHashes) { return , @() }
     $entries = @()
     $properties = if ($PinnedHashes -is [System.Collections.IDictionary]) {
         @($PinnedHashes.Keys | ForEach-Object { [pscustomobject]@{ Name = [string]$_; Value = $PinnedHashes[$_] } })
@@ -33,7 +33,7 @@ function Get-BundlePinnedHashSet {
         @($PinnedHashes.PSObject.Properties | ForEach-Object { [pscustomobject]@{ Name = [string]$_.Name; Value = [string]$_.Value } })
     }
     foreach ($entry in $properties) { $entries += ('{0}={1}' -f $entry.Name, [string]$entry.Value) }
-    return ,@($entries | Sort-Object)
+    return , @($entries | Sort-Object)
 }
 
 function Invoke-BundleRelocationVerdict {
@@ -93,12 +93,12 @@ function Invoke-BundleRelocationVerdict {
         -Condition ($null -ne $tree -and $null -ne $tree.changedFileCount -and [int]$tree.changedFileCount -eq 0)
     Add-VerdictFailure -Failed $Failed -Name 'app-tree.fileCountBefore' `
         -Condition ($null -ne $tree -and $null -ne $tree.fileCountBefore -and $null -ne $tree.fileCountAfter -and
-            [int]$tree.fileCountBefore -eq [int]$tree.fileCountAfter)
-    $beforeHashes = if ($null -ne $tree -and $null -ne $tree.pinnedHashes) { Get-BundlePinnedHashSet $tree.pinnedHashes.before } else { ,@() }
-    $afterHashes = if ($null -ne $tree -and $null -ne $tree.pinnedHashes) { Get-BundlePinnedHashSet $tree.pinnedHashes.after } else { ,@() }
+        [int]$tree.fileCountBefore -eq [int]$tree.fileCountAfter)
+    $beforeHashes = if ($null -ne $tree -and $null -ne $tree.pinnedHashes) { Get-BundlePinnedHashSet $tree.pinnedHashes.before } else { , @() }
+    $afterHashes = if ($null -ne $tree -and $null -ne $tree.pinnedHashes) { Get-BundlePinnedHashSet $tree.pinnedHashes.after } else { , @() }
     Add-VerdictFailure -Failed $Failed -Name 'app-tree.pinnedHashes' `
         -Condition ($null -ne $tree -and $null -ne $tree.pinnedHashes -and
-            @($beforeHashes).Count -gt 0 -and ((@($beforeHashes) -join '|') -eq (@($afterHashes) -join '|')))
+        @($beforeHashes).Count -gt 0 -and ((@($beforeHashes) -join '|') -eq (@($afterHashes) -join '|')))
 
     # ---- The relocated runtime stack loads app-locally and never touches the network. ----
     Add-VerdictFailure -Failed $Failed -Name 'runtime-probe.exitCode' `

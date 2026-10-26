@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     One build harness shared by the three build entry points.
 
@@ -53,30 +53,30 @@ function Get-BuildLayout {
     $cache = Join-Path $work 'cache'
     $scratch = Join-Path $work 'scratch'
     return [pscustomobject]@{
-        Repo              = $repo
-        Work              = $work
-        Cache             = $cache
-        Scratch           = $scratch
-        CacheDownloads    = Join-Path $cache 'downloads'
-        CachePip          = Join-Path $cache 'pip'
-        CacheHf           = Join-Path $cache 'hf'
-        CacheNuget        = Join-Path $cache 'nuget'
-        CacheNugetHttp    = Join-Path $cache 'nuget-http'
-        CacheDotnetHome   = Join-Path $cache 'dotnet-home'
-        CachePython       = Join-Path $cache 'python'
-        CacheVendor       = Join-Path $cache 'vendor'
-        CacheVendorEdge   = Join-Path $cache 'vendor-edge'
-        ScratchChecks     = Join-Path $scratch 'checks'
-        ScratchRelease    = Join-Path $scratch 'release'
+        Repo                = $repo
+        Work                = $work
+        Cache               = $cache
+        Scratch             = $scratch
+        CacheDownloads      = Join-Path $cache 'downloads'
+        CachePip            = Join-Path $cache 'pip'
+        CacheHf             = Join-Path $cache 'hf'
+        CacheNuget          = Join-Path $cache 'nuget'
+        CacheNugetHttp      = Join-Path $cache 'nuget-http'
+        CacheDotnetHome     = Join-Path $cache 'dotnet-home'
+        CachePython         = Join-Path $cache 'python'
+        CacheVendor         = Join-Path $cache 'vendor'
+        CacheVendorEdge     = Join-Path $cache 'vendor-edge'
+        ScratchChecks       = Join-Path $scratch 'checks'
+        ScratchRelease      = Join-Path $scratch 'release'
         ScratchWorkerBundle = Join-Path $scratch 'worker-bundle'
-        ScratchSmoke      = Join-Path $scratch 'smoke'
-        ScratchTestRun    = Join-Path $scratch 'test-run'
-        ScratchProbe      = Join-Path $scratch 'probe'
-        ScratchContainment = Join-Path $scratch 'containment'
-        ScratchObj        = Join-Path $scratch 'obj'
-        ScratchBin        = Join-Path $scratch 'bin'
-        ScratchAgent      = Join-Path $scratch 'agent'
-        TempRoot          = Join-Path $scratch 'tmp'
+        ScratchSmoke        = Join-Path $scratch 'smoke'
+        ScratchTestRun      = Join-Path $scratch 'test-run'
+        ScratchProbe        = Join-Path $scratch 'probe'
+        ScratchContainment  = Join-Path $scratch 'containment'
+        ScratchObj          = Join-Path $scratch 'obj'
+        ScratchBin          = Join-Path $scratch 'bin'
+        ScratchAgent        = Join-Path $scratch 'agent'
+        TempRoot            = Join-Path $scratch 'tmp'
     }
 }
 
@@ -274,7 +274,7 @@ function Clear-BuildCache {
 function Initialize-BuildHarness {
     param(
         [Parameter(Mandatory)]
-        [ValidateSet('checks', 'worker-bundle', 'smoke', 'containment')]
+        [ValidateSet('checks', 'worker-bundle', 'smoke', 'containment', 'format', 'hook')]
         [string]$EntryPoint
     )
 
@@ -327,15 +327,15 @@ function Initialize-BuildHarness {
     }
 
     $managed = [ordered]@{
-        TEMP                          = $temp
-        TMP                           = $temp
-        DOTNET_CLI_HOME               = $layout.CacheDotnetHome
+        TEMP                           = $temp
+        TMP                            = $temp
+        DOTNET_CLI_HOME                = $layout.CacheDotnetHome
         DOTNET_BUNDLE_EXTRACT_BASE_DIR = (Join-Path $temp 'dotnet-bundle')
-        NUGET_PACKAGES                = $layout.CacheNuget
-        NUGET_HTTP_CACHE_PATH         = $layout.CacheNugetHttp
-        PIP_CACHE_DIR                 = $layout.CachePip
-        HF_HOME                       = $layout.CacheHf
-        HF_HUB_CACHE                  = (Join-Path $layout.CacheHf 'hub')
+        NUGET_PACKAGES                 = $layout.CacheNuget
+        NUGET_HTTP_CACHE_PATH          = $layout.CacheNugetHttp
+        PIP_CACHE_DIR                  = $layout.CachePip
+        HF_HOME                        = $layout.CacheHf
+        HF_HUB_CACHE                   = (Join-Path $layout.CacheHf 'hub')
     }
     foreach ($name in $managed.Keys) {
         Assert-BuildContained -Name $name -Path $managed[$name] -Cache $layout.Cache -Scratch $layout.Scratch

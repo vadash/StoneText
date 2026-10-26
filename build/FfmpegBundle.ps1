@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Stages the pinned, static, Opus-capable FFmpeg tools into the published application folder.
 
@@ -277,8 +277,8 @@ function Publish-FfmpegStage {
         $destination = Join-Path $staged $tool.name
         Copy-Item -LiteralPath (Join-Path $bin $tool.name) -Destination $destination -Force
         $files += [ordered]@{
-            path = ([string]$pin.staged_path) + '/' + $tool.name
-            bytes = [long](Get-Item -LiteralPath $destination).Length
+            path   = ([string]$pin.staged_path) + '/' + $tool.name
+            bytes  = [long](Get-Item -LiteralPath $destination).Length
             sha256 = Get-BuildSha256 $destination
         }
     }
