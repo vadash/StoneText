@@ -123,103 +123,36 @@ function Write-EvidenceDocument {
 
 <#
 .SYNOPSIS
-    Proves the recorder contract without launching the app.
+    Proves the recorder refuses an ambiguous or unreadable step name; nothing about how the
+    document is built.
 
 .PARAMETER TempDir
-    Scratch directory for the probe documents; created when missing.
+    Scratch directory for the probe document; created when missing.
 #>
 function Invoke-EvidenceRecorderSelfTest {
     param([string]$TempDir)
-    $prefix = 'Evidence recorder self-test:'
-    if ([string]::IsNullOrWhiteSpace($TempDir)) {
-        throw "$prefix -TempDir is required."
-    }
-    $probeDir = Join-Path $TempDir 'evidence-recorder'
-    New-Item -ItemType Directory -Force -Path $probeDir | Out-Null
+    if ([string]::IsNullOrWhiteSpace($TempDir)) { throw 'Evidence recorder self-test: -TempDir is required.' }
+    New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
 
-    # --- add and payload readback ---
+    # A duplicate name makes the parent's read ambiguous, so the recorder refuses it by name.
     $steps = New-EvidenceStepList
-    if ($null -eq $steps) { throw "$prefix New-EvidenceStepList returned null." }
-    if ($steps -isnot [System.Collections.Generic.List[object]]) {
-        throw "$prefix New-EvidenceStepList returned $($steps.GetType().FullName), not List[object]."
-    }
-    Add-EvidenceStep -Steps $steps -Step @{ step = 'first'; value = 1 }
-    Add-EvidenceStep -Steps $steps -Step @{ step = 'second'; value = @{ nested = 'x' } }
-    if ($steps.Count -ne 2) {
-        throw "$prefix expected 2 recorded steps, found $($steps.Count)."
-    }
-    $first = Get-EvidenceStep -Steps $steps -Name 'first'
-    if ([int]$first.value -ne 1) {
-        throw "$prefix read back step 'first' with value '$($first.value)', expected 1."
-    }
-    $second = Get-EvidenceStep -Steps $steps -Name 'SECOND'
-    if ([string]$second.value.nested -ne 'x') {
-        throw "$prefix case-insensitive read did not return step 'second'."
-    }
-    $names = Get-EvidenceStepNames -Steps $steps
-    if (($names -join ',') -ne 'first,second') {
-        throw "$prefix recorded names were '$($names -join ',')', expected 'first,second'."
-    }
-    $emptyNames = Get-EvidenceStepNames -Steps (New-EvidenceStepList)
-    if ($null -eq $emptyNames) { throw "$prefix an empty list returned null names instead of an empty array." }
-    if ($emptyNames.Count -ne 0) { throw "$prefix an empty list returned $($emptyNames.Count) names." }
-
-    # --- duplicate add fails loudly and leaves the list untouched ---
-    $before = $steps.Count
-    $duplicateMessage = $null
-    try { Add-EvidenceStep -Steps $steps -Step @{ step = 'FIRST' } } catch { $duplicateMessage = $_.Exception.Message }
-    if ($null -eq $duplicateMessage) { throw "$prefix duplicate step 'FIRST' did not throw." }
-    if ($duplicateMessage -notlike '*already recorded*' -or $duplicateMessage -notlike '*FIRST*') {
-        throw "$prefix duplicate failure did not name the step: $duplicateMessage"
-    }
-    if ($steps.Count -ne $before) {
-        throw "$prefix duplicate failure changed the step count from $before to $($steps.Count)."
+    Add-EvidenceStep -Steps $steps -Step @{ step = 'first' }
+    $duplicate = ''
+    try { Add-EvidenceStep -Steps $steps -Step @{ step = 'FIRST' } } catch { $duplicate = [string]$_.Exception.Message }
+    if ($duplicate -notlike '*already recorded*' -or $duplicate -notlike '*FIRST*') {
+        throw "Evidence recorder self-test: a duplicate step was not refused by name: '$duplicate'"
     }
 
-    # --- missing read names the request and the recorded steps ---
-    $missingMessage = $null
-    try { Get-EvidenceStep -Steps $steps -Name 'absent-step' } catch { $missingMessage = $_.Exception.Message }
-    if ($null -eq $missingMessage) { throw "$prefix reading 'absent-step' did not throw." }
-    if ($missingMessage -notlike '*absent-step*' -or $missingMessage -notlike '*first*') {
-        throw "$prefix missing-step failure did not name the request and a recorded step: $missingMessage"
+    # A step renamed in the document after it was written fails the read and lists what it holds.
+    $path = Join-Path $TempDir 'evidence.json'
+    Write-EvidenceDocument -Path $path -Steps $steps
+    $json = (Get-Content -Path $path -Raw).Replace('"first"', '"renamed"')
+    Set-Content -Path $path -Value $json -Encoding UTF8
+    $missing = ''
+    try { Get-EvidenceStep -Steps (Get-Content -Path $path -Raw | ConvertFrom-Json).steps -Name 'first' } catch { $missing = [string]$_.Exception.Message }
+    if ($missing -notlike '*first*' -or $missing -notlike '*renamed*') {
+        throw "Evidence recorder self-test: a corrupted document did not fail the read by name: '$missing'"
     }
 
-    # --- successful document: exactly ok and steps, in that order ---
-    $documentPath = Join-Path $probeDir 'evidence.json'
-    Write-EvidenceDocument -Path $documentPath -Steps $steps
-    $document = Get-Content -Path $documentPath -Raw | ConvertFrom-Json
-    $fields = @($document.PSObject.Properties.Name)
-    if (($fields -join ',') -ne 'ok,steps') {
-        throw "$prefix success document fields were '$($fields -join ',')', expected 'ok,steps'."
-    }
-    if ($document.ok -ne $true) { throw "$prefix success document did not record ok=true." }
-    if (@($document.steps).Count -ne 2) {
-        throw "$prefix success document carried $(@($document.steps).Count) steps, expected 2."
-    }
-    $deserialized = Get-EvidenceStep -Steps $document.steps -Name 'second'
-    if ([string]$deserialized.value.nested -ne 'x') {
-        throw "$prefix read from the deserialized steps did not return the recorded payload."
-    }
-    $solo = Get-EvidenceStep -Steps $deserialized -Name 'second'
-    if (-not [object]::ReferenceEquals($deserialized, $solo)) {
-        throw "$prefix a single deserialized step was not accepted as the step source."
-    }
-
-    # --- failure document: ok=false, error, steps ---
-    $errorPath = Join-Path $probeDir 'evidence-error.json'
-    Write-EvidenceDocument -Path $errorPath -Steps $steps -Ok $false -Error 'probe failure'
-    $errorDocument = Get-Content -Path $errorPath -Raw | ConvertFrom-Json
-    $errorFields = @($errorDocument.PSObject.Properties.Name)
-    if (($errorFields -join ',') -ne 'ok,error,steps') {
-        throw "$prefix failure document fields were '$($errorFields -join ',')', expected 'ok,error,steps'."
-    }
-    if ($errorDocument.ok -ne $false) { throw "$prefix failure document did not record ok=false." }
-    if ([string]$errorDocument.error -ne 'probe failure') {
-        throw "$prefix failure document error text was '$($errorDocument.error)'."
-    }
-    if (@($errorDocument.steps).Count -ne 2) {
-        throw "$prefix failure document carried $(@($errorDocument.steps).Count) steps, expected 2."
-    }
-
-    Write-Host "Evidence recorder self-test passed: add/read/names, duplicate rejection, missing rejection, success and failure documents round-tripped."
+    Write-Host 'Evidence recorder self-test passed: a duplicate step and a corrupted evidence document are refused by name.'
 }

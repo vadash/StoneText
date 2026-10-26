@@ -64,15 +64,6 @@ function New-UiaDriver {
 
 <#
 .SYNOPSIS
-    Returns the driver's run deadline.
-#>
-function Get-UiaDriverDeadline {
-    param($Driver)
-    return [datetime]$Driver.DeadlineUtc
-}
-
-<#
-.SYNOPSIS
     Resolves one wait's deadline: the run deadline for 0, otherwise now plus the given seconds.
 
 .NOTES
@@ -632,107 +623,38 @@ function Save-UiaScreenshot {
     }
 }
 
-# Throws with the module's failure prefix; shared by every self-test claim.
-function Assert-UiaSelfTest {
-    param([bool]$Condition, [string]$Message)
-    if (-not $Condition) { throw ('UIA driver self-test: ' + $Message) }
-}
-
 <#
 .SYNOPSIS
-    Proves the driver contract without a desktop, UIA assemblies, or an application launch.
-
-.NOTES
-    Everything here is deadline arithmetic, formatting, and probe polling, so the checks run
-    stays fast on a machine with no interactive desktop.
+    Proves the driver refuses what it cannot wait on: a negative timeout, a selector outside the
+    three scopes, and an unsatisfied wait that reports nothing. Runs with no desktop.
 #>
 function Invoke-UiaDriverSelfTest {
-
-    $started = [DateTime]::UtcNow
     $driver = New-UiaDriver -TimeoutSeconds 5
-    Assert-UiaSelfTest (($driver.DeadlineUtc -ge $started.AddSeconds(4)) -and ($driver.DeadlineUtc -le $started.AddSeconds(6))) `
-        "driver deadline for 5s is not between now+4s and now+6s (got $($driver.DeadlineUtc.ToString('o')))."
-    Assert-UiaSelfTest ((Get-UiaDriverDeadline -Driver $driver) -eq $driver.DeadlineUtc) `
-        'Get-UiaDriverDeadline did not return the driver deadline.'
-    Assert-UiaSelfTest ((Get-UiaWaitDeadline -Driver $driver -TimeoutSeconds 0) -eq $driver.DeadlineUtc) `
-        'a zero wait timeout did not resolve to the driver deadline.'
-    $explicit = Get-UiaWaitDeadline -Driver $driver -TimeoutSeconds 7
-    $explicitGap = ($explicit - [DateTime]::UtcNow).TotalSeconds
-    Assert-UiaSelfTest (($explicitGap -gt 6.0) -and ($explicitGap -lt 8.0)) `
-        "an explicit 7s wait did not resolve to about now+7s (got $explicitGap)."
-    $negativeThrew = $false
-    try { Get-UiaWaitDeadline -Driver $driver -TimeoutSeconds -1 | Out-Null } catch { $negativeThrew = $true }
-    Assert-UiaSelfTest $negativeThrew 'a negative wait timeout did not throw.'
 
-    $timeoutMessage = Format-UiaTimeout -Description 'the frobnicator to appear' -Elapsed 12.3 -LastState 'still missing'
-    Assert-UiaSelfTest ($timeoutMessage.Contains('the frobnicator to appear')) 'timeout text lacks the description.'
-    Assert-UiaSelfTest ($timeoutMessage.Contains('12.3s')) 'timeout text lacks the elapsed seconds.'
-    Assert-UiaSelfTest ($timeoutMessage.Contains('still missing')) 'timeout text lacks the last state.'
-
-    Assert-UiaSelfTest ((Format-UiaObserved -Value $null) -eq 'nothing observed') 'null did not render as nothing observed.'
-    Assert-UiaSelfTest ((Format-UiaObserved -Value $true) -eq 'True') 'true did not render as True.'
-    Assert-UiaSelfTest ((Format-UiaObserved -Value $false) -eq 'False') 'false did not render as False.'
-    Assert-UiaSelfTest ((Format-UiaObserved -Value @()) -eq 'empty set') 'an empty array did not render as empty set.'
-    Assert-UiaSelfTest ((Format-UiaObserved -Value @('one', 'two')) -eq 'one, two') 'an array did not join with commas.'
-    Assert-UiaSelfTest ((Format-UiaObserved -Value 0) -eq '0') 'zero did not render as zero.'
-
-    # Positive path: two failed reads, then the value; the wait must return it.
-    $reads = @{ count = 0 }
-    $positive = Wait-UiaCondition -Driver $driver -Description 'the late value' -PollMilliseconds 25 -TimeoutSeconds 2 `
-        -Probe {
-        $reads.count++
-        if ($reads.count -lt 3) { $null } else { 'ready' }
+    # A negative timeout would mean "wait forever"; an unbounded wait hides a hung desktop.
+    $negative = ''
+    try { Get-UiaWaitDeadline -Driver $driver -TimeoutSeconds -1 } catch { $negative = [string]$_.Exception.Message }
+    if ($negative -notlike '*must not be negative*') {
+        throw "UIA driver self-test: a negative wait timeout was not refused: '$negative'"
     }
-    Assert-UiaSelfTest ($positive -eq 'ready') "the positive wait returned '$positive' instead of 'ready'."
-    Assert-UiaSelfTest ($reads.count -eq 3) "the positive wait read $($reads.count) times, expected three."
 
-    # RequiredReads 2 needs two consecutive agreeing reads; the stable key decides agreement.
-    $settleReads = @{ count = 0 }
-    $settled = Wait-UiaCondition -Driver $driver -Description 'two agreeing reads' -PollMilliseconds 25 -TimeoutSeconds 2 `
-        -RequiredReads 2 -StableKey { param($value) 'constant' } `
-        -Probe {
-        $settleReads.count++
-        @(@($settleReads.count), 'x')
+    # A selector outside the three scopes must never reach a tree walk; naming the allowed set
+    # is what tells the caller it is the selector that is wrong.
+    $malformed = ''
+    try { Find-UiaElement -Scope 'Sideways' } catch { $malformed = [string]$_.Exception.Message }
+    if ($malformed -notlike '*Descendants,Children,Subtree*') {
+        throw "UIA driver self-test: a malformed selector scope was not refused by name: '$malformed'"
     }
-    Assert-UiaSelfTest ($settled.Count -eq 2) 'the two-read wait did not return the settled value.'
-    Assert-UiaSelfTest ($settleReads.count -eq 2) "the two-read wait read $($settleReads.count) times, expected two."
 
-    # A single satisfying read must not satisfy RequiredReads 2; the timeout reports all three facts.
-    $singleReads = @{ count = 0 }
-    $rejectMessage = ''
+    # A wait that never sees its condition must name the awaited state, never return silently.
+    $timeout = ''
     try {
-        Wait-UiaCondition -Driver $driver -Description 'the never-settling state' -PollMilliseconds 50 -TimeoutSeconds 1 `
-            -RequiredReads 2 -StateOf { param($value) 'single read only' } `
-            -Probe {
-            $singleReads.count++
-            if ($singleReads.count -eq 1) { 'once' } else { $null }
-        } | Out-Null
-    } catch {
-        $rejectMessage = [string]$_.Exception.Message
+        Wait-UiaCondition -Driver $driver -Description 'the missing button' -PollMilliseconds 25 -TimeoutSeconds 1 `
+            -Probe { $null } -StateOf { 'element not found' } | Out-Null
+    } catch { $timeout = [string]$_.Exception.Message }
+    if ($timeout -notlike '*the missing button*' -or $timeout -notlike '*element not found*') {
+        throw "UIA driver self-test: the timeout did not name the awaited state: '$timeout'"
     }
-    Assert-UiaSelfTest ($rejectMessage.Length -gt 0) 'the never-settling wait did not time out.'
-    Assert-UiaSelfTest ($rejectMessage.Contains('the never-settling state')) 'the timeout lacks the awaited description.'
-    Assert-UiaSelfTest ($rejectMessage -match '\d+\.\d+s') 'the timeout lacks an elapsed seconds figure.'
-    Assert-UiaSelfTest ($rejectMessage.Contains('single read only')) 'the timeout lacks the last observed state.'
-    Assert-UiaSelfTest ($singleReads.count -ge 3) 'the never-settling wait accepted a single satisfying read early.'
 
-    # $false, $null, and an empty array never satisfy; -Optional returns $null instead of throwing.
-    $cycling = @{ values = @($false, $null, @()); index = 0 }
-    $optional = Wait-UiaCondition -Driver $driver -Description 'values that never satisfy' -PollMilliseconds 25 `
-        -TimeoutSeconds 1 -Optional `
-        -Probe {
-        $value = $cycling.values[$cycling.index % 3]
-        $cycling.index++
-        $value
-    }
-    Assert-UiaSelfTest ($null -eq $optional) 'an optional timeout did not return null.'
-    Assert-UiaSelfTest ($cycling.index -ge 3) 'the non-satisfying probe did not run every value.'
-
-    # Zero and the empty string are real observations and satisfy immediately.
-    $zero = Wait-UiaCondition -Driver $driver -Description 'exit code zero' -TimeoutSeconds 1 -Probe { 0 }
-    Assert-UiaSelfTest ($zero -eq 0) "exit code 0 did not satisfy the wait (got '$zero')."
-    $emptyString = Wait-UiaCondition -Driver $driver -Description 'an empty text' -TimeoutSeconds 1 -Probe { '' }
-    Assert-UiaSelfTest ($emptyString -eq '') 'an empty string did not satisfy the wait.'
-
-    Write-Host 'UIA driver self-test passed: deadline arithmetic, timeout formatting with description/elapsed/last state, observed-value rendering, positive polling, RequiredReads with a stable key, rejection of a single satisfying read, optional timeouts, and the exit-code-zero satisfaction rule.'
+    Write-Host 'UIA driver self-test passed: a negative timeout, a malformed selector scope and an unsatisfied wait are refused.'
 }

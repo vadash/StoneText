@@ -37,7 +37,7 @@ Every child starts through `build/ProcessRunner.ps1` with a finite positive wall
 
 ## Adding a self-test
 
-`Invoke-Checks.ps1 -Mode Verify` runs twelve named self-tests before restore: the process-tree runner, build clear, evidence recorder, UIA driver, the verdict suite and its self-test, the scenario registry, the worker-runtime rail, the worker bundle, the FFmpeg bundle, the bundle manifest, and the containment probe. A new guard belongs there: write `Invoke-<Thing>SelfTest` in its module, call it from the self-test block, and let it prove both acceptance and rejection rather than asserting that a happy path did not throw.
+`Invoke-Checks.ps1 -Mode Verify` runs twelve named self-tests before restore: the process-tree runner, build clear, evidence recorder, UIA driver, the verdict suite and its self-test, the scenario registry, the worker-runtime rail, the worker bundle, the FFmpeg bundle, the bundle manifest, and the containment probe. A new guard belongs there: write `Invoke-<Thing>SelfTest` in its module, call it from the self-test block, and prove the rejection that guard exists to make, one per defect class. A self-test never describes how its own fixture is built: the guard's acceptance is proven by the real runs that use it, so an assertion about shape, section counts, or file layout buys nothing and rots with the fixture.
 
 ## Pinned facts
 

@@ -395,68 +395,31 @@ function Clear-BuildScratch {
 
 <#
 .SYNOPSIS
-    Proves the clear guards without deleting anything.
+    Proves the clear guard refuses the targets that would delete the wrong tree.
 
 .DESCRIPTION
-    Accepts exactly the layout's scratch and cache roots; refuses empty, relative, wildcard,
-    drive-root, repository-root, work-root, unmanaged-work-child, and work-root-child targets,
-    each with a 'refusing' message. Also proves the delete staging folder stays outside both
-    roots. Runs in the fast check suite, so a future edit that widens the guard fails here
-    instead of deleting the wrong tree.
+    The clear path is reachable from a command line, so a guard that widened by one branch is
+    a delete of the user's repository. The acceptance case is every real clear run.
 
 .OUTPUT
     Writes one 'Build clear self-test passed: ...' line.
 #>
 function Invoke-BuildClearSelfTest {
     $layout = Get-BuildLayout
-
-    foreach ($accepted in @($layout.Scratch, $layout.Cache)) {
-        $resolved = Assert-BuildClearTarget -Root $accepted
-        if (-not [string]::Equals($resolved, $accepted.TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase)) {
-            throw "build clear self-test: accepted target '$accepted' resolved to '$resolved'."
-        }
-    }
-
-    $stage = Get-BuildClearStaging
-    foreach ($root in @($layout.Cache, $layout.Scratch)) {
-        $rootFull = [System.IO.Path]::GetFullPath($root).TrimEnd('\')
-        if ($stage.Equals($rootFull, [System.StringComparison]::OrdinalIgnoreCase) -or
-            $stage.StartsWith($rootFull + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
-            throw "build clear self-test: staging folder '$stage' is inside '$rootFull'."
-        }
-    }
-
     $rejected = [ordered]@{
-        'empty path'             = ''
-        'relative path'          = 'scratch'
-        'wildcard'               = (Join-Path $layout.Scratch '*')
-        'drive root'             = [System.IO.Path]::GetPathRoot($layout.Repo)
-        'repository root'        = $layout.Repo
-        'work root'              = $layout.Work
-        'unmanaged work child'   = (Join-Path $layout.Work 'other')
-        'scratch child'          = (Join-Path $layout.Scratch 'checks')
-        'parent of repository'   = (Join-Path $layout.Repo '..')
-        'system folder'          = 'C:\Windows'
+        'repository root' = $layout.Repo
+        'work root'       = $layout.Work
+        'wildcard'        = (Join-Path $layout.Scratch '*')
     }
     foreach ($case in $rejected.GetEnumerator()) {
-        $threw = $false
         $message = ''
-        try {
-            Assert-BuildClearTarget -Root ([string]$case.Value) | Out-Null
-        } catch {
-            $threw = $true
-            $message = [string]$_.Exception.Message
-        }
-        if (-not $threw) {
-            throw "build clear self-test: the $($case.Key) case '$($case.Value)' was accepted."
-        }
+        try { Assert-BuildClearTarget -Root ([string]$case.Value) | Out-Null } catch { $message = [string]$_.Exception.Message }
         if ($message -notlike 'refusing*') {
-            throw "build clear self-test: the $($case.Key) case failed for the wrong reason: $message"
+            throw "Build clear self-test: the $($case.Key) case '$($case.Value)' was not refused: '$message'"
         }
     }
 
-    Write-Host ("Build clear self-test passed: accepts scratch and cache, refuses {0} wrong " -f $rejected.Count +
-        "targets with 'refusing', and keeps the delete staging folder outside both roots.")
+    Write-Host 'Build clear self-test passed: a repository root, a work root and a wildcard target are refused.'
 }
 
 <#

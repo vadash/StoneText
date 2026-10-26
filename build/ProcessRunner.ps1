@@ -262,53 +262,38 @@ function Invoke-TreeProcess {
 
 <#
 .SYNOPSIS
-    Deadline and whole-tree reaping proof: a fixture child spawns a grandchild, the deadline
-    fires, and both must be gone. Throws when the runner leaves anything alive.
+    Proves the deadline refuses to let a result through and that it reaps the whole tree: a
+    fixture child starts a grandchild, the deadline fires, and both must be gone.
 #>
 function Invoke-TreeRunnerSelfTest {
-    $probeDir = Join-Path ([System.IO.Path]::GetTempPath()) ("tree-runner-selftest-" + [Guid]::NewGuid().ToString('N'))
+    $probeDir = Join-Path ([System.IO.Path]::GetTempPath()) ('tree-runner-' + [Guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $probeDir | Out-Null
     $childScript = Join-Path $probeDir 'child.cmd'
-    # The child starts a grandchild (another cmd that sleeps 60s), then sleeps itself.
     Set-Content -Path $childScript -Value "start /b cmd /c ping -n 60 127.0.0.1 > NUL`r`nping -n 60 127.0.0.1 > NUL" -Encoding ASCII
 
     $handle = Start-TreeProcess -FilePath 'cmd.exe' -ArgumentList @('/c', $childScript) -DeadlineSeconds 3
     $childPid = $handle.Process.Id
-
-    # Wait for the grandchild to exist before the deadline fires.
-    $grandchildPid = $null
-    $probeDeadline = [DateTime]::UtcNow.AddSeconds(10)
-    while ([DateTime]::UtcNow -lt $probeDeadline) {
-        Start-Sleep -Milliseconds 200
-        $grandchild = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $childPid" | Where-Object { $_.Name -ieq 'cmd.exe' })
-        if ($grandchild.Count -ge 1) { $grandchildPid = [int]$grandchild[0].ProcessId; break }
-    }
-    if (-not $grandchildPid) {
-        Stop-TreeHandle $handle
-        throw 'Tree runner self-test: the fixture grandchild never appeared; the probe cannot prove tree reaping.'
-    }
-
-    $threwDeadline = $false
-    try {
-        Wait-TreeProcess -Handle $handle | Out-Null
-    }
-    catch {
-        if ($_.Exception.Message -like 'DEADLINE EXPIRED*') { $threwDeadline = $true } else { throw }
-    }
-    if (-not $threwDeadline) { throw 'Tree runner self-test: the deadline expiry did not fail the wait as a named deadline failure.' }
-
-    $reapDeadline = [DateTime]::UtcNow.AddSeconds(15)
-    while ([DateTime]::UtcNow -lt $reapDeadline) {
-        $childAlive = $null -ne (Get-Process -Id $childPid -ErrorAction SilentlyContinue)
-        $grandchildAlive = $null -ne (Get-Process -Id $grandchildPid -ErrorAction SilentlyContinue)
-        if (-not $childAlive -and -not $grandchildAlive) {
-            Remove-Item $probeDir -Recurse -Force -ErrorAction SilentlyContinue
-            Write-Host "Tree runner self-test passed: deadline fired for child $childPid; child and grandchild $grandchildPid were reaped."
-            return
-        }
+    $pids = @($childPid)
+    # The grandchild must exist before the deadline fires, or the proof covers one process only.
+    for ($i = 0; $i -lt 20 -and $pids.Count -eq 1; $i++) {
         Start-Sleep -Milliseconds 250
+        $children = @(Get-CimInstance Win32_Process -Filter "ParentProcessId = $childPid" -ErrorAction SilentlyContinue)
+        $pids = @($childPid) + @($children | ForEach-Object { [int]$_.ProcessId })
     }
-    throw "Tree runner self-test FAILED: child $childPid or grandchild $grandchildPid survived the deadline kill."
+    if ($pids.Count -eq 1) {
+        Stop-TreeHandle $handle
+        throw 'Tree runner self-test: the fixture grandchild never appeared, so tree reaping is unproven.'
+    }
+
+    # Expiry must be a named failure: a wait that returns a result here has lost the bound.
+    $deadline = ''
+    try { Wait-TreeProcess -Handle $handle | Out-Null } catch { $deadline = [string]$_.Exception.Message }
+    if ($deadline -notlike 'DEADLINE EXPIRED*') { throw "Tree runner self-test: the deadline did not fail the wait: '$deadline'" }
+
+    for ($i = 0; $i -lt 60 -and (Get-Process -Id $pids -ErrorAction SilentlyContinue); $i++) { Start-Sleep -Milliseconds 250 }
+    Remove-Item $probeDir -Recurse -Force -ErrorAction SilentlyContinue
+    if (Get-Process -Id $pids -ErrorAction SilentlyContinue) { throw "Tree runner self-test: $($pids -join ', ') survived the deadline kill." }
+    Write-Host "Tree runner self-test passed: the deadline failed the wait and reaped processes $($pids -join ', ')."
 }
 
 function Stop-TreeHandle {
