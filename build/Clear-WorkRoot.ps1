@@ -23,10 +23,10 @@
     Confirms the cache clear named by -IncludeCache.
 
 .EXAMPLE
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Clear-WorkRoot.ps1
+    pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Clear-WorkRoot.ps1
 
 .EXAMPLE
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Clear-WorkRoot.ps1 -IncludeCache -Force
+    pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Clear-WorkRoot.ps1 -IncludeCache -Force
 #>
 [CmdletBinding()]
 param(

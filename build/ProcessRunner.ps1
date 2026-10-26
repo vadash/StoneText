@@ -13,7 +13,8 @@
 #>
 
 if (-not ('StoneText.Build.TreeJob' -as [type])) {
-    # C# 5 syntax: the PowerShell 5.1 CodeDom provider compiles nothing newer.
+    # PowerShell 7 compiles this in memory through Roslyn, so the source form is free to be
+    # whatever reads best; the declarations stay C# 5 shapes because they are interop structs.
     Add-Type -TypeDefinition @"
 using System;
 using System.Runtime.InteropServices;

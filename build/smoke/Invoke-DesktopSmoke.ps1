@@ -80,10 +80,10 @@
     desktop or launching the application.
 
 .EXAMPLE
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/smoke/Invoke-DesktopSmoke.ps1 -ListScenarios
+    pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/smoke/Invoke-DesktopSmoke.ps1 -ListScenarios
 
 .EXAMPLE
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/smoke/Invoke-DesktopSmoke.ps1 -Scenario All
+    pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/smoke/Invoke-DesktopSmoke.ps1 -Scenario All
 #>
 [CmdletBinding()]
 param(
@@ -99,8 +99,8 @@ $ErrorActionPreference = 'Stop'
 
 # The harness sets every tool environment variable before anything runs, creates the scratch
 # layout, and loads the one bounded process runner. Its temp dir is already redirected when the
-# Add-Type block below compiles C# through csc.exe, and every child started later inherits it;
-# worker mode re-runs this whole script, so the worker's own Add-Type calls are contained too.
+# Add-Type blocks below compile, and every child started later inherits it; worker mode re-runs
+# this whole script, so the worker's own Add-Type calls are contained too.
 . (Join-Path (Split-Path -Parent $PSScriptRoot) 'BuildHarness.ps1')
 . (Join-Path $PSScriptRoot 'ScenarioRegistry.ps1')
 
@@ -212,7 +212,9 @@ function Invoke-WorkerOnDesktop {
     # starts; the worker re-validates the decoded job at its own boundary.
     Assert-SmokeWorkerJob -Job $WorkerArgs -Stage parent | Out-Null
     $encoded = [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes(($WorkerArgs | ConvertTo-Json -Depth 4 -Compress)))
-    $powershell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+    # The worker is a child process because it must run on the isolated desktop, so it starts
+    # from this host's own executable rather than a version-specific path.
+    $powershell = Get-PowerShellHostPath
     $arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$workerScript`" -Worker -WorkerJson $encoded"
     $handles = [StoneTextSmoke.Launcher]::StartOnDesktop(
         $DesktopName, $powershell, $arguments, $SmokeRoot,

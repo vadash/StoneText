@@ -18,7 +18,7 @@
     a hook that loads it on every commit costs more than it saves.
 
 .EXAMPLE
-    The hook, as git invokes it: powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/HookPreCommit.ps1
+    The hook, as git invokes it: pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/HookPreCommit.ps1
 #>
 [CmdletBinding()]
 param()

@@ -17,7 +17,7 @@
     Confirms the cost named above.
 
 .EXAMPLE
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Clear-WorkCache.ps1 -Force
+    pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Clear-WorkCache.ps1 -Force
 #>
 [CmdletBinding()]
 param(

@@ -24,7 +24,7 @@
     -Force clears it too, which re-downloads everything on the next run.
 
 .EXAMPLE
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Checks.ps1 -Mode Verify
+    pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Checks.ps1 -Mode Verify
 #>
 [CmdletBinding()]
 param(
@@ -99,6 +99,8 @@ if ($Mode -ne 'Publish') {
     # Permanent deadline proof: a fixture child/grandchild must die with the runner's deadline.
     Invoke-Step 'process-tree-runner-selftest' { Invoke-TreeRunnerSelfTest }
     Invoke-Step 'build-clear-selftest' { Invoke-BuildClearSelfTest }
+    Invoke-Step 'build-harness-selftest' { Invoke-BuildHarnessSelfTest -TempDir $paths.Temp }
+    Invoke-Step 'build-parts-selftest' { Invoke-BuildPartsSelfTest -TempDir $paths.Temp }
     Invoke-Step 'evidence-recorder-selftest' { Invoke-EvidenceRecorderSelfTest -TempDir $paths.Temp }
     Invoke-Step 'uia-driver-selftest' { Invoke-UiaDriverSelfTest }
     Invoke-Step 'verdict-suite' { Invoke-VerdictSuite -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }

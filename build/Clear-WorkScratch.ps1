@@ -13,7 +13,7 @@
     interpreter stay untouched. Use build/Clear-WorkCache.ps1 for those.
 
 .EXAMPLE
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Clear-WorkScratch.ps1
+    pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Clear-WorkScratch.ps1
 #>
 [CmdletBinding()]
 param()

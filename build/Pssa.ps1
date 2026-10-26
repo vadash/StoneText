@@ -269,12 +269,9 @@ function Get-RepoRelativePath {
         [Parameter(Mandatory)] [string]$Path
     )
 
-    # .NET Framework (Windows PowerShell 5.1) has no Path.GetRelativePath, and the files this
-    # reports on are always inside the repository the caller named.
-    $prefix = $Repo.TrimEnd('\') + '\'
-    $full = [System.IO.Path]::GetFullPath($Path)
-    $relative = if ($full.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase)) { $full.Substring($prefix.Length) }
-    else { $full }
+    # The files this reports on are always inside the repository the caller named, and the
+    # reported form uses forward slashes so a finding reads the same as a git path.
+    $relative = [System.IO.Path]::GetRelativePath($Repo, [System.IO.Path]::GetFullPath($Path))
     return $relative -replace '\\', '/'
 }
 

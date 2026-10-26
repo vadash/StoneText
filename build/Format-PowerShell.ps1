@@ -12,7 +12,7 @@
     installs anything machine-wide.
 
 .EXAMPLE
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Format-PowerShell.ps1
+    pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Format-PowerShell.ps1
 #>
 [CmdletBinding()]
 param(

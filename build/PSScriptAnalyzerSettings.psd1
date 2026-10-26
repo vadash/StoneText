@@ -74,10 +74,12 @@
             Enable = $true
         }
 
-        # The scripts must keep running under Windows PowerShell 5.1 until the move to 7.
+        # The build tree runs on PowerShell 7.4 or later only; build/BuildHarness.ps1 refuses
+        # any other host by name. The floor is the oldest host the scripts must run on, so a
+        # 7-only form a newer host added stays visible here instead of in a colleague's run.
         PSUseCompatibleSyntax      = @{
             Enable         = $true
-            TargetVersions = @('5.1')
+            TargetVersions = @('7.4')
         }
 
         PSUseCompatibleCommands    = @{

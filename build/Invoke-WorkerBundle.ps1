@@ -38,7 +38,7 @@
     rebuilds from the cached downloads.
 
 .EXAMPLE
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-WorkerBundle.ps1
+    pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-WorkerBundle.ps1
 #>
 [CmdletBinding()]
 param(

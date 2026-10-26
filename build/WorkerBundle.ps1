@@ -335,7 +335,7 @@ function Publish-WorkerBundleStage {
         $bundleOut = Join-Path $TempDir 'worker-bundle.out'
         $bundleErr = Join-Path $TempDir 'worker-bundle.err'
         Write-Host "==> worker-bundle (missing runtime at $($missing[0]))"
-        $bundleBuild = Invoke-TreeProcess -FilePath 'powershell.exe' -ArgumentList @(
+        $bundleBuild = Invoke-TreeProcess -FilePath (Get-PowerShellHostPath) -ArgumentList @(
             '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
             '-File', (Join-Path $Repo 'build/Invoke-WorkerBundle.ps1')) `
             -WorkingDirectory $Repo -DeadlineSeconds 3600 `
@@ -345,7 +345,7 @@ function Publish-WorkerBundleStage {
         }
         $missing = @($runtimeFiles | Where-Object { -not (Test-Path -LiteralPath $_) })
         if ($missing.Count -gt 0) {
-            throw "Worker bundle runtime is missing at $($missing[0]) even after a rebuild. Run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File build/Invoke-WorkerBundle.ps1"
+            throw "Worker bundle runtime is missing at $($missing[0]) even after a rebuild. Run: pwsh -NoProfile -ExecutionPolicy Bypass -File build/Invoke-WorkerBundle.ps1"
         }
     }
 

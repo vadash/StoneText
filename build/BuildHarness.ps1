@@ -10,7 +10,9 @@
     so the desktop smoke's parent and worker share one evidence step recorder, and
     build/Verdicts.ps1, so the smoke, the fast check suite, and the self-test share one pure
     scenario verdict, and build/UiaDriver.ps1, so both smoke processes share one UIA
-    wait/pattern/screenshot driver.
+    wait/pattern/screenshot driver. It loads build/BuildParts.ps1, the one loader every split
+    build unit lists its parts through, and build/BuildHarnessSelfTest.ps1, which proves the
+    host guard and the host-path resolution.
 
     The work root splits into two roots:
       .work/cache    survives scratch clears: downloads, pip, hf, nuget, nuget-http,
@@ -28,8 +30,68 @@
     pass the layout guards in Assert-BuildClearTarget before anything is deleted.
 #>
 
-# The runner compiles its job helper through Add-Type at load, and csc.exe writes under the
-# inherited TEMP/TMP. Redirect those first so even that compile stays inside the work root.
+# The minimum host: every script in this tree is written for PowerShell 7.4 or later, and a
+# Windows PowerShell run would meet its first 7-only form as a parse error naming a part file
+# instead of the host. The guard runs before anything else loads.
+$script:BuildMinimumPowerShellVersion = [version]'7.4'
+
+<#
+.SYNOPSIS
+    Refuses a host that cannot run this tree, naming the host it found.
+
+.PARAMETER Edition
+    The host edition to judge. Defaults to the running host.
+
+.PARAMETER Version
+    The host version to judge. Defaults to the running host.
+
+.NOTES
+    The parameters exist so the refusal is provable without starting a second host.
+#>
+function Assert-PowerShellHost {
+    param(
+        [string]$Edition = $PSVersionTable.PSEdition,
+        [version]$Version = $PSVersionTable.PSVersion
+    )
+
+    if ($Edition -ne 'Core' -or $Version -lt $script:BuildMinimumPowerShellVersion) {
+        $message = ('The build tree requires PowerShell {0} or later (found {1} {2}). ' +
+            'Run every entry point with pwsh -NoProfile -NonInteractive -File.') -f
+        $script:BuildMinimumPowerShellVersion, $Edition, $Version
+        throw $message
+    }
+}
+
+<#
+.SYNOPSIS
+    The pwsh executable every child host is started from.
+
+.PARAMETER ProcessPath
+    Candidate from the running process. Defaults to this host's own executable.
+
+.PARAMETER InstallRoot
+    Candidate installation folder. Defaults to this host's folder. It is not named Home
+    because that is a read-only automatic variable.
+
+.OUTPUT
+    Absolute path to pwsh.exe, or a named failure when neither candidate exists.
+#>
+function Get-PowerShellHostPath {
+    param([string]$ProcessPath, [string]$InstallRoot)
+
+    if (-not $PSBoundParameters.ContainsKey('ProcessPath')) { $ProcessPath = [Environment]::ProcessPath }
+    if (-not $PSBoundParameters.ContainsKey('InstallRoot')) { $InstallRoot = $PSHOME }
+    if ($ProcessPath -and (Test-Path -LiteralPath $ProcessPath -PathType Leaf)) { return $ProcessPath }
+    $candidate = Join-Path $InstallRoot 'pwsh.exe'
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    throw "No PowerShell host found: '$ProcessPath' and '$candidate' are both absent."
+}
+
+Assert-PowerShellHost
+
+# The runner compiles its job helper through Add-Type at load. PowerShell 7 compiles it in
+# memory, but the inherited TEMP/TMP is redirected first anyway so any tool's scratch file
+# still lands inside the work root.
 $script:BuildHarnessBootstrapTemp = Join-Path (Split-Path -Parent $PSScriptRoot) '.work/scratch/tmp/harness'
 New-Item -ItemType Directory -Force -Path $script:BuildHarnessBootstrapTemp | Out-Null
 $env:TEMP = $script:BuildHarnessBootstrapTemp
@@ -38,6 +100,8 @@ $env:TMP = $script:BuildHarnessBootstrapTemp
 . (Join-Path $PSScriptRoot 'EvidenceRecorder.ps1')
 . (Join-Path $PSScriptRoot 'Verdicts.ps1')
 . (Join-Path $PSScriptRoot 'UiaDriver.ps1')
+. (Join-Path $PSScriptRoot 'BuildParts.ps1')
+. (Join-Path $PSScriptRoot 'BuildHarnessSelfTest.ps1')
 
 <#
 .SYNOPSIS

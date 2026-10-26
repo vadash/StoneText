@@ -26,10 +26,10 @@
     Command 2 is the proof itself: the publish, then the relocation smoke over the published
     folder, which is the pair the containment claim is about.
 
-      1. powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-ContainmentProbe.ps1 -Phase Before
-      2. powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Checks.ps1 -Mode Publish
-         powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/smoke/Invoke-DesktopSmoke.ps1 -Scenario BundleRelocation
-      3. powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-ContainmentProbe.ps1 -Phase Compare
+      1. pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-ContainmentProbe.ps1 -Phase Before
+      2. pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Checks.ps1 -Mode Publish
+         pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/smoke/Invoke-DesktopSmoke.ps1 -Scenario BundleRelocation
+      3. pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-ContainmentProbe.ps1 -Phase Compare
 
     Compare must report identical=true; it exits 1 otherwise so a shell can gate on it.
 
@@ -48,7 +48,7 @@
     directory (.work/scratch/containment), inside the scratch root.
 
 .EXAMPLE
-    powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-ContainmentProbe.ps1 -Phase Before
+    pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-ContainmentProbe.ps1 -Phase Before
 #>
 [CmdletBinding()]
 param(
