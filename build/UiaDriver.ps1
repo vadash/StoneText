@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     One implementation of the UI Automation primitives the desktop smoke scenarios drive.
 

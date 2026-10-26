@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Pre-commit gate: format and lint the staged C#/PowerShell, and refuse an oversized file.
 
@@ -170,15 +170,16 @@ function Format-StagedPowerShell {
     $candidates = @(Get-StagedPath -Repo $Repo | Where-Object { $_ -match '\.ps(m)?1$|\.psd1$' })
     foreach ($path in $candidates) {
         $staged = Get-IndexBlobBytes -Repo $Repo -Path $path -TempDir $TempDir
-        # The staged bytes are what the commit takes, so the BOM and the line endings the file
-        # already carries are preserved by decoding with BOM detection and never round-tripping.
+        # The staged bytes are what the commit takes, so the line endings the file already
+        # carries are preserved by decoding and never round-tripping, and a byte-order mark is
+        # stripped because the repository's PowerShell carries none.
         $hasBom = Test-Utf8Mark -Bytes $staged
         $offset = if ($hasBom) { 3 } else { 0 }
         $text = [System.Text.Encoding]::UTF8.GetString($staged, $offset, $staged.Length - $offset)
         $formatted = Get-FormattedText -Text $text -Settings $Settings
-        if ($formatted -eq $text -and $hasBom) { continue }
+        if ($formatted -eq $text -and -not $hasBom) { continue }
 
-        $bytes = Add-Utf8Mark -Bytes ([System.Text.Encoding]::UTF8.GetBytes($formatted))
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($formatted)
         # Asked before the index moves: once the blob is replaced the index differs from every
         # working copy, so the same question afterwards always answers yes.
         $worktreeClean = -not (Test-UnstagedChange -Repo $Repo -Path $path)
@@ -293,12 +294,12 @@ function Invoke-HookSelfTest {
     $probe = Join-Path $TempDir ('hook-' + [Guid]::NewGuid().ToString('N'))
     $blobs = Join-Path $TempDir ('hook-blobs-' + [Guid]::NewGuid().ToString('N'))
     $settings = Join-Path $PSScriptRoot 'PSScriptAnalyzerSettings.psd1'
-    $bom = [System.Text.UTF8Encoding]::new($true)
+    $utf8 = [System.Text.UTF8Encoding]::new($false)
     New-Item -ItemType Directory -Force -Path $probe, $blobs | Out-Null
 
     $write = {
         param([string]$Name, [string]$Text)
-        [System.IO.File]::WriteAllText((Join-Path $probe $Name), $Text, $bom)
+        [System.IO.File]::WriteAllText((Join-Path $probe $Name), $Text, $utf8)
     }
 
     try {
@@ -325,10 +326,10 @@ function Invoke-HookSelfTest {
             throw "Hook self-test: the hook did not report rewriting the staged unformatted file. Got: $($rewritten -join ', ')"
         }
         $stagedBytes = Get-IndexBlobBytes -Repo $probe -Path 'plain.ps1' -TempDir $blobs
-        if (-not (Test-Utf8Mark -Bytes $stagedBytes)) {
-            throw 'Hook self-test: the rewritten index blob lost its byte-order mark.'
+        if (Test-Utf8Mark -Bytes $stagedBytes) {
+            throw 'Hook self-test: the rewritten index blob came back with a byte-order mark.'
         }
-        $stagedText = [System.Text.Encoding]::UTF8.GetString($stagedBytes, 3, $stagedBytes.Length - 3)
+        $stagedText = [System.Text.Encoding]::UTF8.GetString($stagedBytes, 0, $stagedBytes.Length)
         if ($stagedText.Contains([char]13)) {
             throw 'Hook self-test: the rewritten index blob came back with CR in it, so the capture translated the bytes.'
         }
@@ -340,6 +341,22 @@ function Invoke-HookSelfTest {
         if ($null -ne $failed) {
             throw "Hook self-test: the formatted file still fails the format gate. Got: $failed"
         }
+
+        # A stray byte-order mark is a formatting change: the gate strips it from the index, so
+        # an editor that defaults to "UTF-8 with BOM" cannot leave one behind in a commit.
+        $marked = [System.Text.UTF8Encoding]::new($true)
+        [System.IO.File]::WriteAllText((Join-Path $probe 'marked.ps1'), "function Get-Marked { return 1 }`n", $marked)
+        & git -C $probe add marked.ps1
+        $null = Format-StagedPowerShell -Repo $probe -Settings $settings -TempDir $blobs
+        $markedBytes = Get-IndexBlobBytes -Repo $probe -Path 'marked.ps1' -TempDir $blobs
+        if (Test-Utf8Mark -Bytes $markedBytes) {
+            throw 'Hook self-test: a staged byte-order mark survived the formatter.'
+        }
+        if ((Get-Content -LiteralPath (Join-Path $probe 'marked.ps1') -Raw) -notmatch 'Get-Marked') {
+            throw 'Hook self-test: stripping the mark lost the file content.'
+        }
+        & git -C $probe reset --quiet marked.ps1
+        Remove-Item -LiteralPath (Join-Path $probe 'marked.ps1')
 
         # A partially staged file: the commit takes the index, the developer's unstaged edit
         # stays in the working copy exactly as written.

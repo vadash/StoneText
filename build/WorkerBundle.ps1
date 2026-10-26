@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Stages the pinned worker bundle into the release folder and verifies it there.
 

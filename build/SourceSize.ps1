@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Reports or refuses oversized C# and PowerShell source files.
 

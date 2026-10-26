@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     EdgePreview: the live Edge TTS catalog, previews, cancellation, and MP3 output on the
     scenario's per-run ghost desktop.

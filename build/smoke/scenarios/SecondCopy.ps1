@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     SecondCopy: a second application copy is refused while the first holds the data lock.
 #>

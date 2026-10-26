@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     CrashRelease: a hard-killed copy releases the data lock and a relaunch re-acquires it.
 #>

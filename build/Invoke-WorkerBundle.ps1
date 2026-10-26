@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Builds the pinned worker bundles under .work/scratch/worker-bundle and emits build/worker-manifest.json.
 

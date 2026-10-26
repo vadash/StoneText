@@ -1,4 +1,4 @@
-﻿@{
+@{
     # One settings file for both halves of the gate: Invoke-Formatter uses the rules below to
     # write the layout, and Invoke-ScriptAnalyzer reports the same findings on the result. The
     # curated rule set and the exclusions carry the reasons this repository departs from the
@@ -17,6 +17,11 @@
         # smoke and build scripts mutate the work root by design. ShouldProcess would add a
         # parameter no caller passes.
         'PSUseShouldProcessForStateChangingFunctions'
+
+        # A byte-order mark is what Windows PowerShell 5.1 needed to read non-ASCII UTF-8; the
+        # tree runs on PowerShell 7, which decodes UTF-8 without one, and the formatter strips a
+        # mark so every file stays byte-comparable against the git index.
+        'PSUseBOMForUnicodeEncodedFile'
 
         # The rule cannot see through splatting or a scriptblock that reads a parameter from its
         # enclosing scope, so it reports parameters that are used (ContainmentProbe's $Before and

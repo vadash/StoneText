@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     One bounded process-tree runner shared by the build, bundle, and smoke scripts.
 

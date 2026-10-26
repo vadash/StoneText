@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     One spec-driven assembly rail for the worker runtimes.
 

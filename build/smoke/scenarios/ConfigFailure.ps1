@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     ConfigFailure: invalid configuration is refused with the shipped error dialog.
 #>

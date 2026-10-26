@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Verdicts for the Edge preview and the manual/automatic casting desktop-smoke scenarios.
 

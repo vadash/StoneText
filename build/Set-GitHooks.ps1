@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Installs the repository's git hooks by pointing core.hooksPath at build/git-hooks.
 

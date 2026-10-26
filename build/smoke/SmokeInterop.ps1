@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Parent-side Win32/P-Invoke interop types for the smoke harness (launcher and ghost
     desktop, and dialog windows), compiled once per harness process.

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     One pure verdict seam for the desktop-smoke scenarios.
 

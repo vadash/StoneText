@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Verdict for the conversion resume and discard desktop-smoke scenario.
 #>

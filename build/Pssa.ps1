@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Stages the pinned PSScriptAnalyzer module and runs the repository's PowerShell lint and
     format gate.
@@ -172,16 +172,22 @@ function Test-Utf8Mark {
 
 <#
 .SYNOPSIS
-    The same bytes with a UTF-8 byte-order mark in front.
+    The same bytes with no UTF-8 byte-order mark on the front.
+
+.DESCRIPTION
+    The repository's PowerShell carries no mark: the one encoding rule the whole tree follows is
+    plain UTF-8, so a byte comparison across the formatter, the hook, and the git index needs no
+    per-file inspection. An editor that adds one is a formatting change the gate strips, not a
+    silent difference, which is why the check stays after the reason it used to have is gone.
 
 .PARAMETER Bytes
     File content, with or without one.
 #>
-function Add-Utf8Mark {
+function Remove-Utf8Mark {
     param([Parameter(Mandatory)] [AllowEmptyCollection()] [byte[]]$Bytes)
 
-    if (Test-Utf8Mark -Bytes $Bytes) { return , $Bytes }
-    return , ([byte[]](0xEF, 0xBB, 0xBF) + $Bytes)
+    if (-not (Test-Utf8Mark -Bytes $Bytes)) { return , $Bytes }
+    return , [byte[]]$Bytes[3..($Bytes.Length - 1)]
 }
 
 <#
@@ -238,9 +244,9 @@ function Get-PssaFormatResult {
         [Parameter(Mandatory)] [string]$Settings
     )
 
-    # A missing byte-order mark is a formatting change like any other: .editorconfig sets
-    # charset = utf-8-bom, and Windows PowerShell 5.1 decodes a BOM-less file with the ANSI code
-    # page, so a non-ASCII character in a string literal would break the parse.
+    # A byte-order mark is a formatting change like any other: the repository's PowerShell is
+    # plain UTF-8, and a mark written by an editor that defaults to one is stripped here rather
+    # than left to diverge from every other file.
     $bytes = [System.IO.File]::ReadAllBytes($Path)
     $hasBom = Test-Utf8Mark -Bytes $bytes
     $offset = if ($hasBom) { 3 } else { 0 }
@@ -248,7 +254,7 @@ function Get-PssaFormatResult {
     $formatted = Get-FormattedText -Text $text -Settings $Settings
     return [pscustomobject]@{
         path      = $Path
-        changed   = ($formatted -ne $text -or -not $hasBom)
+        changed   = ($formatted -ne $text -or $hasBom)
         formatted = $formatted
     }
 }
@@ -318,7 +324,7 @@ function Format-PowerShellSource {
     foreach ($path in (Get-PowerShellSourceFile -Repo $Repo)) {
         $result = Get-PssaFormatResult -Path $path -Settings $Settings
         if (-not $result.changed) { continue }
-        [System.IO.File]::WriteAllText($path, $result.formatted, [System.Text.UTF8Encoding]::new($true))
+        [System.IO.File]::WriteAllText($path, $result.formatted, [System.Text.UTF8Encoding]::new($false))
         $rewritten.Add($path)
         Write-Host "  formatted $(Get-RepoRelativePath -Repo $Repo -Path $path)"
     }

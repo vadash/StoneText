@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     One evidence step recorder shared by the desktop smoke's parent and worker processes.
 

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Contained build/check/publish runner for StoneText.
 

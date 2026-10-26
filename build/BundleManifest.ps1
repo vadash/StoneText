@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Records the assembled portable bundle and re-verifies it from the release's own files.
 

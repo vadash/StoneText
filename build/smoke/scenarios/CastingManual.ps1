@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     CastingManual: the manual casting screen end to end over a deterministic fixture worker.
 #>

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     BundleRelocation: a published bundle copied to a spaced non-ASCII path, launched from a
     foreign working directory against a separate data root, completes a real whole-book run.

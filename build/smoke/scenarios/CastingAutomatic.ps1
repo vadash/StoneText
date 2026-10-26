@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     CastingAutomatic: the automatic casting pass, blocked remedies, narrator takeover, and recast repeatability.
 #>

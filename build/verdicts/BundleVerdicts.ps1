@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Verdict for the published-bundle relocation smoke scenario.
 

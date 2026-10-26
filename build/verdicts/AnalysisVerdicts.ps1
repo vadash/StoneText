@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Verdicts for the BookNLP analysis desktop-smoke scenarios.
 

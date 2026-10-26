@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Proves the host guard and the host-path resolution the whole build tree depends on.
 

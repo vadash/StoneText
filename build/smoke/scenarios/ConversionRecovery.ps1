@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     ConversionRecovery: resume and discard of an interrupted conversion end to end.
 #>

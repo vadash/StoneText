@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Worker-only Win32/audio interop and the on-desktop UIA interaction helpers; the
     harness dot-sources this inside worker mode after the driver exists, so the helpers

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     AnalysisAssets: missing and corrupt worker assets fail visibly and keep analysis gated.
 #>

@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Bounded, read-only capture of the global machine state a contained build must not touch, and
     the comparator that names every difference between two captures.

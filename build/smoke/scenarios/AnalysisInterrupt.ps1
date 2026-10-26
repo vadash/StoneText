@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     AnalysisInterrupt: cancel, kill, and shutdown during analysis leave no orphan workers.
 #>

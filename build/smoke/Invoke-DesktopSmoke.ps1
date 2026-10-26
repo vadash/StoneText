@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Real-application smoke scenarios for StoneText, run entirely on an isolated Windows desktop.
 

@@ -18,9 +18,8 @@ indent_style = space
 indent_size = 2
 
 [*.{ps1,psm1,psd1}]
-# Windows PowerShell 5.1 decodes a BOM-less UTF-8 file with the ANSI code page, so a non-ASCII
-# character inside a string literal breaks the parse. The mark is not style here; it is what
-# makes the file parse at all once it stops being ASCII.
-charset = utf-8-bom
+# Plain UTF-8, no byte-order mark: PowerShell 7 reads it correctly, and the formatter strips a
+# mark an editor adds so every PowerShell file stays byte-comparable against the git index.
+charset = utf-8
 indent_style = space
 indent_size = 4

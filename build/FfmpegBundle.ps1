@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Stages the pinned, static, Opus-capable FFmpeg tools into the published application folder.
 

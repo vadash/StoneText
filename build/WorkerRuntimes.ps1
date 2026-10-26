@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Worker runtime specs: the data build/WorkerRuntimeRail.ps1 assembles.
 

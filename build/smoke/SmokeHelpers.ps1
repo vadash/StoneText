@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Harness-scope helpers shared by parent and worker modes: application launch and
     configuration, fixtures, containment, and staging.

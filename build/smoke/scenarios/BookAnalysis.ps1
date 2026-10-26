@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     BookAnalysis: a committed tome EPUB drives the real analysis review controls.
 #>

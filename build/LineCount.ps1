@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Counts the repository's lines per proof layer and prints the verification-to-product ratio.
 

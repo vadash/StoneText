@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     ImportInteraction: the real Import EPUB picker flow on the scenario's per-run ghost desktop.
 #>

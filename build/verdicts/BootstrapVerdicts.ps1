@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Verdicts for the bootstrap desktop-smoke scenarios.
 

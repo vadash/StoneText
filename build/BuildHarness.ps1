@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     One build harness shared by the three build entry points.
 
