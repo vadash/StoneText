@@ -55,7 +55,7 @@ public sealed class CleanupWorkflowTests
                 .ToArray());
         string booksParent = Path.Combine(ready.DataRoot, "books");
         Assert.True(File.Exists(BookOutput.ParentMetadataPath(booksParent, folderName)));
-        byte[] audioMetadata = ConversionTestSupport.MetadataCopies(ready).Audio;
+        byte[] audioMetadata = File.ReadAllBytes(BookOutput.AudioMetadataPath(booksParent, folderName));
 
         // The surviving parts are the ones the metadata records, still present and non-empty.
         using JsonDocument metadata = JsonDocument.Parse(audioMetadata);
