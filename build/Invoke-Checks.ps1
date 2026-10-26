@@ -43,6 +43,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'WorkerBundle.ps1')
 . (Join-Path $PSScriptRoot 'FfmpegBundle.ps1')
 . (Join-Path $PSScriptRoot 'BundleManifest.ps1')
+. (Join-Path $PSScriptRoot 'ContainmentProbe.ps1')
 $paths = Initialize-BuildHarness -EntryPoint 'checks'
 $repo = $paths.Repo
 $work = $paths.Work
@@ -103,6 +104,7 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'worker-bundle-selftest' { Invoke-WorkerBundleSelfTest -TempDir $paths.Temp }
     Invoke-Step 'ffmpeg-bundle-selftest' { Invoke-FfmpegBundleSelfTest -TempDir $paths.Temp }
     Invoke-Step 'bundle-manifest-selftest' { Invoke-BundleManifestSelfTest -TempDir $paths.Temp }
+    Invoke-Step 'containment-probe-selftest' { Invoke-ContainmentProbeSelfTest -TempDir $paths.Temp }
 }
 
 if ($Mode -eq 'Publish') {

@@ -16,7 +16,7 @@
       .work/cache    survives scratch clears: downloads, pip, hf, nuget, nuget-http,
                      dotnet-home, python (the build interpreter), vendor, vendor-edge
       .work/scratch  deleted on demand: checks, release, worker-bundle, smoke, test-run,
-                     probe, obj, bin, agent, tmp/<entry point>
+                     probe, containment, obj, bin, agent, tmp/<entry point>
 
     Every entry point calls Initialize-BuildHarness first. That call migrates legacy .work
     paths, creates the managed directories, and redirects every tool cache, home, and temp
@@ -72,6 +72,7 @@ function Get-BuildLayout {
         ScratchSmoke      = Join-Path $scratch 'smoke'
         ScratchTestRun    = Join-Path $scratch 'test-run'
         ScratchProbe      = Join-Path $scratch 'probe'
+        ScratchContainment = Join-Path $scratch 'containment'
         ScratchObj        = Join-Path $scratch 'obj'
         ScratchBin        = Join-Path $scratch 'bin'
         ScratchAgent      = Join-Path $scratch 'agent'
@@ -273,7 +274,7 @@ function Clear-BuildCache {
 function Initialize-BuildHarness {
     param(
         [Parameter(Mandatory)]
-        [ValidateSet('checks', 'worker-bundle', 'smoke')]
+        [ValidateSet('checks', 'worker-bundle', 'smoke', 'containment')]
         [string]$EntryPoint
     )
 
@@ -299,6 +300,7 @@ function Initialize-BuildHarness {
             @{ source = 'smoke'; destination = $layout.ScratchSmoke }
             @{ source = 'test-run'; destination = $layout.ScratchTestRun }
             @{ source = 'probe'; destination = $layout.ScratchProbe }
+            @{ source = 'containment'; destination = $layout.ScratchContainment }
             @{ source = 'obj'; destination = $layout.ScratchObj }
             @{ source = 'bin'; destination = $layout.ScratchBin }
             @{ source = 'agent'; destination = $layout.ScratchAgent }
@@ -317,6 +319,7 @@ function Initialize-BuildHarness {
         $layout.CacheVendor, $layout.CacheVendorEdge,
         $layout.ScratchChecks, $layout.ScratchRelease, $layout.ScratchWorkerBundle,
         $layout.ScratchSmoke, $layout.ScratchTestRun, $layout.ScratchProbe,
+        $layout.ScratchContainment,
         $layout.ScratchObj, $layout.ScratchBin, $layout.ScratchAgent,
         $layout.TempRoot, $temp, (Join-Path $temp 'dotnet-bundle'))
     foreach ($directory in $directories) {
