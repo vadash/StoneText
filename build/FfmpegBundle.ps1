@@ -327,9 +327,9 @@ function Assert-FfmpegStage {
     Synthetic proof of the pin and staging rules: no network, no real FFmpeg.
 
 .DESCRIPTION
-    Writes fake tool files, pins their real hashes in a fixture manifest, copies them into a
-    fixture release directory, and checks acceptance plus the named rejections for a missing
-    tool, a corrupted byte, and an unpinned file. Also rejects malformed pin fields.
+    Writes two fake tools with their real hashes pinned in a fixture manifest, then checks
+    acceptance plus the refusals for a pin missing the tools field, a corrupted staged byte,
+    and an unpinned staged file.
 #>
 function Invoke-FfmpegBundleSelfTest {
     param([Parameter(Mandatory)] [string]$TempDir)
@@ -339,59 +339,35 @@ function Invoke-FfmpegBundleSelfTest {
     $release = Join-Path $root 'release'
     $staged = Join-Path $release 'runtime/ffmpeg'
     New-Item -ItemType Directory -Force -Path $staged | Out-Null
-
-    $toolNames = @('ffmpeg.exe', 'ffprobe.exe')
-    foreach ($name in $toolNames) {
-        Set-Content -LiteralPath (Join-Path $staged $name) -Value "fixture $name" -Encoding ASCII -NoNewline
+    $tools = @(foreach ($name in @('ffmpeg.exe', 'ffprobe.exe')) {
+            Set-Content -LiteralPath "$staged/$name" -Value "fixture $name" -Encoding ASCII -NoNewline
+            [ordered]@{ name = $name; sha256 = Get-BuildSha256 "$staged/$name"; bytes = (Get-Item "$staged/$name").Length }
+        })
+    $manifest = [ordered]@{
+        schema_version = 1; version = 'fixture-1.0'; url = 'https://example.invalid/ffmpeg-fixture.zip'
+        sha256 = ('a' * 64); bytes = 1; archive_root = 'fixture'; staged_path = 'runtime/ffmpeg'
+        tools = $tools; required_encoder = 'libopus'
     }
-    $tools = @()
-    foreach ($name in $toolNames) {
-        $file = Join-Path $staged $name
-        $tools += [ordered]@{
-            name = $name
-            sha256 = Get-BuildSha256 $file
-            bytes = [long](Get-Item -LiteralPath $file).Length
-        }
-    }
-    $manifestPath = Join-Path $root 'ffmpeg-manifest.json'
-    [ordered]@{
-        schema_version = 1
-        version = 'fixture-1.0'
-        url = 'https://example.invalid/ffmpeg-fixture.zip'
-        sha256 = ('a' * 64)
-        bytes = 1
-        archive_root = 'fixture'
-        staged_path = 'runtime/ffmpeg'
-        tools = $tools
-        required_encoder = 'libopus'
-    } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
-
+    $manifestPath = "$root/ffmpeg-manifest.json"
+    $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
     Assert-FfmpegStage -ManifestPath $manifestPath -Release $release | Out-Null
 
-    $missingManifest = Join-Path $root 'missing-field.json'
-    $broken = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
-    $broken.PSObject.Properties.Remove('tools')
-    $broken | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $missingManifest -Encoding UTF8
-    $threw = $false
-    try { Get-FfmpegPin -ManifestPath $missingManifest | Out-Null } catch { $threw = $true; $message = [string]$_.Exception.Message }
-    if (-not $threw -or $message -notmatch 'tools') {
-        throw 'ffmpeg bundle self-test: a pin without tools was not rejected naming the field.'
+    # A refusal must throw and name the reason; acceptance alone proves nothing.
+    function Assert-Refused {
+        param([string]$Label, [scriptblock]$Action, [string]$Needle)
+        $message = try { & $Action | Out-Null; '' } catch { [string]$_.Exception.Message }
+        if ($message -notmatch $Needle) { throw "ffmpeg bundle self-test: $Label was not refused for '$Needle': $message" }
     }
+    $withoutTools = [ordered]@{}
+    foreach ($key in $manifest.Keys) { if ($key -ne 'tools') { $withoutTools[$key] = $manifest[$key] } }
+    $withoutTools | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath "$root/missing-field.json" -Encoding UTF8
+    Assert-Refused 'a pin without tools' { Get-FfmpegPin -ManifestPath "$root/missing-field.json" } 'tools'
 
-    Add-Content -LiteralPath (Join-Path $staged 'ffmpeg.exe') -Value 'x'
-    $threw = $false
-    try { Assert-FfmpegStage -ManifestPath $manifestPath -Release $release | Out-Null } catch { $threw = $true; $message = [string]$_.Exception.Message }
-    if (-not $threw -or $message -notmatch 'bytes') {
-        throw 'ffmpeg bundle self-test: a corrupted staged tool was not rejected.'
-    }
+    Add-Content -LiteralPath "$staged/ffmpeg.exe" -Value 'x'
+    Assert-Refused 'a corrupted staged tool' { Assert-FfmpegStage -ManifestPath $manifestPath -Release $release } 'bytes'
+    Set-Content -LiteralPath "$staged/ffmpeg.exe" -Value 'fixture ffmpeg.exe' -Encoding ASCII -NoNewline
+    Set-Content -LiteralPath "$staged/ffplay.exe" -Value 'unpinned' -Encoding ASCII -NoNewline
+    Assert-Refused 'an unpinned staged file' { Assert-FfmpegStage -ManifestPath $manifestPath -Release $release } 'unpinned'
 
-    Set-Content -LiteralPath (Join-Path $staged 'ffmpeg.exe') -Value "fixture ffmpeg.exe" -Encoding ASCII -NoNewline
-    Set-Content -LiteralPath (Join-Path $staged 'ffplay.exe') -Value 'unpinned' -Encoding ASCII -NoNewline
-    $threw = $false
-    try { Assert-FfmpegStage -ManifestPath $manifestPath -Release $release | Out-Null } catch { $threw = $true; $message = [string]$_.Exception.Message }
-    if (-not $threw -or $message -notmatch 'unpinned') {
-        throw 'ffmpeg bundle self-test: an unpinned staged file was not rejected.'
-    }
-
-    Write-Host 'FFmpeg bundle self-test passed: pin validation, exact-path staging, and byte/hash/unpinned rejections.'
+    Write-Host 'FFmpeg bundle self-test passed: acceptance plus tools/bytes/unpinned refusals.'
 }

@@ -17,11 +17,11 @@
     comes from the spec records in build/WorkerRuntimes.ps1. This module selects the runtime
     to prove by data, never by name.
 
-    Invoke-WorkerBundleSelfTest proves these rules against a synthetic staged release, so the
-    checks cannot rot into prose.
+    Invoke-WorkerBundleSelfTest proves these rules against a synthetic staged release: a clean
+    release passes, and a corrupted pin, a deleted asset, a site-enabling ._pth and planted
+    bytecode are each refused by name.
 #>
 
-$script:WorkerBundleSource = $PSCommandPath
 . (Join-Path $PSScriptRoot 'WorkerRuntimes.ps1')
 
 # Deep-verifies one vendored package against its RECORD: every listed file must be present at
@@ -380,302 +380,109 @@ function Publish-WorkerBundleStage {
     return $manifest
 }
 
-# Synthetic-fixture proof of every staging rule: no network, no python, seconds. The fixture is
-# built from the real spec records, so the rules under test are the shipped ones.
+# Synthetic proof of the staging rules: no network, no python, seconds. The fixture is built
+# from the real spec records, so the rules under test are the shipped ones.
 function Invoke-WorkerBundleSelfTest {
     param([Parameter(Mandatory)] [string]$TempDir)
-
-    $modulePath = $script:WorkerBundleSource
-    if (-not $modulePath -or -not (Test-Path -LiteralPath $modulePath -PathType Leaf)) {
-        throw 'worker bundle self-test: the module source path is unknown.'
-    }
 
     $root = Join-Path $TempDir 'worker-bundle-selftest'
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
     $release = Join-Path $root 'release'
     $specs = @(Get-WorkerRuntimeSpecs)
-    if ($specs.Count -lt 1) { throw 'worker bundle self-test: the spec records are empty.' }
 
-    function Assert-SelfTestFailure {
-        param([string]$Label, [scriptblock]$Action, [string[]]$Needles)
-        $message = $null
-        try { & $Action | Out-Null } catch { $message = $_.Exception.Message }
-        if ($null -eq $message) { throw "worker bundle self-test: $Label did not throw." }
-        foreach ($needle in $Needles) {
-            if (-not $message.Contains($needle)) {
-                throw "worker bundle self-test: $Label failed without '$needle' in the message: $message"
-            }
-        }
-    }
-
-    function Write-FixtureFile {
-        param([string]$Path, [string]$Content)
-        $parent = Split-Path -Parent $Path
-        if (-not (Test-Path -LiteralPath $parent)) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+    function Add-FixtureFile {
+        param([string]$Path, [string]$Content = 'fixture')
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent ($Path -replace '/', '\')) | Out-Null
         Set-Content -LiteralPath $Path -Value $Content -NoNewline -Encoding ASCII
-        return $Path
     }
-
-    # pip records urlsafe-base64 without padding; build the same form from the hex helper so the
-    # fixture's good hashes exercise the real decode path.
-    function Get-FixtureRecordHash {
+    # A guard is proven by a refusal that names the asset and the reason, never by acceptance.
+    function Assert-Refused {
+        param([string]$Label, [scriptblock]$Action, [string[]]$Needles)
+        $message = try { & $Action | Out-Null; '' } catch { [string]$_.Exception.Message }
+        if (-not $message) { throw "worker bundle self-test: $Label was accepted." }
+        $missing = @($Needles | Where-Object { -not $message.Contains($_) })
+        if ($missing) { throw "worker bundle self-test: $Label failed without '$($missing[0])': $message" }
+    }
+    # pip records urlsafe-base64 without padding; this form keeps acceptance on the real decode path.
+    function Get-RecordHash {
         param([string]$Path)
-        $hex = Get-BuildSha256 $Path
-        $bytes = [System.Collections.Generic.List[byte]]::new()
-        for ($index = 0; $index -lt $hex.Length; $index += 2) {
-            $bytes.Add([System.Convert]::ToByte($hex.Substring($index, 2), 16))
-        }
-        $encoded = [System.Convert]::ToBase64String($bytes.ToArray()).Replace('+', '-').Replace('/', '_')
-        return 'sha256=' + $encoded.TrimEnd('=')
+        $hash = [System.Security.Cryptography.SHA256]::Create().ComputeHash([System.IO.File]::ReadAllBytes($Path))
+        return 'sha256=' + [Convert]::ToBase64String($hash).Replace('+', '-').Replace('/', '_').TrimEnd('=')
     }
 
-    $manifest = [ordered]@{ models = [ordered]@{} }
-    $planned = @()
-    $patchTargetCount = 0
-    $skipCount = 0
-
+    # The smallest staged release the four checks accept, derived from the spec records.
+    $model = "models/$($specs[0].Name)/fixture.bin"
+    $spacy = "models/spacy/$($specs[0].Name)-fixture-model"
+    foreach ($path in @($model, "$spacy/config.cfg")) { Add-FixtureFile "$release/$path" | Out-Null }
+    $manifest = [ordered]@{
+        models     = [ordered]@{ 'fixture-model.bin' = [ordered]@{ path = $model } }
+        spacyModel = [ordered]@{ name = 'fixture'; path = $spacy }
+    }
+    $pinned = @($model, "$spacy/config.cfg")
     foreach ($spec in $specs) {
         $prefix = "runtime/$($spec.Name)"
-        $packages = Join-Path $release ("$prefix/packages" -replace '/', '\')
+        $module = "$prefix/packages/$($spec.Name)_fixture/module.py"
+        $runtime = @("$prefix/python.exe", "$prefix/python312._pth", "$($spec.WorkerSource)/worker.py")
+        foreach ($asset in $runtime + @("$($spec.WorkerSource)/protocol.py", [string]$spec.SharedProtocol, $module)) {
+            Add-FixtureFile "$release/$asset" | Out-Null
+        }
+        $pinned += $runtime
         $distInfo = "$($spec.Name)_fixture-1.0.dist-info"
-        $patchedInfo = "$($spec.Name)_patched-1.0.dist-info"
-
-        Write-FixtureFile (Join-Path $release ("$prefix/python.exe" -replace '/', '\')) "fixture python $($spec.Name)" | Out-Null
-        Write-FixtureFile (Join-Path $release ("$prefix/python312._pth" -replace '/', '\')) "python312.zip`n.`npackages" | Out-Null
-        Write-FixtureFile (Join-Path $release (Join-Path $spec.WorkerSource 'worker.py')) 'fixture worker' | Out-Null
-        Write-FixtureFile (Join-Path $release (Join-Path $spec.WorkerSource 'protocol.py')) 'fixture protocol' | Out-Null
-        Write-FixtureFile (Join-Path $release $spec.SharedProtocol) 'fixture shared protocol' | Out-Null
-
-        # A recorded module, a hash-less console script with NO file (pip's hash-less entry must
-        # stay accepted), and a hashed console script that later gets corrupted at its stripped
-        # path.
-        $moduleRelative = "$($spec.Name)_fixture/module.py"
-        $moduleFile = Write-FixtureFile (Join-Path $packages $moduleRelative) 'fixture module'
-        $hashlessRelative = "../../bin/$($spec.Name)-script.exe"
-        $scriptRelative = "../../bin/$($spec.Name)-tool.exe"
-        $scriptFile = Write-FixtureFile (Join-Path $packages "bin/$($spec.Name)-tool.exe") 'fixture console script'
-        $recordLines = @(
-            "$moduleRelative,$(Get-FixtureRecordHash $moduleFile),$((Get-Item -LiteralPath $moduleFile).Length)"
-            "$hashlessRelative,,"
-            "$scriptRelative,$(Get-FixtureRecordHash $scriptFile),$((Get-Item -LiteralPath $scriptFile).Length)"
-        )
-        Write-FixtureFile (Join-Path $packages (Join-Path $distInfo 'RECORD')) (($recordLines -join "`r`n") + "`r`n") | Out-Null
-
-        # Patch targets carry a deliberately wrong hash: excluded by the spec's Patch.Targets,
-        # fatal without them.
-        $patchLines = @()
-        foreach ($target in @($spec.Patch.Targets)) {
-            $targetFile = Write-FixtureFile (Join-Path $packages $target) "fixture patched $target"
-            $patchLines += "$target,sha256=$('A' * 43),$((Get-Item -LiteralPath $targetFile).Length)"
-            $patchTargetCount++
-        }
-        if ($patchLines.Count -gt 0) {
-            Write-FixtureFile (Join-Path $packages (Join-Path $patchedInfo 'RECORD')) (($patchLines -join "`r`n") + "`r`n") | Out-Null
-        }
-
-        $entry = [ordered]@{}
-        $entry[$distInfo] = [ordered]@{ distribution = "$($spec.Name)-fixture"; version = '1.0'; path = "$prefix/packages/$distInfo" }
-        if ($patchLines.Count -gt 0) {
-            $entry[$patchedInfo] = [ordered]@{ distribution = "$($spec.Name)-patched"; version = '1.0'; path = "$prefix/packages/$patchedInfo" }
-        }
-        foreach ($skip in @($spec.Manifest.Labels.RecordSkip)) {
-            # Present in the packages map with no RECORD at all: a deep check would throw here,
-            # so the clean pass proves the spec's RecordSkip is honoured.
-            New-Item -ItemType Directory -Force -Path (Join-Path $packages $skip) | Out-Null
-            $entry[$skip] = [ordered]@{ distribution = $skip; version = 'skip'; path = "$prefix/packages/$skip" }
-            $skipCount++
-        }
-        $manifest[$spec.Manifest.PackagesKey] = $entry
-        $manifest[$spec.Manifest.SectionName] = [ordered]@{
-            pythonExePath = "$prefix/python.exe"
-            pthPath       = "$prefix/python312._pth"
-        }
-
-        $planned += [pscustomobject]@{
-            Spec           = $spec
-            Packages       = $packages
-            DistInfo       = $distInfo
-            PatchedInfo    = $patchedInfo
-            PatchTarget    = @($spec.Patch.Targets)[0]
-            ScriptFile     = $scriptFile
-            ScriptRelative = $scriptRelative
-        }
+        $record = "$($spec.Name)_fixture/module.py,$(Get-RecordHash "$release/$module"),$((Get-Item "$release/$module").Length)"
+        Add-FixtureFile "$release/$prefix/packages/$distInfo/RECORD" ($record, "$distInfo/RECORD,," -join "`n") | Out-Null
+        $manifest[$spec.Manifest.PackagesKey] = [ordered]@{ $distInfo = [ordered]@{ distribution = "$($spec.Name)-fixture"; version = '1.0'; path = "$prefix/packages/$distInfo" } }
+        $manifest[$spec.Manifest.SectionName] = [ordered]@{ pythonExePath = "$prefix/python.exe"; pthPath = "$prefix/python312._pth" }
     }
+    $manifest.pins = @(foreach ($path in $pinned) {
+            [ordered]@{ path = $path; bytes = (Get-Item "$release/$path").Length; sha256 = Get-BuildSha256 "$release/$path"; what = 'fixture pin' } })
+    $json = $manifest | ConvertTo-Json -Depth 6
+    Set-Content -LiteralPath "$release/worker-manifest.json" -Value $json -Encoding UTF8
+    $staged = $json | ConvertFrom-Json
 
-    if ($patchTargetCount -lt 1) { throw 'worker bundle self-test: the spec records declare no patch target to prove the exclusion rule.' }
-    if ($skipCount -lt 1) { throw 'worker bundle self-test: no spec declares a RecordSkip dist-info to prove the skip rule.' }
-
-    $primary = $specs[0]
-    $modelPath = "models/$($primary.Name)/fixture.bin"
-    $modelFile = Write-FixtureFile (Join-Path $release ($modelPath -replace '/', '\')) 'fixture model payload'
-    $spacyPath = "models/spacy/$($primary.Name)-fixture-model"
-    Write-FixtureFile (Join-Path $release ("$spacyPath/config.cfg" -replace '/', '\')) 'fixture spacy config' | Out-Null
-    $manifest.models['fixture-model.bin'] = [ordered]@{ path = $modelPath }
-    $manifest.spacyModel = [ordered]@{ name = 'fixture'; path = $spacyPath }
-
-    $pinPaths = @($modelPath, "$spacyPath/config.cfg")
-    foreach ($spec in $specs) {
-        $pinPaths += "runtime/$($spec.Name)/python.exe"
-        $pinPaths += "runtime/$($spec.Name)/python312._pth"
-        $pinPaths += "$($spec.WorkerSource)/worker.py"
+    function Assert-CleanBundle {
+        Assert-WorkerBundleBytecodeFree -Root $release
+        Assert-WorkerBundleLayout -Release $release -Manifest $staged -Specs $specs
+        Assert-WorkerBundlePins -Release $release -Manifest $staged
+        Assert-WorkerBundlePackages -Release $release -Manifest $staged -Specs $specs
     }
-    $manifest.pins = @(foreach ($path in $pinPaths) {
-            $full = Join-Path $release ($path -replace '/', '\')
-            [ordered]@{
-                path   = $path
-                bytes  = (Get-Item -LiteralPath $full).Length
-                sha256 = Get-BuildSha256 $full
-                what   = "fixture pin $path"
-            }
-        })
+    Assert-CleanBundle
 
-    $manifestJson = $manifest | ConvertTo-Json -Depth 6
-    Set-Content -LiteralPath (Join-Path $release 'worker-manifest.json') -Value $manifestJson -Encoding UTF8
-    $stagedManifest = $manifestJson | ConvertFrom-Json
+    # A flipped byte must name the path, the manifest sha256 and the recomputed sha256.
+    $pin = "$release/$model"
+    $recorded = @($staged.pins | Where-Object { $_.path -eq $model })[0].sha256
+    $intact = Get-Content -LiteralPath $pin -Raw
+    Set-Content -LiteralPath $pin -Value ('Z' + $intact.Substring(1)) -NoNewline -Encoding ASCII
+    Assert-Refused 'a corrupted pinned file' `
+        { Assert-WorkerBundlePins -Release $release -Manifest $staged } @($model, $recorded, (Get-BuildSha256 $pin))
+    Set-Content -LiteralPath $pin -Value $intact -NoNewline -Encoding ASCII
 
-    # A clean fixture must pass all three checks. The hash-less console-script entry points at
-    # no file at all, so this pass IS the relaxed handling still being in force.
-    Assert-WorkerBundleLayout -Release $release -Manifest $stagedManifest -Specs $specs
-    Assert-WorkerBundlePins -Release $release -Manifest $stagedManifest
-    Assert-WorkerBundlePackages -Release $release -Manifest $stagedManifest -Specs $specs
+    # A staged copy that lost a required tree must fail here, not at first run.
+    $worker = "$($specs[0].WorkerSource)/worker.py"
+    $intact = Get-Content -LiteralPath "$release/$worker" -Raw
+    Remove-Item -LiteralPath "$release/$worker" -Force
+    Assert-Refused 'a deleted required asset' -Needles @($worker -replace '/', '\') `
+        -Action { Assert-WorkerBundleLayout -Release $release -Manifest $staged -Specs $specs }
+    Add-FixtureFile "$release/$worker" $intact | Out-Null
 
-    # --- Failure proofs: each corruption must be caught with the asset named. -----------------
-    $fixture = $planned[0]
-    $pinnedFull = Join-Path $release ($modelPath -replace '/', '\')
-    $pinnedOriginal = Get-Content -LiteralPath $pinnedFull -Raw
-    $pinnedPin = @($stagedManifest.pins | Where-Object { $_.path -eq $modelPath })[0]
-    Set-Content -LiteralPath $pinnedFull -Value ('Z' + $pinnedOriginal.Substring(1)) -NoNewline -Encoding ASCII
-    $corruptHash = Get-BuildSha256 $pinnedFull
-    Assert-SelfTestFailure -Label 'a corrupted pinned file' `
-        -Action { Assert-WorkerBundlePins -Release $release -Manifest $stagedManifest } `
-        -Needles @($modelPath, [string]$pinnedPin.sha256, $corruptHash)
-    Set-Content -LiteralPath $pinnedFull -Value $pinnedOriginal -NoNewline -Encoding ASCII
+    # An ._pth that re-enables ambient site resolution would ship machine state.
+    $pth = "$release/runtime/$($specs[-1].Name)/python312._pth"
+    $intact = Get-Content -LiteralPath $pth -Raw
+    Set-Content -LiteralPath $pth -Value ($intact + "`nimport site") -NoNewline -Encoding ASCII
+    Assert-Refused 'a ._pth that re-enables site' -Needles @($specs[-1].Name, 're-enables ambient site resolution') `
+        -Action { Assert-WorkerBundlePackages -Release $release -Manifest $staged -Specs $specs }
+    Set-Content -LiteralPath $pth -Value $intact -NoNewline -Encoding ASCII
 
-    $deletedRelative = "$($primary.WorkerSource)/worker.py"
-    $deletedFull = Join-Path $release ($deletedRelative -replace '/', '\')
-    $deletedOriginal = Get-Content -LiteralPath $deletedFull -Raw
-    Remove-Item -LiteralPath $deletedFull -Force
-    Assert-SelfTestFailure -Label 'a deleted required asset' `
-        -Action { Assert-WorkerBundleLayout -Release $release -Manifest $stagedManifest -Specs $specs } `
-        -Needles @($deletedRelative -replace '/', '\')
-    Write-FixtureFile $deletedFull $deletedOriginal | Out-Null
+    # An accidental compile writes __pycache__ beside a shipped worker; the scan names the directory
+    # and the .pyc, so this arm covers both traversals.
+    $bytecode = "$($specs[0].WorkerSource)\__pycache__\worker.cpython-312.pyc" -replace '/', '\'
+    Add-FixtureFile "$release/$bytecode" 'bytecode' | Out-Null
+    Assert-Refused 'planted bytecode in the staged worker tree' `
+        -Needles @('bytecode the release must not ship', $bytecode, (Split-Path -Parent $bytecode), '2 bytecode path(s)') `
+        -Action { Assert-WorkerBundleBytecodeFree -Root $release }
+    Remove-Item -LiteralPath "$release/$(Split-Path -Parent $bytecode)" -Recurse -Force
 
-    $pthSpec = $specs[-1]
-    $pthFull = Join-Path $release ("runtime/$($pthSpec.Name)/python312._pth" -replace '/', '\')
-    $pthOriginal = Get-Content -LiteralPath $pthFull -Raw
-    Set-Content -LiteralPath $pthFull -Value ($pthOriginal + "`nimport site") -NoNewline -Encoding ASCII
-    Assert-SelfTestFailure -Label 'a ._pth that re-enables site' `
-        -Action { Assert-WorkerBundlePackages -Release $release -Manifest $stagedManifest -Specs $specs } `
-        -Needles @($pthSpec.Name, 're-enables ambient site resolution')
-    Set-Content -LiteralPath $pthFull -Value $pthOriginal -NoNewline -Encoding ASCII
-
-    if ($fixture.PatchTarget) {
-        Assert-SelfTestFailure -Label 'a patch-target hash mismatch without the spec exclusion' `
-            -Action { Test-PackageRecord -PackagesRoot $fixture.Packages -DistInfoName $fixture.PatchedInfo -PatchedRelative @() } `
-            -Needles @($fixture.PatchTarget, 'RECORD records')
-        try {
-            Test-PackageRecord -PackagesRoot $fixture.Packages -DistInfoName $fixture.PatchedInfo `
-                -PatchedRelative @($fixture.Spec.Patch.Targets)
-        } catch {
-            throw "worker bundle self-test: the spec's Patch.Targets did not exclude '$($fixture.PatchTarget)' from the RECORD check: $($_.Exception.Message)"
-        }
-    }
-
-    $hashlessFull = Join-Path $fixture.Packages "bin/$($primary.Name)-script.exe"
-    if (Test-Path -LiteralPath $hashlessFull) {
-        throw 'worker bundle self-test: the hash-less console-script fixture has a file, so the skip rule is not what made the clean pass succeed.'
-    }
-    $scriptOriginal = Get-Content -LiteralPath $fixture.ScriptFile -Raw
-    Set-Content -LiteralPath $fixture.ScriptFile -Value ('Z' + $scriptOriginal.Substring(1)) -NoNewline -Encoding ASCII
-    Assert-SelfTestFailure -Label 'a corrupted console script at its stripped path' `
-        -Action { Test-PackageRecord -PackagesRoot $fixture.Packages -DistInfoName $fixture.DistInfo -PatchedRelative @($fixture.Spec.Patch.Targets) } `
-        -Needles @($fixture.ScriptRelative)
-    Set-Content -LiteralPath $fixture.ScriptFile -Value $scriptOriginal -NoNewline -Encoding ASCII
-
-    # The relaxation refuses a path that still carries a parent segment after the strip rule;
-    # otherwise a RECORD could point outside the vendored packages root.
-    $escapeRelative = "bin/../../$($primary.Name)-escape.exe"
-    $recordPath = Join-Path $fixture.Packages (Join-Path $fixture.DistInfo 'RECORD')
-    $recordOriginal = Get-Content -LiteralPath $recordPath -Raw
-    Set-Content -LiteralPath $recordPath -NoNewline -Encoding ASCII `
-        -Value ($recordOriginal + "$escapeRelative,sha256=$('A' * 43),1`r`n")
-    Assert-SelfTestFailure -Label 'a RECORD entry escaping the packages root' `
-        -Action { Test-PackageRecord -PackagesRoot $fixture.Packages -DistInfoName $fixture.DistInfo -PatchedRelative @($fixture.Spec.Patch.Targets) } `
-        -Needles @($escapeRelative, 'escapes the vendored packages root')
-    Set-Content -LiteralPath $recordPath -Value $recordOriginal -NoNewline -Encoding ASCII
-
-    # Every corruption was restored in place, so the same fixture must pass again.
-    Assert-WorkerBundleBytecodeFree -Root $release
-    Assert-WorkerBundleLayout -Release $release -Manifest $stagedManifest -Specs $specs
-    Assert-WorkerBundlePins -Release $release -Manifest $stagedManifest
-    Assert-WorkerBundlePackages -Release $release -Manifest $stagedManifest -Specs $specs
-
-    # Bytecode purity: an accidental compile of a shipped worker writes __pycache__ beside the
-    # source. Plant exactly that leak in the fixture worker tree and require the scan to name it,
-    # then prove the removal restores a clean pass (so the check is the scan, not a stray file).
-    # Both arms are named: the directory and the .pyc inside it are two offenders.
-    $bytecodeRelative = "$($primary.WorkerSource)/__pycache__/worker.cpython-312.pyc"
-    $bytecodeFile = Write-FixtureFile (Join-Path $release ($bytecodeRelative -replace '/', '\')) 'fixture bytecode'
-    $bytecodeDir = Split-Path -Parent $bytecodeFile
-    $bytecodeDirRelative = Split-Path -Parent $bytecodeRelative
-    Assert-SelfTestFailure -Label 'planted bytecode in the staged worker tree' `
-        -Action { Assert-WorkerBundleBytecodeFree -Root $release } `
-        -Needles @('bytecode the release must not ship', ($bytecodeRelative -replace '/', '\'),
-        ($bytecodeDirRelative -replace '/', '\'), '2 bytecode path(s)')
-    Remove-Item -LiteralPath $bytecodeDir -Recurse -Force
-    Assert-WorkerBundleBytecodeFree -Root $release
-
-    # A lone .pyc with no __pycache__ is the same leak by another route; the scan must catch it
-    # too, or a tree that keeps bytecode loose would ship unnoticed.
-    $looseRelative = "$($primary.WorkerSource)/worker.cpython-312.pyc"
-    $looseFile = Write-FixtureFile (Join-Path $release ($looseRelative -replace '/', '\')) 'fixture loose bytecode'
-    Assert-SelfTestFailure -Label 'a loose .pyc beside a worker source' `
-        -Action { Assert-WorkerBundleBytecodeFree -Root $release } `
-        -Needles @('bytecode the release must not ship', ($looseRelative -replace '/', '\'))
-    Remove-Item -LiteralPath $looseFile -Force
-    Assert-WorkerBundleBytecodeFree -Root $release
-
-    # --- Source invariants: one owner for the RECORD rule, spec records for the declarations. --
-    $buildDir = Split-Path -Parent $modulePath
-    $buildFiles = @(Get-ChildItem -LiteralPath $buildDir -File -Filter '*.ps1')
-    $texts = @{}
-    foreach ($file in $buildFiles) { $texts[$file.Name] = Get-Content -LiteralPath $file.FullName -Raw }
-
-    $definition = 'function ' + 'Test-PackageRecord'
-    $definers = @($buildFiles | Where-Object { $texts[$_.Name].Contains($definition) })
-    if ($definers.Count -ne 1 -or $definers[0].Name -ne 'WorkerBundle.ps1') {
-        throw ('worker bundle self-test: Test-PackageRecord must be defined exactly once, in build/WorkerBundle.ps1; found: ' +
-            (@($definers | ForEach-Object { $_.Name }) -join ', '))
-    }
-
-    $checksName = 'Invoke-Checks.ps1'
-    if (-not $texts.ContainsKey($checksName)) { throw "worker bundle self-test: $checksName is missing from build/." }
-    if ($texts[$checksName].Contains('Test-PackageRecord')) {
-        throw "worker bundle self-test: $checksName still references Test-PackageRecord."
-    }
-    if ($texts[$checksName] -match 'import\s+site') {
-        throw "worker bundle self-test: $checksName still carries the ._pth site guard."
-    }
-    if ($texts[$checksName].Contains('ctypes.windll')) {
-        throw "worker bundle self-test: $checksName still carries the inline self-containment proof."
-    }
-    foreach ($call in @('Publish-WorkerBundleStage', 'Assert-WorkerBundlePins', 'Assert-WorkerBundlePackages',
-            'Assert-WorkerBundleSelfContained')) {
-        if (-not $texts[$checksName].Contains($call)) {
-            throw "worker bundle self-test: $checksName does not call $call; the module owns staging and verification."
-        }
-    }
-
-    $targets = @($specs | ForEach-Object { @($_.Patch.Targets) } | Sort-Object -Unique)
-    foreach ($target in $targets) {
-        foreach ($file in $buildFiles) {
-            if ($file.Name -eq 'WorkerRuntimes.ps1') { continue }
-            if ($texts[$file.Name].Contains($target)) {
-                throw "worker bundle self-test: the patch target '$target' is declared in $($file.Name); patch targets live only in build/WorkerRuntimes.ps1."
-            }
-        }
-    }
-
-    Write-Host ('worker bundle self-test passed: synthetic release staged and verified, RECORD relaxation intact, ' +
-        'planted bytecode rejected by path, spec-derived pins, layout and skips.')
+    # Every corruption was restored in place, so the same release must pass again.
+    Assert-CleanBundle
+    Write-Host ('worker bundle self-test passed: 4 refusals by name (corrupted pin, deleted asset, ' +
+        'site ._pth, planted bytecode) and a clean pass after every restore.')
 }

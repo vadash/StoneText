@@ -100,7 +100,7 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'verdict-suite' { Invoke-VerdictSuite -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }
     Invoke-Step 'verdicts-selftest' { Invoke-VerdictsSelfTest -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }
     Invoke-Step 'scenario-registry-selftest' { Invoke-SmokeScenarioRegistrySelfTest }
-    Invoke-Step 'worker-runtime-rail-selftest' { Invoke-WorkerRuntimeRailSelfTest }
+    Invoke-Step 'worker-runtime-rail-selftest' { Invoke-WorkerRuntimeRailSelfTest -TempDir $paths.Temp }
     Invoke-Step 'worker-bundle-selftest' { Invoke-WorkerBundleSelfTest -TempDir $paths.Temp }
     Invoke-Step 'ffmpeg-bundle-selftest' { Invoke-FfmpegBundleSelfTest -TempDir $paths.Temp }
     Invoke-Step 'bundle-manifest-selftest' { Invoke-BundleManifestSelfTest -TempDir $paths.Temp }
