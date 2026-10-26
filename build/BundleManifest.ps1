@@ -1672,7 +1672,8 @@ function Invoke-BundleManifestSelfTest {
         New-FixtureFile "$packages/$dist/RECORD" (($lines -join "`n") + "`n")
         $maps[$name] = @{ $dist = @{ distribution = 'fixturepkg'; version = '1.0.0'; path = "$packages/$dist" } }
     }
-    $pins = @{
+    # The three manifests the writer consumes, written beside the fixture release.
+    $documents = @{
         'publish.json' = @{ sdkVersion = '10.0.303'; runtimeVersion = '10.0.13'; runtimeIdentifier = 'win-x64'; configuration = 'Release' }
         'ffmpeg-manifest.json' = @{ version = 'fixture'; staged_path = 'runtime/ffmpeg'; required_encoder = 'libopus'
             tools = @(@{ name = 'ffmpeg.exe' }, @{ name = 'ffprobe.exe' }) }
@@ -1687,7 +1688,7 @@ function Invoke-BundleManifestSelfTest {
             pins        = @(@{ path = 'runtime/booknlp/python.exe' })
         }
     }
-    $pins.Keys | ForEach-Object { $pins[$_] | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $root $_) -Encoding UTF8 }
+    $documents.Keys | ForEach-Object { $documents[$_] | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $root $_) -Encoding UTF8 }
     $manifestPath = Join-Path $release 'bundle-manifest.json'
     $null = Write-BundleManifest -Release $release -PublishManifestPath (Join-Path $root 'publish.json') `
         -WorkerManifestPath (Join-Path $root 'worker-manifest.json') -FfmpegManifestPath (Join-Path $root 'ffmpeg-manifest.json') `
@@ -1700,7 +1701,7 @@ function Invoke-BundleManifestSelfTest {
     $depsFull = Join-Path $release 'StoneText.deps.json'
     $mutations = @(
         @{ name = 'flipped byte in a pinned file'; needles = @('sha256', $checkpoint)
-            apply = { $c = [byte[]]$checkpointBytes.Clone(); $c[0] = $c[0] -bxor 0xFF; [System.IO.File]::WriteAllBytes($checkpointFull, $c) }
+            apply = { $copy = [byte[]]$checkpointBytes.Clone(); $copy[0] = $copy[0] -bxor 0xFF; [System.IO.File]::WriteAllBytes($checkpointFull, $copy) }
             revert = { [System.IO.File]::WriteAllBytes($checkpointFull, $checkpointBytes) } }
         @{ name = 'deleted pinned file'; needles = @('missing', $checkpoint)
             apply = { Remove-Item -LiteralPath $checkpointFull -Force }
