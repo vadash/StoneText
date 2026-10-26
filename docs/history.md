@@ -132,3 +132,59 @@ snapshot to compare against. Such a marker-only offer carries no book name and n
 because only the snapshot held them; naming it by a guessed stem from the folder is wrong (the
 folder is the bare conversion id). The marker is deleted last, so every crash point still leaves
 either a full pair or a valid marker, and both are cleaned up by the same single deletion site.
+
+## `__pycache__` in the shipped bundle (resolved 2026-10-26, do not re-debug)
+
+The published release carried bytecode when it should carry none: the stale build held **265
+`__pycache__` directories and 1,665 `.pyc` files**, and the staged worker tree itself held
+`.work/scratch/worker-bundle/workers/edge/__pycache__/{protocol,worker}.cpython-312.pyc`. Facts
+verified on 2026-10-26 so nobody has to rediscover them: there were **two independent causes**,
+and either alone was enough.
+
+- Every worker launch ran `-I` and never `-B`. `-I` implies `-E`, so
+  `PYTHONDONTWRITEBYTECODE` never reached the child interpreter — an environment variable is
+  exactly the lever `-I` removes. The flag is the only remaining lever, and `-B` must come
+  first.
+- The runtime-assembly compile step called `py_compile.compile(f, doraise=True)` with no
+  `cfile` in the build interpreter, so it wrote `__pycache__` into the staged tree by design.
+
+`PIP_NO_COMPILE=1` in the build harness covers neither path: one is import-time bytecode from a
+child interpreter, the other an explicit `py_compile` call. Both fixes are in the same commit:
+`-B` now leads every spawn site (`WorkerClientLaunch.Arguments` renders `-B -I -X utf8 …`, and
+the bundle self-check, the staging self-containment proof, the isolation probe, the edge
+catalog probe and both recorded `launchArguments` in the manifest carry it), and the compile
+step sets `sys.dont_write_bytecode = True` and compiles to one throwaway `cfile` under the
+run's temp.
+
+Two guards name a regression rather than letting it land quietly: `Assert-WorkerRuntimeCompilePurity`
+(rail self-test, 3 accepted plans plus 2 rejection proofs) checks the plan carries both
+`dont_write_bytecode` and `cfile=`, and `Assert-WorkerBundleBytecodeFree` runs before the copy
+and after it and rejects planted bytecode by path. `WorkerLaunchArgumentsTests` (3 tests, one
+`Tier=Slow`) proves an isolated runtime writes bytecode only when `-B` is absent. Residual: the
+purity guards run at build time, so a release folder edited afterwards is caught by the layout
+section's machine-state counts on re-verify, not by anything the app checks at launch.
+
+## `dotnet format` reports phantom WHITESPACE inside a multi-line expression (resolved 2026-10-26, do not re-debug)
+
+`dotnet format --verify-no-changes` in `build/Invoke-Checks.ps1 -Mode Verify` failed with a
+phantom `error WHITESPACE` on code that was correctly indented, and no amount of re-indenting
+fixed it: the diagnostic moved to the new column and stayed. Two files hit:
+`WorkerLaunchOptions.Arguments` and `AutomaticCasting`'s ranking tuple. Facts verified on
+2026-10-26 so nobody has to rediscover them: this is
+[dotnet/format#1566](https://github.com/dotnet/format/issues/1566), a `//` comment inside a
+multi-line expression-bodied member, argument list, or collection/tuple literal. The diagnostic
+is spurious — the code is fine — and it is reachable only on an LF working tree: a CRLF
+checkout masks it and passes by accident. That is why it looked machine-local: the repo had no
+EOL policy and each machine's `core.autocrlf` decided. Never "fix" it by converting a file to
+CRLF.
+
+The resolution is a rule and a pin rather than a workaround, landed together: `docs/code-style.md`
+states the rule in one line — never put a `//` comment inside a multi-line expression; put the
+rationale above the statement or fold it into the XML doc comment — and `.gitattributes` pins
+`* text=auto eol=lf` for the whole tree with binary assets listed so no EOL rewrite can touch
+them. Both hits were rewritten that way: `AutomaticCasting`'s per-step comments became one
+comment above the ranking tuple with the tie-break order spelled out in order, and
+`WorkerLaunchOptions.Arguments`' inline `-I` comment became XML doc paragraphs on the member
+(the same edit that prepended `-B`, in the bytecode commit). `AGENTS.md` points at the style doc
+before any C# edit. Residual: the rule is enforced by review and by the format gate, not by an
+analyzer, because the diagnostic itself is the false positive.
