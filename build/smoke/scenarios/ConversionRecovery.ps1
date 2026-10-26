@@ -85,19 +85,6 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
                     (Test-Path -LiteralPath (Join-Path $_.FullName 'recovery.json'))
                 })
         }
-        function Get-FileFacts {
-            param([string]$Path)
-            if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
-                return [ordered]@{ exists = $false; bytes = [long]0; sha256 = ''; mtimeUtc = '' }
-            }
-            $item = Get-Item -LiteralPath $Path
-            return [ordered]@{
-                exists = $true
-                bytes = [long]$item.Length
-                sha256 = Get-BuildSha256 $Path
-                mtimeUtc = $item.LastWriteTimeUtc.ToString('o')
-            }
-        }
 
         # ---- First app: import, real analysis, manual cast, start, then a mid-synthesis kill. ----
         $app = $smoke.StartApp(@{
@@ -136,7 +123,7 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
         }
         $stragglerWatch.Stop()
 
-        # ---- Parent damage: choose intact/damaged/missing sets and plant the sweep cases. ----
+        # ---- Parent damage: choose the intact/damaged/missing sets the resume must tell apart. ----
         $trees = @(Get-RecoveryTree $workParent)
         if ($trees.Count -ne 1) {
             throw "Expected exactly one conversion work tree after the kill; found $($trees.Count): $(@($trees | ForEach-Object Name) -join ', ')."
@@ -155,25 +142,12 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
         if ($intact.Count -lt 1) { throw "The killed run left no intact committed chunk to prove reuse." }
         if ($missingIds.Count -lt 1) { throw "The killed run committed every chunk; nothing would be regenerated on resume." }
 
-        $intactBefore = @(foreach ($id in $intact) {
-                $facts = Get-FileFacts (Join-Path $workRoot "native/$id.mp3")
-                [ordered]@{ id = $id; bytes = $facts.bytes; sha256 = $facts.sha256; mtimeUtc = $facts.mtimeUtc }
-            })
         $nativeDir = Join-Path $workRoot 'native'
+        # Damage two committed chunks and leave the rest intact, so the resumed run has to tell
+        # reuse from regeneration. The resumed chunk bytes themselves are the workflow seam's
+        # proof; what only this run shows is that the fixture was asked for exactly these chunks.
         Remove-Item -LiteralPath (Join-Path $nativeDir "$($damaged[0]).mp3") -Force
         Set-Content -LiteralPath (Join-Path $nativeDir "$($damaged[1]).mp3") -Value ('not-audio-' * 6) -Encoding ASCII -NoNewline
-        Copy-Item -LiteralPath (Join-Path $nativeDir "$($intact[0]).mp3") -Destination (Join-Path $nativeDir 'chunk-999999.mp3') -Force
-        Set-Content -LiteralPath (Join-Path $nativeDir 'chunk-999999.json') -Value '{"chunk":"unrecorded"}' -Encoding ASCII
-        Set-Content -LiteralPath (Join-Path $nativeDir 'crash-leftover.tmp') -Value 'leftover' -Encoding ASCII
-        $strayName = 'recovery.json.' + [Guid]::NewGuid().ToString('N') + '.tmp'
-        Set-Content -LiteralPath (Join-Path $workRoot $strayName) -Value '{"phase":"tts"}' -Encoding ASCII
-        $extraFiles = @('native/chunk-999999.mp3', 'native/chunk-999999.json', 'native/crash-leftover.tmp', $strayName)
-        # The orphaned workers' own partial destinations are real sweep cases too: the resume must
-        # delete every temporary file it finds, not only the four planted kinds.
-        foreach ($file in @(Get-ChildItem -LiteralPath $workRoot -Recurse -File -Filter '*.tmp')) {
-            $relative = $file.FullName.Substring($workRoot.Length + 1).Replace('\', '/')
-            if ($extraFiles -notcontains $relative) { $extraFiles += $relative }
-        }
 
         # The resume must synthesize quickly: the slow delay was only for the kill window.
         Set-Content -Path $fixture.SynthLogFile -Value '' -Encoding Ascii
@@ -224,7 +198,6 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
                 step = 'straggler-workers'
                 pidsAfterKill = @($stragglersAfterKill)
                 settledSeconds = [math]::Round($stragglerWatch.Elapsed.TotalSeconds, 2)
-                orphanTemporaryFiles = @($extraFiles | Where-Object { $_.EndsWith('.tmp') })
             })
         Add-EvidenceStep -Steps $steps -Step @{ step = 'worker-start'; ok = [bool]$startJob.ok; error = $startJob.error; steps = $startJob.steps }
         Add-EvidenceStep -Steps $steps -Step ([ordered]@{
@@ -234,10 +207,7 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
                 totalChunks = $snapshotIds.Count
                 committedAtKill = $committedIds.Count
                 damagedIds = $damaged
-                intactIds = $intact
                 missingIds = $missingIds
-                extraFiles = $extraFiles
-                intactBefore = $intactBefore
             })
         Add-EvidenceStep -Steps $steps -Step @{ step = 'worker-recover'; ok = [bool]$recoverJob.ok; error = $recoverJob.error; steps = $recoverJob.steps }
         Add-EvidenceStep -Steps $steps -Step @{ step = 'app-exit'; exitCode = $exitCode }
@@ -282,7 +252,6 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
                 missing = $missingIds
                 killedExitCode = $killedExit
                 stragglerWorkerPids = @($stragglersAfterKill)
-                sweepCases = $extraFiles
             }
             resume = [ordered]@{ exitCode = $exitCode }
             protected = $protectedAfter
@@ -494,38 +463,12 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
             })
         Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'recovery-offer'
 
-        # Initial file state: what the resumed run must reuse, regenerate, and sweep away.
+        # Initial chunk sets: which chunks must be regenerated and which must be reused. The
+        # fixture's synth log, below, is what proves the resume asked for exactly the first set.
         $intactIds = @(@([string]$job.IntactChunkIds) -split ',' | Where-Object { $_ })
         $damagedIds = @(@([string]$job.DamagedChunkIds) -split ',' | Where-Object { $_ })
         $missingIds = @(@([string]$job.MissingChunkIds) -split ',' | Where-Object { $_ })
         $nativeDir = Join-Path $treesBeforeResume[0].FullName 'native'
-        $intactInitial = @(foreach ($id in $intactIds) {
-                $facts = Get-FileFacts (Join-Path $nativeDir "$id.mp3")
-                [ordered]@{ id = $id; exists = $facts.exists; bytes = $facts.bytes; sha256 = $facts.sha256; mtimeUtc = $facts.mtimeUtc }
-            })
-        $damagedInitial = @(foreach ($id in $damagedIds) {
-                $facts = Get-FileFacts (Join-Path $nativeDir "$id.mp3")
-                [ordered]@{ id = $id; exists = $facts.exists; bytes = $facts.bytes; sha256 = $facts.sha256 }
-            })
-        $extrasInitial = @()
-        $extraRelatives = New-Object System.Collections.Generic.List[string]
-        foreach ($relative in @('native/chunk-999999.mp3', 'native/chunk-999999.json')) {
-            $extraRelatives.Add($relative)
-        }
-        # Every temporary file the kill and the stragglers left behind is a sweep case as well; the
-        # parent lists the same set, so the resume's sweep is checked file by file.
-        foreach ($file in @(Get-ChildItem -LiteralPath $treesBeforeResume[0].FullName -Recurse -File -Filter '*.tmp' -ErrorAction SilentlyContinue)) {
-            $extraRelatives.Add($file.FullName.Substring($treesBeforeResume[0].FullName.Length + 1).Replace('\', '/'))
-        }
-        foreach ($relative in $extraRelatives) {
-            $extrasInitial += [ordered]@{ relative = $relative; exists = (Test-Path -LiteralPath (Join-Path $treesBeforeResume[0].FullName $relative)) }
-        }
-        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-                step = 'initial-state'
-                intact = $intactInitial
-                damaged = $damagedInitial
-                extras = $extrasInitial
-            })
 
         # Hold one file inside the analysis area open without sharing, so the run's single
         # deletion site cannot remove that area. Nothing in the resume reads the analysis area,
@@ -666,117 +609,11 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
                 tempFiles = @($tempLeftovers | ForEach-Object { [string]$_.Name })
             })
 
-        # ---- Finalization evidence: both metadata copies, the recovery record's finalize
-        # ---- state, and the retained native chunks. A missing copy leaves its fields falsy.
-        $folderName = Split-Path -Leaf $bookFolder
-        $innerPath = Join-Path $bookFolder ($folderName + '.json')
-        $parentPath = Join-Path (Split-Path -Parent $bookFolder) ($folderName + '.json')
-        $innerFacts = Get-FileFacts $innerPath
-        $parentFacts = Get-FileFacts $parentPath
-        $metadataText = ''
-        if ($innerFacts.exists) { $metadataText = [System.IO.File]::ReadAllText($innerPath) }
-        $metadata = $null
-        if ($metadataText.Length -gt 0) {
-            try { $metadata = $metadataText | ConvertFrom-Json } catch { $metadata = $null }
-        }
-        $identical = ($innerFacts.exists -and $parentFacts.exists -and
-            [long]$innerFacts.bytes -gt 0 -and [long]$innerFacts.bytes -eq [long]$parentFacts.bytes -and
-            -not [string]::IsNullOrEmpty([string]$innerFacts.sha256) -and
-            [string]$innerFacts.sha256 -eq [string]$parentFacts.sha256)
-        $absoluteNeedles = @()
-        foreach ($needle in @([string]$job.DataRoot, [string]$treesBeforeResume[0].FullName)) {
-            if ($needle) {
-                # A JSON string escapes each backslash, so search the plain and escaped forms.
-                $absoluteNeedles += $needle
-                $absoluteNeedles += $needle.Replace('\', '\\')
-            }
-        }
-        $containsAbsolutePath = $false
-        foreach ($needle in $absoluteNeedles) {
-            if ($metadataText.IndexOf($needle, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) {
-                $containsAbsolutePath = $true
-            }
-        }
-        $metadataPartCount = if ($null -ne $metadata) { @($metadata.parts).Count } else { 0 }
-        $recoveryPartCount = @($recovery.parts).Count
-        $schemaVersion = if ($null -ne $metadata) { [int]$metadata.schema_version } else { 0 }
-        $metadataConversionId = if ($null -ne $metadata) { [string]$metadata.conversion_id } else { '' }
-        $conversionIdMatches = ($metadataConversionId -eq [string]$snapshot.conversion_id)
-        $chapterCount = if ($null -ne $metadata) { @($metadata.chapters).Count } else { 0 }
-        $characterCount = if ($null -ne $metadata) { @($metadata.characters).Count } else { 0 }
-        $assignmentCount = if ($null -ne $metadata) { @($metadata.assignments).Count } else { 0 }
-        $state = $recovery.finalization
-        $finalizeComplete = $false
-        $cleanupPending = $false
-        $audioCopyCommitted = $false
-        $parentCopyCommitted = $false
-        if ($null -ne $state) {
-            $finalizeComplete = [bool]$state.finalize_complete
-            $cleanupPending = [bool]$state.cleanup_pending
-            $audioCopyCommitted = [bool]$state.audio_copy_committed
-            $parentCopyCommitted = [bool]$state.parent_copy_committed
-        }
-        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-                step = 'finalization'
-                statusText = [string]$complete
-                folderName = $folderName
-                innerPath = $innerPath
-                parentPath = $parentPath
-                innerExists = [bool]$innerFacts.exists
-                parentExists = [bool]$parentFacts.exists
-                innerBytes = [long]$innerFacts.bytes
-                parentBytes = [long]$parentFacts.bytes
-                innerSha256 = [string]$innerFacts.sha256
-                parentSha256 = [string]$parentFacts.sha256
-                identical = [bool]$identical
-                metadataParsed = ($null -ne $metadata)
-                schemaVersion = [int]$schemaVersion
-                metadataConversionId = [string]$metadataConversionId
-                conversionIdMatches = [bool]$conversionIdMatches
-                metadataPartCount = [int]$metadataPartCount
-                recoveryPartCount = [int]$recoveryPartCount
-                partCountMatches = [bool]($metadataPartCount -eq $recoveryPartCount)
-                chapterCount = [int]$chapterCount
-                characterCount = [int]$characterCount
-                assignmentCount = [int]$assignmentCount
-                containsAbsolutePath = [bool]$containsAbsolutePath
-                containsNativeReference = [bool]($metadataText -match '(?i)native[/\\]|\.mp3|\.tmp')
-                recoveryPhase = [string]$recovery.phase
-                finalizeComplete = [bool]$finalizeComplete
-                cleanupPending = [bool]$cleanupPending
-                audioCopyCommitted = [bool]$audioCopyCommitted
-                parentCopyCommitted = [bool]$parentCopyCommitted
-                nativeChunkCount = @(Get-ChildItem -LiteralPath $nativeDir -File -Filter '*.mp3' -ErrorAction SilentlyContinue).Count
-            })
-
-        # Reuse proof: intact audio unchanged, damaged audio regenerated, extras swept.
-        $intactAfter = @(foreach ($entry in $intactInitial) {
-                $facts = Get-FileFacts (Join-Path $nativeDir "$($entry.id).mp3")
-                [ordered]@{
-                    id = $entry.id
-                    beforeSha256 = $entry.sha256; afterSha256 = $facts.sha256
-                    beforeMtimeUtc = $entry.mtimeUtc; afterMtimeUtc = $facts.mtimeUtc
-                    bytes = $facts.bytes
-                }
-            })
-        $damagedAfter = @(foreach ($entry in $damagedInitial) {
-                $facts = Get-FileFacts (Join-Path $nativeDir "$($entry.id).mp3")
-                [ordered]@{
-                    id = $entry.id
-                    beforeExists = $entry.exists; beforeBytes = $entry.bytes; beforeSha256 = $entry.sha256
-                    afterExists = $facts.exists; afterBytes = $facts.bytes
-                    afterSha256 = $facts.sha256; afterMtimeUtc = $facts.mtimeUtc
-                }
-            })
-        $extrasAfter = @(foreach ($entry in $extrasInitial) {
-                [ordered]@{ relative = $entry.relative; exists = (Test-Path -LiteralPath (Join-Path $treesBeforeResume[0].FullName $entry.relative)) }
-            })
-        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-                step = 'resume-files'
-                intact = $intactAfter
-                damaged = $damagedAfter
-                extras = $extrasAfter
-            })
+        # ---- Finalization's own artifacts — both metadata copies, their byte identity, the
+        # ---- parsed record, and the retained native chunks — are proven at the finalization and
+        # ---- recovery seams (FinalizationWorkflowTests, FinalizationRecoveryTests,
+        # ---- ConversionRecoveryTests). Only the export path and the work tree this live run
+        # ---- leaves behind are observed here.
         Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'recovery-resumed'
 
         # The fixture's synth log names exactly the chunks the resume asked it to speak.

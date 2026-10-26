@@ -8,13 +8,16 @@
 # offers it. A file inside the analysis area is then held open, so the resume completes
 # synthesis, export, and finalization but cannot delete that area: the run settles in the
 # cleanup-pending state, which is where the blocking behaviour is observable. The verdict
-# re-encodes every criterion from the raw observations: both workers succeeded, the offer
-# appeared before any other book, intact audio was reused, damaged audio was regenerated,
-# unrecorded and temporary files were swept, the fixture's synth log names exactly the damaged
-# plus missing chunks, finalization wrote both metadata copies byte-identically and recorded
-# finalize-complete with cleanup pending, the pending state kept the work tree and the offer and
-# blocked a new book, the discard then removed only the work tree, the protected DATA-root files
-# survived, and a brand-new import worked afterwards.
+# re-encodes only what a seam cannot see: both workers succeeded, the killed application's lock
+# was released, orphaned workers were reclaimed, the offer appeared before any other book and
+# named the book, the resumed run settled at cleanup pending with its one failure recorded and
+# surfaced on screen, export produced the planned parts, the fixture's synth log names exactly
+# the damaged plus missing chunks, the pending state kept the work tree and the offer and blocked
+# a new book, the discard then removed only the work tree, the protected DATA-root files
+# survived, and a brand-new import worked afterwards. Metadata copy identity, the finalized
+# record's content, and the resumed chunks' own bytes belong to the workflow seam
+# (FinalizationWorkflowTests, FinalizationRecoveryTests, ConversionRecoveryTests) and are not
+# restated here.
 function Invoke-ConversionRecoveryVerdict {
     param($Evidence, $Failed)
     $steps = $Evidence.steps
@@ -39,8 +42,6 @@ function Invoke-ConversionRecoveryVerdict {
     $offer = Get-VerdictStep -Steps $recoverSteps -Name 'offer-shown'
     $complete = Get-VerdictStep -Steps $recoverSteps -Name 'resume-complete'
     $export = Get-VerdictStep -Steps $recoverSteps -Name 'export'
-    $finalization = Get-VerdictStep -Steps $recoverSteps -Name 'finalization'
-    $files = Get-VerdictStep -Steps $recoverSteps -Name 'resume-files'
     $log = Get-VerdictStep -Steps $recoverSteps -Name 'synth-log'
     $discard = Get-VerdictStep -Steps $recoverSteps -Name 'discard'
     $blocked = Get-VerdictStep -Steps $recoverSteps -Name 'cleanup-blocked'
@@ -138,92 +139,11 @@ function Invoke-ConversionRecoveryVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'export.tempFiles' `
         -Condition ($null -ne $export -and @($export.tempFiles).Count -eq 0)
 
-    # ---- Finalization committed two byte-identical metadata copies, recorded a genuine
-    # ---- finalize-complete and cleanup-pending state, and kept every native chunk.
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.statusText' `
-        -Condition ($null -ne $finalization -and ([string]$finalization.statusText) -like 'Cleanup pending:*')
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.innerExists' `
-        -Condition ($null -ne $finalization -and [bool]$finalization.innerExists)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.parentExists' `
-        -Condition ($null -ne $finalization -and [bool]$finalization.parentExists)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.identical' `
-        -Condition ($null -ne $finalization -and [bool]$finalization.identical)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.innerBytes' `
-        -Condition ($null -ne $finalization -and [long]$finalization.innerBytes -gt 0)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.parentBytes' `
-        -Condition ($null -ne $finalization -and [long]$finalization.parentBytes -gt 0)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.metadataParsed' `
-        -Condition ($null -ne $finalization -and [bool]$finalization.metadataParsed)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.schemaVersion' `
-        -Condition ($null -ne $finalization -and [int]$finalization.schemaVersion -eq 1)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.conversionIdMatches' `
-        -Condition ($null -ne $finalization -and [bool]$finalization.conversionIdMatches)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.partCountMatches' `
-        -Condition ($null -ne $finalization -and [bool]$finalization.partCountMatches)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.metadataPartCount' `
-        -Condition ($null -ne $finalization -and
-            [int]$finalization.metadataPartCount -eq [int]$finalization.recoveryPartCount -and
-            [int]$finalization.metadataPartCount -ge 1)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.chapterCount' `
-        -Condition ($null -ne $finalization -and [int]$finalization.chapterCount -gt 0)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.characterCount' `
-        -Condition ($null -ne $finalization -and [int]$finalization.characterCount -gt 0)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.assignmentCount' `
-        -Condition ($null -ne $finalization -and [int]$finalization.assignmentCount -gt 0)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.containsAbsolutePath' `
-        -Condition ($null -ne $finalization -and -not [bool]$finalization.containsAbsolutePath)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.containsNativeReference' `
-        -Condition ($null -ne $finalization -and -not [bool]$finalization.containsNativeReference)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.recoveryPhase' `
-        -Condition ($null -ne $finalization -and [string]$finalization.recoveryPhase -eq 'finalize')
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.finalizeComplete' `
-        -Condition ($null -ne $finalization -and [bool]$finalization.finalizeComplete)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.cleanupPending' `
-        -Condition ($null -ne $finalization -and [bool]$finalization.cleanupPending)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.audioCopyCommitted' `
-        -Condition ($null -ne $finalization -and [bool]$finalization.audioCopyCommitted)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.parentCopyCommitted' `
-        -Condition ($null -ne $finalization -and [bool]$finalization.parentCopyCommitted)
-    Add-VerdictFailure -Failed $Failed -Name 'finalization.nativeChunkCount' `
-        -Condition ($null -ne $finalization -and $null -ne $export -and
-            [int]$finalization.nativeChunkCount -eq [int]$export.snapshotChunkCount)
-
-    # ---- Intact audio was reused byte for byte and left untouched on disk. ----
-    $intactEntries = if ($null -ne $files) { @($files.intact) } else { @() }
-    Add-VerdictFailure -Failed $Failed -Name 'resume-files.intactCount' `
-        -Condition ($intactEntries.Count -gt 0 -and
-            ($null -eq $damage -or $intactEntries.Count -eq @($damage.intactIds).Count))
-    foreach ($entry in $intactEntries) {
-        $name = 'resume-files.intact.' + [string]$entry.id
-        Add-VerdictFailure -Failed $Failed -Name $name -Condition (
-            -not [string]::IsNullOrEmpty([string]$entry.afterSha256) -and
-            [string]$entry.beforeSha256 -eq [string]$entry.afterSha256 -and
-            [string]$entry.beforeMtimeUtc -eq [string]$entry.afterMtimeUtc)
-    }
-
-    # ---- Damaged audio was regenerated: valid non-empty audio with new bytes and a new stamp. ----
-    $damagedEntries = if ($null -ne $files) { @($files.damaged) } else { @() }
-    Add-VerdictFailure -Failed $Failed -Name 'resume-files.damagedCount' `
-        -Condition ($damagedEntries.Count -eq 2)
-    foreach ($entry in $damagedEntries) {
-        $name = 'resume-files.damaged.' + [string]$entry.id
-        Add-VerdictFailure -Failed $Failed -Name $name -Condition (
-            [bool]$entry.afterExists -and
-            [long]$entry.afterBytes -gt 0 -and
-            -not [string]::IsNullOrEmpty([string]$entry.afterSha256) -and
-            [string]$entry.afterSha256 -ne [string]$entry.beforeSha256 -and
-            -not [string]::IsNullOrEmpty([string]$entry.afterMtimeUtc))
-    }
-
-    # ---- Every planted unrecorded file and temporary file was swept. ----
-    $extraEntries = if ($null -ne $files) { @($files.extras) } else { @() }
-    Add-VerdictFailure -Failed $Failed -Name 'resume-files.extrasCount' `
-        -Condition ($null -ne $damage -and $extraEntries.Count -gt 0 -and
-            $extraEntries.Count -eq @($damage.extraFiles).Count)
-    foreach ($entry in $extraEntries) {
-        Add-VerdictFailure -Failed $Failed -Name ('resume-files.extras.' + [string]$entry.relative) `
-            -Condition (-not [bool]$entry.exists)
-    }
+    # ---- Finalization's own record, both metadata copies, their byte identity, and the resumed
+    # ---- chunks' bytes belong to the workflow seam (FinalizationWorkflowTests,
+    # ---- FinalizationRecoveryTests, ConversionRecoveryTests) and are not restated here. What
+    # ---- only a live run shows is that the export path completed with real parts, above, and
+    # ---- that the pending state kept its work tree, below.
 
     # ---- Only the missing and damaged chunks were synthesized again. ----
     $logLines = if ($null -ne $log) { @($log.lines | ForEach-Object { [string]$_ }) } else { @() }

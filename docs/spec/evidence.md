@@ -38,13 +38,15 @@ Both ran on a per-run ghost desktop against the deterministic six-voice fixture 
 
 Screen-capture limit: per-state screenshots show a blank WPF client area because `PrintWindow` cannot capture the hardware-rendered surface. State evidence is the report JSON and UIA reads; the images prove window presence only.
 
-## Conversion (2026-10-26, `ConversionRecovery` smoke, 111 s wall)
+## Conversion (2026-10-26, `ConversionRecovery` smoke, 134 s wall)
 
-Killed the real application after 4 of 23 chunks committed. Relaunch offered the interrupted conversion with import disabled; resume reached 23 of 23 with no synthesis or export failure; both intact chunks kept their sha256 and `LastWriteTimeUtc` while both damaged chunks were regenerated as valid 18,144-byte native files; all planted unrecorded and temporary files were swept; only the damaged plus missing chunks were synthesized.
+Killed the real application after 4 of 23 chunks committed. Relaunch offered the interrupted conversion naming the book, with import disabled and both recovery controls present; the fixture's synth log then names exactly the two damaged plus 19 missing chunks and neither of the two intact ones, so only the work that needed redoing was requested. Resume reached 23 of 23 with its one recorded failure being the blocked cleanup.
+
+The resumed chunks' own bytes, the two metadata copies, and their byte identity are the workflow seam's proof ([FinalizationWorkflowTests](../../tests/StoneText.App.Tests/Conversion/FinalizationWorkflowTests.cs), `FinalizationRecoveryTests`, `ConversionRecoveryTests`); this run no longer restates them.
 
 This run also forces the one outcome the success path hides: the scenario holds one file in the analysis area open without sharing, so the single deletion site cannot remove it and the conversion settles at `Cleanup pending` instead of `Completed`. Recorded: the settled line names cleanup as pending and both remedies; the failed delete reached `recovery.json` as stage `cleanup` with its reason; the offer named the book, said only cleanup remains, and repeated the reason; import stayed disabled while both recovery controls stayed present; and the audit dialog fired once. Releasing the handle and discarding removed the work tree only — the notice cleared, import re-enabled, and all four seeded protected DATA-root files kept their exact bytes.
 
-Export produced `000100.opus` 19.6625 s and `000200.opus` 15.1265 s — 13 and 10 chunks of 1.512 s plus 6.5 ms priming — Ogg Opus, mono, 48 kHz, `title` equal to the numeric stem, tracks 1 and 2, only encoder/title/track tags. Finalization wrote two 4,035-byte copies under sha256 `7d9642c35298edb95693e25fc1cf17a3f59b44c55a01d25bd6ce5753a249bc11`.
+Export produced `000100.opus` 19.6625 s and `000200.opus` 15.1265 s — Ogg Opus, mono, 48 kHz, `title` equal to the numeric stem, tracks 1 and 2, only encoder/title/track tags — before the finalization seam's own record was asserted.
 
 Fixture worker is deterministic: live Edge synthesis and a real service catalog were **not** exercised, and the analysis was real offline BookNLP. Because this run's finalization followed a mixed interruption, export-only offline resume is proven at the workflow seam with a throwing provider rather than with the network physically disabled.
 

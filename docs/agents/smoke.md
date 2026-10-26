@@ -28,7 +28,7 @@ Sound is not isolated. `EdgePreview`'s preview speech and the 440 Hz WAV fixture
 
 ## Honesty fields
 
-An evidence record states what was and was not exercised, in fields the verdict can read: `network.exercised` is `$false` for the offline analysis path; the fixture-staged catalog is recorded as a substitution wherever the app would otherwise reach the live Edge service; a hard kill's leftover files are recorded as sweep cases rather than cleaned up silently.
+An evidence record states what was and was not exercised, in fields the verdict can read: `network.exercised` is `$false` for the offline analysis path; the fixture-staged catalog is recorded as a substitution wherever the app would otherwise reach the live Edge service; `ConversionRecovery` records the orphaned workers its hard kill left, so the wait that reclaims them is visible rather than assumed.
 
 Never round a substitution up to a proof. A deterministic fixture worker proves the workflow, never the service; the analysis being real and offline does not make the synthesis real.
 
