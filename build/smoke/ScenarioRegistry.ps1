@@ -31,6 +31,7 @@ $script:ScenarioFiles = @(
     'ImportInteraction.ps1'
     'ContainerProbe.ps1'
     'BookAnalysis.ps1'
+    'BundleRelocation.ps1'
     'AnalysisAssets.ps1'
     'AnalysisInterrupt.ps1'
     'EdgePreview.ps1'
@@ -425,7 +426,7 @@ function Assert-SmokeSelfTestFailure {
     Proves the registry contract without a desktop or an application launch.
 
 .DESCRIPTION
-    Loads no desktop type and starts no process: checks the twelve loaded records, the fixed
+    Loads no desktop type and starts no process: checks the thirteen loaded records, the fixed
     nine-key shape, record/file name equality, verdict coverage, scenario-file coverage,
     catalog order, All selection, named and unknown selection, help text, shape rejection, the
     moved opt-in scenario records and their worker jobs, and parent/worker job validation
@@ -437,11 +438,11 @@ function Assert-SmokeSelfTestFailure {
 function Invoke-SmokeScenarioRegistrySelfTest {
     $catalog = @(Get-SmokeScenarioCatalog)
     $records = @($catalog)
-    if ($records.Count -ne 12) {
-        throw "Registry self-test: expected 12 scenario records; found $($records.Count)."
+    if ($records.Count -ne 13) {
+        throw "Registry self-test: expected 13 scenario records; found $($records.Count)."
     }
-    if ($catalog.Count -ne 12) {
-        throw "Registry self-test: expected 12 catalog entries; found $($catalog.Count)."
+    if ($catalog.Count -ne 13) {
+        throw "Registry self-test: expected 13 catalog entries; found $($catalog.Count)."
     }
 
     $expectedKeys = @('Name', 'Description', 'OptIn', 'TimeoutSeconds', 'Prepare', 'ParentFlow',
@@ -482,8 +483,8 @@ function Invoke-SmokeScenarioRegistrySelfTest {
 
     $expectedOrder = @(
         'ConfigFailure', 'SecondCopy', 'CrashRelease', 'ImportInteraction', 'ContainerProbe',
-        'BookAnalysis', 'AnalysisAssets', 'AnalysisInterrupt', 'EdgePreview', 'CastingManual',
-        'CastingAutomatic', 'ConversionRecovery'
+        'BookAnalysis', 'BundleRelocation', 'AnalysisAssets', 'AnalysisInterrupt', 'EdgePreview',
+        'CastingManual', 'CastingAutomatic', 'ConversionRecovery'
     )
     $actualOrder = @($catalog | ForEach-Object { [string]$_.Name })
     if (($actualOrder -join ',') -ne ($expectedOrder -join ',')) {
@@ -492,7 +493,7 @@ function Invoke-SmokeScenarioRegistrySelfTest {
 
     $all = @(Get-SmokeScenarioSelection -Scenario 'All')
     $expectedAll = @('ConfigFailure', 'SecondCopy', 'CrashRelease', 'ImportInteraction',
-        'BookAnalysis', 'AnalysisAssets', 'AnalysisInterrupt')
+        'BookAnalysis', 'BundleRelocation', 'AnalysisAssets', 'AnalysisInterrupt')
     if (($all -join ',') -ne ($expectedAll -join ',')) {
         throw "Registry self-test: All selection '$($all -join ', ')' != expected '$($expectedAll -join ', ')'."
     }
@@ -543,6 +544,19 @@ function Invoke-SmokeScenarioRegistrySelfTest {
         if ((@($entry.WorkerFields) -join ',') -ne (@($moved.WorkerFields) -join ',')) {
             throw "Registry self-test: moved scenario '$($moved.Name)' WorkerFields '$(@($entry.WorkerFields) -join ', ')' != '$(@($moved.WorkerFields) -join ', ')'."
         }
+    }
+
+    # BundleRelocation is deliberately NOT opt-in: it is the shipped-bundle proof that must run
+    # in the default All selection, on the fast engineered fixture book.
+    $relocation = @($catalog | Where-Object { $_.Name -eq 'BundleRelocation' })[0]
+    if ($relocation.OptIn) {
+        throw 'Registry self-test: the bundle relocation scenario must not be opt-in.'
+    }
+    if ([int]$relocation.TimeoutSeconds -ne 600) {
+        throw "Registry self-test: BundleRelocation TimeoutSeconds $($relocation.TimeoutSeconds) != 600."
+    }
+    if ((@($relocation.WorkerFields) -join ',') -ne 'AppDir,DataRoot,BookStem,Cwd') {
+        throw "Registry self-test: BundleRelocation WorkerFields '$(@($relocation.WorkerFields) -join ',')' != 'AppDir,DataRoot,BookStem,Cwd'."
     }
 
     $generatedNames = @('All') + @($catalog | ForEach-Object { [string]$_.Name })
@@ -616,7 +630,7 @@ function Invoke-SmokeScenarioRegistrySelfTest {
 
     Write-Host ("Scenario registry self-test passed: $($records.Count) records, $($catalog.Count) catalog entries, " +
         'exact nine-key shape, file/name equality, full verdict coverage, listed-file coverage, current ' +
-        'catalog order, All = the seven non-opt-in scenarios, named selection for every scenario, unknown ' +
+        'catalog order, All = the eight non-opt-in scenarios, named selection for every scenario, unknown ' +
         'rejection naming every scenario, the moved opt-in scenario records and their worker jobs, and ' +
         'parent/worker job validation including missing, undeclared, and unknown rejections.')
 }

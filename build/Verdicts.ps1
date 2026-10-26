@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     One pure verdict seam for the desktop-smoke scenarios.
 
@@ -61,6 +61,13 @@
         the scenario. Its catalog and synthesis are the deterministic fixture worker staged
         over the bundle worker (the live Edge service was not exercised); its analysis is the
         real bundled BookNLP worker offline.
+      - BundleRelocation: LIVE recording, captured from a passing run in this environment
+        (`-Scenario BundleRelocation`, 2026-10-26). The file is the exact
+        scenario-BundleRelocation.json that run wrote: a real publish tree copied to
+        'Stöne Böök Äpp 27' under the smoke root, launched from 'neutral cwd 27' against the
+        separate data root 'Däta Røøt 27', with the real bundled BookNLP worker analyzing
+        casting-automatic.epub offline. It needs a publish directory, so the check suite
+        loads the capture and never reruns the scenario.
     Do not present a derived sample as a live recording.
 
     Verdict functions live under build/verdicts, one family per file; this loader
@@ -81,6 +88,7 @@ $script:VerdictRegistry = [ordered]@{
     ImportInteraction = 'Invoke-ImportInteractionVerdict'
     ContainerProbe    = 'Invoke-ContainerProbeVerdict'
     BookAnalysis      = 'Invoke-BookAnalysisVerdict'
+    BundleRelocation  = 'Invoke-BundleRelocationVerdict'
     AnalysisAssets    = 'Invoke-AnalysisAssetsVerdict'
     AnalysisInterrupt = 'Invoke-AnalysisInterruptVerdict'
     EdgePreview       = 'Invoke-EdgePreviewVerdict'
@@ -278,6 +286,7 @@ $script:VerdictMutations = [ordered]@{
     ImportInteraction = @{ Step = 'app-exit'; Field = 'exitCode'; Value = $null; Criterion = 'app-exit.exitCode' }
     ContainerProbe    = @{ Step = 'outside-probe'; Field = 'probes'; Value = @(); Criterion = 'outside-probe.probes' }
     BookAnalysis      = @{ Step = 'app-exit'; Field = 'exitCode'; Value = 1; Criterion = 'app-exit.exitCode' }
+    BundleRelocation  = @{ Step = 'app-tree'; Field = 'addedFileCount'; Value = 1; Criterion = 'app-tree.addedFileCount' }
     AnalysisAssets    = @{ Step = 'missing'; Field = 'analyzeGated'; Value = $false; Criterion = 'missing.analyzeGated' }
     AnalysisInterrupt = @{ Step = 'cancel'; Field = 'committedResults'; Value = @('late-result.json'); Criterion = 'cancel.committedResults' }
     EdgePreview       = @{ Step = 'app-exit'; Field = 'exitCode'; Value = 1; Criterion = 'app-exit.exitCode' }
