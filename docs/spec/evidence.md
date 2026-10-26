@@ -54,6 +54,21 @@ Fixture worker is deterministic: live Edge synthesis and a real service catalog 
 
 The default tier (`Tier!=Slow`) runs in ~58–60 s with the whole self-test suite. Real-process proofs carry `[Trait("Tier","Slow")]`: worker bootstrap, job ownership and kill, the production Edge offline probe, real FFmpeg encode, real import.
 
+## Verification ratio after the trims (2026-10-27, `build/Invoke-Checks.ps1 -Mode Verify`)
+
+Printed by the `line-count` step of `build/Invoke-Checks.ps1 -Mode Verify`, which reports and never gates. Counts are the working tree; the baseline is `build/line-count-baseline.json`, measured from `git ls-tree -r ce48f0d` on 2026-10-26.
+
+| Layer | At `ce48f0d` | Now | Delta |
+| --- | --- | --- | --- |
+| Product (`src` `*.cs`/`*.xaml`, `workers` `*.py`) | 13,067 | 13,067 | 0 |
+| Seam tests (`tests` `*.cs`) | 13,569 | 13,372 | −197 |
+| Smoke + verdicts (`build/smoke`, `build/verdicts`) | 10,093 | 7,726 | −2,367 |
+| Other build tooling (`build` `*.ps1`/`*.py`) | 8,315 | 7,607 | −708 |
+
+Verification (seam + smoke + verdicts) fell from 23,662 to 21,098 lines: **−2,564 lines**, ratio **1.81× → 1.61×**. Seam tests alone fell 13,569 → 13,372 (−197 lines), ratio 1.04× → 1.02×.
+
+Limit: the acceptance criterion "ratio below 1.2×" is met only by the seam-only reading (1.02×). With smoke and verdicts counted as verification, the ratio is 1.61× — the whole-desktop-scenario suite does not fit under a 1.2× budget that includes it. Build tooling is reported as context and never counted as verification.
+
 ## Never observed
 
 Never publishable as proven: the pinned Python patch at runtime; clean-Windows execution of any kind; big-model RAM and time at whole-book scale; clean-Windows WPF playback; strict-checkpoint big-model loading; live Edge synthesis through the casting screen; cast persistence across restart ([#9][recovery]); and every row of [acceptance.md](acceptance.md) as a whole scenario.

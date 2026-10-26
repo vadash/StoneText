@@ -44,6 +44,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'FfmpegBundle.ps1')
 . (Join-Path $PSScriptRoot 'BundleManifest.ps1')
 . (Join-Path $PSScriptRoot 'ContainmentProbe.ps1')
+. (Join-Path $PSScriptRoot 'LineCount.ps1')
 $paths = Initialize-BuildHarness -EntryPoint 'checks'
 $repo = $paths.Repo
 $work = $paths.Work
@@ -105,6 +106,7 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'ffmpeg-bundle-selftest' { Invoke-FfmpegBundleSelfTest -TempDir $paths.Temp }
     Invoke-Step 'bundle-manifest-selftest' { Invoke-BundleManifestSelfTest -TempDir $paths.Temp }
     Invoke-Step 'containment-probe-selftest' { Invoke-ContainmentProbeSelfTest -TempDir $paths.Temp }
+    Invoke-Step 'line-count-selftest' { Invoke-LineCountSelfTest -TempDir $paths.Temp }
 }
 
 if ($Mode -eq 'Publish') {
@@ -198,5 +200,10 @@ if ($Slow) {
         'test', $solution, '-c', 'Debug', '--no-build', '--filter', 'Tier=Slow',
         '--logger', 'trx;LogFileName=results-slow.trx',
         '--results-directory', $checks) -DeadlineSeconds 3600 -WorkingDirectory $repo
+}
+# The verification contract's report: the four layer counts, the ratio, and the baseline it
+# replaced. Printed on every Verify run and never gated, so no value here can fail the run.
+Invoke-Step 'line-count' {
+    Write-LineCountReport -Repo $repo -BaselinePath (Join-Path $PSScriptRoot 'line-count-baseline.json')
 }
 Write-Host "All checks passed. Results: $checks"

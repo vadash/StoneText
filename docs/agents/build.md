@@ -8,7 +8,7 @@ Run every one from the repository root. Each loads `build/BuildHarness.ps1` befo
 
 | Command | Does | Wall time |
 | --- | --- | --- |
-| `build/Invoke-Checks.ps1 -Mode Verify` | twelve self-tests, then restore, build, `dotnet format --verify-no-changes`, fast test tier | ~60 s (measured 64 s) |
+| `build/Invoke-Checks.ps1 -Mode Verify` | thirteen self-tests, then restore, build, `dotnet format --verify-no-changes`, fast test tier, and the line-count report | ~60 s (measured 58 s) |
 | `build/Invoke-Checks.ps1 -Mode Verify -Slow` | the same, then the slow tier | +8 test files |
 | `build/Invoke-Checks.ps1 -Mode Publish` | self-contained `win-x64` publish, worker runtimes, FFmpeg, bundle manifest, then re-verify every number | 167–203 s |
 | `build/Invoke-WorkerBundle.ps1` | re-derive `build/worker-manifest.json` from its pins | ~90 s |
@@ -37,7 +37,7 @@ Every child starts through `build/ProcessRunner.ps1` with a finite positive wall
 
 ## Adding a self-test
 
-`Invoke-Checks.ps1 -Mode Verify` runs twelve named self-tests before restore: the process-tree runner, build clear, evidence recorder, UIA driver, the verdict suite and its self-test, the scenario registry, the worker-runtime rail, the worker bundle, the FFmpeg bundle, the bundle manifest, and the containment probe. A new guard belongs there: write `Invoke-<Thing>SelfTest` in its module, call it from the self-test block, and prove the rejection that guard exists to make, one per defect class. A self-test never describes how its own fixture is built: the guard's acceptance is proven by the real runs that use it, so an assertion about shape, section counts, or file layout buys nothing and rots with the fixture.
+`Invoke-Checks.ps1 -Mode Verify` runs thirteen named self-tests before restore: the process-tree runner, build clear, evidence recorder, UIA driver, the verdict suite and its self-test, the scenario registry, the worker-runtime rail, the worker bundle, the FFmpeg bundle, the bundle manifest, the containment probe, and the line-count report. A new guard belongs there: write `Invoke-<Thing>SelfTest` in its module, call it from the self-test block, and prove the rejection that guard exists to make, one per defect class. A self-test never describes how its own fixture is built: the guard's acceptance is proven by the real runs that use it, so an assertion about shape, section counts, or file layout buys nothing and rots with the fixture.
 
 ## Pinned facts
 
