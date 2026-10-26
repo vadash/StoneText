@@ -282,7 +282,10 @@ foreach ($modelFile in @(Get-ChildItem $stagedModel -Recurse -File | Sort-Object
 }
 
 $manifest.pins = $manifestPins
-$manifest | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $repo 'build/worker-manifest.json') -Encoding UTF8
+# The manifest is a committed record, so it is written with LF like every other tracked file:
+# Set-Content would emit CRLF on this platform and leave the working copy at odds with the index.
+$manifestText = ($manifest | ConvertTo-Json -Depth 6) -replace "`r`n", "`n"
+[System.IO.File]::WriteAllText((Join-Path $repo 'build/worker-manifest.json'), $manifestText + "`n", [System.Text.UTF8Encoding]::new($false))
 
 Write-Host "Worker bundle ready: $bundle ($($manifestPins.Count) pinned production assets)"
 Write-Host 'Manifest: build/worker-manifest.json'

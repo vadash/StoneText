@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     The one validator for every directory of dot-sourced build parts.
 
