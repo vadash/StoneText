@@ -17,6 +17,10 @@ dotnet_style_readonly_field = true:suggestion
 indent_style = space
 indent_size = 2
 
-[*.ps1]
+[*.{ps1,psm1,psd1}]
+# Windows PowerShell 5.1 decodes a BOM-less UTF-8 file with the ANSI code page, so a non-ASCII
+# character inside a string literal breaks the parse. The mark is not style here; it is what
+# makes the file parse at all once it stops being ASCII.
+charset = utf-8-bom
 indent_style = space
 indent_size = 4

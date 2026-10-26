@@ -159,6 +159,68 @@ function Import-PssaModule {
 
 <#
 .SYNOPSIS
+    Whether bytes start with a UTF-8 byte-order mark.
+
+.PARAMETER Bytes
+    File content.
+#>
+function Test-Utf8Mark {
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [byte[]]$Bytes)
+
+    return ($Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF)
+}
+
+<#
+.SYNOPSIS
+    The same bytes with a UTF-8 byte-order mark in front.
+
+.PARAMETER Bytes
+    File content, with or without one.
+#>
+function Add-Utf8Mark {
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [byte[]]$Bytes)
+
+    if (Test-Utf8Mark -Bytes $Bytes) { return , $Bytes }
+    return , ([byte[]](0xEF, 0xBB, 0xBF) + $Bytes)
+}
+
+<#
+.SYNOPSIS
+    The layout Invoke-Formatter settles on for the given text.
+
+.DESCRIPTION
+    One pass is not a fixpoint: the whitespace rules rewrite a one-line block into a form the
+    brace rules then re-space, so a file formatted once still fails the check that formatted it
+    and a pre-commit rewrite could stage a layout Verify rejects. Reformat until the text stops
+    changing. The cap is a defect signal, not a policy: rules that oscillate must be reported,
+    never spun on.
+
+.PARAMETER Text
+    PowerShell source.
+
+.PARAMETER Settings
+    The shared settings file.
+
+.OUTPUT
+    The formatted text.
+#>
+function Get-FormattedText {
+    param(
+        [Parameter(Mandatory)] [AllowEmptyString()] [string]$Text,
+        [Parameter(Mandatory)] [string]$Settings
+    )
+
+    $current = $Text
+    for ($pass = 0; $pass -lt 8; $pass++) {
+        $next = Invoke-Formatter -ScriptDefinition $current -Settings $Settings
+        if ($next -ceq $current) { return $current }
+        $current = $next
+    }
+    throw "The formatter did not settle after 8 passes; the rules in $Settings disagree about the layout."
+}
+
+<#
+.SYNOPSIS
     One tracked PowerShell file and whether the formatter would change it.
 
 .PARAMETER Path
@@ -176,15 +238,14 @@ function Get-PssaFormatResult {
         [Parameter(Mandatory)] [string]$Settings
     )
 
-    # Windows PowerShell 5.1 parses a BOM-less UTF-8 file with the ANSI code page, so a non-ASCII
-    # character inside a string literal breaks the parse. Every file carries the mark, and a
-    # missing one is a formatting change like any other. The project's .editorconfig sets
-    # charset = utf-8, which is the BOM-less form; this rule is the one that adds it back.
+    # A missing byte-order mark is a formatting change like any other: .editorconfig sets
+    # charset = utf-8-bom, and Windows PowerShell 5.1 decodes a BOM-less file with the ANSI code
+    # page, so a non-ASCII character in a string literal would break the parse.
     $bytes = [System.IO.File]::ReadAllBytes($Path)
-    $hasBom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+    $hasBom = Test-Utf8Mark -Bytes $bytes
     $offset = if ($hasBom) { 3 } else { 0 }
     $text = [System.Text.Encoding]::UTF8.GetString($bytes, $offset, $bytes.Length - $offset)
-    $formatted = Invoke-Formatter -ScriptDefinition $text -Settings $Settings
+    $formatted = Get-FormattedText -Text $text -Settings $Settings
     return [pscustomobject]@{
         path      = $Path
         changed   = ($formatted -ne $text -or -not $hasBom)

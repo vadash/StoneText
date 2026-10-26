@@ -47,6 +47,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'LineCount.ps1')
 . (Join-Path $PSScriptRoot 'SourceSize.ps1')
 . (Join-Path $PSScriptRoot 'Pssa.ps1')
+. (Join-Path $PSScriptRoot 'Hook.ps1')
 $paths = Initialize-BuildHarness -EntryPoint 'checks'
 $repo = $paths.Repo
 $work = $paths.Work
@@ -203,6 +204,9 @@ $pssaModule = Invoke-Step 'install-pssa' {
         -Downloads $paths.CacheDownloads -Vendor $paths.CacheVendor
 }
 Import-PssaModule -ModulePath $pssaModule | Out-Null
+# The gate's own rejections, proven here rather than earlier: both the formatter and the linter
+# resolve their rules from the pin, so a self-test before the install would need the network.
+Invoke-Step 'hook-selftest' { Invoke-HookSelfTest -TempDir $paths.Temp }
 $pssaSettings = Join-Path $PSScriptRoot 'PSScriptAnalyzerSettings.psd1'
 Invoke-Step 'powershell-format' { Assert-PowerShellFormat -Repo $repo -Settings $pssaSettings }
 Invoke-Step 'powershell-lint' { Assert-PowerShellLint -Repo $repo -Settings $pssaSettings }

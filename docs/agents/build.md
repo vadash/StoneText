@@ -8,7 +8,7 @@ Run every one from the repository root. Each loads `build/BuildHarness.ps1` befo
 
 | Command | Does | Wall time |
 | --- | --- | --- |
-| `build/Invoke-Checks.ps1 -Mode Verify` | thirteen self-tests, then restore, build, `dotnet format --verify-no-changes`, fast test tier, and the line-count report | ~60 s (measured 58 s) |
+| `build/Invoke-Checks.ps1 -Mode Verify` | self-tests, then restore, build, `dotnet format --verify-no-changes`, PowerShell format and lint, the source-size gate, the fast test tier, and the line-count report | ~2 min (measured 106 s) |
 | `build/Invoke-Checks.ps1 -Mode Verify -Slow` | the same, then the slow tier | +8 test files |
 | `build/Invoke-Checks.ps1 -Mode Publish` | self-contained `win-x64` publish, worker runtimes, FFmpeg, bundle manifest, then re-verify every number | 167–203 s |
 | `build/Invoke-WorkerBundle.ps1` | re-derive `build/worker-manifest.json` from its pins | ~90 s |
@@ -17,6 +17,8 @@ Run every one from the repository root. Each loads `build/BuildHarness.ps1` befo
 | `build/Clear-WorkScratch.ps1` | delete `.work/scratch`, keep the cache | seconds |
 | `build/Clear-WorkCache.ps1 -Force` | delete `.work/cache` after printing the re-download cost | seconds |
 | `build/Invoke-ContainmentProbe.ps1 -Phase Before\|After\|Compare` | capture machine state, then diff the captures | seconds |
+| `build/Format-PowerShell.ps1` | rewrite every tracked PowerShell file to the settings layout; `-Check` reports instead | ~25 s |
+| `build/Set-GitHooks.ps1` | point `core.hooksPath` at the generated `build/git-hooks` pre-commit gate | instant |
 
 Only `-Mode Publish` produces a release. Verify and Publish both refuse a machine whose SDK is not the pinned one.
 
@@ -37,7 +39,11 @@ Every child starts through `build/ProcessRunner.ps1` with a finite positive wall
 
 ## Adding a self-test
 
-`Invoke-Checks.ps1 -Mode Verify` runs thirteen named self-tests before restore: the process-tree runner, build clear, evidence recorder, UIA driver, the verdict suite and its self-test, the scenario registry, the worker-runtime rail, the worker bundle, the FFmpeg bundle, the bundle manifest, the containment probe, and the line-count report. A new guard belongs there: write `Invoke-<Thing>SelfTest` in its module, call it from the self-test block, and prove the rejection that guard exists to make, one per defect class. A self-test never describes how its own fixture is built: the guard's acceptance is proven by the real runs that use it, so an assertion about shape, section counts, or file layout buys nothing and rots with the fixture.
+`Invoke-Checks.ps1 -Mode Verify` runs fourteen named self-tests before restore: the process-tree runner, build clear, evidence recorder, UIA driver, the verdict suite and its self-test, the scenario registry, the worker-runtime rail, the worker bundle, the FFmpeg bundle, the bundle manifest, the containment probe, the line-count report, and the source-size thresholds.
+
+A fifteenth runs after the PSSA import rather than with the others, because the formatter and the linter both resolve their rules from the pin: `Invoke-HookSelfTest` proves the pre-commit gate's four rejections — an unformatted file, a lint finding, an oversized staged blob, and a partially staged file whose unstaged half must survive.
+
+A new guard belongs in that block: write `Invoke-<Thing>SelfTest` in its module, call it beside the others, and prove the rejection that guard exists to make, one per defect class.
 
 ## Pinned facts
 

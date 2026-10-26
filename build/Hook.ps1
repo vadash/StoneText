@@ -145,33 +145,6 @@ function Set-IndexBlobBytes {
 
 <#
 .SYNOPSIS
-    Whether bytes start with a UTF-8 byte-order mark.
-
-.PARAMETER Bytes
-    File content.
-#>
-function Test-Utf8Bom {
-    param([Parameter(Mandatory)] [AllowEmptyCollection()] [byte[]]$Bytes)
-
-    return ($Bytes.Length -ge 3 -and $Bytes[0] -eq 0xEF -and $Bytes[1] -eq 0xBB -and $Bytes[2] -eq 0xBF)
-}
-
-<#
-.SYNOPSIS
-    The same bytes with a UTF-8 byte-order mark in front.
-
-.PARAMETER Bytes
-    File content, with or without one.
-#>
-function Add-Utf8Bom {
-    param([Parameter(Mandatory)] [AllowEmptyCollection()] [byte[]]$Bytes)
-
-    if (Test-Utf8Bom -Bytes $Bytes) { return , $Bytes }
-    return , ([byte[]](0xEF, 0xBB, 0xBF) + $Bytes)
-}
-
-<#
-.SYNOPSIS
     Formats every staged PowerShell file in the index and reports what changed.
 
 .PARAMETER Repo
@@ -199,17 +172,20 @@ function Format-StagedPowerShell {
         $staged = Get-IndexBlobBytes -Repo $Repo -Path $path -TempDir $TempDir
         # The staged bytes are what the commit takes, so the BOM and the line endings the file
         # already carries are preserved by decoding with BOM detection and never round-tripping.
-        $hasBom = Test-Utf8Bom -Bytes $staged
+        $hasBom = Test-Utf8Mark -Bytes $staged
         $offset = if ($hasBom) { 3 } else { 0 }
         $text = [System.Text.Encoding]::UTF8.GetString($staged, $offset, $staged.Length - $offset)
-        $formatted = Invoke-Formatter -ScriptDefinition $text -Settings $Settings
+        $formatted = Get-FormattedText -Text $text -Settings $Settings
         if ($formatted -eq $text -and $hasBom) { continue }
 
-        $bytes = Add-Utf8Bom -Bytes ([System.Text.Encoding]::UTF8.GetBytes($formatted))
+        $bytes = Add-Utf8Mark -Bytes ([System.Text.Encoding]::UTF8.GetBytes($formatted))
+        # Asked before the index moves: once the blob is replaced the index differs from every
+        # working copy, so the same question afterwards always answers yes.
+        $worktreeClean = -not (Test-UnstagedChange -Repo $Repo -Path $path)
         Set-IndexBlobBytes -Repo $Repo -Path $path -Bytes $bytes -TempDir $TempDir
         # Only a file whose working copy still matched the old blob is rewritten on disk; a
         # developer's unstaged edits are never touched.
-        if (-not (Test-UnstagedChange -Repo $Repo -Path $path)) {
+        if ($worktreeClean) {
             [System.IO.File]::WriteAllBytes((Join-Path $Repo ($path -replace '/', '\')), $bytes)
         }
         $rewritten.Add($path)
@@ -291,5 +267,124 @@ function Assert-StagedSourceSize {
     }
     if ($over.Count -gt 0) {
         throw ("{0} staged file(s) exceed {1} lines:`n{2}" -f $over.Count, $errorLines, ($over -join "`n"))
+    }
+}
+
+<#
+.SYNOPSIS
+    Proves the rejections the pre-commit gate exists to make, on one throwaway repository.
+
+.DESCRIPTION
+    Four blocks, one defect class each: a staged file the formatter would change, a staged file
+    the linter refuses, a staged blob past the size threshold, and a partially staged file whose
+    unstaged half must never be committed or overwritten. The gate's acceptance is proven by the
+    real runs that use it, so nothing here asserts the shape of the formatted output.
+
+    The caller imports the pinned PSScriptAnalyzer first: the formatter and the linter both
+    resolve rules from it, and a self-test that fetched it would make Verify's first step depend
+    on the network.
+
+.PARAMETER TempDir
+    Scratch directory for the fixture repository.
+#>
+function Invoke-HookSelfTest {
+    param([Parameter(Mandatory)] [string]$TempDir)
+
+    $probe = Join-Path $TempDir ('hook-' + [Guid]::NewGuid().ToString('N'))
+    $blobs = Join-Path $TempDir ('hook-blobs-' + [Guid]::NewGuid().ToString('N'))
+    $settings = Join-Path $PSScriptRoot 'PSScriptAnalyzerSettings.psd1'
+    $bom = [System.Text.UTF8Encoding]::new($true)
+    New-Item -ItemType Directory -Force -Path $probe, $blobs | Out-Null
+
+    $write = {
+        param([string]$Name, [string]$Text)
+        [System.IO.File]::WriteAllText((Join-Path $probe $Name), $Text, $bom)
+    }
+
+    try {
+        & git -C $probe init --quiet
+        & git -C $probe config user.email selftest@example.invalid
+        & git -C $probe config user.name selftest
+
+        # An unformatted staged file: the whole-tree gate names it, and the hook rewrites the
+        # index to the formatted bytes so the commit carries what the gate would accept.
+        $unformatted = "function Get-Thing {param(`$x) return `$x}`n"
+        & $write -Name 'plain.ps1' -Text $unformatted
+        & git -C $probe add plain.ps1
+        if ($LASTEXITCODE -ne 0) { throw "Hook self-test: staging plain.ps1 failed." }
+
+        $failed = $null
+        try { Assert-PowerShellFormat -Repo $probe -Settings $settings } catch { $failed = [string]$_.Exception.Message }
+        if ($null -eq $failed -or $failed -notmatch 'plain\.ps1') {
+            throw "Hook self-test: an unformatted file did not fail the format gate naming itself. Got: $failed"
+        }
+        # No @() around the call: the function returns a preserved array, and wrapping it again
+        # would make one nested array instead of the paths.
+        $rewritten = Format-StagedPowerShell -Repo $probe -Settings $settings -TempDir $blobs
+        if (@($rewritten) -notcontains 'plain.ps1') {
+            throw "Hook self-test: the hook did not report rewriting the staged unformatted file. Got: $($rewritten -join ', ')"
+        }
+        $stagedBytes = Get-IndexBlobBytes -Repo $probe -Path 'plain.ps1' -TempDir $blobs
+        if (-not (Test-Utf8Mark -Bytes $stagedBytes)) {
+            throw 'Hook self-test: the rewritten index blob lost its byte-order mark.'
+        }
+        $stagedText = [System.Text.Encoding]::UTF8.GetString($stagedBytes, 3, $stagedBytes.Length - 3)
+        if ($stagedText.Contains([char]13)) {
+            throw 'Hook self-test: the rewritten index blob came back with CR in it, so the capture translated the bytes.'
+        }
+        if ($stagedText -eq $unformatted) {
+            throw 'Hook self-test: the index still holds the unformatted text.'
+        }
+        $failed = $null
+        try { Assert-PowerShellFormat -Repo $probe -Settings $settings } catch { $failed = [string]$_.Exception.Message }
+        if ($null -ne $failed) {
+            throw "Hook self-test: the formatted file still fails the format gate. Got: $failed"
+        }
+
+        # A partially staged file: the commit takes the index, the developer's unstaged edit
+        # stays in the working copy exactly as written.
+        & $write -Name 'partial.ps1' -Text "function Get-A {param(`$x) return `$x}`n"
+        & git -C $probe add partial.ps1
+        $unstaged = "function Get-A {param(`$x) return `$x}`nWrite-Host 'unstaged'`n"
+        & $write -Name 'partial.ps1' -Text $unstaged
+        $null = Format-StagedPowerShell -Repo $probe -Settings $settings -TempDir $blobs
+        if ([System.IO.File]::ReadAllText((Join-Path $probe 'partial.ps1')) -cne $unstaged) {
+            throw 'Hook self-test: the rewrite touched a working copy that had unstaged edits.'
+        }
+        $committed = [System.Text.Encoding]::UTF8.GetString((Get-IndexBlobBytes -Repo $probe -Path 'partial.ps1' -TempDir $blobs))
+        if ($committed.Contains('unstaged')) {
+            throw 'Hook self-test: the index took the unstaged half of a partially staged file.'
+        }
+        & git -C $probe checkout -- partial.ps1
+        if ($LASTEXITCODE -ne 0) { throw 'Hook self-test: restoring the working copy failed.' }
+
+        # A lint finding refuses the commit, and the whole-tree gate refuses too.
+        & $write -Name 'lint.ps1' -Text "`$Error = 1`n"
+        & git -C $probe add lint.ps1
+        $failed = $null
+        try { Assert-StagedPowerShellLint -Repo $probe -Settings $settings -TempDir $blobs } catch { $failed = [string]$_.Exception.Message }
+        if ($null -eq $failed -or $failed -notmatch 'lint\.ps1') {
+            throw "Hook self-test: a staged lint finding did not refuse the commit naming its file. Got: $failed"
+        }
+        $failed = $null
+        try { Assert-PowerShellLint -Repo $probe -Settings $settings } catch { $failed = [string]$_.Exception.Message }
+        if ($null -eq $failed -or $failed -notmatch 'lint\.ps1') {
+            throw "Hook self-test: a tracked lint finding did not fail the whole-tree gate. Got: $failed"
+        }
+
+        # The size gate counts the index, not the working copy: a huge staged blob refuses even
+        # when the file on disk is small.
+        $big = ((1..((Get-SourceSizeErrorLines) + 1)) -join "`n")
+        & $write -Name 'big.ps1' -Text $big
+        & git -C $probe add big.ps1
+        & $write -Name 'big.ps1' -Text "`$null = 1`n"
+        $failed = $null
+        try { Assert-StagedSourceSize -Repo $probe -TempDir $blobs } catch { $failed = [string]$_.Exception.Message }
+        if ($null -eq $failed -or $failed -notmatch 'big\.ps1') {
+            throw "Hook self-test: an oversized staged blob did not refuse naming its file. Got: $failed"
+        }
+    } finally {
+        Remove-Item -LiteralPath $probe -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $blobs -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
