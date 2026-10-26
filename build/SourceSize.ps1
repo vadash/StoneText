@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Reports or refuses oversized C# and PowerShell source files.
 
@@ -23,6 +23,39 @@ $script:SourceSizeErrorLines = 2000
 
 <#
 .SYNOPSIS
+    The line count at which a file stops being reviewable.
+
+.OUTPUT
+    [int]. The pre-commit hook reads the threshold from here so there is one number.
+#>
+function Get-SourceSizeErrorLines {
+    return $script:SourceSizeErrorLines
+}
+
+<#
+.SYNOPSIS
+    The physical-line count of bytes already read: the same rule Get-SourceSizeLineCount uses.
+
+.PARAMETER Bytes
+    File content.
+
+.OUTPUT
+    [int], 0 for empty content.
+#>
+function Get-ByteLineCount {
+    param([Parameter(Mandatory)] [AllowEmptyCollection()] [byte[]]$Bytes)
+
+    if ($Bytes.Length -eq 0) { return 0 }
+    $count = 0
+    foreach ($value in $Bytes) {
+        if ($value -eq 10) { $count++ }
+    }
+    if ($Bytes[$Bytes.Length - 1] -ne 10) { $count++ }
+    return $count
+}
+
+<#
+.SYNOPSIS
     One tracked file's line count.
 
 .PARAMETER Path
@@ -34,11 +67,7 @@ $script:SourceSizeErrorLines = 2000
 function Get-SourceSizeLineCount {
     param([Parameter(Mandatory)] [string]$Path)
 
-    $text = [System.IO.File]::ReadAllText($Path)
-    if ($text.Length -eq 0) { return 0 }
-    $count = [regex]::Matches($text, "`n").Count
-    if (-not $text.EndsWith("`n")) { $count++ }
-    return $count
+    return Get-ByteLineCount -Bytes ([System.IO.File]::ReadAllBytes($Path))
 }
 
 <#
@@ -133,10 +162,8 @@ function Invoke-SourceSizeSelfTest {
             if ($failed -notmatch 'src/Big\.ps1' -or $failed -match 'src/Middle\.cs') {
                 throw "Source-size self-test: the failure named the wrong file(s): $failed"
             }
-        }
-        finally { Pop-Location }
-    }
-    finally {
+        } finally { Pop-Location }
+    } finally {
         if (Test-Path -LiteralPath $probe) { Remove-Item -LiteralPath $probe -Recurse -Force }
     }
 }
