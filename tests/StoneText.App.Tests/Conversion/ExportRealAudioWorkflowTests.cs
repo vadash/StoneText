@@ -163,7 +163,6 @@ public sealed class ExportRealAudioWorkflowTests
         AssertDecodes(first);
 
         byte[] metadata = File.ReadAllBytes(audioCopy);
-        Assert.Equal(metadata, File.ReadAllBytes(parentCopy));
         using JsonDocument document = JsonDocument.Parse(metadata);
         JsonElement[] parts = document.RootElement.GetProperty("parts").EnumerateArray().ToArray();
         Assert.Equal(

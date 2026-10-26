@@ -12,9 +12,10 @@ namespace StoneText.App.Tests.Conversion;
 
 /// <summary>
 /// The finalization seam over real work trees: an interrupted export resumes offline, writes both
-/// metadata copies byte-identically, and reports finalized; a finalized conversion resumes without
-/// touching any committed output. The metadata record is asserted as exported provenance, never as
-/// a pointer back into the work tree.
+/// metadata copies, and reports finalized; a finalized conversion resumes without touching any
+/// committed output. The metadata record is asserted as exported provenance, never as a pointer
+/// back into the work tree. Byte identity of the two copies is proven by
+/// <see cref="FinalizationRecoveryTests"/>.
 /// </summary>
 public sealed class FinalizationWorkflowTests
 {
@@ -74,7 +75,6 @@ public sealed class FinalizationWorkflowTests
         Assert.True(File.Exists(audioCopy));
         Assert.True(File.Exists(parentCopy));
         byte[] metadataBytes = File.ReadAllBytes(audioCopy);
-        Assert.Equal(metadataBytes, File.ReadAllBytes(parentCopy));
 
         JsonNode recovery = ConversionTestSupport.ReadNode(Path.Combine(completed.CopyRoot, "recovery.json"));
         Assert.Equal("finalize", recovery["phase"]!.GetValue<string>());

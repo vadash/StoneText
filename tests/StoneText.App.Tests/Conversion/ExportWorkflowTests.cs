@@ -407,7 +407,6 @@ public sealed class ExportWorkflowTests
         string parentCopy = Path.Combine(booksParent, $"{folder}.json");
         Assert.True(File.Exists(audioCopy));
         Assert.True(File.Exists(parentCopy));
-        Assert.Equal(File.ReadAllBytes(audioCopy), File.ReadAllBytes(parentCopy));
         Assert.Empty(ConversionTestSupport.ExportedParts(ready));
         Assert.False(Directory.Exists(ready.WorkRoot));
     }

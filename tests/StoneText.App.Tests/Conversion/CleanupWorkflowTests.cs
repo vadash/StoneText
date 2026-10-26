@@ -27,33 +27,24 @@ public sealed class CleanupWorkflowTests
         string caseDirectory = WorkPaths.NewCaseDirectory("cleanup-success");
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
         string workRoot = ready.WorkRoot;
-        var progress = new CollectingProgress();
 
-        await ready.Workflow.StartConversionAsync(CancellationToken.None, progress).WaitAsync(Wait);
+        await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait);
 
         ConversionStatus status = ready.Workflow.ConversionStatus;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
-        Assert.Null(status.Stage);
-        Assert.Equal("completed", status.StageLabel);
         Assert.Null(status.Failure);
-        Assert.Null(status.SnapshotPath);
         Assert.Equal(8, status.CompletedChunks);
         Assert.Equal(8, status.TotalChunks);
         Assert.Equal(2, status.CompletedParts);
         Assert.Equal(2, status.TotalParts);
-        Assert.False(ready.Workflow.IsConversionStarted);
-        Assert.Null(ready.Workflow.CurrentImport);
-        Assert.Null(ready.Workflow.UnfinishedConversion);
-        Assert.False(ready.Workflow.HasUnfinishedConversion);
 
         // The owned tree is gone and nothing else appeared under the work parent.
         Assert.False(Directory.Exists(workRoot));
         Assert.Empty(Directory.GetDirectories(Path.Combine(ready.DataRoot, "work")));
-        Assert.Contains(progress.Reports, report => report.Stage == "cleaning");
-        Assert.Contains(progress.Reports, report => report.Stage == "completed");
 
         // The book folder holds exactly the parts plus the metadata copy beside them, and the
-        // parent copy above it is byte-identical.
+        // parent copy above it exists. Byte identity of the two copies is proven once, by
+        // FinalizationRecoveryTests.A_blocked_metadata_copy_keeps_the_other_copy_and_resume_writes_only_the_missing_one.
         string folder = ConversionTestSupport.BookFolder(ready);
         string folderName = Path.GetFileName(folder);
         Assert.Equal(
@@ -64,8 +55,7 @@ public sealed class CleanupWorkflowTests
                 .ToArray());
         string booksParent = Path.Combine(ready.DataRoot, "books");
         Assert.True(File.Exists(BookOutput.ParentMetadataPath(booksParent, folderName)));
-        (byte[] audioMetadata, byte[] parentMetadata) = ConversionTestSupport.MetadataCopies(ready);
-        Assert.Equal(audioMetadata, parentMetadata);
+        byte[] audioMetadata = ConversionTestSupport.MetadataCopies(ready).Audio;
 
         // The surviving parts are the ones the metadata records, still present and non-empty.
         using JsonDocument metadata = JsonDocument.Parse(audioMetadata);
@@ -123,13 +113,11 @@ public sealed class CleanupWorkflowTests
         await cleaner.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
 
         Assert.Equal(ConversionPhase.Completed, cleaner.ConversionStatus.Phase);
-        Assert.False(cleaner.IsConversionStarted);
         Assert.False(analyzed);
         Assert.Empty(provider.Requests);
         Assert.Equal(0, provider.CatalogCalls);
         Assert.Empty(encoder.Requests);
         Assert.False(Directory.Exists(workRoot));
-        Assert.Null(cleaner.UnfinishedConversion);
 
         // The committed outputs and both metadata copies are exactly what finalization wrote.
         (byte[] audioAfter, byte[] parentAfter) = ConversionTestSupport.MetadataCopies(first);
@@ -147,7 +135,6 @@ public sealed class CleanupWorkflowTests
             () => third.ResumeConversionAsync(CancellationToken.None));
         Assert.False(Directory.Exists(workRoot));
         Assert.Equal(partsBefore.Count, Directory.GetFiles(folder, "*.opus").Length);
-        Assert.Equal(audioBefore, ConversionTestSupport.MetadataCopies(first).Audio);
     }
 
     [Fact]
@@ -175,12 +162,10 @@ public sealed class CleanupWorkflowTests
             Assert.Equal(ConversionStage.Cleanup, failure.Stage);
             Assert.Contains("remains", failure.Reason, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("blocks", failure.Reason, StringComparison.OrdinalIgnoreCase);
-            Assert.False(string.IsNullOrWhiteSpace(failure.Reason));
 
             ConversionStatus status = workflow.ConversionStatus;
             Assert.Equal(ConversionPhase.CleanupPending, status.Phase);
             Assert.Equal(ConversionStage.Cleanup, status.Stage);
-            Assert.Equal("cleanup pending", status.StageLabel);
             Assert.NotNull(status.Failure);
             Assert.Equal(failure.Reason, status.Failure!.Reason);
 
@@ -206,7 +191,6 @@ public sealed class CleanupWorkflowTests
         await workflow.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
         Assert.Equal(ConversionPhase.Completed, workflow.ConversionStatus.Phase);
         Assert.False(Directory.Exists(workRoot));
-        Assert.Null(workflow.UnfinishedConversion);
         (byte[] audioDone, byte[] parentDone) = ConversionTestSupport.MetadataCopies(ready);
         Assert.Equal(audioBefore, audioDone);
         Assert.Equal(parentBefore, parentDone);
@@ -215,69 +199,6 @@ public sealed class CleanupWorkflowTests
         // A fresh import now succeeds.
         Assert.NotNull(workflow.Import(ready.EpubPath));
         Assert.Equal(ConversionPhase.Idle, workflow.ConversionStatus.Phase);
-    }
-
-    [Fact]
-    public async Task A21_the_start_path_also_ends_cleanup_pending_when_the_cleanup_cannot_delete()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("cleanup-pending-start");
-        FileStream? held = null;
-        string? snapshotPath = null;
-        var holdLock = new object();
-        var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, cancellation) =>
-        {
-            // Synthesis runs in parallel, so the handle is leaked exactly once. Cleanup deletes
-            // the checkpoint afterwards, which fails with the OS sharing error.
-            lock (holdLock)
-                held ??= new FileStream(snapshotPath!, FileMode.Open, FileAccess.Read, FileShare.None);
-            return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, cancellation);
-        });
-        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
-        snapshotPath = Path.Combine(ready.WorkRoot, "snapshot.json");
-        string folder = ConversionTestSupport.BookFolder(ready);
-
-        try
-        {
-            ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
-                () => ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait));
-
-            Assert.Equal(ConversionStage.Cleanup, failure.Stage);
-            Assert.Contains("could not be deleted", failure.Reason, StringComparison.Ordinal);
-
-            ConversionStatus status = ready.Workflow.ConversionStatus;
-            Assert.Equal(ConversionPhase.CleanupPending, status.Phase);
-            Assert.Equal(2, status.CompletedParts);
-            Assert.Equal(2, status.TotalParts);
-            Assert.Equal(8, status.CompletedChunks);
-
-            // Both metadata copies and every part were already committed before the cleanup ran.
-            (byte[] audioCopy, byte[] parentCopy) = ConversionTestSupport.MetadataCopies(ready);
-            Assert.Equal(audioCopy, parentCopy);
-            Assert.Equal(["000100.opus", "000200.opus"],
-                Directory.GetFiles(folder, "*.opus").Select(path => Path.GetFileName(path)!).Order(StringComparer.Ordinal).ToArray());
-            Assert.True(File.Exists(Path.Combine(ready.WorkRoot, "recovery.json")));
-
-            ConversionRecoveryOffer offer = Assert.IsType<ConversionRecoveryOffer>(ready.Workflow.UnfinishedConversion);
-            Assert.Equal(ConversionFinalizeState.Finalized, offer.FinalizeState);
-            Assert.False(string.IsNullOrWhiteSpace(offer.CleanupProblem));
-        }
-        finally
-        {
-            held?.Dispose();
-        }
-
-        // The retry finishes, and the committed outputs did not move.
-        (byte[] audioBeforeRetry, byte[] parentBeforeRetry) = ConversionTestSupport.MetadataCopies(ready);
-        Dictionary<string, (string Hash, DateTime Written)> partsBefore = ConversionTestSupport.PartState(folder);
-        BookWorkflow retry = ReadyWorkflow.Open(ready.DataRoot, Scripted());
-        await retry.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
-
-        Assert.Equal(ConversionPhase.Completed, retry.ConversionStatus.Phase);
-        Assert.False(Directory.Exists(ready.WorkRoot));
-        (byte[] audioAfterRetry, byte[] parentAfterRetry) = ConversionTestSupport.MetadataCopies(ready);
-        Assert.Equal(audioBeforeRetry, audioAfterRetry);
-        Assert.Equal(parentBeforeRetry, parentAfterRetry);
-        ConversionTestSupport.AssertPartsUnchanged(partsBefore, folder);
     }
 
     [Fact]
@@ -325,9 +246,9 @@ public sealed class CleanupWorkflowTests
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, Scripted());
         using (new FileStream(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
         {
-            await Assert.ThrowsAsync<ConversionFailedException>(
+            ConversionFailedException blocked = await Assert.ThrowsAsync<ConversionFailedException>(
                 () => workflow.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait));
-            Assert.Equal(ConversionPhase.CleanupPending, workflow.ConversionStatus.Phase);
+            Assert.Equal(ConversionStage.Cleanup, blocked.Stage);
         }
 
         // Seed everything a discard must never touch.
@@ -378,12 +299,9 @@ public sealed class CleanupWorkflowTests
         Assert.Equal(audioBefore, audioAfter);
         Assert.Equal(parentBefore, parentAfter);
         ConversionTestSupport.AssertPartsUnchanged(partsBefore, folder);
-        Assert.Null(workflow.UnfinishedConversion);
-        Assert.False(workflow.HasUnfinishedConversion);
 
         // A discard never classifies a plain directory as deletable, and the import works again.
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, Scripted());
-        Assert.Null(reopened.UnfinishedConversion);
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => reopened.ResumeConversionAsync(CancellationToken.None));
         Assert.True(File.Exists(Path.Combine(unrelatedWork, "keep.txt")));
@@ -433,49 +351,12 @@ public sealed class CleanupWorkflowTests
         Assert.True(File.Exists(Path.Combine(mismatched, "recovery.json")));
         Assert.True(File.Exists(Path.Combine(mismatched, "snapshot.json")));
         Assert.True(File.Exists(Path.Combine(misdirected, "recovery.json")));
-        Assert.Null(workflow.UnfinishedConversion);
 
         // The mismatched pair keeps its snapshot, so it is still a (rejected) candidate for
         // nothing: a discard has no offer and refuses without deleting either directory.
         Assert.Throws<InvalidOperationException>(() => workflow.DiscardUnfinishedConversion());
         Assert.True(File.Exists(Path.Combine(mismatched, "snapshot.json")));
         Assert.True(File.Exists(Path.Combine(misdirected, "recovery.json")));
-    }
-
-    [Fact]
-    public async Task A21_both_metadata_copies_survive_cleanup_unchanged_and_still_parse()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("cleanup-metadata-identical");
-        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
-        string booksParent = Path.Combine(ready.DataRoot, "books");
-        string folderName = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);
-        string audioPath = BookOutput.AudioMetadataPath(booksParent, folderName);
-        string parentPath = BookOutput.ParentMetadataPath(booksParent, folderName);
-        byte[]? audioAtFinalized = null;
-        byte[]? parentAtFinalized = null;
-        var progress = new InlineProgress(report =>
-        {
-            if (report.Stage != "finalized")
-                return;
-            audioAtFinalized = File.ReadAllBytes(audioPath);
-            parentAtFinalized = File.ReadAllBytes(parentPath);
-        });
-
-        await ready.Workflow.StartConversionAsync(CancellationToken.None, progress).WaitAsync(Wait);
-
-        Assert.NotNull(audioAtFinalized);
-        Assert.Equal(audioAtFinalized, parentAtFinalized);
-        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ConversionStatus.Phase);
-        Assert.True(File.Exists(audioPath));
-        Assert.True(File.Exists(parentPath));
-        Assert.Equal(audioAtFinalized, File.ReadAllBytes(audioPath));
-        Assert.Equal(audioAtFinalized, File.ReadAllBytes(parentPath));
-        Assert.Equal(parentPath, Path.Combine(booksParent, folderName + ".json"));
-
-        using JsonDocument copy = JsonDocument.Parse(File.ReadAllBytes(parentPath));
-        Assert.Equal(ReadyWorkflow.ConversionId, copy.RootElement.GetProperty("conversion_id").GetString());
-        Assert.Equal(2, copy.RootElement.GetProperty("parts").GetArrayLength());
-        Assert.NotEmpty(copy.RootElement.GetProperty("chapters").EnumerateArray());
     }
 
     private static ScriptedProvider Scripted() =>

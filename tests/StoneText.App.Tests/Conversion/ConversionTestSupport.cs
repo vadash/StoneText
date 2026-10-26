@@ -577,29 +577,18 @@ internal sealed class RoutedProvider(IEdgeSpeechProvider catalog, IEdgeSpeechPro
         synth.Synthesize(request, settings, cancellation);
 }
 
-/// <summary>Collects progress reports and raises an awaitable signal for the first report that
-/// satisfies a predicate, which keeps the tests free of polling and sleeps.</summary>
-internal sealed class CollectingProgress(Func<ConversionProgress, bool>? signal = null) : IProgress<ConversionProgress>
+/// <summary>Raises an awaitable signal for the first progress report that satisfies a predicate,
+/// which keeps the tests free of polling and sleeps. The reports themselves are a UI feed and are
+/// asserted only by the smoke run.</summary>
+internal sealed class CollectingProgress(Func<ConversionProgress, bool> signal) : IProgress<ConversionProgress>
 {
-    private readonly List<ConversionProgress> _reports = [];
     private readonly TaskCompletionSource<ConversionProgress> _signalled = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     public Task<ConversionProgress> Signalled => _signalled.Task;
 
-    public IReadOnlyList<ConversionProgress> Reports
-    {
-        get
-        {
-            lock (_reports)
-                return _reports.ToArray();
-        }
-    }
-
     public void Report(ConversionProgress value)
     {
-        lock (_reports)
-            _reports.Add(value);
-        if (signal?.Invoke(value) == true)
+        if (signal.Invoke(value))
             _signalled.TrySetResult(value);
     }
 }

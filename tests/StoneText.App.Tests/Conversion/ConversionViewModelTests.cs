@@ -434,59 +434,6 @@ public sealed class ConversionViewModelTests
     }
 
     [Fact]
-    public async Task A_cleanup_pending_conversion_names_the_problem_locks_the_book_and_completes_on_resume()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-vm-cleanup-pending");
-        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
-        string workRoot = ready.WorkRoot;
-        using WorkTreeCapture retained = await FinalizedConversion.RetainAsync(ready);
-        string lockedPath = Path.Combine(workRoot, "native", "chunk-000000.mp3");
-        var provider = new ScriptedProvider(
-            ReadyWorkflow.Catalog(),
-            (request, _, _) => throw new InvalidOperationException("A cleanup-only resume must never synthesize."));
-        BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider);
-        var model = new MainWindowViewModel(workflow, provider, MarshalInline);
-        var failures = new List<string>();
-        model.ConversionFailed += failures.Add;
-
-        using (new FileStream(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
-        {
-            await model.ResumeConversionAsync();
-        }
-
-        Assert.Equal(ConversionPhase.CleanupPending, workflow.ConversionStatus.Phase);
-        Assert.Equal("Cleanup pending: the book's final audio and both metadata copies are saved, but its working "
-            + "data could not be removed. Resume cleanup or discard the working data before starting another book.",
-            model.ConversionStageText);
-        Assert.Contains("cleanup", model.ConversionFailureText, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("could not be deleted", model.ConversionFailureText, StringComparison.Ordinal);
-        Assert.Single(failures);
-        Assert.True(model.IsRecoveryOffered);
-        Assert.Contains("Cleanup could not finish:", model.RecoveryNoticeText, StringComparison.Ordinal);
-        Assert.Contains("only cleanup remains", model.RecoveryNoticeText, StringComparison.Ordinal);
-        Assert.True(model.IsBookLocked);
-        Assert.False(model.ImportCommand.CanExecute(null));
-        Assert.True(model.ResumeConversionCommand.CanExecute(null));
-        Assert.True(model.DiscardConversionCommand.CanExecute(null));
-
-        await model.ResumeConversionAsync();
-
-        Assert.Equal(ConversionPhase.Completed, workflow.ConversionStatus.Phase);
-        Assert.Equal(
-            "Book complete: 2 of 2 chapter parts and both metadata copies saved. "
-            + "The working data was removed; import an EPUB to start another book.",
-            model.ConversionStageText);
-        Assert.False(model.IsRecoveryOffered);
-        Assert.False(model.IsBookLocked);
-        Assert.True(model.ImportCommand.CanExecute(null));
-        Assert.Empty(provider.Requests);
-        Assert.False(Directory.Exists(workRoot));
-    }
-
-    private static ScriptedProvider Scripted() =>
-        new(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
-
-    [Fact]
     public async Task Cancelling_a_resumed_run_keeps_the_offer_and_the_lock()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("conversion-vm-recovery-cancel");

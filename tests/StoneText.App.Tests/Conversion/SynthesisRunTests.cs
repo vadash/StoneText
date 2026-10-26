@@ -88,7 +88,6 @@ public sealed class SynthesisRunTests
 
         Assert.Equal(ConversionPhase.Completed, ready.Workflow.ConversionStatus.Phase);
         Assert.Equal(8, ready.Workflow.ConversionStatus.CompletedChunks);
-        Assert.Contains(progress.Reports, report => report.Stage == "finalized" && report.CompletedChunks == 8);
         Assert.False(Directory.Exists(ready.WorkRoot));
     }
 

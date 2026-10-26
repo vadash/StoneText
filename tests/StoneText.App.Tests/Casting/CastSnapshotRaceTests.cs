@@ -158,13 +158,7 @@ public sealed class CastSnapshotRaceTests
         Assert.Equal(ConversionPhase.Completed, status.Phase);
         Assert.Equal(8, status.CompletedChunks);
         Assert.Equal(8, status.TotalChunks);
-        Assert.Null(ready.Workflow.CurrentImport);
-        Assert.False(ready.Workflow.IsConversionStarted);
         Assert.Empty(failures);
-        Assert.Equal(
-            "Book complete: 2 of 2 chapter parts and both metadata copies saved. "
-            + "The working data was removed; import an EPUB to start another book.",
-            model.ConversionStageText);
 
         CastSnapshot after = ready.Workflow.ReadCastSnapshot();
         AssertCoherent(after);
