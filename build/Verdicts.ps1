@@ -26,34 +26,15 @@
     short-circuited.
 
     Committed samples live under build/smoke/samples and are loaded by
-    Invoke-VerdictSuite / Invoke-VerdictsSelfTest. Provenance is deliberately explicit:
+    Invoke-VerdictSuite / Invoke-VerdictsSelfTest. A sample is only ever the report of a live
+    run; a scenario with no live recording is declared unproven and reported by name, never
+    passed, and nothing hand-written stands in for one. Provenance is deliberately explicit:
       - ConfigFailure, SecondCopy, CrashRelease, ImportInteraction: captured from live
         smoke runs in this environment after the verdict migration; each file is the exact
         scenario-<Name>.json document that run wrote. The ImportInteraction capture is a
         passing run on the scenario's per-run ghost desktop (its edge-row probe is scoped to
         the chapter rows: the 12-spine fixture renders the first five and last five); the
         check suite loads the capture but never reruns the scenario, which needs a publish
-      - ContainerProbe: DERIVED, not a live recording. It is not runnable here: the
-        AppContainer launch needs elevated traverse grants on this repository's ancestor
-        chain (AGENTS.md, "AppContainer network-block"). The sample mirrors the raw
-        socket-probe shape Invoke-SocketProbe records.
-      - BookAnalysis, AnalysisAssets, AnalysisInterrupt: DERIVED, not live recordings.
-        A real run is minutes-scale (BookNLP big model, worker bundle, model checkpoints),
-        so these mirror the exact step/field contract the scenario and worker code record,
-        including the application's shipped failure texts for AnalysisAssets ('Missing
-        worker bundle assets', and the manifest-pin hash mismatch 'has sha256 ...; the
-        manifest pins ...' for corrupt content).
-      - EdgePreview: DERIVED, not a live recording. It is not run here: the scenario's
-        prerequisites are a reachable live Edge TTS service and an audio render device, and
-        neither is exercised in this environment. The committed sample mirrors the exact
-        worker step contract in build/smoke/Invoke-DesktopSmoke.ps1 (catalog probe,
-        cancellation, release, playback, format probe) plus the parent observations the
-        scenario records (app exit code, orphan-worker pids).
-      - CastingManual, CastingAutomatic: DERIVED, not live recordings. Each needs a real
-        BookNLP analysis of minutes-scale before the casting controls become reachable, so
-        neither runs here. The samples mirror the exact worker step/field contract and the
-        parent observations (app exit code, orphan worker pids, staged fixture-catalog
-        presence), including the fixture worker's staged-over-the-bundle arrangement.
       - ConversionRecovery: LIVE recording, captured from a passing run in this environment
         (`-Scenario ConversionRecovery`, 2026-10-25). The file is the exact
         scenario-ConversionRecovery.json that run wrote. The run needs a publish directory
@@ -68,7 +49,14 @@
         separate data root 'Däta Røøt 27', with the real bundled BookNLP worker analyzing
         casting-automatic.epub offline. It needs a publish directory, so the check suite
         loads the capture and never reruns the scenario.
-    Do not present a derived sample as a live recording.
+
+    The remaining six registered scenarios carry no sample because no live recording exists
+    here: BookAnalysis, AnalysisAssets, AnalysisInterrupt, CastingManual and CastingAutomatic
+    each need a publish tree plus a minutes-scale real BookNLP analysis, and EdgePreview
+    additionally needs a reachable live Edge TTS service and an audio render device. They are
+    named in $script:UnprovenScenarios and still run live when those prerequisites exist.
+    Recording one means running the scenario for real, committing the report that run wrote,
+    and deleting the name from that list.
 
     Verdict functions live under build/verdicts, one family per file; this loader
     dot-sources every *.ps1 there (sorted by name), so a desktop-free machine can load
@@ -86,7 +74,6 @@ $script:VerdictRegistry = [ordered]@{
     SecondCopy        = 'Invoke-SecondCopyVerdict'
     CrashRelease      = 'Invoke-CrashReleaseVerdict'
     ImportInteraction = 'Invoke-ImportInteractionVerdict'
-    ContainerProbe    = 'Invoke-ContainerProbeVerdict'
     BookAnalysis      = 'Invoke-BookAnalysisVerdict'
     BundleRelocation  = 'Invoke-BundleRelocationVerdict'
     AnalysisAssets    = 'Invoke-AnalysisAssetsVerdict'
@@ -97,6 +84,18 @@ $script:VerdictRegistry = [ordered]@{
     ConversionRecovery = 'Invoke-ConversionRecoveryVerdict'
 }
 
+# Registered scenarios with no live recording in this environment. They carry no committed
+# sample, so the suite reports them as unproven instead of passing or failing them; recording
+# one for real means committing that run's report and removing the name here.
+$script:UnprovenScenarios = @(
+    'BookAnalysis'
+    'AnalysisAssets'
+    'AnalysisInterrupt'
+    'EdgePreview'
+    'CastingManual'
+    'CastingAutomatic'
+)
+
 <#
 .SYNOPSIS
     Scenario names in registration order.
@@ -106,6 +105,17 @@ $script:VerdictRegistry = [ordered]@{
 #>
 function Get-VerdictScenarioNames {
     return [string[]]@($script:VerdictRegistry.Keys)
+}
+
+<#
+.SYNOPSIS
+    Registered scenario names with no live sample, in registration order.
+
+.OUTPUT
+    string[].
+#>
+function Get-VerdictUnprovenNames {
+    return [string[]]@($script:UnprovenScenarios)
 }
 
 <#
@@ -218,12 +228,16 @@ function Invoke-ScenarioVerdict {
     Runs every registered verdict against its committed sample; seconds, no app or desktop.
 
 .PARAMETER SamplesDir
-    Directory holding `<Scenario>.json` for every registered scenario.
+    Directory holding `<Scenario>.json` for every proven scenario.
 
 .NOTES
-    Requires a sample for every registered scenario and rejects unknown *.json sample files.
-    Prints one PASS/FAIL line per scenario and the suite wall time, then throws on any failure
-    listing scenario plus failing criteria. Touches nothing outside SamplesDir.
+    Each registered scenario lands in exactly one tier: PROVEN when its committed sample
+    passes its verdict, UNPROVEN when it is listed in Get-VerdictUnprovenNames (and therefore
+    carries no sample), or FAIL when its sample is missing, malformed, or fails a criterion.
+    A sample file with no registered scenario also fails. A missing sample for a scenario that
+    is not declared unproven is still a loud failure: a live recording is never silently
+    dropped. Prints one line per scenario plus a summary naming the unproven scenarios, then
+    throws on any failure.
 #>
 function Invoke-VerdictSuite {
     param([Parameter(Mandatory)] [string]$SamplesDir)
@@ -233,15 +247,27 @@ function Invoke-VerdictSuite {
     }
 
     $names = @(Get-VerdictScenarioNames)
+    $unproven = @(Get-VerdictUnprovenNames)
     $failures = New-Object System.Collections.Generic.List[string]
     $passed = 0
+    $unprovenSeen = New-Object System.Collections.Generic.List[string]
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
     foreach ($name in $names) {
         $path = Join-Path $SamplesDir "$name.json"
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            if ($unproven -contains $name) {
+                $unprovenSeen.Add($name)
+                Write-Host "Scenario ${name}: UNPROVEN: no live sample"
+                continue
+            }
             $failures.Add("$name (missing sample $path)")
             Write-Host "Scenario ${name}: FAIL: missing sample $path"
+            continue
+        }
+        if ($unproven -contains $name) {
+            $failures.Add("$name (sample exists but the scenario is declared unproven)")
+            Write-Host "Scenario ${name}: FAIL: sample $path exists but the scenario is declared unproven"
             continue
         }
         $evidence = $null
@@ -272,26 +298,27 @@ function Invoke-VerdictSuite {
 
     $stopwatch.Stop()
     $elapsed = [string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0:F2}', $stopwatch.Elapsed.TotalSeconds)
-    Write-Host "Verdict suite: $passed scenarios passed in ${elapsed}s."
+    $unprovenLine = if ($unprovenSeen.Count -eq 0) {
+        'unproven: none - every registered scenario has a live sample'
+    } else {
+        "unproven: $($unprovenSeen.Count) scenarios have no live sample: $($unprovenSeen -join ', ')"
+    }
+    Write-Host "Verdict suite: $passed scenarios passed, $($unprovenSeen.Count) unproven in ${elapsed}s."
+    Write-Host $unprovenLine
     if ($failures.Count -gt 0) {
         throw "Verdict suite failed: $($failures -join '; ')"
     }
 }
 
-# One-field mutation per scenario: step name, field, replacement value, expected criterion.
+# One-field mutation per proven scenario: step name, field, replacement value, expected
+# criterion. A scenario with no committed sample has no entry: a mutation is only meaningful
+# against the recording it breaks, so recording one means adding its entry here.
 $script:VerdictMutations = [ordered]@{
     ConfigFailure     = @{ Step = 'app-exit'; Field = 'exitCode'; Value = 0; Criterion = 'app-exit.exitCode' }
     SecondCopy        = @{ Step = 'second-exit'; Field = 'exitCode'; Value = 0; Criterion = 'second-exit.exitCode' }
     CrashRelease      = @{ Step = 'lock-after-crash'; Field = 'free'; Value = $false; Criterion = 'lock-after-crash.free' }
     ImportInteraction = @{ Step = 'app-exit'; Field = 'exitCode'; Value = $null; Criterion = 'app-exit.exitCode' }
-    ContainerProbe    = @{ Step = 'outside-probe'; Field = 'probes'; Value = @(); Criterion = 'outside-probe.probes' }
-    BookAnalysis      = @{ Step = 'app-exit'; Field = 'exitCode'; Value = 1; Criterion = 'app-exit.exitCode' }
     BundleRelocation  = @{ Step = 'app-tree'; Field = 'addedFileCount'; Value = 1; Criterion = 'app-tree.addedFileCount' }
-    AnalysisAssets    = @{ Step = 'missing'; Field = 'analyzeGated'; Value = $false; Criterion = 'missing.analyzeGated' }
-    AnalysisInterrupt = @{ Step = 'cancel'; Field = 'committedResults'; Value = @('late-result.json'); Criterion = 'cancel.committedResults' }
-    EdgePreview       = @{ Step = 'app-exit'; Field = 'exitCode'; Value = 1; Criterion = 'app-exit.exitCode' }
-    CastingManual     = @{ Step = 'catalog-staging'; Field = 'modeFilePresent'; Value = $false; Criterion = 'catalog-staging.modeFilePresent' }
-    CastingAutomatic  = @{ Step = 'catalog-staging'; Field = 'fixtureWorkerPresent'; Value = $false; Criterion = 'catalog-staging.fixtureWorkerPresent' }
     ConversionRecovery = @{ Step = 'work-tree'; Field = 'abandonedTreePresent'; Value = $true; Criterion = 'work-tree.abandonedTreePresent' }
 }
 
@@ -301,11 +328,13 @@ $script:VerdictMutations = [ordered]@{
     mutation fails and names that field.
 
 .PARAMETER SamplesDir
-    Directory holding `<Scenario>.json` for every registered scenario.
+    Directory holding `<Scenario>.json` for every proven scenario.
 
 .NOTES
-    No app, publish directory, file picker, or desktop is touched. Prints one summary line
-    with elapsed time; throws on the first contract violation.
+    Covers the proven scenarios only: a scenario declared unproven carries no sample, so it has
+    nothing to mutate. Every unproven name must still be registered, so a stale entry cannot
+    excuse a scenario that no longer exists. No app, publish directory, file picker, or desktop
+    is touched. Prints one summary line with elapsed time; throws on the first violation.
 #>
 function Invoke-VerdictsSelfTest {
     param([Parameter(Mandatory)] [string]$SamplesDir)
@@ -314,8 +343,17 @@ function Invoke-VerdictsSelfTest {
         throw "Verdict samples directory not found: $SamplesDir"
     }
 
+    $names = @(Get-VerdictScenarioNames)
+    $unproven = @(Get-VerdictUnprovenNames)
+    foreach ($name in $unproven) {
+        if ($names -notcontains $name) {
+            throw "Verdict self-test: unproven scenario '$name' is not registered."
+        }
+    }
+
+    $proven = @($names | Where-Object { $unproven -notcontains $_ })
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
-    foreach ($name in @(Get-VerdictScenarioNames)) {
+    foreach ($name in $proven) {
         $path = Join-Path $SamplesDir "$name.json"
         if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
             throw "Verdict self-test: missing sample for '$name' at $path"
@@ -355,6 +393,6 @@ function Invoke-VerdictsSelfTest {
 
     $stopwatch.Stop()
     $elapsed = [string]::Format([System.Globalization.CultureInfo]::InvariantCulture, '{0:F2}', $stopwatch.Elapsed.TotalSeconds)
-    $count = @(Get-VerdictScenarioNames).Count
-    Write-Host "Verdict self-test passed: $count scenarios, pristine samples pass and one-field mutations name the broken field, in ${elapsed}s."
+    Write-Host ("Verdict self-test passed: $($proven.Count) proven scenarios, pristine samples pass and " +
+        "one-field mutations name the broken field; $($unproven.Count) unproven carry no sample, in ${elapsed}s.")
 }

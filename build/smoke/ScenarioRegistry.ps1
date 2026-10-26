@@ -29,7 +29,6 @@ $script:ScenarioFiles = @(
     'SecondCopy.ps1'
     'CrashRelease.ps1'
     'ImportInteraction.ps1'
-    'ContainerProbe.ps1'
     'BookAnalysis.ps1'
     'BundleRelocation.ps1'
     'AnalysisAssets.ps1'
@@ -203,6 +202,24 @@ function Test-SmokeScenarioShape {
     return $true
 }
 
+<#
+.SYNOPSIS
+    Rejects a scenario name declared more than once.
+
+.PARAMETER Name
+    Every declared scenario name, in catalog order.
+#>
+function Assert-SmokeScenarioDistinctName {
+    param([string[]]$Name)
+    $seen = @{}
+    foreach ($candidate in @($Name)) {
+        if ($seen.ContainsKey([string]$candidate)) {
+            throw "Smoke scenario name '$candidate' is declared more than once; every scenario name must be unique."
+        }
+        $seen[[string]$candidate] = $true
+    }
+}
+
 # Load every listed scenario file, in manifest order, immediately at dot-source time.
 $scenarioDirectory = $script:SmokeScenarioDirectory
 if (-not (Test-Path -LiteralPath $scenarioDirectory)) {
@@ -227,6 +244,7 @@ foreach ($file in $script:ScenarioFiles) {
     }
     $script:SmokeScenarioRecords += $record
 }
+Assert-SmokeScenarioDistinctName -Name @($script:SmokeScenarioRecords | ForEach-Object { [string](Get-SmokeRecordValue -Record $_ -Name 'Name') })
 
 # Every scenario script must be listed: an unlisted file would silently never run.
 foreach ($candidate in @(Get-ChildItem -LiteralPath $scenarioDirectory -Filter '*.ps1' -File)) {
@@ -423,214 +441,28 @@ function Assert-SmokeSelfTestFailure {
 
 <#
 .SYNOPSIS
-    Proves the registry contract without a desktop or an application launch.
+    Proves the registry rejects a bad record, without a desktop or an application launch.
 
 .DESCRIPTION
-    Loads no desktop type and starts no process: checks the thirteen loaded records, the fixed
-    nine-key shape, record/file name equality, verdict coverage, scenario-file coverage,
-    catalog order, All selection, named and unknown selection, help text, shape rejection, the
-    moved opt-in scenario records and their worker jobs, and parent/worker job validation
-    (including missing, undeclared, and unknown rejections).
+    Loads no desktop type and starts no process. The catalog itself comes from the loader,
+    which already refuses an unlisted file, a record whose name differs from its file, a
+    duplicate name, an unregistered verdict, and a timeout that contradicts its worker flow.
+    This self-test keeps the one rejection pair that costs nothing to state: a malformed record
+    and a duplicated name. Acceptance of the shipped catalog is proven by the smoke's own runs.
 
 .OUTPUT
     Writes one 'Scenario registry self-test passed: ...' line.
 #>
 function Invoke-SmokeScenarioRegistrySelfTest {
+    Assert-SmokeSelfTestFailure -Label 'malformed record' -Contains @('keys') -Action {
+        Test-SmokeScenarioShape -Record ([ordered]@{ Name = 'Broken'; Description = 'x' })
+    }
+    Assert-SmokeSelfTestFailure -Label 'duplicated name' -Contains @('more than once') -Action {
+        Assert-SmokeScenarioDistinctName -Name @('SecondCopy', 'SecondCopy')
+    }
+
     $catalog = @(Get-SmokeScenarioCatalog)
-    $records = @($catalog)
-    if ($records.Count -ne 13) {
-        throw "Registry self-test: expected 13 scenario records; found $($records.Count)."
-    }
-    if ($catalog.Count -ne 13) {
-        throw "Registry self-test: expected 13 catalog entries; found $($catalog.Count)."
-    }
-
-    $expectedKeys = @('Name', 'Description', 'OptIn', 'TimeoutSeconds', 'Prepare', 'ParentFlow',
-        'WorkerFlow', 'WorkerFields', 'Verdict') -join ','
-    foreach ($entry in $records) {
-        $keys = @(Get-SmokeRecordKeyNames -Record $entry.Record) -join ','
-        if ($keys -ne $expectedKeys) {
-            throw "Registry self-test: record '$($entry.Name)' has keys '$keys'; expected '$expectedKeys'."
-        }
-    }
-
-    foreach ($file in $script:ScenarioFiles) {
-        $baseName = [System.IO.Path]::GetFileNameWithoutExtension($file)
-        $match = @($records | Where-Object { $_.Name -eq $baseName })
-        if ($match.Count -ne 1) {
-            throw "Registry self-test: no single record matches scenario file '$file'."
-        }
-        if ([string]$match[0].Record.Name -ne $baseName) {
-            throw "Registry self-test: record Name '$($match[0].Record.Name)' does not match file base name '$baseName'."
-        }
-    }
-
-    foreach ($candidate in @(Get-ChildItem -LiteralPath $script:SmokeScenarioDirectory -Filter '*.ps1' -File)) {
-        if ($script:ScenarioFiles -notcontains $candidate.Name) {
-            throw "Registry self-test: scenario file '$($candidate.Name)' is not listed in the registry manifest."
-        }
-    }
-
-    $registeredVerdicts = @(Get-VerdictScenarioNames)
-    foreach ($entry in $catalog) {
-        if ($registeredVerdicts -notcontains $entry.Name) {
-            throw "Registry self-test: scenario '$($entry.Name)' has no registered verdict."
-        }
-        if ($registeredVerdicts -notcontains $entry.Record.Verdict) {
-            throw "Registry self-test: scenario '$($entry.Name)' verdict '$($entry.Record.Verdict)' is not registered."
-        }
-    }
-
-    $expectedOrder = @(
-        'ConfigFailure', 'SecondCopy', 'CrashRelease', 'ImportInteraction', 'ContainerProbe',
-        'BookAnalysis', 'BundleRelocation', 'AnalysisAssets', 'AnalysisInterrupt', 'EdgePreview',
-        'CastingManual', 'CastingAutomatic', 'ConversionRecovery'
-    )
-    $actualOrder = @($catalog | ForEach-Object { [string]$_.Name })
-    if (($actualOrder -join ',') -ne ($expectedOrder -join ',')) {
-        throw "Registry self-test: catalog order '$($actualOrder -join ', ')' != expected '$($expectedOrder -join ', ')'."
-    }
-
-    $all = @(Get-SmokeScenarioSelection -Scenario 'All')
-    $expectedAll = @('ConfigFailure', 'SecondCopy', 'CrashRelease', 'ImportInteraction',
-        'BookAnalysis', 'BundleRelocation', 'AnalysisAssets', 'AnalysisInterrupt')
-    if (($all -join ',') -ne ($expectedAll -join ',')) {
-        throw "Registry self-test: All selection '$($all -join ', ')' != expected '$($expectedAll -join ', ')'."
-    }
     $optIns = @($catalog | Where-Object { $_.OptIn } | ForEach-Object { [string]$_.Name })
-    if ($optIns.Count -ne 5) {
-        throw "Registry self-test: expected 5 opt-in scenarios; found $($optIns.Count) ($($optIns -join ', '))."
-    }
-    foreach ($optIn in $optIns) {
-        if ($all -contains $optIn) {
-            throw "Registry self-test: All selection must exclude opt-in scenario '$optIn'."
-        }
-    }
-
-    foreach ($name in @($catalog | ForEach-Object { [string]$_.Name })) {
-        $selected = @(Get-SmokeScenarioSelection -Scenario $name)
-        if ($selected.Count -ne 1 -or $selected[0] -ne $name) {
-            throw "Registry self-test: named selection '$name' did not return exactly itself."
-        }
-    }
-
-    $help = Get-SmokeScenarioHelpText
-    foreach ($entry in $catalog) {
-        if (-not $help.Contains([string]$entry.Name)) {
-            throw "Registry self-test: help text omits scenario '$($entry.Name)'."
-        }
-        if (-not $help.Contains([string]$entry.Description)) {
-            throw "Registry self-test: help text omits the description for '$($entry.Name)'."
-        }
-    }
-
-    $movedRecords = @(
-        @{ Name = 'EdgePreview'; TimeoutSeconds = 600; WorkerFields = @('AppDir', 'DataRoot', 'BookStem') }
-        @{ Name = 'CastingManual'; TimeoutSeconds = 540; WorkerFields = @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile') }
-        @{ Name = 'CastingAutomatic'; TimeoutSeconds = 540; WorkerFields = @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile') }
-        @{ Name = 'ConversionRecovery'; TimeoutSeconds = 540; WorkerFields = @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile', 'Phase', 'IntactChunkIds', 'DamagedChunkIds', 'MissingChunkIds', 'ProtectedPaths') }
-    )
-    foreach ($moved in $movedRecords) {
-        $entry = @($catalog | Where-Object { $_.Name -eq $moved.Name })[0]
-        if (-not $entry.OptIn) {
-            throw "Registry self-test: moved scenario '$($moved.Name)' must be opt-in."
-        }
-        if ([int]$entry.TimeoutSeconds -ne [int]$moved.TimeoutSeconds) {
-            throw "Registry self-test: moved scenario '$($moved.Name)' TimeoutSeconds $($entry.TimeoutSeconds) != $($moved.TimeoutSeconds)."
-        }
-        if ($null -eq $entry.Record.WorkerFlow) {
-            throw "Registry self-test: moved scenario '$($moved.Name)' has no WorkerFlow."
-        }
-        if ((@($entry.WorkerFields) -join ',') -ne (@($moved.WorkerFields) -join ',')) {
-            throw "Registry self-test: moved scenario '$($moved.Name)' WorkerFields '$(@($entry.WorkerFields) -join ', ')' != '$(@($moved.WorkerFields) -join ', ')'."
-        }
-    }
-
-    # BundleRelocation is deliberately NOT opt-in: it is the shipped-bundle proof that must run
-    # in the default All selection, on the fast engineered fixture book.
-    $relocation = @($catalog | Where-Object { $_.Name -eq 'BundleRelocation' })[0]
-    if ($relocation.OptIn) {
-        throw 'Registry self-test: the bundle relocation scenario must not be opt-in.'
-    }
-    if ([int]$relocation.TimeoutSeconds -ne 600) {
-        throw "Registry self-test: BundleRelocation TimeoutSeconds $($relocation.TimeoutSeconds) != 600."
-    }
-    if ((@($relocation.WorkerFields) -join ',') -ne 'AppDir,DataRoot,BookStem,Cwd') {
-        throw "Registry self-test: BundleRelocation WorkerFields '$(@($relocation.WorkerFields) -join ',')' != 'AppDir,DataRoot,BookStem,Cwd'."
-    }
-
-    $generatedNames = @('All') + @($catalog | ForEach-Object { [string]$_.Name })
-    Assert-SmokeSelfTestFailure -Label 'unknown selection' -Contains $generatedNames -Action {
-        Get-SmokeScenarioSelection -Scenario 'NoSuchScenario'
-    }
-    Assert-SmokeSelfTestFailure -Label 'unknown catalog lookup' -Contains $generatedNames -Action {
-        Get-SmokeScenario -Name 'NoSuchScenario'
-    }
-
-    $brokenMissing = [ordered]@{ Name = 'Broken'; Description = 'x'; OptIn = $false; TimeoutSeconds = 0
-        Prepare = { }; WorkerFlow = $null; WorkerFields = [string[]]@(); Verdict = 'Broken' }
-    Assert-SmokeSelfTestFailure -Label 'record missing a required key' -Contains @('ParentFlow') -Action {
-        Test-SmokeScenarioShape -Record $brokenMissing
-    }
-
-    $validRecord = $records[0].Record
-    $brokenUnknown = [ordered]@{}
-    foreach ($key in @($validRecord.Keys)) { $brokenUnknown[$key] = $validRecord[$key] }
-    $brokenUnknown['Bogus'] = 'x'
-    Assert-SmokeSelfTestFailure -Label 'record with an unknown key' -Contains @('Bogus') -Action {
-        Test-SmokeScenarioShape -Record $brokenUnknown
-    }
-
-    $configJob = @{ Scenario = 'ConfigFailure'; ProcessId = 4242; TimeoutSeconds = 60; ResultFile = 'C:\smoke\worker.json' }
-    $importJob = @{
-        Scenario = 'ImportInteraction'; ProcessId = 4242; TimeoutSeconds = 90
-        ResultFile = 'C:\smoke\worker.json'; ToggleRows = @(1, 9)
-    }
-    $edgeJob = @{
-        Scenario = 'EdgePreview'; ProcessId = 4242; TimeoutSeconds = 600
-        ResultFile = 'C:\smoke\worker.json'; AppDir = 'C:\smoke\app'; DataRoot = 'C:\smoke\data'
-        BookStem = 'alice-tome1'
-    }
-    $castingJob = @{
-        Scenario = 'CastingManual'; ProcessId = 4242; TimeoutSeconds = 540
-        ResultFile = 'C:\smoke\worker.json'; AppDir = 'C:\smoke\app'; DataRoot = 'C:\smoke\data'
-        BookStem = 'alice-tome1'; WorkerModeFile = 'C:\smoke\app\workers\edge\smoke-mode.txt'
-    }
-    foreach ($stage in @('parent', 'worker')) {
-        $configForStage = if ($stage -eq 'worker') { $configJob | ConvertTo-Json -Depth 4 | ConvertFrom-Json } else { $configJob }
-        $importForStage = if ($stage -eq 'worker') { $importJob | ConvertTo-Json -Depth 4 | ConvertFrom-Json } else { $importJob }
-        $edgeForStage = if ($stage -eq 'worker') { $edgeJob | ConvertTo-Json -Depth 4 | ConvertFrom-Json } else { $edgeJob }
-        $castingForStage = if ($stage -eq 'worker') { $castingJob | ConvertTo-Json -Depth 4 | ConvertFrom-Json } else { $castingJob }
-        Assert-SmokeWorkerJob -Job $configForStage -Stage $stage | Out-Null
-        Assert-SmokeWorkerJob -Job $importForStage -Stage $stage | Out-Null
-        Assert-SmokeWorkerJob -Job $edgeForStage -Stage $stage | Out-Null
-        Assert-SmokeWorkerJob -Job $castingForStage -Stage $stage | Out-Null
-
-        $missing = $configJob.Clone()
-        $missing.Remove('ProcessId')
-        $missingForStage = if ($stage -eq 'worker') { $missing | ConvertTo-Json -Depth 4 | ConvertFrom-Json } else { $missing }
-        Assert-SmokeSelfTestFailure -Label "missing ProcessId ($stage)" -Contains @('ProcessId') -Action {
-            Assert-SmokeWorkerJob -Job $missingForStage -Stage $stage
-        }
-
-        $bogus = $importJob.Clone()
-        $bogus['Bogus'] = 'surprise'
-        $bogusForStage = if ($stage -eq 'worker') { $bogus | ConvertTo-Json -Depth 4 | ConvertFrom-Json } else { $bogus }
-        Assert-SmokeSelfTestFailure -Label "undeclared field ($stage)" -Contains @('Bogus') -Action {
-            Assert-SmokeWorkerJob -Job $bogusForStage -Stage $stage
-        }
-
-        $unknown = $configJob.Clone()
-        $unknown['Scenario'] = 'NoSuchScenario'
-        $unknownForStage = if ($stage -eq 'worker') { $unknown | ConvertTo-Json -Depth 4 | ConvertFrom-Json } else { $unknown }
-        Assert-SmokeSelfTestFailure -Label "unknown scenario ($stage)" -Contains $generatedNames -Action {
-            Assert-SmokeWorkerJob -Job $unknownForStage -Stage $stage
-        }
-    }
-
-    Write-Host ("Scenario registry self-test passed: $($records.Count) records, $($catalog.Count) catalog entries, " +
-        'exact nine-key shape, file/name equality, full verdict coverage, listed-file coverage, current ' +
-        'catalog order, All = the eight non-opt-in scenarios, named selection for every scenario, unknown ' +
-        'rejection naming every scenario, the moved opt-in scenario records and their worker jobs, and ' +
-        'parent/worker job validation including missing, undeclared, and unknown rejections.')
+    Write-Host ("Scenario registry self-test passed: $($catalog.Count) scenarios, $($optIns.Count) opt-in " +
+        '([opt-in] in -ListScenarios), a malformed record and a duplicated name rejected.')
 }

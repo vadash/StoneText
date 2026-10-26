@@ -77,26 +77,3 @@ function Invoke-ImportInteractionVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'app-exit.exitCode' `
         -Condition ($null -ne $exit -and $null -ne $exit.exitCode -and [int]$exit.exitCode -eq 0)
 }
-
-# ContainerProbe: every socket probe inside the AppContainer is denied and at least one probe
-# outside it connects, so the denial is the container, not a broken probe.
-function Invoke-ContainerProbeVerdict {
-    param($Evidence, $Failed)
-    $steps = $Evidence.steps
-    $inside = Get-VerdictStep -Steps $steps -Name 'inside-probe'
-    $outside = Get-VerdictStep -Steps $steps -Name 'outside-probe'
-
-    $insideProbes = @()
-    if ($null -ne $inside) { $insideProbes = @($inside.probes) }
-    $outsideProbes = @()
-    if ($null -ne $outside) { $outsideProbes = @($outside.probes) }
-
-    # At least one probe must have run inside: an empty probe list would deny nothing and
-    # would otherwise prove the block vacuously.
-    Add-VerdictFailure -Failed $Failed -Name 'inside-probe.probes' `
-        -Condition ($null -ne $inside -and $insideProbes.Count -ge 1 -and (
-            @($insideProbes | Where-Object { $null -eq $_ -or $_.connected }).Count -eq 0))
-    Add-VerdictFailure -Failed $Failed -Name 'outside-probe.probes' `
-        -Condition ($null -ne $outside -and (
-            @($outsideProbes | Where-Object { $_.connected }).Count -ge 1))
-}

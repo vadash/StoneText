@@ -52,10 +52,10 @@
     remedies named), the restore to the wide pool, narrator takeover of an automatically held
     voice (the holder relocates immediately, every other row keeps its voice), and a recast
     that keeps manual choices fixed and repeats identically.
-    The worker runs the production offline path (HF_HUB_OFFLINE=1 et al.); the
-    kernel-enforced network-block proof (no-capability AppContainer) is the opt-in container
-    probe listed in the registry, which needs elevated traverse grants on this repo layout (see
-    AGENTS.md, "AppContainer network-block").
+    The worker runs the production offline path (HF_HUB_OFFLINE=1 et al.). Kernel-enforced
+    network denial is not provable on this repo layout without elevated traverse grants, so no
+    scenario attempts it; the unmet prerequisite is recorded in docs/history.md, "Prerequisite:
+    the AppContainer network block", and the analysis scenarios record the block as unexercised.
     App launches run with DOTNET_ROOT poisoned and DOTNET_MULTILEVEL_LOOKUP=0, proving the
     self-contained bundle starts from its bundled runtime only.
 
@@ -183,7 +183,6 @@ $report = [ordered]@{
     foregroundBefore = $foregroundBefore.ToInt64()
     scenarios = [ordered]@{}
 }
-$script:containerUsed = $false
 $workerScript = $PSCommandPath
 
 # PS 5.1's ConvertFrom-Json builds a case-insensitive PSCustomObject and rejects
@@ -268,9 +267,6 @@ $script:smokeMethodTable = @{
     KillApp = { param($App) [System.Diagnostics.Process]::GetProcessById([int]$App.Pid).Kill() }
     ExitCode = { param($App) return [StoneTextSmoke.Launcher]::ExitCode($App.Handle) }
     CloseApp = { param($App) [StoneTextSmoke.Launcher]::Close($App.Handle) }
-    ContainerSid = { return [StoneTextSmoke.Container]::SidString($this.ContainerName) }
-    GrantContainerAccess = { param([string]$Sid, [string[]]$Paths) Grant-ContainerAccess -Sid $Sid -Paths $Paths }
-    ProbeSockets = { param([string]$AppDir, [string]$Mode) return Invoke-SocketProbe -AppDir $AppDir -Mode $Mode }
 }
 
 foreach ($scenario in $scenarios) {
@@ -286,8 +282,6 @@ foreach ($scenario in $scenarios) {
         EvidenceDirectory = $evidenceDir
         SmokeTemp         = $smokeTemp
         Driver            = $driver
-        ContainerName     = $script:containerName
-        ContainerUsed     = $false
     }
     foreach ($methodName in $script:smokeMethodTable.Keys) {
         $smoke | Add-Member -MemberType ScriptMethod -Name $methodName -Value $script:smokeMethodTable[$methodName]
@@ -305,7 +299,6 @@ foreach ($scenario in $scenarios) {
         $reportData['verdict'] = $verdict
         $report.scenarios[$entry.Name] = $reportData
     } finally {
-        if ($smoke.ContainerUsed) { $script:containerUsed = $true }
         [StoneTextSmoke.Launcher]::CloseDesktopHandle($desktopHandle)
     }
 }
@@ -318,11 +311,6 @@ $foregroundPid = [uint32]0
 [void][StoneTextSmoke.Launcher]::GetWindowThreadProcessId($foregroundAfter, [ref]$foregroundPid)
 $report.focusPreserved = ($script:smokePids -notcontains [int]$foregroundPid)
 $report.finished = (Get-Date).ToString('o')
-
-# The AppContainer profile is per-user contained state; it exists only for the smoke.
-if ($script:containerUsed) {
-    try { [StoneTextSmoke.Container]::DeleteProfile($script:containerName) } catch { }
-}
 
 $report | ConvertTo-Json -Depth 12 | Set-Content -Path (Join-Path $SmokeRoot 'smoke-report.json') -Encoding UTF8
 

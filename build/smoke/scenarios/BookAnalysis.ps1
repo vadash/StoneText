@@ -30,11 +30,11 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
         $dataRoot = $fixture.DataRoot
         $bookInfo = $fixture.Book
 
-        # The kernel-enforced network block is the opt-in container probe scenario: an
-        # AppContainer launch needs traverse grants for the container SID along the
-        # repo's whole ancestor chain, which needs an elevated console on this layout
-        # (AGENTS.md, "AppContainer network-block"). This scenario exercises the
-        # production offline path and records the unexercised block honestly.
+        # Kernel-enforced network denial needs traverse grants for the container SID along
+        # the repo's whole ancestor chain, which needs an elevated console on this layout
+        # (docs/history.md, "Prerequisite: the AppContainer network block"). No scenario
+        # attempts it; this one exercises the production offline path and records the
+        # unexercised block honestly.
         $app = $smoke.StartApp(@{
             AppDir = $appDir; DataRoot = $dataRoot; Tag = 'analysis-run'
             WorkingDirectory = (Join-Path $smoke.SmokeRoot 'book-launch')
@@ -89,7 +89,7 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
                     cwd = (Join-Path $smoke.SmokeRoot 'book-launch')
                     network = [ordered]@{
                         exercised = $false
-                        mechanism = 'kernel-enforced AppContainer block NOT exercised this run: opt-in via the container probe scenario (elevated console needed for ancestor traverse grants; see AGENTS.md)'
+                        mechanism = 'kernel-enforced AppContainer block NOT exercised this run: it needs elevated ancestor traverse grants and no scenario attempts it (docs/history.md, Prerequisite: the AppContainer network block)'
                         offlineEnv = 'worker sets HF_HUB_OFFLINE=1, TRANSFORMERS_OFFLINE=1, HF_DATASETS_OFFLINE=1 before any transformers import (env-only, not a kernel block)'
                     }
                     worker = $job

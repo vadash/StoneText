@@ -43,7 +43,7 @@ Do not "fix" a pending result in that scenario by removing the lock: a run that 
 
 ## Prerequisite: the AppContainer network block
 
-Not a resolved investigation — an unmet prerequisite for one proof, kept here because no test states it. Kernel-enforced network denial for the whole app+worker tree is provable with a no-capability AppContainer, and `build/smoke/Invoke-DesktopSmoke.ps1 -Scenario ContainerProbe` implements it. On this machine (Windows 11 build 26100, non-admin) the interop is correct and the launch is blocked by filesystem ACLs, not by code.
+Not a resolved investigation — an unmet prerequisite for one proof, kept here because no test states it. Kernel-enforced network denial for the whole app+worker tree is provable with a no-capability AppContainer. The scenario and its socket-probe interop were deleted with [#50](https://github.com/vadash/StoneText/issues/50) because the proof could not run here; the facts below are what re-adding it needs. On this machine (Windows 11 build 26100, non-admin) the interop was correct and the launch was blocked by filesystem ACLs, not by code.
 
 Verified on 2026-10-22:
 
@@ -51,7 +51,7 @@ Verified on 2026-10-22:
 - `ntdll!NtCreateLowboxToken` is **not exported**; the lowbox-token approach is dead. The working path is `CreateProcessW` with `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` (0x00020009) and zero capabilities.
 - An AppContainer token's user and group SIDs are deny-only, so the container can only traverse directories granting its package SID or `ALL APPLICATION PACKAGES`. Launching under `C:\projects\…` without grants fails with **CreateProcessW error 2** — a denied image open reports as file-not-found. Granting `(OI)(CI)RX` on the ancestor chain fixes it, but the chain starts at `C:\`, and `icacls` there needs elevation.
 
-To finish it: run one elevated console under a finite hard deadline per the [hard execution timeouts](../AGENTS.md) rule (each `icacls` grant ~60 s, the smoke 900 s), grant `*<container-SID>:(OI)(CI)RX` on `C:\`, `C:\projects`, `C:\projects\_hobby`, `C:\projects\_hobby\StoneText`, `.work`, and `.work/scratch/smoke`, then run `-Scenario ContainerProbe`. The scenario prints the SID and creates and deletes the profile and leaf grants per run.
+To finish it: run one elevated console under a finite hard deadline per the [hard execution timeouts](../AGENTS.md) rule (each `icacls` grant ~60 s, a probe run 900 s), grant `*<container-SID>:(OI)(CI)RX` on `C:\`, `C:\projects`, `C:\projects\_hobby`, `C:\projects\_hobby\StoneText`, `.work`, and `.work/scratch/smoke`, then launch the probe under `CreateProcessW` with `PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES` and zero capabilities. A re-added scenario must print the SID and create and delete the profile and leaf grants per run.
 
 Meanwhile the analysis scenarios use the production offline path and record `network.exercised = $false` honestly. The strict-loading proof is the bundle-local pins, not the network state.
 
