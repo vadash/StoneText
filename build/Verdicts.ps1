@@ -324,8 +324,8 @@ $script:VerdictMutations = [ordered]@{
 
 <#
 .SYNOPSIS
-    Proves the verdict refuses corrupted evidence and a mutation entry the sample no longer
-    matches, and that every remaining mutation breaks its named criterion.
+    Proves the verdict refuses corrupted evidence, an unproven name that is no longer
+    registered, and a mutation entry the sample no longer matches.
 
 .PARAMETER SamplesDir
     Directory holding `<Scenario>.json` for every proven scenario.
@@ -339,26 +339,26 @@ function Invoke-VerdictsSelfTest {
 
     # Corrupted evidence is a failed verdict naming the evidence, never a crash.
     $corrupt = Invoke-ScenarioVerdict -Scenario 'ConfigFailure' -Evidence '{"ok":true,"steps":['
-    if ($corrupt.Passed -or @($corrupt.FailedCriteria) -notcontains 'evidence.steps') {
-        throw "Verdict self-test: corrupted evidence did not fail as evidence.steps: $(@($corrupt.FailedCriteria) -join ', ')"
-    }
+    if ($corrupt.Passed -or @($corrupt.FailedCriteria) -notcontains 'evidence.steps') { throw 'Verdict self-test: corrupted evidence did not fail as evidence.steps.' }
+    # An unproven name that is no longer registered would excuse a scenario that no longer
+    # exists: the suite never reaches it, so this is the only place the stale entry surfaces.
+    $names = @(Get-VerdictScenarioNames)
     $unproven = @(Get-VerdictUnprovenNames)
-    foreach ($name in @(Get-VerdictScenarioNames) | Where-Object { $unproven -notcontains $_ }) {
+    $stale = @($unproven | Where-Object { $names -notcontains $_ })
+    if ($stale) { throw "Verdict self-test: unproven scenario $(@($stale) -join ', ') is not registered." }
+    foreach ($name in $names | Where-Object { $unproven -notcontains $_ }) {
         $mutation = $script:VerdictMutations[$name]
         $sample = Get-Content -LiteralPath (Join-Path $SamplesDir "$name.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($null -eq $mutation -or -not (Invoke-ScenarioVerdict -Scenario $name -Evidence $sample).Passed) {
-            throw "Verdict self-test: '$name' has no mutation, or its pristine sample does not pass."
-        }
+        if ($null -eq $mutation -or -not (Invoke-ScenarioVerdict -Scenario $name -Evidence $sample).Passed) { throw "Verdict self-test: '$name' has no mutation, or its pristine sample does not pass." }
         $step = Get-VerdictStep -Steps $sample.steps -Name $mutation.Step
         $property = if ($step) { $step.PSObject.Properties[$mutation.Field] } else { $null }
         if ($null -eq $property) { throw "Verdict self-test: '$name' has no $($mutation.Step).$($mutation.Field); the entry is stale." }
         $property.Value = $mutation.Value
         $verdict = Invoke-ScenarioVerdict -Scenario $name -Evidence $sample
         if ($verdict.Passed -or @($verdict.FailedCriteria) -notcontains $mutation.Criterion) {
-            throw ("Verdict self-test: mutating $($mutation.Step).$($mutation.Field) in '$name' did not fail " +
-                "'$($mutation.Criterion)'; got $(@($verdict.FailedCriteria) -join ', ').")
+            throw "Verdict self-test: mutating $($mutation.Step).$($mutation.Field) in '$name' did not fail '$($mutation.Criterion)'."
         }
     }
 
-    Write-Host 'Verdict self-test passed: corrupted evidence and a stale mutation entry are refused, and every mutation fails its criterion.'
+    Write-Host 'Verdict self-test passed: corrupted evidence, a stale unproven name and a stale mutation entry are refused.'
 }
