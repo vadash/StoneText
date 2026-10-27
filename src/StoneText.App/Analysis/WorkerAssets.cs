@@ -190,15 +190,14 @@ public static class WorkerAssets
     /// <summary>Builds the analysis job for one conversion: caller-owned files in its work area.</summary>
     public static AnalysisJob CreateJob(ImportResult import, IReadOnlyList<Chapter> includedChapters)
     {
-        ConversionWorkspace.AnalysisLocations paths = ConversionWorkspace.AnalysisPaths(import.WorkRoot);
+        AnalysisFiles paths = import.Tree.Analysis;
         WriteInput(paths.InputFile, import.ConversionId, includedChapters);
         return new AnalysisJob(
             import.ConversionId,
-            import.WorkRoot,
             InputFile: paths.InputFile,
             OutputDirectory: paths.OutputDirectory,
             ResultFile: paths.ResultFile,
-            ChildEnvironment: import.ChildEnvironment);
+            ChildEnvironment: import.Tree.ChildEnvironment);
     }
 
     private static void WriteInput(string path, string conversionId, IReadOnlyList<Chapter> chapters)
@@ -221,7 +220,6 @@ public static class WorkerAssets
 /// <summary>One analysis run over one conversion's owned files.</summary>
 public sealed record AnalysisJob(
     string ConversionId,
-    string WorkRoot,
     string InputFile,
     string OutputDirectory,
     string ResultFile,

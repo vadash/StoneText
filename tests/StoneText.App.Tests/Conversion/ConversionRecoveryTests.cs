@@ -25,7 +25,7 @@ public sealed class ConversionRecoveryTests
         string caseDirectory = WorkPaths.NewCaseDirectory("recovery-offer");
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
         string dataRoot = ready.DataRoot;
-        byte[] snapshotBefore = File.ReadAllBytes(Path.Combine(ready.WorkRoot, "snapshot.json"));
+        byte[] snapshotBefore = File.ReadAllBytes(ready.Tree.Snapshot);
         var provider = new ScriptedProvider(
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         BookWorkflow reopened = ReadyWorkflow.Open(dataRoot, provider);
@@ -41,7 +41,7 @@ public sealed class ConversionRecoveryTests
         Assert.Null(reopened.CurrentImport);
         Assert.Null(reopened.CurrentAnalysis);
         Assert.Empty(provider.Requests);
-        Assert.Equal(snapshotBefore, File.ReadAllBytes(Path.Combine(ready.WorkRoot, "snapshot.json")));
+        Assert.Equal(snapshotBefore, File.ReadAllBytes(ready.Tree.Snapshot));
 
         InvalidOperationException refused = Assert.Throws<InvalidOperationException>(
             () => reopened.Import(ready.EpubPath));
@@ -50,7 +50,7 @@ public sealed class ConversionRecoveryTests
 
         BookWorkflow restarted = ReadyWorkflow.Open(dataRoot, provider);
         Assert.Equal(offer, restarted.UnfinishedConversion);
-        Assert.Equal(snapshotBefore, File.ReadAllBytes(Path.Combine(ready.WorkRoot, "snapshot.json")));
+        Assert.Equal(snapshotBefore, File.ReadAllBytes(ready.Tree.Snapshot));
         Assert.Empty(provider.Requests);
     }
 
@@ -67,16 +67,16 @@ public sealed class ConversionRecoveryTests
 
         string orphan = Path.Combine(workParent, "orphan");
         Directory.CreateDirectory(orphan);
-        File.WriteAllText(Path.Combine(orphan, "snapshot.json"), "{}");
-        File.WriteAllText(Path.Combine(orphan, "recovery.json"), "not json");
+        File.WriteAllText(ConversionWorkTree.Open(orphan).Snapshot, "{}");
+        File.WriteAllText(ConversionWorkTree.Open(orphan).Recovery, "not json");
 
         string disagreement = Path.Combine(workParent, "33333333-3333-3333-3333-333333333333");
-        WorkTreeCapture.CopyDirectory(reference.WorkRoot, disagreement);
-        string disagreementSnapshotPath = Path.Combine(disagreement, "snapshot.json");
+        WorkTreeCapture.CopyDirectory(reference.Tree.Root, disagreement);
+        string disagreementSnapshotPath = ConversionWorkTree.Open(disagreement).Snapshot;
         JsonNode snapshot = ConversionTestSupport.ReadNode(disagreementSnapshotPath);
         snapshot["conversion_id"] = "33333333-3333-3333-3333-333333333333";
         ConversionTestSupport.WriteJson(disagreementSnapshotPath, snapshot);
-        string disagreementRecoveryPath = Path.Combine(disagreement, "recovery.json");
+        string disagreementRecoveryPath = ConversionWorkTree.Open(disagreement).Recovery;
         JsonNode recovery = ConversionTestSupport.ReadNode(disagreementRecoveryPath);
         recovery["snapshot_sha256"] = ConversionTestSupport.Sha256Of(File.ReadAllBytes(disagreementSnapshotPath));
         ConversionTestSupport.WriteJson(disagreementRecoveryPath, recovery);
@@ -87,14 +87,14 @@ public sealed class ConversionRecoveryTests
 
         Assert.Null(reopened.UnfinishedConversion);
         Assert.False(reopened.HasUnfinishedConversion);
-        Assert.True(File.Exists(Path.Combine(orphan, "snapshot.json")));
-        Assert.True(File.Exists(Path.Combine(disagreement, "snapshot.json")));
-        Assert.True(File.Exists(Path.Combine(disagreement, "recovery.json")));
+        Assert.True(File.Exists(ConversionWorkTree.Open(orphan).Snapshot));
+        Assert.True(File.Exists(ConversionWorkTree.Open(disagreement).Snapshot));
+        Assert.True(File.Exists(ConversionWorkTree.Open(disagreement).Recovery));
 
         ImportResult imported = reopened.Import(reference.EpubPath);
         Assert.NotNull(imported);
-        Assert.True(File.Exists(Path.Combine(orphan, "snapshot.json")));
-        Assert.True(File.Exists(Path.Combine(disagreement, "snapshot.json")));
+        Assert.True(File.Exists(ConversionWorkTree.Open(orphan).Snapshot));
+        Assert.True(File.Exists(ConversionWorkTree.Open(disagreement).Snapshot));
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class ConversionRecoveryTests
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory,
             new ScriptedProvider(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)));
-        string workRoot = ready.WorkRoot;
+        string workRoot = ready.Tree.Root;
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, new ScriptedProvider(
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)));
 
@@ -121,7 +121,7 @@ public sealed class ConversionRecoveryTests
         string caseDirectory = WorkPaths.NewCaseDirectory("recovery-disagreement");
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
         string dataRoot = ready.DataRoot;
-        string recoveryPath = Path.Combine(ready.WorkRoot, "recovery.json");
+        string recoveryPath = ready.Tree.Recovery;
         byte[] goodRecovery = File.ReadAllBytes(recoveryPath);
 
         JsonNode recovery = ConversionTestSupport.ReadNode(recoveryPath);
@@ -156,10 +156,10 @@ public sealed class ConversionRecoveryTests
         // under test is the record's own consistency.
         using WorkTreeCapture capture = await FinalizedConversion.RetainAsync(ready);
         string dataRoot = ready.DataRoot;
-        string recoveryPath = Path.Combine(ready.WorkRoot, "recovery.json");
+        string recoveryPath = ready.Tree.Recovery;
         byte[] goodRecovery = File.ReadAllBytes(recoveryPath);
         string folder = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);
-        Assert.True(File.Exists(Path.Combine(ready.WorkRoot, "snapshot.json")));
+        Assert.True(File.Exists(ready.Tree.Snapshot));
 
         JsonNode recovery = ConversionTestSupport.ReadNode(recoveryPath);
         recovery["finalization"]!["finalize_complete"] = false;

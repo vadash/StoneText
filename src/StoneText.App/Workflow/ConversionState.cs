@@ -103,8 +103,7 @@ public sealed record ConversionStatus(
     int RequestedConcurrency,
     int EffectiveConcurrency,
     bool ConcurrencyCapped,
-    ConversionFailure? Failure,
-    string? SnapshotPath);
+    ConversionFailure? Failure);
 
 /// <summary>A typed visible conversion failure at the workflow seam. The reason names what went
 /// wrong without exposing package text, and the stage plus chunk identify where it happened.</summary>

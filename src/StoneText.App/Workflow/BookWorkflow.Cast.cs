@@ -441,7 +441,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     private sealed record FrozenConversionRequest(
         ConversionSnapshot Snapshot,
-        string WorkRoot,
+        ConversionWorkTree Tree,
         string SnapshotSha256,
         SynthesisIdentity FrozenIdentity,
         IReadOnlyList<SynthesisChunk> Chunks,

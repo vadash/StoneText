@@ -5,6 +5,7 @@ using StoneText.App.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
+using StoneText.App.Workspace;
 using Xunit;
 
 namespace StoneText.App.Tests.Conversion;
@@ -36,7 +37,7 @@ public sealed class SynthesisRunTests
 
         // The interrupted tree is only readable until cleanup; copy it aside at finalized.
         using var retained = new WorkTreeCapture(
-            ready.WorkRoot, Path.Combine(caseDirectory, "retained-work"));
+            ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));
         Task conversion = ready.Workflow.StartConversionAsync(
             CancellationToken.None, new TeeProgress(progress, retained.AtFinalized));
         // All but the held chunk commit while the first request is still in flight.
@@ -45,18 +46,18 @@ public sealed class SynthesisRunTests
         await conversion;
 
         string retainedRoot = retained.CopyRoot;
-        string native = Path.Combine(retainedRoot, "native");
+        string native = ConversionWorkTree.Open(retainedRoot).Native;
         string[] audioFiles = Directory.GetFiles(native, "*.mp3");
         Assert.Equal(8, audioFiles.Length);
         Assert.Equal(8, Directory.GetFiles(native, "*.json").Length);
         Assert.Empty(Directory.GetFiles(native, "*.tmp"));
 
-        using JsonDocument recovery = ReadJson(Path.Combine(retainedRoot, "recovery.json"));
+        using JsonDocument recovery = ReadJson(ConversionWorkTree.Open(retainedRoot).Recovery);
         JsonElement root = recovery.RootElement;
         Assert.Equal(1, root.GetProperty("schema_version").GetInt32());
         Assert.Equal("finalize", root.GetProperty("phase").GetString());
         Assert.Equal(
-            Sha256OfFile(Path.Combine(retainedRoot, "snapshot.json")),
+            Sha256OfFile(ConversionWorkTree.Open(retainedRoot).Snapshot),
             root.GetProperty("snapshot_sha256").GetString());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("failure").ValueKind);
         JsonElement[] chunks = root.GetProperty("chunks").EnumerateArray().ToArray();
@@ -89,7 +90,7 @@ public sealed class SynthesisRunTests
 
         Assert.Equal(ConversionPhase.Completed, ready.Workflow.ConversionStatus.Phase);
         Assert.Equal(8, ready.Workflow.ConversionStatus.CompletedChunks);
-        Assert.False(Directory.Exists(ready.WorkRoot));
+        Assert.False(Directory.Exists(ready.Tree.Root));
     }
 
     [Fact]
@@ -147,7 +148,7 @@ public sealed class SynthesisRunTests
         Assert.Equal(TtsFailureCategory.VoiceUnusable, failure.Category);
         Assert.Contains("rejected the voice", failure.Reason, StringComparison.Ordinal);
 
-        string native = Path.Combine(ready.WorkRoot, "native");
+        string native = ready.Tree.Native;
         Assert.True(File.Exists(Path.Combine(native, "chunk-000000.mp3")));
         Assert.True(File.Exists(Path.Combine(native, "chunk-000001.mp3")));
         Assert.False(File.Exists(Path.Combine(native, "chunk-000002.mp3")));
@@ -155,7 +156,7 @@ public sealed class SynthesisRunTests
         Assert.False(File.Exists(Path.Combine(native, "chunk-000007.mp3")));
         Assert.Empty(Directory.GetFiles(native, "*.tmp"));
 
-        using JsonDocument recovery = ReadJson(Path.Combine(ready.WorkRoot, "recovery.json"));
+        using JsonDocument recovery = ReadJson(ready.Tree.Recovery);
         JsonElement recordedFailure = recovery.RootElement.GetProperty("failure");
         Assert.Equal("synthesis", recordedFailure.GetProperty("stage").GetString());
         Assert.Equal("chunk-000002", recordedFailure.GetProperty("chunk_id").GetString());
@@ -202,14 +203,14 @@ public sealed class SynthesisRunTests
         Assert.True(lateRequestObservedCancellation);
         Assert.True(ready.Workflow.IsConversionStarted);
         Assert.Equal(ConversionPhase.Cancelled, ready.Workflow.ConversionStatus.Phase);
-        string native = Path.Combine(ready.WorkRoot, "native");
+        string native = ready.Tree.Native;
         // The blocked request's chunk never commits: no audio and no record for it, and the
         // interrupted request leaves no temporary sibling behind.
         Assert.False(File.Exists(Path.Combine(native, "chunk-000001.mp3")));
         Assert.False(File.Exists(Path.Combine(native, "chunk-000001.json")));
         Assert.Empty(Directory.GetFiles(native, "*.tmp"));
 
-        using JsonDocument recovery = ReadJson(Path.Combine(ready.WorkRoot, "recovery.json"));
+        using JsonDocument recovery = ReadJson(ready.Tree.Recovery);
         Assert.Equal(JsonValueKind.Null, recovery.RootElement.GetProperty("failure").ValueKind);
         // Which chunks committed before the cancel landed is the run's own business — commits
         // that happened before the cancellation are kept whatever order the workers reached
@@ -258,7 +259,7 @@ public sealed class SynthesisRunTests
         Assert.Equal(0, failure.ChunkIndex);
         Assert.Equal("chunk-000000", failure.ChunkId);
         Assert.False(string.IsNullOrEmpty(failure.Reason));
-        string native = Path.Combine(ready.WorkRoot, "native");
+        string native = ready.Tree.Native;
         Assert.Empty(Directory.GetFiles(native, "*.mp3"));
         Assert.Empty(Directory.GetFiles(native, "*.json"));
         Assert.Empty(Directory.GetFiles(native, "*.tmp"));
@@ -272,7 +273,7 @@ public sealed class SynthesisRunTests
         var provider = new ScriptedProvider(
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, requestedConcurrency: 1);
-        string planted = Path.Combine(ready.WorkRoot, "native", "chunk-000000.mp3");
+        string planted = ready.Tree.NativeAudio("chunk-000000");
         File.WriteAllBytes(planted, ConversionTestSupport.NativeFrames(1));
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
@@ -283,8 +284,8 @@ public sealed class SynthesisRunTests
         Assert.Contains("never overwrites", failure.Reason, StringComparison.Ordinal);
         // The planted file is untouched and no record was written for the failed chunk.
         Assert.Equal(ConversionTestSupport.NativeFrames(1), File.ReadAllBytes(planted));
-        Assert.False(File.Exists(Path.Combine(ready.WorkRoot, "native", "chunk-000000.json")));
-        Assert.Empty(Directory.GetFiles(Path.Combine(ready.WorkRoot, "native"), "*.tmp"));
+        Assert.False(File.Exists(ready.Tree.NativeRecord("chunk-000000")));
+        Assert.Empty(Directory.GetFiles(ready.Tree.Native, "*.tmp"));
     }
 
     [Fact]
@@ -306,7 +307,7 @@ public sealed class SynthesisRunTests
         Assert.Equal(ConversionStage.Synthesis, failure.Stage);
         Assert.Contains("measures", failure.Reason, StringComparison.Ordinal);
         Assert.Contains("declared", failure.Reason, StringComparison.Ordinal);
-        Assert.Empty(Directory.GetFiles(Path.Combine(ready.WorkRoot, "native"), "*.mp3"));
+        Assert.Empty(Directory.GetFiles(ready.Tree.Native, "*.mp3"));
     }
 
     [Fact]
@@ -328,9 +329,9 @@ public sealed class SynthesisRunTests
         Assert.Null(ready.Workflow.ConversionStatus.Failure);
         Assert.False(ready.Workflow.IsConversionStarted);
         Assert.Empty(provider.Requests);
-        Assert.False(File.Exists(Path.Combine(ready.WorkRoot, "snapshot.json")));
-        Assert.False(File.Exists(Path.Combine(ready.WorkRoot, "recovery.json")));
-        Assert.Empty(Directory.GetFiles(Path.Combine(ready.WorkRoot, "native")));
+        Assert.False(File.Exists(ready.Tree.Snapshot));
+        Assert.False(File.Exists(ready.Tree.Recovery));
+        Assert.Empty(Directory.GetFiles(ready.Tree.Native));
     }
 
     [Fact]
@@ -359,10 +360,10 @@ public sealed class SynthesisRunTests
         Assert.Contains("changed-catalog", failure.Reason, StringComparison.Ordinal);
         Assert.Equal(1, failure.ChunkIndex);
         Assert.Single(provider.Requests);
-        string native = Path.Combine(ready.WorkRoot, "native");
+        string native = ready.Tree.Native;
         Assert.True(File.Exists(Path.Combine(native, "chunk-000000.mp3")));
         Assert.False(File.Exists(Path.Combine(native, "chunk-000001.mp3")));
-        using JsonDocument recovery = ReadJson(Path.Combine(ready.WorkRoot, "recovery.json"));
+        using JsonDocument recovery = ReadJson(ready.Tree.Recovery);
         JsonElement recorded = recovery.RootElement.GetProperty("failure");
         Assert.Equal("synthesis", recorded.GetProperty("stage").GetString());
         Assert.Contains("package_revision", recorded.GetProperty("reason").GetString(), StringComparison.Ordinal);
@@ -447,7 +448,7 @@ public sealed class SynthesisRunTests
         Assert.True(tokenSignalledAtReturn);
         Assert.Equal(1, Volatile.Read(ref settled));
         Assert.Equal(ConversionPhase.Failed, ready.Workflow.ConversionStatus.Phase);
-        string native = Path.Combine(ready.WorkRoot, "native");
+        string native = ready.Tree.Native;
         Assert.True(File.Exists(Path.Combine(native, "chunk-000000.mp3")));
         Assert.False(File.Exists(Path.Combine(native, "chunk-000001.mp3")));
         Assert.Empty(Directory.GetFiles(native, "*.tmp"));

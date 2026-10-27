@@ -134,7 +134,7 @@ internal static class ConversionTestSupport
     }
 
     /// <summary>The part entries of the recovery record, or an empty list when it names none.</summary>
-    public static RecoveryPart[] RecordedParts(ReadyWorkflow ready) => RecordedPartsFrom(ready.WorkRoot);
+    public static RecoveryPart[] RecordedParts(ReadyWorkflow ready) => RecordedPartsFrom(ready.Tree.Root);
 
     /// <summary>
     /// The part entries of the recovery record at a work root, or an empty list when it names none.
@@ -143,7 +143,7 @@ internal static class ConversionTestSupport
     /// </summary>
     public static RecoveryPart[] RecordedPartsFrom(string workRoot)
     {
-        string recoveryPath = Path.Combine(workRoot, "recovery.json");
+        string recoveryPath = ConversionWorkTree.Open(workRoot).Recovery;
         if (!File.Exists(recoveryPath))
             return [];
         using JsonDocument document = JsonDocument.Parse(File.ReadAllBytes(recoveryPath));

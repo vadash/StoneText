@@ -13,7 +13,7 @@ namespace StoneText.App.Conversion;
 internal sealed record ConversionRecoveryRecord(
     ConversionSnapshot Snapshot,
     RecoveryDocument Recovery,
-    string WorkRoot,
+    ConversionWorkTree Tree,
     string SnapshotSha256);
 
 /// <summary>The validated reusable chunks of one recovery: the recovery entries and the matching
@@ -28,7 +28,7 @@ internal sealed record RecoveryValidation(
 /// cleanup-only entry carries no snapshot, so it can only be cleaned up or discarded.
 /// </summary>
 internal sealed record UnfinishedConversion(
-    string WorkRoot,
+    ConversionWorkTree Tree,
     string ConversionId,
     string BookStem,
     string BookFileName,
@@ -45,7 +45,7 @@ internal sealed record UnfinishedConversion(
 /// nothing but cleanup can be offered for it.
 /// </summary>
 internal sealed record ConversionCleanupMarker(
-    string ConversionId, RecoveryDocument Recovery, string WorkRoot);
+    string ConversionId, RecoveryDocument Recovery, ConversionWorkTree Tree);
 
 /// <summary>
 /// Discovery, validation, and repair of unfinished conversions under the workspace's work parent,
@@ -69,11 +69,11 @@ internal static class ConversionRecovery
     /// its finalization state is invalid, and a finalization state that contradicts itself, does
     /// not keep cleanup pending, or contradicts the frozen identity is invalid.
     /// </summary>
-    public static ConversionRecoveryRecord? TryLoad(string workRoot)
+    public static ConversionRecoveryRecord? TryLoad(ConversionWorkTree tree)
     {
-        string fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workRoot));
-        string snapshotPath = ConversionWorkspace.SnapshotPath(fullRoot);
-        string recoveryPath = ConversionWorkspace.RecoveryPath(fullRoot);
+        string fullRoot = tree.Root;
+        string snapshotPath = tree.Snapshot;
+        string recoveryPath = tree.Recovery;
         if (!File.Exists(snapshotPath) || !File.Exists(recoveryPath))
             return null;
 
@@ -127,7 +127,7 @@ internal static class ConversionRecovery
         string snapshotSha256 = AtomicFile.Sha256Hex(snapshotBytes);
         if (!string.Equals(recovery.SnapshotSha256, snapshotSha256, StringComparison.OrdinalIgnoreCase))
             return null;
-        return new ConversionRecoveryRecord(snapshot, recovery, fullRoot, snapshotSha256);
+        return new ConversionRecoveryRecord(snapshot, recovery, tree, snapshotSha256);
     }
 
     /// <summary>
@@ -137,10 +137,10 @@ internal static class ConversionRecovery
     /// the phase is finalization, and the finalization record contradicts neither itself nor the
     /// canonical metadata paths derived from the leaf — all without a snapshot to compare against.
     /// </summary>
-    public static ConversionCleanupMarker? TryLoadCleanupMarker(string workRoot)
+    public static ConversionCleanupMarker? TryLoadCleanupMarker(ConversionWorkTree tree)
     {
-        string fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workRoot));
-        string recoveryPath = ConversionWorkspace.RecoveryPath(fullRoot);
+        string fullRoot = tree.Root;
+        string recoveryPath = tree.Recovery;
         if (!File.Exists(recoveryPath))
             return null;
 
@@ -168,7 +168,7 @@ internal static class ConversionRecovery
         {
             return null;
         }
-        return new ConversionCleanupMarker(recovery.ConversionId, recovery, fullRoot);
+        return new ConversionCleanupMarker(recovery.ConversionId, recovery, tree);
     }
 
     /// <summary>
@@ -207,7 +207,8 @@ internal static class ConversionRecovery
             if (!chunksByIndex.TryGetValue(entry.ChunkIndex, out SnapshotChunk? snapshotChunk)
                 || !string.Equals(snapshotChunk.ChunkId, entry.ChunkId, StringComparison.Ordinal))
             {
-                RecoveryCleanup.DeleteEntryFiles(record.WorkRoot, entry);
+                record.Tree.DeleteRecordedFile(entry.RelativeNativePath);
+                record.Tree.DeleteNativeAudio(entry.ChunkId);
                 continue;
             }
             // A duplicated index keeps its first entry; deleting the shared files here would
@@ -236,14 +237,15 @@ internal static class ConversionRecovery
                 snapshot.Synthesis.Profile,
                 snapshot.Synthesis.RuntimeRevision,
                 snapshotChunk.TextSha256);
-            string expectedRelativePath = "native/" + snapshotChunk.ChunkId + ".mp3";
-            string audioPath = ConversionWorkspace.NativeAudioPath(record.WorkRoot, snapshotChunk.ChunkId);
+            string expectedRelativePath = ConversionWorkTree.RelativeNativeAudio(snapshotChunk.ChunkId);
+            string audioPath = record.Tree.NativeAudio(snapshotChunk.ChunkId);
             if (!string.Equals(entry.InputFingerprint, expectedFingerprint, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(entry.RelativeNativePath, expectedRelativePath, StringComparison.Ordinal)
                 || !File.Exists(audioPath)
                 || !RecoveryAudioValidation.AudioMatches(audioPath, entry))
             {
-                RecoveryCleanup.DeleteEntryFiles(record.WorkRoot, entry);
+                record.Tree.DeleteRecordedFile(entry.RelativeNativePath);
+                record.Tree.DeleteNativeAudio(entry.ChunkId);
                 continue;
             }
 
@@ -251,13 +253,13 @@ internal static class ConversionRecovery
             committed.Add(new CommittedChunk(
                 RecoveryAudioValidation.ToSynthesisChunk(snapshotChunk), expectedRelativePath, entry.ContentSha256, entry.DurationSeconds));
             AtomicFile.WriteAllBytesAtomic(
-                ConversionWorkspace.NativeRecordPath(record.WorkRoot, snapshotChunk.ChunkId),
+                record.Tree.NativeRecord(snapshotChunk.ChunkId),
                 ConversionJson.SerializeToUtf8(new ChunkRecordDocument(
                     RecoverySchemaVersion, snapshot.ConversionId, entry)),
                 overwrite: true);
         }
 
-        RecoveryCleanup.RemoveUnrecordedNativeFiles(record.WorkRoot, entries);
+        RecoveryCleanup.RemoveUnrecordedNativeFiles(record.Tree, entries);
         return new RecoveryValidation(entries, committed);
     }
 
@@ -273,7 +275,7 @@ internal static class ConversionRecovery
         IReadOnlyList<RecoveryPart> parts)
     {
         new ConversionRecoveryLedger(
-            ConversionWorkspace.RecoveryPath(record.WorkRoot),
+            record.Tree.Recovery,
             record.Snapshot.ConversionId,
             record.SnapshotSha256,
             entries,
@@ -300,7 +302,7 @@ internal static class ConversionRecovery
             snapshot.ConversionId,
             snapshot.Book.SourceFileName,
             snapshot.Book.BookStem,
-            record.WorkRoot,
+            record.Tree,
             chapters,
             snapshot.Book.SourceSha256);
     }

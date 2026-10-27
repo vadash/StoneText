@@ -23,12 +23,12 @@ internal sealed class ReadyWorkflow
 {
     public const string ConversionId = "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f";
 
-    private ReadyWorkflow(BookWorkflow workflow, string epubPath, AnalysisResult analysis, string workRoot)
+    private ReadyWorkflow(BookWorkflow workflow, string epubPath, AnalysisResult analysis, ConversionWorkTree tree)
     {
         Workflow = workflow;
         EpubPath = epubPath;
         Analysis = analysis;
-        WorkRoot = workRoot;
+        Tree = tree;
     }
 
     public BookWorkflow Workflow { get; }
@@ -38,13 +38,14 @@ internal sealed class ReadyWorkflow
     public AnalysisResult Analysis { get; }
 
     /// <summary>
-    /// The conversion's work root, captured at import. It stays readable after the run because a
-    /// completed conversion clears the live import and removes this tree.
+    /// The conversion's work tree, captured at import. It stays readable after the run because a
+    /// completed conversion clears the live import and removes this tree, so a test asserts the
+    /// durable layout through the same module the product reads it from.
     /// </summary>
-    public string WorkRoot { get; }
+    public ConversionWorkTree Tree { get; }
 
     /// <summary>The DATA root this ready book was imported into: the parent of its work parent.</summary>
-    public string DataRoot => Directory.GetParent(Directory.GetParent(WorkRoot)!.FullName)!.FullName;
+    public string DataRoot => Directory.GetParent(Directory.GetParent(Tree.Root)!.FullName)!.FullName;
 
     /// <summary>
     /// Opens a workflow over an existing DATA root without importing or analyzing. The analyze
@@ -116,14 +117,14 @@ internal sealed class ReadyWorkflow
             .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
             .Build(caseDirectory, "ready.epub");
         workflow.Import(epub);
-        string workRoot = workflow.CurrentImport!.WorkRoot;
+        ConversionWorkTree tree = workflow.CurrentImport!.Tree;
         canned = analysisFactory?.Invoke(workflow.CurrentImport!.Chapters)
             ?? ReadyBook.AnalysisForChapters(workflow.CurrentImport!.Chapters);
         workflow.Analyze();
         workflow.RefreshCatalog(CancellationToken.None);
         if (assignVoices)
             AssignEveryRole(workflow, voiceIds);
-        return new ReadyWorkflow(workflow, epub, canned, workRoot);
+        return new ReadyWorkflow(workflow, epub, canned, tree);
     }
 
     public static void AssignEveryRole(BookWorkflow workflow, Func<CastRole, string>? voiceIds = null)

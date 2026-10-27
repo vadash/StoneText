@@ -89,7 +89,6 @@ public sealed partial class BookWorkflow
     private int _conversionEffectiveConcurrency;
     private bool _conversionConcurrencyCapped;
     private bool _conversionSynthesisSettled;
-    private string? _snapshotPath;
 
     // The valid unfinished conversions on disk, newest first, and the one currently offered.
     // Discovery runs at construction and again whenever a start, resume, or discard settles.
@@ -178,8 +177,7 @@ public sealed partial class BookWorkflow
         _requestedConcurrency,
         0,
         false,
-        Failure: null,
-        SnapshotPath: null);
+        Failure: null);
 
     public ImportResult? CurrentImport { get; private set; }
 
@@ -246,6 +244,15 @@ public sealed partial class BookWorkflow
 
     /// <summary>Graceful-first cancellation of the running conversion; a no-op when idle.</summary>
     public void CancelConversion() => _workspace.CancelConversion();
+
+    /// <summary>
+    /// The preview file for one generation of one voice, inside the live import's owned tree. The
+    /// generation keeps concurrent preview runs from sharing one file. A workflow with no live
+    /// import has no preview area to write into, so the call throws.
+    /// </summary>
+    public string PreviewFilePath(int generation, string voiceId) =>
+        (CurrentImport ?? throw new InvalidOperationException("Nothing to preview: import an EPUB first."))
+            .Tree.PreviewFile(generation, voiceId);
 
     /// <summary>
     /// The checkpoint freezes the book: from the moment a conversion attempt starts, no import,

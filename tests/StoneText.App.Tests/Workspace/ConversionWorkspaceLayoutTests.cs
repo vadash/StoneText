@@ -7,12 +7,10 @@ namespace StoneText.App.Tests.Workspace;
 
 /// <summary>
 /// Layout contract of the conversion workspace: one import owns exactly one work tree under the
-/// DATA root, with exactly four areas, and every work-tree path consumers use is computed here.
+/// DATA root, with exactly four areas, and the work tree answers every path its consumers use.
 /// </summary>
 public sealed class ConversionWorkspaceLayoutTests
 {
-    private static readonly string[] WorkAreas = ["analysis", "native", "tmp", "preview"];
-
     private static readonly string[] SortedWorkAreas = ["analysis", "native", "preview", "tmp"];
 
     [Fact]
@@ -22,14 +20,14 @@ public sealed class ConversionWorkspaceLayoutTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         var workspace = new ConversionWorkspace(dataRoot);
 
-        string workRoot = workspace.CreateConversionTree("00000000-0000-0000-0000-000000000001");
+        ConversionWorkTree tree = workspace.CreateConversionTree("00000000-0000-0000-0000-000000000001");
 
         Assert.Equal(Path.Combine(dataRoot, "work"), workspace.WorkParent);
-        Assert.Equal(Path.Combine(workspace.WorkParent, "00000000-0000-0000-0000-000000000001"), workRoot);
-        Assert.Equal(WorkAreas, ConversionWorkspace.WorkAreas);
+        Assert.Equal(Path.Combine(workspace.WorkParent, "00000000-0000-0000-0000-000000000001"), tree.Root);
+        Assert.Equal("00000000-0000-0000-0000-000000000001", tree.ConversionId);
         Assert.Equal(
             SortedWorkAreas,
-            Directory.GetDirectories(workRoot).Select(Path.GetFileName).OrderBy(name => name).ToArray());
+            Directory.GetDirectories(tree.Root).Select(Path.GetFileName).OrderBy(name => name).ToArray());
     }
 
     [Fact]
@@ -53,25 +51,32 @@ public sealed class ConversionWorkspaceLayoutTests
     }
 
     [Fact]
-    public void Work_tree_paths_are_computed_from_the_layout_constants()
+    public void Work_tree_answers_every_path_from_its_own_root()
     {
-        string workRoot = Path.Combine("data", "work", "conv");
+        string workRoot = Path.Combine(Path.GetTempPath(), "stonetext-layout", "conv");
+        ConversionWorkTree tree = ConversionWorkTree.Open(workRoot);
 
-        Assert.Equal(Path.Combine(workRoot, "tmp"), ConversionWorkspace.TempPath(workRoot));
-        Assert.Equal(Path.Combine(workRoot, "analysis", "epub"), ConversionWorkspace.ExtractionDirectory(workRoot));
-        ConversionWorkspace.AnalysisLocations paths = ConversionWorkspace.AnalysisPaths(workRoot);
-        Assert.Equal(Path.Combine(workRoot, "analysis", "input.json"), paths.InputFile);
-        Assert.Equal(Path.Combine(workRoot, "analysis", "output"), paths.OutputDirectory);
-        Assert.Equal(Path.Combine(workRoot, "analysis", "result.json"), paths.ResultFile);
+        Assert.Equal(Path.Combine(tree.Root, "tmp"), tree.Temp);
+        Assert.Equal(Path.Combine(tree.Root, "analysis"), tree.AnalysisDirectory);
+        Assert.Equal(Path.Combine(tree.Root, "analysis", "epub"), tree.Extraction);
+        Assert.Equal(Path.Combine(tree.Root, "analysis", "input.json"), tree.Analysis.InputFile);
+        Assert.Equal(Path.Combine(tree.Root, "analysis", "output"), tree.Analysis.OutputDirectory);
+        Assert.Equal(Path.Combine(tree.Root, "analysis", "result.json"), tree.Analysis.ResultFile);
+        Assert.Equal(Path.Combine(tree.Root, "native"), tree.Native);
+        Assert.Equal(Path.Combine(tree.Root, "native", "chunk-000000.mp3"), tree.NativeAudio("chunk-000000"));
+        Assert.Equal(Path.Combine(tree.Root, "native", "chunk-000000.json"), tree.NativeRecord("chunk-000000"));
+        Assert.Equal(Path.Combine(tree.Root, "snapshot.json"), tree.Snapshot);
+        Assert.Equal(Path.Combine(tree.Root, "recovery.json"), tree.Recovery);
+        Assert.Equal(Path.Combine(tree.Root, "tmp", "scratch"), tree.At("tmp", "scratch"));
     }
 
     [Fact]
     public void Preview_file_naming_carries_generation_and_voice_id()
     {
-        string workRoot = Path.Combine("data", "work", "conv");
+        ConversionWorkTree tree = ConversionWorkTree.Open(Path.Combine(Path.GetTempPath(), "stonetext-layout", "conv"));
 
         Assert.Equal(
-            Path.Combine(workRoot, "preview", "preview-7-edge-female-neutral.mp3"),
-            ConversionWorkspace.PreviewFilePath(workRoot, 7, "edge-female-neutral"));
+            Path.Combine(tree.Root, "preview", "preview-7-edge-female-neutral.mp3"),
+            tree.PreviewFile(7, "edge-female-neutral"));
     }
 }

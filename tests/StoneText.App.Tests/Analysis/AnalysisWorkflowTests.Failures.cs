@@ -33,12 +33,12 @@ public sealed partial class AnalysisWorkflowTests
                 PythonExecutable = python,
                 WorkerScript = Path.Combine(scripts, "fault_worker.py"),
                 WorkerArguments = "--mode wrong-version",
-                WorkingDirectory = job.WorkRoot,
+                WorkingDirectory = Path.GetDirectoryName(job.InputFile)!,
                 ChildEnvironment = job.ChildEnvironment,
                 InputFile = job.InputFile,
-                OutputDirectory = job.WorkRoot,
+                OutputDirectory = Path.GetDirectoryName(job.InputFile)!,
                 ResultFile = job.ResultFile,
-                ModelsRoot = job.WorkRoot,
+                ModelsRoot = Path.GetDirectoryName(job.InputFile)!,
                 HandshakeTimeout = TimeSpan.FromSeconds(60),
                 TotalTimeout = TimeSpan.FromMinutes(5),
             }, token);
@@ -50,7 +50,7 @@ public sealed partial class AnalysisWorkflowTests
         AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
         Assert.Equal(AnalysisFailureKind.VersionMismatch, failure.Kind);
         Assert.Null(workflow.CurrentAnalysis);
-        Assert.False(File.Exists(Path.Combine(workflow.CurrentImport!.WorkRoot, "analysis", "result.json")));
+        Assert.False(File.Exists(workflow.CurrentImport!.Tree.Analysis.ResultFile));
         // A retried analysis on the same conversion is refused: restart begins at import.
         Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
         // A fresh import resets the analysis state with a fresh conversion identity.
@@ -96,7 +96,7 @@ public sealed partial class AnalysisWorkflowTests
 
         Assert.Equal(AnalysisFailureKind.Cancelled, failure.Kind);
         Assert.Null(workflow.CurrentAnalysis);
-        Assert.False(File.Exists(Path.Combine(workflow.CurrentImport!.WorkRoot, "analysis", "result.json")));
+        Assert.False(File.Exists(workflow.CurrentImport!.Tree.Analysis.ResultFile));
         // The cancelled conversion keeps its one-attempt rule: a retry must fail visibly...
         AnalysisFailedException retry = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
         Assert.Contains("fresh conversion identity", retry.Message, StringComparison.Ordinal);
@@ -138,12 +138,12 @@ public sealed partial class AnalysisWorkflowTests
                 PythonExecutable = python,
                 WorkerScript = Path.Combine(scripts, "fault_worker.py"),
                 WorkerArguments = "--mode malformed",
-                WorkingDirectory = job.WorkRoot,
+                WorkingDirectory = Path.GetDirectoryName(job.InputFile)!,
                 ChildEnvironment = job.ChildEnvironment,
                 InputFile = job.InputFile,
-                OutputDirectory = job.WorkRoot,
+                OutputDirectory = Path.GetDirectoryName(job.InputFile)!,
                 ResultFile = job.ResultFile,
-                ModelsRoot = job.WorkRoot,
+                ModelsRoot = Path.GetDirectoryName(job.InputFile)!,
             }, token);
             throw new InvalidOperationException("unreachable");
         });

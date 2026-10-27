@@ -138,8 +138,8 @@ internal sealed partial class ConversionExportRun
             EncodedPart encoded = _encoder.Encode(
                 new PartEncodingRequest(
                     temporary,
-                    inputs.Select(chunk => ConversionWorkspace.NativeAudioPath(_workRoot, chunk.Chunk.ChunkId)).ToArray(),
-                    ConversionWorkspace.TempPath(_workRoot),
+                    inputs.Select(chunk => _tree.NativeAudio(chunk.Chunk.ChunkId)).ToArray(),
+                    _tree.Temp,
                     _snapshot.OutputPolicy.NominalBitrateBps,
                     _snapshot.OutputPolicy.CompressionLevel,
                     part.FileStem,

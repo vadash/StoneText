@@ -28,16 +28,16 @@ public sealed class EndToEndConversionTests
             new EdgeProvider(EdgeFixtureSupport.Options("synthesize-mp3")));
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, routed, voiceIds: EdgeFixtureSupport.VoiceFor);
         BookWorkflow workflow = ready.Workflow;
-        string workRoot = ready.WorkRoot;
+        string workRoot = ready.Tree.Root;
         byte[]? snapshotAtFinalized = null;
         string[]? partsAtFinalized = null;
         var progress = new InlineProgress(report =>
         {
             if (report.Stage != "finalized")
                 return;
-            snapshotAtFinalized = File.ReadAllBytes(Path.Combine(workRoot, "snapshot.json"));
+            snapshotAtFinalized = File.ReadAllBytes(ConversionWorkTree.Open(workRoot).Snapshot);
             partsAtFinalized = Directory.GetFiles(
-                    Path.Combine(workRoot, "native"), "*.mp3")
+                    ConversionWorkTree.Open(workRoot).Native, "*.mp3")
                 .Select(ConversionTestSupport.Sha256OfFile)
                 .Order(StringComparer.Ordinal)
                 .ToArray();
@@ -48,7 +48,7 @@ public sealed class EndToEndConversionTests
         string preservedEpub = Path.Combine(caseDirectory, "preserved.epub");
         File.Copy(ready.EpubPath, preservedEpub);
         File.Delete(ready.EpubPath);
-        Directory.Delete(Path.Combine(workRoot, "analysis"), recursive: true);
+        Directory.Delete(ConversionWorkTree.Open(workRoot).AnalysisDirectory, recursive: true);
 
         await workflow.StartConversionAsync(CancellationToken.None, progress);
 

@@ -114,7 +114,7 @@ internal static class FinalizedConversion
         ReadyWorkflow ready, bool markerOnly, Action? atFinalized)
     {
         var capture = new WorkTreeCapture(
-            ready.WorkRoot, Path.Combine(Path.GetDirectoryName(ready.DataRoot)!, "captured-finalized"));
+            ready.Tree.Root, Path.Combine(Path.GetDirectoryName(ready.DataRoot)!, "captured-finalized"));
         var observer = new InlineProgress(report =>
         {
             if (report.Stage == "finalized")
@@ -124,16 +124,15 @@ internal static class FinalizedConversion
             CancellationToken.None,
             new ProgressChain(capture.AtFinalized, observer)).WaitAsync(Wait);
         Assert.True(capture.Captured, "The run never reported finalized.");
-        capture.Restore(ready.WorkRoot);
+        capture.Restore(ready.Tree.Root);
         if (!markerOnly)
             return capture;
 
-        File.Delete(Path.Combine(ready.WorkRoot, "snapshot.json"));
-        foreach (string area in new[] { "analysis", "preview" })
+        File.Delete(ready.Tree.Snapshot);
+        foreach (string area in new[] { ready.Tree.AnalysisDirectory, ready.Tree.PreviewDirectory })
         {
-            string path = Path.Combine(ready.WorkRoot, area);
-            if (Directory.Exists(path))
-                Directory.Delete(path, recursive: true);
+            if (Directory.Exists(area))
+                Directory.Delete(area, recursive: true);
         }
         return capture;
     }

@@ -91,7 +91,7 @@ public sealed class EdgeNativeAudioContractTests
         Assert.Equal(ConversionStage.Synthesis, failure.Stage);
         Assert.Equal("chunk-000000", failure.ChunkId);
         Assert.Equal(ConversionPhase.Failed, ready.Workflow.ConversionStatus.Phase);
-        string native = Path.Combine(ready.WorkRoot, "native");
+        string native = ready.Tree.Native;
         Assert.Empty(Directory.GetFiles(native, "*.mp3"));
         Assert.Empty(Directory.GetFiles(native, "*.json"));
     }

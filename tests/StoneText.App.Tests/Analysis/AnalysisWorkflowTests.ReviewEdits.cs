@@ -152,12 +152,12 @@ public sealed partial class AnalysisWorkflowTests
                 PythonExecutable = python,
                 WorkerScript = Path.Combine(scripts, "fault_worker.py"),
                 WorkerArguments = "--mode malformed",
-                WorkingDirectory = job.WorkRoot,
+                WorkingDirectory = Path.GetDirectoryName(job.InputFile)!,
                 ChildEnvironment = job.ChildEnvironment,
                 InputFile = job.InputFile,
-                OutputDirectory = job.WorkRoot,
+                OutputDirectory = Path.GetDirectoryName(job.InputFile)!,
                 ResultFile = job.ResultFile,
-                ModelsRoot = job.WorkRoot,
+                ModelsRoot = Path.GetDirectoryName(job.InputFile)!,
             }, token);
             throw new InvalidOperationException("unreachable");
         });

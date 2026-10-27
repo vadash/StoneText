@@ -6,6 +6,7 @@ using StoneText.App.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
+using StoneText.App.Workspace;
 using Xunit;
 
 namespace StoneText.App.Tests.Conversion;
@@ -22,15 +23,15 @@ public sealed class SnapshotCheckpointTests
     public async Task The_checkpoint_lands_before_the_first_request_and_frees_the_ready_book()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("conversion-snapshot");
-        string? workRoot = null;
+        ConversionWorkTree? tree = null;
         var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, _) =>
         {
             // The checkpoint must exist before the provider is asked for any audio.
-            Assert.True(File.Exists(Path.Combine(workRoot!, "snapshot.json")));
+            Assert.True(File.Exists(tree!.Snapshot));
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
         });
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
-        workRoot = ready.WorkRoot;
+        tree = ready.Tree;
         BookWorkflow workflow = ready.Workflow;
         workflow.SetCastingAccents(new AccentSelection(Us: false, Uk: true, Other: true));
         // Completion clears the live import, so the facts the checkpoint froze are captured here.
@@ -40,10 +41,10 @@ public sealed class SnapshotCheckpointTests
         // The checkpoint is only observable while the run holds it, so it is copied aside at the
         // "finalized" report, the last moment before cleanup removes the tree.
         using var retained = new WorkTreeCapture(
-            ready.WorkRoot, Path.Combine(caseDirectory, "retained-work"));
+            ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));
         await workflow.StartConversionAsync(CancellationToken.None, retained.AtFinalized);
 
-        string snapshotPath = Path.Combine(retained.CopyRoot, "snapshot.json");
+        string snapshotPath = ConversionWorkTree.Open(retained.CopyRoot).Snapshot;
         byte[] bytes = File.ReadAllBytes(snapshotPath);
         using JsonDocument document = JsonDocument.Parse(bytes);
         JsonElement root = document.RootElement;
@@ -138,10 +139,9 @@ public sealed class SnapshotCheckpointTests
 
         Assert.False(workflow.IsConversionStarted);
         Assert.Equal(ConversionPhase.Completed, workflow.ConversionStatus.Phase);
-        Assert.Null(workflow.ConversionStatus.SnapshotPath);
         Assert.Equal(8, workflow.ConversionStatus.CompletedChunks);
         Assert.Equal(8, workflow.ConversionStatus.TotalChunks);
-        Assert.False(Directory.Exists(ready.WorkRoot));
+        Assert.False(Directory.Exists(ready.Tree.Root));
     }
 
     [Fact]
@@ -152,7 +152,7 @@ public sealed class SnapshotCheckpointTests
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
         BookWorkflow workflow = ready.Workflow;
-        Directory.CreateDirectory(Path.Combine(ready.WorkRoot, "snapshot.json"));
+        Directory.CreateDirectory(ready.Tree.Snapshot);
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
             () => workflow.StartConversionAsync(CancellationToken.None));
@@ -160,10 +160,9 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal(ConversionStage.Checkpoint, failure.Stage);
         Assert.Empty(provider.Requests);
         Assert.False(workflow.IsConversionStarted);
-        Assert.False(File.Exists(Path.Combine(ready.WorkRoot, "recovery.json")));
+        Assert.False(File.Exists(ready.Tree.Recovery));
         Assert.Equal(ConversionPhase.Failed, workflow.ConversionStatus.Phase);
         Assert.Equal(ConversionStage.Checkpoint, workflow.ConversionStatus.Failure!.Stage);
-        Assert.Null(workflow.ConversionStatus.SnapshotPath);
 
         // Nothing is frozen: the cast and review state stay usable, so a retry is allowed.
         workflow.RenameCharacter("1", "Tommy");
@@ -183,7 +182,7 @@ public sealed class SnapshotCheckpointTests
 
         Assert.Empty(provider.Requests);
         Assert.Equal(ConversionPhase.Idle, ready.Workflow.ConversionStatus.Phase);
-        Assert.False(File.Exists(Path.Combine(ready.WorkRoot, "snapshot.json")));
+        Assert.False(File.Exists(ready.Tree.Snapshot));
     }
 
     [Fact]
@@ -223,17 +222,17 @@ public sealed class SnapshotCheckpointTests
         epubPath = ready.EpubPath;
 
         File.Delete(ready.EpubPath);
-        Directory.Delete(Path.Combine(ready.WorkRoot, "analysis"), recursive: true);
+        Directory.Delete(ready.Tree.AnalysisDirectory, recursive: true);
 
         using var retained = new WorkTreeCapture(
-            ready.WorkRoot, Path.Combine(caseDirectory, "retained-work"));
+            ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));
         await workflow.StartConversionAsync(CancellationToken.None, retained.AtFinalized);
 
         Assert.Equal(1, analysisRuns);
-        string native = Path.Combine(retained.CopyRoot, "native");
+        string native = ConversionWorkTree.Open(retained.CopyRoot).Native;
         Assert.Equal(8, Directory.GetFiles(native, "*.mp3").Length);
         Assert.Equal(8, Directory.GetFiles(native, "*.json").Length);
-        Assert.True(File.Exists(Path.Combine(retained.CopyRoot, "recovery.json")));
+        Assert.True(File.Exists(ConversionWorkTree.Open(retained.CopyRoot).Recovery));
         Assert.Equal(8, workflow.ConversionStatus.CompletedChunks);
         Assert.Equal(ConversionPhase.Completed, workflow.ConversionStatus.Phase);
     }
@@ -247,11 +246,11 @@ public sealed class SnapshotCheckpointTests
             new ScriptedProvider(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)),
             outputPolicy: OutputPolicy.Create(64000, 9));
         using var firstRetained = new WorkTreeCapture(
-            first.WorkRoot, Path.Combine(firstCase, "retained-work"));
+            first.Tree.Root, Path.Combine(firstCase, "retained-work"));
         await first.Workflow.StartConversionAsync(CancellationToken.None, firstRetained.AtFinalized);
 
         using JsonDocument document = JsonDocument.Parse(
-            File.ReadAllBytes(Path.Combine(firstRetained.CopyRoot, "snapshot.json")));
+            File.ReadAllBytes(ConversionWorkTree.Open(firstRetained.CopyRoot).Snapshot));
         JsonElement policy = document.RootElement.GetProperty("output_policy");
         Assert.Equal(64000, policy.GetProperty("nominal_bitrate_bps").GetInt32());
         Assert.Equal(9, policy.GetProperty("compression_level").GetInt32());
@@ -261,12 +260,12 @@ public sealed class SnapshotCheckpointTests
             secondCase,
             new ScriptedProvider(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)));
         using var secondRetained = new WorkTreeCapture(
-            second.WorkRoot, Path.Combine(secondCase, "retained-work"));
+            second.Tree.Root, Path.Combine(secondCase, "retained-work"));
         await second.Workflow.StartConversionAsync(CancellationToken.None, secondRetained.AtFinalized);
 
         Assert.NotEqual(
-            File.ReadAllBytes(Path.Combine(firstRetained.CopyRoot, "snapshot.json")),
-            File.ReadAllBytes(Path.Combine(secondRetained.CopyRoot, "snapshot.json")));
+            File.ReadAllBytes(ConversionWorkTree.Open(firstRetained.CopyRoot).Snapshot),
+            File.ReadAllBytes(ConversionWorkTree.Open(secondRetained.CopyRoot).Snapshot));
     }
 
     [Fact]
@@ -279,11 +278,11 @@ public sealed class SnapshotCheckpointTests
         ready.Workflow.CurrentImport!.Chapters[1].Included = false;
 
         using var retained = new WorkTreeCapture(
-            ready.WorkRoot, Path.Combine(caseDirectory, "retained-work"));
+            ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));
         await ready.Workflow.StartConversionAsync(CancellationToken.None, retained.AtFinalized);
 
         using JsonDocument document = JsonDocument.Parse(
-            File.ReadAllBytes(Path.Combine(retained.CopyRoot, "snapshot.json")));
+            File.ReadAllBytes(ConversionWorkTree.Open(retained.CopyRoot).Snapshot));
         JsonElement[] chapters = Array(document.RootElement, "chapters");
         Assert.Equal([true, false], chapters.Select(chapter => chapter.GetProperty("included").GetBoolean()).ToArray());
         JsonElement[] chunks = Array(document.RootElement, "chunks");
@@ -326,11 +325,11 @@ public sealed class SnapshotCheckpointTests
         ReadyWorkflow.AssignEveryRole(workflow);
 
         using var retained = new WorkTreeCapture(
-            ready.WorkRoot, Path.Combine(caseDirectory, "retained-work"));
+            ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));
         await workflow.StartConversionAsync(CancellationToken.None, retained.AtFinalized);
 
         using JsonDocument document = JsonDocument.Parse(
-            File.ReadAllBytes(Path.Combine(retained.CopyRoot, "snapshot.json")));
+            File.ReadAllBytes(ConversionWorkTree.Open(retained.CopyRoot).Snapshot));
         JsonElement character = Assert.Single(Array(document.RootElement, "characters"));
         Assert.Equal("1", character.GetProperty("character_id").GetString());
         Assert.Equal(["1", "2"], Array(character, "original_ids").Select(id => id.GetString()!).ToArray());

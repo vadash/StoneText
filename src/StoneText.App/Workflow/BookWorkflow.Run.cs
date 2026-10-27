@@ -23,7 +23,7 @@ public sealed partial class BookWorkflow
     {
         (
             ConversionSnapshot snapshot,
-            string workRoot,
+            ConversionWorkTree tree,
             string snapshotSha256,
             SynthesisIdentity frozenIdentity,
             IReadOnlyList<SynthesisChunk> chunks,
@@ -42,7 +42,7 @@ public sealed partial class BookWorkflow
         _conversionCompletedParts = 0;
         _conversionSynthesisSettled = synthesisProvider is null;
         var recovery = new ConversionRecoveryLedger(
-            ConversionWorkspace.RecoveryPath(workRoot),
+            tree.Recovery,
             snapshot.ConversionId,
             snapshotSha256,
             seededEntries,
@@ -65,7 +65,7 @@ public sealed partial class BookWorkflow
             var export = new ConversionExportRun(
                 snapshot,
                 plan,
-                workRoot,
+                tree,
                 _workspace.BooksParent,
                 encoder,
                 _exportConcurrency,
@@ -85,7 +85,7 @@ public sealed partial class BookWorkflow
                     synthesisProvider,
                     chunks,
                     voices,
-                    workRoot,
+                    tree,
                     recovery,
                     frozenIdentity,
                     _identitySource,
@@ -174,11 +174,11 @@ public sealed partial class BookWorkflow
                 "cleaning", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
             try
             {
-                ConversionCleanup.Run(workRoot, _workspace.WorkParent);
+                ConversionCleanup.Run(tree, _workspace.WorkParent);
             }
             catch (ConversionCleanupException ex)
             {
-                ConversionCleanup.RecordFailure(workRoot, ex.Message);
+                ConversionCleanup.RecordFailure(tree, ex.Message);
                 throw new ConversionFailedException(ConversionStage.Cleanup, ex.Message);
             }
 
@@ -213,8 +213,7 @@ public sealed partial class BookWorkflow
             _requestedConcurrency,
             effectiveConcurrency,
             concurrencyCapped,
-            Failure: null,
-            SnapshotPath: null);
+            Failure: null);
     }
 
     private void OnChunkCommitted(
@@ -313,6 +312,5 @@ public sealed partial class BookWorkflow
             _requestedConcurrency,
             _conversionEffectiveConcurrency,
             _conversionConcurrencyCapped,
-            failure,
-            _snapshotPath);
+            failure);
 }

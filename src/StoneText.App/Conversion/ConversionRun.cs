@@ -21,7 +21,7 @@ internal sealed class ConversionRun
     private readonly IEdgeSpeechProvider _provider;
     private readonly IReadOnlyList<SynthesisChunk> _chunks;
     private readonly IReadOnlyDictionary<string, VoiceReference> _voices;
-    private readonly string _workRoot;
+    private readonly ConversionWorkTree _tree;
     private readonly ConversionRecoveryLedger _recovery;
     private readonly SynthesisIdentity _identity;
     private readonly Func<SynthesisIdentity> _currentIdentity;
@@ -40,7 +40,7 @@ internal sealed class ConversionRun
         IEdgeSpeechProvider provider,
         IReadOnlyList<SynthesisChunk> chunks,
         IReadOnlyDictionary<string, VoiceReference> voices,
-        string workRoot,
+        ConversionWorkTree tree,
         ConversionRecoveryLedger recovery,
         SynthesisIdentity identity,
         Func<SynthesisIdentity> currentIdentity,
@@ -51,7 +51,7 @@ internal sealed class ConversionRun
         _provider = provider;
         _chunks = chunks;
         _voices = voices;
-        _workRoot = workRoot;
+        _tree = tree;
         _recovery = recovery;
         _identity = identity;
         _currentIdentity = currentIdentity;
@@ -130,8 +130,7 @@ internal sealed class ConversionRun
                 return;
 
             SynthesisChunk chunk = _chunks[index];
-            string destination = AtomicFile.TemporarySibling(
-                ConversionWorkspace.NativeAudioPath(_workRoot, chunk.ChunkId));
+            string destination = AtomicFile.TemporarySibling(_tree.NativeAudioTemporary(chunk.ChunkId));
             try
             {
                 using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token);
@@ -220,8 +219,8 @@ internal sealed class ConversionRun
                 return false;
             }
 
-            string audioPath = ConversionWorkspace.NativeAudioPath(_workRoot, chunk.ChunkId);
-            string recordPath = ConversionWorkspace.NativeRecordPath(_workRoot, chunk.ChunkId);
+            string audioPath = _tree.NativeAudio(chunk.ChunkId);
+            string recordPath = _tree.NativeRecord(chunk.ChunkId);
             if (File.Exists(audioPath))
             {
                 throw new ConversionFailedException(
@@ -244,7 +243,7 @@ internal sealed class ConversionRun
                     _voices[chunk.Role].VoiceId,
                     _identity.OutputProfile,
                     _identity.RuntimeRevision,
-                    RelativeNativePath(chunk.ChunkId),
+                    ConversionWorkTree.RelativeNativeAudio(chunk.ChunkId),
                     AtomicFile.Sha256HexOfFile(audioPath),
                     new RecoveryFormat(
                         EdgeProvider.OutputContainer, info.SampleRateHz, info.Channels, info.BitrateBps),
@@ -331,8 +330,6 @@ internal sealed class ConversionRun
 
     private string Fingerprint(SynthesisChunk chunk, VoiceReference voice) =>
         InputFingerprint(_identity.ProviderId, voice.VoiceId, _identity.OutputProfile, _identity.RuntimeRevision, chunk.TextSha256);
-
-    private static string RelativeNativePath(string chunkId) => "native/" + chunkId + ".mp3";
 }
 
 /// <summary>The unfinished-conversion record: the checkpoint identity, the phase, the failure

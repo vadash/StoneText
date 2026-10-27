@@ -113,8 +113,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             return;
         StopPreview();
         int generation = ++_previewGeneration;
-        string destination = ConversionWorkspace.PreviewFilePath(
-            _workflow.CurrentImport!.WorkRoot, generation, row.VoiceId);
+        string destination = _workflow.PreviewFilePath(generation, row.VoiceId);
         var request = new EdgeSynthesisRequest(row.Reference, PreviewSentence, destination);
         var cancellation = new CancellationTokenSource();
         _previewCancellation = cancellation;

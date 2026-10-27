@@ -28,7 +28,7 @@ public sealed partial class BookWorkflow
         }
         UnfinishedConversion work = _unfinishedWork
             ?? throw new InvalidOperationException("There is no unfinished conversion to discard.");
-        ConversionCleanup.Run(work.WorkRoot, _workspace.WorkParent);
+        ConversionCleanup.Run(work.Tree, _workspace.WorkParent);
         ResetBookState();
         RefreshRecoveryOffers();
     }
@@ -103,7 +103,6 @@ public sealed partial class BookWorkflow
             CastingAccents = new AccentSelection(Us: true, Uk: true, Other: false);
         }
         _conversionStarted = false;
-        _snapshotPath = null;
         _conversionCompletedChunks = 0;
         _conversionTotalChunks = 0;
         _conversionCompletedParts = 0;

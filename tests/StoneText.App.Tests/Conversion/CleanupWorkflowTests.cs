@@ -27,7 +27,7 @@ public sealed class CleanupWorkflowTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cleanup-success");
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
-        string workRoot = ready.WorkRoot;
+        string workRoot = ready.Tree.Root;
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait);
 
@@ -75,7 +75,7 @@ public sealed class CleanupWorkflowTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cleanup-marker-only");
         ReadyWorkflow first = ReadyWorkflow.Create(caseDirectory, Scripted());
-        string workRoot = first.WorkRoot;
+        string workRoot = first.Tree.Root;
         string folder = ConversionTestSupport.BookFolder(first);
 
         // Keep the finalized tree, then simulate a crash that removed the snapshot and the
@@ -84,7 +84,7 @@ public sealed class CleanupWorkflowTests
         (byte[] audioBefore, byte[] parentBefore) = ConversionTestSupport.MetadataCopies(first);
         Dictionary<string, (string Hash, DateTime Written)> partsBefore =
             ConversionTestSupport.PartState(folder);
-        string leftover = Path.Combine(workRoot, "native", "chunk-000000.mp3");
+        string leftover = ConversionWorkTree.Open(workRoot).NativeAudio("chunk-000000");
         Assert.True(File.Exists(leftover));
 
         bool analyzed = false;
@@ -143,7 +143,7 @@ public sealed class CleanupWorkflowTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cleanup-pending");
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
-        string workRoot = ready.WorkRoot;
+        string workRoot = ready.Tree.Root;
         string folder = ConversionTestSupport.BookFolder(ready);
 
         // Leave the finalized pair on disk, then hold one native file so the delete must fail.
@@ -151,7 +151,7 @@ public sealed class CleanupWorkflowTests
         (byte[] audioBefore, byte[] parentBefore) = ConversionTestSupport.MetadataCopies(ready);
         Dictionary<string, (string Hash, DateTime Written)> partsBefore =
             ConversionTestSupport.PartState(folder);
-        string lockedPath = Path.Combine(workRoot, "native", "chunk-000000.mp3");
+        string lockedPath = ConversionWorkTree.Open(workRoot).NativeAudio("chunk-000000");
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, Scripted());
         Assert.Equal(ConversionFinalizeState.Finalized, workflow.UnfinishedConversion!.FinalizeState);
 
@@ -234,7 +234,7 @@ public sealed class CleanupWorkflowTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cleanup-discard-protected");
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
-        string workRoot = ready.WorkRoot;
+        string workRoot = ready.Tree.Root;
         string workParent = Path.Combine(ready.DataRoot, "work");
         string folder = ConversionTestSupport.BookFolder(ready);
         string booksParent = Path.Combine(ready.DataRoot, "books");
@@ -243,7 +243,7 @@ public sealed class CleanupWorkflowTests
         (byte[] audioBefore, byte[] parentBefore) = ConversionTestSupport.MetadataCopies(ready);
         Dictionary<string, (string Hash, DateTime Written)> partsBefore =
             ConversionTestSupport.PartState(folder);
-        string lockedPath = Path.Combine(workRoot, "native", "chunk-000000.mp3");
+        string lockedPath = ConversionWorkTree.Open(workRoot).NativeAudio("chunk-000000");
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, Scripted());
         using (new FileStream(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
         {
@@ -314,7 +314,7 @@ public sealed class CleanupWorkflowTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cleanup-identity-scope");
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
-        string workRoot = ready.WorkRoot;
+        string workRoot = ready.Tree.Root;
         string workParent = Path.Combine(ready.DataRoot, "work");
         using WorkTreeCapture retained = await FinalizedConversion.RetainAsync(ready);
 
@@ -332,8 +332,8 @@ public sealed class CleanupWorkflowTests
         string otherId = "88888888-8888-4888-8888-888888888888";
         string misdirected = Path.Combine(workParent, otherId);
         WorkTreeCapture.CopyDirectory(workRoot, misdirected);
-        File.Delete(Path.Combine(misdirected, "snapshot.json"));
-        string misdirectedRecovery = Path.Combine(misdirected, "recovery.json");
+        File.Delete(ConversionWorkTree.Open(misdirected).Snapshot);
+        string misdirectedRecovery = ConversionWorkTree.Open(misdirected).Recovery;
         JsonNode recovery = ConversionTestSupport.ReadNode(misdirectedRecovery);
         recovery["conversion_id"] = otherId;
         string otherFolder = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);
@@ -349,15 +349,15 @@ public sealed class CleanupWorkflowTests
         Assert.Equal(ConversionPhase.Completed, workflow.ConversionStatus.Phase);
         Assert.False(Directory.Exists(workRoot));
         Assert.True(File.Exists(Path.Combine(plain, "keep.txt")));
-        Assert.True(File.Exists(Path.Combine(mismatched, "recovery.json")));
-        Assert.True(File.Exists(Path.Combine(mismatched, "snapshot.json")));
-        Assert.True(File.Exists(Path.Combine(misdirected, "recovery.json")));
+        Assert.True(File.Exists(ConversionWorkTree.Open(mismatched).Recovery));
+        Assert.True(File.Exists(ConversionWorkTree.Open(mismatched).Snapshot));
+        Assert.True(File.Exists(ConversionWorkTree.Open(misdirected).Recovery));
 
         // The mismatched pair keeps its snapshot, so it is still a (rejected) candidate for
         // nothing: a discard has no offer and refuses without deleting either directory.
         Assert.Throws<InvalidOperationException>(() => workflow.DiscardUnfinishedConversion());
-        Assert.True(File.Exists(Path.Combine(mismatched, "snapshot.json")));
-        Assert.True(File.Exists(Path.Combine(misdirected, "recovery.json")));
+        Assert.True(File.Exists(ConversionWorkTree.Open(mismatched).Snapshot));
+        Assert.True(File.Exists(ConversionWorkTree.Open(misdirected).Recovery));
     }
 
     private static ScriptedProvider Scripted() =>

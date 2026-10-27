@@ -27,14 +27,13 @@ public sealed partial class BookWorkflowImportTests
         Assert.NotEqual(first.ConversionId, second.ConversionId);
         foreach (ImportResult result in new[] { first, second })
         {
-            Assert.Equal(Path.Combine(dataRoot, "work", result.ConversionId), result.WorkRoot);
+            Assert.Equal(Path.Combine(dataRoot, "work", result.ConversionId), result.Tree.Root);
             Assert.Equal(
                 ["analysis", "native", "preview", "tmp"],
-                Directory.GetDirectories(result.WorkRoot).Select(directory => Path.GetFileName(directory)!).Order().ToArray());
-            Assert.Empty(Directory.GetFiles(result.WorkRoot));
-            Assert.Equal(Path.Combine(result.WorkRoot, "tmp"), result.ConversionTempPath);
-            Assert.Equal(result.ConversionTempPath, result.ChildEnvironment["TEMP"]);
-            Assert.Equal(result.ConversionTempPath, result.ChildEnvironment["TMP"]);
+                Directory.GetDirectories(result.Tree.Root).Select(directory => Path.GetFileName(directory)!).Order().ToArray());
+            Assert.Empty(Directory.GetFiles(result.Tree.Root));
+            Assert.Equal(result.Tree.Temp, result.Tree.ChildEnvironment["TEMP"]);
+            Assert.Equal(result.Tree.Temp, result.Tree.ChildEnvironment["TMP"]);
         }
     }
 

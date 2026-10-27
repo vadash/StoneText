@@ -4,11 +4,10 @@ using StoneText.App.BookProcessing;
 namespace StoneText.App.Workspace;
 
 /// <summary>
-/// The conversion workspace: the single home of the book project's work-tree layout and of the
-/// analysis and conversion run gates. One conversion owns one work tree under the DATA root with
-/// exactly four areas, every consumer asks this module for a work-tree path instead of
-/// recomputing one, and the single-attempt analysis rule, the single-flight run scopes, and the
-/// fresh-import invalidation are each stated here once.
+/// The conversion workspace: the single home of the analysis and conversion run gates and of the
+/// root every conversion's work tree lives under. One conversion owns one work tree, created here
+/// and then owned by <see cref="ConversionWorkTree"/>; the single-attempt analysis rule, the
+/// single-flight run scopes, and the fresh-import invalidation are each stated here once.
 /// </summary>
 internal sealed class ConversionWorkspace
 {
@@ -32,54 +31,13 @@ internal sealed class ConversionWorkspace
     /// <summary>Raised on the disposing thread once a started analysis run has fully settled.</summary>
     public event Action? AnalysisSettled;
 
-    /// <summary>The four areas every conversion work tree contains.</summary>
-    internal static readonly IReadOnlyList<string> WorkAreas = ["analysis", "native", "tmp", "preview"];
-
-    /// <summary>Child processes must run with TEMP/TMP inside the conversion's tmp area.</summary>
-    internal static string TempPath(string workRoot) => Path.Combine(workRoot, "tmp");
-
-    /// <summary>Where the imported EPUB is extracted for the rest of the conversion.</summary>
-    internal static string ExtractionDirectory(string workRoot) => Path.Combine(workRoot, "analysis", "epub");
-
-    /// <summary>The analysis files of one conversion: worker input, output, and result.</summary>
-    internal static AnalysisLocations AnalysisPaths(string workRoot)
-    {
-        string analysisArea = Path.Combine(workRoot, "analysis");
-        return new AnalysisLocations(
-            InputFile: Path.Combine(analysisArea, "input.json"),
-            OutputDirectory: Path.Combine(analysisArea, "output"),
-            ResultFile: Path.Combine(analysisArea, "result.json"));
-    }
-
     /// <summary>
-    /// The preview file for one generation of one voice. The generation in the name keeps
-    /// concurrent preview runs from sharing one file.
-    /// </summary>
-    internal static string PreviewFilePath(string workRoot, int generation, string voiceId) =>
-        Path.Combine(workRoot, "preview", $"preview-{generation}-{voiceId}.mp3");
-
-    /// <summary>The immutable conversion checkpoint: the one file that freezes the book.</summary>
-    internal static string SnapshotPath(string workRoot) => Path.Combine(workRoot, "snapshot.json");
-
-    /// <summary>The unfinished-conversion record: the committed chunks plus the failure, if any.</summary>
-    internal static string RecoveryPath(string workRoot) => Path.Combine(workRoot, "recovery.json");
-
-    /// <summary>Where committed native audio and its per-chunk records live.</summary>
-    internal static string NativeDirectory(string workRoot) => Path.Combine(workRoot, "native");
-
-    internal static string NativeAudioPath(string workRoot, string chunkId) =>
-        Path.Combine(NativeDirectory(workRoot), chunkId + ".mp3");
-
-    internal static string NativeRecordPath(string workRoot, string chunkId) =>
-        Path.Combine(NativeDirectory(workRoot), chunkId + ".json");
-
-    /// <summary>
-    /// Creates the fresh work tree of one conversion and returns its root. A pre-existing folder
+    /// Creates the fresh work tree of one conversion and returns its owner. A pre-existing folder
     /// is refused with its contents untouched: a conversion identity must never adopt foreign
     /// work. Creation also resets the analysis state, the single statement of fresh-import
     /// invalidation.
     /// </summary>
-    public string CreateConversionTree(string conversionId)
+    public ConversionWorkTree CreateConversionTree(string conversionId)
     {
         string workRoot = Path.Combine(WorkParent, conversionId);
         if (Directory.Exists(workRoot))
@@ -88,7 +46,7 @@ internal sealed class ConversionWorkspace
         try
         {
             Directory.CreateDirectory(workRoot);
-            foreach (string area in WorkAreas)
+            foreach (string area in ConversionWorkTree.Areas)
                 Directory.CreateDirectory(Path.Combine(workRoot, area));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -97,7 +55,7 @@ internal sealed class ConversionWorkspace
         }
 
         _attempted = false;
-        return workRoot;
+        return ConversionWorkTree.Open(workRoot);
     }
 
     /// <summary>
@@ -210,9 +168,6 @@ internal sealed class ConversionWorkspace
             _cancellation.Dispose();
         }
     }
-
-    /// <summary>The analysis file locations inside one conversion's work tree.</summary>
-    internal sealed record AnalysisLocations(string InputFile, string OutputDirectory, string ResultFile);
 
     /// <summary>
     /// One active conversion run: a scope-owned cancellation source plus the exactly-once settle

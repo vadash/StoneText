@@ -4,37 +4,26 @@ namespace StoneText.App.BookProcessing;
 
 /// <summary>
 /// Outcome of one fresh import: the conversion identity, its owned work tree, provenance, safe
-/// naming inputs, and the spine-ordered chapters with inclusion state.
+/// naming inputs, and the spine-ordered chapters with inclusion state. The work tree, not a path
+/// string, is what this hands on, so every later path comes from its owner.
 /// </summary>
 public sealed class ImportResult
 {
-    public ImportResult(
+    internal ImportResult(
         string conversionId,
         string originalFileName,
         string bookStem,
-        string workRoot,
+        ConversionWorkTree tree,
         IReadOnlyList<Chapter> chapters,
         string sourceSha256)
     {
         ConversionId = conversionId;
         OriginalFileName = originalFileName;
         BookStem = bookStem;
-        WorkRoot = workRoot;
+        Tree = tree;
         Chapters = chapters;
         SourceSha256 = sourceSha256;
         Naming = new NamingPlan(bookStem, conversionId);
-        ConversionTempPath = ConversionWorkspace.TempPath(workRoot);
-        ChildEnvironment = new Dictionary<string, string>(StringComparer.Ordinal)
-        {
-            ["TEMP"] = ConversionTempPath,
-            ["TMP"] = ConversionTempPath,
-            // BLAS/OpenMP threads before torch loads; inter-op is set in-process by the worker.
-            ["OMP_NUM_THREADS"] = "4",
-            ["MKL_NUM_THREADS"] = "4",
-            ["OPENBLAS_NUM_THREADS"] = "4",
-            // A portable install must never write bytecode caches into its own folder.
-            ["PYTHONDONTWRITEBYTECODE"] = "1",
-        };
     }
 
     /// <summary>Canonical lowercase UUID identifying this conversion.</summary>
@@ -45,14 +34,10 @@ public sealed class ImportResult
 
     public string BookStem { get; }
 
-    public string WorkRoot { get; }
+    /// <summary>The conversion's owned work tree: the only source of a path inside it.</summary>
+    internal ConversionWorkTree Tree { get; }
 
     public NamingPlan Naming { get; }
-
-    /// <summary>Conversion-owned temporary area that child processes must use for TEMP/TMP.</summary>
-    public string ConversionTempPath { get; }
-
-    public IReadOnlyDictionary<string, string> ChildEnvironment { get; }
 
     public IReadOnlyList<Chapter> Chapters { get; }
 

@@ -40,7 +40,7 @@ public sealed class ConversionViewModelTests
     }
 
     private static string NativeDirectory(BookWorkflow workflow) =>
-        Path.Combine(workflow.CurrentImport!.WorkRoot, "native");
+        workflow.CurrentImport!.Tree.Native;
 
     [Fact]
     public void Start_converting_requires_an_import_an_analysis_and_a_complete_cast()
@@ -80,7 +80,7 @@ public sealed class ConversionViewModelTests
         Assert.False(workflow.IsConversionStarted);
         Assert.Equal(ConversionPhase.Idle, workflow.ConversionStatus.Phase);
         Assert.Empty(provider.Requests);
-        Assert.False(File.Exists(Path.Combine(workflow.CurrentImport!.WorkRoot, "snapshot.json")));
+        Assert.False(File.Exists(workflow.CurrentImport!.Tree.Snapshot));
     }
 
     [Fact]
@@ -93,7 +93,7 @@ public sealed class ConversionViewModelTests
                 ReadyBook.NarratorVoice, ReadyBook.UnknownVoice, ReadyBook.TomVoice, "voice-spare"));
         var failures = new List<string>();
         model.ConversionFailed += failures.Add;
-        string workRoot = workflow.CurrentImport!.WorkRoot;
+        string workRoot = workflow.CurrentImport!.Tree.Root;
 
         await model.StartConversionAsync();
 
@@ -122,7 +122,7 @@ public sealed class ConversionViewModelTests
         Assert.False(workflow.IsConversionStarted);
         Assert.Null(workflow.CurrentImport);
         Assert.False(Directory.Exists(workRoot));
-        Assert.False(Directory.Exists(Path.Combine(workRoot, "native")));
+        Assert.False(Directory.Exists(ConversionWorkTree.Open(workRoot).Native));
     }
 
     [Fact]
@@ -378,7 +378,7 @@ public sealed class ConversionViewModelTests
             model.ConversionStageText);
         Assert.True(model.ImportCommand.CanExecute(null));
         Assert.False(model.StartConversionCommand.CanExecute(null));
-        Assert.False(Directory.Exists(ready.WorkRoot));
+        Assert.False(Directory.Exists(ready.Tree.Root));
     }
 
     [Fact]

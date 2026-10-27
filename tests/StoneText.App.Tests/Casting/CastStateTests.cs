@@ -52,12 +52,12 @@ public sealed class CastStateTests
         {
             PythonExecutable = python,
             WorkerScript = Path.Combine(scripts, "attribution_worker.py"),
-            WorkingDirectory = job.WorkRoot,
+            WorkingDirectory = Path.GetDirectoryName(job.InputFile)!,
             ChildEnvironment = job.ChildEnvironment,
             InputFile = job.InputFile,
             OutputDirectory = Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "analysis", fixtureDirectory),
             ResultFile = job.ResultFile,
-            ModelsRoot = job.WorkRoot,
+            ModelsRoot = Path.GetDirectoryName(job.InputFile)!,
             HandshakeTimeout = TimeSpan.FromSeconds(60),
             TotalTimeout = TimeSpan.FromMinutes(5),
         }, cancellation);

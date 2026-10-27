@@ -83,7 +83,7 @@ public sealed class CastingWorkflowTests
 
         EdgeSynthesisRequest request = recording.Requests.Single();
         Assert.Equal(new VoiceReference("edge", "en-US-AriaNeural"), request.Voice);
-        string previewArea = Path.Combine(workflow.CurrentImport!.WorkRoot, "preview");
+        string previewArea = workflow.CurrentImport!.Tree.PreviewDirectory;
         Assert.StartsWith(previewArea, request.DestinationPath, StringComparison.Ordinal);
         // The real fixture worker synthesized into the preview area and the player opened it.
         Assert.True(File.Exists(request.DestinationPath));

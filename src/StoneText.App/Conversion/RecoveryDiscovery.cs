@@ -26,10 +26,11 @@ internal static class RecoveryDiscovery
         {
             foreach (string candidate in Directory.EnumerateDirectories(workParent))
             {
-                if (ConversionRecovery.TryLoad(candidate) is { } record)
+                ConversionWorkTree tree = ConversionWorkTree.Open(candidate);
+                if (ConversionRecovery.TryLoad(tree) is { } record)
                 {
                     entries.Add(new UnfinishedConversion(
-                        record.WorkRoot,
+                        record.Tree,
                         record.Snapshot.ConversionId,
                         record.Snapshot.Book.BookStem,
                         record.Snapshot.Book.SourceFileName,
@@ -45,14 +46,14 @@ internal static class RecoveryDiscovery
                             ? failure.Reason
                             : null,
                         record,
-                        LastWriteUtc(record.WorkRoot)));
+                        LastWriteUtc(record.Tree)));
                 }
-                else if (ConversionRecovery.TryLoadCleanupMarker(candidate) is { } marker)
+                else if (ConversionRecovery.TryLoadCleanupMarker(tree) is { } marker)
                 {
                     // The snapshot is gone, so neither the book's name nor a chunk or part count is
                     // known any more; the offer carries only the conversion identity.
                     entries.Add(new UnfinishedConversion(
-                        marker.WorkRoot,
+                        marker.Tree,
                         marker.ConversionId,
                         string.Empty,
                         string.Empty,
@@ -63,7 +64,7 @@ internal static class RecoveryDiscovery
                             ? failure.Reason
                             : null,
                         null,
-                        LastWriteUtc(marker.WorkRoot)));
+                        LastWriteUtc(marker.Tree)));
                 }
             }
         }
@@ -78,11 +79,11 @@ internal static class RecoveryDiscovery
             .ToArray();
     }
 
-    private static DateTime LastWriteUtc(string workRoot)
+    private static DateTime LastWriteUtc(ConversionWorkTree tree)
     {
         try
         {
-            return File.GetLastWriteTimeUtc(ConversionWorkspace.RecoveryPath(workRoot));
+            return File.GetLastWriteTimeUtc(tree.Recovery);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

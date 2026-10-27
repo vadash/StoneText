@@ -142,10 +142,10 @@ public sealed class ExportWorkflowTests
             },
         };
         var recovery = new ConversionRecoveryLedger(
-            Path.Combine(workRoot, "recovery.json"), snapshot.ConversionId, "snapshot-sha");
+            ConversionWorkTree.Open(workRoot).Recovery, snapshot.ConversionId, "snapshot-sha");
         using var cancellation = new CancellationTokenSource();
         var export = new ConversionExportRun(
-            snapshot, plan, workRoot, booksParent, encoder, concurrency: 2, recovery, cancellation);
+            snapshot, plan, ConversionWorkTree.Open(workRoot), booksParent, encoder, concurrency: 2, recovery, cancellation);
         export.SeedCommitted(CommittedChunks(snapshot, durationSeconds: 1.0));
 
         Task run = export.RunAsync();
@@ -206,7 +206,7 @@ public sealed class ExportWorkflowTests
         Assert.Equal(["000100.opus"], ConversionTestSupport.PartFiles(ready));
         Assert.Single(ConversionTestSupport.RecordedParts(ready));
         Assert.Empty(Directory.GetFiles(BookDirectory(ready), "*.tmp"));
-        string native = Path.Combine(ready.WorkRoot, "native");
+        string native = ready.Tree.Native;
         Assert.Equal(8, Directory.GetFiles(native, "*.mp3").Length);
         Assert.Equal(8, Directory.GetFiles(native, "*.json").Length);
     }
@@ -221,7 +221,7 @@ public sealed class ExportWorkflowTests
         var snapshot = SnapshotWithOnePartChapters("22222222-2222-4222-8222-222222222222", chapters: 1);
         PartPlan plan = ChapterPartPlanner.Plan(snapshot);
         var recovery = new ConversionRecoveryLedger(
-            Path.Combine(workRoot, "recovery.json"), snapshot.ConversionId, "snapshot-sha");
+            ConversionWorkTree.Open(workRoot).Recovery, snapshot.ConversionId, "snapshot-sha");
         using var cancellation = new CancellationTokenSource();
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -235,7 +235,7 @@ public sealed class ExportWorkflowTests
             },
         };
         var export = new ConversionExportRun(
-            snapshot, plan, workRoot, booksParent, encoder, concurrency: 1, recovery, cancellation);
+            snapshot, plan, ConversionWorkTree.Open(workRoot), booksParent, encoder, concurrency: 1, recovery, cancellation);
         export.SeedCommitted(CommittedChunks(snapshot, durationSeconds: 1.0));
 
         Task run = export.RunAsync();
@@ -286,7 +286,7 @@ public sealed class ExportWorkflowTests
         Assert.Equal(["000100.opus", "000200.opus"], ConversionTestSupport.PartFiles(ready));
         Assert.Equal(2, encoder.Requests.Count);
         Assert.Equal(2, ConversionTestSupport.ExportedParts(ready).Length);
-        Assert.False(Directory.Exists(ready.WorkRoot));
+        Assert.False(Directory.Exists(ready.Tree.Root));
     }
 
     [Fact]
@@ -321,7 +321,7 @@ public sealed class ExportWorkflowTests
         Assert.Empty(reuseEncoder.Requests);
         Assert.Equal(firstHash, ConversionTestSupport.Sha256OfFile(first));
         Assert.Equal(secondHash, ConversionTestSupport.Sha256OfFile(second));
-        Assert.False(Directory.Exists(ready.WorkRoot));
+        Assert.False(Directory.Exists(ready.Tree.Root));
 
         // A damaged recorded part in an unfinished conversion is discarded and re-encoded with the
         // snapshot's 48 kbps / 7, never with the live workflow's 64 kbps / 3.
@@ -352,7 +352,7 @@ public sealed class ExportWorkflowTests
         Assert.Equal(keptHash, ConversionTestSupport.Sha256OfFile(Path.Combine(folder, "000200.opus")));
         Assert.NotEqual("not an opus part", File.ReadAllText(damaged));
         Assert.Equal(2, ConversionTestSupport.ExportedParts(interrupted).Length);
-        Assert.False(Directory.Exists(interrupted.WorkRoot));
+        Assert.False(Directory.Exists(interrupted.Tree.Root));
     }
 
     [Fact]
@@ -366,8 +366,8 @@ public sealed class ExportWorkflowTests
         await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
         Directory.Delete(Path.Combine(ready.DataRoot, "books", $"ready--{ReadyWorkflow.ConversionId}.json"));
-        string snapshotPath = Path.Combine(ready.WorkRoot, "snapshot.json");
-        string recoveryPath = Path.Combine(ready.WorkRoot, "recovery.json");
+        string snapshotPath = ready.Tree.Snapshot;
+        string recoveryPath = ready.Tree.Recovery;
         File.WriteAllText(
             snapshotPath,
             File.ReadAllText(snapshotPath).Replace("\"nominal_bitrate_bps\": 48000", "\"nominal_bitrate_bps\": 100"));
@@ -409,7 +409,7 @@ public sealed class ExportWorkflowTests
         Assert.True(File.Exists(audioCopy));
         Assert.True(File.Exists(parentCopy));
         Assert.Empty(ConversionTestSupport.ExportedParts(ready));
-        Assert.False(Directory.Exists(ready.WorkRoot));
+        Assert.False(Directory.Exists(ready.Tree.Root));
     }
 
     [Fact]

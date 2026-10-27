@@ -75,10 +75,9 @@ public sealed partial class BookWorkflow
                 role => cast.StateOf(role)?.Assignment, CastingAccents, identity,
                 _requestedConcurrency, effectiveConcurrency, concurrencyCapped, _outputPolicy);
             byte[] snapshotBytes = snapshot.Serialize();
-            string snapshotPath = ConversionWorkspace.SnapshotPath(import.WorkRoot);
             try
             {
-                AtomicFile.WriteAllBytesAtomic(snapshotPath, snapshotBytes, overwrite: false);
+                AtomicFile.WriteAllBytesAtomic(import.Tree.Snapshot, snapshotBytes, overwrite: false);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -86,13 +85,12 @@ public sealed partial class BookWorkflow
                     ConversionStage.Checkpoint, $"The conversion checkpoint could not be written: {ex.Message}");
             }
 
-            _snapshotPath = snapshotPath;
             string snapshotSha256 = AtomicFile.Sha256Hex(snapshotBytes);
             _conversionStarted = true;
             try
             {
                 ConversionRecoveryLedger.WriteInitial(
-                    ConversionWorkspace.RecoveryPath(import.WorkRoot), import.ConversionId, snapshotSha256);
+                    import.Tree.Recovery, import.ConversionId, snapshotSha256);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -106,7 +104,7 @@ public sealed partial class BookWorkflow
             using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
             await RunFrozenConversionAsync(new FrozenConversionRequest(
                 Snapshot: snapshot,
-                WorkRoot: import.WorkRoot,
+                Tree: import.Tree,
                 SnapshotSha256: snapshotSha256,
                 FrozenIdentity: identity,
                 Chunks: chunks,
@@ -183,12 +181,11 @@ public sealed partial class BookWorkflow
         try
         {
             cancellation.ThrowIfCancellationRequested();
-            ConversionRecoveryRecord record = ConversionRecovery.TryLoad(offered.WorkRoot)
+            ConversionRecoveryRecord record = ConversionRecovery.TryLoad(offered.Tree)
                 ?? throw new InvalidOperationException(
                     "The unfinished conversion is no longer readable; it may have been discarded.");
             // Mark the book frozen before any fallible work, because the snapshot is the truth from
             // here on even when validation or the catalog stops the resume.
-            _snapshotPath = ConversionWorkspace.SnapshotPath(record.WorkRoot);
             _conversionStarted = true;
             RestoreFromSnapshot(record);
 
@@ -269,7 +266,7 @@ public sealed partial class BookWorkflow
             using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
             await RunFrozenConversionAsync(new FrozenConversionRequest(
                 Snapshot: record.Snapshot,
-                WorkRoot: record.WorkRoot,
+                Tree: record.Tree,
                 SnapshotSha256: record.SnapshotSha256,
                 FrozenIdentity: frozen,
                 Chunks: chunks,
@@ -316,14 +313,13 @@ public sealed partial class BookWorkflow
         try
         {
             _conversionStarted = true;
-            _snapshotPath = work.Pair is null ? null : ConversionWorkspace.SnapshotPath(work.WorkRoot);
             _conversionCompletedChunks = work.CommittedChunks;
             _conversionTotalChunks = work.TotalChunks;
             // Finalization committed every planned part, so the recorded parts are both the
             // completed and the total count the settled line reports. A marker-only survivor kept
             // that record even though its snapshot is gone.
             int finalParts = work.Pair?.Recovery.Parts?.Count ?? 0;
-            if (work.Pair is null && ConversionRecovery.TryLoadCleanupMarker(work.WorkRoot) is { } marker)
+            if (work.Pair is null && ConversionRecovery.TryLoadCleanupMarker(work.Tree) is { } marker)
                 finalParts = marker.Recovery.Parts?.Count ?? 0;
             _conversionCompletedParts = finalParts;
             _conversionTotalParts = finalParts;
@@ -331,7 +327,7 @@ public sealed partial class BookWorkflow
             progress?.Report(new ConversionProgress("cleaning", work.TotalChunks, work.TotalChunks));
             // The delete itself is never cancelled: a half-deleted tree only leaves residue the
             // next attempt has to remove anyway, and the committed outputs are already final.
-            await Task.Run(() => ConversionCleanup.Run(work.WorkRoot, _workspace.WorkParent), CancellationToken.None)
+            await Task.Run(() => ConversionCleanup.Run(work.Tree, _workspace.WorkParent), CancellationToken.None)
                 .ConfigureAwait(false);
             CompleteBook();
             progress?.Report(new ConversionProgress(
@@ -343,7 +339,7 @@ public sealed partial class BookWorkflow
         }
         catch (ConversionCleanupException ex)
         {
-            ConversionCleanup.RecordFailure(work.WorkRoot, ex.Message);
+            ConversionCleanup.RecordFailure(work.Tree, ex.Message);
             var failure = new ConversionFailedException(ConversionStage.Cleanup, ex.Message);
             SetConversionFailure(failure);
             throw failure;

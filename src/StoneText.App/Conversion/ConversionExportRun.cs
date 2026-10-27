@@ -18,7 +18,7 @@ internal sealed partial class ConversionExportRun
 {
     private readonly ConversionSnapshot _snapshot;
     private readonly PartPlan _plan;
-    private readonly string _workRoot;
+    private readonly ConversionWorkTree _tree;
     private readonly string _booksParent;
     private readonly string _bookDirectory;
     private readonly string _bookFolderName;
@@ -50,7 +50,7 @@ internal sealed partial class ConversionExportRun
     public ConversionExportRun(
         ConversionSnapshot snapshot,
         PartPlan plan,
-        string workRoot,
+        ConversionWorkTree tree,
         string booksParent,
         IOpusPartEncoder encoder,
         int concurrency,
@@ -60,7 +60,7 @@ internal sealed partial class ConversionExportRun
     {
         _snapshot = snapshot;
         _plan = plan;
-        _workRoot = workRoot;
+        _tree = tree;
         _booksParent = booksParent;
         _bookFolderName = BookOutput.FolderName(snapshot.Book.BookStem, snapshot.ConversionId);
         _bookDirectory = Path.Combine(booksParent, _bookFolderName);

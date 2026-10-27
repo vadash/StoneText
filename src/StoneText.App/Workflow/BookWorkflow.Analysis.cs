@@ -59,13 +59,13 @@ public sealed partial class BookWorkflow
         string originalFileName = Path.GetFileName(epubPath);
         string stem = SafeStem.FromFileName(originalFileName);
         string conversionId = _newConversionId();
-        string workRoot = _workspace.CreateConversionTree(conversionId);
+        ConversionWorkTree tree = _workspace.CreateConversionTree(conversionId);
 
         // A failed extraction keeps the owned work tree: only this conversion's disposable work is
         // affected, and discarding owned work belongs to the later conversion-lifecycle tickets.
-        IReadOnlyList<Chapter> chapters = EpubImporter.Import(epubPath, ConversionWorkspace.ExtractionDirectory(workRoot));
+        IReadOnlyList<Chapter> chapters = EpubImporter.Import(epubPath, tree.Extraction);
         string sourceSha256 = AtomicFile.Sha256HexOfFile(epubPath);
-        var result = new ImportResult(conversionId, originalFileName, stem, workRoot, chapters, sourceSha256);
+        var result = new ImportResult(conversionId, originalFileName, stem, tree, chapters, sourceSha256);
         // Analysis belongs to one conversion: a fresh import drops the previous result; the
         // workspace resets the attempt gate when the fresh work tree is created.
         // The cast belongs to one conversion too: choices, roles, the held catalog, and the

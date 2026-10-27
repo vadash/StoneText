@@ -42,7 +42,7 @@ public sealed class ConversionDiscardTests
         BookWorkflow reopened = ReadyWorkflow.Open(dataRoot, RecoveryTestSupport.IdleProvider());
         reopened.DiscardUnfinishedConversion();
 
-        Assert.False(Directory.Exists(ready.WorkRoot));
+        Assert.False(Directory.Exists(ready.Tree.Root));
         Assert.True(File.Exists(ready.EpubPath));
         Assert.True(File.Exists(customVoice));
         Assert.True(File.Exists(Path.Combine(otherWork, "notes.txt")));
@@ -80,7 +80,7 @@ public sealed class ConversionDiscardTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => resume.WaitAsync(Wait));
 
         Assert.NotNull(reopened.UnfinishedConversion);
-        Assert.True(Directory.Exists(ready.WorkRoot));
+        Assert.True(Directory.Exists(ready.Tree.Root));
     }
 
     [Fact]
@@ -91,19 +91,19 @@ public sealed class ConversionDiscardTests
         string workParent = Path.Combine(ready.DataRoot, "work");
         string secondId = "55555555-5555-5555-5555-555555555555";
         string secondRoot = Path.Combine(workParent, secondId);
-        WorkTreeCapture.CopyDirectory(ready.WorkRoot, secondRoot);
-        string secondSnapshot = Path.Combine(secondRoot, "snapshot.json");
+        WorkTreeCapture.CopyDirectory(ready.Tree.Root, secondRoot);
+        string secondSnapshot = ConversionWorkTree.Open(secondRoot).Snapshot;
         JsonNode snapshot = ConversionTestSupport.ReadNode(secondSnapshot);
         snapshot["conversion_id"] = secondId;
         ConversionTestSupport.WriteJson(secondSnapshot, snapshot);
-        string secondRecovery = Path.Combine(secondRoot, "recovery.json");
+        string secondRecovery = ConversionWorkTree.Open(secondRoot).Recovery;
         JsonNode recovery = ConversionTestSupport.ReadNode(secondRecovery);
         recovery["conversion_id"] = secondId;
         recovery["snapshot_sha256"] = ConversionTestSupport.Sha256Of(File.ReadAllBytes(secondSnapshot));
         ConversionTestSupport.WriteJson(secondRecovery, recovery);
 
         DateTime older = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
-        File.SetLastWriteTimeUtc(Path.Combine(ready.WorkRoot, "recovery.json"), older);
+        File.SetLastWriteTimeUtc(ready.Tree.Recovery, older);
         File.SetLastWriteTimeUtc(secondRecovery, older.AddMinutes(5));
 
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, RecoveryTestSupport.IdleProvider());
@@ -126,7 +126,7 @@ public sealed class ConversionDiscardTests
         string caseDirectory = WorkPaths.NewCaseDirectory("recovery-discard-locked");
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, RecoveryTestSupport.IdleProvider());
-        string lockedPath = Path.Combine(ready.WorkRoot, "native", "chunk-000000.mp3");
+        string lockedPath = ready.Tree.NativeAudio("chunk-000000");
 
         using (FileStream locked = new(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
         {
@@ -141,7 +141,7 @@ public sealed class ConversionDiscardTests
 
         reopened.DiscardUnfinishedConversion();
         Assert.False(reopened.HasUnfinishedConversion);
-        Assert.False(Directory.Exists(ready.WorkRoot));
+        Assert.False(Directory.Exists(ready.Tree.Root));
         Assert.NotNull(reopened.Import(ready.EpubPath));
     }
 }

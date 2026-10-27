@@ -51,7 +51,7 @@ public sealed class FinalizationWorkflowTests
 
         Assert.Equal(ConversionPhase.Cancelled, ready.Workflow.ConversionStatus.Phase);
         Assert.Empty(ConversionTestSupport.PartFiles(ready));
-        string[] nativeBefore = NativeAudioHashes(ready.WorkRoot);
+        string[] nativeBefore = NativeAudioHashes(ready.Tree);
         Assert.Equal(8, nativeBefore.Length);
 
         var provider = new FailingProvider();
@@ -60,14 +60,14 @@ public sealed class FinalizationWorkflowTests
         // The resume re-exports the two missing parts, finalizes, and cleans up; the tree is
         // copied aside at the finalized report so the record and native audio stay assertable.
         using var completed = new WorkTreeCapture(
-            ready.WorkRoot, Path.Combine(caseDirectory, "completed-work"));
+            ready.Tree.Root, Path.Combine(caseDirectory, "completed-work"));
         await reopened.ResumeConversionAsync(CancellationToken.None, completed.AtFinalized).WaitAsync(Wait);
 
         Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
         Assert.Equal(0, provider.Calls);
         Assert.Equal(2, resumeEncoder.Requests.Count);
-        Assert.Equal(nativeBefore, NativeAudioHashes(completed.CopyRoot));
-        Assert.False(Directory.Exists(ready.WorkRoot));
+        Assert.Equal(nativeBefore, NativeAudioHashes(ConversionWorkTree.Open(completed.CopyRoot)));
+        Assert.False(Directory.Exists(ready.Tree.Root));
 
         string folder = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);
         string booksParent = Path.Combine(ready.DataRoot, "books");
@@ -77,7 +77,7 @@ public sealed class FinalizationWorkflowTests
         Assert.True(File.Exists(parentCopy));
         byte[] metadataBytes = File.ReadAllBytes(audioCopy);
 
-        JsonNode recovery = ConversionTestSupport.ReadNode(Path.Combine(completed.CopyRoot, "recovery.json"));
+        JsonNode recovery = ConversionTestSupport.ReadNode(ConversionWorkTree.Open(completed.CopyRoot).Recovery);
         Assert.Equal("finalize", recovery["phase"]!.GetValue<string>());
         Assert.Null(recovery["failure"]);
         JsonNode finalization = recovery["finalization"]!;
@@ -93,14 +93,14 @@ public sealed class FinalizationWorkflowTests
 
         string metadataText = System.Text.Encoding.UTF8.GetString(metadataBytes);
         Assert.DoesNotContain(ready.DataRoot, metadataText, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(ready.WorkRoot, metadataText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain(ready.Tree.Root, metadataText, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("native/", metadataText, StringComparison.Ordinal);
         Assert.DoesNotContain(".mp3", metadataText, StringComparison.Ordinal);
         Assert.DoesNotContain(".tmp", metadataText, StringComparison.Ordinal);
 
         using JsonDocument metadata = JsonDocument.Parse(metadataBytes);
         JsonElement root = metadata.RootElement;
-        JsonNode snapshot = ConversionTestSupport.ReadNode(Path.Combine(completed.CopyRoot, "snapshot.json"));
+        JsonNode snapshot = ConversionTestSupport.ReadNode(ConversionWorkTree.Open(completed.CopyRoot).Snapshot);
         Assert.Equal(ExportedBookMetadata.CurrentSchemaVersion, root.GetProperty("schema_version").GetInt32());
         Assert.Equal(ReadyWorkflow.ConversionId, root.GetProperty("conversion_id").GetString());
 
@@ -210,7 +210,7 @@ public sealed class FinalizationWorkflowTests
         Assert.Equal(audioMetadata, File.ReadAllBytes(audioCopy));
         Assert.Equal(parentMetadata, File.ReadAllBytes(parentCopy));
         ConversionTestSupport.AssertPartsUnchanged(audioParts, Path.Combine(booksParent, folder));
-        Assert.False(Directory.Exists(ready.WorkRoot));
+        Assert.False(Directory.Exists(ready.Tree.Root));
         Assert.Null(reopened.UnfinishedConversion);
         Assert.Equal(
             ["000100.opus", "000200.opus"],
@@ -311,8 +311,8 @@ public sealed class FinalizationWorkflowTests
     private static ScriptedProvider Scripted() =>
         new(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
 
-    private static string[] NativeAudioHashes(string workRoot) =>
-        Directory.GetFiles(Path.Combine(workRoot, "native"), "*.mp3")
+    private static string[] NativeAudioHashes(ConversionWorkTree tree) =>
+        Directory.GetFiles(tree.Native, "*.mp3")
             .Order(StringComparer.Ordinal)
             .Select(ConversionTestSupport.Sha256OfFile)
             .ToArray();

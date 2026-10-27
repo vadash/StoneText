@@ -9,7 +9,11 @@ A work item for converting one imported book, with its chosen cast and conversio
 _Avoid_: Session
 
 **Conversion workspace**:
-The module that owns one book project's conversion work tree and its conversion gates: the fixed directory areas (analysis, native, tmp, preview) holding extraction, committed native audio, temporaries, and preview files, the one-attempt analysis gate, fresh-import invalidation, and the single in-flight analysis run. Other components ask the conversion workspace for paths and permission instead of re-deriving them.
+The module that owns the DATA root's book project areas and its conversion gates: where imported and finished books live, the one-attempt analysis gate, fresh-import invalidation, and the single in-flight analysis run. It creates each conversion's work tree and finds the unfinished conversions under the work parent. Other components ask the conversion workspace for permission instead of re-deriving it.
+
+**Conversion work tree**:
+One conversion's owned folder under the work parent, holding exactly four areas — analysis, native, tmp, preview — for extracted text and raw NLP output, committed native audio, temporaries, and preview audio — plus its snapshot and recovery record. The module answers every path in it, both as an absolute path and as the durable relative form recorded in the snapshot and recovery record, and it refuses any deletion that would resolve outside its own areas. A conversion work tree outlives no conversion: cleanup or discard removes it whole.
+_Avoid_: Work root, when the tree is meant
 
 **Conversion snapshot**:
 The fixed book text, chapter order, speaking roles, and voice choices for one conversion. Resuming uses the same snapshot rather than analyzing or casting the book again.

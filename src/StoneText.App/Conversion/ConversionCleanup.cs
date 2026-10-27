@@ -23,16 +23,15 @@ internal static class ConversionCleanup
     /// never deleted. A root whose identity no longer reads as this conversion, or one that is not
     /// a direct child of the work parent, is refused untouched.
     /// </summary>
-    public static void Run(string workRoot, string workParent)
+    public static void Run(ConversionWorkTree tree, string workParent)
     {
-        string fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workRoot));
+        string fullRoot = tree.Root;
         string fullParent = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workParent));
-        string leaf = Path.GetFileName(fullRoot);
-        ConversionRecoveryRecord? pair = ConversionRecovery.TryLoad(fullRoot);
+        ConversionRecoveryRecord? pair = ConversionRecovery.TryLoad(tree);
         string? provenId = pair?.Snapshot.ConversionId
-            ?? ConversionRecovery.TryLoadCleanupMarker(fullRoot)?.ConversionId;
+            ?? ConversionRecovery.TryLoadCleanupMarker(tree)?.ConversionId;
         if (provenId is null
-            || !string.Equals(leaf, provenId, StringComparison.Ordinal)
+            || !string.Equals(tree.ConversionId, provenId, StringComparison.Ordinal)
             || !string.Equals(Path.GetDirectoryName(fullRoot), fullParent, StringComparison.OrdinalIgnoreCase))
         {
             throw new ConversionCleanupException(
@@ -42,7 +41,7 @@ internal static class ConversionCleanup
         try
         {
             RequireNotReparsePoint(fullRoot);
-            foreach (string area in ConversionWorkspace.WorkAreas)
+            foreach (string area in ConversionWorkTree.Areas)
             {
                 string areaPath = Path.Combine(fullRoot, area);
                 if (!Directory.Exists(areaPath))
@@ -58,13 +57,12 @@ internal static class ConversionCleanup
                 Directory.Delete(areaPath, recursive: true);
             }
 
-            string snapshotPath = ConversionWorkspace.SnapshotPath(fullRoot);
-            if (File.Exists(snapshotPath))
-                File.Delete(snapshotPath);
+            if (File.Exists(tree.Snapshot))
+                File.Delete(tree.Snapshot);
 
             // Anything else inside the owned root is this conversion's own residue from an earlier
             // partial delete, so the retry removes it; the marker stays for last.
-            string recoveryPath = ConversionWorkspace.RecoveryPath(fullRoot);
+            string recoveryPath = tree.Recovery;
             if (Directory.Exists(fullRoot))
             {
                 foreach (string entry in Directory.EnumerateFileSystemEntries(fullRoot))
@@ -97,10 +95,9 @@ internal static class ConversionCleanup
     /// Records a cleanup failure in the retained marker so the pending state names its problem
     /// after a restart; the write is best effort and never replaces the reported failure.
     /// </summary>
-    public static void RecordFailure(string workRoot, string reason)
+    public static void RecordFailure(ConversionWorkTree tree, string reason)
     {
-        string fullRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workRoot));
-        string recoveryPath = ConversionWorkspace.RecoveryPath(fullRoot);
+        string recoveryPath = tree.Recovery;
         RecoveryDocument? document;
         try
         {

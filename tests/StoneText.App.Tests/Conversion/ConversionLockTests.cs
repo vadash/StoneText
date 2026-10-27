@@ -81,7 +81,7 @@ public sealed class ConversionLockTests
         var provider = new ScriptedProvider(
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
-        Directory.CreateDirectory(Path.Combine(ready.WorkRoot, "snapshot.json"));
+        Directory.CreateDirectory(ready.Tree.Snapshot);
 
         await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));

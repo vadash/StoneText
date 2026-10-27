@@ -306,7 +306,7 @@ public sealed class CharacterReviewTests
         workflow.Import(CannedEpub(caseDirectory));
         workflow.Analyze();
         ImportResult import = workflow.CurrentImport!;
-        string resultFile = Path.Combine(import.WorkRoot, "analysis", "result.json");
+        string resultFile = import.Tree.Analysis.ResultFile;
         string resultBefore = File.ReadAllText(resultFile);
 
         workflow.RenameCharacter("3", "Uncle Tom");
