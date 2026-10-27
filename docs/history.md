@@ -20,6 +20,7 @@ Read a record only when its guard is what you are about to touch.
 | A captured `git cat-file` stream came back CRLF, so the formatter refused it | `Get-IndexBlobBytes` via `git checkout-index --prefix` |
 | The pre-commit gate rewrote a partially staged file's unstaged half | `$worktreeClean` is read before the index moves |
 | A cleanup marker could not be found without a snapshot | `recovery.json` is the marker, deleted last, resolved through the conversion's own identity |
+| A screen paired two facts from two states of the book | `BookWorkflow.ReadSnapshot()` + `BookSnapshot` — one read of the whole book under one gate; `tests/StoneText.App.Tests/Casting/CastSnapshotRaceTests.cs` |
 | The `ConversionRecovery` smoke asserted the pre-#26 world | the scenario's `cleanup-blocked` step + its verdict criteria |
 | "UIA cannot reach the Casting section" | none — the release was stale. Publish before citing a smoke. |
 
@@ -33,6 +34,9 @@ Keep these; they are the residue that costs a day to rediscover.
 - **An isolated interpreter can still perform a late `import site`** (spaCy's `weasel` does). Judge isolation by `site_user_site_enabled`, `site_path_unchanged`, and the path set, not by the late flag alone.
 - **A preserved array needs the comma:** `return ,@($rows)`. Without it a one-element result unrolls and `.Count` reads the hashtable's keys.
 - **The phantom `WHITESPACE` diagnostic is spurious and CRLF masks it.** Never convert a file to CRLF to make the format gate pass.
+- **A fact read one at a time cannot be paired with another.** A conversion settles on a
+  background thread and clears the book, so two readers of two members can each be right and
+  still describe a book that never existed. Take one `BookSnapshot` per screen update instead.
 - **`Invoke-Formatter` is not idempotent on a one-line block.** The whitespace rules rewrite `{param($x) return $x}` and the brace rules then re-space it, so one pass leaves a file the same pass would change again. Any caller that writes the result must loop until the text stops moving.
 - **A child's stdout is text-decoded by the runner.** `git cat-file blob` through a captured stdout file arrives with LF turned into CRLF; `git checkout-index --prefix=<dir>` writes the index bytes to disk exactly and is the only capture that survives `Invoke-Formatter`'s mixed-ending refusal.
 - **A staged file's dirty check has to run before the index is written.** `git diff --quiet` compares the working copy to the index, so asking after `update-index` answers yes for every file.
