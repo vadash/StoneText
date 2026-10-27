@@ -196,7 +196,10 @@ function Get-PhononPin {
         Assert-PhononSha256 -ManifestPath $ManifestPath -Label $tool.name -Value ([string]$tool.sha256)
         Assert-PhononByteCount -ManifestPath $ManifestPath -Label $tool.name -Value $tool.bytes
     }
-    if (@($tools | Where-Object { $_.name -eq 'ptts.exe' }).Count -ne 1) {
+    # The release publishes one executable. The installer, the verifier and the version probe all
+    # read that single entry, so a pin carrying a second tool is refused here instead of being
+    # validated now and dropped three steps later.
+    if ($tools.Count -ne 1 -or [string]$tools[0].name -ne 'ptts.exe') {
         throw "Phonon manifest $ManifestPath must pin exactly one 'ptts.exe'."
     }
     if ([string]::IsNullOrWhiteSpace([string]$pin.reported_version)) {
