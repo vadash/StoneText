@@ -7,6 +7,7 @@ using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Text;
 using StoneText.App.Workflow;
@@ -54,7 +55,7 @@ internal sealed class ReadyWorkflow
     /// </summary>
     public static BookWorkflow Open(
         string dataRoot,
-        IEdgeSpeechProvider provider,
+        ITtsProvider provider,
         OutputPolicy? outputPolicy = null,
         int requestedConcurrency = 2,
         Func<SynthesisIdentity>? identitySource = null,
@@ -81,7 +82,7 @@ internal sealed class ReadyWorkflow
 
     public static ReadyWorkflow Create(
         string caseDirectory,
-        IEdgeSpeechProvider provider,
+        ITtsProvider provider,
         OutputPolicy? outputPolicy = null,
         int requestedConcurrency = 2,
         Func<SynthesisIdentity>? identitySource = null,
@@ -142,7 +143,7 @@ internal sealed class ReadyWorkflow
     }
 
     /// <summary>The catalog every scripted conversion test binds first.</summary>
-    public static EdgeCatalogResult Catalog() =>
+    public static TtsCatalogResult Catalog() =>
         ConversionTestSupport.CatalogFor(ReadyBook.NarratorVoice, ReadyBook.UnknownVoice, ReadyBook.TomVoice);
 
     /// <summary>

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Infrastructure;
 using Xunit;
 
@@ -15,25 +16,25 @@ namespace StoneText.App.Tests.Edge;
 /// </summary>
 public sealed class EdgeProtocolHardeningTests
 {
-    public static TheoryData<string, EdgeFailureKind, bool, string> HardeningModes => new()
+    public static TheoryData<string, TtsFailureKind, bool, string> HardeningModes => new()
     {
         // Mode, expected transport failure kind, whether the run must terminate the worker, and
         // the exact fragment of the rendered failure message.
-        { "malformed", EdgeFailureKind.MalformedResponse, false, "Malformed Edge worker response: 'not-json'." },
-        { "wrong-version", EdgeFailureKind.VersionMismatch, true, "worker speaks 99, application expects 1" },
-        { "eof", EdgeFailureKind.PrematureEof, false, "handshake failed: stdout closed before the started event (exit code 0)" },
-        { "exit-after-start", EdgeFailureKind.PrematureEof, false, "closed stdout before completing (exit code 3)" },
+        { "malformed", TtsFailureKind.MalformedResponse, false, "Malformed Edge worker response: 'not-json'." },
+        { "wrong-version", TtsFailureKind.VersionMismatch, true, "worker speaks 99, application expects 1" },
+        { "eof", TtsFailureKind.PrematureEof, false, "handshake failed: stdout closed before the started event (exit code 0)" },
+        { "exit-after-start", TtsFailureKind.PrematureEof, false, "closed stdout before completing (exit code 3)" },
     };
 
     [Theory]
     [MemberData(nameof(HardeningModes))]
     public void Hardening_mode_surfaces_as_a_typed_transport_failure_kind(
-        string mode, EdgeFailureKind kind, bool terminatesWorker, string messageFragment)
+        string mode, TtsFailureKind kind, bool terminatesWorker, string messageFragment)
     {
         var transport = new ScriptedWorkerTransport();
         Script(transport, mode);
 
-        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(
             () => new EdgeWorkerClient(transport).Run(Options(mode), CancellationToken.None));
 
         Assert.Equal(kind, failure.Kind);

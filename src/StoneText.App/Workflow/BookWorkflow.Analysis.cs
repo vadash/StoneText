@@ -3,8 +3,8 @@ using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
-using StoneText.App.Edge;
 using StoneText.App.Persistence;
+using StoneText.App.Speech;
 using StoneText.App.Workspace;
 
 namespace StoneText.App.Workflow;
@@ -14,16 +14,16 @@ public sealed partial class BookWorkflow
 {
     private CatalogRefreshResult RefreshCatalogCore(CancellationToken cancellation)
     {
-        IEdgeSpeechProvider provider = _edge
+        ITtsProvider provider = _edge
             ?? throw new InvalidOperationException("No Edge provider is wired into the workflow for catalog refresh.");
         try
         {
-            EdgeCatalogResult fresh = provider.Catalog(cancellation);
+            TtsCatalogResult fresh = provider.Catalog(cancellation);
             lock (_bookGate)
                 _catalog = fresh;
             return new CatalogRefreshResult(CatalogRefreshOutcome.Fresh, null);
         }
-        catch (EdgeFailedException failure)
+        catch (TtsFailedException failure)
         {
             lock (_bookGate)
             {

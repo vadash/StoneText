@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.Windows.Input;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
-using StoneText.App.Edge;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
 

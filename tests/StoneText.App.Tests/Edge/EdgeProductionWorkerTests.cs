@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using StoneText.App.Edge;
 using StoneText.App.ProcessControl;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Infrastructure;
 using Xunit;
 
@@ -70,10 +71,10 @@ public sealed class EdgeProductionWorkerTests
             TotalTimeout = TimeSpan.FromMinutes(3),
         });
         string destination = Path.Combine(caseDirectory, "chunk.mp3");
-        var request = new EdgeSynthesisRequest(new VoiceReference("edge", "en-US-AriaNeural"), "Hello.", destination);
+        var request = new TtsSynthesisRequest(new VoiceReference("edge", "en-US-AriaNeural"), "Hello.", destination);
 
-        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
-            () => provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None));
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(
+            () => provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None));
 
         Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
         // The native reason is preserved without leaking a package traceback as the contract.

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using StoneText.App.ProcessControl;
+using StoneText.App.Speech;
 using StoneText.App.Text;
 
 namespace StoneText.App.Edge;
@@ -34,24 +35,12 @@ public sealed record EdgeProviderOptions
 }
 
 /// <summary>
-/// The speech-provider seam the casting UI drives: the catalog and one synthesis operation.
-/// <see cref="EdgeProvider"/> is the production binding; tests bind recording or routing
-/// decorators over it.
-/// </summary>
-public interface IEdgeSpeechProvider
-{
-    EdgeCatalogResult Catalog(CancellationToken cancellation);
-
-    EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation);
-}
-
-/// <summary>
 /// The application-facing Edge TTS provider: Describe, Catalog, and Synthesize over one-shot
 /// Edge worker processes. Voice identity is provider-qualified; settings beyond the provider
 /// defaults are rejected, never translated; every failure is a typed category that preserves
 /// the provider id and the native reason; cancellation is its own outcome.
 /// </summary>
-public sealed class EdgeProvider : IEdgeSpeechProvider
+public sealed class EdgeProvider : ITtsProvider
 {
     public const string ProviderId = "edge";
 
@@ -75,7 +64,7 @@ public sealed class EdgeProvider : IEdgeSpeechProvider
     /// Static provider description. Availability reflects the local worker assets only: Edge is
     /// online-required, and no local check can certify the online service.
     /// </summary>
-    public EdgeProviderDescription Describe()
+    public TtsProviderDescription Describe()
     {
         bool pythonPresent = File.Exists(_options.PythonExecutable);
         bool scriptPresent = File.Exists(_options.WorkerScript);
@@ -85,7 +74,7 @@ public sealed class EdgeProvider : IEdgeSpeechProvider
             (false, _) => $"the Edge worker interpreter is missing: {_options.PythonExecutable}",
             (_, false) => $"the Edge worker script is missing: {_options.WorkerScript}",
         };
-        return new EdgeProviderDescription(
+        return new TtsProviderDescription(
             ProviderId,
             OnlineRequired: true,
             ChunkLimitCharacters,
@@ -100,7 +89,7 @@ public sealed class EdgeProvider : IEdgeSpeechProvider
     /// an outage it fails visibly with a typed category, and the caller keeps its last success
     /// marked stale.
     /// </summary>
-    public EdgeCatalogResult Catalog(CancellationToken cancellation)
+    public TtsCatalogResult Catalog(CancellationToken cancellation)
     {
         string correlationId = NewCorrelationId();
         EdgeWorkerOutcome outcome = RunWorker(
@@ -111,15 +100,15 @@ public sealed class EdgeProvider : IEdgeSpeechProvider
         EdgeProtocol.EdgeWorkerEvent done = outcome.DoneEvent;
         if (done.Voices is not { ValueKind: JsonValueKind.Array })
         {
-            throw new EdgeFailedException(
+            throw new TtsFailedException(
                 $"Edge worker reported catalog completion without a voice list. {TailOrEmpty(outcome)}",
-                EdgeFailureKind.MalformedResponse);
+                TtsFailureKind.MalformedResponse);
         }
         string sourceRevision = done.SourceRevision ?? "";
         var records = new List<VoiceCatalogRecord>();
         foreach (JsonElement voice in done.Voices.Value.EnumerateArray())
             records.Add(NormalizeVoice(voice, sourceRevision));
-        return new EdgeCatalogResult(records, sourceRevision, DateTimeOffset.Now);
+        return new TtsCatalogResult(records, sourceRevision, DateTimeOffset.Now);
     }
 
     /// <summary>
@@ -127,31 +116,31 @@ public sealed class EdgeProvider : IEdgeSpeechProvider
     /// foreign voice references, and out-of-limit text are rejected as invalid requests before
     /// any worker starts. The result declares the actual voice and the native output format.
     /// </summary>
-    public EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation)
+    public TtsSynthesisResult Synthesize(TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
     {
         if (request.Voice.Provider != ProviderId)
         {
-            throw new EdgeFailedException(
+            throw new TtsFailedException(
                 $"Edge synthesis needs an edge voice reference, got provider '{request.Voice.Provider}'.",
-                EdgeFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
+                TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
         }
-        if (settings != EdgeSynthesisSettings.Default)
+        if (settings != TtsSynthesisSettings.Default)
         {
-            throw new EdgeFailedException(
+            throw new TtsFailedException(
                 $"Edge synthesis supports provider defaults only in v1; unsupported settings: {DescribeSettings(settings)}.",
-                EdgeFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
+                TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
         }
         if (string.IsNullOrWhiteSpace(request.Text))
         {
-            throw new EdgeFailedException(
+            throw new TtsFailedException(
                 "Edge synthesis needs a nonempty text chunk.",
-                EdgeFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
+                TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
         }
         if (UnicodeText.ScalarCount(request.Text) > ChunkLimitCharacters)
         {
-            throw new EdgeFailedException(
+            throw new TtsFailedException(
                 $"Edge text chunk is {UnicodeText.ScalarCount(request.Text)} Unicode characters; the chunk limit is {ChunkLimitCharacters}.",
-                EdgeFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
+                TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
         }
 
         string correlationId = NewCorrelationId();
@@ -164,11 +153,11 @@ public sealed class EdgeProvider : IEdgeSpeechProvider
         double duration = outcome.DoneEvent.DurationSeconds ?? 0;
         if (duration <= 0)
         {
-            throw new EdgeFailedException(
+            throw new TtsFailedException(
                 $"Edge worker reported completion without a positive measured duration. {TailOrEmpty(outcome)}",
-                EdgeFailureKind.WorkerReported, TtsFailureCategory.Synthesis);
+                TtsFailureKind.WorkerReported, TtsFailureCategory.Synthesis);
         }
-        return new EdgeSynthesisResult(
+        return new TtsSynthesisResult(
             request.Voice,
             request.DestinationPath,
             OutputContainer,
@@ -239,9 +228,9 @@ public sealed class EdgeProvider : IEdgeSpeechProvider
 
     private static string RequiredString(JsonElement element, string property) =>
         OptionalString(element, property)
-        ?? throw new EdgeFailedException(
+        ?? throw new TtsFailedException(
             $"Edge catalog voice entry lacks the required '{property}' field.",
-            EdgeFailureKind.MalformedResponse);
+            TtsFailureKind.MalformedResponse);
 
     private static string? OptionalString(JsonElement element, string property) =>
         element.ValueKind == JsonValueKind.Object
@@ -250,7 +239,7 @@ public sealed class EdgeProvider : IEdgeSpeechProvider
             ? value.GetString()
             : null;
 
-    private static string DescribeSettings(EdgeSynthesisSettings settings)
+    private static string DescribeSettings(TtsSynthesisSettings settings)
     {
         var parts = new List<string>();
         if (settings.Rate is not null)

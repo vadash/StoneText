@@ -7,6 +7,7 @@ using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Text;
 using StoneText.App.Workflow;
@@ -96,7 +97,7 @@ internal static class ConversionTestSupport
         """;
 
     /// <summary>An Edge catalog holding the named voices, all built-in and available.</summary>
-    public static EdgeCatalogResult CatalogFor(params string[] voiceIds) => new(
+    public static TtsCatalogResult CatalogFor(params string[] voiceIds) => new(
         voiceIds.Select(voiceId => new VoiceCatalogRecord(
             new VoiceReference(EdgeProvider.ProviderId, voiceId),
             BuiltIn: true,

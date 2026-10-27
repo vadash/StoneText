@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
-using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
@@ -257,11 +257,11 @@ public sealed class ConversionResumeTests
         string runtime = synthesis["runtime_revision"]!.GetValue<string>();
         int chunkLimit = synthesis["chunk_limit_characters"]!.GetValue<int>();
 
-        EdgeCatalogResult catalog = ReadyWorkflow.Catalog();
+        TtsCatalogResult catalog = ReadyWorkflow.Catalog();
         Func<SynthesisIdentity>? identitySource = null;
         if (field == "package")
         {
-            catalog = new EdgeCatalogResult(catalog.Records, "changed-catalog", catalog.RetrievedAt);
+            catalog = new TtsCatalogResult(catalog.Records, "changed-catalog", catalog.RetrievedAt);
         }
         else
         {

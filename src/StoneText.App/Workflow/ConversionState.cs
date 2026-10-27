@@ -1,4 +1,4 @@
-using StoneText.App.Edge;
+using StoneText.App.Speech;
 
 namespace StoneText.App.Workflow;
 

@@ -2,6 +2,7 @@ using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Edge;
 using StoneText.App.ProcessControl;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Analysis;
 using StoneText.App.Tests.Edge;
 using StoneText.App.Tests.Fixtures;
@@ -73,7 +74,7 @@ public sealed class CastRolePickerTests
             .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
             .Build(caseDirectory, fileName);
 
-    private static BookWorkflow AnalyzedWorkflow(string caseDirectory, IEdgeSpeechProvider? edge = null)
+    private static BookWorkflow AnalyzedWorkflow(string caseDirectory, ITtsProvider? edge = null)
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
@@ -347,14 +348,16 @@ public sealed class CastRolePickerTests
 
     /// <summary>Returns each step's catalog in order and keeps repeating the last one, so a test
     /// scripts a success and an outage without polling call counts.</summary>
-    private sealed class ScriptedCatalog(params IEdgeSpeechProvider[] steps) : IEdgeSpeechProvider
+    private sealed class ScriptedCatalog(params ITtsProvider[] steps) : ITtsProvider
     {
         private int _step;
 
-        public EdgeCatalogResult Catalog(CancellationToken cancellation) =>
+        public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+
+        public TtsCatalogResult Catalog(CancellationToken cancellation) =>
             steps[Math.Min(_step++, steps.Length - 1)].Catalog(cancellation);
 
-        public EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation) =>
+        public TtsSynthesisResult Synthesize(TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation) =>
             throw new NotSupportedException("Role-picker tests never synthesize.");
     }
 

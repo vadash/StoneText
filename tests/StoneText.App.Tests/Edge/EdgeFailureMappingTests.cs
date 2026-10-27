@@ -1,4 +1,5 @@
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Infrastructure;
 using Xunit;
 
@@ -28,12 +29,12 @@ public sealed class EdgeFailureMappingTests
         EdgeProviderOptions options = EdgeCatalogTests.Options(mode);
         var provider = new EdgeProvider(options);
         string destination = Path.Combine(options.WorkingDirectory, "chunk.mp3");
-        var request = new EdgeSynthesisRequest(new VoiceReference("edge", "en-US-AriaNeural"), "Hello.", destination);
+        var request = new TtsSynthesisRequest(new VoiceReference("edge", "en-US-AriaNeural"), "Hello.", destination);
 
-        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
-            () => provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None));
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(
+            () => provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None));
 
-        Assert.Equal(EdgeFailureKind.WorkerReported, failure.Kind);
+        Assert.Equal(TtsFailureKind.WorkerReported, failure.Kind);
         Assert.Equal(category, failure.Category);
         // The canned native reason is the whole contract: no package traceback, no raw stack.
         Assert.DoesNotContain("Traceback", failure.Message, StringComparison.Ordinal);
@@ -50,10 +51,10 @@ public sealed class EdgeFailureMappingTests
         EdgeProviderOptions options = EdgeCatalogTests.Options("fail-synthesis");
         var provider = new EdgeProvider(options);
         string destination = Path.Combine(options.WorkingDirectory, "chunk.mp3");
-        var request = new EdgeSynthesisRequest(new VoiceReference("edge", "en-US-AriaNeural"), "Hello.", destination);
+        var request = new TtsSynthesisRequest(new VoiceReference("edge", "en-US-AriaNeural"), "Hello.", destination);
 
-        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
-            () => provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None));
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(
+            () => provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None));
 
         Assert.Equal(TtsFailureCategory.Synthesis, failure.Category);
         Assert.Contains("NoAudioReceived", failure.Message, StringComparison.Ordinal);

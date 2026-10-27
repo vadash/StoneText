@@ -1,5 +1,6 @@
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Conversion;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
@@ -17,7 +18,7 @@ namespace StoneText.App.Tests.Edge;
 [Collection("WorkerProcesses")]
 public sealed class EdgeNativeAudioContractTests
 {
-    private static EdgeSynthesisRequest Request(EdgeProviderOptions options) => new(
+    private static TtsSynthesisRequest Request(EdgeProviderOptions options) => new(
         new VoiceReference(EdgeProvider.ProviderId, "en-US-AriaNeural"),
         "Hello.",
         Path.Combine(options.WorkingDirectory, "chunk.mp3"));
@@ -27,9 +28,9 @@ public sealed class EdgeNativeAudioContractTests
     {
         EdgeProviderOptions options = EdgeFixtureSupport.Options("synthesize-mp3");
         var provider = new EdgeProvider(options);
-        EdgeSynthesisRequest request = Request(options);
+        TtsSynthesisRequest request = Request(options);
 
-        EdgeSynthesisResult result = provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None);
+        TtsSynthesisResult result = provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None);
 
         Assert.Equal("mp3", result.Container);
         Assert.Equal(24000, result.SampleRateHz);
@@ -46,9 +47,9 @@ public sealed class EdgeNativeAudioContractTests
     {
         EdgeProviderOptions options = EdgeFixtureSupport.Options("synthesize-empty");
         var provider = new EdgeProvider(options);
-        EdgeSynthesisRequest request = Request(options);
+        TtsSynthesisRequest request = Request(options);
 
-        EdgeSynthesisResult result = provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None);
+        TtsSynthesisResult result = provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None);
 
         Assert.True(result.DurationSeconds > 0);
         Assert.Equal(0, new FileInfo(request.DestinationPath).Length);
@@ -61,9 +62,9 @@ public sealed class EdgeNativeAudioContractTests
     {
         EdgeProviderOptions options = EdgeFixtureSupport.Options("synthesize-partial");
         var provider = new EdgeProvider(options);
-        EdgeSynthesisRequest request = Request(options);
+        TtsSynthesisRequest request = Request(options);
 
-        EdgeSynthesisResult result = provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None);
+        TtsSynthesisResult result = provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None);
 
         Assert.True(result.DurationSeconds > 0);
         Assert.Null(NativeMp3Audio.TryMeasure(request.DestinationPath, out string? reason));

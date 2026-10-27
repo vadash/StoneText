@@ -1,5 +1,5 @@
 using System.ComponentModel;
-using StoneText.App.Edge;
+using StoneText.App.Speech;
 
 namespace StoneText.App.ViewModels;
 

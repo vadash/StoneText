@@ -1,6 +1,7 @@
 using StoneText.App.Analysis;
 using StoneText.App.Edge;
 using StoneText.App.ProcessControl;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Analysis;
 using StoneText.App.Tests.Edge;
 using StoneText.App.Tests.Fixtures;
@@ -135,7 +136,7 @@ public sealed partial class AutomaticCastingTests
     }
 
     private static BookWorkflow AnalyzedWorkflow(
-        string caseDirectory, string epubPath, string fixtureDirectory, IEdgeSpeechProvider? edge = null)
+        string caseDirectory, string epubPath, string fixtureDirectory, ITtsProvider? edge = null)
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);

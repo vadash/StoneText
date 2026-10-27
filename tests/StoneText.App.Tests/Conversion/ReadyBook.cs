@@ -6,7 +6,6 @@ using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
-using StoneText.App.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Text;
 using StoneText.App.Workflow;

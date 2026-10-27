@@ -3,8 +3,8 @@ using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
-using StoneText.App.Edge;
 using StoneText.App.Persistence;
+using StoneText.App.Speech;
 using StoneText.App.Workspace;
 
 namespace StoneText.App.Workflow;
@@ -219,7 +219,7 @@ public sealed partial class BookWorkflow
     /// duplicate can never read as ready. Called with the book gate held, over the very role list
     /// the snapshot returns.
     /// </summary>
-    private CastReadiness ReadinessCore(IReadOnlyList<CastRole> roles, EdgeCatalogResult? catalog)
+    private CastReadiness ReadinessCore(IReadOnlyList<CastRole> roles, TtsCatalogResult? catalog)
     {
         bool availabilityVerified = catalog is { IsStale: false };
         var problemByRole = new Dictionary<string, CastRoleProblem>();
@@ -353,7 +353,7 @@ public sealed partial class BookWorkflow
         IReadOnlyList<CommittedChunk> SeededChunks,
         IReadOnlyList<RecoveryChunk> SeededEntries,
         IReadOnlyList<RecoveryPart> SeededParts,
-        IEdgeSpeechProvider? SynthesisProvider,
+        ITtsProvider? SynthesisProvider,
         int EffectiveConcurrency,
         bool ConcurrencyCapped,
         CancellationTokenSource RunCancellation,

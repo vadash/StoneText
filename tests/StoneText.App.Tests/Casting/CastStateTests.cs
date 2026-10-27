@@ -2,6 +2,7 @@ using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Edge;
 using StoneText.App.ProcessControl;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Analysis;
 using StoneText.App.Tests.Edge;
 using StoneText.App.Tests.Fixtures;
@@ -83,7 +84,7 @@ public sealed class CastStateTests
     }
 
     private static BookWorkflow AnalyzedWorkflow(
-        string caseDirectory, string epubPath, string fixtureDirectory, IEdgeSpeechProvider? edge = null)
+        string caseDirectory, string epubPath, string fixtureDirectory, ITtsProvider? edge = null)
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
@@ -359,31 +360,35 @@ public sealed class CastStateTests
 
     /// <summary>Returns each step's catalog in order and keeps repeating the last one, so a test
     /// scripts success, outage, and recovery without polling call counts.</summary>
-    private sealed class ScriptedCatalog(params IEdgeSpeechProvider[] steps) : IEdgeSpeechProvider
+    private sealed class ScriptedCatalog(params ITtsProvider[] steps) : ITtsProvider
     {
         private int _step;
 
-        public EdgeCatalogResult Catalog(CancellationToken cancellation) =>
+        public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+
+        public TtsCatalogResult Catalog(CancellationToken cancellation) =>
             steps[Math.Min(_step++, steps.Length - 1)].Catalog(cancellation);
 
-        public EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation) =>
+        public TtsSynthesisResult Synthesize(TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation) =>
             throw new NotSupportedException("Cast-state tests never synthesize.");
     }
 
     /// <summary>Serves the wrapped catalog with one voice dropped, the catalog-changed shape of a
     /// voice disappearing from the service list.</summary>
-    private sealed class CatalogWithoutVoice(string voiceId, IEdgeSpeechProvider inner) : IEdgeSpeechProvider
+    private sealed class CatalogWithoutVoice(string voiceId, ITtsProvider inner) : ITtsProvider
     {
-        public EdgeCatalogResult Catalog(CancellationToken cancellation)
+        public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+
+        public TtsCatalogResult Catalog(CancellationToken cancellation)
         {
-            EdgeCatalogResult catalog = inner.Catalog(cancellation);
-            return new EdgeCatalogResult(
+            TtsCatalogResult catalog = inner.Catalog(cancellation);
+            return new TtsCatalogResult(
                 catalog.Records.Where(record => record.Reference.VoiceId != voiceId).ToArray(),
                 catalog.SourceRevision,
                 catalog.RetrievedAt);
         }
 
-        public EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation) =>
+        public TtsSynthesisResult Synthesize(TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation) =>
             throw new NotSupportedException("Cast-state tests never synthesize.");
     }
 }

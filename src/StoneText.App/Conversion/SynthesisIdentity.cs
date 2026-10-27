@@ -1,6 +1,7 @@
 using StoneText.App.Analysis;
 using StoneText.App.Edge;
 using StoneText.App.Persistence;
+using StoneText.App.Speech;
 
 namespace StoneText.App.Conversion;
 
@@ -29,11 +30,10 @@ internal sealed record SynthesisIdentity(
     /// corresponding artifact is absent, never a guessed value.
     /// </summary>
     public static SynthesisIdentity Capture(
-        EdgeCatalogResult? catalog, IEdgeSpeechProvider? provider, int requestedConcurrency)
+        TtsCatalogResult? catalog, ITtsProvider? provider, int requestedConcurrency)
     {
-        int capacity = provider is EdgeProvider edge
-            ? edge.Describe().UsableConcurrency
-            : Math.Min(requestedConcurrency, EdgeProvider.MaxUsableConcurrency);
+        int capacity = provider?.Describe().UsableConcurrency
+            ?? Math.Min(requestedConcurrency, EdgeProvider.MaxUsableConcurrency);
         return new SynthesisIdentity(
             EdgeProviderId,
             EdgeProvider.ChunkLimitCharacters,

@@ -5,6 +5,7 @@ using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
 using StoneText.App.Persistence;
+using StoneText.App.Speech;
 using StoneText.App.Workspace;
 
 namespace StoneText.App.Workflow;
@@ -44,7 +45,7 @@ public sealed partial class BookWorkflow
                 "The cast is not ready to convert: "
                 + string.Join(" ", readiness.Problems.Select(problem => problem.Reason)));
         }
-        IEdgeSpeechProvider provider = _edge
+        ITtsProvider provider = _edge
             ?? throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
 
         ConversionWorkspace.ConversionRunScope scope = _workspace.BeginConversionRun();
@@ -172,7 +173,7 @@ public sealed partial class BookWorkflow
         }
         if (offered.Pair is null)
             throw new InvalidOperationException("No unfinished conversion is available to resume.");
-        IEdgeSpeechProvider provider = _edge
+        ITtsProvider provider = _edge
             ?? throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
 
         ConversionWorkspace.ConversionRunScope scope = _workspace.BeginConversionRun();
@@ -200,9 +201,8 @@ public sealed partial class BookWorkflow
                 TotalChunks = chunks.Length,
             });
 
-            int providerCapacity = _edge is EdgeProvider edgeProvider
-                ? edgeProvider.Describe().UsableConcurrency
-                : Math.Min(_requestedConcurrency, EdgeProvider.MaxUsableConcurrency);
+            int providerCapacity = _edge?.Describe().UsableConcurrency
+                ?? Math.Min(_requestedConcurrency, EdgeProvider.MaxUsableConcurrency);
             SynthesisIdentity frozen = SnapshotIdentity(record.Snapshot, providerCapacity);
             bool needsSynthesis = remaining.Length > 0;
             int effectiveConcurrency;

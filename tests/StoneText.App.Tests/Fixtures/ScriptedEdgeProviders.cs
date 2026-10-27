@@ -7,6 +7,7 @@ using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Conversion;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Text;
@@ -16,16 +17,32 @@ using Xunit;
 
 namespace StoneText.App.Tests.Fixtures;
 
-/// <summary>A provider whose catalog fails and which records any synthesis request it receives.</summary>
-internal sealed class FailingCatalogProvider : IEdgeSpeechProvider
+/// <summary>The Edge identity every scripted provider reports, so a test's scheduling
+/// assertions keep the real chunk limit and concurrency.</summary>
+internal static class ScriptedProviderDescriptions
 {
-    public List<EdgeSynthesisRequest> Requests { get; } = [];
+    public static TtsProviderDescription Edge => new(
+        EdgeProvider.ProviderId,
+        OnlineRequired: true,
+        EdgeProvider.ChunkLimitCharacters,
+        UsableConcurrency: EdgeProvider.MaxUsableConcurrency,
+        SupportedControls: [],
+        Available: true,
+        AvailabilityReason: null);
+}
 
-    public EdgeCatalogResult Catalog(CancellationToken cancellation) =>
-        throw new EdgeFailedException("The voice catalog is unavailable.", EdgeFailureKind.WorkerReported);
+/// <summary>A provider whose catalog fails and which records any synthesis request it receives.</summary>
+internal sealed class FailingCatalogProvider : ITtsProvider
+{
+    public List<TtsSynthesisRequest> Requests { get; } = [];
 
-    public EdgeSynthesisResult Synthesize(
-        EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation)
+    public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+
+    public TtsCatalogResult Catalog(CancellationToken cancellation) =>
+        throw new TtsFailedException("The voice catalog is unavailable.", TtsFailureKind.WorkerReported);
+
+    public TtsSynthesisResult Synthesize(
+        TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
     {
         Requests.Add(request);
         throw new InvalidOperationException("No synthesis request may run after a catalog failure.");
@@ -37,16 +54,16 @@ internal sealed class FailingCatalogProvider : IEdgeSpeechProvider
 /// <see cref="Synthesize"/> body that writes the bytes the test decides.
 /// </summary>
 internal sealed class ScriptedProvider(
-    EdgeCatalogResult catalog,
-    Func<EdgeSynthesisRequest, EdgeSynthesisSettings, CancellationToken, EdgeSynthesisResult> synthesize) : IEdgeSpeechProvider
+    TtsCatalogResult catalog,
+    Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> synthesize) : ITtsProvider
 {
-    private readonly List<EdgeSynthesisRequest> _requests = [];
+    private readonly List<TtsSynthesisRequest> _requests = [];
 
     private int _catalogCalls;
     private int _inFlight;
     private int _maxInFlight;
 
-    public IReadOnlyList<EdgeSynthesisRequest> Requests
+    public IReadOnlyList<TtsSynthesisRequest> Requests
     {
         get
         {
@@ -60,13 +77,15 @@ internal sealed class ScriptedProvider(
     /// <summary>How often the catalog was read; an offline resume proves this stays zero.</summary>
     public int CatalogCalls => Volatile.Read(ref _catalogCalls);
 
-    public EdgeCatalogResult Catalog(CancellationToken cancellation)
+    public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+
+    public TtsCatalogResult Catalog(CancellationToken cancellation)
     {
         Interlocked.Increment(ref _catalogCalls);
         return catalog;
     }
 
-    public EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation)
+    public TtsSynthesisResult Synthesize(TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
     {
         lock (_requests)
             _requests.Add(request);
@@ -90,7 +109,7 @@ internal sealed class ScriptedProvider(
         }
     }
 
-    public static EdgeSynthesisResult Result(EdgeSynthesisRequest request, int frames) => new(
+    public static TtsSynthesisResult Result(TtsSynthesisRequest request, int frames) => new(
         request.Voice,
         request.DestinationPath,
         EdgeProvider.OutputContainer,
@@ -100,7 +119,7 @@ internal sealed class ScriptedProvider(
         frames * ConversionTestSupport.NativeFrameSeconds);
 
     /// <summary>Writes the given bytes and reports the declared duration the caller names.</summary>
-    public static Func<EdgeSynthesisRequest, EdgeSynthesisSettings, CancellationToken, EdgeSynthesisResult> Writing(
+    public static Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> Writing(
         byte[] audio, int declaredFrames)
     {
         return (request, _, _) =>
@@ -114,11 +133,13 @@ internal sealed class ScriptedProvider(
 
 /// <summary>Routes the catalog and synthesis to two providers, as the real fixture workers need
 /// one process mode per operation.</summary>
-internal sealed class RoutedProvider(IEdgeSpeechProvider catalog, IEdgeSpeechProvider synth) : IEdgeSpeechProvider
+internal sealed class RoutedProvider(ITtsProvider catalog, ITtsProvider synth) : ITtsProvider
 {
-    public EdgeCatalogResult Catalog(CancellationToken cancellation) => catalog.Catalog(cancellation);
+    public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
 
-    public EdgeSynthesisResult Synthesize(
-        EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation) =>
+    public TtsCatalogResult Catalog(CancellationToken cancellation) => catalog.Catalog(cancellation);
+
+    public TtsSynthesisResult Synthesize(
+        TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation) =>
         synth.Synthesize(request, settings, cancellation);
 }

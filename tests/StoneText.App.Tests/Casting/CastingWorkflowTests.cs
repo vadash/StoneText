@@ -1,4 +1,5 @@
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
@@ -20,7 +21,7 @@ namespace StoneText.App.Tests.Casting;
 [Collection("WorkerProcesses")]
 public sealed class CastingWorkflowTests
 {
-    private static BookWorkflow ImportedWorkflow(string caseDirectory, IEdgeSpeechProvider edge)
+    private static BookWorkflow ImportedWorkflow(string caseDirectory, ITtsProvider edge)
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
@@ -81,7 +82,7 @@ public sealed class CastingWorkflowTests
 
         await casting.PreviewAsync(aria);
 
-        EdgeSynthesisRequest request = recording.Requests.Single();
+        TtsSynthesisRequest request = recording.Requests.Single();
         Assert.Equal(new VoiceReference("edge", "en-US-AriaNeural"), request.Voice);
         string previewArea = workflow.ReadSnapshot().Import!.Tree.PreviewDirectory;
         Assert.StartsWith(previewArea, request.DestinationPath, StringComparison.Ordinal);
@@ -274,10 +275,10 @@ public sealed class CastingWorkflowTests
 
     private static void MarshalInline(Action action) => action();
 
-    private static EdgeSynthesisRequest RequestFor(RecordingProvider provider, CastingRowViewModel row) =>
+    private static TtsSynthesisRequest RequestFor(RecordingProvider provider, CastingRowViewModel row) =>
         provider.Requests.Single(request => request.Voice == row.Reference);
 
-    private static EdgeSynthesisRequest RequestFor(GatedFirstSynthesis provider, CastingRowViewModel row) =>
+    private static TtsSynthesisRequest RequestFor(GatedFirstSynthesis provider, CastingRowViewModel row) =>
         provider.Requests.Single(request => request.Voice == row.Reference);
 
     /// <summary>The stub player bound at the playback seam: it records opens and closes and never touches media.</summary>
@@ -301,17 +302,19 @@ public sealed class CastingWorkflowTests
     }
 
     /// <summary>Records every synthesis request at the casting seam, then runs the real provider.</summary>
-    private sealed class RecordingProvider(IEdgeSpeechProvider catalog, IEdgeSpeechProvider synth) : IEdgeSpeechProvider
+    private sealed class RecordingProvider(ITtsProvider catalog, ITtsProvider synth) : ITtsProvider
     {
+        public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+
         /// <summary>Completes when the first request reaches the provider; a deterministic
         /// replacement for polling the request list.</summary>
         public TaskCompletionSource RequestSeen { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public List<EdgeSynthesisRequest> Requests { get; } = [];
+        public List<TtsSynthesisRequest> Requests { get; } = [];
 
-        public EdgeCatalogResult Catalog(CancellationToken cancellation) => catalog.Catalog(cancellation);
+        public TtsCatalogResult Catalog(CancellationToken cancellation) => catalog.Catalog(cancellation);
 
-        public EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation)
+        public TtsSynthesisResult Synthesize(TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
         {
             Requests.Add(request);
             RequestSeen.TrySetResult();
@@ -322,11 +325,13 @@ public sealed class CastingWorkflowTests
     /// <summary>Routes one designated voice through a real cancellable worker and every other
     /// voice through an immediately completing worker. Routing keys on the voice, never on call
     /// order: the synthesis delegates of two previews may start in either order.</summary>
-    private sealed class VoiceRoutedSynthesis(string routedVoiceId, IEdgeSpeechProvider firstVoice, IEdgeSpeechProvider rest) : IEdgeSpeechProvider
+    private sealed class VoiceRoutedSynthesis(string routedVoiceId, ITtsProvider firstVoice, ITtsProvider rest) : ITtsProvider
     {
-        public EdgeCatalogResult Catalog(CancellationToken cancellation) => rest.Catalog(cancellation);
+        public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
 
-        public EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation) =>
+        public TtsCatalogResult Catalog(CancellationToken cancellation) => rest.Catalog(cancellation);
+
+        public TtsSynthesisResult Synthesize(TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation) =>
             request.Voice.VoiceId == routedVoiceId
                 ? firstVoice.Synthesize(request, settings, cancellation)
                 : rest.Synthesize(request, settings, cancellation);
@@ -335,23 +340,25 @@ public sealed class CastingWorkflowTests
     /// <summary>Holds the designated voice's synthesis reply until released, then completes it
     /// successfully, so the casting seam receives a genuinely late successful reply for a
     /// replaced preview. Keyed on the voice, never on call order.</summary>
-    private sealed class GatedFirstSynthesis(string gatedVoiceId, IEdgeSpeechProvider catalog, IEdgeSpeechProvider synth) : IEdgeSpeechProvider
+    private sealed class GatedFirstSynthesis(string gatedVoiceId, ITtsProvider catalog, ITtsProvider synth) : ITtsProvider
     {
+        public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+
         private readonly TaskCompletionSource _gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         /// <summary>Completes when the gated voice's request has arrived and is about to wait
         /// inside the held reply; a deterministic replacement for polling the request list.</summary>
         public TaskCompletionSource GatedRequestSeen { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public List<EdgeSynthesisRequest> Requests { get; } = [];
+        public List<TtsSynthesisRequest> Requests { get; } = [];
 
         public void Release() => _gate.TrySetResult();
 
-        public EdgeCatalogResult Catalog(CancellationToken cancellation) => catalog.Catalog(cancellation);
+        public TtsCatalogResult Catalog(CancellationToken cancellation) => catalog.Catalog(cancellation);
 
         // The interface is synchronous like the provider; the gate waits inside the synthesis
         // task, so blocking there is safe.
-        public EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation)
+        public TtsSynthesisResult Synthesize(TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
         {
             Requests.Add(request);
             if (request.Voice.VoiceId != gatedVoiceId)
@@ -360,7 +367,7 @@ public sealed class CastingWorkflowTests
             return GatedCore(request, settings).GetAwaiter().GetResult();
         }
 
-        private async Task<EdgeSynthesisResult> GatedCore(EdgeSynthesisRequest request, EdgeSynthesisSettings settings)
+        private async Task<TtsSynthesisResult> GatedCore(TtsSynthesisRequest request, TtsSynthesisSettings settings)
         {
             // The ct of a replaced preview is already cancelled; the reply must still arrive late
             // and successful, so this call deliberately ignores it.
@@ -370,14 +377,16 @@ public sealed class CastingWorkflowTests
     }
 
     /// <summary>The first Catalog call succeeds; every later one fails with the canned outage.</summary>
-    private sealed class SwitchingCatalog(IEdgeSpeechProvider first, IEdgeSpeechProvider rest) : IEdgeSpeechProvider
+    private sealed class SwitchingCatalog(ITtsProvider first, ITtsProvider rest) : ITtsProvider
     {
         private int _catalogs;
 
-        public EdgeCatalogResult Catalog(CancellationToken cancellation) =>
+        public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+
+        public TtsCatalogResult Catalog(CancellationToken cancellation) =>
             _catalogs++ == 0 ? first.Catalog(cancellation) : rest.Catalog(cancellation);
 
-        public EdgeSynthesisResult Synthesize(EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation) =>
+        public TtsSynthesisResult Synthesize(TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation) =>
             first.Synthesize(request, settings, cancellation);
     }
 }

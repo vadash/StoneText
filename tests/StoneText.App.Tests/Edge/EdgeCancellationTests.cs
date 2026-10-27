@@ -1,4 +1,5 @@
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Infrastructure;
 using Xunit;
 
@@ -19,14 +20,14 @@ public sealed class EdgeCancellationTests
         EdgeProviderOptions options = EdgeCatalogTests.Options("cancel-real");
         var provider = new EdgeProvider(options);
         string destination = Path.Combine(options.WorkingDirectory, "chunk.mp3");
-        var request = new EdgeSynthesisRequest(new VoiceReference("edge", "en-US-AriaNeural"), "Hello.", destination);
+        var request = new TtsSynthesisRequest(new VoiceReference("edge", "en-US-AriaNeural"), "Hello.", destination);
 
         using var cancellation = new CancellationTokenSource(TimeSpan.FromSeconds(2));
         OperationCanceledException cancelled = Assert.Throws<OperationCanceledException>(
-            () => provider.Synthesize(request, EdgeSynthesisSettings.Default, cancellation.Token));
+            () => provider.Synthesize(request, TtsSynthesisSettings.Default, cancellation.Token));
 
         // Cancellation is its own outcome, distinct from the five failure categories.
-        Assert.IsNotType<EdgeFailedException>(cancelled);
+        Assert.IsNotType<TtsFailedException>(cancelled);
         // The coroutine observed the cancellation through the real asyncio path (carried in
         // the stderr tail of the cancel outcome message).
         Assert.Contains("fixture observed CancelledError", cancelled.Message, StringComparison.Ordinal);

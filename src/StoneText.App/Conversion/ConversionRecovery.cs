@@ -1,6 +1,5 @@
 using System.Text.Json;
 using StoneText.App.BookProcessing;
-using StoneText.App.Edge;
 using StoneText.App.Persistence;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;

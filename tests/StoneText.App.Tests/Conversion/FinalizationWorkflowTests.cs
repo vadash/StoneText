@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
@@ -318,20 +319,22 @@ public sealed class FinalizationWorkflowTests
             .ToArray();
 
     /// <summary>A provider a fully committed resume must never reach.</summary>
-    private sealed class FailingProvider : IEdgeSpeechProvider
+    private sealed class FailingProvider : ITtsProvider
     {
         private int _calls;
 
         public int Calls => Volatile.Read(ref _calls);
 
-        public EdgeCatalogResult Catalog(CancellationToken cancellation)
+        public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+
+        public TtsCatalogResult Catalog(CancellationToken cancellation)
         {
             Interlocked.Increment(ref _calls);
             throw new InvalidOperationException("A resume with every chunk committed must not read the catalog.");
         }
 
-        public EdgeSynthesisResult Synthesize(
-            EdgeSynthesisRequest request, EdgeSynthesisSettings settings, CancellationToken cancellation)
+        public TtsSynthesisResult Synthesize(
+            TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
         {
             Interlocked.Increment(ref _calls);
             throw new InvalidOperationException("A resume with every chunk committed must not synthesize.");

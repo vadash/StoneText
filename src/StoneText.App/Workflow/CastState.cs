@@ -1,5 +1,5 @@
 using StoneText.App.Analysis;
-using StoneText.App.Edge;
+using StoneText.App.Speech;
 
 namespace StoneText.App.Workflow;
 
@@ -94,7 +94,7 @@ internal sealed record CastSnapshot(
     IReadOnlyList<CastRoleState> RoleStates,
     CastReadiness Readiness,
     int PendingAutoCastCount,
-    EdgeCatalogResult? Catalog,
+    TtsCatalogResult? Catalog,
     AccentSelection Accents)
 {
     /// <summary>The state of the role with this identity, or null when this snapshot does not have it.</summary>

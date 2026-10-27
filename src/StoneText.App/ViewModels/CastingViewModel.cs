@@ -3,7 +3,7 @@ using System.ComponentModel;
 using System.Windows.Input;
 using System.Windows.Threading;
 using StoneText.App.Analysis;
-using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Workspace;
 using StoneText.App.Workflow;
 
@@ -41,7 +41,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         [VoiceGender.Male, VoiceGender.Female, VoiceGender.Unknown];
 
     private readonly BookWorkflow _workflow;
-    private readonly IEdgeSpeechProvider _provider;
+    private readonly ITtsProvider _provider;
     private readonly Action<Action> _marshal;
     private readonly IPreviewPlayer _player;
     private readonly Dispatcher _dispatcher;
@@ -72,7 +72,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     public CastingViewModel(
         BookWorkflow workflow,
-        IEdgeSpeechProvider provider,
+        ITtsProvider provider,
         Action<Action> marshal,
         IPreviewPlayer player)
     {

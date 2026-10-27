@@ -3,6 +3,7 @@ using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -25,10 +26,10 @@ public sealed class ConversionViewModelTests
 
     private static (BookWorkflow Workflow, MainWindowViewModel Model, ScriptedProvider Provider) ReadyModel(
         string caseDirectory,
-        Func<EdgeSynthesisRequest, EdgeSynthesisSettings, CancellationToken, EdgeSynthesisResult>? synthesize = null,
+        Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult>? synthesize = null,
         int requestedConcurrency = 2,
         bool assignVoices = true,
-        EdgeCatalogResult? catalog = null)
+        TtsCatalogResult? catalog = null)
     {
         var provider = new ScriptedProvider(
             catalog ?? ReadyWorkflow.Catalog(),
@@ -180,8 +181,8 @@ public sealed class ConversionViewModelTests
             (request, settings, cancellation) =>
             {
                 if (Interlocked.Increment(ref calls) == 3)
-                    throw new EdgeFailedException(
-                        "The service returned no audio.", EdgeFailureKind.WorkerReported, TtsFailureCategory.Synthesis);
+                    throw new TtsFailedException(
+                        "The service returned no audio.", TtsFailureKind.WorkerReported, TtsFailureCategory.Synthesis);
                 return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, cancellation);
             },
             requestedConcurrency: 1);

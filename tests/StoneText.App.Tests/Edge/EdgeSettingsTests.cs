@@ -1,4 +1,5 @@
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Infrastructure;
 using Xunit;
 
@@ -12,7 +13,7 @@ namespace StoneText.App.Tests.Edge;
 [Collection("WorkerProcesses")]
 public sealed class EdgeSettingsTests
 {
-    private static EdgeSynthesisRequest Request(EdgeProviderOptions options) => new(
+    private static TtsSynthesisRequest Request(EdgeProviderOptions options) => new(
         new VoiceReference("edge", "en-US-AriaNeural"),
         "Hello.",
         Path.Combine(options.WorkingDirectory, "chunk.mp3"));
@@ -25,9 +26,9 @@ public sealed class EdgeSettingsTests
         // request below therefore proves rejection happens before any worker starts.
         options = options with { PythonExecutable = Path.Combine(options.WorkingDirectory, "absent", "python.exe") };
         var provider = new EdgeProvider(options);
-        var settings = new EdgeSynthesisSettings { Rate = "+10%" };
+        var settings = new TtsSynthesisSettings { Rate = "+10%" };
 
-        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(
             () => provider.Synthesize(Request(options), settings, CancellationToken.None));
 
         Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
@@ -38,11 +39,11 @@ public sealed class EdgeSettingsTests
     {
         EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
         var provider = new EdgeProvider(options);
-        var request = new EdgeSynthesisRequest(
+        var request = new TtsSynthesisRequest(
             new VoiceReference("other-provider", "some-voice"), "Hello.", Path.Combine(options.WorkingDirectory, "chunk.mp3"));
 
-        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
-            () => provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None));
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(
+            () => provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None));
 
         Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
     }
@@ -54,11 +55,11 @@ public sealed class EdgeSettingsTests
     {
         EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
         var provider = new EdgeProvider(options);
-        var request = new EdgeSynthesisRequest(
+        var request = new TtsSynthesisRequest(
             new VoiceReference("edge", "en-US-AriaNeural"), text, Path.Combine(options.WorkingDirectory, "chunk.mp3"));
 
-        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
-            () => provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None));
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(
+            () => provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None));
 
         Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
     }
@@ -68,13 +69,13 @@ public sealed class EdgeSettingsTests
     {
         EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
         var provider = new EdgeProvider(options);
-        var request = new EdgeSynthesisRequest(
+        var request = new TtsSynthesisRequest(
             new VoiceReference("edge", "en-US-AriaNeural"),
             new string('a', EdgeProvider.ChunkLimitCharacters + 1),
             Path.Combine(options.WorkingDirectory, "chunk.mp3"));
 
-        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
-            () => provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None));
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(
+            () => provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None));
 
         Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
     }
@@ -86,12 +87,12 @@ public sealed class EdgeSettingsTests
         // Unicode characters; counting UTF-16 units here would reject valid text.
         EdgeProviderOptions options = EdgeCatalogTests.Options("synthesize-ok");
         var provider = new EdgeProvider(options);
-        var request = new EdgeSynthesisRequest(
+        var request = new TtsSynthesisRequest(
             new VoiceReference("edge", "en-US-AriaNeural"),
             string.Concat(Enumerable.Repeat("🌻", EdgeProvider.ChunkLimitCharacters)),
             Path.Combine(options.WorkingDirectory, "chunk.mp3"));
 
-        EdgeSynthesisResult result = provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None);
+        TtsSynthesisResult result = provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None);
 
         Assert.Equal(1.5, result.DurationSeconds);
     }
@@ -103,7 +104,7 @@ public sealed class EdgeSettingsTests
         var provider = new EdgeProvider(options);
         var request = Request(options);
 
-        EdgeSynthesisResult result = provider.Synthesize(request, EdgeSynthesisSettings.Default, CancellationToken.None);
+        TtsSynthesisResult result = provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None);
 
         Assert.Equal("edge", result.Voice.Provider);
         Assert.Equal("en-US-AriaNeural", result.Voice.VoiceId);

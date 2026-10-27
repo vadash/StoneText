@@ -3,8 +3,8 @@ using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
-using StoneText.App.Edge;
 using StoneText.App.Persistence;
+using StoneText.App.Speech;
 using StoneText.App.Workspace;
 
 namespace StoneText.App.Workflow;
@@ -56,7 +56,7 @@ public sealed partial class BookWorkflow
     private readonly ConversionWorkspace _workspace;
     private readonly Func<string> _newConversionId;
     private readonly AnalyzeRun _analyzeRun;
-    private readonly IEdgeSpeechProvider? _edge;
+    private readonly ITtsProvider? _edge;
     private readonly OutputPolicy _outputPolicy;
     private readonly int _requestedConcurrency;
     private readonly int _exportConcurrency;
@@ -76,7 +76,7 @@ public sealed partial class BookWorkflow
 
     private ImportResult? _import;
     private AnalysisResult? _analysis;
-    private EdgeCatalogResult? _catalog;
+    private TtsCatalogResult? _catalog;
     private AccentSelection _castingAccents = new(Us: true, Uk: true, Other: false);
 
     // Keyed by role key, so a rename or preference edit never orphans an assignment; entries of
@@ -108,7 +108,7 @@ public sealed partial class BookWorkflow
     private UnfinishedConversion? _unfinishedWork;
     private ConversionRecoveryOffer? _unfinishedOffer;
 
-    public BookWorkflow(string dataRoot, IEdgeSpeechProvider edge)
+    public BookWorkflow(string dataRoot, ITtsProvider edge)
         : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, edge)
     {
     }
@@ -122,7 +122,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     public BookWorkflow(
         string dataRoot,
-        IEdgeSpeechProvider edge,
+        ITtsProvider edge,
         OutputPolicy outputPolicy,
         int requestedConcurrency,
         int exportConcurrency)
@@ -152,7 +152,7 @@ public sealed partial class BookWorkflow
         string dataRoot,
         Func<string> newConversionId,
         AnalyzeRun analyzeRun,
-        IEdgeSpeechProvider? edge = null,
+        ITtsProvider? edge = null,
         OutputPolicy? outputPolicy = null,
         int requestedConcurrency = 2,
         Func<SynthesisIdentity>? identitySource = null,

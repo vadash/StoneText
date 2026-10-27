@@ -1,6 +1,5 @@
 using System.Runtime.ExceptionServices;
 using StoneText.App.Conversion;
-using StoneText.App.Edge;
 using StoneText.App.Tests.Conversion;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;

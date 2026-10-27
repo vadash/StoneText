@@ -1,5 +1,6 @@
 using StoneText.App.Edge;
 using StoneText.App.Persistence;
+using StoneText.App.Speech;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
 
@@ -18,7 +19,7 @@ internal sealed record CommittedChunk(SynthesisChunk Chunk, string RelativeNativ
 /// </summary>
 internal sealed class ConversionRun
 {
-    private readonly IEdgeSpeechProvider _provider;
+    private readonly ITtsProvider _provider;
     private readonly IReadOnlyList<SynthesisChunk> _chunks;
     private readonly IReadOnlyDictionary<string, VoiceReference> _voices;
     private readonly ConversionWorkTree _tree;
@@ -37,7 +38,7 @@ internal sealed class ConversionRun
     private int _next = -1;
 
     public ConversionRun(
-        IEdgeSpeechProvider provider,
+        ITtsProvider provider,
         IReadOnlyList<SynthesisChunk> chunks,
         IReadOnlyDictionary<string, VoiceReference> voices,
         ConversionWorkTree tree,
@@ -134,8 +135,8 @@ internal sealed class ConversionRun
             try
             {
                 using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token);
-                EdgeSynthesisResult result = await Task.Run(
-                        () => _provider.Synthesize(RequestFor(chunk, destination), EdgeSynthesisSettings.Default, requestCancellation.Token),
+                TtsSynthesisResult result = await Task.Run(
+                        () => _provider.Synthesize(RequestFor(chunk, destination), TtsSynthesisSettings.Default, requestCancellation.Token),
                         CancellationToken.None)
                     .ConfigureAwait(false);
                 if (!Commit(chunk, destination, result))
@@ -163,7 +164,7 @@ internal sealed class ConversionRun
         }
     }
 
-    private EdgeSynthesisRequest RequestFor(SynthesisChunk chunk, string destination)
+    private TtsSynthesisRequest RequestFor(SynthesisChunk chunk, string destination)
     {
         if (!_voices.TryGetValue(chunk.Role, out VoiceReference? voice))
         {
@@ -174,7 +175,7 @@ internal sealed class ConversionRun
                 chunk.ChunkId,
                 chunk.Role);
         }
-        return new EdgeSynthesisRequest(voice, chunk.Text, destination);
+        return new TtsSynthesisRequest(voice, chunk.Text, destination);
     }
 
     /// <summary>
@@ -182,7 +183,7 @@ internal sealed class ConversionRun
     /// lock. Returns false when a stop signal arrived or a commit problem was recorded, so the
     /// worker stops without starting another chunk.
     /// </summary>
-    private bool Commit(SynthesisChunk chunk, string destination, EdgeSynthesisResult result)
+    private bool Commit(SynthesisChunk chunk, string destination, TtsSynthesisResult result)
     {
         NativeMp3Info info;
         try
@@ -283,7 +284,7 @@ internal sealed class ConversionRun
             ConversionFailedException conversion => conversion,
             InvalidNativeAudioException invalid => new ConversionFailedException(
                 ConversionStage.Synthesis, invalid.Message, chunk.Index, chunk.ChunkId, chunk.Role),
-            EdgeFailedException edge => new ConversionFailedException(
+            TtsFailedException edge => new ConversionFailedException(
                 ConversionStage.Synthesis, edge.Message, chunk.Index, chunk.ChunkId, chunk.Role, edge.Category),
             _ => new ConversionFailedException(
                 ConversionStage.Synthesis, failure.Message, chunk.Index, chunk.ChunkId, chunk.Role),

@@ -1,4 +1,5 @@
 using StoneText.App.ProcessControl;
+using StoneText.App.Speech;
 using StoneText.App.WorkerClient;
 
 namespace StoneText.App.Edge;
@@ -98,49 +99,49 @@ public sealed class EdgeWorkerClient
         return stop.Reason switch
         {
             WorkerStopReason.SpawnFailed =>
-                new EdgeFailedException($"Could not start the Edge worker: {stop.Detail}", EdgeFailureKind.SpawnFailed),
+                new TtsFailedException($"Could not start the Edge worker: {stop.Detail}", TtsFailureKind.SpawnFailed),
             WorkerStopReason.JobAssignmentFailed =>
-                new EdgeFailedException($"Could not assign the Edge worker to its job: {stop.Detail}", EdgeFailureKind.JobAssignmentFailed),
+                new TtsFailedException($"Could not assign the Edge worker to its job: {stop.Detail}", TtsFailureKind.JobAssignmentFailed),
             WorkerStopReason.HandshakeTimeout or WorkerStopReason.HandshakeStdoutClosed =>
-                new EdgeFailedException($"Edge worker handshake failed: {stop.Detail}. {stop.StdErrTail}", EdgeFailureKind.PrematureEof),
+                new TtsFailedException($"Edge worker handshake failed: {stop.Detail}. {stop.StdErrTail}", TtsFailureKind.PrematureEof),
             WorkerStopReason.HandshakeErrorEvent or WorkerStopReason.WorkerErrorEvent =>
                 WorkerReported(stop),
             WorkerStopReason.HandshakeUnexpectedEvent =>
-                new EdgeFailedException($"Edge worker handshake failed: {stop.Detail}. {stop.StdErrTail}", EdgeFailureKind.MalformedResponse),
+                new TtsFailedException($"Edge worker handshake failed: {stop.Detail}. {stop.StdErrTail}", TtsFailureKind.MalformedResponse),
             WorkerStopReason.MalformedLine =>
-                new EdgeFailedException($"Malformed Edge worker response: '{stop.Detail}'. {stop.StdErrTail}", EdgeFailureKind.MalformedResponse),
+                new TtsFailedException($"Malformed Edge worker response: '{stop.Detail}'. {stop.StdErrTail}", TtsFailureKind.MalformedResponse),
             WorkerStopReason.ProtocolMismatch =>
-                new EdgeFailedException(
+                new TtsFailedException(
                     $"Edge worker protocol version mismatch: worker speaks {stop.SpokenProtocol}, application expects {EdgeProtocol.Version}. {stop.StdErrTail}",
-                    EdgeFailureKind.VersionMismatch),
+                    TtsFailureKind.VersionMismatch),
             WorkerStopReason.CorrelationMismatch =>
-                new EdgeFailedException(
+                new TtsFailedException(
                     $"Edge worker correlation mismatch: done carried id '{stop.DoneCorrelationId ?? "(none)"}' for request '{options.CorrelationId}'. {stop.StdErrTail}",
-                    EdgeFailureKind.MalformedResponse),
+                    TtsFailureKind.MalformedResponse),
             WorkerStopReason.SecondHandshake =>
-                new EdgeFailedException($"Edge worker sent a second handshake. {stop.StdErrTail}", EdgeFailureKind.MalformedResponse),
+                new TtsFailedException($"Edge worker sent a second handshake. {stop.StdErrTail}", TtsFailureKind.MalformedResponse),
             WorkerStopReason.UnknownEvent =>
-                new EdgeFailedException($"Edge worker sent an unknown event: '{stop.Detail}'. {stop.StdErrTail}", EdgeFailureKind.MalformedResponse),
+                new TtsFailedException($"Edge worker sent an unknown event: '{stop.Detail}'. {stop.StdErrTail}", TtsFailureKind.MalformedResponse),
             WorkerStopReason.StdoutClosedBeforeDone =>
-                new EdgeFailedException(
+                new TtsFailedException(
                     "Edge worker closed stdout before completing"
                     + (stop.WorkerHadExited && stop.ShowExitCode ? $" (exit code {stop.ExitCode})" : "")
                     + $". {stop.StdErrTail}",
-                    EdgeFailureKind.PrematureEof),
+                    TtsFailureKind.PrematureEof),
             WorkerStopReason.TotalTimeoutExceeded =>
-                new EdgeFailedException(
+                new TtsFailedException(
                     $"Edge operation exceeded its time budget of {stop.TimeBudget}. {stop.StdErrTail}",
-                    EdgeFailureKind.WorkerExited),
+                    TtsFailureKind.WorkerExited),
             WorkerStopReason.WorkerCancelledEvent or WorkerStopReason.ClientCancel =>
                 Cancelled(stop.StdErrTail, cancellation),
             WorkerStopReason.NoExitAfterDone =>
-                new EdgeFailedException($"Edge worker did not exit after reporting completion. {stop.StdErrTail}", EdgeFailureKind.WorkerExited),
+                new TtsFailedException($"Edge worker did not exit after reporting completion. {stop.StdErrTail}", TtsFailureKind.WorkerExited),
             WorkerStopReason.ExitCodeAfterDone =>
-                new EdgeFailedException($"Edge worker exited with code {stop.ExitCode} after reporting completion. {stop.StdErrTail}", EdgeFailureKind.WorkerExited),
+                new TtsFailedException($"Edge worker exited with code {stop.ExitCode} after reporting completion. {stop.StdErrTail}", TtsFailureKind.WorkerExited),
             WorkerStopReason.MissingResultFile =>
-                new EdgeFailedException(
+                new TtsFailedException(
                     $"Edge worker reported completion but wrote no output file: {stop.Detail}. {stop.StdErrTail}",
-                    EdgeFailureKind.WorkerReported),
+                    TtsFailureKind.WorkerReported),
             _ => throw new ArgumentOutOfRangeException(nameof(stop), stop.Reason, "unknown worker stop reason"),
         };
     }
@@ -148,29 +149,29 @@ public sealed class EdgeWorkerClient
     /// <summary>Renders a worker error event (handshake or mid-run) as the typed TTS failure it
     /// always was: the category chooses the prefix and the failure category, the worker's native
     /// reason stays the message body, and an unknown category stays unnamed.</summary>
-    private static EdgeFailedException WorkerReported(WorkerClientStopException stop)
+    private static TtsFailedException WorkerReported(WorkerClientStopException stop)
     {
         string? category = stop.RawEventLine is null ? null : EdgeProtocol.Parse(stop.RawEventLine)?.Category;
         return category switch
         {
-            EdgeProtocol.CategoryProviderUnavailable => new EdgeFailedException(
+            EdgeProtocol.CategoryProviderUnavailable => new TtsFailedException(
                 $"Edge provider unavailable: {stop.Detail}. {stop.StdErrTail}",
-                EdgeFailureKind.WorkerReported, TtsFailureCategory.ProviderUnavailable),
-            EdgeProtocol.CategoryVoiceUnusable => new EdgeFailedException(
+                TtsFailureKind.WorkerReported, TtsFailureCategory.ProviderUnavailable),
+            EdgeProtocol.CategoryVoiceUnusable => new TtsFailedException(
                 $"Edge voice unusable: {stop.Detail}. {stop.StdErrTail}",
-                EdgeFailureKind.WorkerReported, TtsFailureCategory.VoiceUnusable),
-            EdgeProtocol.CategoryInvalidRequest => new EdgeFailedException(
+                TtsFailureKind.WorkerReported, TtsFailureCategory.VoiceUnusable),
+            EdgeProtocol.CategoryInvalidRequest => new TtsFailedException(
                 $"Edge request invalid: {stop.Detail}. {stop.StdErrTail}",
-                EdgeFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest),
-            EdgeProtocol.CategorySynthesis => new EdgeFailedException(
+                TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest),
+            EdgeProtocol.CategorySynthesis => new TtsFailedException(
                 $"Edge synthesis failed: {stop.Detail}. {stop.StdErrTail}",
-                EdgeFailureKind.WorkerReported, TtsFailureCategory.Synthesis),
-            EdgeProtocol.CategoryLocalOutput => new EdgeFailedException(
+                TtsFailureKind.WorkerReported, TtsFailureCategory.Synthesis),
+            EdgeProtocol.CategoryLocalOutput => new TtsFailedException(
                 $"Edge local output failed: {stop.Detail}. {stop.StdErrTail}",
-                EdgeFailureKind.WorkerReported, TtsFailureCategory.LocalOutput),
-            _ => new EdgeFailedException(
+                TtsFailureKind.WorkerReported, TtsFailureCategory.LocalOutput),
+            _ => new TtsFailedException(
                 $"Edge worker reported an unnamed failure: {stop.Detail}. {stop.StdErrTail}",
-                EdgeFailureKind.WorkerReported),
+                TtsFailureKind.WorkerReported),
         };
     }
 

@@ -1,6 +1,6 @@
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
-using StoneText.App.Edge;
+using StoneText.App.Speech;
 
 namespace StoneText.App.Workflow;
 
@@ -16,7 +16,7 @@ namespace StoneText.App.Workflow;
 internal sealed record BookSnapshot(
     ImportResult? Import,
     AnalysisResult? Analysis,
-    EdgeCatalogResult? Catalog,
+    TtsCatalogResult? Catalog,
     CastSnapshot Cast,
     ConversionStatus Conversion,
     bool ConversionCheckpointed,

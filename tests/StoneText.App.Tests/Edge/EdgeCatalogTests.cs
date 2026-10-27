@@ -1,4 +1,5 @@
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Infrastructure;
 using Xunit;
 
@@ -36,7 +37,7 @@ public sealed class EdgeCatalogTests
     public void Catalog_normalizes_raw_edge_voices_over_real_ipc()
     {
         var provider = new EdgeProvider(Options("catalog-ok"));
-        EdgeCatalogResult catalog = provider.Catalog(CancellationToken.None);
+        TtsCatalogResult catalog = provider.Catalog(CancellationToken.None);
 
         Assert.False(catalog.IsStale);
         Assert.True(catalog.RetrievedAt <= DateTimeOffset.Now);
@@ -75,10 +76,10 @@ public sealed class EdgeCatalogTests
     public void Catalog_outage_is_a_visible_typed_failure()
     {
         var provider = new EdgeProvider(Options("catalog-outage"));
-        EdgeFailedException failure = Assert.Throws<EdgeFailedException>(
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(
             () => provider.Catalog(CancellationToken.None));
 
-        Assert.Equal(EdgeFailureKind.WorkerReported, failure.Kind);
+        Assert.Equal(TtsFailureKind.WorkerReported, failure.Kind);
         Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
         Assert.Contains("voice list endpoint was unreachable", failure.Message, StringComparison.Ordinal);
     }
@@ -87,10 +88,10 @@ public sealed class EdgeCatalogTests
     public void Stale_marking_keeps_records_and_does_not_establish_availability()
     {
         var provider = new EdgeProvider(Options("catalog-ok"));
-        EdgeCatalogResult fresh = provider.Catalog(CancellationToken.None);
+        TtsCatalogResult fresh = provider.Catalog(CancellationToken.None);
         Assert.False(fresh.IsStale);
 
-        EdgeCatalogResult stale = fresh.AsStale();
+        TtsCatalogResult stale = fresh.AsStale();
         Assert.True(stale.IsStale);
         Assert.Equal(fresh.Records, stale.Records);
         Assert.Equal(fresh.SourceRevision, stale.SourceRevision);
@@ -100,6 +101,6 @@ public sealed class EdgeCatalogTests
         Assert.All(stale.Records, record => Assert.Equal("edge", record.Reference.Provider));
     }
 
-    private static VoiceCatalogRecord ById(EdgeCatalogResult catalog, string voiceId) =>
+    private static VoiceCatalogRecord ById(TtsCatalogResult catalog, string voiceId) =>
         catalog.Records.Single(record => record.Reference.VoiceId == voiceId);
 }

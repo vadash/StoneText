@@ -3,6 +3,7 @@ using System.Text.Json;
 using StoneText.App.Audio;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
@@ -35,7 +36,7 @@ public sealed class ExportRealAudioWorkflowTests
         {
             Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
             File.WriteAllBytes(request.DestinationPath, nativeBytes);
-            return new EdgeSynthesisResult(
+            return new TtsSynthesisResult(
                 request.Voice,
                 request.DestinationPath,
                 EdgeProvider.OutputContainer,
@@ -118,7 +119,7 @@ public sealed class ExportRealAudioWorkflowTests
         {
             Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
             File.WriteAllBytes(request.DestinationPath, nativeBytes);
-            return new EdgeSynthesisResult(
+            return new TtsSynthesisResult(
                 request.Voice,
                 request.DestinationPath,
                 EdgeProvider.OutputContainer,

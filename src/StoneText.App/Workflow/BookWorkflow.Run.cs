@@ -3,8 +3,8 @@ using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
-using StoneText.App.Edge;
 using StoneText.App.Persistence;
+using StoneText.App.Speech;
 using StoneText.App.Workspace;
 
 namespace StoneText.App.Workflow;
@@ -30,7 +30,7 @@ public sealed partial class BookWorkflow
             IReadOnlyList<CommittedChunk> seededChunks,
             IReadOnlyList<RecoveryChunk> seededEntries,
             IReadOnlyList<RecoveryPart> seededParts,
-            IEdgeSpeechProvider? synthesisProvider,
+            ITtsProvider? synthesisProvider,
             int effectiveConcurrency,
             bool concurrencyCapped,
             CancellationTokenSource runCancellation,

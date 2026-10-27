@@ -3,6 +3,7 @@ using System.Windows.Input;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
 
@@ -22,7 +23,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private bool _importing;
     private ConversionWorkspace.AnalysisRunScope? _analysisRun;
 
-    public MainWindowViewModel(BookWorkflow workflow, IEdgeSpeechProvider edgeProvider, Action<Action> marshal)
+    public MainWindowViewModel(BookWorkflow workflow, ITtsProvider edgeProvider, Action<Action> marshal)
     {
         _workflow = workflow;
         _marshal = marshal;

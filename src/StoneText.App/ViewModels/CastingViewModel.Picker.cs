@@ -3,7 +3,7 @@ using System.ComponentModel;
 using System.Windows.Input;
 using System.Windows.Threading;
 using StoneText.App.Analysis;
-using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Workspace;
 using StoneText.App.Workflow;
 
@@ -115,13 +115,13 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         StopPreview();
         int generation = ++_previewGeneration;
         string destination = book.PreviewFile(generation, row.VoiceId);
-        var request = new EdgeSynthesisRequest(row.Reference, PreviewSentence, destination);
+        var request = new TtsSynthesisRequest(row.Reference, PreviewSentence, destination);
         var cancellation = new CancellationTokenSource();
         _previewCancellation = cancellation;
         try
         {
             await Task.Run(
-                () => _provider.Synthesize(request, EdgeSynthesisSettings.Default, cancellation.Token),
+                () => _provider.Synthesize(request, TtsSynthesisSettings.Default, cancellation.Token),
                 cancellation.Token).ConfigureAwait(true);
         }
         catch (OperationCanceledException)
@@ -129,7 +129,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             DeletePreviewFile(destination);
             return;
         }
-        catch (EdgeFailedException failure)
+        catch (TtsFailedException failure)
         {
             DeletePreviewFile(destination);
             if (generation == _previewGeneration)
@@ -329,7 +329,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private void RebuildPickerRowsCore(CastSnapshot snapshot)
     {
         Rows.Clear();
-        EdgeCatalogResult? catalog = snapshot.Catalog;
+        TtsCatalogResult? catalog = snapshot.Catalog;
         CastRole? activeRole = _selectedRoleRow?.Role;
         CastRoleState? activeState = activeRole is null ? null : snapshot.StateOf(activeRole);
         if (catalog is not null && activeRole is not null && activeState is not null)

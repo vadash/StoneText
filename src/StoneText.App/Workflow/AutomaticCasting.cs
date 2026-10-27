@@ -1,5 +1,5 @@
 using StoneText.App.Analysis;
-using StoneText.App.Edge;
+using StoneText.App.Speech;
 
 namespace StoneText.App.Workflow;
 
@@ -67,7 +67,7 @@ internal static class AutomaticCasting
         AnalysisResult analysis,
         IReadOnlyList<CastRole> candidates,
         IReadOnlyDictionary<string, CastAssignment> assignments,
-        EdgeCatalogResult? catalog,
+        TtsCatalogResult? catalog,
         AccentSelection accents,
         IReadOnlyDictionary<string, VoiceReference> previousAutomaticChoices)
     {
@@ -201,7 +201,7 @@ internal static class AutomaticCasting
     /// user-reserved voice. Unavailability never narrows the pool — it surfaces through the
     /// readiness gate instead.</summary>
     private static List<VoiceReference> EligibleVoices(
-        EdgeCatalogResult catalog, CastRole role, AccentSelection accents, HashSet<VoiceReference> manualVoices)
+        TtsCatalogResult catalog, CastRole role, AccentSelection accents, HashSet<VoiceReference> manualVoices)
     {
         CastingPreference preference = role.Preference ?? CastingPreference.Unrestricted;
         return catalog.Records

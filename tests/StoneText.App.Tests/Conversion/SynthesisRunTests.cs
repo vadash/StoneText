@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using StoneText.App.Conversion;
-using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
@@ -130,8 +130,8 @@ public sealed class SynthesisRunTests
         {
             if (Interlocked.Increment(ref calls) == 3)
             {
-                throw new EdgeFailedException(
-                    "The service rejected the voice silently.", EdgeFailureKind.WorkerReported, TtsFailureCategory.VoiceUnusable);
+                throw new TtsFailedException(
+                    "The service rejected the voice silently.", TtsFailureKind.WorkerReported, TtsFailureCategory.VoiceUnusable);
             }
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
         });
@@ -341,7 +341,7 @@ public sealed class SynthesisRunTests
         SynthesisIdentity? current = null;
         var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, _) =>
         {
-            EdgeSynthesisResult result = ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
+            TtsSynthesisResult result = ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
                 request, settings, CancellationToken.None);
             current = current! with { PackageRevision = "changed-catalog" };
             return result;
@@ -427,8 +427,8 @@ public sealed class SynthesisRunTests
             if (request.Text == ReadyBook.ChapterTwoUnknown)
             {
                 failureRaised.TrySetResult();
-                throw new EdgeFailedException(
-                    "canned synthesis failure", EdgeFailureKind.WorkerReported, TtsFailureCategory.Synthesis);
+                throw new TtsFailedException(
+                    "canned synthesis failure", TtsFailureKind.WorkerReported, TtsFailureCategory.Synthesis);
             }
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
         });
