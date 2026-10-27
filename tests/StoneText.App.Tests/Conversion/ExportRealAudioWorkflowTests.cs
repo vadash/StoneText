@@ -3,6 +3,7 @@ using System.Text.Json;
 using StoneText.App.Audio;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
+using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;

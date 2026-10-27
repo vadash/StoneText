@@ -1,0 +1,432 @@
+using System.Text.Json.Nodes;
+using StoneText.App.BookProcessing;
+using StoneText.App.Conversion;
+using StoneText.App.Edge;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Workflow;
+using StoneText.App.Workspace;
+using Xunit;
+
+namespace StoneText.App.Tests.Conversion;
+
+/// <summary>
+/// Resuming an unfinished conversion: intact audio is reused and everything else repaired, chunks
+/// commit in index order, the saved cast and naming survive without the EPUB or an analysis run,
+/// changed scheduling is honored while audio identity is not, and cancellation keeps committed
+/// chunks.
+/// </summary>
+public sealed class ConversionResumeTests
+{
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
+
+    [Fact]
+    public async Task Resume_reuses_only_intact_audio_and_repairs_missing_corrupt_extra_and_unrecorded_files()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-repair");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 6);
+        string native = Path.Combine(ready.WorkRoot, "native");
+        string chunk0 = Path.Combine(native, "chunk-000000.mp3");
+        byte[] chunk0Bytes = File.ReadAllBytes(chunk0);
+        DateTime chunk0Written = File.GetLastWriteTimeUtc(chunk0);
+        string dataRoot = ready.DataRoot;
+
+        File.Delete(Path.Combine(native, "chunk-000001.mp3"));
+        File.WriteAllBytes(Path.Combine(native, "chunk-000002.mp3"), ConversionTestSupport.PartialFrames(1));
+        File.WriteAllBytes(Path.Combine(native, "chunk-000003.mp3"), []);
+
+        string recoveryPath = Path.Combine(ready.WorkRoot, "recovery.json");
+        JsonNode recovery = ConversionTestSupport.ReadNode(recoveryPath);
+        JsonArray chunks = recovery["chunks"]!.AsArray();
+        chunks[4]!["input_fingerprint"] = new string('0', 64);
+        chunks[5]!["content_sha256"] = new string('1', 64);
+        ConversionTestSupport.WriteJson(recoveryPath, recovery);
+
+        File.WriteAllBytes(Path.Combine(native, "chunk-999999.mp3"), ConversionTestSupport.NativeFrames(1));
+        File.WriteAllText(Path.Combine(native, "chunk-000006.json"), "{}");
+        File.WriteAllText(Path.Combine(native, "chunk-000000.mp3.orphan.tmp"), "tmp");
+        File.WriteAllText(Path.Combine(ready.WorkRoot, "tmp", "leftover.tmp"), "tmp");
+
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        BookWorkflow reopened = ReadyWorkflow.Open(dataRoot, provider);
+        // The resume repairs the tree, finalizes, and cleans up; the tree is copied aside at the
+        // report so the repaired native area and the final record stay assertable.
+        using var completed = new WorkTreeCapture(
+            ready.WorkRoot, Path.Combine(caseDirectory, "completed-work"));
+        await reopened.ResumeConversionAsync(CancellationToken.None, completed.AtFinalized).WaitAsync(Wait);
+
+        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
+        Assert.Equal(8, reopened.ConversionStatus.CompletedChunks);
+        Assert.Equal(7, provider.Requests.Count);
+        string completedNative = Path.Combine(completed.CopyRoot, "native");
+        Assert.Equal(chunk0Bytes, File.ReadAllBytes(Path.Combine(completedNative, "chunk-000000.mp3")));
+        Assert.Equal(chunk0Written, File.GetLastWriteTimeUtc(Path.Combine(completedNative, "chunk-000000.mp3")));
+        Assert.Equal(8, Directory.GetFiles(completedNative, "*.mp3").Length);
+        Assert.Equal(8, Directory.GetFiles(completedNative, "*.json").Length);
+        Assert.Empty(Directory.GetFiles(completed.CopyRoot, "*.tmp", SearchOption.AllDirectories));
+        Assert.False(Directory.Exists(ready.WorkRoot));
+        // The repaired book's final parts are the ones the surviving metadata records.
+        Assert.Equal(2, ConversionTestSupport.ExportedParts(ready).Length);
+
+        JsonNode final = ConversionTestSupport.ReadNode(Path.Combine(completed.CopyRoot, "recovery.json"));
+        string[] ids = final["chunks"]!.AsArray()
+            .Select(chunk => chunk!["chunk_id"]!.GetValue<string>())
+            .ToArray();
+        Assert.Equal(Enumerable.Range(0, 8).Select(index => $"chunk-{index:D6}").ToArray(), ids);
+        Assert.Null(final["failure"]);
+        Assert.Equal(
+            ConversionTestSupport.Sha256Of(File.ReadAllBytes(Path.Combine(completed.CopyRoot, "snapshot.json"))),
+            final["snapshot_sha256"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task A_resumed_run_commits_in_index_order_despite_out_of_order_completion()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-resume-ordered");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int arrivals = 0;
+        var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, _) =>
+        {
+            if (Interlocked.Increment(ref arrivals) == 1)
+                held.Task.Wait(CancellationToken.None);
+            return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
+        });
+        BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, provider);
+        var progress = new CollectingProgress(report =>
+            report.Stage == "synthesizing" && report.TotalChunks > 1
+            && report.CompletedChunks == report.TotalChunks - 1);
+
+        using var completed = new WorkTreeCapture(
+            ready.WorkRoot, Path.Combine(caseDirectory, "completed-work"));
+        Task resume = reopened.ResumeConversionAsync(
+            CancellationToken.None,
+            new TeeProgress(progress, completed.AtFinalized));
+        await progress.Signalled.WaitAsync(Wait);
+        held.SetResult();
+        await resume.WaitAsync(Wait);
+
+        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
+        Assert.Equal(8, reopened.ConversionStatus.CompletedChunks);
+        JsonNode recovery = ConversionTestSupport.ReadNode(Path.Combine(completed.CopyRoot, "recovery.json"));
+        string[] ids = recovery["chunks"]!.AsArray()
+            .Select(chunk => chunk!["chunk_id"]!.GetValue<string>())
+            .ToArray();
+        Assert.Equal(Enumerable.Range(0, 8).Select(index => $"chunk-{index:D6}").ToArray(), ids);
+        Assert.False(Directory.Exists(ready.WorkRoot));
+    }
+
+    [Fact]
+    public async Task Resume_needs_neither_the_epub_nor_analysis_and_restores_the_frozen_cast_and_naming()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-self-contained");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        ImportResult before = ready.Workflow.CurrentImport!;
+        string workRoot = ready.WorkRoot;
+        string snapshotPath = Path.Combine(workRoot, "snapshot.json");
+        byte[] snapshotBefore = File.ReadAllBytes(snapshotPath);
+        string[] chapterHrefs = before.Chapters.Select(chapter => chapter.SourceHref).ToArray();
+        string?[] chapterTitles = before.Chapters.Select(chapter => chapter.Title).ToArray();
+        bool[] chapterIncluded = before.Chapters.Select(chapter => chapter.Included).ToArray();
+        string[] roles = ready.Workflow.CastRoles.Select(role => role.DisplayName).ToArray();
+        string[] voices = ready.Workflow.CastRoles
+            .Select(role => ready.Workflow.Assignment(role)!.Voice.VoiceId)
+            .ToArray();
+        VoiceProvenance[] provenances = ready.Workflow.CastRoles
+            .Select(role => ready.Workflow.Assignment(role)!.Provenance)
+            .ToArray();
+        AccentSelection accents = ready.Workflow.CastingAccents;
+
+        File.Delete(ready.EpubPath);
+        Directory.Delete(Path.Combine(workRoot, "analysis"), recursive: true);
+
+        bool analyzed = false;
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, provider, analyzeRan: () => analyzed = true);
+
+        // The restored book reads only while the resume holds it: completing clears the in-session
+        // state, so the frozen cast and naming are captured at the first synthesis report.
+        ImportResult? restoredImport = null;
+        string[]? restoredRoles = null;
+        string[]? restoredVoices = null;
+        VoiceProvenance[]? restoredProvenances = null;
+        AccentSelection? restoredAccents = null;
+        bool readinessComplete = false;
+        bool analysisAbsentAtRestore = false;
+        var capture = new InlineProgress(report =>
+        {
+            if (report.Stage != "synthesizing" || restoredImport is not null)
+                return;
+            restoredImport = reopened.CurrentImport;
+            restoredRoles = reopened.CastRoles.Select(role => role.DisplayName).ToArray();
+            restoredVoices = reopened.CastRoles
+                .Select(role => reopened.Assignment(role)!.Voice.VoiceId).ToArray();
+            restoredProvenances = reopened.CastRoles
+                .Select(role => reopened.Assignment(role)!.Provenance).ToArray();
+            restoredAccents = reopened.CastingAccents;
+            readinessComplete = reopened.Readiness.Complete;
+            analysisAbsentAtRestore = reopened.CurrentAnalysis is null;
+        });
+        using var snapshotKeep = new WorkTreeCapture(workRoot, Path.Combine(caseDirectory, "snapshot-copy"));
+        await reopened.ResumeConversionAsync(
+            CancellationToken.None, new TeeProgress(capture, snapshotKeep.AtFinalized)).WaitAsync(Wait);
+
+        Assert.False(analyzed);
+        Assert.Equal(6, provider.Requests.Count);
+        Assert.True(analysisAbsentAtRestore);
+        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
+        Assert.False(reopened.IsConversionStarted);
+        Assert.Null(reopened.CurrentImport);
+        Assert.False(Directory.Exists(workRoot));
+
+        Assert.NotNull(restoredImport);
+        Assert.Equal(before.ConversionId, restoredImport!.ConversionId);
+        Assert.Equal(workRoot, restoredImport.WorkRoot);
+        Assert.Equal(before.BookStem, restoredImport.BookStem);
+        Assert.Equal(before.OriginalFileName, restoredImport.OriginalFileName);
+        Assert.Equal(chapterHrefs, restoredImport.Chapters.Select(chapter => chapter.SourceHref).ToArray());
+        Assert.Equal(chapterTitles, restoredImport.Chapters.Select(chapter => chapter.Title).ToArray());
+        Assert.Equal(chapterIncluded, restoredImport.Chapters.Select(chapter => chapter.Included).ToArray());
+        Assert.All(restoredImport.Chapters, chapter => Assert.Equal("", chapter.Text));
+        Assert.Equal(roles, restoredRoles!);
+        Assert.Equal(voices, restoredVoices!);
+        Assert.Equal(provenances, restoredProvenances!);
+        Assert.Equal(accents, restoredAccents!);
+        Assert.True(readinessComplete);
+        Assert.Equal(snapshotBefore, File.ReadAllBytes(Path.Combine(snapshotKeep.CopyRoot, "snapshot.json")));
+    }
+
+    [Fact]
+    public async Task Resume_honors_changed_requested_concurrency_bounded_by_provider_capacity()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-scheduling");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2, requestedConcurrency: 1);
+        string native = Path.Combine(ready.WorkRoot, "native");
+        string chunk0 = Path.Combine(native, "chunk-000000.mp3");
+        DateTime chunk0Written = File.GetLastWriteTimeUtc(chunk0);
+        DateTime chunk1Written = File.GetLastWriteTimeUtc(Path.Combine(native, "chunk-000001.mp3"));
+
+        var bothInFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int inFlight = 0;
+        var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, _) =>
+        {
+            if (Interlocked.Increment(ref inFlight) >= 2)
+                bothInFlight.TrySetResult();
+            bothInFlight.Task.Wait(CancellationToken.None);
+            Interlocked.Decrement(ref inFlight);
+            return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
+        });
+        BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, provider, requestedConcurrency: 5);
+        using var completed = new WorkTreeCapture(
+            ready.WorkRoot, Path.Combine(caseDirectory, "completed-work"));
+
+        await reopened.ResumeConversionAsync(CancellationToken.None, completed.AtFinalized).WaitAsync(Wait);
+
+        ConversionStatus status = reopened.ConversionStatus;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        Assert.Equal(5, status.RequestedConcurrency);
+        Assert.Equal(2, status.EffectiveConcurrency);
+        Assert.True(status.ConcurrencyCapped);
+        Assert.Equal(2, provider.MaxInFlight);
+        Assert.Equal(6, provider.Requests.Count);
+        string completedNative = Path.Combine(completed.CopyRoot, "native");
+        Assert.Equal(
+            chunk0Written, File.GetLastWriteTimeUtc(Path.Combine(completedNative, "chunk-000000.mp3")));
+        Assert.Equal(
+            chunk1Written, File.GetLastWriteTimeUtc(Path.Combine(completedNative, "chunk-000001.mp3")));
+        Assert.Equal(8, Directory.GetFiles(completedNative, "*.mp3").Length);
+        Assert.False(Directory.Exists(ready.WorkRoot));
+    }
+
+    [Theory]
+    [InlineData("package")]
+    [InlineData("profile")]
+    [InlineData("runtime")]
+    [InlineData("provider")]
+    [InlineData("chunk-limit")]
+    public async Task A_resumed_run_stops_on_a_changed_audio_identity_and_keeps_committed_chunks(string field)
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory($"recovery-identity-{field}");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        JsonNode snapshot = ConversionTestSupport.ReadNode(Path.Combine(ready.WorkRoot, "snapshot.json"));
+        JsonNode synthesis = snapshot["synthesis"]!;
+        string package = synthesis["package_revision"]!.GetValue<string>();
+        string profile = synthesis["profile"]!.GetValue<string>();
+        string runtime = synthesis["runtime_revision"]!.GetValue<string>();
+        int chunkLimit = synthesis["chunk_limit_characters"]!.GetValue<int>();
+
+        EdgeCatalogResult catalog = ReadyWorkflow.Catalog();
+        Func<SynthesisIdentity>? identitySource = null;
+        if (field == "package")
+        {
+            catalog = new EdgeCatalogResult(catalog.Records, "changed-catalog", catalog.RetrievedAt);
+        }
+        else
+        {
+            identitySource = () => new SynthesisIdentity(
+                field == "provider" ? "other-provider" : "edge",
+                field == "chunk-limit" ? chunkLimit + 1 : chunkLimit,
+                field == "profile" ? "mp3/changed-profile" : profile,
+                package,
+                field == "runtime" ? "sha256:changed-runtime" : runtime,
+                2);
+        }
+
+        var provider = new ScriptedProvider(
+            catalog, ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        BookWorkflow reopened = ReadyWorkflow.Open(
+            ready.DataRoot, provider, requestedConcurrency: 5, identitySource: identitySource);
+
+        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
+            () => reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait));
+
+        Assert.True(failure.IsMismatch);
+        Assert.Equal(ConversionStage.Synthesis, failure.Stage);
+        Assert.Contains(field switch
+        {
+            "package" => "package_revision",
+            "profile" => "output_profile",
+            "runtime" => "runtime_revision",
+            "provider" => "provider_id",
+            _ => "chunk_limit_characters",
+        }, failure.Reason, StringComparison.Ordinal);
+        Assert.Contains(field switch
+        {
+            "package" => "changed-catalog",
+            "profile" => "mp3/changed-profile",
+            "runtime" => "sha256:changed-runtime",
+            "provider" => "other-provider",
+            _ => (chunkLimit + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        }, failure.Reason, StringComparison.Ordinal);
+        Assert.Contains("restore", failure.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(provider.Requests);
+        string native = Path.Combine(ready.WorkRoot, "native");
+        Assert.Equal(2, Directory.GetFiles(native, "*.mp3").Length);
+        JsonNode recovery = ConversionTestSupport.ReadNode(Path.Combine(ready.WorkRoot, "recovery.json"));
+        Assert.Equal(2, recovery["chunks"]!.AsArray().Count);
+        Assert.Equal(ConversionPhase.Failed, reopened.ConversionStatus.Phase);
+        Assert.True(reopened.IsConversionStarted);
+        Assert.NotNull(reopened.UnfinishedConversion);
+    }
+
+    [Fact]
+    public async Task A_missing_assigned_voice_fails_visibly_without_requests_and_keeps_the_assignment()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-missing-voice");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        var provider = new ScriptedProvider(
+            ConversionTestSupport.CatalogFor(ReadyBook.UnknownVoice, ReadyBook.TomVoice),
+            ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, provider);
+
+        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
+            () => reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait));
+
+        Assert.Equal(ConversionStage.Synthesis, failure.Stage);
+        Assert.Equal(TtsFailureCategory.VoiceUnusable, failure.Category);
+        Assert.Equal("narrator", failure.Role);
+        Assert.Contains("Narrator", failure.Reason, StringComparison.Ordinal);
+        Assert.Contains(ReadyBook.NarratorVoice, failure.Reason, StringComparison.Ordinal);
+        Assert.Empty(provider.Requests);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(ready.WorkRoot, "native"), "*.mp3").Length);
+        CastRole narrator = reopened.CastRoles[0];
+        Assert.Equal(ReadyBook.NarratorVoice, reopened.Assignment(narrator)!.Voice.VoiceId);
+        CastRoleProblem problem = Assert.Single(reopened.Readiness.Problems, candidate => candidate.Role.RoleKey == narrator.RoleKey);
+        Assert.Equal(CastProblemKind.VoiceUnavailable, problem.Kind);
+        Assert.Contains(ReadyBook.NarratorVoice, problem.Reason, StringComparison.Ordinal);
+        Assert.Equal(ConversionPhase.Failed, reopened.ConversionStatus.Phase);
+    }
+
+    [Fact]
+    public async Task A_catalog_failure_on_resume_fails_visibly_without_requests()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-catalog-failure");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        var provider = new FailingCatalogProvider();
+        BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, provider);
+
+        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
+            () => reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait));
+
+        Assert.Equal(ConversionStage.Synthesis, failure.Stage);
+        Assert.Contains("catalog", failure.Reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(provider.Requests);
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(ready.WorkRoot, "native"), "*.mp3").Length);
+        Assert.Equal(ConversionPhase.Failed, reopened.ConversionStatus.Phase);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_resumed_run_keeps_committed_chunks_and_the_next_resume_redoes_only_missing_work()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-resume-cancel");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var blocked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, settings, cancellation) =>
+        {
+            if (Interlocked.Increment(ref calls) == 1)
+                return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, cancellation);
+            blocked.TrySetResult();
+            release.Task.Wait(CancellationToken.None);
+            cancellation.ThrowIfCancellationRequested();
+            return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
+        });
+        BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, provider, requestedConcurrency: 1);
+        var progress = new CollectingProgress(report => report.Stage == "synthesizing" && report.CompletedChunks >= 3);
+
+        Task resume = reopened.ResumeConversionAsync(CancellationToken.None, progress);
+        await Task.WhenAll(progress.Signalled, blocked.Task).WaitAsync(Wait);
+        reopened.CancelConversion();
+        release.SetResult();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => resume.WaitAsync(Wait));
+
+        string native = Path.Combine(ready.WorkRoot, "native");
+        Assert.Equal(ConversionPhase.Cancelled, reopened.ConversionStatus.Phase);
+        Assert.Equal(3, Directory.GetFiles(native, "*.mp3").Length);
+        Assert.True(File.Exists(Path.Combine(native, "chunk-000002.mp3")));
+        Assert.False(File.Exists(Path.Combine(native, "chunk-000003.mp3")));
+        JsonNode recovery = ConversionTestSupport.ReadNode(Path.Combine(ready.WorkRoot, "recovery.json"));
+        Assert.Equal(3, recovery["chunks"]!.AsArray().Count);
+        Assert.NotNull(reopened.UnfinishedConversion);
+
+        var nextProvider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        BookWorkflow next = ReadyWorkflow.Open(ready.DataRoot, nextProvider);
+        using var completed = new WorkTreeCapture(
+            ready.WorkRoot, Path.Combine(caseDirectory, "completed-work"));
+        await next.ResumeConversionAsync(CancellationToken.None, completed.AtFinalized).WaitAsync(Wait);
+
+        Assert.Equal(5, nextProvider.Requests.Count);
+        Assert.Equal(8, Directory.GetFiles(Path.Combine(completed.CopyRoot, "native"), "*.mp3").Length);
+        Assert.Equal(ConversionPhase.Completed, next.ConversionStatus.Phase);
+        Assert.False(Directory.Exists(ready.WorkRoot));
+    }
+
+    [Fact]
+    public async Task A_moved_data_root_resumes_to_completion()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-moved-root");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        string moved = Path.Combine(caseDirectory, "moved-data");
+        Directory.Move(ready.DataRoot, moved);
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        BookWorkflow reopened = ReadyWorkflow.Open(moved, provider);
+
+        Assert.Equal(ReadyWorkflow.ConversionId, reopened.UnfinishedConversion!.ConversionId);
+        string movedWorkRoot = Path.Combine(moved, "work", ReadyWorkflow.ConversionId);
+        using var completed = new WorkTreeCapture(
+            movedWorkRoot, Path.Combine(caseDirectory, "completed-work"));
+        await reopened.ResumeConversionAsync(CancellationToken.None, completed.AtFinalized).WaitAsync(Wait);
+
+        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
+        Assert.Equal(8, reopened.ConversionStatus.CompletedChunks);
+        Assert.Equal(8, Directory.GetFiles(Path.Combine(completed.CopyRoot, "native"), "*.mp3").Length);
+        Assert.StartsWith(moved, completed.Source, StringComparison.OrdinalIgnoreCase);
+        Assert.False(Directory.Exists(movedWorkRoot));
+    }
+
+}
