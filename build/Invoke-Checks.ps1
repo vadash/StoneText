@@ -42,6 +42,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'WorkerRuntimeRail.ps1')
 . (Join-Path $PSScriptRoot 'WorkerBundle.ps1')
 . (Join-Path $PSScriptRoot 'FfmpegBundle.ps1')
+. (Join-Path $PSScriptRoot 'PhononBundle.ps1')
 . (Join-Path $PSScriptRoot 'BundleManifest.ps1')
 . (Join-Path $PSScriptRoot 'ContainmentProbe.ps1')
 . (Join-Path $PSScriptRoot 'LineCount.ps1')
@@ -109,6 +110,7 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'worker-runtime-rail-selftest' { Invoke-WorkerRuntimeRailSelfTest -TempDir $paths.Temp }
     Invoke-Step 'worker-bundle-selftest' { Invoke-WorkerBundleSelfTest -TempDir $paths.Temp }
     Invoke-Step 'ffmpeg-bundle-selftest' { Invoke-FfmpegBundleSelfTest -TempDir $paths.Temp }
+    Invoke-Step 'phonon-bundle-selftest' { Invoke-PhononBundleSelfTest -TempDir $paths.Temp }
     Invoke-Step 'bundle-manifest-selftest' { Invoke-BundleManifestSelfTest -TempDir $paths.Temp }
     Invoke-Step 'containment-probe-selftest' { Invoke-ContainmentProbeSelfTest -TempDir $paths.Temp }
     Invoke-Step 'line-count-selftest' { Invoke-LineCountSelfTest -TempDir $paths.Temp }
@@ -160,6 +162,17 @@ if ($Mode -eq 'Publish') {
     }
     Invoke-Step 'verify-ffmpeg' {
         Assert-FfmpegStage -ManifestPath $ffmpegManifest -Release $release | Out-Null
+    }
+
+    # --- Phonon bundle: the pinned speech runtime, staged and re-verified without network. ---
+    $phononManifest = Join-Path $PSScriptRoot 'phonon-manifest.json'
+    Invoke-Step 'stage-phonon' {
+        $record = Publish-PhononStage -ManifestPath $phononManifest -Downloads $paths.CacheDownloads `
+            -Vendor $paths.CacheVendor -Release $release -TempDir $temp
+        $record | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $checks 'phonon-staging.json') -Encoding UTF8
+    }
+    Invoke-Step 'verify-phonon' {
+        Assert-PhononStage -ManifestPath $phononManifest -Release $release | Out-Null
     }
 
     # --- Bundle manifest: record what the assembled release contains, then re-verify it. ---
