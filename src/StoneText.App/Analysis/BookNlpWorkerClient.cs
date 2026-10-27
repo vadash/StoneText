@@ -51,7 +51,7 @@ public sealed class BookNlpWorkerClient
     /// <summary>The started worker's pid, valid once a run has spawned its process.</summary>
     public int CurrentWorkerProcessId { get; private set; }
 
-    public BookNlpWorkerClient(JobObject job) : this(new ProcessWorkerTransport(job)) { }
+    public BookNlpWorkerClient(JobObject job) : this(new ProcessWorkerTransport(job, ChildLaunchAttributes.Normal)) { }
 
     internal BookNlpWorkerClient(IWorkerTransport transport) => _machine = new WorkerClientMachine(transport);
 

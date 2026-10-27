@@ -165,14 +165,16 @@ public static class WinProcess
     }
 
     /// <summary>
-    /// Starts the child suspended with the given environment; the caller must assign it to a job
-    /// and then call <see cref="ISuspendedChildResumer.Resume"/> before any child code runs.
-    /// Every failure path closes all pipe handles, terminates the child, and throws a typed
-    /// Win32Exception naming the failed step.
+    /// Starts the child suspended with the given environment and scheduling class; the caller must
+    /// assign it to a job and then call <see cref="ISuspendedChildResumer.Resume"/> before any
+    /// child code runs. Every failure path closes all pipe handles, terminates the child, and
+    /// throws a typed Win32Exception naming the failed step; a scheduling class the child did not
+    /// actually get is a <see cref="ChildLaunchException"/> and the child never resumes.
     /// </summary>
     public static StartedChild StartSuspended(
         string executable, string arguments, string? workingDirectory,
         IReadOnlyDictionary<string, string> environment,
+        ChildLaunchAttributes attributes,
         out ISuspendedChildResumer resume)
     {
         resume = null!;
@@ -230,6 +232,10 @@ public static class WinProcess
             {
                 ProcessId = info.dwProcessId,
             };
+            // Still suspended: the child's CPU class and IO priority are applied and read back
+            // now, so a launch the OS did not honour fails here — with the finally below killing
+            // the suspended child — instead of running at whatever class it inherited.
+            ChildPriority.Apply(child.ProcessHandle, attributes, executable);
             // The resumer gets its own duplicated handle: two objects must never hold the
             // same handle value, or one Dispose closes a value the OS has since handed to
             // an unrelated pipe and breaks that pipe's child.

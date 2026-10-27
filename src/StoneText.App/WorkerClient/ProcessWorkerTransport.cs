@@ -7,9 +7,10 @@ namespace StoneText.App.WorkerClient;
 /// The production transport: one real suspended worker process with redirected pipes, assigned
 /// to the caller's kill-on-close job before it resumes. The launch's environment overrides merge
 /// over the parent's environment, so pinned tool state reaches the worker without inheriting
-/// ambient machine noise.
+/// ambient machine noise. The scheduling class is the caller's: the analysis worker keeps the
+/// normal class, a TTS worker starts low.
 /// </summary>
-internal sealed class ProcessWorkerTransport(JobObject job) : IWorkerTransport
+internal sealed class ProcessWorkerTransport(JobObject job, ChildLaunchAttributes attributes) : IWorkerTransport
 {
     public IWorkerChild StartSuspended(WorkerLaunch launch)
     {
@@ -20,6 +21,7 @@ internal sealed class ProcessWorkerTransport(JobObject job) : IWorkerTransport
             launch.Arguments,
             launch.WorkingDirectory,
             WinProcess.MergedEnvironment(launch.EnvironmentOverrides),
+            attributes,
             out WinProcess.ISuspendedChildResumer resume);
         return new ProcessWorkerChild(child, resume);
     }

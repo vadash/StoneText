@@ -4,8 +4,9 @@ using StoneText.App.ProcessControl;
 namespace StoneText.App.Bootstrap;
 
 /// <summary>
-/// Strict launch order: session mutex, then config validation, then the exclusive DATA-root lock.
-/// Book work is only touched after all three succeeded; every failure names its cause and exits.
+/// Strict launch order: session mutex, then config validation, then the exclusive DATA-root lock,
+/// then the processor topology read once for the whole run. Book work is only touched after all
+/// four succeeded; every failure names its cause and exits.
 /// </summary>
 public static class AppBootstrap
 {
@@ -35,6 +36,20 @@ public static class AppBootstrap
             throw;
         }
 
-        return new BootstrapEnvironment(config, session, dataLock);
+        ProcessorTopology topology;
+        try
+        {
+            // Once, here: every later plan is a pure function over this record, so no child
+            // launch walks the topology and no two launches can disagree about the layout.
+            topology = ProcessorTopology.Read();
+        }
+        catch
+        {
+            dataLock.Dispose();
+            session.Dispose();
+            throw;
+        }
+
+        return new BootstrapEnvironment(config, topology, session, dataLock);
     }
 }

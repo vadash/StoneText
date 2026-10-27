@@ -74,6 +74,7 @@ public sealed class WorkerIpcTests
             $"-I -X utf8 \"{Path.Combine(scripts, "worker.py")}\"",
             caseDirectory,
             WinProcess.MergedEnvironment(new Dictionary<string, string>()),
+            ChildLaunchAttributes.Normal,
             out WinProcess.ISuspendedChildResumer resume);
         using (child)
         {

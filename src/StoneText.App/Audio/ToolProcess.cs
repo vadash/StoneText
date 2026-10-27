@@ -11,9 +11,10 @@ internal sealed record ToolRunResult(int ExitCode, string StandardOutput, string
 
 /// <summary>
 /// One tool process at a time, owned by a kill-on-close job object: the child starts suspended,
-/// joins the job before its first instruction, and runs under a finite hard deadline with a
-/// caller cancellation. A deadline or cancellation kills the child tree and is a named failure,
-/// never a silent partial result.
+/// takes the low CPU class and very-low IO priority (both read back) before it may run, joins the
+/// job before its first instruction, and runs under a finite hard deadline with a caller
+/// cancellation. A deadline or cancellation kills the child tree and is a named failure, never a
+/// silent partial result.
 /// </summary>
 internal sealed class ToolProcess : IDisposable
 {
@@ -21,6 +22,9 @@ internal sealed class ToolProcess : IDisposable
 
     private readonly JobObject _job = JobObject.CreateKillOnClose();
     private bool _disposed;
+
+    /// <summary>The started child's pid, valid once a run has spawned its process.</summary>
+    public int CurrentChildProcessId { get; private set; }
 
     public ToolRunResult Run(
         string executable,
@@ -43,9 +47,11 @@ internal sealed class ToolProcess : IDisposable
                 commandLine,
                 workingDirectory,
                 WinProcess.MergedEnvironment(new Dictionary<string, string>(StringComparer.Ordinal)),
+                ChildLaunchAttributes.Low,
                 out resume);
+            CurrentChildProcessId = child.ProcessId;
         }
-        catch (Win32Exception ex)
+        catch (Exception ex) when (ex is Win32Exception or ChildLaunchException)
         {
             throw new OpusEncodingException($"Could not start {Path.GetFileName(executable)}: {ex.Message}", ex);
         }

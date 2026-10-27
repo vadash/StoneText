@@ -23,6 +23,7 @@ Read a record only when its guard is what you are about to touch.
 | A screen paired two facts from two states of the book | `BookWorkflow.ReadSnapshot()` + `BookSnapshot` — one read of the whole book under one gate; `tests/StoneText.App.Tests/Casting/CastSnapshotRaceTests.cs` |
 | The `ConversionRecovery` smoke asserted the pre-#26 world | the scenario's `cleanup-blocked` step + its verdict criteria |
 | "UIA cannot reach the Casting section" | none — the release was stale. Publish before citing a smoke. |
+| `PROCESS_MODE_BACKGROUND_BEGIN` failed with 87 on every child | `ChildPriority.Apply` sets the CPU class and the IO priority separately, each read back before resume; `tests/StoneText.App.Tests/Audio/ToolProcessPriorityTests.cs` observes the running child from outside |
 
 ## Constraints a test cannot state
 
@@ -39,6 +40,7 @@ Keep these; they are the residue that costs a day to rediscover.
   still describe a book that never existed. Take one `BookSnapshot` per screen update instead.
 - **`Invoke-Formatter` is not idempotent on a one-line block.** The whitespace rules rewrite `{param($x) return $x}` and the brace rules then re-space it, so one pass leaves a file the same pass would change again. Any caller that writes the result must loop until the text stops moving.
 - **A child's stdout is text-decoded by the runner.** `git cat-file blob` through a captured stdout file arrives with LF turned into CRLF; `git checkout-index --prefix=<dir>` writes the index bytes to disk exactly and is the only capture that survives `Invoke-Formatter`'s mixed-ending refusal.
+- **A child's scheduling class needs two calls and a read-back.** `PROCESS_MODE_BACKGROUND_BEGIN` is refused for a child this app creates (`ERROR_INVALID_PARAMETER`) and the memory-priority variant returns `0xC000000D`; `SetPriorityClass` plus `NtSetInformationProcess(ProcessIoPriority)` each succeed while the child is suspended, and the process-level IO hint covers threads the child creates later. A child inherits its parent's class, so a host already at below normal proves nothing — read the values back through a separate process handle.
 - **A staged file's dirty check has to run before the index is written.** `git diff --quiet` compares the working copy to the index, so asking after `update-index` answers yes for every file.
 
 ## The conversion smoke and the cleanup-pending state

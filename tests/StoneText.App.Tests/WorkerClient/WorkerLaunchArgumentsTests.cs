@@ -84,6 +84,7 @@ public sealed class WorkerLaunchArgumentsTests
             arguments,
             workingDirectory,
             WinProcess.MergedEnvironment(new Dictionary<string, string>()),
+            ChildLaunchAttributes.Normal,
             out WinProcess.ISuspendedChildResumer resume);
         using (child)
         {

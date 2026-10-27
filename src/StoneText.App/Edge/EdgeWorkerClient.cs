@@ -51,7 +51,7 @@ public sealed class EdgeWorkerClient
     /// <summary>The started worker's pid, valid once a run has spawned its process.</summary>
     public int CurrentWorkerProcessId { get; private set; }
 
-    public EdgeWorkerClient(JobObject job) : this(new ProcessWorkerTransport(job)) { }
+    public EdgeWorkerClient(JobObject job) : this(new ProcessWorkerTransport(job, ChildLaunchAttributes.Low)) { }
 
     internal EdgeWorkerClient(IWorkerTransport transport) => _machine = new WorkerClientMachine(transport);
 

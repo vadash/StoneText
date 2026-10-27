@@ -179,4 +179,55 @@ public sealed class WorkerLifetimeTests
         int pid = client.CurrentWorkerProcessId;
         Assert.Throws<ArgumentException>(() => Process.GetProcessById(pid).WaitForExit(100));
     }
+
+    [Fact]
+    public void The_analysis_worker_runs_at_normal_priority()
+    {
+        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-priority");
+        using var job = JobObject.CreateKillOnClose();
+        var client = new BookNlpWorkerClient(job);
+        using var cancellation = new CancellationTokenSource();
+        var options = new WorkerRunOptions
+        {
+            PythonExecutable = python,
+            WorkerScript = Path.Combine(scripts, "fault_worker.py"),
+            WorkerArguments = "--mode hang",
+            WorkingDirectory = caseDirectory,
+            ChildEnvironment = new Dictionary<string, string> { ["TEMP"] = caseDirectory, ["TMP"] = caseDirectory },
+            InputFile = Path.Combine(caseDirectory, "input.json"),
+            OutputDirectory = caseDirectory,
+            ResultFile = Path.Combine(caseDirectory, "result.json"),
+            ModelsRoot = caseDirectory,
+            CancelGracePeriod = TimeSpan.FromSeconds(2),
+        };
+
+        Exception? outcome = null;
+        var run = new Thread(() =>
+        {
+            try
+            {
+                client.Run(options, cancellation.Token);
+            }
+            catch (Exception ex)
+            {
+                outcome = ex;
+            }
+        });
+        run.Start();
+
+        // The analysis worker is the app's own work: it keeps the normal class and level, so a
+        // low-class launch path must not leak into it.
+        int pid = ProcessObservation.WaitForPid(() => client.CurrentWorkerProcessId, TimeSpan.FromSeconds(30));
+        Assert.NotEqual(0, pid);
+        (uint cpuClass, int ioLevel) = ProcessObservation.Read(pid);
+        Assert.Equal(ProcessObservation.NormalPriorityClass, cpuClass);
+        Assert.Equal(ProcessObservation.IoNormal, ioLevel);
+
+        cancellation.Cancel();
+        Assert.True(run.Join(TimeSpan.FromSeconds(30)), "the cancelled analysis must finish");
+        var failure = Assert.IsType<AnalysisFailedException>(outcome);
+        Assert.Equal(AnalysisFailureKind.Cancelled, failure.Kind);
+        Assert.Throws<ArgumentException>(() => Process.GetProcessById(pid).WaitForExit(100));
+    }
 }
