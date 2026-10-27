@@ -239,11 +239,13 @@ function Assert-StagedPowerShellLint {
 
 <#
 .SYNOPSIS
-    Refuses a staged C# or PowerShell file past the source-size error threshold.
+    Refuses a staged C# or PowerShell file past its own extension's source-size error threshold.
 
 .DESCRIPTION
     The staged blob is counted, not the working tree: a commit takes the staged bytes, and a
-    file that is 2100 lines in the index is oversized no matter what the working copy says.
+    file that is 2100 lines in the index is oversized no matter what the working copy says. A
+    PowerShell file answers to 500 lines and a C# file to 2000, so the same commit can carry a
+    long C# file and must not carry a long PowerShell one.
 
 .PARAMETER Repo
     Repository root.
@@ -257,17 +259,19 @@ function Assert-StagedSourceSize {
         [Parameter(Mandatory)] [string]$TempDir
     )
 
-    $errorLines = Get-SourceSizeErrorLines
     $over = [System.Collections.Generic.List[string]]::new()
     foreach ($path in @(Get-StagedPath -Repo $Repo | Where-Object { $_ -match '\.cs$|\.ps(m)?1$' })) {
         $bytes = Get-IndexBlobBytes -Repo $Repo -Path $path -TempDir $TempDir
         $lines = Get-ByteLineCount -Bytes $bytes
-        if ($lines -gt $errorLines) {
-            $over.Add(('  {0} is {1} lines' -f $path, $lines))
+        # Each kind of file answers to its own threshold, so a 600-line C# file is still fine
+        # while a 600-line PowerShell file is not.
+        $limit = Get-SourceSizeErrorLines -Extension ([System.IO.Path]::GetExtension($path))
+        if ($lines -gt $limit) {
+            $over.Add(('  {0} is {1} lines (limit {2})' -f $path, $lines, $limit))
         }
     }
     if ($over.Count -gt 0) {
-        throw ("{0} staged file(s) exceed {1} lines:`n{2}" -f $over.Count, $errorLines, ($over -join "`n"))
+        throw ("{0} staged file(s) exceed their extension's line limit:`n{1}" -f $over.Count, ($over -join "`n"))
     }
 }
 
@@ -389,17 +393,25 @@ function Invoke-HookSelfTest {
             throw "Hook self-test: a tracked lint finding did not fail the whole-tree gate. Got: $failed"
         }
 
-        # The size gate counts the index, not the working copy: a huge staged blob refuses even
-        # when the file on disk is small.
-        $big = ((1..((Get-SourceSizeErrorLines) + 1)) -join "`n")
-        & $write -Name 'big.ps1' -Text $big
-        & git -C $probe add big.ps1
+        # The size gate counts the index, not the working copy, and each extension answers to
+        # its own limit: a PowerShell file just past 500 refuses while a C# file of the same
+        # length staged in the same commit does not.
+        $psBig = ((1..((Get-SourceSizeErrorLines -Extension '.ps1') + 1)) -join "`n")
+        $csMiddle = ((1..900) -join "`n")
+        & $write -Name 'big.ps1' -Text $psBig
+        & $write -Name 'middle.cs' -Text $csMiddle
+        & git -C $probe add big.ps1 middle.cs
         & $write -Name 'big.ps1' -Text "`$null = 1`n"
         $failed = $null
         try { Assert-StagedSourceSize -Repo $probe -TempDir $blobs } catch { $failed = [string]$_.Exception.Message }
         if ($null -eq $failed -or $failed -notmatch 'big\.ps1') {
-            throw "Hook self-test: an oversized staged blob did not refuse naming its file. Got: $failed"
+            throw "Hook self-test: an oversized staged PowerShell blob did not refuse naming its file. Got: $failed"
         }
+        if ($failed -match 'middle\.cs') {
+            throw "Hook self-test: a 900-line staged C# file was refused by the PowerShell limit. Got: $failed"
+        }
+        & git -C $probe reset --quiet big.ps1 middle.cs
+        Remove-Item -LiteralPath (Join-Path $probe 'big.ps1'), (Join-Path $probe 'middle.cs')
     } finally {
         Remove-Item -LiteralPath $probe -Recurse -Force -ErrorAction SilentlyContinue
         Remove-Item -LiteralPath $blobs -Recurse -Force -ErrorAction SilentlyContinue
