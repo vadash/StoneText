@@ -284,8 +284,8 @@ internal sealed class ConversionRun
             ConversionFailedException conversion => conversion,
             InvalidNativeAudioException invalid => new ConversionFailedException(
                 ConversionStage.Synthesis, invalid.Message, chunk.Index, chunk.ChunkId, chunk.Role),
-            TtsFailedException edge => new ConversionFailedException(
-                ConversionStage.Synthesis, edge.Message, chunk.Index, chunk.ChunkId, chunk.Role, edge.Category),
+            TtsFailedException provider => new ConversionFailedException(
+                ConversionStage.Synthesis, provider.Message, chunk.Index, chunk.ChunkId, chunk.Role, provider.Category),
             _ => new ConversionFailedException(
                 ConversionStage.Synthesis, failure.Message, chunk.Index, chunk.ChunkId, chunk.Role),
         };

@@ -23,11 +23,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private bool _importing;
     private ConversionWorkspace.AnalysisRunScope? _analysisRun;
 
-    public MainWindowViewModel(BookWorkflow workflow, ITtsProvider edgeProvider, Action<Action> marshal)
+    public MainWindowViewModel(BookWorkflow workflow, ITtsProvider provider, Action<Action> marshal)
     {
         _workflow = workflow;
         _marshal = marshal;
-        Casting = new CastingViewModel(workflow, edgeProvider, marshal, new MediaPlayerPreviewPlayer());
+        Casting = new CastingViewModel(workflow, provider, marshal, new MediaPlayerPreviewPlayer());
         ImportCommand = new RelayCommand(
             () => _ = ImportAsync(), () => !_importing && CanImport);
         AnalyzeCommand = new RelayCommand(() => _ = AnalyzeAsync(), () => CanAnalyze);
