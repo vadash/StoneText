@@ -15,7 +15,16 @@ Everything else follows the surrounding code. Read the neighbours before adding 
 
 ## Size, not style
 
-`build/SourceSize.ps1` warns past 500 lines and fails past 2000, counting `.cs` and PowerShell files. The warning is printed, never enforced: a long file is a review prompt, not a defect. 2000 is enforced because past it a file stops being one readable unit.
+`build/SourceSize.ps1` warns past 500 lines and fails past the language's error threshold, counting `.cs` and PowerShell files. The warning is printed, never enforced: a long file is a review prompt, not a defect.
+
+| Extension | Warn | Error |
+| --- | --- | --- |
+| `.ps1` | 500 | 500 |
+| `.cs` | 500 | 1000 |
+
+500 is the target for both, not a suggestion: a PowerShell file has no excuse, and a C# file is split at 500 unless the split would invent a seam. 1000 is the C# backstop because the split of a large C# type is a design decision — a `partial` part, an extracted type whose constructor must now thread state, or a helper that must stay private — and a file that reaches 1000 is evidence the seam has not been found.
+
+**A part that crosses 500 splits again.** The threshold applies to the file, not to the original unit, so moving lines into `Thing.Part.cs` is only a split if the part fits. No numeric ceiling beyond the error threshold: the parts are named for what they do, and a part that needs a second part is the sign of a wrong cut, not a bigger budget.
 
 ## Where each gate runs
 

@@ -9,9 +9,10 @@
 
       .ps1  error 500   a PowerShell unit is a list of functions, so 500 lines is already several
                         units, and the split is mechanical: parts directory plus a listed loader.
-      .cs   error 2000  a C# file buys type declarations, XML docs, and interop structs with the
-                        same lines, so 500 is a warning there and only 2000 says it stopped being
-                        one readable unit.
+      .cs   error 1000  a C# split costs a real seam decision: a partial part, an extracted type
+                        with a constructor to thread, or a helper that must stay private. 500 is
+                        still the target, but a file that cannot be split without inventing a seam
+                        is allowed to reach 1000 before it fails the run.
 
     The warn threshold is 500 for both. It is printed, never enforced: a long file is a review
     prompt, not a defect.
@@ -28,7 +29,7 @@
 $script:SourceSizeExtensions = @('.cs', '.ps1')
 $script:SourceSizeErrorLinesByExtension = @{
     '.ps1' = 500
-    '.cs'  = 2000
+    '.cs'  = 1000
 }
 
 # Past this many lines a file is reported; past its extension's threshold the run fails.

@@ -243,9 +243,9 @@ function Assert-StagedPowerShellLint {
 
 .DESCRIPTION
     The staged blob is counted, not the working tree: a commit takes the staged bytes, and a
-    file that is 2100 lines in the index is oversized no matter what the working copy says. A
-    PowerShell file answers to 500 lines and a C# file to 2000, so the same commit can carry a
-    long C# file and must not carry a long PowerShell one.
+    file that is 1100 lines in the index is oversized no matter what the working copy says. A
+    PowerShell file answers to 500 lines and a C# file to 1000, so the same commit can carry a
+    900-line C# file and must not carry a long PowerShell one.
 
 .PARAMETER Repo
     Repository root.
