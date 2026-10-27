@@ -1,0 +1,166 @@
+using StoneText.App.Audio;
+using StoneText.App.Persistence;
+using StoneText.App.Workflow;
+using StoneText.App.Workspace;
+
+namespace StoneText.App.Conversion;
+
+/// <summary>
+/// The final folder before the first new encode: the collision gate, the reuse of parts the record already proves, and the part identity that reuse and the finalization gate both read.
+/// </summary>
+internal sealed partial class ConversionExportRun
+{
+    /// <summary>
+    /// Prepares the final folder and reuses already-recorded parts before any new encode starts.
+    /// A pre-existing folder this conversion did not write is a collision, never an overwrite;
+    /// unrecorded part files and siblings are discarded and regenerated.
+    /// </summary>
+    public void Prepare()
+    {
+        OpusExportPolicy.RequireValid(_snapshot.OutputPolicy);
+        string policyIdentity = OpusExportPolicy.Identity(_snapshot.OutputPolicy);
+
+        if (Directory.Exists(_bookDirectory))
+        {
+            string metadataName = BookOutput.MetadataFileName(_bookFolderName);
+            foreach (string file in Directory.EnumerateFiles(_bookDirectory))
+            {
+                string name = Path.GetFileName(file);
+                if (!_partsByName.ContainsKey(name)
+                    && !string.Equals(name, metadataName, StringComparison.OrdinalIgnoreCase)
+                    && !name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new ConversionFailedException(
+                        ConversionStage.Export,
+                        $"The final book folder already contains a file this conversion did not write: {file}. "
+                        + "The export never overwrites an existing output location.");
+                }
+            }
+        }
+
+        var recordedNames = new HashSet<string>(_recovery.Parts.Select(part => part.FileName), StringComparer.Ordinal);
+        if (Directory.Exists(_bookDirectory))
+        {
+            foreach (string file in Directory.EnumerateFiles(_bookDirectory))
+            {
+                string name = Path.GetFileName(file);
+                if (name.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+                    || (_partsByName.ContainsKey(name) && !recordedNames.Contains(name)))
+                {
+                    // A crash between the atomic move and the record write leaves a final part
+                    // with no entry; only the record makes a part complete, so it is discarded.
+                    AtomicFile.DeleteQuietly(file);
+                }
+            }
+        }
+
+        foreach (RecoveryPart recorded in _recovery.Parts)
+        {
+            if (!_partsByName.TryGetValue(recorded.FileName, out PlannedPart? planned))
+            {
+                throw new ConversionFailedException(
+                    ConversionStage.Export,
+                    $"The recovery record names part '{recorded.FileName}', which the frozen snapshot does not plan. "
+                    + "The conversion identity was reallocated; restore the original inputs or discard the conversion.");
+            }
+            AssertPlanIdentity(recorded, planned, policyIdentity);
+
+            string path = Path.Combine(_bookDirectory, recorded.FileName);
+            if (IsRecordedFileValid(path, recorded, planned))
+            {
+                MarkPartComplete(planned);
+                continue;
+            }
+
+            AtomicFile.DeleteQuietly(path);
+            _recovery.RemovePart(recorded.FileName);
+        }
+    }
+
+    private string EnsureBookDirectory()
+    {
+        lock (_lock)
+        {
+            if (!_directoryEnsured)
+            {
+                Directory.CreateDirectory(_booksParent);
+                Directory.CreateDirectory(_bookDirectory);
+                _directoryEnsured = true;
+            }
+            return _bookDirectory;
+        }
+    }
+
+    private void MarkPartComplete(PlannedPart part)
+    {
+        int completed;
+        lock (_lock)
+        {
+            if (!_completedParts.Add(part.FileName))
+                return;
+            _remainingByChapter[part.SpineIndex].Remove(part);
+            completed = _completedPartCount + 1;
+            _completedPartCount = completed;
+        }
+        _partCommitted?.Invoke(completed);
+    }
+
+    private bool IsRecordedFileValid(string path, RecoveryPart recorded, PlannedPart planned)
+    {
+        if (!File.Exists(path))
+            return false;
+        if (!string.Equals(AtomicFile.Sha256HexOfFile(path), recorded.ContentSha256, StringComparison.OrdinalIgnoreCase))
+            return false;
+        EncodedPart inspected;
+        try
+        {
+            inspected = _encoder.Inspect(path, planned.FileStem, planned.TrackNumber, _cancellation);
+        }
+        catch (Exception ex) when (ex is OpusEncodingException or FfmpegUnavailableException)
+        {
+            return false;
+        }
+        return string.Equals(inspected.Codec, recorded.Format.Codec, StringComparison.Ordinal)
+            && string.Equals(inspected.Container, "ogg", StringComparison.OrdinalIgnoreCase)
+            && inspected.SampleRateHz == recorded.Format.SampleRateHz
+            && inspected.Channels == recorded.Format.Channels
+            && Math.Abs(inspected.DurationSeconds - recorded.DurationSeconds) <= 0.1;
+    }
+
+    /// <summary>
+    /// The one definition of part identity: a recorded part is the planned part when it names the
+    /// same file and carries the same chapter ordinal, spine index, part index, part count, track
+    /// number, and ordered chunk ids. Export reuse and the finalization gate both read this.
+    /// </summary>
+    internal static bool SamePlanIdentity(RecoveryPart recorded, PlannedPart planned) =>
+        string.Equals(recorded.FileName, planned.FileName, StringComparison.Ordinal)
+        && recorded.ChapterOrdinal == planned.ChapterOrdinal
+        && recorded.SpineIndex == planned.SpineIndex
+        && recorded.PartIndex == planned.PartIndex
+        && recorded.PartCount == planned.PartCount
+        && recorded.TrackNumber == planned.TrackNumber
+        && recorded.Inputs.Select(input => input.ChunkId)
+            .SequenceEqual(planned.Chunks.Select(chunk => chunk.ChunkId), StringComparer.Ordinal);
+
+    private void AssertPlanIdentity(RecoveryPart recorded, PlannedPart planned, string policyIdentity)
+    {
+        if (!SamePlanIdentity(recorded, planned))
+        {
+            throw new ConversionFailedException(
+                ConversionStage.Export,
+                $"The recorded part '{recorded.FileName}' no longer matches the frozen part plan. "
+                + "Part identities never reallocate while resuming; restore the original inputs or discard the conversion.");
+        }
+        if (!string.Equals(recorded.OutputPolicyIdentity, policyIdentity, StringComparison.Ordinal)
+            || !string.Equals(
+                recorded.RelativePath,
+                BookOutput.RelativeAudioPath(_bookFolderName, recorded.FileName),
+                StringComparison.Ordinal))
+        {
+            throw new ConversionFailedException(
+                ConversionStage.Export,
+                $"The recorded part '{recorded.FileName}' was produced with a different output policy or location. "
+                + "The conversion is not re-encoded under new settings; restore the original inputs or discard the conversion.");
+        }
+    }
+}
