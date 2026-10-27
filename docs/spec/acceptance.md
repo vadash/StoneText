@@ -1,8 +1,8 @@
 # Acceptance record
 
-The v1 acceptance matrix. Stable reference: rows change only when an approved requirement changes, never when an implementation detail moves.
+The acceptance matrix for the shipped scope. Stable reference: rows change only when an approved requirement changes, never when an implementation detail moves. An approved change adds a row for the new scope rather than rewriting an old one, except where it removes an old claim outright — then that row is amended and names the row that replaced it.
 
-A row is **proven** only by a recorded observation of that scenario on the target class; see [evidence.md](evidence.md) for what has actually been observed. Several rows have partial observations and no row of A1-A29 has been executed as a whole. Rows marked *future build* are contract correctness for surfaces v1 does not ship.
+A row is **proven** only by a recorded observation of that scenario on the target class; see [evidence.md](evidence.md) for what has actually been observed. Several rows have partial observations and no row of A1-A29 or V1-V13 has been executed as a whole. Rows marked *future build* are contract correctness for surfaces the shipped scope does not ship.
 
 Detail and rationale for each row live in the linked resolution comment, which is authoritative.
 
@@ -17,7 +17,7 @@ Each row: scenario → concrete expected outcome. Sources linked.
 | A3 | Native 96 kbps through the pinned Python patch (node probe does not cover this) | Synthesized Edge audio is MP3, 24 kHz, mono, 96 kbps; no re-encode/transcode path exists; refusal/no audio surfaces as synthesis failure | [Define the TTS provider interface from Edge and Phonon constraints][provider], [Define the TTS provider interface from Edge and Phonon constraints — 96 kbps probe comment][provider-probe] |
 | A4 | All four split priorities (period/comma/space/hard limit) | Splitting is lossless: concatenating chunks reproduces the span byte-for-byte, no empty chunks, no cross-boundary splits | [Define the TTS provider interface from Edge and Phonon constraints][provider] |
 | A5 | Unsupported provider option requested | Rejected with a typed invalid/unsupported-request failure — not ignored, not translated | [Define the TTS provider interface from Edge and Phonon constraints][provider] |
-| A6 | Stale/missing catalog voice | Stale catalog shown marked stale during outage; saved choice retained; missing voice blocks new use with visible reason; never erased | [Define the TTS provider interface from Edge and Phonon constraints][provider] |
+| A6 | Missing catalog voice | A voice the catalog no longer carries blocks new synthesis with a visible reason and is never erased; a stale catalog is not a problem and does not block readiness, because a voice that worked keeps working. Amended by V6 | [Define the TTS provider interface from Edge and Phonon constraints][provider] |
 | A7 | Empty/partial provider audio | Treated as synthesis failure; nothing committed; partial output discarded | [Define the TTS provider interface from Edge and Phonon constraints][provider] |
 | A8 | Cancellation mid-synthesis | No fallback attempt; running requests released via the worker's real cancellation path; late results neither committed nor played; committed chunks retained | [Define the TTS provider interface from Edge and Phonon constraints][provider] |
 | A9 | Casting boundary cases | A-B-C dialogue discourages A/C sharing; unknown turns affect distance; chapter boundaries create no edges; skipping the most frequent character works (no top-N); exhausted female US/UK pool reuses only eligible auto voices or blocks visibly; manual takeover relocates auto users, never the user's choice; narrower filter never rewrites a saved cast; identical recast inputs → identical output; reopening never recasts | [Define character ranking, voice reservations, and automatic casting][casting] |
@@ -42,16 +42,34 @@ Each row: scenario → concrete expected outcome. Sources linked.
 | A28 | Failed checkpoint, discard and protected data | Failed snapshot write starts no TTS; during unfinished conversion casting/previews and another book are unavailable; explicit Discard removes only owned work/partial outputs and keeps source EPUB, committed final outputs/metadata, other books, custom voices, and app models; cleanup failure stays pending and blocks another book until explicit recovery/discard | [Define saved projects and resumable generation][recovery], [Choose the Windows application stack and source/data folder layout][stack] |
 | A29 | Changed synthesis profile/runtime inputs during recovery | Known synthesis-affecting input mismatch stops visibly; restore frozen inputs or explicitly discard/restart, never mix old and new chunks; missing voice blocks only new synthesis, retaining valid completed audio and allowing export-only recovery; remote Edge backend reproducibility is not promised | [Define saved projects and resumable generation][recovery], [Define the TTS provider interface from Edge and Phonon constraints][provider] |
 
-## Future-only acceptance
+## v2 acceptance
 
-Contract correctness for surfaces v1 does not ship; see [v2.md](v2.md).
+The change [issue #55][v2issue] approves. Rows V1–V11 are the claims v2 makes; the v1 rows above still hold where v2 does not name them.
 
 | # | Scenario | Expected outcome | Source |
 | --- | --- | --- | --- |
-| F1 | Fallback identity/reuse (future build) | After Edge synthesis failure only, the assigned available Phonon fallback runs once for the same chunk; recovery records the actual Phonon voice; chunks stay reusable when Edge recovers; no fallback on cancel/preview/invalid config/missing voice/local failure; regeneration via Edge is explicit | [Define the TTS provider interface from Edge and Phonon constraints][provider] |
+| V1 | One cast, two providers | A book converts with an Edge narrator and Phonon characters in the same chapter; neither provider is a default, and a role's provider is whichever voice the user gave it | [v2 spec][v2issue] |
+| V2 | Phonon native output | Phonon writes PCM WAV at 24 kHz mono 16-bit and never claims a bitrate; the chunk is measured from its RIFF header, and a measurement that disagrees with the provider's report is a synthesis failure, not a silent commit | [v2 spec][v2issue] |
+| V3 | Mixed native audio in one part | A part whose chunks alternate MP3 and WAV exports at the summed duration within tolerance, decodes fully, and is tagged by policy; no chunk is transcoded on its way in | [v2 spec][v2issue] |
+| V4 | Casting surface | The main screen assigns the narrator, the unknown speaker, and two reserved Edge fallbacks; one action opens the character list sorted by speech order and frozen after analysis; the picker shows Edge female, Edge male, Phonon female, Phonon male with provider grounds, strikes through a voice another role holds while keeping its name readable, and one accent filter covers both providers | [v2 spec][v2issue] |
+| V5 | Deterministic automatic casting beside manual choices | Automatic casting fills only characters without a manual assignment, never reuses a voice, never hands out a reserved or fallback voice, and produces the same result for the same snapshot and algorithm revision | [v2 spec][v2issue] |
+| V6 | Cast readiness with a stale catalog | A role whose voice the catalog still lists is ready while the catalog is stale; only a voice the catalog no longer carries blocks, with a visible reason; no saved assignment is erased | [v2 spec][v2issue] |
+| V7 | Fallback triggers exactly once | A chunk whose Edge request fails is retried once and then voiced by the reserved Phonon fallback matching the role's gender; cancellation, a preview, an invalid request, a missing voice, or a role already on Phonon triggers no fallback, and a Phonon failure is visible rather than falling back to Edge | [v2 spec][v2issue] |
+| V8 | Recovery across providers | A resumed run reuses committed chunks of either provider, records the provider and voice that actually produced each chunk, and refuses to continue when a synthesis-affecting input — including a provider's output profile — changed | [v2 spec][v2issue] |
+| V9 | Resume refuses a changed synthesis input | The recovery identity distinguishes provider, chunk limit, output profile, package revision, and runtime revision, so a run cannot half-complete on one configuration and finish on another | [v2 spec][v2issue] |
+| V10 | Child process priority | Every TTS and FFmpeg child starts suspended, receives below-normal CPU priority and very-low IO priority before it runs, and stays inside its kill-on-close job; the analysis worker keeps normal priority; no throughput regression from priority alone | [v2 spec][v2issue] |
+| V11 | Phonon width and pinning | Phonon runs physical-cores-minus-one children, one pinned per core with core 0 free, each with one thread per SMT sibling, capped by configured concurrency; aggregate throughput beats one process using every thread on the same machine | [v2 spec][v2issue] |
+| V12 | Phonon ships in the bundle | A fresh install converts with Phonon with the network blocked: the pinned executable, weights, and English catalog are present and hash-verified, no download happens at first use, and no PATH or global toolchain changes | [v2 spec][v2issue] |
+| V13 | Preview across containers | Previewing an Edge voice and a Phonon voice both play audibly through one playback path, stop on a new selection or cancel, and close before the file is deleted; a decode failure surfaces instead of playing silence | [v2 spec][v2issue] |
+
+## Future-only acceptance
+
+Contract correctness for surfaces neither v1 nor v2 ships; see [v3.md](v3.md).
+
+| # | Scenario | Expected outcome | Source |
+| --- | --- | --- | --- |
 | F3 | Custom package lifecycle (future build) | Add/Edit/Replace preserve/rotate UUID and hash per the future-only custom-package contract; rename + reopen keeps identity and book references; deleting the download leaves the managed copy; same-filename tensors are distinct packages; external tensor change invalidates verification and stale audio; missing gender/locale stay visibly unknown; malformed/failed voices cannot convert and get no fallback audio | [Define future custom-voice assets and metadata ownership][custom-voice] |
-| F4 | Chunk limit with fallback (future build) | Roles with fallback use min(primary, fallback) limits before either provider generates | [Define the TTS provider interface from Edge and Phonon constraints][provider] |
-| F5 | Cross-book reuse (v2+) | Artifacts retain all deliberate assignments and effective automatic assignments with distinct provenance, preferences, and algorithm revision, allowing later best-effort preservation without turning automatic choices into manual pins; no v1 code path performs matching | [Define character ranking, voice reservations, and automatic casting][casting], [Define saved projects and resumable generation][recovery] |
+| F5 | Cross-book reuse (v3+) | Artifacts retain all deliberate assignments and effective automatic assignments with distinct provenance, preferences, and algorithm revision, allowing later best-effort preservation without turning automatic choices into manual pins; no code path performs matching yet | [Define character ranking, voice reservations, and automatic casting][casting], [Define saved projects and resumable generation][recovery] |
 
 <!-- Link definitions. Visible text is the issue's full title; each target is the authoritative resolution comment for that requirement area. Defined here so the tables above stay readable. -->
 
@@ -65,3 +83,4 @@ Contract correctness for surfaces v1 does not ship; see [v2.md](v2.md).
 [handoff]: https://github.com/vadash/StoneText/issues/12
 [distribution]: https://github.com/vadash/StoneText/issues/13#issuecomment-6320343065
 [custom-voice]: https://github.com/vadash/StoneText/issues/14#issuecomment-6321272119
+[v2issue]: https://github.com/vadash/StoneText/issues/55

@@ -85,10 +85,16 @@ _Avoid_: Gender classifier
 A voice chosen by the user for the narrator, the unknown speaker, or a character. It is unavailable for assignment to another role, whether that assignment is manual or by automatic casting.
 
 **Cast readiness**:
-The check that every speaking role of the book project holds a voice assignment that is available in the current voice catalog and distinct from every other role's. An incomplete readiness names the deficient roles; a stale catalog counts as not checked.
+The check that every speaking role of the book project holds a voice assignment that is available in the current voice catalog and distinct from every other role's. An incomplete readiness names the deficient roles. A stale catalog still counts as available: a voice that worked keeps working, and only a voice the catalog no longer carries blocks.
+
+**Fallback voice assignment**:
+A reserved Phonon voice the user gives a speaking role so an Edge failure does not cost the role its voice. Exactly two exist — one female, one male — and neither is available for ordinary assignment. A chunk that still fails after its one retry is voiced by the fallback matching the role's assigned voice; nothing else triggers fallback.
 
 **TTS provider**:
-The synthesis system that produces speech with a voice. Edge is the only one v1 ships; a voice's identity includes its provider, not only its name.
+The synthesis system that produces speech with a voice. Edge needs the network and writes MP3; Phonon runs on this machine and writes WAV. A voice's identity includes its provider, not only its name, and a role's provider is whatever voice the user gave it — neither provider is a default.
+
+**Native audio**:
+The speech file a provider writes for one synthesis chunk, in that provider's own container and format. Native audio is never transcoded to make providers agree; a chapter part is assembled from whatever native audio its chunks produced.
 
 **Chapter**:
 A section of the source book. A chapter may produce more than one output audio file.
@@ -111,10 +117,7 @@ One chapter part encoded by one bundled FFmpeg process. The configured export co
 
 ## Not yet in the app
 
-Terms the design already fixes for surfaces v1 does not ship. They are recorded so the names do not drift, not because the app has them; see [the v2 scope notes](docs/spec/v2.md).
-
-**Fallback voice assignment**:
-An explicit alternative voice for a speaking role when its primary provider fails. It preserves the role instead of replacing every role with one emergency voice.
+Terms the design already fixes for surfaces the app does not ship yet. They are recorded so the names do not drift, not because the app has them; see [the v3 draft](docs/spec/v3.md).
 
 **Custom voice**:
 A saved voice based on a user-supplied synthesis asset. Its identity stays the same when its display name changes; replacing the asset changes its content, not its identity.
