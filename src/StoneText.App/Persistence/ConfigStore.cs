@@ -50,11 +50,12 @@ public static class ConfigStore
             RequireSchemaVersion(root, path);
             string dataRoot = RequireDataRoot(root, path);
             int edgeConcurrency = RequireInteger(root, path, "edge", "concurrency", 1, int.MaxValue);
+            int phononConcurrency = RequireInteger(root, path, "phonon", "concurrency", 1, int.MaxValue);
             int exportConcurrency = RequireInteger(root, path, "export", "concurrency", 1, int.MaxValue);
             int bitrate = RequireInteger(root, path, "export", "bitrate_bps", 500, 256_000);
             int compression = RequireInteger(root, path, "export", "compression_level", 0, 10);
 
-            return new AppConfig(dataRoot, edgeConcurrency, exportConcurrency, bitrate, compression);
+            return new AppConfig(dataRoot, edgeConcurrency, phononConcurrency, exportConcurrency, bitrate, compression);
         }
     }
 
@@ -62,8 +63,8 @@ public static class ConfigStore
     {
         if (!root.TryGetProperty("schema_version", out JsonElement value))
             throw new BootstrapFailedException($"{path}: schema_version is required.");
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int version) || version != 1)
-            throw new BootstrapFailedException($"{path}: schema_version must be 1.");
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int version) || version != 2)
+            throw new BootstrapFailedException($"{path}: schema_version must be 2.");
     }
 
     private static string RequireDataRoot(JsonElement root, string path)

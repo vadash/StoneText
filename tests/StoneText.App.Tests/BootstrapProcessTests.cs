@@ -64,11 +64,12 @@ public sealed class BootstrapProcessTests : IDisposable
     [Fact]
     public async Task Wrong_schema_version_is_rejected_by_field()
     {
-        BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(CreateDataRoot("schema")).Replace("\"schema_version\": 1", "\"schema_version\": 2", StringComparison.Ordinal));
+        BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(CreateDataRoot("schema")).Replace("\"schema_version\": 2", "\"schema_version\": 1", StringComparison.Ordinal));
 
         await AssertBootstrapFailsAsync(
             null,
-            message => Assert.Contains("schema_version", message, StringComparison.Ordinal));
+            message => Assert.Contains("schema_version", message, StringComparison.Ordinal),
+            message => Assert.Contains(AppContext.BaseDirectory, message, StringComparison.Ordinal));
     }
 
     [Fact]
@@ -104,6 +105,21 @@ public sealed class BootstrapProcessTests : IDisposable
         await AssertBootstrapFailsAsync(
             null,
             message => Assert.Contains("edge.concurrency", message, StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("2.5")]
+    [InlineData("\"3\"")]
+    public async Task Invalid_phonon_concurrency_is_rejected_by_field(string value)
+    {
+        BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(CreateDataRoot("phonon-concurrency"))
+            .Replace("\"concurrency\": 3", $"\"concurrency\": {value}", StringComparison.Ordinal));
+
+        await AssertBootstrapFailsAsync(
+            null,
+            message => Assert.Contains("phonon.concurrency", message, StringComparison.Ordinal));
     }
 
     [Fact]

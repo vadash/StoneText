@@ -46,7 +46,7 @@ function Invoke-BundleManifestSelfTest {
         New-FixtureFile $path
     }
     New-FixtureFile 'StoneText.runtimeconfig.json' ('{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.13"}]}}')
-    New-FixtureFile 'config.json' '{ "schema_version": 1, "data_root": "" }'
+    New-FixtureFile 'config.json' '{ "schema_version": 2, "data_root": "" }'
     New-FixtureFile 'models/huggingface/hub/models--fixture--bert/refs/main' 'abc123'
     $packageMaps = @{}
     foreach ($name in @('booknlp', 'edge')) {
