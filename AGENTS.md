@@ -26,11 +26,15 @@ Every run finishes inside 10 minutes wall clock; aim for 5. Keep only the most i
 
 Run `build/Invoke-Checks.ps1 -Mode Verify` before calling work done; add `-Slow` when you changed process lifetime, worker bootstrap, or worker-runtime launch code. Tests alone do not prove a UI surface — a claim about the app is earned by a smoke run. Details: [build](docs/agents/build.md), [tests](docs/agents/tests.md), [smoke](docs/agents/smoke.md).
 
+A pre-commit hook exists and runs on every commit once `build/Set-GitHooks.ps1` has been run in the clone: it formats and lints staged PowerShell, refuses an oversized staged blob, and never builds, so Verify is still the full gate.
+
 Each rule is proven once, by the layer that can see it ([ADR-0002](docs/adr/0002-prove-each-rule-once.md)); delete a proof when you cannot name a plausible consumer-visible bug it alone catches. The verification-to-product line ratio is printed, never enforced, because a gate on a ratio buys tests written to pass a gate.
 
 ## C# style
 
 Read [docs/code-style.md](docs/code-style.md) before editing C#. Two rules bind every change: no `//` comment inside a multi-line expression body, argument list, or literal (`dotnet format` reports a phantom `WHITESPACE` error for it that no re-indent fixes), and LF line endings everywhere.
+
+A C# file is split at 500 lines: a `partial` part when the members are another skin over one state bag, a real type when the members are independent, a parent plus listed parts for PowerShell. A part that crosses 500 splits again. The gate is `build/SourceSize.ps1` — warn past 500, fail past the language's error threshold ([code-style.md](docs/code-style.md#size-not-style)).
 
 ## Resolved failures
 
