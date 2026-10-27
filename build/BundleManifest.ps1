@@ -7,7 +7,8 @@
     published folder actually CONTAINS once staging and the runtime proofs have run: the app
     binaries, the .NET host files that prove the runtime patch, both Python interpreters with
     their native DLLs, every vendored distribution's RECORD, the owned patch targets, the model
-    checkpoints, tokenizer snapshots, the spaCy pipeline, the FFmpeg pair, and the tree totals.
+    checkpoints, tokenizer snapshots, the spaCy pipeline, the FFmpeg pair, the Phonon stage with
+    its model and voice catalog, and the tree totals.
 
     Every number here is computed by hashing the release's own files, never re-copied from the
     worker manifest: a staging step that landed the wrong bytes must be visible in this record,
@@ -55,11 +56,11 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'manife
 # Sections.ps1     the host, app, SDK, runtime-pin, interpreter, package and patch records
 # Models.ps1       the BookNLP checkpoints, the Hugging Face snapshots, the spaCy pipeline, and
 #                  Get-BundleModelsSection
-# Release.ps1      the FFmpeg pair and the tree totals
+# Release.ps1      the FFmpeg pair, the Phonon stage and the tree totals
 # Layout.ps1       the spec 15.2 required table, the canonical ._pth contract, the one release
 #                  walk behind every forbidden-element rule, and the config.json record
 # Write.ps1        New-BundleManifest and Write-BundleManifest
 # Comparisons.ps1  the record-versus-disk comparisons for packages, patches, models, FFmpeg,
-#                  totals and the app files
+#                  Phonon, totals and the app files
 # Assertions.ps1   Assert-BundleManifest, payload purity, the interpreters and the layout re-walk
 # SelfTest.ps1     Invoke-BundleManifestSelfTest and its fixture RECORD lines

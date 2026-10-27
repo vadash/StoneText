@@ -32,12 +32,14 @@ function Get-BundleRequiredLayoutElements {
         @{ path = 'runtime/booknlp'; kind = 'dir' }
         @{ path = 'runtime/edge'; kind = 'dir' }
         @{ path = 'runtime/ffmpeg'; kind = 'dir' }
+        @{ path = 'runtime/phonon'; kind = 'dir' }
         @{ path = 'runtime/booknlp/python.exe'; kind = 'file' }
         @{ path = 'runtime/edge/python.exe'; kind = 'file' }
         @{ path = 'runtime/booknlp/python312._pth'; kind = 'file' }
         @{ path = 'runtime/edge/python312._pth'; kind = 'file' }
         @{ path = 'runtime/ffmpeg/ffmpeg.exe'; kind = 'file' }
         @{ path = 'runtime/ffmpeg/ffprobe.exe'; kind = 'file' }
+        @{ path = 'runtime/phonon/ptts.exe'; kind = 'file' }
         @{ path = 'models/booknlp/big'; kind = 'dir' }
         @{ path = 'models/huggingface'; kind = 'dir' }
         @{ path = 'models/spacy'; kind = 'dir' }

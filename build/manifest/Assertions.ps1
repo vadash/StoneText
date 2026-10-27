@@ -320,9 +320,10 @@ function Assert-BundleLayout {
     Every hash, byte count and set the manifest records is re-derived from the release: the app
     files, the .NET host files, both interpreters, the native DLLs, every vendored RECORD and the
     package trees they describe, the owned patch targets, the model checkpoints, the tokenizer
-    snapshots, the spaCy pipeline and config, and the FFmpeg pair. The tree is additionally
-    proven free of machine state (no pyvenv.cfg, no site-packages, no __pycache__, no compiled
-    bytecode, no undeclared .pth), free of ffplay.exe, and equal in size to a fresh walk.
+    snapshots, the spaCy pipeline and config, the FFmpeg pair, and the Phonon stage with its model
+    and voice catalog. The tree is additionally proven free of machine state (no pyvenv.cfg, no
+    site-packages, no __pycache__, no compiled bytecode, no undeclared .pth), free of ffplay.exe, and
+    equal in size to a fresh walk.
 
     The spec 15.2 layout section is re-walked too: every required element must exist with the kind the
     table requires, no development-virtualenv marker may sit at an application folder root, the
@@ -366,6 +367,7 @@ function Assert-BundleManifest {
     Assert-BundlePatches -Release $Release -Manifest $manifest
     Assert-BundleModels -Release $Release -Manifest $manifest
     Assert-BundleFfmpeg -Release $Release -Manifest $manifest
+    Assert-BundlePhonon -Release $Release -Manifest $manifest
     Assert-BundleTotals -Release $Release -Manifest $manifest
     return $manifest
 }

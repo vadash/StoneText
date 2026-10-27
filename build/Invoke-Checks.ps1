@@ -184,15 +184,16 @@ if ($Mode -eq 'Publish') {
     Invoke-Step 'write-bundle-manifest' {
         $record = Write-BundleManifest -Release $release -PublishManifestPath $bundlePublishPin `
             -WorkerManifestPath $manifestPath -FfmpegManifestPath $ffmpegManifest `
+            -PhononManifestPath $phononManifest `
             -OutputPath $bundleManifestPath -SdkVersion $sdkActual
         Write-Host ('bundle manifest: {0} ({1} files, {2} bytes)' -f `
                 $bundleManifestPath, $record.bundle.total_files, $record.bundle.total_bytes)
     }
     Invoke-Step 'verify-bundle-manifest' {
         $record = Assert-BundleManifest -Release $release -ManifestPath $bundleManifestPath
-        Write-Host ('bundle manifest verified: {0} files, {1} bytes; runtime {2}; FFmpeg {3}; {4} pinned paths' -f `
+        Write-Host ('bundle manifest verified: {0} files, {1} bytes; runtime {2}; FFmpeg {3}; Phonon {4} ({5} voices); {6} pinned paths' -f `
                 $record.bundle.total_files, $record.bundle.total_bytes, $record.sdk.runtime_version_pinned,
-            $record.ffmpeg.version, $record.pins.count)
+            $record.ffmpeg.version, $record.phonon.version, @($record.phonon.catalog.voices).Count, $record.pins.count)
     }
 
     Write-Host "Publish complete: $release"

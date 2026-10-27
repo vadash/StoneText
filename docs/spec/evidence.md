@@ -16,6 +16,15 @@ Host: Windows 11 IoT Enterprise LTSC, build 26100, 17,098,334,208 bytes RAM, non
 - Containment: a publish (167 s) followed by the `BundleRelocation` smoke (97 s) left machine state identical across seven sampled areas — zero differences. The probe is a **bounded sample** of plausible write locations, not a syscall audit; it cannot see a write to an unprobed path or registry key, and it samples the contained `%TEMP%`, not the real one.
 - Limit: `site_imported_after_imports: true` in the relocation record. `weasel` performs a late `import site`; `site_user_site_enabled: false`, `site_path_unchanged: true`, and an empty `path_outside_app` prove it enables nothing.
 
+## Phonon bundle (2026-10-28, development host)
+
+`build/Invoke-Checks.ps1 -Mode Publish` exit 0 in 124 s on this host: it staged the pin, re-verified the stage without network, wrote `bundle-manifest.json` by hashing the release, and re-verified every section including the new `phonon` one.
+
+- Staged tree `.work/scratch/release/StoneText-win-x64/runtime/phonon`: 34 files, 92,863,859 bytes. The manifest records `ptts.exe` 21,335,552 bytes, sha256 `bfdba41c71aee5ef893d1c3a53d8ae8ef2dc7da0b5f006d550b00377fe127499`; 7 model files; `voices.jsonl` 7,806 bytes, sha256 `7a146500496e9959c009bf2f5c06a381b5b3e2cf82a5b53226d7b36e7f93a173`.
+- Catalog: 25 voices, each tensor 256,136 bytes, listed in the catalog in source order and recorded one record per voice with its own sha256.
+- `& '.\runtime\phonon\ptts.exe' --version` run from the published folder printed `ptts 0.5.0`, which the manifest records as `reported_version`.
+- Limit: the development host with the network available at build time. Staging is build-time only; the product performs no download. No relocation or offline run of this stage was performed here, so this proves the stage matches its pin, not that it synthesizes speech on a machine with nothing else installed.
+
 ## Relocation (2026-10-26)
 
 `build/smoke/Invoke-DesktopSmoke.ps1 -Scenario BundleRelocation` is in the default selection and must run. App at `.work/scratch/smoke/bundle-relocation/Stöne Böök Äpp 27` (space and non-ASCII), cwd `.work/scratch/smoke/neutral cwd 27`, separate data root. 144 s on the first run, 97 s on the containment rerun. Through the real workflow: OS file picker import, real offline analysis of `casting-automatic`, two review rows, exit 0. The app folder was byte-identical afterwards (23,003 files, four pinned sha256, `config.json` excluded because the harness writes it). FFmpeg probe from the relocated folder with PATH replaced by an empty directory: `ffmpeg version 8.1.2-essentials_build-www.gyan.dev`, libopus present. Zero new executables in every temp root, zero orphan worker pids.

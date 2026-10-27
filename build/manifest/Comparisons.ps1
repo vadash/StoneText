@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-    The record-versus-disk comparisons for packages, patches, models, FFmpeg, totals and the app.
+    The record-versus-disk comparisons for packages, patches, models, FFmpeg, Phonon, totals and the
+    app.
 
 .DESCRIPTION
     Loaded by build/BundleManifest.ps1 after Write.ps1 and ahead of Assertions.ps1, which calls every
@@ -212,6 +213,64 @@ function Assert-BundleFfmpeg {
     $onDisk = @(Get-ChildItem -LiteralPath (Get-BundleFullPath -Release $Release -Relative $directory) -File -Force |
             ForEach-Object { $_.Name })
     Assert-BundleSet -Label "FFmpeg directory $directory" -Recorded @($tools | ForEach-Object { [string]$_.name }) -OnDisk @($onDisk | Sort-Object)
+}
+
+# The staged Phonon runtime re-hashed where it ships: the executable, every model file, the
+# catalog and each voice tensor it names, plus the directory sets and the path the executable
+# is recorded at. A stage that lost a tensor or gained one fails here by name.
+function Assert-BundlePhonon {
+    param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] $Manifest)
+
+    $phonon = $Manifest.phonon
+    if ($null -eq $phonon) { throw 'the bundle manifest records no Phonon stage.' }
+    if ([string]::IsNullOrWhiteSpace([string]$phonon.version)) {
+        throw 'the bundle manifest records no Phonon version.'
+    }
+    if ([string]::IsNullOrWhiteSpace([string]$phonon.reported_version)) {
+        throw 'the bundle manifest records no Phonon reported_version.'
+    }
+    $directory = [string]$phonon.directory
+    $executable = $phonon.executable
+    if ($null -eq $executable) { throw 'the bundle manifest records no Phonon executable.' }
+    $expectedExecutable = "$directory/$([string]$executable.name)"
+    if ([string]$executable.path -ne $expectedExecutable) {
+        throw "the bundle manifest records the Phonon executable at $($executable.path); the stage puts it at $expectedExecutable."
+    }
+    Assert-BundleFileRecord -Release $Release -Record $executable -Label 'Phonon executable' | Out-Null
+
+    $model = $phonon.model
+    if ($null -eq $model) { throw 'the bundle manifest records no Phonon model.' }
+    $modelDirectory = [string]$model.directory
+    $modelFiles = @($model.files)
+    if ($modelFiles.Count -lt 1) { throw 'the bundle manifest records no Phonon model files.' }
+    foreach ($file in $modelFiles) {
+        Assert-BundleFileRecord -Release $Release -Record $file -Label 'Phonon model file' | Out-Null
+    }
+    $onDiskModel = @(Get-ChildItem -LiteralPath (Get-BundleFullPath -Release $Release -Relative $modelDirectory) -File -Force |
+            ForEach-Object { $_.Name })
+    $recordedModel = @($modelFiles | ForEach-Object { [System.IO.Path]::GetFileName([string]$_.path) })
+    Assert-BundleSet -Label "Phonon model directory $modelDirectory" -Recorded $recordedModel -OnDisk @($onDiskModel | Sort-Object)
+
+    $catalog = $phonon.catalog
+    if ($null -eq $catalog) { throw 'the bundle manifest records no Phonon catalog.' }
+    Assert-BundleFileRecord -Release $Release -Record $catalog -Label 'Phonon catalog' | Out-Null
+    $voices = @($catalog.voices)
+    if ($voices.Count -lt 1) { throw 'the bundle manifest records no Phonon voices.' }
+    $voiceNames = [System.Collections.Generic.List[string]]::new()
+    foreach ($voice in $voices) {
+        if ([string]::IsNullOrWhiteSpace([string]$voice.voice_id)) {
+            throw "the bundle manifest records a Phonon voice at $($voice.path) with no voice_id."
+        }
+        Assert-BundleFileRecord -Release $Release -Record $voice -Label "Phonon voice '$($voice.voice_id)'" | Out-Null
+        $voiceNames.Add([System.IO.Path]::GetFileName([string]$voice.path))
+    }
+    $voicesDirectory = [string]$catalog.directory
+    if ([string]::IsNullOrWhiteSpace($voicesDirectory)) {
+        throw 'the bundle manifest records no Phonon voices directory.'
+    }
+    $onDiskVoices = @(Get-ChildItem -LiteralPath (Get-BundleFullPath -Release $Release -Relative $voicesDirectory) -File -Force |
+            ForEach-Object { $_.Name })
+    Assert-BundleSet -Label "Phonon voices directory $voicesDirectory" -Recorded @($voiceNames) -OnDisk @($onDiskVoices | Sort-Object)
 }
 
 # The recorded tree totals must equal a fresh walk: this is the one check that catches drift

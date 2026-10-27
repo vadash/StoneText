@@ -10,7 +10,7 @@ Run every one from the repository root, under `pwsh` (PowerShell 7.4 or later). 
 | --- | --- | --- |
 | `build/Invoke-Checks.ps1 -Mode Verify` | self-tests, then restore, build, `dotnet format --verify-no-changes`, PowerShell format and lint, the source-size gate, the fast test tier, and the line-count report | ~2 min (measured 106 s) |
 | `build/Invoke-Checks.ps1 -Mode Verify -Slow` | the same, then the slow tier | +8 test files |
-| `build/Invoke-Checks.ps1 -Mode Publish` | self-contained `win-x64` publish, worker runtimes, FFmpeg, bundle manifest, then re-verify every number | 167–203 s |
+| `build/Invoke-Checks.ps1 -Mode Publish` | self-contained `win-x64` publish, worker runtimes, FFmpeg, Phonon, bundle manifest, then re-verify every number | 124–203 s |
 | `build/Invoke-WorkerBundle.ps1` | re-derive `build/worker-manifest.json` from its pins | ~90 s |
 | `build/smoke/Invoke-DesktopSmoke.ps1 -ListScenarios` | list smoke scenarios | instant |
 | `build/smoke/Invoke-DesktopSmoke.ps1 -Scenario <Name\|All>` | run smoke scenarios; see [smoke.md](smoke.md) | per scenario |
@@ -39,15 +39,15 @@ Every child starts through `build/ProcessRunner.ps1` with a finite positive wall
 
 ## Adding a self-test
 
-`Invoke-Checks.ps1 -Mode Verify` runs sixteen named self-tests before restore: the process-tree runner, build clear, build harness, build parts loader, evidence recorder, UIA driver, the verdict suite and its self-test, the scenario registry, the worker-runtime rail, the worker bundle, the FFmpeg bundle, the bundle manifest, the containment probe, the line-count report, and the source-size thresholds.
+`Invoke-Checks.ps1 -Mode Verify` runs seventeen named self-tests before restore: the process-tree runner, build clear, build harness, build parts loader, evidence recorder, UIA driver, the verdict suite and its self-test, the scenario registry, the worker-runtime rail, the worker bundle, the FFmpeg bundle, the Phonon bundle, the bundle manifest, the containment probe, the line-count report, and the source-size thresholds.
 
-A seventeenth runs after the PSSA import rather than with the others, because the formatter and the linter both resolve their rules from the pin: `Invoke-HookSelfTest` proves the pre-commit gate's rejections — an unformatted file, a stray byte-order mark, a lint finding, an oversized staged blob, and a partially staged file whose unstaged half must survive.
+An eighteenth runs after the PSSA import rather than with the others, because the formatter and the linter both resolve their rules from the pin: `Invoke-HookSelfTest` proves the pre-commit gate's rejections — an unformatted file, a stray byte-order mark, a lint finding, an oversized staged blob, and a partially staged file whose unstaged half must survive.
 
 A new guard belongs in that block: write `Invoke-<Thing>SelfTest` in its module, call it beside the others, and prove the rejection that guard exists to make, one per defect class.
 
 ## Pinned facts
 
-Doctrine, not discovery: versions, hashes, pins, and thresholds live in the build records and the manifest — `build/publish.json`, `build/worker-manifest.json`, `build/ffmpeg-manifest.json`, `build/WorkerRuntimes.ps1`, `build/pip-booknlp-constraints.txt`. Read the record; never restate the number in prose. Every number in `bundle-manifest.json` is computed by hashing the release's own bytes at write time, and `build/BundleManifest.ps1` re-verifies every section in the same run, so a record that disagrees with the release fails the publish instead of shipping.
+Doctrine, not discovery: versions, hashes, pins, and thresholds live in the build records and the manifest — `build/publish.json`, `build/worker-manifest.json`, `build/ffmpeg-manifest.json`, `build/phonon-manifest.json`, `build/WorkerRuntimes.ps1`, `build/pip-booknlp-constraints.txt`. Read the record; never restate the number in prose. Every number in `bundle-manifest.json` is computed by hashing the release's own bytes at write time, and `build/BundleManifest.ps1` re-verifies every section in the same run, so a record that disagrees with the release fails the publish instead of shipping.
 
 Two record formats matter when you touch them: the layout table (`Get-BundleRequiredLayoutElements`) feeds both the writer and `Assert-BundleLayout`, so the record and the verifier cannot describe two layouts; and a manifest written before a section existed is a named failure telling you to re-publish, never a crash.
 

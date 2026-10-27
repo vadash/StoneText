@@ -10,7 +10,7 @@
 #>
 
 # Builds the complete manifest object from the release's own files. Every hash in the result
-# was computed by reading the release a moment ago; the three inputs supply only which paths
+# was computed by reading the release a moment ago; the four inputs supply only which paths
 # and which versions the build intended.
 function New-BundleManifest {
     param(
@@ -18,6 +18,7 @@ function New-BundleManifest {
         [Parameter(Mandatory)] [string]$PublishManifestPath,
         [Parameter(Mandatory)] [string]$WorkerManifestPath,
         [Parameter(Mandatory)] [string]$FfmpegManifestPath,
+        [Parameter(Mandatory)] [string]$PhononManifestPath,
         [Parameter(Mandatory)] [string]$SdkVersion
     )
 
@@ -25,6 +26,7 @@ function New-BundleManifest {
     $publishPin = Get-Content -LiteralPath $PublishManifestPath -Raw | ConvertFrom-Json
     $workerManifest = Get-Content -LiteralPath $WorkerManifestPath -Raw | ConvertFrom-Json
     $ffmpegPin = Get-Content -LiteralPath $FfmpegManifestPath -Raw | ConvertFrom-Json
+    $phononPin = Get-Content -LiteralPath $PhononManifestPath -Raw | ConvertFrom-Json
 
     $pins = @($workerManifest.pins)
     $interpreters = @(Get-BundleInterpreterSection -Release $Release -WorkerManifest $workerManifest)
@@ -42,6 +44,7 @@ function New-BundleManifest {
         patches        = @(Get-BundlePatchSection -Release $Release -WorkerManifest $workerManifest)
         models         = Get-BundleModelsSection -Release $Release -WorkerManifest $workerManifest
         ffmpeg         = Get-BundleFfmpegSection -Release $Release -FfmpegPin $ffmpegPin
+        phonon         = Get-BundlePhononSection -Release $Release -PhononPin $phononPin
         bundle         = Get-BundleTotals -Release $Release
         pins           = [ordered]@{ count = $pins.Count; source = 'worker-manifest.json' }
     }
@@ -55,13 +58,14 @@ function Write-BundleManifest {
         [Parameter(Mandatory)] [string]$PublishManifestPath,
         [Parameter(Mandatory)] [string]$WorkerManifestPath,
         [Parameter(Mandatory)] [string]$FfmpegManifestPath,
+        [Parameter(Mandatory)] [string]$PhononManifestPath,
         [Parameter(Mandatory)] [string]$OutputPath,
         [Parameter(Mandatory)] [string]$SdkVersion
     )
 
     $document = New-BundleManifest -Release $Release -PublishManifestPath $PublishManifestPath `
         -WorkerManifestPath $WorkerManifestPath -FfmpegManifestPath $FfmpegManifestPath `
-        -SdkVersion $SdkVersion
+        -PhononManifestPath $PhononManifestPath -SdkVersion $SdkVersion
 
     $json = $document | ConvertTo-Json -Depth 12
     $parent = Split-Path -Parent $OutputPath

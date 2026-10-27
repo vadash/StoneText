@@ -48,6 +48,15 @@ function Invoke-BundleManifestSelfTest {
     New-FixtureFile 'StoneText.runtimeconfig.json' ('{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.13"}]}}')
     New-FixtureFile 'config.json' '{ "schema_version": 2, "data_root": "" }'
     New-FixtureFile 'models/huggingface/hub/models--fixture--bert/refs/main' 'abc123'
+    # The staged Phonon runtime: one tool, one model file, and a catalog naming its two tensors.
+    foreach ($path in @('runtime/phonon/ptts.exe', 'runtime/phonon/model/model.q8.gguf',
+            'runtime/phonon/voices/fixture_a.safetensors', 'runtime/phonon/voices/fixture_b.safetensors')) {
+        New-FixtureFile $path
+    }
+    New-FixtureFile 'runtime/phonon/voices.jsonl' (@(
+            '{"voice_id":"fixture_a","filename":"voices/fixture_a.safetensors"}'
+            '{"voice_id":"fixture_b","filename":"voices/fixture_b.safetensors"}'
+        ) -join "`n")
     $packageMaps = @{}
     foreach ($name in @('booknlp', 'edge')) {
         $packages = "runtime/$name/packages"
@@ -67,7 +76,17 @@ function Invoke-BundleManifestSelfTest {
     $documents = @{
         'publish.json'         = @{ sdkVersion = '10.0.303'; runtimeVersion = '10.0.13'; runtimeIdentifier = 'win-x64'; configuration = 'Release' }
         'ffmpeg-manifest.json' = @{ version = 'fixture'; staged_path = 'runtime/ffmpeg'; required_encoder = 'libopus'
-            tools = @(@{ name = 'ffmpeg.exe' }, @{ name = 'ffprobe.exe' }) 
+            tools = @(@{ name = 'ffmpeg.exe' }, @{ name = 'ffprobe.exe' })
+        }
+        'phonon-manifest.json' = @{ version = 'fixture-0.0.0'; reported_version = 'ptts 0.0.0'; staged_path = 'runtime/phonon'
+            tools   = @(@{ name = 'ptts.exe' })
+            model   = @{ directory = 'model'; files = @(@{ name = 'model.q8.gguf' }) }
+            catalog = @{ name = 'voices.jsonl'; directory = 'voices'
+                voices = @(
+                    @{ voice_id = 'fixture_a'; filename = 'voices/fixture_a.safetensors' }
+                    @{ voice_id = 'fixture_b'; filename = 'voices/fixture_b.safetensors' }
+                )
+            }
         }
         'worker-manifest.json' = [ordered]@{
             interpreter = @{ pythonExePath = 'runtime/booknlp/python.exe'; pthPath = 'runtime/booknlp/python312._pth' }
@@ -85,6 +104,7 @@ function Invoke-BundleManifestSelfTest {
     $manifestPath = Join-Path $release 'bundle-manifest.json'
     $null = Write-BundleManifest -Release $release -PublishManifestPath (Join-Path $root 'publish.json') `
         -WorkerManifestPath (Join-Path $root 'worker-manifest.json') -FfmpegManifestPath (Join-Path $root 'ffmpeg-manifest.json') `
+        -PhononManifestPath (Join-Path $root 'phonon-manifest.json') `
         -OutputPath $manifestPath -SdkVersion '10.0.303'
     Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null
 
@@ -92,6 +112,8 @@ function Invoke-BundleManifestSelfTest {
     $checkpointBytes = [System.IO.File]::ReadAllBytes($checkpointFull)
     $pycache = Join-Path $release 'runtime/edge/packages/fixturepkg/__pycache__'
     $depsFull = Join-Path $release 'StoneText.deps.json'
+    $voiceFull = Join-Path $release 'runtime/phonon/voices/fixture_a.safetensors'
+    $voiceBytes = [System.IO.File]::ReadAllBytes($voiceFull)
     $mutations = @(
         @{ name = 'flipped byte in a pinned file'; needles = @('sha256', $checkpoint)
             apply  = { $copy = [byte[]]$checkpointBytes.Clone(); $copy[0] = $copy[0] -bxor 0xFF; [System.IO.File]::WriteAllBytes($checkpointFull, $copy) }
@@ -108,6 +130,10 @@ function Invoke-BundleManifestSelfTest {
         @{ name = 'wrong layout kind'; needles = @('holds a directory there', 'StoneText.deps.json')
             apply  = { Remove-Item -LiteralPath $depsFull -Force; New-Item -ItemType Directory -Force -Path $depsFull | Out-Null }
             revert = { Remove-Item -LiteralPath $depsFull -Recurse -Force; [System.IO.File]::WriteAllText($depsFull, 'fixture', $utf8) } 
+        }
+        @{ name = 'deleted Phonon voice tensor'; needles = @('missing', 'fixture_a.safetensors')
+            apply  = { Remove-Item -LiteralPath $voiceFull -Force }
+            revert = { [System.IO.File]::WriteAllBytes($voiceFull, $voiceBytes) } 
         }
     )
     foreach ($mutation in $mutations) {
