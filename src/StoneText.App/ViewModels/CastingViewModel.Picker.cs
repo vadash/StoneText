@@ -112,6 +112,13 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         BookSnapshot book = _workflow.ReadSnapshot();
         if (!book.IsCastEditable || !row.IsAvailable || !book.HasImport)
             return;
+        ITtsProvider? provider = _providers.Resolve(row.Reference.Provider);
+        if (provider is null)
+        {
+            _marshal(() => PreviewFailed?.Invoke(
+                $"Voice preview failed: no provider is wired for '{row.Reference.Provider}'."));
+            return;
+        }
         StopPreview();
         int generation = ++_previewGeneration;
         string destination = book.PreviewFile(generation, row.VoiceId);
@@ -121,7 +128,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         try
         {
             await Task.Run(
-                () => _provider.Synthesize(request, TtsSynthesisSettings.Default, cancellation.Token),
+                () => provider.Synthesize(request, TtsSynthesisSettings.Default, cancellation.Token),
                 cancellation.Token).ConfigureAwait(true);
         }
         catch (OperationCanceledException)

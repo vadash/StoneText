@@ -74,11 +74,12 @@ public sealed class CastRolePickerTests
             .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
             .Build(caseDirectory, fileName);
 
-    private static BookWorkflow AnalyzedWorkflow(string caseDirectory, ITtsProvider? edge = null)
+    private static BookWorkflow AnalyzedWorkflow(string caseDirectory, TtsProviderRegistry? providers = null)
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"), FixtureAnalyze, edge);
+        var workflow = new BookWorkflow(
+            dataRoot, () => Guid.NewGuid().ToString("D"), FixtureAnalyze, providers);
         workflow.Import(MergeEpub(caseDirectory));
         workflow.Analyze();
         return workflow;
@@ -99,8 +100,8 @@ public sealed class CastRolePickerTests
     public void Role_rows_lead_with_narrator_and_unknown_speaker_then_separated_characters()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-role-rows");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new EdgeProvider(FixtureOptions("catalog-ok")));
-        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
 
         Assert.Equal(
             [
@@ -133,8 +134,8 @@ public sealed class CastRolePickerTests
     public async Task The_picker_offers_US_and_UK_voices_by_default_and_broadening_enables_unknown_accents()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-accent-filter");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new EdgeProvider(FixtureOptions("catalog-ok")));
-        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
 
         await casting.RefreshAsync();
 
@@ -161,8 +162,8 @@ public sealed class CastRolePickerTests
     public async Task A_metadata_unknown_gender_voice_is_selectable_and_counts_toward_readiness()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-unknown-gender");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new EdgeProvider(FixtureOptions("catalog-ok")));
-        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
         await casting.RefreshAsync();
         casting.IsOtherAccentsEnabled = true;
         int problemsBefore = workflow.ReadSnapshot().Cast.Readiness.Problems.Count;
@@ -181,8 +182,8 @@ public sealed class CastRolePickerTests
     public async Task A_reserved_voice_is_crossed_out_in_other_pickers_and_kept_by_its_owner()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-reserved");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new EdgeProvider(FixtureOptions("catalog-ok")));
-        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
         await casting.RefreshAsync();
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");
         Assert.Equal(Aria, workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice);
@@ -212,8 +213,8 @@ public sealed class CastRolePickerTests
     public async Task Manual_picks_alone_flip_readiness_complete_and_partial_names_exactly_missing_roles()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-readiness");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new EdgeProvider(FixtureOptions("catalog-ok")));
-        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
         await casting.RefreshAsync();
         casting.IsOtherAccentsEnabled = true;
 
@@ -248,8 +249,8 @@ public sealed class CastRolePickerTests
     public async Task Narrowing_the_filter_keeps_an_out_of_filter_saved_choice_selected_and_counting()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-narrow-filter");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new EdgeProvider(FixtureOptions("catalog-ok")));
-        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
         await casting.RefreshAsync();
         casting.IsOtherAccentsEnabled = true;
         casting.SelectedRow = Row(casting, "en-AU-NatashaNeural");
@@ -274,8 +275,8 @@ public sealed class CastRolePickerTests
         var scripted = new ScriptedCatalog(
             new EdgeProvider(FixtureOptions("catalog-ok")),
             new EdgeProvider(FixtureOptions("catalog-outage")));
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, scripted);
-        var casting = new CastingViewModel(workflow, scripted, MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(scripted));
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(scripted), MarshalInline, new NeverPlayer());
         await casting.RefreshAsync();
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");
         casting.SelectedRoleRow = casting.RoleRows[1];
@@ -299,8 +300,8 @@ public sealed class CastRolePickerTests
     public async Task A_preference_edit_leaves_the_assignment_untouched()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-preference");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new EdgeProvider(FixtureOptions("catalog-ok")));
-        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
         await casting.RefreshAsync();
         CastRoleRowViewModel tom = RoleRow(casting, CastRoleKind.Character, "3");
         // The editor starts from the workflow's evidence suggestion.
@@ -324,10 +325,10 @@ public sealed class CastRolePickerTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"), FixtureAnalyze,
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.Import(MergeEpub(caseDirectory, "first.epub"));
         workflow.Analyze();
-        var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
         await casting.RefreshAsync();
         casting.IsOtherAccentsEnabled = true;
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");

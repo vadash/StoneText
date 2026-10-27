@@ -72,7 +72,7 @@ internal sealed class ReadyWorkflow
                 analyzeRan?.Invoke();
                 throw new InvalidOperationException("An interrupted conversion must resume without analysis.");
             },
-            provider,
+            new TtsProviderRegistry(provider),
             outputPolicy,
             requestedConcurrency,
             identitySource,
@@ -105,7 +105,7 @@ internal sealed class ReadyWorkflow
                 analyzeRan?.Invoke();
                 return canned!;
             },
-            provider,
+            new TtsProviderRegistry(provider),
             outputPolicy,
             requestedConcurrency,
             identitySource,

@@ -41,7 +41,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         [VoiceGender.Male, VoiceGender.Female, VoiceGender.Unknown];
 
     private readonly BookWorkflow _workflow;
-    private readonly ITtsProvider _provider;
+    private readonly TtsProviderRegistry _providers;
     private readonly Action<Action> _marshal;
     private readonly IPreviewPlayer _player;
     private readonly Dispatcher _dispatcher;
@@ -72,12 +72,12 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     public CastingViewModel(
         BookWorkflow workflow,
-        ITtsProvider provider,
+        TtsProviderRegistry providers,
         Action<Action> marshal,
         IPreviewPlayer player)
     {
         _workflow = workflow;
-        _provider = provider;
+        _providers = providers;
         _marshal = marshal;
         _player = player;
         _dispatcher = Dispatcher.CurrentDispatcher;

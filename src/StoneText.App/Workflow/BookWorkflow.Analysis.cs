@@ -14,11 +14,25 @@ public sealed partial class BookWorkflow
 {
     private CatalogRefreshResult RefreshCatalogCore(CancellationToken cancellation)
     {
-        ITtsProvider provider = _edge
-            ?? throw new InvalidOperationException("No Edge provider is wired into the workflow for catalog refresh.");
+        if (_providers.Providers.Count == 0)
+            throw new InvalidOperationException("No speech provider is wired into the workflow for catalog refresh.");
         try
         {
-            TtsCatalogResult fresh = provider.Catalog(cancellation);
+            // Every held provider's catalog is read in registry order, which is not a preference:
+            // the published catalog is their concatenation, so no voice is dropped and none wins.
+            var records = new List<VoiceCatalogRecord>();
+            var revisions = new List<string>();
+            DateTimeOffset retrievedAt = DateTimeOffset.MinValue;
+            foreach (ITtsProvider provider in _providers.Providers)
+            {
+                TtsCatalogResult catalog = provider.Catalog(cancellation);
+                records.AddRange(catalog.Records);
+                if (catalog.SourceRevision.Length > 0 && !revisions.Contains(catalog.SourceRevision, StringComparer.Ordinal))
+                    revisions.Add(catalog.SourceRevision);
+                if (catalog.RetrievedAt > retrievedAt)
+                    retrievedAt = catalog.RetrievedAt;
+            }
+            var fresh = new TtsCatalogResult(records, string.Join("+", revisions), retrievedAt);
             lock (_bookGate)
                 _catalog = fresh;
             return new CatalogRefreshResult(CatalogRefreshOutcome.Fresh, null);

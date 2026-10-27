@@ -348,7 +348,8 @@ public sealed class SynthesisRunTests
         });
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory, provider, requestedConcurrency: 1, identitySource: () => current!);
-        current = SynthesisIdentity.Capture(ready.Workflow.ReadSnapshot().Catalog, provider: null, requestedConcurrency: 1);
+        current = SynthesisIdentity.Capture(
+            ready.Workflow.ReadSnapshot().Catalog, TtsProviderRegistry.Empty, requestedConcurrency: 1);
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));

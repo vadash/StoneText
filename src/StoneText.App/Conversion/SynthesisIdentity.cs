@@ -27,13 +27,14 @@ internal sealed record SynthesisIdentity(
     /// <summary>
     /// Captures the identity the run must hold. The package revision comes from the live catalog
     /// and the runtime revision from the worker bundle manifest; both read "unpublished" when the
-    /// corresponding artifact is absent, never a guessed value.
+    /// corresponding artifact is absent, never a guessed value. Capacity comes from the smallest
+    /// width the held providers report; an empty registry has no provider to bound the width, so
+    /// the requested width stands, and nothing can be synthesized in that case.
     /// </summary>
     public static SynthesisIdentity Capture(
-        TtsCatalogResult? catalog, ITtsProvider? provider, int requestedConcurrency)
+        TtsCatalogResult? catalog, TtsProviderRegistry providers, int requestedConcurrency)
     {
-        int capacity = provider?.Describe().UsableConcurrency
-            ?? Math.Min(requestedConcurrency, EdgeProvider.MaxUsableConcurrency);
+        int capacity = providers.UsableConcurrency ?? requestedConcurrency;
         return new SynthesisIdentity(
             EdgeProviderId,
             EdgeProvider.ChunkLimitCharacters,

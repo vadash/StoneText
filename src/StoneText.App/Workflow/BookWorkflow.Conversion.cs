@@ -45,8 +45,8 @@ public sealed partial class BookWorkflow
                 "The cast is not ready to convert: "
                 + string.Join(" ", readiness.Problems.Select(problem => problem.Reason)));
         }
-        ITtsProvider provider = _edge
-            ?? throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
+        if (_providers.Providers.Count == 0)
+            throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
 
         ConversionWorkspace.ConversionRunScope scope = _workspace.BeginConversionRun();
         try
@@ -110,7 +110,7 @@ public sealed partial class BookWorkflow
                 SeededChunks: [],
                 SeededEntries: [],
                 SeededParts: [],
-                SynthesisProvider: provider,
+                Synthesize: true,
                 EffectiveConcurrency: effectiveConcurrency,
                 ConcurrencyCapped: concurrencyCapped,
                 RunCancellation: runCancellation,
@@ -173,8 +173,8 @@ public sealed partial class BookWorkflow
         }
         if (offered.Pair is null)
             throw new InvalidOperationException("No unfinished conversion is available to resume.");
-        ITtsProvider provider = _edge
-            ?? throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
+        if (_providers.Providers.Count == 0)
+            throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
 
         ConversionWorkspace.ConversionRunScope scope = _workspace.BeginConversionRun();
         try
@@ -201,8 +201,7 @@ public sealed partial class BookWorkflow
                 TotalChunks = chunks.Length,
             });
 
-            int providerCapacity = _edge?.Describe().UsableConcurrency
-                ?? Math.Min(_requestedConcurrency, EdgeProvider.MaxUsableConcurrency);
+            int providerCapacity = _providers.UsableConcurrency ?? _requestedConcurrency;
             SynthesisIdentity frozen = SnapshotIdentity(record.Snapshot, providerCapacity);
             bool needsSynthesis = remaining.Length > 0;
             int effectiveConcurrency;
@@ -276,7 +275,7 @@ public sealed partial class BookWorkflow
                 SeededChunks: validation.Committed,
                 SeededEntries: validation.Entries,
                 SeededParts: recordedParts,
-                SynthesisProvider: needsSynthesis ? provider : null,
+                Synthesize: needsSynthesis,
                 EffectiveConcurrency: effectiveConcurrency,
                 ConcurrencyCapped: concurrencyCapped,
                 RunCancellation: runCancellation,

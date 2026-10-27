@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using StoneText.App.Conversion;
 using StoneText.App.Tests.Conversion;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -27,7 +28,7 @@ public sealed class CastSnapshotRaceTests
         var provider = new ScriptedProvider(
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
-        var model = new MainWindowViewModel(ready.Workflow, provider, MarshalInline);
+        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline);
         return (ready, model, provider);
     }
 

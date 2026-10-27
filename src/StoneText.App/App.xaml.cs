@@ -2,6 +2,7 @@ using System.Windows;
 using StoneText.App.Bootstrap;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Workflow;
 
 namespace StoneText.App;
@@ -35,17 +36,21 @@ public partial class App : Application
             ConfiguredConcurrency = _bootstrap.Config.EdgeConcurrency,
         });
 
+        // The provider set is assembled once here and handed to both the workflow and the window,
+        // so the workflow and the casting previews resolve the same providers by their ids.
+        var providers = new TtsProviderRegistry(edgeProvider);
+
         // The policy is created once here and frozen into the conversion checkpoint, so later
         // slices never re-read configuration.
         var outputPolicy = OutputPolicy.Create(
             _bootstrap.Config.ExportBitrateBps, _bootstrap.Config.ExportCompressionLevel);
         var workflow = new BookWorkflow(
             _bootstrap.Config.DataRoot,
-            edgeProvider,
+            providers,
             outputPolicy,
             _bootstrap.Config.EdgeConcurrency,
             _bootstrap.Config.ExportConcurrency);
-        var window = new MainWindow(workflow, edgeProvider);
+        var window = new MainWindow(workflow, providers);
         window.Show();
     }
 

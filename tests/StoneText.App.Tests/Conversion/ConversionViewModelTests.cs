@@ -36,7 +36,7 @@ public sealed class ConversionViewModelTests
             synthesize ?? ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory, provider, requestedConcurrency: requestedConcurrency, assignVoices: assignVoices);
-        var model = new MainWindowViewModel(ready.Workflow, provider, MarshalInline);
+        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline);
         return (ready.Workflow, model, provider);
     }
 
@@ -143,7 +143,7 @@ public sealed class ConversionViewModelTests
                 request, settings, CancellationToken.None);
         });
         BookWorkflow locked = ReadyWorkflow.Open(ready.DataRoot, lockedProvider, requestedConcurrency: 1);
-        var lockedModel = new MainWindowViewModel(locked, lockedProvider, MarshalInline);
+        var lockedModel = new MainWindowViewModel(locked, new TtsProviderRegistry(lockedProvider), MarshalInline);
         Task run = lockedModel.ResumeConversionAsync();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
 
@@ -338,7 +338,7 @@ public sealed class ConversionViewModelTests
         var provider = new ScriptedProvider(
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider);
-        var model = new MainWindowViewModel(workflow, provider, MarshalInline);
+        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline);
 
         Assert.True(model.IsRecoveryOffered);
         Assert.Equal(
@@ -388,7 +388,7 @@ public sealed class ConversionViewModelTests
             ConversionTestSupport.CatalogFor(ReadyBook.UnknownVoice, ReadyBook.TomVoice),
             ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider);
-        var model = new MainWindowViewModel(workflow, provider, MarshalInline);
+        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline);
         var failures = new List<string>();
         model.ConversionFailed += failures.Add;
 
@@ -446,7 +446,7 @@ public sealed class ConversionViewModelTests
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
         });
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider, requestedConcurrency: 1);
-        var model = new MainWindowViewModel(workflow, provider, MarshalInline);
+        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline);
 
         Task run = model.ResumeConversionAsync();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(20));

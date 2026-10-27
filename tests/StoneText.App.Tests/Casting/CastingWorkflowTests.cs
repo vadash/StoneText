@@ -26,7 +26,8 @@ public sealed class CastingWorkflowTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = new BookWorkflow(dataRoot, () => "55555555-5555-5555-5555-555555555555",
-            (_, _, _) => throw new InvalidOperationException("the casting slice never runs the analysis"), edge);
+            (_, _, _) => throw new InvalidOperationException("the casting slice never runs the analysis"),
+            new TtsProviderRegistry(edge));
         string epub = EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
             .Build(caseDirectory, "casting.epub");
@@ -74,7 +75,7 @@ public sealed class CastingWorkflowTests
             synth: new EdgeProvider(FixtureOptions("synthesize-ok")));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, recording);
         var player = new StubPlayer();
-        var casting = new CastingViewModel(workflow, recording, MarshalInline, player);
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(recording), MarshalInline, player);
 
         await casting.RefreshAsync();
         CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
@@ -109,7 +110,7 @@ public sealed class CastingWorkflowTests
                 rest: new EdgeProvider(FixtureOptions("synthesize-ok"))));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, recording);
         var player = new StubPlayer();
-        var casting = new CastingViewModel(workflow, recording, MarshalInline, player);
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(recording), MarshalInline, player);
 
         await casting.RefreshAsync();
         CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
@@ -146,7 +147,7 @@ public sealed class CastingWorkflowTests
             synth: new EdgeProvider(FixtureOptions("synthesize-ok")));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, gated);
         var player = new StubPlayer();
-        var casting = new CastingViewModel(workflow, gated, MarshalInline, player);
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(gated), MarshalInline, player);
 
         await casting.RefreshAsync();
         CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
@@ -181,7 +182,7 @@ public sealed class CastingWorkflowTests
         // workflow's, so retention follows them.
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], new VoiceReference("edge", voiceId));
         var player = new StubPlayer();
-        var casting = new CastingViewModel(workflow, provider, MarshalInline, player);
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, player);
 
         await casting.RefreshAsync();
 
@@ -206,7 +207,7 @@ public sealed class CastingWorkflowTests
             new EdgeProvider(FixtureOptions("catalog-ok")),
             new EdgeProvider(FixtureOptions("catalog-outage")));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, switching);
-        var casting = new CastingViewModel(workflow, switching, MarshalInline, player);
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(switching), MarshalInline, player);
 
         await casting.RefreshAsync();
         Assert.False(casting.IsStale);
@@ -228,7 +229,7 @@ public sealed class CastingWorkflowTests
         var player = new StubPlayer();
         var provider = new EdgeProvider(FixtureOptions("catalog-outage"));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
-        var casting = new CastingViewModel(workflow, provider, MarshalInline, player);
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, player);
         string? failure = null;
         casting.RefreshFailed += message => failure = message;
 
@@ -252,7 +253,7 @@ public sealed class CastingWorkflowTests
         var provider = new EdgeProvider(FixtureOptions("catalog-ok"));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         var player = new StubPlayer();
-        var casting = new CastingViewModel(workflow, provider, MarshalInline, player);
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, player);
 
         await casting.RefreshAsync();
         // The unknown-accent voices are behind the explicit broadening; grouping is over every

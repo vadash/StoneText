@@ -30,7 +30,7 @@ public sealed partial class BookWorkflow
             IReadOnlyList<CommittedChunk> seededChunks,
             IReadOnlyList<RecoveryChunk> seededEntries,
             IReadOnlyList<RecoveryPart> seededParts,
-            ITtsProvider? synthesisProvider,
+            bool synthesize,
             int effectiveConcurrency,
             bool concurrencyCapped,
             CancellationTokenSource runCancellation,
@@ -41,7 +41,7 @@ public sealed partial class BookWorkflow
         lock (_bookGate)
         {
             _conversionStatus = _conversionStatus with { TotalParts = plan.TotalParts, CompletedParts = 0 };
-            _conversionSynthesisSettled = synthesisProvider is null;
+            _conversionSynthesisSettled = !synthesize;
         }
         var recovery = new ConversionRecoveryLedger(
             tree.Recovery,
@@ -77,14 +77,14 @@ public sealed partial class BookWorkflow
             export.SeedCommitted(seededChunks);
 
             ConversionRun? run = null;
-            if (synthesisProvider is not null)
+            if (synthesize)
             {
                 Dictionary<string, VoiceReference> voices = snapshot.Assignments.ToDictionary(
                     assignment => assignment.Role,
                     assignment => new VoiceReference(assignment.Provider, assignment.VoiceId),
                     StringComparer.Ordinal);
                 run = new ConversionRun(
-                    synthesisProvider,
+                    _providers,
                     chunks,
                     voices,
                     tree,

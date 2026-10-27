@@ -136,12 +136,13 @@ public sealed partial class AutomaticCastingTests
     }
 
     private static BookWorkflow AnalyzedWorkflow(
-        string caseDirectory, string epubPath, string fixtureDirectory, ITtsProvider? edge = null)
+        string caseDirectory, string epubPath, string fixtureDirectory, TtsProviderRegistry? providers = null)
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = new BookWorkflow(dataRoot, () => "44444444-4444-4444-4444-444444444444",
-            (job, cancellation, progress) => FixtureAnalyze(job, progress, fixtureDirectory, cancellation), edge);
+            (job, cancellation, progress) => FixtureAnalyze(job, progress, fixtureDirectory, cancellation),
+            providers);
         workflow.Import(epubPath);
         workflow.Analyze();
         return workflow;

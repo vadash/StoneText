@@ -56,7 +56,7 @@ public sealed partial class BookWorkflow
     private readonly ConversionWorkspace _workspace;
     private readonly Func<string> _newConversionId;
     private readonly AnalyzeRun _analyzeRun;
-    private readonly ITtsProvider? _edge;
+    private readonly TtsProviderRegistry _providers;
     private readonly OutputPolicy _outputPolicy;
     private readonly int _requestedConcurrency;
     private readonly int _exportConcurrency;
@@ -108,8 +108,8 @@ public sealed partial class BookWorkflow
     private UnfinishedConversion? _unfinishedWork;
     private ConversionRecoveryOffer? _unfinishedOffer;
 
-    public BookWorkflow(string dataRoot, ITtsProvider edge)
-        : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, edge)
+    public BookWorkflow(string dataRoot, TtsProviderRegistry providers)
+        : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, providers)
     {
     }
 
@@ -122,7 +122,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     public BookWorkflow(
         string dataRoot,
-        ITtsProvider edge,
+        TtsProviderRegistry providers,
         OutputPolicy outputPolicy,
         int requestedConcurrency,
         int exportConcurrency)
@@ -130,7 +130,7 @@ public sealed partial class BookWorkflow
             dataRoot,
             () => Guid.NewGuid().ToString("D"),
             new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze,
-            edge,
+            providers,
             outputPolicy,
             requestedConcurrency,
             identitySource: null,
@@ -139,12 +139,12 @@ public sealed partial class BookWorkflow
     }
 
     internal BookWorkflow(string dataRoot)
-        : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, null)
+        : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, TtsProviderRegistry.Empty)
     {
     }
 
     internal BookWorkflow(string dataRoot, Func<string> newConversionId)
-        : this(dataRoot, newConversionId, new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, null)
+        : this(dataRoot, newConversionId, new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, TtsProviderRegistry.Empty)
     {
     }
 
@@ -152,7 +152,7 @@ public sealed partial class BookWorkflow
         string dataRoot,
         Func<string> newConversionId,
         AnalyzeRun analyzeRun,
-        ITtsProvider? edge = null,
+        TtsProviderRegistry? providers = null,
         OutputPolicy? outputPolicy = null,
         int requestedConcurrency = 2,
         Func<SynthesisIdentity>? identitySource = null,
@@ -162,14 +162,14 @@ public sealed partial class BookWorkflow
         _workspace = new ConversionWorkspace(dataRoot);
         _newConversionId = newConversionId;
         _analyzeRun = analyzeRun;
-        _edge = edge;
+        _providers = providers ?? TtsProviderRegistry.Empty;
         // The v1 defaults are the test and legacy values; the application passes configured ones.
         _outputPolicy = outputPolicy ?? OutputPolicy.Create(48000, 7);
         _requestedConcurrency = requestedConcurrency;
         _exportConcurrency = exportConcurrency;
         _exportEncoderFactory = exportEncoderFactory
             ?? (() => new BundledOpusPartEncoder(FfmpegTools.Resolve(AppContext.BaseDirectory)));
-        _identitySource = identitySource ?? (() => SynthesisIdentity.Capture(_catalog, _edge, _requestedConcurrency));
+        _identitySource = identitySource ?? (() => SynthesisIdentity.Capture(_catalog, _providers, _requestedConcurrency));
         _conversionStatus = IdleStatus();
         RefreshRecoveryOffers();
     }

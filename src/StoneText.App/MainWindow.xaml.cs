@@ -3,7 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Microsoft.Win32;
-using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
 
@@ -16,11 +16,11 @@ public partial class MainWindow : Window
     private bool _drainingConversionForClose;
     private bool _drainingAnalysisForClose;
 
-    public MainWindow(BookWorkflow workflow, EdgeProvider edgeProvider)
+    public MainWindow(BookWorkflow workflow, TtsProviderRegistry providers)
     {
         InitializeComponent();
         _workflow = workflow;
-        _model = new MainWindowViewModel(workflow, edgeProvider, action => Dispatcher.Invoke(action));
+        _model = new MainWindowViewModel(workflow, providers, action => Dispatcher.Invoke(action));
         _model.PickEpubPath = PickEpubPath;
         _model.ImportFailed += message =>
             MessageBox.Show(this, message, "StoneText", MessageBoxButton.OK, MessageBoxImage.Error);

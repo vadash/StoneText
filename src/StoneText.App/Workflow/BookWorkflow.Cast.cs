@@ -353,7 +353,7 @@ public sealed partial class BookWorkflow
         IReadOnlyList<CommittedChunk> SeededChunks,
         IReadOnlyList<RecoveryChunk> SeededEntries,
         IReadOnlyList<RecoveryPart> SeededParts,
-        ITtsProvider? SynthesisProvider,
+        bool Synthesize,
         int EffectiveConcurrency,
         bool ConcurrencyCapped,
         CancellationTokenSource RunCancellation,

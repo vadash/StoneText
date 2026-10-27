@@ -1,7 +1,5 @@
 using System.Diagnostics;
 using System.Text;
-using StoneText.App.Edge;
-using StoneText.App.Speech;
 using StoneText.App.Tests.Infrastructure;
 
 namespace StoneText.App.Tests.Fixtures;
@@ -211,30 +209,9 @@ internal static class WorkflowChildFixture
 
             private static void ImportLoop(string dataRoot, string epubPath, int count)
             {
-                var workflow = new BookWorkflow(dataRoot, new UnusedEdgeProvider());
+                var workflow = new BookWorkflow(dataRoot, new TtsProviderRegistry());
                 for (int index = 1; index <= count; index++)
                     workflow.Import(epubPath);
-            }
-
-            // Import-only child: Edge is never exercised, but the public workflow constructor
-            // still takes a provider. This one refuses loudly if a path ever reaches it.
-            private sealed class UnusedEdgeProvider : ITtsProvider
-            {
-                public TtsProviderDescription Describe() => new(
-                    EdgeProvider.ProviderId,
-                    OnlineRequired: true,
-                    EdgeProvider.ChunkLimitCharacters,
-                    UsableConcurrency: EdgeProvider.MaxUsableConcurrency,
-                    SupportedControls: [],
-                    Available: true,
-                    AvailabilityReason: null);
-
-                public TtsCatalogResult Catalog(CancellationToken cancellation) =>
-                    throw new NotSupportedException("The child import process does not use Edge.");
-
-                public TtsSynthesisResult Synthesize(
-                    TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation) =>
-                    throw new NotSupportedException("The child import process does not use Edge.");
             }
 
             // Runs one worker through the real client inside a fresh kill-on-close job, reports the

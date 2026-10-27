@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.Windows.Input;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
-using StoneText.App.Edge;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
@@ -23,11 +22,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private bool _importing;
     private ConversionWorkspace.AnalysisRunScope? _analysisRun;
 
-    public MainWindowViewModel(BookWorkflow workflow, ITtsProvider provider, Action<Action> marshal)
+    public MainWindowViewModel(BookWorkflow workflow, TtsProviderRegistry providers, Action<Action> marshal)
     {
         _workflow = workflow;
         _marshal = marshal;
-        Casting = new CastingViewModel(workflow, provider, marshal, new MediaPlayerPreviewPlayer());
+        Casting = new CastingViewModel(workflow, providers, marshal, new MediaPlayerPreviewPlayer());
         ImportCommand = new RelayCommand(
             () => _ = ImportAsync(), () => !_importing && CanImport);
         AnalyzeCommand = new RelayCommand(() => _ = AnalyzeAsync(), () => CanAnalyze);
@@ -88,17 +87,12 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private bool CanSettleRecovery => _workflow.ReadSnapshot() is { Unfinished: not null, ConversionInFlight: false };
 
     /// <summary>
-    /// Convenience wiring for hosts that never cast: the casting provider resolves to one whose
-    /// worker assets are missing, so every casting operation fails visibly through the normal
-    /// provider contract instead of silently pretending to work.
+    /// Convenience wiring for hosts that never cast: the registry holds no provider, so every
+    /// casting operation that needs one fails visibly through the normal provider contract instead
+    /// of silently pretending to work.
     /// </summary>
     public MainWindowViewModel(BookWorkflow workflow, Action<Action> marshal)
-        : this(workflow, new EdgeProvider(new EdgeProviderOptions
-        {
-            PythonExecutable = "",
-            WorkerScript = "",
-            WorkingDirectory = "",
-        }), marshal)
+        : this(workflow, TtsProviderRegistry.Empty, marshal)
     {
     }
 

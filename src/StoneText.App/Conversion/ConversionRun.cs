@@ -19,7 +19,7 @@ internal sealed record CommittedChunk(SynthesisChunk Chunk, string RelativeNativ
 /// </summary>
 internal sealed class ConversionRun
 {
-    private readonly ITtsProvider _provider;
+    private readonly TtsProviderRegistry _providers;
     private readonly IReadOnlyList<SynthesisChunk> _chunks;
     private readonly IReadOnlyDictionary<string, VoiceReference> _voices;
     private readonly ConversionWorkTree _tree;
@@ -38,7 +38,7 @@ internal sealed class ConversionRun
     private int _next = -1;
 
     public ConversionRun(
-        ITtsProvider provider,
+        TtsProviderRegistry providers,
         IReadOnlyList<SynthesisChunk> chunks,
         IReadOnlyDictionary<string, VoiceReference> voices,
         ConversionWorkTree tree,
@@ -49,7 +49,7 @@ internal sealed class ConversionRun
         CancellationTokenSource cancellation,
         Action<CommittedChunk>? committed = null)
     {
-        _provider = provider;
+        _providers = providers;
         _chunks = chunks;
         _voices = voices;
         _tree = tree;
@@ -134,9 +134,17 @@ internal sealed class ConversionRun
             string destination = AtomicFile.TemporarySibling(_tree.NativeAudioTemporary(chunk.ChunkId));
             try
             {
+                VoiceReference voice = VoiceFor(chunk);
+                ITtsProvider provider = _providers.Resolve(voice.Provider)
+                    ?? throw new ConversionFailedException(
+                        ConversionStage.Synthesis,
+                        $"No provider is wired for the voice {voice.VoiceId} ({voice.Provider}).",
+                        chunk.Index,
+                        chunk.ChunkId,
+                        chunk.Role);
                 using var requestCancellation = CancellationTokenSource.CreateLinkedTokenSource(_cancellation.Token);
                 TtsSynthesisResult result = await Task.Run(
-                        () => _provider.Synthesize(RequestFor(chunk, destination), TtsSynthesisSettings.Default, requestCancellation.Token),
+                        () => provider.Synthesize(RequestFor(voice, chunk, destination), TtsSynthesisSettings.Default, requestCancellation.Token),
                         CancellationToken.None)
                     .ConfigureAwait(false);
                 if (!Commit(chunk, destination, result))
@@ -164,7 +172,7 @@ internal sealed class ConversionRun
         }
     }
 
-    private TtsSynthesisRequest RequestFor(SynthesisChunk chunk, string destination)
+    private VoiceReference VoiceFor(SynthesisChunk chunk)
     {
         if (!_voices.TryGetValue(chunk.Role, out VoiceReference? voice))
         {
@@ -175,8 +183,11 @@ internal sealed class ConversionRun
                 chunk.ChunkId,
                 chunk.Role);
         }
-        return new TtsSynthesisRequest(voice, chunk.Text, destination);
+        return voice;
     }
+
+    private static TtsSynthesisRequest RequestFor(VoiceReference voice, SynthesisChunk chunk, string destination) =>
+        new(voice, chunk.Text, destination);
 
     /// <summary>
     /// Validates the audio, then commits it, its record, and the updated recovery under the commit

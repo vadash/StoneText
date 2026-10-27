@@ -1,5 +1,6 @@
 using StoneText.App.Analysis;
 using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.ProcessControl;
 using StoneText.App.Tests.Analysis;
 using StoneText.App.Tests.Edge;
@@ -21,7 +22,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-takeover-stranded");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, ProximityEpub(caseDirectory), "booknlp_output_proximity",
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         // UK-only accents: Abel (male) holds the only male UK voice Ryan; Baker (female)
         // holds Sonia; Charlie (unrestricted) compares cost(Ryan) = 5 vs cost(Sonia) = 3
@@ -48,7 +49,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-recast");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, ProximityEpub(caseDirectory), "booknlp_output_proximity",
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         // First pass under UK+other (Abel unrestricted, Baker female, Charlie
         // unrestricted; the narrator's Aria is reserved outside the pool): Baker (weight 8)
@@ -102,7 +103,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-no-catalog");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, ProximityEpub(caseDirectory), "booknlp_output_proximity",
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
 
         AutoCastResult result = workflow.AutoCast(new AccentSelection(true, true, false));
 
@@ -121,7 +122,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-reopen-stability");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, ProximityEpub(caseDirectory), "booknlp_output_proximity",
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         workflow.AutoCast(new AccentSelection(true, true, false));
         string[] casted = WorkflowCastVector(workflow, ["1", "2", "3"]);
@@ -151,7 +152,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-unknown-span");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, ProximityEpub(caseDirectory), "booknlp_output_proximity",
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
 
         SourceSpan unknown = Assert.Single(workflow.ReadSnapshot().Analysis!.UnknownSpans);
         Assert.Equal(workflow.ReadSnapshot().IncludedChapters[1].SpineIndex, unknown.SpineIndex);

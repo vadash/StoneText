@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using StoneText.App.Analysis;
 using StoneText.App.Conversion;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
@@ -194,7 +195,8 @@ public sealed class SnapshotCheckpointTests
         string epub = Fixtures.EpubBuilder.Book()
             .AddChapter("Text/ch.xhtml", ReadyBook.ChapterOne)
             .Build(caseDirectory, "plain.epub");
-        var workflow = new BookWorkflow(Path.Combine(caseDirectory, "data"), () => "ignored", (_, _, _) => null!, provider);
+        var workflow = new BookWorkflow(
+            Path.Combine(caseDirectory, "data"), () => "ignored", (_, _, _) => null!, new TtsProviderRegistry(provider));
         workflow.Import(epub);
 
         await Assert.ThrowsAsync<InvalidOperationException>(

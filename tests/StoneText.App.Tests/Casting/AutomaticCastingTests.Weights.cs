@@ -1,6 +1,7 @@
 using StoneText.App.Analysis;
 using StoneText.App.Edge;
 using StoneText.App.ProcessControl;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Analysis;
 using StoneText.App.Tests.Edge;
 using StoneText.App.Tests.Fixtures;
@@ -21,7 +22,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-weight-flip");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, ProximityEpub(caseDirectory), "booknlp_output_proximity",
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         // Narrator reserves Aria; the evidence suggestions leave Abel male, Baker female,
         // Charlie unrestricted. US+UK pools minus the reservation: Abel {Ryan}, Baker
@@ -57,7 +58,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-scenario-vector");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, ScenarioEpub(caseDirectory), "booknlp_output_proximity_scenarios",
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         // UK-only accents; the narrator reserves Katja and the unknown speaker reserves
         // NoGender, so every character's eligible pool is exactly {Ryan, Sonia} — two
@@ -103,7 +104,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-determinism");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, ScenarioEpub(caseDirectory), "booknlp_output_proximity_scenarios",
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Katja);
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[1], NoGender);
@@ -120,7 +121,7 @@ public sealed partial class AutomaticCastingTests
         BookWorkflow fresh = AnalyzedWorkflow(
             WorkPaths.NewCaseDirectory("autocast-determinism-fresh"),
             ScenarioEpub(caseDirectory, "scenario-again.epub"), "booknlp_output_proximity_scenarios",
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         fresh.RefreshCatalog(CancellationToken.None);
         fresh.AssignVoice(fresh.ReadSnapshot().Cast.Roles[0], Katja);
         fresh.AssignVoice(fresh.ReadSnapshot().Cast.Roles[1], NoGender);
@@ -135,7 +136,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-unknown-flip");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, SingleChapterEpub(caseDirectory, ScenarioChapter3Body, "unknown-gap.epub"),
-            "booknlp_output_unknown_gap", new EdgeProvider(FixtureOptions("catalog-ok")));
+            "booknlp_output_unknown_gap", new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Katja);
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[1], NoGender);
@@ -156,7 +157,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-narration-flip");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, SingleChapterEpub(caseDirectory, ScenarioChapter4Body, "narration.epub"),
-            "booknlp_output_narration", new EdgeProvider(FixtureOptions("catalog-ok")));
+            "booknlp_output_narration", new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Katja);
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[1], NoGender);
@@ -178,7 +179,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-boundary-flip");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, BoundaryEpub(caseDirectory), "booknlp_output_boundary",
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Katja);
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[1], NoGender);
@@ -201,7 +202,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-skips");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, ProximityEpub(caseDirectory), "booknlp_output_proximity",
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         // The user skips the two most frequent characters (Abel and Baker, ranked first and
         // second) and casts the minor Charlie manually; there is no top-N gate. The pass
@@ -228,7 +229,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-empty-pool");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, ProximityEpub(caseDirectory), "booknlp_output_proximity",
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         // US-only accents with the narrator on Katja (an unknown-accent voice, reserving
         // nothing from the US pool): Abel (male) has no eligible US voice at all; Baker
@@ -264,7 +265,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-unknown-gender");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, ProximityEpub(caseDirectory), "booknlp_output_proximity",
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         // Other-accents only: Natasha, Katja, and the metadata-unknown NoGender. The
         // narrator reserves Aria and the unknown speaker reserves Ryan — no US/UK voice can
@@ -304,7 +305,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-takeover-relocates");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, ProximityEpub(caseDirectory), "booknlp_output_proximity",
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         // UK+other accents; the narrator holds Sonia. Baker (weight 8) takes Katja by the
         // identity sort among her cost-0 unused pool ("de-DE" sorts before "en-AU"); Abel
