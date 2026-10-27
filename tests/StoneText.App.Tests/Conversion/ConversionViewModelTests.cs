@@ -327,7 +327,6 @@ public sealed class ConversionViewModelTests
         Assert.Contains(properties, property => property.Name == "DiscardConversionCommand");
         Assert.Contains(properties, property => property.Name == "IsRecoveryOffered");
         Assert.Contains(properties, property => property.Name == "RecoveryNoticeText");
-        Assert.Contains(properties, property => property.Name == "HasUnfinishedConversion");
     }
 
     [Fact]
@@ -341,7 +340,6 @@ public sealed class ConversionViewModelTests
         var model = new MainWindowViewModel(workflow, provider, MarshalInline);
 
         Assert.True(model.IsRecoveryOffered);
-        Assert.True(model.HasUnfinishedConversion);
         Assert.Equal(
             "Unfinished conversion: \"ready.epub\" — 2 of 8 chunks committed. Resume continues only the missing chunks; "
             + "Discard deletes only this conversion's working data.",
@@ -368,7 +366,6 @@ public sealed class ConversionViewModelTests
         Assert.Empty(model.ReviewRows);
         Assert.Equal(2, model.Casting.RoleRows.Count);
         Assert.False(model.IsRecoveryOffered);
-        Assert.False(model.HasUnfinishedConversion);
         Assert.False(model.IsBookLocked);
         Assert.Equal("", model.RecoveryNoticeText);
         Assert.Equal("", model.ConversionLockedText);

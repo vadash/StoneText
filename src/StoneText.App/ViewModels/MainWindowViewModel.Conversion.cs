@@ -170,7 +170,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// </summary>
     public async Task ResumeConversionAsync()
     {
-        if (!CanResume)
+        if (!CanSettleRecovery)
             return;
         Casting.StopPreview();
         _conversionFailureOverride = "";
@@ -227,7 +227,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// </summary>
     public async Task DiscardConversionAsync()
     {
-        if (!CanDiscard)
+        if (!CanSettleRecovery)
             return;
         Casting.StopPreview();
         _conversionFailureOverride = "";
@@ -295,7 +295,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             ? ""
             : "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen.";
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsRecoveryOffered)));
-        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasUnfinishedConversion)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
     }
 

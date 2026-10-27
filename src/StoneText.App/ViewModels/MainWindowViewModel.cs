@@ -35,8 +35,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         MergeCommand = new RelayCommand(MergeSelected, parameter => CanEditReview && SelectedRows(parameter).Count() >= 2);
         StartConversionCommand = new RelayCommand(() => _ = StartConversionAsync(), () => CanStartConversion);
         CancelConversionCommand = new RelayCommand(() => _workflow.CancelConversion(), () => IsConverting);
-        ResumeConversionCommand = new RelayCommand(() => _ = ResumeConversionAsync(), () => CanResume);
-        DiscardConversionCommand = new RelayCommand(() => _ = DiscardConversionAsync(), () => CanDiscard);
+        ResumeConversionCommand = new RelayCommand(() => _ = ResumeConversionAsync(), () => CanSettleRecovery);
+        DiscardConversionCommand = new RelayCommand(() => _ = DiscardConversionAsync(), () => CanSettleRecovery);
         SyncRecoveryOffer();
     }
 
@@ -48,9 +48,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     /// <summary>True while a valid unfinished conversion is offered on launch.</summary>
     public bool IsRecoveryOffered => _workflow.ReadSnapshot().Unfinished is not null;
-
-    /// <summary>True while any valid unfinished conversion exists on disk.</summary>
-    public bool HasUnfinishedConversion => _workflow.ReadSnapshot().Unfinished is not null;
 
     private string _recoveryNoticeText = "";
 
@@ -86,9 +83,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
     }
 
-    private bool CanResume => _workflow.ReadSnapshot() is { Unfinished: not null, ConversionInFlight: false };
-
-    private bool CanDiscard => _workflow.ReadSnapshot() is { Unfinished: not null, ConversionInFlight: false };
+    /// <summary>Resume and discard share one gate: something is offered and no run owns it.</summary>
+    private bool CanSettleRecovery => _workflow.ReadSnapshot() is { Unfinished: not null, ConversionInFlight: false };
 
     /// <summary>
     /// Convenience wiring for hosts that never cast: the casting provider resolves to one whose
