@@ -1,0 +1,234 @@
+using System.Text.Json;
+using StoneText.App.Analysis;
+using StoneText.App.BookProcessing;
+using StoneText.App.ProcessControl;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Analysis;
+
+/// <summary>
+/// Visible failures at the workflow seam, cancellation, and the view-model gates that keep a
+/// completed attempt from being silently reused.
+/// </summary>
+public sealed partial class AnalysisWorkflowTests
+{
+    [Fact]
+    public void Analysis_failure_is_visible_never_partial_and_requires_fresh_import()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-failure");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
+        var workflow = new BookWorkflow(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
+        {
+            using var jobObject = JobObject.CreateKillOnClose();
+            var client = new BookNlpWorkerClient(jobObject);
+            client.Run(new WorkerRunOptions
+            {
+                PythonExecutable = python,
+                WorkerScript = Path.Combine(scripts, "fault_worker.py"),
+                WorkerArguments = "--mode wrong-version",
+                WorkingDirectory = job.WorkRoot,
+                ChildEnvironment = job.ChildEnvironment,
+                InputFile = job.InputFile,
+                OutputDirectory = job.WorkRoot,
+                ResultFile = job.ResultFile,
+                ModelsRoot = job.WorkRoot,
+                HandshakeTimeout = TimeSpan.FromSeconds(60),
+                TotalTimeout = TimeSpan.FromMinutes(5),
+            }, token);
+            throw new InvalidOperationException("unreachable: the wrong-version worker must fail");
+        });
+        workflow.Import(epub);
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+
+        AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
+        Assert.Equal(AnalysisFailureKind.VersionMismatch, failure.Kind);
+        Assert.Null(workflow.CurrentAnalysis);
+        Assert.False(File.Exists(Path.Combine(workflow.CurrentImport!.WorkRoot, "analysis", "result.json")));
+        // A retried analysis on the same conversion is refused: restart begins at import.
+        Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
+        // A fresh import resets the analysis state with a fresh conversion identity.
+        string freshId = "11111111-1111-1111-1111-111111111111";
+        var reopened = new BookWorkflow(dataRoot, () => freshId, FixtureAnalyze);
+        reopened.Import(epub);
+        reopened.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        Assert.Null(reopened.CurrentAnalysis);
+        reopened.Analyze();
+        Assert.Equal(2, reopened.CurrentAnalysis!.Characters.Count);
+    }
+
+    [Fact]
+    public void Analyze_without_import_fails_visibly()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-no-import");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = NewWorkflow(dataRoot);
+
+        AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
+    }
+
+    [Fact]
+    public void Cancellation_at_the_workflow_seam_is_visible_and_requires_fresh_import()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-cancel-seam");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        var workflow = new BookWorkflow(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
+        {
+            token.WaitHandle.WaitOne(TimeSpan.FromSeconds(10));
+            throw new AnalysisFailedException("Analysis was cancelled; no result was committed.", AnalysisFailureKind.Cancelled);
+        });
+        workflow.Import(epub);
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        using var cancellation = new CancellationTokenSource();
+
+        Task run = Task.Run(() => workflow.Analyze(cancellationToken: cancellation.Token));
+        cancellation.Cancel();
+        AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(() => run.GetAwaiter().GetResult());
+
+        Assert.Equal(AnalysisFailureKind.Cancelled, failure.Kind);
+        Assert.Null(workflow.CurrentAnalysis);
+        Assert.False(File.Exists(Path.Combine(workflow.CurrentImport!.WorkRoot, "analysis", "result.json")));
+        // The cancelled conversion keeps its one-attempt rule: a retry must fail visibly...
+        AnalysisFailedException retry = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
+        Assert.Contains("fresh conversion identity", retry.Message, StringComparison.Ordinal);
+        // ...and a fresh import restores a runnable analysis.
+        var restarted = new BookWorkflow(dataRoot, () => "11111111-1111-1111-1111-111111111111", FixtureAnalyze);
+        restarted.Import(epub);
+        restarted.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        restarted.Analyze();
+        Assert.Equal(2, restarted.CurrentAnalysis!.Characters.Count);
+    }
+
+    [Fact]
+    public async Task Review_rows_reach_the_view_model_and_failures_surface()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-vm");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        var workflow = NewWorkflow(dataRoot);
+        var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
+        await model.ImportAsync();
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+
+        await model.AnalyzeAsync();
+
+        Assert.Equal(2, model.ReviewRows.Count);
+        Assert.Equal(2, model.ReviewRows[0].PassageCount);
+        Assert.Equal(2, model.ReviewRows[0].Samples.Count);
+
+        // A failing analysis surfaces through the visible-failure event, never as rows.
+        string? visible = null;
+        var failingWorkflow = new BookWorkflow(dataRoot, () => "11111111-1111-1111-1111-111111111111", (job, token, _) =>
+        {
+            (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
+            using var jobObject = JobObject.CreateKillOnClose();
+            var client = new BookNlpWorkerClient(jobObject);
+            client.Run(new WorkerRunOptions
+            {
+                PythonExecutable = python,
+                WorkerScript = Path.Combine(scripts, "fault_worker.py"),
+                WorkerArguments = "--mode malformed",
+                WorkingDirectory = job.WorkRoot,
+                ChildEnvironment = job.ChildEnvironment,
+                InputFile = job.InputFile,
+                OutputDirectory = job.WorkRoot,
+                ResultFile = job.ResultFile,
+                ModelsRoot = job.WorkRoot,
+            }, token);
+            throw new InvalidOperationException("unreachable");
+        });
+        var failingModel = new MainWindowViewModel(failingWorkflow, action => action());
+        failingModel.AnalysisFailed += message => visible = message;
+        await failingModel.ImportPathAsync(epub);
+        failingWorkflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        await failingModel.AnalyzeAsync();
+
+        Assert.NotNull(visible);
+        Assert.Empty(failingModel.ReviewRows);
+        // The failed attempt spent the conversion's one analysis: the command gates until a
+        // fresh import, so no repeat click can re-enter the workflow's already-ran guard.
+        Assert.False(failingModel.AnalyzeCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Analyze_command_gates_after_a_completed_attempt_until_fresh_import()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-vm-gate");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        // A fresh conversion identity per import: the workflow must allow the retry only as a
+        // new conversion, never on the spent one.
+        var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"), FixtureAnalyze);
+        var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
+
+        // No import yet: nothing to analyze.
+        Assert.False(model.AnalyzeCommand.CanExecute(null));
+
+        await model.ImportPathAsync(epub);
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        Assert.True(model.AnalyzeCommand.CanExecute(null));
+
+        await model.AnalyzeAsync();
+
+        // Success spends the attempt: the command gates and the review rows stay exactly as
+        // produced, with no second worker run behind a repeat click.
+        Assert.False(model.AnalyzeCommand.CanExecute(null));
+        Assert.Equal(2, model.ReviewRows.Count);
+
+        // A fresh import is the only reset: new conversion identity, review cleared, Analyze
+        // runnable again. The fresh import's chapters start fully included, so the cover is
+        // excluded again for the fixture's canned spans, and the second run completes with its
+        // own gated end state.
+        await model.ImportPathAsync(epub);
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        Assert.True(model.AnalyzeCommand.CanExecute(null));
+        Assert.Empty(model.ReviewRows);
+        await model.AnalyzeAsync();
+        Assert.False(model.AnalyzeCommand.CanExecute(null));
+        Assert.Equal(2, model.ReviewRows.Count);
+    }
+
+    [Fact]
+    public async Task Cancel_command_surfaces_cancellation_and_settles()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-vm-cancel");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        var workflow = new BookWorkflow(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
+        {
+            while (!token.IsCancellationRequested)
+                Thread.Sleep(10);
+            throw new AnalysisFailedException("Analysis was cancelled; no result was committed.", AnalysisFailureKind.Cancelled);
+        });
+        var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
+        string? visible = null;
+        model.AnalysisFailed += message => visible = message;
+        int settled = 0;
+        workflow.AnalysisSettled += () => settled++;
+        await model.ImportPathAsync(epub);
+
+        Task run = model.AnalyzeAsync();
+        Assert.True(model.IsAnalyzing);
+        Assert.True(model.CancelAnalysisCommand.CanExecute(null));
+        model.CancelAnalysisCommand.Execute(null);
+        await run;
+
+        Assert.False(model.IsAnalyzing);
+        Assert.False(model.CancelAnalysisCommand.CanExecute(null));
+        Assert.Equal(1, settled);
+        Assert.Contains("cancelled", visible ?? "", StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(model.ReviewRows);
+    }
+}

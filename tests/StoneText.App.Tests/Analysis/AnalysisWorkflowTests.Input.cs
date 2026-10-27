@@ -1,0 +1,133 @@
+using System.Text.Json;
+using StoneText.App.Analysis;
+using StoneText.App.BookProcessing;
+using StoneText.App.ProcessControl;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Analysis;
+
+/// <summary>
+/// Included-only input in spine order, review ranking with its stable tie-break, and the exact
+/// source spans a passage and its samples map back to.
+/// </summary>
+public sealed partial class AnalysisWorkflowTests
+{
+    [Fact]
+    public void Analysis_input_is_included_chapters_only_in_spine_order()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-included-only");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        AnalysisJob? seen = null;
+        var workflow = new BookWorkflow(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
+        {
+            seen = job;
+            File.WriteAllText(job.ResultFile, "{\"characters\":[]}");
+            return AnalysisResult.FromJson("{\"characters\":[]}", job.ResultFile);
+        });
+        workflow.Import(epub);
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 2).Included = false;
+        workflow.Analyze();
+
+        using JsonDocument input = JsonDocument.Parse(File.ReadAllText(seen!.InputFile));
+        Assert.Equal(
+            [new { spine_index = 1, source_href = "Text/ch01.xhtml" }],
+            input.RootElement.GetProperty("chapters").EnumerateArray().Select(chapter => new
+            {
+                spine_index = chapter.GetProperty("spine_index").GetInt32(),
+                source_href = chapter.GetProperty("source_href").GetString()!,
+            }).ToArray());
+    }
+
+    [Fact]
+    public void Review_ranks_by_passage_count_with_stable_identity_tie_break()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-ranking");
+        var workflow = AnalyzedWorkflow(caseDirectory);
+
+        Assert.Equal(
+            [("0", "Tom", 2), ("1", "Anna", 2)],
+            workflow.CurrentAnalysis!.Characters.Select(character =>
+                (character.CharacterId, character.DisplayName, character.PassageCount)).ToArray());
+        // Mention-only Sylas (four mentions, zero passages) appears nowhere.
+        Assert.DoesNotContain(workflow.CurrentAnalysis.Characters, character => character.CharacterId == "7");
+    }
+
+    [Fact]
+    public void Equal_counts_rank_by_numeric_identity_with_nonempty_aliases()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-ranking-numeric");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", AnalysisFixtures.RankingChapter1Body)
+            .AddChapter("Text/ch02.xhtml", AnalysisFixtures.RankingChapter2Body)
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
+            .Build(caseDirectory, "ranking.epub");
+        var workflow = new BookWorkflow(dataRoot, () => "22222222-2222-2222-2222-222222222222",
+            (job, token, progress) => FixtureAnalyzeFrom("booknlp_output_ranking", job, token, progress));
+        workflow.Import(epub);
+        workflow.Analyze();
+
+        // Counts descend (4, 2, 2, 2); equal counts break numerically (8, 23, 31), never
+        // lexicographically ("23" < "31" < "8"). Aliases flow through to the review.
+        Assert.Equal(
+            [("5", "Zoë", 4), ("8", "Annamary", 2), ("23", "Bea", 2), ("31", "Cy", 2)],
+            workflow.CurrentAnalysis!.Characters.Select(character =>
+                (character.CharacterId, character.DisplayName, character.PassageCount)).ToArray());
+        // Mention-only Mention Only (nine mentions, zero passages) outranks nothing.
+        Assert.DoesNotContain(workflow.CurrentAnalysis.Characters, character => character.CharacterId == "40");
+    }
+
+    [Fact]
+    public void Samples_are_exact_source_spans_across_nonascii_and_astral_text()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-samples-spans");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", AnalysisFixtures.RankingChapter1Body)
+            .AddChapter("Text/ch02.xhtml", AnalysisFixtures.RankingChapter2Body)
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
+            .Build(caseDirectory, "ranking.epub");
+        var workflow = new BookWorkflow(dataRoot, () => "33333333-3333-3333-3333-333333333333",
+            (job, token, progress) => FixtureAnalyzeFrom("booknlp_output_ranking", job, token, progress));
+        workflow.Import(epub);
+        workflow.Analyze();
+
+        CharacterReview zoe = workflow.CurrentAnalysis!.Characters.Single(character => character.CharacterId == "5");
+        // Four passages yield at most three samples (the visible cap).
+        Assert.Equal(3, zoe.Samples.Count);
+        // The astral emoji survives as the book wrote it, not re-spaced token text.
+        Assert.Contains("🌻", string.Concat(zoe.Samples), StringComparison.Ordinal);
+        // Each sample is the exact source text of its mapped span.
+        foreach ((SourceSpan span, string sample) in zoe.Spans.Zip(zoe.Samples))
+        {
+            Chapter chapter = workflow.CurrentImport!.Chapters.Single(candidate => candidate.SpineIndex == span.SpineIndex);
+            Assert.Equal(sample, chapter.Text[span.CharStart..span.CharEnd]);
+        }
+    }
+
+    [Fact]
+    public void Passages_map_to_included_chapter_source_spans_exactly()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-spans");
+        var workflow = AnalyzedWorkflow(caseDirectory);
+
+        Chapter chapterOne = workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 1);
+        Chapter chapterTwo = workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 2);
+        var tom = workflow.CurrentAnalysis!.Characters.Single(character => character.CharacterId == "0");
+        Assert.Equal(
+            [(1, "\"Hello there. How are you?\""), (2, "\"Yes.\"")],
+            tom.Spans.Select(span => (span.SpineIndex,
+                (span.SpineIndex == 1 ? chapterOne.Text : chapterTwo.Text)[span.CharStart..span.CharEnd])).ToArray());
+        Assert.All(tom.Spans, span => Assert.Contains(
+            span.SourceHref, ChapterHrefs));
+    }
+}
