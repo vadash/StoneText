@@ -63,7 +63,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// </summary>
     public async Task ImportPathAsync(string? path)
     {
-        if (_importing || path is null || IsBookLocked)
+        if (path is null || !CanImport)
             return;
 
         _importing = true;
@@ -97,7 +97,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// </summary>
     public async Task AnalyzeAsync()
     {
-        if (_workflow.IsAnalysisInFlight || _importing || IsBookLocked)
+        BookSnapshot book = _workflow.ReadSnapshot();
+        if (_importing || book.AnalysisInFlight || book.IsBookLocked)
             return;
 
         _analysisRun = _workflow.BeginAnalysisRun();
@@ -172,7 +173,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     {
         CharacterReviewRowViewModel row = SelectedRows(parameter).Single();
         _workflow.RenameCharacter(row.CharacterId, row.ProposedName);
-        ReplaceReviewRows(_workflow.CurrentAnalysis);
+        ReplaceReviewRows(_workflow.ReadSnapshot().Analysis);
     }
 
     /// <summary>
@@ -183,7 +184,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private void MergeSelected(object? parameter)
     {
         _workflow.MergeCharacters(SelectedRows(parameter).Select(row => row.CharacterId).ToArray());
-        ReplaceReviewRows(_workflow.CurrentAnalysis);
+        ReplaceReviewRows(_workflow.ReadSnapshot().Analysis);
     }
 
     /// <summary>
@@ -199,7 +200,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         foreach (Chapter chapter in ChapterEdgeRows.Select(result.Chapters))
             Rows.Add(new ChapterRowViewModel(chapter));
         // A fresh import invalidates the previous analysis; the review area empties with it.
-        ReplaceReviewRows(_workflow.CurrentAnalysis);
+        ReplaceReviewRows(_workflow.ReadSnapshot().Analysis);
         // The new conversion's preview area starts empty, so any running preview stops with it.
         Casting.ResetForNewImport();
     }

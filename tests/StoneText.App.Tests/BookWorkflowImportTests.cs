@@ -27,7 +27,7 @@ public sealed partial class BookWorkflowImportTests
         var workflow = new BookWorkflow(dataRoot);
         var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
         await model.ImportAsync();
-        return (workflow, model, workflow.CurrentImport!);
+        return (workflow, model, workflow.ReadSnapshot().Import!);
     }
 
     private static string CreateDataRoot(string caseDirectory)

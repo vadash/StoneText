@@ -50,7 +50,7 @@ public sealed partial class BookWorkflowImportTests
         var reopened = new BookWorkflow(dataRoot);
         reopened.Import(epub);
 
-        Assert.False(reopened.CurrentImport is null);
+        Assert.False(reopened.ReadSnapshot().Import is null);
         string[] entries = Directory.EnumerateFileSystemEntries(dataRoot, "*", SearchOption.AllDirectories)
             .Select(entry => Path.GetFileName(entry)!)
             .ToArray();
@@ -74,7 +74,7 @@ public sealed partial class BookWorkflowImportTests
 
         Assert.Contains(fixedId, failure.Message, StringComparison.Ordinal);
         Assert.Equal("keep", File.ReadAllText(Path.Combine(planted, "sentinel.txt")));
-        Assert.Null(workflow.CurrentImport);
+        Assert.Null(workflow.ReadSnapshot().Import);
     }
 
     [Fact]

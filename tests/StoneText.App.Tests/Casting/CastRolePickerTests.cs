@@ -84,7 +84,7 @@ public sealed class CastRolePickerTests
     }
 
     private static CastRole CharacterRole(BookWorkflow workflow, string characterId) =>
-        workflow.CastRoles.Single(role => role.CharacterId == characterId);
+        workflow.ReadSnapshot().Cast.Roles.Single(role => role.CharacterId == characterId);
 
     private static CastRoleRowViewModel RoleRow(CastingViewModel casting, CastRoleKind kind, string? characterId = null) =>
         casting.RoleRows.Single(row => row.Kind == kind && row.Role.CharacterId == characterId);
@@ -164,16 +164,16 @@ public sealed class CastRolePickerTests
         var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
         await casting.RefreshAsync();
         casting.IsOtherAccentsEnabled = true;
-        int problemsBefore = workflow.Readiness.Problems.Count;
+        int problemsBefore = workflow.ReadSnapshot().Cast.Readiness.Problems.Count;
 
         CastingRowViewModel noGender = Row(casting, "xx-XX-NoGenderNeural");
         Assert.True(noGender.IsSelectable);
         casting.SelectedRow = noGender;
 
-        Assert.Equal(new VoiceReference("edge", "xx-XX-NoGenderNeural"), workflow.Assignment(workflow.CastRoles[0])!.Voice);
+        Assert.Equal(new VoiceReference("edge", "xx-XX-NoGenderNeural"), workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice);
         Assert.True(noGender.IsCurrentChoice);
         Assert.Same(noGender, casting.SelectedRow);
-        Assert.Equal(problemsBefore - 1, workflow.Readiness.Problems.Count);
+        Assert.Equal(problemsBefore - 1, workflow.ReadSnapshot().Cast.Readiness.Problems.Count);
     }
 
     [Fact]
@@ -184,7 +184,7 @@ public sealed class CastRolePickerTests
         var casting = new CastingViewModel(workflow, new EdgeProvider(FixtureOptions("catalog-ok")), MarshalInline, new NeverPlayer());
         await casting.RefreshAsync();
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");
-        Assert.Equal(Aria, workflow.Assignment(workflow.CastRoles[0])!.Voice);
+        Assert.Equal(Aria, workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice);
 
         casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.UnknownSpeaker);
         CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
@@ -196,7 +196,7 @@ public sealed class CastRolePickerTests
 
         // The pick is refused: the unknown speaker keeps no assignment and the selection
         // falls back to that role's current choice.
-        Assert.Null(workflow.Assignment(workflow.CastRoles[1]));
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[1])?.Assignment);
         Assert.NotSame(aria, casting.SelectedRow);
 
         casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.Narrator);
@@ -240,7 +240,7 @@ public sealed class CastRolePickerTests
 
         Assert.True(casting.IsReady);
         Assert.Equal("The cast is ready.", casting.ReadinessText);
-        Assert.Empty(workflow.Readiness.Problems);
+        Assert.Empty(workflow.ReadSnapshot().Cast.Readiness.Problems);
     }
 
     [Fact]
@@ -252,7 +252,7 @@ public sealed class CastRolePickerTests
         await casting.RefreshAsync();
         casting.IsOtherAccentsEnabled = true;
         casting.SelectedRow = Row(casting, "en-AU-NatashaNeural");
-        Assert.DoesNotContain(workflow.Readiness.Problems, problem => problem.Role.Kind == CastRoleKind.Narrator);
+        Assert.DoesNotContain(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => problem.Role.Kind == CastRoleKind.Narrator);
 
         casting.IsOtherAccentsEnabled = false;
 
@@ -262,7 +262,7 @@ public sealed class CastRolePickerTests
         Assert.Same(natasha, casting.SelectedRow);
         Assert.True(natasha.IsCurrentChoice);
         Assert.True(natasha.IsAvailable);
-        Assert.DoesNotContain(workflow.Readiness.Problems, problem => problem.Role.Kind == CastRoleKind.Narrator);
+        Assert.DoesNotContain(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => problem.Role.Kind == CastRoleKind.Narrator);
         Assert.DoesNotContain(casting.Rows, row => row.VoiceId == "de-DE-KatjaNeural");
     }
 
@@ -279,7 +279,7 @@ public sealed class CastRolePickerTests
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");
         casting.SelectedRoleRow = casting.RoleRows[1];
         casting.SelectedRow = Row(casting, "en-GB-RyanNeural");
-        Assert.DoesNotContain(workflow.Readiness.Problems, problem => problem.Kind != CastProblemKind.Unassigned);
+        Assert.DoesNotContain(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => problem.Kind != CastProblemKind.Unassigned);
 
         await casting.RefreshAsync();
 
@@ -312,8 +312,8 @@ public sealed class CastRolePickerTests
         tom.Preference = CastingPreference.Female;
 
         Assert.Equal(CastingPreference.Female, CharacterRole(workflow, "3").Preference);
-        Assert.Equal(Ryan, workflow.Assignment(CharacterRole(workflow, "3"))!.Voice);
-        Assert.Equal(Aria, workflow.Assignment(workflow.CastRoles[0])!.Voice);
+        Assert.Equal(Ryan, workflow.ReadSnapshot().Cast.StateOf(CharacterRole(workflow, "3"))?.Assignment!.Voice);
+        Assert.Equal(Aria, workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice);
     }
 
     [Fact]
@@ -335,8 +335,8 @@ public sealed class CastRolePickerTests
         casting.ResetForNewImport();
 
         Assert.Equal(2, casting.RoleRows.Count);
-        Assert.Null(workflow.Assignment(workflow.CastRoles[0]));
-        Assert.Null(workflow.Assignment(workflow.CastRoles[1]));
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment);
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[1])?.Assignment);
         Assert.Empty(casting.Rows);
         Assert.False(casting.IsStale);
         Assert.Empty(casting.StaleNotice);

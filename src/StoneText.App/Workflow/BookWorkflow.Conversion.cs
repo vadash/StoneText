@@ -27,19 +27,16 @@ public sealed partial class BookWorkflow
     /// </summary>
     public async Task StartConversionAsync(CancellationToken cancellation, IProgress<ConversionProgress>? progress = null)
     {
-        if (_conversionStarted || _workspace.IsConversionInFlight || HasUnfinishedConversion)
-        {
-            throw new InvalidOperationException(
-                "A conversion already exists for this book; one conversion may run per imported book.");
-        }
-        ImportResult import = CurrentImport
+        RequireConversionUnlocked("Starting a conversion");
+        // One read gives the attempt its whole starting state: the import it plans from, the
+        // analysis its roles come from, and the cast it freezes, so the checkpoint can never pair
+        // a role list with an assignment or readiness answer from another state of the book.
+        BookSnapshot book = ReadSnapshot();
+        ImportResult import = book.Import
             ?? throw new InvalidOperationException("Nothing to convert: import an EPUB first.");
-        AnalysisResult analysis = CurrentAnalysis
+        AnalysisResult analysis = book.Analysis
             ?? throw new InvalidOperationException("Nothing to convert: analyze the included chapters first.");
-        // The checkpoint freezes one consistent cast: the roles, their assignments, and the
-        // readiness that clears them come from a single read, so the frozen snapshot can never
-        // pair a role list with an assignment or readiness answer from another state.
-        CastSnapshot cast = ReadCastSnapshot();
+        CastSnapshot cast = book.Cast;
         CastReadiness readiness = cast.Readiness;
         if (!readiness.Complete)
         {
@@ -60,7 +57,7 @@ public sealed partial class BookWorkflow
             SetConversionStage(ConversionStage.Chunking, effectiveConcurrency: 0, concurrencyCapped: false, completed: 0, total: 0);
 
             IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan(
-                GetIncludedChapters(), analysis, EdgeProvider.ChunkLimitCharacters);
+                book.IncludedChapters, analysis, EdgeProvider.ChunkLimitCharacters);
             cancellation.ThrowIfCancellationRequested();
 
             SynthesisIdentity identity = _identitySource();
@@ -72,7 +69,7 @@ public sealed partial class BookWorkflow
 
             ConversionSnapshot snapshot = ConversionSnapshot.Create(
                 import, analysis, chunks, readiness, cast.Roles,
-                role => cast.StateOf(role)?.Assignment, CastingAccents, identity,
+                role => cast.StateOf(role)?.Assignment, _castingAccents, identity,
                 _requestedConcurrency, effectiveConcurrency, concurrencyCapped, _outputPolicy);
             byte[] snapshotBytes = snapshot.Serialize();
             try
@@ -86,7 +83,8 @@ public sealed partial class BookWorkflow
             }
 
             string snapshotSha256 = AtomicFile.Sha256Hex(snapshotBytes);
-            _conversionStarted = true;
+            lock (_bookGate)
+                _conversionStarted = true;
             try
             {
                 ConversionRecoveryLedger.WriteInitial(
@@ -186,7 +184,6 @@ public sealed partial class BookWorkflow
                     "The unfinished conversion is no longer readable; it may have been discarded.");
             // Mark the book frozen before any fallible work, because the snapshot is the truth from
             // here on even when validation or the catalog stops the resume.
-            _conversionStarted = true;
             RestoreFromSnapshot(record);
 
             RecoveryValidation validation = ConversionRecovery.ValidateAndRepair(record);
@@ -197,8 +194,11 @@ public sealed partial class BookWorkflow
             SynthesisChunk[] remaining = chunks
                 .Where(chunk => !validIndices.Contains(chunk.Index))
                 .ToArray();
-            _conversionCompletedChunks = validation.Entries.Count;
-            _conversionTotalChunks = chunks.Length;
+            UpdateConversion(status => status with
+            {
+                CompletedChunks = validation.Entries.Count,
+                TotalChunks = chunks.Length,
+            });
 
             int providerCapacity = _edge is EdgeProvider edgeProvider
                 ? edgeProvider.Describe().UsableConcurrency
@@ -259,8 +259,11 @@ public sealed partial class BookWorkflow
                 concurrencyCapped = _requestedConcurrency > providerCapacity;
                 // No synthesis runs, so no stage report carries these; the settled status must
                 // still name the concurrency this resume would have used.
-                _conversionEffectiveConcurrency = effectiveConcurrency;
-                _conversionConcurrencyCapped = concurrencyCapped;
+                UpdateConversion(status => status with
+                {
+                    EffectiveConcurrency = effectiveConcurrency,
+                    ConcurrencyCapped = concurrencyCapped,
+                });
             }
 
             using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
@@ -312,17 +315,21 @@ public sealed partial class BookWorkflow
         ConversionWorkspace.ConversionRunScope scope = _workspace.BeginConversionRun();
         try
         {
-            _conversionStarted = true;
-            _conversionCompletedChunks = work.CommittedChunks;
-            _conversionTotalChunks = work.TotalChunks;
+            lock (_bookGate)
+                _conversionStarted = true;
             // Finalization committed every planned part, so the recorded parts are both the
             // completed and the total count the settled line reports. A marker-only survivor kept
             // that record even though its snapshot is gone.
             int finalParts = work.Pair?.Recovery.Parts?.Count ?? 0;
             if (work.Pair is null && ConversionRecovery.TryLoadCleanupMarker(work.Tree) is { } marker)
                 finalParts = marker.Recovery.Parts?.Count ?? 0;
-            _conversionCompletedParts = finalParts;
-            _conversionTotalParts = finalParts;
+            UpdateConversion(status => status with
+            {
+                CompletedChunks = work.CommittedChunks,
+                TotalChunks = work.TotalChunks,
+                CompletedParts = finalParts,
+                TotalParts = finalParts,
+            });
             SetConversionPhase(ConversionPhase.Cleaning, ConversionStage.Cleanup, "cleaning", failure: null);
             progress?.Report(new ConversionProgress("cleaning", work.TotalChunks, work.TotalChunks));
             // The delete itself is never cancelled: a half-deleted tree only leaves residue the

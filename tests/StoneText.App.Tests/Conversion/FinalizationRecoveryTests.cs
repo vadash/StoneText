@@ -42,7 +42,7 @@ public sealed class FinalizationRecoveryTests
             () => ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait));
 
         Assert.Equal(ConversionStage.Finalize, failure.Stage);
-        Assert.Equal(ConversionPhase.Failed, ready.Workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Failed, ready.Workflow.ReadSnapshot().Conversion.Phase);
         Assert.True(Directory.Exists(blocked));
         Assert.True(File.Exists(committed));
         JsonNode finalization = FinalizationOf(ready);
@@ -64,7 +64,7 @@ public sealed class FinalizationRecoveryTests
             ready.Tree.Root, Path.Combine(caseDirectory, "finalized-work"));
         await reopened.ResumeConversionAsync(CancellationToken.None, finalized.AtFinalized).WaitAsync(Wait);
 
-        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
         Assert.Empty(encoder.Requests);
         Assert.Equal(committedBytes, File.ReadAllBytes(committed));
         Assert.True(File.Exists(blocked));
@@ -102,7 +102,7 @@ public sealed class FinalizationRecoveryTests
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, Scripted());
         await reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
 
-        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
         Assert.False(Directory.Exists(ready.Tree.Root));
         byte[] committed = File.ReadAllBytes(AudioCopy(ready));
         using JsonDocument inner = JsonDocument.Parse(committed);
@@ -117,7 +117,7 @@ public sealed class FinalizationRecoveryTests
         string caseDirectory = WorkPaths.NewCaseDirectory("finalize-parent-survives");
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait);
-        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
 
         byte[] parentBytes = File.ReadAllBytes(ParentCopy(ready));
         Directory.Delete(Path.Combine(BooksParent(ready), Folder), recursive: true);
@@ -147,8 +147,8 @@ public sealed class FinalizationRecoveryTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("finalize-offline");
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 8);
-        Assert.Equal(ConversionPhase.Cancelled, ready.Workflow.ConversionStatus.Phase);
-        Assert.Equal(8, ready.Workflow.ConversionStatus.CompletedChunks);
+        Assert.Equal(ConversionPhase.Cancelled, ready.Workflow.ReadSnapshot().Conversion.Phase);
+        Assert.Equal(8, ready.Workflow.ReadSnapshot().Conversion.CompletedChunks);
         var provider = new ScriptedProvider(
             ConversionTestSupport.CatalogFor(ReadyBook.UnknownVoice, ReadyBook.TomVoice),
             (request, _, _) => throw new InvalidOperationException(
@@ -159,7 +159,7 @@ public sealed class FinalizationRecoveryTests
             ready.Tree.Root, Path.Combine(caseDirectory, "finalized-work"));
         await reopened.ResumeConversionAsync(CancellationToken.None, finalized.AtFinalized).WaitAsync(Wait);
 
-        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
         Assert.Empty(provider.Requests);
         Assert.Equal(0, provider.CatalogCalls);
         Assert.True(File.Exists(AudioCopy(ready)));
@@ -219,12 +219,12 @@ public sealed class FinalizationRecoveryTests
         Assert.True(Directory.Exists(Path.Combine(booksParent, Folder)));
         Assert.True(File.Exists(audioCopy));
         Assert.Equal(committedMetadata, File.ReadAllBytes(audioCopy));
-        Assert.False(ready.Workflow.HasUnfinishedConversion);
-        Assert.Null(ready.Workflow.UnfinishedConversion);
+        Assert.False(ready.Workflow.ReadSnapshot().Unfinished is not null);
+        Assert.Null(ready.Workflow.ReadSnapshot().Unfinished);
 
         var imported = ready.Workflow.Import(epubPath);
         Assert.NotNull(imported);
-        Assert.Equal(ConversionPhase.Idle, ready.Workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Idle, ready.Workflow.ReadSnapshot().Conversion.Phase);
     }
 
     [Fact]
@@ -309,7 +309,7 @@ public sealed class FinalizationRecoveryTests
             ready.Tree.Root, Path.Combine(caseDirectory, "finalized-work"));
         await reopened.ResumeConversionAsync(CancellationToken.None, finalized.AtFinalized).WaitAsync(Wait);
 
-        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
         Assert.Single(encoder.Requests);
         Assert.Equal("000100", encoder.Requests[0].Title);
         byte[] audioCopy = File.ReadAllBytes(AudioCopy(ready));
@@ -397,7 +397,7 @@ public sealed class FinalizationRecoveryTests
         }
 
         Assert.Null(resumedFailure);
-        Assert.Equal(ConversionPhase.Completed, secondResume.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, secondResume.ReadSnapshot().Conversion.Phase);
         Assert.Single(secondEncoder.Requests);
         Assert.Equal("000200", secondEncoder.Requests[0].Title);
         byte[] audioCopy = File.ReadAllBytes(AudioCopy(ready));

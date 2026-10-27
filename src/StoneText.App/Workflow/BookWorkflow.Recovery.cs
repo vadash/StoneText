@@ -21,49 +21,58 @@ public sealed partial class BookWorkflow
     /// </summary>
     public void DiscardUnfinishedConversion()
     {
-        if (_workspace.IsConversionInFlight)
+        if (ReadSnapshot().ConversionInFlight)
         {
             throw new InvalidOperationException(
-                "The unfinished conversion cannot be discarded while its conversion run is in flight; cancel it first.");
+                "A conversion run is already active; one conversion may run at a time.");
         }
         UnfinishedConversion work = _unfinishedWork
             ?? throw new InvalidOperationException("There is no unfinished conversion to discard.");
         ConversionCleanup.Run(work.Tree, _workspace.WorkParent);
-        ResetBookState();
-        RefreshRecoveryOffers();
+        lock (_bookGate)
+        {
+            ResetBookStateCore();
+            PublishRecoveryCore(RecoveryDiscovery.Discover(_workspace.WorkParent));
+        }
     }
 
+    /// <summary>
+    /// Re-discoveries the unfinished conversions under the work parent and publishes the newest
+    /// as the offer. Discovery is disk work and runs outside the book gate; the published result is
+    /// one write under it, so a reader never pairs an offer with a book state that disagrees.
+    /// </summary>
     private void RefreshRecoveryOffers()
     {
-        _recoveryCandidates = RecoveryDiscovery.Discover(_workspace.WorkParent);
-        if (_recoveryCandidates.Count == 0)
-        {
-            _unfinishedWork = null;
-            _unfinishedOffer = null;
-            return;
-        }
-        _unfinishedWork = _recoveryCandidates[0];
-        _unfinishedOffer = new ConversionRecoveryOffer(
-            _unfinishedWork.ConversionId,
-            _unfinishedWork.BookFileName,
-            _unfinishedWork.BookStem,
-            _unfinishedWork.CommittedChunks,
-            _unfinishedWork.TotalChunks,
-            _unfinishedWork.FinalizeState,
-            _unfinishedWork.CleanupProblem);
+        IReadOnlyList<UnfinishedConversion> candidates = RecoveryDiscovery.Discover(_workspace.WorkParent);
+        lock (_bookGate)
+            PublishRecoveryCore(candidates);
+    }
+
+    /// <summary>The offer publication itself, called with <see cref="_bookGate"/> held.</summary>
+    private void PublishRecoveryCore(IReadOnlyList<UnfinishedConversion> candidates)
+    {
+        _unfinishedWork = candidates.Count == 0 ? null : candidates[0];
+        _unfinishedOffer = _unfinishedWork is null
+            ? null
+            : new ConversionRecoveryOffer(
+                _unfinishedWork.ConversionId,
+                _unfinishedWork.BookFileName,
+                _unfinishedWork.BookStem,
+                _unfinishedWork.CommittedChunks,
+                _unfinishedWork.TotalChunks,
+                _unfinishedWork.FinalizeState,
+                _unfinishedWork.CleanupProblem);
     }
 
     private void RestoreFromSnapshot(ConversionRecoveryRecord record)
     {
         ConversionSnapshot snapshot = record.Snapshot;
-        // The restored cast is published as one write: the roles (now the snapshot characters),
-        // their assignments, and the notes land together, so no reader pairs a role list with the
-        // previous book's assignments.
-        lock (_castGate)
+        lock (_bookGate)
         {
-            CurrentImport = ConversionRecovery.RestoreImport(record);
-            CurrentAnalysis = null;
-            CurrentCatalog = null;
+            _conversionStarted = true;
+            _import = ConversionRecovery.RestoreImport(record);
+            _analysis = null;
+            _catalog = null;
             _restoredCharacters = snapshot.Characters;
             _assignments.Clear();
             foreach (SnapshotAssignment assignment in snapshot.Assignments)
@@ -75,47 +84,44 @@ public sealed partial class BookWorkflow
                         : VoiceProvenance.Automatic);
             }
             _castingNotes.Clear();
-            CastingAccents = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);
+            _castingAccents = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);
+            _conversionSynthesisSettled = false;
+            _conversionStatus = IdleStatus() with { TotalChunks = snapshot.Chunks.Count };
         }
-        _conversionCompletedChunks = 0;
-        _conversionTotalChunks = snapshot.Chunks.Count;
-        _conversionCompletedParts = 0;
-        _conversionTotalParts = 0;
-        _conversionEffectiveConcurrency = 0;
-        _conversionConcurrencyCapped = false;
-        _conversionSynthesisSettled = false;
-        _conversionStatus = IdleStatus();
     }
 
+    /// <summary>
+    /// Clears the whole live book to an unimported idle state: the import, the analysis, the
+    /// catalog, the restored characters, the cast, and the conversion state. One write under the
+    /// book gate, so a screen that is reading the book sees the state before the clear or the
+    /// state after it, never a resource that has been cleared and a cast that has not.
+    /// </summary>
     private void ResetBookState()
     {
-        // The cast clears under its gate: a conversion completes on a background thread, so a
-        // reader on the UI thread must observe the whole cast before the clear or none of it
-        // after it, never a role list that disagrees with its assignments and readiness.
-        lock (_castGate)
-        {
-            CurrentImport = null;
-            CurrentAnalysis = null;
-            CurrentCatalog = null;
-            _assignments.Clear();
-            _castingNotes.Clear();
-            _restoredCharacters = [];
-            CastingAccents = new AccentSelection(Us: true, Uk: true, Other: false);
-        }
-        _conversionStarted = false;
-        _conversionCompletedChunks = 0;
-        _conversionTotalChunks = 0;
-        _conversionCompletedParts = 0;
-        _conversionTotalParts = 0;
-        _conversionEffectiveConcurrency = 0;
-        _conversionConcurrencyCapped = false;
+        lock (_bookGate)
+            ResetBookStateCore();
+    }
+
+    /// <summary>The clear itself, called with <see cref="_bookGate"/> held.</summary>
+    private void ResetBookStateCore()
+    {
+        _import = null;
+        _analysis = null;
+        _catalog = null;
+        _assignments.Clear();
+        _castingNotes.Clear();
+        _restoredCharacters = [];
+        _castingAccents = new AccentSelection(Us: true, Uk: true, Other: false);
         _conversionSynthesisSettled = false;
+        _conversionStarted = false;
         _conversionStatus = IdleStatus();
+        _unfinishedWork = null;
+        _unfinishedOffer = null;
     }
 
     private void RequireUsableVoices(IReadOnlyList<SynthesisChunk> remaining)
     {
-        lock (_castGate)
+        lock (_bookGate)
         {
             foreach (SynthesisChunk chunk in remaining)
             {
@@ -123,11 +129,11 @@ public sealed partial class BookWorkflow
                 VoiceReference? voice = assignment?.Voice;
                 VoiceCatalogRecord? record = voice is null
                     ? null
-                    : CurrentCatalog?.Records.FirstOrDefault(candidate => candidate.Reference == voice);
+                    : _catalog?.Records.FirstOrDefault(candidate => candidate.Reference == voice);
                 if (voice is not null && record is { Available: true })
                     continue;
 
-                string roleName = CastRolesCore(CurrentAnalysis)
+                string roleName = CastRolesCore(_analysis)
                     .FirstOrDefault(role => role.RoleKey == chunk.Role)?.DisplayName ?? chunk.Role;
                 string reason = voice is null
                     ? $"{roleName} has no saved voice for synthesis."

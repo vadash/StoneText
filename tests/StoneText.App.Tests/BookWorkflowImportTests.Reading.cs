@@ -80,7 +80,7 @@ public sealed partial class BookWorkflowImportTests
         var workflow = new BookWorkflow(dataRoot);
         workflow.Import(epub);
 
-        Chapter[] included = workflow.GetIncludedChapters().ToArray();
+        Chapter[] included = workflow.ReadSnapshot().IncludedChapters.ToArray();
         Assert.Equal(2, included.Length);
         // Body text nodes are concatenated exactly as they appear: the inter-element newlines
         // stay, no separator is invented between adjacent blocks, the entity keeps its decoded
@@ -123,7 +123,7 @@ public sealed partial class BookWorkflowImportTests
         Assert.Equal(2, empty.SpinePosition);
         Assert.Equal(string.Empty, empty.Text);
         Assert.True(empty.Included);
-        Assert.Equal(["Text/normal.xhtml", "Text/empty.xhtml"], workflow.GetIncludedChapters().Select(chapter => chapter.SourceHref).ToArray());
+        Assert.Equal(["Text/normal.xhtml", "Text/empty.xhtml"], workflow.ReadSnapshot().IncludedChapters.Select(chapter => chapter.SourceHref).ToArray());
     }
 
     [Fact]
@@ -135,7 +135,7 @@ public sealed partial class BookWorkflowImportTests
         Assert.Equal(
             [1, 2, 3, 4, 5, 8, 9, 10, 11, 12],
             model.Rows.Select(row => row.Chapter.SpinePosition).ToArray());
-        Assert.Equal(12, workflow.CurrentImport!.Chapters.Count);
+        Assert.Equal(12, workflow.ReadSnapshot().Import!.Chapters.Count);
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public sealed partial class BookWorkflowImportTests
         (BookWorkflow workflow, MainWindowViewModel model, _) = await ImportAsync(12, "toggle");
 
         model.Rows[1].Included = false;
-        Chapter[] included = workflow.GetIncludedChapters().ToArray();
+        Chapter[] included = workflow.ReadSnapshot().IncludedChapters.ToArray();
         Assert.Equal(11, included.Length);
         Assert.DoesNotContain(included, chapter => chapter.SourceHref == "Text/ch11.xhtml");
         Assert.Equal(
@@ -169,6 +169,6 @@ public sealed partial class BookWorkflowImportTests
         Assert.DoesNotContain("Chapter 11 body", string.Concat(included.Select(chapter => chapter.Text)), StringComparison.Ordinal);
 
         model.Rows[1].Included = true;
-        Assert.Equal(12, workflow.GetIncludedChapters().Count);
+        Assert.Equal(12, workflow.ReadSnapshot().IncludedChapters.Count);
     }
 }

@@ -83,18 +83,19 @@ internal sealed record CastRoleState(CastRole Role, CastAssignment? Assignment, 
 
 /// <summary>
 /// One consistent read of the whole cast: the ordered roles, each role's assignment and problem,
-/// the readiness gate with its problem list, the standing automatic-casting count, and the voice
-/// catalog the readiness was judged against. The casting screen consumes one of these instead of
-/// re-reading the workflow per row, so it can never pair a role list with an assignment or a
-/// readiness answer from a different state of the book — including a book that is being cleared
-/// on a conversion's background thread.
+/// the readiness gate with its problem list, the standing automatic-casting count, the voice
+/// catalog the readiness was judged against, and the accent selection the last automatic pass
+/// used. The casting screen consumes one of these instead of re-reading the workflow per row, so
+/// it can never pair a role list with an assignment or a readiness answer from a different state
+/// of the book — including a book that is being cleared on a conversion's background thread.
 /// </summary>
 internal sealed record CastSnapshot(
     IReadOnlyList<CastRole> Roles,
     IReadOnlyList<CastRoleState> RoleStates,
     CastReadiness Readiness,
     int PendingAutoCastCount,
-    EdgeCatalogResult? Catalog)
+    EdgeCatalogResult? Catalog,
+    AccentSelection Accents)
 {
     /// <summary>The state of the role with this identity, or null when this snapshot does not have it.</summary>
     public CastRoleState? StateOf(CastRole role) =>

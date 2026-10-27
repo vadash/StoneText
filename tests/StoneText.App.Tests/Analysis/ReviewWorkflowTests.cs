@@ -87,7 +87,7 @@ public sealed class ReviewWorkflowTests
     }
 
     private static CharacterReview Row(BookWorkflow workflow, string characterId) =>
-        workflow.CurrentAnalysis!.Characters.Single(character => character.CharacterId == characterId);
+        workflow.ReadSnapshot().Analysis!.Characters.Single(character => character.CharacterId == characterId);
 
     [Fact]
     public void Review_edits_round_trip_on_a_real_analyzed_book()
@@ -105,7 +105,7 @@ public sealed class ReviewWorkflowTests
         // the explicit override still decides the effective preference.
         Assert.Equal(
             [("12", "Anna", 4), ("3", "Uncle Tom", 2)],
-            workflow.CurrentAnalysis!.Characters.Select(character =>
+            workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
                 (character.CharacterId, character.DisplayName, character.PassageCount)).ToArray());
         CharacterReview merged = Row(workflow, "12");
         Assert.Equal(["12", "15"], merged.OriginalIds);
@@ -144,7 +144,7 @@ public sealed class ReviewWorkflowTests
                 ("55", "Elena", 1, EvidenceStatus.Consistent, CastingPreference.Female),
                 ("60", "Robin", 1, EvidenceStatus.Other, CastingPreference.Unrestricted),
             ],
-            workflow.CurrentAnalysis!.Characters.Select(character =>
+            workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
                 (character.CharacterId, character.DisplayName, character.PassageCount,
                     character.Evidence, character.Suggestion)).ToArray());
         // Mixed-case surfaces keep the worker's raw casing; they carry their families without

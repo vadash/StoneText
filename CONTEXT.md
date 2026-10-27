@@ -8,6 +8,10 @@ An audiobook pairs a book's narration and dialogue with chosen voices. A book pr
 A work item for converting one imported book, with its chosen cast and conversion progress. After completion, its lasting result is the exported audiobook and saved book/cast data.
 _Avoid_: Session
 
+**Book snapshot**:
+One consistent read of everything a screen shows about the live book: its import, its analysis, the voice catalog, its cast with the readiness gate and accent selection, its conversion status, whether a conversion froze the book, and the unfinished conversion on disk. Every reader takes one of these instead of asking the book for facts one at a time, so it can never pair a fact from one state of the book with a fact from another while a completion clears the book on a background thread. Not the conversion snapshot, which is what a started conversion froze for resuming.
+_Avoid_: State, model
+
 **Conversion workspace**:
 The module that owns the DATA root's book project areas and its conversion gates: where imported and finished books live, the one-attempt analysis gate, fresh-import invalidation, and the single in-flight analysis run. It creates each conversion's work tree and finds the unfinished conversions under the work parent. Other components ask the conversion workspace for permission instead of re-deriving it.
 

@@ -83,7 +83,7 @@ public sealed class CastingWorkflowTests
 
         EdgeSynthesisRequest request = recording.Requests.Single();
         Assert.Equal(new VoiceReference("edge", "en-US-AriaNeural"), request.Voice);
-        string previewArea = workflow.CurrentImport!.Tree.PreviewDirectory;
+        string previewArea = workflow.ReadSnapshot().Import!.Tree.PreviewDirectory;
         Assert.StartsWith(previewArea, request.DestinationPath, StringComparison.Ordinal);
         // The real fixture worker synthesized into the preview area and the player opened it.
         Assert.True(File.Exists(request.DestinationPath));
@@ -178,7 +178,7 @@ public sealed class CastingWorkflowTests
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         // The narrator holds the choice before the picker ever refreshes; assignments are the
         // workflow's, so retention follows them.
-        workflow.AssignVoice(workflow.CastRoles[0], new VoiceReference("edge", voiceId));
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], new VoiceReference("edge", voiceId));
         var player = new StubPlayer();
         var casting = new CastingViewModel(workflow, provider, MarshalInline, player);
 
@@ -238,8 +238,8 @@ public sealed class CastingWorkflowTests
         Assert.False(casting.IsStale);
         Assert.Empty(casting.StaleNotice);
         Assert.Empty(casting.Rows);
-        Assert.Null(workflow.CurrentCatalog);
-        Assert.False(workflow.Readiness.Complete);
+        Assert.Null(workflow.ReadSnapshot().Catalog);
+        Assert.False(workflow.ReadSnapshot().Cast.Readiness.Complete);
         Assert.NotNull(failure);
         Assert.Contains("could not be retrieved", failure, StringComparison.Ordinal);
     }

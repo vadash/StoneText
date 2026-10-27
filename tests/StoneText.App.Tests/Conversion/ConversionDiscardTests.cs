@@ -49,12 +49,12 @@ public sealed class ConversionDiscardTests
         Assert.True(File.Exists(unrelated));
         Assert.True(File.Exists(output));
         Assert.True(File.Exists(metadata));
-        Assert.False(reopened.HasUnfinishedConversion);
-        Assert.Null(reopened.UnfinishedConversion);
+        Assert.False(reopened.ReadSnapshot().Unfinished is not null);
+        Assert.Null(reopened.ReadSnapshot().Unfinished);
 
         ImportResult imported = reopened.Import(ready.EpubPath);
         Assert.NotNull(imported);
-        Assert.Equal(ConversionPhase.Idle, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Idle, reopened.ReadSnapshot().Conversion.Phase);
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public sealed class ConversionDiscardTests
         release.SetResult();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => resume.WaitAsync(Wait));
 
-        Assert.NotNull(reopened.UnfinishedConversion);
+        Assert.NotNull(reopened.ReadSnapshot().Unfinished);
         Assert.True(Directory.Exists(ready.Tree.Root));
     }
 
@@ -107,16 +107,16 @@ public sealed class ConversionDiscardTests
         File.SetLastWriteTimeUtc(secondRecovery, older.AddMinutes(5));
 
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, RecoveryTestSupport.IdleProvider());
-        Assert.Equal(secondId, reopened.UnfinishedConversion!.ConversionId);
+        Assert.Equal(secondId, reopened.ReadSnapshot().Unfinished!.ConversionId);
 
         reopened.DiscardUnfinishedConversion();
-        Assert.Equal(ReadyWorkflow.ConversionId, reopened.UnfinishedConversion!.ConversionId);
-        Assert.True(reopened.HasUnfinishedConversion);
+        Assert.Equal(ReadyWorkflow.ConversionId, reopened.ReadSnapshot().Unfinished!.ConversionId);
+        Assert.True(reopened.ReadSnapshot().Unfinished is not null);
         Assert.Throws<InvalidOperationException>(() => reopened.Import(ready.EpubPath));
 
         reopened.DiscardUnfinishedConversion();
-        Assert.False(reopened.HasUnfinishedConversion);
-        Assert.Null(reopened.UnfinishedConversion);
+        Assert.False(reopened.ReadSnapshot().Unfinished is not null);
+        Assert.Null(reopened.ReadSnapshot().Unfinished);
         Assert.NotNull(reopened.Import(ready.EpubPath));
     }
 
@@ -134,13 +134,13 @@ public sealed class ConversionDiscardTests
                 () => reopened.DiscardUnfinishedConversion());
             Assert.Contains("remains", failure.Message, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("blocks", failure.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.True(reopened.HasUnfinishedConversion);
-            Assert.NotNull(reopened.UnfinishedConversion);
+            Assert.True(reopened.ReadSnapshot().Unfinished is not null);
+            Assert.NotNull(reopened.ReadSnapshot().Unfinished);
             Assert.Throws<InvalidOperationException>(() => reopened.Import(ready.EpubPath));
         }
 
         reopened.DiscardUnfinishedConversion();
-        Assert.False(reopened.HasUnfinishedConversion);
+        Assert.False(reopened.ReadSnapshot().Unfinished is not null);
         Assert.False(Directory.Exists(ready.Tree.Root));
         Assert.NotNull(reopened.Import(ready.EpubPath));
     }

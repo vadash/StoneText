@@ -45,22 +45,22 @@ public sealed partial class AnalysisWorkflowTests
             throw new InvalidOperationException("unreachable: the wrong-version worker must fail");
         });
         workflow.Import(epub);
-        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
 
         AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
         Assert.Equal(AnalysisFailureKind.VersionMismatch, failure.Kind);
-        Assert.Null(workflow.CurrentAnalysis);
-        Assert.False(File.Exists(workflow.CurrentImport!.Tree.Analysis.ResultFile));
+        Assert.Null(workflow.ReadSnapshot().Analysis);
+        Assert.False(File.Exists(workflow.ReadSnapshot().Import!.Tree.Analysis.ResultFile));
         // A retried analysis on the same conversion is refused: restart begins at import.
         Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
         // A fresh import resets the analysis state with a fresh conversion identity.
         string freshId = "11111111-1111-1111-1111-111111111111";
         var reopened = new BookWorkflow(dataRoot, () => freshId, FixtureAnalyze);
         reopened.Import(epub);
-        reopened.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
-        Assert.Null(reopened.CurrentAnalysis);
+        reopened.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        Assert.Null(reopened.ReadSnapshot().Analysis);
         reopened.Analyze();
-        Assert.Equal(2, reopened.CurrentAnalysis!.Characters.Count);
+        Assert.Equal(2, reopened.ReadSnapshot().Analysis!.Characters.Count);
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed partial class AnalysisWorkflowTests
             throw new AnalysisFailedException("Analysis was cancelled; no result was committed.", AnalysisFailureKind.Cancelled);
         });
         workflow.Import(epub);
-        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
         using var cancellation = new CancellationTokenSource();
 
         Task run = Task.Run(() => workflow.Analyze(cancellationToken: cancellation.Token));
@@ -95,17 +95,17 @@ public sealed partial class AnalysisWorkflowTests
         AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(() => run.GetAwaiter().GetResult());
 
         Assert.Equal(AnalysisFailureKind.Cancelled, failure.Kind);
-        Assert.Null(workflow.CurrentAnalysis);
-        Assert.False(File.Exists(workflow.CurrentImport!.Tree.Analysis.ResultFile));
+        Assert.Null(workflow.ReadSnapshot().Analysis);
+        Assert.False(File.Exists(workflow.ReadSnapshot().Import!.Tree.Analysis.ResultFile));
         // The cancelled conversion keeps its one-attempt rule: a retry must fail visibly...
         AnalysisFailedException retry = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
         Assert.Contains("fresh conversion identity", retry.Message, StringComparison.Ordinal);
         // ...and a fresh import restores a runnable analysis.
         var restarted = new BookWorkflow(dataRoot, () => "11111111-1111-1111-1111-111111111111", FixtureAnalyze);
         restarted.Import(epub);
-        restarted.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        restarted.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
         restarted.Analyze();
-        Assert.Equal(2, restarted.CurrentAnalysis!.Characters.Count);
+        Assert.Equal(2, restarted.ReadSnapshot().Analysis!.Characters.Count);
     }
 
     [Fact]
@@ -118,7 +118,7 @@ public sealed partial class AnalysisWorkflowTests
         var workflow = NewWorkflow(dataRoot);
         var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
         await model.ImportAsync();
-        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
 
         await model.AnalyzeAsync();
 
@@ -150,7 +150,7 @@ public sealed partial class AnalysisWorkflowTests
         var failingModel = new MainWindowViewModel(failingWorkflow, action => action());
         failingModel.AnalysisFailed += message => visible = message;
         await failingModel.ImportPathAsync(epub);
-        failingWorkflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        failingWorkflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
         await failingModel.AnalyzeAsync();
 
         Assert.NotNull(visible);
@@ -176,7 +176,7 @@ public sealed partial class AnalysisWorkflowTests
         Assert.False(model.AnalyzeCommand.CanExecute(null));
 
         await model.ImportPathAsync(epub);
-        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
         Assert.True(model.AnalyzeCommand.CanExecute(null));
 
         await model.AnalyzeAsync();
@@ -191,7 +191,7 @@ public sealed partial class AnalysisWorkflowTests
         // excluded again for the fixture's canned spans, and the second run completes with its
         // own gated end state.
         await model.ImportPathAsync(epub);
-        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
         Assert.True(model.AnalyzeCommand.CanExecute(null));
         Assert.Empty(model.ReviewRows);
         await model.AnalyzeAsync();

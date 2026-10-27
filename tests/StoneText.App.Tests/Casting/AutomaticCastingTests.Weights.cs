@@ -30,7 +30,7 @@ public sealed partial class AutomaticCastingTests
         // against cost(Sonia) = w(Baker,Charlie) = 3 → Ryan: the added weighted collision
         // cost decided, not the identity sort (Ryan sorts before Sonia — the identity-trap
         // proof lives in the vector test's Ace row).
-        workflow.AssignVoice(workflow.CastRoles[0], Aria);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Aria);
 
         AutoCastResult result = workflow.AutoCast(new AccentSelection(true, true, false));
 
@@ -39,16 +39,16 @@ public sealed partial class AutomaticCastingTests
         CastRole abel = Role(workflow, "1");
         CastRole baker = Role(workflow, "2");
         CastRole charlie = Role(workflow, "3");
-        Assert.Equal(new CastAssignment(Ryan, VoiceProvenance.Automatic), workflow.Assignment(abel));
-        Assert.Equal(new CastAssignment(Sonia, VoiceProvenance.Automatic), workflow.Assignment(baker));
-        Assert.Equal(new CastAssignment(Ryan, VoiceProvenance.Automatic), workflow.Assignment(charlie));
+        Assert.Equal(new CastAssignment(Ryan, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(abel)?.Assignment);
+        Assert.Equal(new CastAssignment(Sonia, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(baker)?.Assignment);
+        Assert.Equal(new CastAssignment(Ryan, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(charlie)?.Assignment);
         // The eligible collision reads as a readiness conflict naming both holders; Sonia's
         // service unavailability surfaces separately, and the narrator stays manual.
-        Assert.Contains(workflow.Readiness.Problems, problem =>
+        Assert.Contains(workflow.ReadSnapshot().Cast.Readiness.Problems, problem =>
             problem.Role.RoleKey == abel.RoleKey && problem.Kind == CastProblemKind.Conflict);
-        Assert.Contains(workflow.Readiness.Problems, problem =>
+        Assert.Contains(workflow.ReadSnapshot().Cast.Readiness.Problems, problem =>
             problem.Role.RoleKey == charlie.RoleKey && problem.Kind == CastProblemKind.Conflict);
-        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), workflow.Assignment(workflow.CastRoles[0]));
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment);
     }
 
     [Fact]
@@ -81,8 +81,8 @@ public sealed partial class AutomaticCastingTests
         //     comparisons, the usage and identity tie-breaks, and the forced-collision
         //     readiness conflicts; the dedicated flip books below isolate the
         //     unknown-turn, narration, and boundary behaviors.
-        workflow.AssignVoice(workflow.CastRoles[0], Katja);
-        workflow.AssignVoice(workflow.CastRoles[1], NoGender);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Katja);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[1], NoGender);
 
         workflow.AutoCast(UkOnly);
 
@@ -105,8 +105,8 @@ public sealed partial class AutomaticCastingTests
             caseDirectory, ScenarioEpub(caseDirectory), "booknlp_output_proximity_scenarios",
             new EdgeProvider(FixtureOptions("catalog-ok")));
         workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AssignVoice(workflow.CastRoles[0], Katja);
-        workflow.AssignVoice(workflow.CastRoles[1], NoGender);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Katja);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[1], NoGender);
         workflow.AutoCast(UkOnly);
         string[] first = WorkflowCastVector(workflow, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]);
 
@@ -122,8 +122,8 @@ public sealed partial class AutomaticCastingTests
             ScenarioEpub(caseDirectory, "scenario-again.epub"), "booknlp_output_proximity_scenarios",
             new EdgeProvider(FixtureOptions("catalog-ok")));
         fresh.RefreshCatalog(CancellationToken.None);
-        fresh.AssignVoice(fresh.CastRoles[0], Katja);
-        fresh.AssignVoice(fresh.CastRoles[1], NoGender);
+        fresh.AssignVoice(fresh.ReadSnapshot().Cast.Roles[0], Katja);
+        fresh.AssignVoice(fresh.ReadSnapshot().Cast.Roles[1], NoGender);
         fresh.AutoCast(UkOnly);
 
         Assert.Equal(first, WorkflowCastVector(fresh, ["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13", "14", "15"]));
@@ -137,8 +137,8 @@ public sealed partial class AutomaticCastingTests
             caseDirectory, SingleChapterEpub(caseDirectory, ScenarioChapter3Body, "unknown-gap.epub"),
             "booknlp_output_unknown_gap", new EdgeProvider(FixtureOptions("catalog-ok")));
         workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AssignVoice(workflow.CastRoles[0], Katja);
-        workflow.AssignVoice(workflow.CastRoles[1], NoGender);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Katja);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[1], NoGender);
 
         workflow.AutoCast(UkOnly);
 
@@ -158,8 +158,8 @@ public sealed partial class AutomaticCastingTests
             caseDirectory, SingleChapterEpub(caseDirectory, ScenarioChapter4Body, "narration.epub"),
             "booknlp_output_narration", new EdgeProvider(FixtureOptions("catalog-ok")));
         workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AssignVoice(workflow.CastRoles[0], Katja);
-        workflow.AssignVoice(workflow.CastRoles[1], NoGender);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Katja);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[1], NoGender);
 
         workflow.AutoCast(UkOnly);
 
@@ -180,8 +180,8 @@ public sealed partial class AutomaticCastingTests
             caseDirectory, BoundaryEpub(caseDirectory), "booknlp_output_boundary",
             new EdgeProvider(FixtureOptions("catalog-ok")));
         workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AssignVoice(workflow.CastRoles[0], Katja);
-        workflow.AssignVoice(workflow.CastRoles[1], NoGender);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Katja);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[1], NoGender);
 
         workflow.AutoCast(UkOnly);
 
@@ -207,7 +207,7 @@ public sealed partial class AutomaticCastingTests
         // second) and casts the minor Charlie manually; there is no top-N gate. The pass
         // fills exactly the two skipped characters and never touches the manual choice.
         workflow.AssignVoice(Role(workflow, "3"), Aria);
-        Assert.Equal(2, workflow.PendingAutoCastCount);
+        Assert.Equal(2, workflow.ReadSnapshot().Cast.PendingAutoCastCount);
 
         AutoCastResult result = workflow.AutoCast(new AccentSelection(true, true, false));
 
@@ -216,10 +216,10 @@ public sealed partial class AutomaticCastingTests
         Assert.Equal(
             ["2", "1"],
             result.Filled.Select(role => role.CharacterId!).ToArray());
-        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), workflow.Assignment(Role(workflow, "3")));
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "3"))?.Assignment);
         // The count predicts what the next run would fill or refill: the two automatic
         // characters stay candidates; only Charlie's manual choice is outside the pool.
-        Assert.Equal(2, workflow.PendingAutoCastCount);
+        Assert.Equal(2, workflow.ReadSnapshot().Cast.PendingAutoCastCount);
     }
 
     [Fact]
@@ -235,7 +235,7 @@ public sealed partial class AutomaticCastingTests
         // (female) has exactly Aria; Charlie (unrestricted) is down to Aria alone and must
         // collide with her neighbor Baker — the exhausted pool minimizes, it never
         // guarantees distinct voices.
-        workflow.AssignVoice(workflow.CastRoles[0], Katja);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Katja);
 
         AutoCastResult result = workflow.AutoCast(UsOnly);
 
@@ -246,15 +246,15 @@ public sealed partial class AutomaticCastingTests
         Assert.Equal(
             ["Broaden the accent filter.", "Change the casting preference.", "Change a manual voice reservation."],
             abel.Remedies.ToArray());
-        Assert.Null(workflow.Assignment(Role(workflow, "1")));
-        Assert.Contains("Broaden the accent filter.", workflow.CastingNote(Role(workflow, "1")), StringComparison.Ordinal);
-        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Automatic), workflow.Assignment(Role(workflow, "2")));
-        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Automatic), workflow.Assignment(Role(workflow, "3")));
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "1"))?.Assignment);
+        Assert.Contains("Broaden the accent filter.", workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "1"))?.Problem, StringComparison.Ordinal);
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))?.Assignment);
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "3"))?.Assignment);
         // The forced collision is visible; the blocked character reads unassigned.
-        Assert.Contains(workflow.Readiness.Problems, problem =>
+        Assert.Contains(workflow.ReadSnapshot().Cast.Readiness.Problems, problem =>
             problem.Kind == CastProblemKind.Conflict
             && problem.Role.RoleKey is "2" or "3");
-        Assert.Contains(workflow.Readiness.Problems, problem =>
+        Assert.Contains(workflow.ReadSnapshot().Cast.Readiness.Problems, problem =>
             problem.Role.RoleKey == "1" && problem.Kind == CastProblemKind.Unassigned);
     }
 
@@ -271,16 +271,16 @@ public sealed partial class AutomaticCastingTests
         // appear. Abel (male) finds no eligible voice: metadata-unknown gender never serves
         // a restricted preference. Baker (female) takes Katja; Charlie (unrestricted)
         // compares cost(Katja) = 3 against the unused Natasha (0) and takes Natasha.
-        workflow.AssignVoice(workflow.CastRoles[0], Aria);
-        workflow.AssignVoice(workflow.CastRoles[1], Ryan);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Aria);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[1], Ryan);
 
         AutoCastResult result = workflow.AutoCast(OtherOnly);
 
         Assert.Equal(2, result.FilledCount);
         AutoCastBlock abel = Assert.Single(result.Blocked);
         Assert.Equal("1", abel.Role.CharacterId);
-        Assert.Equal(new CastAssignment(Katja, VoiceProvenance.Automatic), workflow.Assignment(Role(workflow, "2")));
-        Assert.Equal(new CastAssignment(Natasha, VoiceProvenance.Automatic), workflow.Assignment(Role(workflow, "3")));
+        Assert.Equal(new CastAssignment(Katja, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))?.Assignment);
+        Assert.Equal(new CastAssignment(Natasha, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "3"))?.Assignment);
 
         // Widening Abel to unrestricted and explicitly recasting: the recast clears every
         // automatic assignment first, so the fresh plan sees only the manual reservations.
@@ -292,10 +292,10 @@ public sealed partial class AutomaticCastingTests
         workflow.SetCastingPreference("1", CastingPreference.Unrestricted);
         workflow.RecastAutomatic(OtherOnly);
 
-        Assert.Null(workflow.CastingNote(Role(workflow, "1")));
-        Assert.Equal(new CastAssignment(Natasha, VoiceProvenance.Automatic), workflow.Assignment(Role(workflow, "1")));
-        Assert.Equal(new CastAssignment(Katja, VoiceProvenance.Automatic), workflow.Assignment(Role(workflow, "2")));
-        Assert.Equal(new CastAssignment(NoGender, VoiceProvenance.Automatic), workflow.Assignment(Role(workflow, "3")));
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "1"))?.Problem);
+        Assert.Equal(new CastAssignment(Natasha, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "1"))?.Assignment);
+        Assert.Equal(new CastAssignment(Katja, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))?.Assignment);
+        Assert.Equal(new CastAssignment(NoGender, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "3"))?.Assignment);
     }
 
     [Fact]
@@ -314,16 +314,16 @@ public sealed partial class AutomaticCastingTests
         // and exactly Baker is repaired: Sonia is free again (the narrator released it), so
         // her cost-0 unused Sonia beats the cost-3 Natasha her neighbor Charlie holds.
         // Charlie's Natasha, Abel's Ryan, and the user's new choice never move.
-        workflow.AssignVoice(workflow.CastRoles[0], Sonia);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Sonia);
         workflow.AutoCast(UkAndOther);
-        Assert.Equal(new CastAssignment(Katja, VoiceProvenance.Automatic), workflow.Assignment(Role(workflow, "2")));
-        Assert.Equal(new CastAssignment(Natasha, VoiceProvenance.Automatic), workflow.Assignment(Role(workflow, "3")));
+        Assert.Equal(new CastAssignment(Katja, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))?.Assignment);
+        Assert.Equal(new CastAssignment(Natasha, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "3"))?.Assignment);
 
-        workflow.AssignVoice(workflow.CastRoles[0], Katja);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Katja);
 
-        Assert.Equal(new CastAssignment(Katja, VoiceProvenance.Manual), workflow.Assignment(workflow.CastRoles[0]));
-        Assert.Equal(new CastAssignment(Sonia, VoiceProvenance.Automatic), workflow.Assignment(Role(workflow, "2")));
-        Assert.Equal(new CastAssignment(Natasha, VoiceProvenance.Automatic), workflow.Assignment(Role(workflow, "3")));
-        Assert.Equal(new CastAssignment(Ryan, VoiceProvenance.Automatic), workflow.Assignment(Role(workflow, "1")));
+        Assert.Equal(new CastAssignment(Katja, VoiceProvenance.Manual), workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment);
+        Assert.Equal(new CastAssignment(Sonia, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))?.Assignment);
+        Assert.Equal(new CastAssignment(Natasha, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "3"))?.Assignment);
+        Assert.Equal(new CastAssignment(Ryan, VoiceProvenance.Automatic), workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "1"))?.Assignment);
     }
 }

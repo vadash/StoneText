@@ -117,9 +117,9 @@ internal sealed class ReadyWorkflow
             .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
             .Build(caseDirectory, "ready.epub");
         workflow.Import(epub);
-        ConversionWorkTree tree = workflow.CurrentImport!.Tree;
-        canned = analysisFactory?.Invoke(workflow.CurrentImport!.Chapters)
-            ?? ReadyBook.AnalysisForChapters(workflow.CurrentImport!.Chapters);
+        ConversionWorkTree tree = workflow.ReadSnapshot().Import!.Tree;
+        canned = analysisFactory?.Invoke(workflow.ReadSnapshot().Import!.Chapters)
+            ?? ReadyBook.AnalysisForChapters(workflow.ReadSnapshot().Import!.Chapters);
         workflow.Analyze();
         workflow.RefreshCatalog(CancellationToken.None);
         if (assignVoices)
@@ -129,7 +129,7 @@ internal sealed class ReadyWorkflow
 
     public static void AssignEveryRole(BookWorkflow workflow, Func<CastRole, string>? voiceIds = null)
     {
-        foreach (CastRole role in workflow.CastRoles)
+        foreach (CastRole role in workflow.ReadSnapshot().Cast.Roles)
         {
             string voiceId = voiceIds?.Invoke(role) ?? role.Kind switch
             {
@@ -199,7 +199,7 @@ internal sealed class ReadyWorkflow
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
             () => run.WaitAsync(TimeSpan.FromSeconds(20)));
 
-        Assert.Equal(commits, ready.Workflow.ConversionStatus.CompletedChunks);
+        Assert.Equal(commits, ready.Workflow.ReadSnapshot().Conversion.CompletedChunks);
         return ready;
     }
 }

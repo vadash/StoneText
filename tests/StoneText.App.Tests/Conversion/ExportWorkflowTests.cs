@@ -48,13 +48,13 @@ public sealed class ExportWorkflowTests
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory, provider, requestedConcurrency: 1, encoder: encoder);
         heldText = SynthesisChunkPlanner
-            .Plan(ready.Workflow.GetIncludedChapters(), ready.Analysis, EdgeProvider.ChunkLimitCharacters)
+            .Plan(ready.Workflow.ReadSnapshot().IncludedChapters, ready.Analysis, EdgeProvider.ChunkLimitCharacters)
             .First(chunk => chunk.SpineIndex == 1)
             .Text;
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
 
-        ConversionStatus status = ready.Workflow.ConversionStatus;
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
         Assert.Equal(2, status.TotalParts);
         Assert.Equal(2, status.CompletedParts);
@@ -90,7 +90,7 @@ public sealed class ExportWorkflowTests
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory, provider, requestedConcurrency: 2, encoder: encoder);
         heldText = SynthesisChunkPlanner
-            .Plan(ready.Workflow.GetIncludedChapters(), ready.Analysis, EdgeProvider.ChunkLimitCharacters)[0]
+            .Plan(ready.Workflow.ReadSnapshot().IncludedChapters, ready.Analysis, EdgeProvider.ChunkLimitCharacters)[0]
             .Text;
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
@@ -195,7 +195,7 @@ public sealed class ExportWorkflowTests
         Assert.Contains("000200.opus", failure.Reason, StringComparison.Ordinal);
         Assert.Contains("could not finish", failure.Reason, StringComparison.Ordinal);
 
-        ConversionStatus status = ready.Workflow.ConversionStatus;
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Failed, status.Phase);
         Assert.Equal(ConversionStage.Export, status.Failure!.Stage);
         Assert.Equal("000200.opus", status.Failure.PartFileName);
@@ -281,7 +281,7 @@ public sealed class ExportWorkflowTests
 
         await reopened.ResumeConversionAsync(CancellationToken.None);
 
-        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
         Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
         Assert.Equal(["000100.opus", "000200.opus"], ConversionTestSupport.PartFiles(ready));
         Assert.Equal(2, encoder.Requests.Count);
@@ -300,7 +300,7 @@ public sealed class ExportWorkflowTests
             ready.DataRoot, "books", $"ready--{ReadyWorkflow.ConversionId}.json"));
         await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
-        Assert.Equal(ConversionPhase.Failed, ready.Workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Failed, ready.Workflow.ReadSnapshot().Conversion.Phase);
         string first = Path.Combine(BookDirectory(ready), "000100.opus");
         string second = Path.Combine(BookDirectory(ready), "000200.opus");
         string firstHash = ConversionTestSupport.Sha256OfFile(first);
@@ -317,7 +317,7 @@ public sealed class ExportWorkflowTests
             encoder: reuseEncoder);
         await reopened.ResumeConversionAsync(CancellationToken.None);
 
-        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
         Assert.Empty(reuseEncoder.Requests);
         Assert.Equal(firstHash, ConversionTestSupport.Sha256OfFile(first));
         Assert.Equal(secondHash, ConversionTestSupport.Sha256OfFile(second));
@@ -344,7 +344,7 @@ public sealed class ExportWorkflowTests
             encoder: repairEncoder);
         await repaired.ResumeConversionAsync(CancellationToken.None);
 
-        Assert.Equal(ConversionPhase.Completed, repaired.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, repaired.ReadSnapshot().Conversion.Phase);
         PartEncodingRequest request = Assert.Single(repairEncoder.Requests);
         Assert.Equal("000100", request.Title);
         Assert.Equal(48000, request.NominalBitrateBps);
@@ -393,12 +393,12 @@ public sealed class ExportWorkflowTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("export-empty");
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
-        foreach (var chapter in ready.Workflow.CurrentImport!.Chapters)
+        foreach (var chapter in ready.Workflow.ReadSnapshot().Import!.Chapters)
             chapter.Included = false;
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None);
 
-        ConversionStatus status = ready.Workflow.ConversionStatus;
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
         Assert.Equal(0, status.TotalParts);
         Assert.Equal(0, status.CompletedParts);

@@ -24,12 +24,12 @@ public sealed class ConversionLockTests
         string caseDirectory = WorkPaths.NewCaseDirectory("conversion-lock");
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
         BookWorkflow workflow = ready.Workflow;
-        CastRole narrator = workflow.CastRoles[0];
-        VoiceReference narratorVoice = workflow.Assignment(narrator)!.Voice;
-        AnalysisResult analysis = workflow.CurrentAnalysis!;
+        CastRole narrator = workflow.ReadSnapshot().Cast.Roles[0];
+        VoiceReference narratorVoice = workflow.ReadSnapshot().Cast.StateOf(narrator)!.Assignment!.Voice;
+        AnalysisResult analysis = workflow.ReadSnapshot().Analysis!;
 
-        Assert.True(workflow.IsConversionStarted);
-        Assert.False(workflow.IsConversionInFlight);
+        Assert.True(workflow.ReadSnapshot().ConversionCheckpointed);
+        Assert.False(workflow.ReadSnapshot().ConversionInFlight);
         Assert.Throws<InvalidOperationException>(() => workflow.Import(ready.EpubPath));
         Assert.Throws<InvalidOperationException>(() => workflow.Analyze());
         Assert.Throws<InvalidOperationException>(() => workflow.RenameCharacter("1", "Renamed"));
@@ -42,17 +42,16 @@ public sealed class ConversionLockTests
         Assert.Throws<InvalidOperationException>(() => workflow.RefreshCatalog(CancellationToken.None));
         Assert.Throws<InvalidOperationException>(
             () => workflow.ForceAssignment(narrator, new VoiceReference(EdgeProvider.ProviderId, "en-US-GuyNeural")));
-        Assert.Throws<InvalidOperationException>(() => workflow.SetCastingAccents(new AccentSelection(false, false, true)));
 
         // Nothing moved: the review, the cast order, the assignments, and the accent selection are
         // exactly the frozen state, and the reads stay available to the UI.
-        Assert.Same(analysis, workflow.CurrentAnalysis);
+        Assert.Same(analysis, workflow.ReadSnapshot().Analysis);
         Assert.Equal(["narrator", "unknown-speaker", "1"], RoleKeys(workflow));
-        Assert.Equal(narratorVoice, workflow.Assignment(narrator)!.Voice);
-        Assert.True(workflow.Readiness.Complete);
-        Assert.True(workflow.CastingAccents.Us);
-        Assert.Equal(ConversionPhase.Cancelled, workflow.ConversionStatus.Phase);
-        Assert.NotNull(workflow.UnfinishedConversion);
+        Assert.Equal(narratorVoice, workflow.ReadSnapshot().Cast.StateOf(narrator)?.Assignment!.Voice);
+        Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
+        Assert.True(workflow.ReadSnapshot().Cast.Accents.Us);
+        Assert.Equal(ConversionPhase.Cancelled, workflow.ReadSnapshot().Conversion.Phase);
+        Assert.NotNull(workflow.ReadSnapshot().Unfinished);
     }
 
     [Fact]
@@ -65,13 +64,13 @@ public sealed class ConversionLockTests
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None);
 
-        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ConversionStatus.Phase);
-        Assert.False(ready.Workflow.IsConversionStarted);
-        Assert.False(ready.Workflow.HasUnfinishedConversion);
+        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
+        Assert.False(ready.Workflow.ReadSnapshot().ConversionCheckpointed);
+        Assert.False(ready.Workflow.ReadSnapshot().Unfinished is not null);
         // A fresh import is the only way to start another book, and it is allowed again.
         ImportResult imported = ready.Workflow.Import(ready.EpubPath);
         Assert.NotNull(imported);
-        Assert.Equal(ConversionPhase.Idle, ready.Workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Idle, ready.Workflow.ReadSnapshot().Conversion.Phase);
     }
 
     [Fact]
@@ -86,13 +85,13 @@ public sealed class ConversionLockTests
         await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
 
-        Assert.False(ready.Workflow.IsConversionStarted);
+        Assert.False(ready.Workflow.ReadSnapshot().ConversionCheckpointed);
         ready.Workflow.RenameCharacter("1", "Renamed");
-        Assert.Equal("Renamed", ready.Workflow.CurrentAnalysis!.Characters[0].DisplayName);
+        Assert.Equal("Renamed", ready.Workflow.ReadSnapshot().Analysis!.Characters[0].DisplayName);
     }
 
     private static string[] RoleKeys(BookWorkflow workflow) =>
-        workflow.CastRoles.Select(role => role.CharacterId ?? (role.Kind switch
+        workflow.ReadSnapshot().Cast.Roles.Select(role => role.CharacterId ?? (role.Kind switch
         {
             CastRoleKind.Narrator => "narrator",
             _ => "unknown-speaker",

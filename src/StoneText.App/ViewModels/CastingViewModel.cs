@@ -88,23 +88,30 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             () => !_refreshing && HasImport && IsEditable);
         AutoCastCommand = new RelayCommand(
             () => RunAutomaticCast(_workflow.AutoCast),
-            () => _workflow.CurrentAnalysis is not null && IsEditable);
+            CanRunAutomaticCast);
         RecastCommand = new RelayCommand(
             () => RunAutomaticCast(_workflow.RecastAutomatic),
-            () => _workflow.CurrentAnalysis is not null && IsEditable);
+            CanRunAutomaticCast);
         RefreshRoles();
     }
 
     /// <summary>
-    /// The live import's presence is the workflow's truth; every casting gate reads it here.
+    /// Automatic casting needs an analysis to plan from and an editable cast; both facts come from
+    /// one snapshot, so a command gate can never read an analysis the cast no longer belongs to.
     /// </summary>
-    private bool HasImport => _workflow.CurrentImport is not null;
+    private bool CanRunAutomaticCast()
+    {
+        BookSnapshot book = _workflow.ReadSnapshot();
+        return book.Analysis is not null && book.IsCastEditable;
+    }
+
+    private bool HasImport => _workflow.ReadSnapshot().HasImport;
 
     /// <summary>
     /// False once a conversion exists or is starting: the checkpoint froze the cast, so the
     /// screen refuses every change instead of surfacing the workflow's lock as an error.
     /// </summary>
-    public bool IsEditable => !_workflow.IsConversionStarted && !_workflow.IsConversionInFlight;
+    public bool IsEditable => _workflow.ReadSnapshot().IsCastEditable;
 
     /// <summary>The speaking roles: narrator and unknown speaker first, then the ranked characters.</summary>
     public ObservableCollection<CastRoleRowViewModel> RoleRows { get; } = [];

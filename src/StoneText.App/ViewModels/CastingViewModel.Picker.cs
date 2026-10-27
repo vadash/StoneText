@@ -20,7 +20,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     public void RefreshRoles()
     {
-        CastSnapshot snapshot = _workflow.ReadCastSnapshot();
+        CastSnapshot snapshot = _workflow.ReadSnapshot().Cast;
         // The analysis lands on a background task: without an explicit requery the auto-cast
         // commands' CanExecute (analysis gate) can read a stale answer on the next UIA click.
         CommandManager.InvalidateRequerySuggested();
@@ -109,11 +109,12 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     public async Task PreviewAsync(CastingRowViewModel row)
     {
-        if (!IsEditable || !row.IsAvailable || !HasImport)
+        BookSnapshot book = _workflow.ReadSnapshot();
+        if (!book.IsCastEditable || !row.IsAvailable || !book.HasImport)
             return;
         StopPreview();
         int generation = ++_previewGeneration;
-        string destination = _workflow.PreviewFilePath(generation, row.VoiceId);
+        string destination = book.PreviewFile(generation, row.VoiceId);
         var request = new EdgeSynthesisRequest(row.Reference, PreviewSentence, destination);
         var cancellation = new CancellationTokenSource();
         _previewCancellation = cancellation;
@@ -253,7 +254,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// assignments and problems, the readiness status, and the picker's reserved/current flags.
     /// Safe inside selection and preference callbacks, where a rebuild would re-enter the view.
     /// </summary>
-    private void SyncFromWorkflow() => SyncFromSnapshot(_workflow.ReadCastSnapshot());
+    private void SyncFromWorkflow() => SyncFromSnapshot(_workflow.ReadSnapshot().Cast);
 
     /// <summary>
     /// Re-syncs every mirrored value from one cast snapshot, so the rows, the readiness status,
@@ -309,7 +310,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// choice is the selection. The snapshot's roles are matched by identity, so a role the
     /// snapshot does not hold is simply never rendered.
     /// </summary>
-    private void RebuildPickerRows() => RebuildPickerRows(_workflow.ReadCastSnapshot());
+    private void RebuildPickerRows() => RebuildPickerRows(_workflow.ReadSnapshot().Cast);
 
     private void RebuildPickerRows(CastSnapshot snapshot)
     {

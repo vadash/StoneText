@@ -31,7 +31,7 @@ public sealed class CleanupWorkflowTests
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait);
 
-        ConversionStatus status = ready.Workflow.ConversionStatus;
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
         Assert.Null(status.Failure);
         Assert.Equal(8, status.CompletedChunks);
@@ -99,7 +99,7 @@ public sealed class CleanupWorkflowTests
         BookWorkflow cleaner = ReadyWorkflow.Open(
             first.DataRoot, provider, analyzeRan: () => analyzed = true, encoder: encoder);
 
-        ConversionRecoveryOffer? offer = cleaner.UnfinishedConversion;
+        ConversionRecoveryOffer? offer = cleaner.ReadSnapshot().Unfinished;
         Assert.NotNull(offer);
         Assert.Equal(ReadyWorkflow.ConversionId, offer.ConversionId);
         // The marker kept the conversion identity only: the snapshot that held the book's names
@@ -109,11 +109,11 @@ public sealed class CleanupWorkflowTests
         Assert.Equal(0, offer.TotalChunks);
         Assert.Equal(ConversionFinalizeState.Finalized, offer.FinalizeState);
         Assert.Null(offer.CleanupProblem);
-        Assert.True(cleaner.HasUnfinishedConversion);
+        Assert.True(cleaner.ReadSnapshot().Unfinished is not null);
 
         await cleaner.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
 
-        Assert.Equal(ConversionPhase.Completed, cleaner.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, cleaner.ReadSnapshot().Conversion.Phase);
         Assert.False(analyzed);
         Assert.Empty(provider.Requests);
         Assert.Equal(0, provider.CatalogCalls);
@@ -131,7 +131,7 @@ public sealed class CleanupWorkflowTests
             () => cleaner.ResumeConversionAsync(CancellationToken.None));
         Assert.Throws<InvalidOperationException>(() => cleaner.DiscardUnfinishedConversion());
         BookWorkflow third = ReadyWorkflow.Open(first.DataRoot, provider);
-        Assert.False(third.HasUnfinishedConversion);
+        Assert.False(third.ReadSnapshot().Unfinished is not null);
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => third.ResumeConversionAsync(CancellationToken.None));
         Assert.False(Directory.Exists(workRoot));
@@ -153,7 +153,7 @@ public sealed class CleanupWorkflowTests
             ConversionTestSupport.PartState(folder);
         string lockedPath = ConversionWorkTree.Open(workRoot).NativeAudio("chunk-000000");
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, Scripted());
-        Assert.Equal(ConversionFinalizeState.Finalized, workflow.UnfinishedConversion!.FinalizeState);
+        Assert.Equal(ConversionFinalizeState.Finalized, workflow.ReadSnapshot().Unfinished!.FinalizeState);
 
         using (new FileStream(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
         {
@@ -164,14 +164,14 @@ public sealed class CleanupWorkflowTests
             Assert.Contains("remains", failure.Reason, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("blocks", failure.Reason, StringComparison.OrdinalIgnoreCase);
 
-            ConversionStatus status = workflow.ConversionStatus;
+            ConversionStatus status = workflow.ReadSnapshot().Conversion;
             Assert.Equal(ConversionPhase.CleanupPending, status.Phase);
             Assert.Equal(ConversionStage.Cleanup, status.Stage);
             Assert.NotNull(status.Failure);
             Assert.Equal(failure.Reason, status.Failure!.Reason);
 
             // The offer stays, naming the recorded problem, and the book stays locked.
-            ConversionRecoveryOffer offer = Assert.IsType<ConversionRecoveryOffer>(workflow.UnfinishedConversion);
+            ConversionRecoveryOffer offer = Assert.IsType<ConversionRecoveryOffer>(workflow.ReadSnapshot().Unfinished);
             Assert.Equal(ConversionFinalizeState.Finalized, offer.FinalizeState);
             Assert.False(string.IsNullOrWhiteSpace(offer.CleanupProblem));
             Assert.Contains("could not be deleted", offer.CleanupProblem!, StringComparison.Ordinal);
@@ -185,12 +185,12 @@ public sealed class CleanupWorkflowTests
             BookWorkflow fresh = ReadyWorkflow.Open(ready.DataRoot, Scripted());
             await Assert.ThrowsAsync<InvalidOperationException>(
                 () => fresh.StartConversionAsync(CancellationToken.None));
-            Assert.Equal(ReadyWorkflow.ConversionId, fresh.UnfinishedConversion!.ConversionId);
+            Assert.Equal(ReadyWorkflow.ConversionId, fresh.ReadSnapshot().Unfinished!.ConversionId);
         }
 
         // Releasing the lock makes the retry finish: the tree goes, the outputs stay.
         await workflow.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
-        Assert.Equal(ConversionPhase.Completed, workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, workflow.ReadSnapshot().Conversion.Phase);
         Assert.False(Directory.Exists(workRoot));
         (byte[] audioDone, byte[] parentDone) = ConversionTestSupport.MetadataCopies(ready);
         Assert.Equal(audioBefore, audioDone);
@@ -199,7 +199,7 @@ public sealed class CleanupWorkflowTests
 
         // A fresh import now succeeds.
         Assert.NotNull(workflow.Import(ready.EpubPath));
-        Assert.Equal(ConversionPhase.Idle, workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Idle, workflow.ReadSnapshot().Conversion.Phase);
     }
 
     [Fact]
@@ -215,9 +215,9 @@ public sealed class CleanupWorkflowTests
             (request, _, _) => throw new InvalidOperationException("A completed book must never synthesize again."));
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, provider, encoder: encoder);
 
-        Assert.Null(reopened.UnfinishedConversion);
-        Assert.False(reopened.HasUnfinishedConversion);
-        Assert.Equal(ConversionPhase.Idle, reopened.ConversionStatus.Phase);
+        Assert.Null(reopened.ReadSnapshot().Unfinished);
+        Assert.False(reopened.ReadSnapshot().Unfinished is not null);
+        Assert.Equal(ConversionPhase.Idle, reopened.ReadSnapshot().Conversion.Phase);
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => reopened.ResumeConversionAsync(CancellationToken.None));
         Assert.Throws<InvalidOperationException>(() => reopened.DiscardUnfinishedConversion());
@@ -285,7 +285,7 @@ public sealed class CleanupWorkflowTests
             protectedFiles[part] = ConversionTestSupport.Sha256OfFile(part);
 
         // Only the pending conversion is ever offered.
-        Assert.Equal(ReadyWorkflow.ConversionId, workflow.UnfinishedConversion!.ConversionId);
+        Assert.Equal(ReadyWorkflow.ConversionId, workflow.ReadSnapshot().Unfinished!.ConversionId);
 
         workflow.DiscardUnfinishedConversion();
 
@@ -342,11 +342,11 @@ public sealed class CleanupWorkflowTests
         ConversionTestSupport.WriteJson(misdirectedRecovery, recovery);
 
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, Scripted());
-        Assert.Equal(ReadyWorkflow.ConversionId, workflow.UnfinishedConversion!.ConversionId);
+        Assert.Equal(ReadyWorkflow.ConversionId, workflow.ReadSnapshot().Unfinished!.ConversionId);
 
         await workflow.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
 
-        Assert.Equal(ConversionPhase.Completed, workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, workflow.ReadSnapshot().Conversion.Phase);
         Assert.False(Directory.Exists(workRoot));
         Assert.True(File.Exists(Path.Combine(plain, "keep.txt")));
         Assert.True(File.Exists(ConversionWorkTree.Open(mismatched).Recovery));

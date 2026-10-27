@@ -49,7 +49,7 @@ public sealed class FinalizationWorkflowTests
         release.SetResult();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run.WaitAsync(Wait));
 
-        Assert.Equal(ConversionPhase.Cancelled, ready.Workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Cancelled, ready.Workflow.ReadSnapshot().Conversion.Phase);
         Assert.Empty(ConversionTestSupport.PartFiles(ready));
         string[] nativeBefore = NativeAudioHashes(ready.Tree);
         Assert.Equal(8, nativeBefore.Length);
@@ -63,7 +63,7 @@ public sealed class FinalizationWorkflowTests
             ready.Tree.Root, Path.Combine(caseDirectory, "completed-work"));
         await reopened.ResumeConversionAsync(CancellationToken.None, completed.AtFinalized).WaitAsync(Wait);
 
-        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
         Assert.Equal(0, provider.Calls);
         Assert.Equal(2, resumeEncoder.Requests.Count);
         Assert.Equal(nativeBefore, NativeAudioHashes(ConversionWorkTree.Open(completed.CopyRoot)));
@@ -199,11 +199,11 @@ public sealed class FinalizationWorkflowTests
         var encoder = new ScriptedOpusEncoder();
         ScriptedProvider provider = Scripted();
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, provider, encoder: encoder);
-        Assert.Equal(ConversionFinalizeState.Finalized, reopened.UnfinishedConversion!.FinalizeState);
+        Assert.Equal(ConversionFinalizeState.Finalized, reopened.ReadSnapshot().Unfinished!.FinalizeState);
 
         await reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(Wait);
 
-        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
         Assert.Empty(encoder.Requests);
         Assert.Empty(provider.Requests);
         Assert.Equal(0, provider.CatalogCalls);
@@ -211,7 +211,7 @@ public sealed class FinalizationWorkflowTests
         Assert.Equal(parentMetadata, File.ReadAllBytes(parentCopy));
         ConversionTestSupport.AssertPartsUnchanged(audioParts, Path.Combine(booksParent, folder));
         Assert.False(Directory.Exists(ready.Tree.Root));
-        Assert.Null(reopened.UnfinishedConversion);
+        Assert.Null(reopened.ReadSnapshot().Unfinished);
         Assert.Equal(
             ["000100.opus", "000200.opus"],
             ConversionTestSupport.ExportedParts(ready).Select(part => part.FileName).ToArray());

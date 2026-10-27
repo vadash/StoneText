@@ -40,7 +40,7 @@ public sealed class ConversionViewModelTests
     }
 
     private static string NativeDirectory(BookWorkflow workflow) =>
-        workflow.CurrentImport!.Tree.Native;
+        workflow.ReadSnapshot().Import!.Tree.Native;
 
     [Fact]
     public void Start_converting_requires_an_import_an_analysis_and_a_complete_cast()
@@ -49,9 +49,9 @@ public sealed class ConversionViewModelTests
         (BookWorkflow workflow, MainWindowViewModel model, ScriptedProvider provider) =
             ReadyModel(caseDirectory, assignVoices: false);
 
-        Assert.NotNull(workflow.CurrentImport);
-        Assert.NotNull(workflow.CurrentAnalysis);
-        Assert.False(workflow.Readiness.Complete);
+        Assert.NotNull(workflow.ReadSnapshot().Import);
+        Assert.NotNull(workflow.ReadSnapshot().Analysis);
+        Assert.False(workflow.ReadSnapshot().Cast.Readiness.Complete);
         Assert.False(model.StartConversionCommand.CanExecute(null));
         Assert.False(model.IsConverting);
         Assert.False(model.IsBookLocked);
@@ -59,7 +59,7 @@ public sealed class ConversionViewModelTests
 
         ReadyWorkflow.AssignEveryRole(workflow);
 
-        Assert.True(workflow.Readiness.Complete);
+        Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
         Assert.True(model.StartConversionCommand.CanExecute(null));
         Assert.False(model.IsBookLocked);
         Assert.Empty(provider.Requests);
@@ -77,10 +77,10 @@ public sealed class ConversionViewModelTests
             await model.StartConversionAsync();
         }
 
-        Assert.False(workflow.IsConversionStarted);
-        Assert.Equal(ConversionPhase.Idle, workflow.ConversionStatus.Phase);
+        Assert.False(workflow.ReadSnapshot().ConversionCheckpointed);
+        Assert.Equal(ConversionPhase.Idle, workflow.ReadSnapshot().Conversion.Phase);
         Assert.Empty(provider.Requests);
-        Assert.False(File.Exists(workflow.CurrentImport!.Tree.Snapshot));
+        Assert.False(File.Exists(workflow.ReadSnapshot().Import!.Tree.Snapshot));
     }
 
     [Fact]
@@ -93,11 +93,11 @@ public sealed class ConversionViewModelTests
                 ReadyBook.NarratorVoice, ReadyBook.UnknownVoice, ReadyBook.TomVoice, "voice-spare"));
         var failures = new List<string>();
         model.ConversionFailed += failures.Add;
-        string workRoot = workflow.CurrentImport!.Tree.Root;
+        string workRoot = workflow.ReadSnapshot().Import!.Tree.Root;
 
         await model.StartConversionAsync();
 
-        ConversionStatus status = workflow.ConversionStatus;
+        ConversionStatus status = workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
         Assert.Equal(8, status.TotalChunks);
         Assert.Equal(8, status.CompletedChunks);
@@ -119,8 +119,8 @@ public sealed class ConversionViewModelTests
         Assert.False(model.IsRecoveryOffered);
         Assert.Equal("", model.ConversionLockedText);
         Assert.True(model.ImportCommand.CanExecute(null));
-        Assert.False(workflow.IsConversionStarted);
-        Assert.Null(workflow.CurrentImport);
+        Assert.False(workflow.ReadSnapshot().ConversionCheckpointed);
+        Assert.Null(workflow.ReadSnapshot().Import);
         Assert.False(Directory.Exists(workRoot));
         Assert.False(Directory.Exists(ConversionWorkTree.Open(workRoot).Native));
     }
@@ -162,7 +162,7 @@ public sealed class ConversionViewModelTests
         release.SetResult();
         await run.WaitAsync(TimeSpan.FromSeconds(20));
 
-        Assert.Equal(ConversionPhase.Cancelled, locked.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Cancelled, locked.ReadSnapshot().Conversion.Phase);
         Assert.True(lockedModel.IsBookLocked);
         Assert.True(lockedModel.IsRecoveryOffered);
         Assert.True(lockedModel.ResumeConversionCommand.CanExecute(null));
@@ -190,12 +190,12 @@ public sealed class ConversionViewModelTests
 
         await model.StartConversionAsync();
 
-        ConversionStatus status = workflow.ConversionStatus;
+        ConversionStatus status = workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Failed, status.Phase);
-        Assert.True(workflow.IsConversionStarted);
+        Assert.True(workflow.ReadSnapshot().ConversionCheckpointed);
         Assert.Equal(2, status.CompletedChunks);
         SynthesisChunk failingChunk = SynthesisChunkPlanner
-            .Plan(workflow.GetIncludedChapters(), workflow.CurrentAnalysis!, EdgeProvider.ChunkLimitCharacters)[2];
+            .Plan(workflow.ReadSnapshot().IncludedChapters, workflow.ReadSnapshot().Analysis!, EdgeProvider.ChunkLimitCharacters)[2];
         Assert.Equal(failingChunk.Index, status.Failure!.ChunkIndex);
         Assert.Equal(failingChunk.ChunkId, status.Failure.ChunkId);
         Assert.Equal(failingChunk.Role, status.Failure.Role);
@@ -255,9 +255,9 @@ public sealed class ConversionViewModelTests
         model.CancelConversionCommand.Execute(null);
         await run.WaitAsync(TimeSpan.FromSeconds(10));
 
-        ConversionStatus status = workflow.ConversionStatus;
+        ConversionStatus status = workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Cancelled, status.Phase);
-        Assert.True(workflow.IsConversionStarted);
+        Assert.True(workflow.ReadSnapshot().ConversionCheckpointed);
         Assert.Equal(1, status.CompletedChunks);
         Assert.Equal(8, status.TotalChunks);
         Assert.False(model.IsConverting);
@@ -293,7 +293,7 @@ public sealed class ConversionViewModelTests
         Task run = model.StartConversionAsync();
         await bothRequestsEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        Assert.Equal(5, workflow.ConversionStatus.RequestedConcurrency);
+        Assert.Equal(5, workflow.ReadSnapshot().Conversion.RequestedConcurrency);
         Assert.Contains(
             "2 synthesis request(s) in parallel (configured 5, capped at 2).",
             model.ConversionStageText,
@@ -359,8 +359,8 @@ public sealed class ConversionViewModelTests
 
         // The resume finishes the book: the remaining chunks synthesize, both metadata copies
         // commit, the work tree is removed, and the book is complete and unlocked.
-        Assert.Equal(ConversionPhase.Completed, workflow.ConversionStatus.Phase);
-        Assert.Equal(8, workflow.ConversionStatus.CompletedChunks);
+        Assert.Equal(ConversionPhase.Completed, workflow.ReadSnapshot().Conversion.Phase);
+        Assert.Equal(8, workflow.ReadSnapshot().Conversion.CompletedChunks);
         Assert.Equal(6, provider.Requests.Count);
         // The finished book's surfaces are cleared with its working data: the chapter rows and the
         // review are gone, and only the two book-independent roles remain.
@@ -400,7 +400,7 @@ public sealed class ConversionViewModelTests
         Assert.Equal(model.ConversionFailureText, message);
         Assert.Contains("Narrator", message, StringComparison.Ordinal);
         Assert.Contains(ReadyBook.NarratorVoice, message, StringComparison.Ordinal);
-        Assert.Equal(ConversionPhase.Failed, workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Failed, workflow.ReadSnapshot().Conversion.Phase);
         Assert.True(model.IsRecoveryOffered);
         Assert.True(model.IsBookLocked);
         Assert.False(model.ImportCommand.CanExecute(null));
@@ -408,7 +408,7 @@ public sealed class ConversionViewModelTests
         Assert.Empty(provider.Requests);
         Assert.Equal(
             ReadyBook.NarratorVoice,
-            workflow.Assignment(workflow.CastRoles[0])!.Voice.VoiceId);
+            workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice.VoiceId);
     }
 
     [Fact]
@@ -423,7 +423,7 @@ public sealed class ConversionViewModelTests
 
         await model.StartConversionAsync();
 
-        Assert.Equal(ConversionPhase.Failed, workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Failed, workflow.ReadSnapshot().Conversion.Phase);
         Assert.Equal(
             "Unfinished conversion: \"ready.epub\" — all 8 chunks are committed; finalization is pending. "
             + "Resume writes the missing metadata copy; Discard deletes only this conversion's working data.",
@@ -463,7 +463,7 @@ public sealed class ConversionViewModelTests
         release.SetResult();
         await run.WaitAsync(TimeSpan.FromSeconds(20));
 
-        Assert.Equal(ConversionPhase.Cancelled, workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Cancelled, workflow.ReadSnapshot().Conversion.Phase);
         Assert.True(model.IsRecoveryOffered);
         Assert.True(model.IsBookLocked);
         Assert.False(model.IsConverting);

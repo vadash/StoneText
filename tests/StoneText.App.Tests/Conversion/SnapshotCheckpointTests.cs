@@ -33,10 +33,11 @@ public sealed class SnapshotCheckpointTests
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
         tree = ready.Tree;
         BookWorkflow workflow = ready.Workflow;
-        workflow.SetCastingAccents(new AccentSelection(Us: false, Uk: true, Other: true));
+        // The accent selection is only ever written by an automatic pass, so the pass is the seam.
+        workflow.AutoCast(new AccentSelection(Us: false, Uk: true, Other: true));
         // Completion clears the live import, so the facts the checkpoint froze are captured here.
-        string bookStem = workflow.CurrentImport!.BookStem;
-        string firstChapterText = workflow.CurrentImport.Chapters[0].Text;
+        string bookStem = workflow.ReadSnapshot().Import!.BookStem;
+        string firstChapterText = workflow.ReadSnapshot().Import!.Chapters[0].Text;
 
         // The checkpoint is only observable while the run holds it, so it is copied aside at the
         // "finalized" report, the last moment before cleanup removes the tree.
@@ -137,10 +138,10 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal(6, naming.GetProperty("width").GetInt32());
         Assert.Equal(100, naming.GetProperty("chapter_step").GetInt32());
 
-        Assert.False(workflow.IsConversionStarted);
-        Assert.Equal(ConversionPhase.Completed, workflow.ConversionStatus.Phase);
-        Assert.Equal(8, workflow.ConversionStatus.CompletedChunks);
-        Assert.Equal(8, workflow.ConversionStatus.TotalChunks);
+        Assert.False(workflow.ReadSnapshot().ConversionCheckpointed);
+        Assert.Equal(ConversionPhase.Completed, workflow.ReadSnapshot().Conversion.Phase);
+        Assert.Equal(8, workflow.ReadSnapshot().Conversion.CompletedChunks);
+        Assert.Equal(8, workflow.ReadSnapshot().Conversion.TotalChunks);
         Assert.False(Directory.Exists(ready.Tree.Root));
     }
 
@@ -159,14 +160,14 @@ public sealed class SnapshotCheckpointTests
 
         Assert.Equal(ConversionStage.Checkpoint, failure.Stage);
         Assert.Empty(provider.Requests);
-        Assert.False(workflow.IsConversionStarted);
+        Assert.False(workflow.ReadSnapshot().ConversionCheckpointed);
         Assert.False(File.Exists(ready.Tree.Recovery));
-        Assert.Equal(ConversionPhase.Failed, workflow.ConversionStatus.Phase);
-        Assert.Equal(ConversionStage.Checkpoint, workflow.ConversionStatus.Failure!.Stage);
+        Assert.Equal(ConversionPhase.Failed, workflow.ReadSnapshot().Conversion.Phase);
+        Assert.Equal(ConversionStage.Checkpoint, workflow.ReadSnapshot().Conversion.Failure!.Stage);
 
         // Nothing is frozen: the cast and review state stay usable, so a retry is allowed.
         workflow.RenameCharacter("1", "Tommy");
-        Assert.Equal("Tommy", workflow.CurrentAnalysis!.Characters[0].DisplayName);
+        Assert.Equal("Tommy", workflow.ReadSnapshot().Analysis!.Characters[0].DisplayName);
     }
 
     [Fact]
@@ -181,7 +182,7 @@ public sealed class SnapshotCheckpointTests
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
 
         Assert.Empty(provider.Requests);
-        Assert.Equal(ConversionPhase.Idle, ready.Workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Idle, ready.Workflow.ReadSnapshot().Conversion.Phase);
         Assert.False(File.Exists(ready.Tree.Snapshot));
     }
 
@@ -201,7 +202,7 @@ public sealed class SnapshotCheckpointTests
             () => workflow.StartConversionAsync(CancellationToken.None));
 
         Assert.Empty(provider.Requests);
-        Assert.False(workflow.IsConversionStarted);
+        Assert.False(workflow.ReadSnapshot().ConversionCheckpointed);
     }
 
     [Fact]
@@ -233,8 +234,8 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal(8, Directory.GetFiles(native, "*.mp3").Length);
         Assert.Equal(8, Directory.GetFiles(native, "*.json").Length);
         Assert.True(File.Exists(ConversionWorkTree.Open(retained.CopyRoot).Recovery));
-        Assert.Equal(8, workflow.ConversionStatus.CompletedChunks);
-        Assert.Equal(ConversionPhase.Completed, workflow.ConversionStatus.Phase);
+        Assert.Equal(8, workflow.ReadSnapshot().Conversion.CompletedChunks);
+        Assert.Equal(ConversionPhase.Completed, workflow.ReadSnapshot().Conversion.Phase);
     }
 
     [Fact]
@@ -275,7 +276,7 @@ public sealed class SnapshotCheckpointTests
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory,
             new ScriptedProvider(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)));
-        ready.Workflow.CurrentImport!.Chapters[1].Included = false;
+        ready.Workflow.ReadSnapshot().Import!.Chapters[1].Included = false;
 
         using var retained = new WorkTreeCapture(
             ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));
@@ -288,7 +289,7 @@ public sealed class SnapshotCheckpointTests
         JsonElement[] chunks = Array(document.RootElement, "chunks");
         Assert.Equal(5, chunks.Length);
         Assert.All(chunks, chunk => Assert.Equal(0, chunk.GetProperty("chapter_spine_index").GetInt32()));
-        Assert.Equal(5, ready.Workflow.ConversionStatus.TotalChunks);
+        Assert.Equal(5, ready.Workflow.ReadSnapshot().Conversion.TotalChunks);
     }
 
     [Fact]

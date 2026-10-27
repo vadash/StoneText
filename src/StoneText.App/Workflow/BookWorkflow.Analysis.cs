@@ -19,17 +19,17 @@ public sealed partial class BookWorkflow
         try
         {
             EdgeCatalogResult fresh = provider.Catalog(cancellation);
-            lock (_castGate)
-                CurrentCatalog = fresh;
+            lock (_bookGate)
+                _catalog = fresh;
             return new CatalogRefreshResult(CatalogRefreshOutcome.Fresh, null);
         }
         catch (EdgeFailedException failure)
         {
-            lock (_castGate)
+            lock (_bookGate)
             {
-                if (CurrentCatalog is null)
+                if (_catalog is null)
                     return new CatalogRefreshResult(CatalogRefreshOutcome.Failed, failure.Message);
-                CurrentCatalog = CurrentCatalog.AsStale();
+                _catalog = _catalog.AsStale();
             }
             return new CatalogRefreshResult(CatalogRefreshOutcome.KeptStale, failure.Message);
         }
@@ -71,26 +71,19 @@ public sealed partial class BookWorkflow
         // The cast belongs to one conversion too: choices, roles, the held catalog, and the
         // automatic-casting notes reset with the analysis state they were built from. One write
         // under the cast gate, so a screen never renders the old roles against a cleared cast.
-        lock (_castGate)
+        lock (_bookGate)
         {
-            CurrentImport = result;
-            CurrentAnalysis = null;
-            CurrentCatalog = null;
+            _import = result;
+            _analysis = null;
+            _catalog = null;
             _assignments.Clear();
             _castingNotes.Clear();
             _restoredCharacters = [];
-            CastingAccents = new AccentSelection(true, true, false);
+            _castingAccents = new AccentSelection(true, true, false);
         }
         _conversionStatus = IdleStatus();
         return result;
     }
-
-    /// <summary>
-    /// The prepared included-chapter text: included chapters in spine order with their exact text.
-    /// Excluded chapters appear nowhere in this list.
-    /// </summary>
-    public IReadOnlyList<Chapter> GetIncludedChapters() =>
-        CurrentImport?.Chapters.Where(chapter => chapter.Included).ToArray() ?? [];
 
     /// <summary>
     /// Analyzes the included chapters with the bundled offline big-model worker and returns the
@@ -104,10 +97,10 @@ public sealed partial class BookWorkflow
         CancellationToken cancellationToken = default)
     {
         RequireConversionUnlocked("Analysis");
-        ImportResult import = CurrentImport
+        ImportResult import = _import
             ?? throw new AnalysisFailedException("Nothing to analyze: import an EPUB first.", AnalysisFailureKind.WorkerReported);
-        _workspace.EnsureAttemptAllowed(import.ConversionId, CurrentAnalysis is not null);
-        IReadOnlyList<Chapter> included = GetIncludedChapters();
+        _workspace.EnsureAttemptAllowed(import.ConversionId, _analysis is not null);
+        IReadOnlyList<Chapter> included = ReadSnapshot().IncludedChapters;
         if (included.Count == 0)
         {
             _workspace.MarkAttempted();
@@ -119,8 +112,8 @@ public sealed partial class BookWorkflow
         AnalysisResult result = _analyzeRun(job, cancellationToken, progress);
         // The roles and the assignments they are keyed against publish together: the analysis's
         // back and the previous book's voices are never visible at the same time.
-        lock (_castGate)
-            CurrentAnalysis = result;
+        lock (_bookGate)
+            _analysis = result;
         return result;
     }
 
@@ -133,13 +126,13 @@ public sealed partial class BookWorkflow
     public AnalysisResult RenameCharacter(string characterId, string displayName)
     {
         RequireConversionUnlocked("Renaming a character");
-        lock (_castGate)
+        lock (_bookGate)
         {
             CharacterReview character = RequireCharacter(characterId);
-            CurrentAnalysis = CurrentAnalysis!.WithCharacters(
-                CurrentAnalysis.Characters.Select(row =>
+            _analysis = _analysis!.WithCharacters(
+                _analysis.Characters.Select(row =>
                     row.CharacterId == characterId ? character with { DisplayName = displayName } : row));
-            return CurrentAnalysis;
+            return _analysis;
         }
     }
 
@@ -157,13 +150,13 @@ public sealed partial class BookWorkflow
     public AnalysisResult MergeCharacters(params string[]? characterIds)
     {
         RequireConversionUnlocked("Merging characters");
-        lock (_castGate)
+        lock (_bookGate)
             return MergeCharactersCore(characterIds);
     }
 
     private AnalysisResult MergeCharactersCore(string[]? characterIds)
     {
-        AnalysisResult analysis = CurrentAnalysis
+        AnalysisResult analysis = _analysis
             ?? throw new ArgumentException("Nothing to merge: analysis has not run for this conversion.", nameof(characterIds));
         var ids = new HashSet<string>(characterIds ?? []);
         Dictionary<string, CharacterReview> rowsById = analysis.Characters.ToDictionary(row => row.CharacterId);
@@ -207,9 +200,9 @@ public sealed partial class BookWorkflow
             DistinctInOrder(originalIds),
             pronouns,
             overrides);
-        CurrentAnalysis = analysis.WithCharacters(
+        _analysis = analysis.WithCharacters(
             analysis.Characters.Where(row => !ids.Contains(row.CharacterId)).Append(merged));
-        return CurrentAnalysis;
+        return _analysis;
     }
 
     /// <summary>
@@ -222,16 +215,16 @@ public sealed partial class BookWorkflow
     public AnalysisResult SetCastingPreference(string characterId, CastingPreference? preference)
     {
         RequireConversionUnlocked("Changing a casting preference");
-        lock (_castGate)
+        lock (_bookGate)
         {
             CharacterReview character = RequireCharacter(characterId);
             var overrides = new Dictionary<string, CastingPreference>();
             if (preference is not null)
                 overrides[characterId] = preference.Value;
-            CurrentAnalysis = CurrentAnalysis!.WithCharacters(
-                CurrentAnalysis.Characters.Select(row =>
+            _analysis = _analysis!.WithCharacters(
+                _analysis.Characters.Select(row =>
                     row.CharacterId == characterId ? character with { Overrides = overrides } : row));
-            return CurrentAnalysis;
+            return _analysis;
         }
     }
 

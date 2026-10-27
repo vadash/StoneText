@@ -170,19 +170,19 @@ public sealed partial class AutomaticCastingTests
     }
 
     private static CastRole Role(BookWorkflow workflow, string characterId) =>
-        workflow.CastRoles.Single(role => role.CharacterId == characterId);
+        workflow.ReadSnapshot().Cast.Roles.Single(role => role.CharacterId == characterId);
 
     private static string[] WorkflowCastVector(BookWorkflow workflow, string[] characterIds) =>
-        characterIds.Select(id => workflow.Assignment(Role(workflow, id)) is { } assignment
+        characterIds.Select(id => workflow.ReadSnapshot().Cast.StateOf(Role(workflow, id))?.Assignment is { } assignment
                 ? (id, (VoiceReference?)assignment.Voice)
                 : (id, null))
             .Select(entry => $"{entry.id}={entry.Item2?.VoiceId ?? "unassigned"}")
             .ToArray();
 
     private static VoiceReference[] AssignmentsOf(BookWorkflow workflow, string[] characterIds) =>
-        characterIds.Select(id => workflow.Assignment(Role(workflow, id))!.Voice).ToArray();
+        characterIds.Select(id => workflow.ReadSnapshot().Cast.StateOf(Role(workflow, id))!.Assignment!.Voice).ToArray();
 
     private static CastAssignment[] AssignmentsOfRecords(BookWorkflow workflow, string[] characterIds) =>
-        characterIds.Select(id => workflow.Assignment(Role(workflow, id))!).ToArray();
+        characterIds.Select(id => workflow.ReadSnapshot().Cast.StateOf(Role(workflow, id))?.Assignment!).ToArray();
 }
 

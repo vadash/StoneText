@@ -31,8 +31,8 @@ public sealed partial class AnalysisWorkflowTests
             return AnalysisResult.FromJson("{\"characters\":[]}", job.ResultFile);
         });
         workflow.Import(epub);
-        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
-        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 2).Included = false;
+        workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 2).Included = false;
         workflow.Analyze();
 
         using JsonDocument input = JsonDocument.Parse(File.ReadAllText(seen!.InputFile));
@@ -53,10 +53,10 @@ public sealed partial class AnalysisWorkflowTests
 
         Assert.Equal(
             [("0", "Tom", 2), ("1", "Anna", 2)],
-            workflow.CurrentAnalysis!.Characters.Select(character =>
+            workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
                 (character.CharacterId, character.DisplayName, character.PassageCount)).ToArray());
         // Mention-only Sylas (four mentions, zero passages) appears nowhere.
-        Assert.DoesNotContain(workflow.CurrentAnalysis.Characters, character => character.CharacterId == "7");
+        Assert.DoesNotContain(workflow.ReadSnapshot().Analysis!.Characters, character => character.CharacterId == "7");
     }
 
     [Fact]
@@ -79,10 +79,10 @@ public sealed partial class AnalysisWorkflowTests
         // lexicographically ("23" < "31" < "8"). Aliases flow through to the review.
         Assert.Equal(
             [("5", "Zoë", 4), ("8", "Annamary", 2), ("23", "Bea", 2), ("31", "Cy", 2)],
-            workflow.CurrentAnalysis!.Characters.Select(character =>
+            workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
                 (character.CharacterId, character.DisplayName, character.PassageCount)).ToArray());
         // Mention-only Mention Only (nine mentions, zero passages) outranks nothing.
-        Assert.DoesNotContain(workflow.CurrentAnalysis.Characters, character => character.CharacterId == "40");
+        Assert.DoesNotContain(workflow.ReadSnapshot().Analysis!.Characters, character => character.CharacterId == "40");
     }
 
     [Fact]
@@ -101,7 +101,7 @@ public sealed partial class AnalysisWorkflowTests
         workflow.Import(epub);
         workflow.Analyze();
 
-        CharacterReview zoe = workflow.CurrentAnalysis!.Characters.Single(character => character.CharacterId == "5");
+        CharacterReview zoe = workflow.ReadSnapshot().Analysis!.Characters.Single(character => character.CharacterId == "5");
         // Four passages yield at most three samples (the visible cap).
         Assert.Equal(3, zoe.Samples.Count);
         // The astral emoji survives as the book wrote it, not re-spaced token text.
@@ -109,7 +109,7 @@ public sealed partial class AnalysisWorkflowTests
         // Each sample is the exact source text of its mapped span.
         foreach ((SourceSpan span, string sample) in zoe.Spans.Zip(zoe.Samples))
         {
-            Chapter chapter = workflow.CurrentImport!.Chapters.Single(candidate => candidate.SpineIndex == span.SpineIndex);
+            Chapter chapter = workflow.ReadSnapshot().Import!.Chapters.Single(candidate => candidate.SpineIndex == span.SpineIndex);
             Assert.Equal(sample, chapter.Text[span.CharStart..span.CharEnd]);
         }
     }
@@ -120,9 +120,9 @@ public sealed partial class AnalysisWorkflowTests
         string caseDirectory = WorkPaths.NewCaseDirectory("analysis-spans");
         var workflow = AnalyzedWorkflow(caseDirectory);
 
-        Chapter chapterOne = workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 1);
-        Chapter chapterTwo = workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 2);
-        var tom = workflow.CurrentAnalysis!.Characters.Single(character => character.CharacterId == "0");
+        Chapter chapterOne = workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 1);
+        Chapter chapterTwo = workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 2);
+        var tom = workflow.ReadSnapshot().Analysis!.Characters.Single(character => character.CharacterId == "0");
         Assert.Equal(
             [(1, "\"Hello there. How are you?\""), (2, "\"Yes.\"")],
             tom.Spans.Select(span => (span.SpineIndex,

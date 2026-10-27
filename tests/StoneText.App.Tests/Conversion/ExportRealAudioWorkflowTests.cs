@@ -53,7 +53,7 @@ public sealed class ExportRealAudioWorkflowTests
         await ready.Workflow.StartConversionAsync(
             CancellationToken.None, retained.AtFinalized).WaitAsync(TimeSpan.FromMinutes(3));
 
-        ConversionStatus status = ready.Workflow.ConversionStatus;
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
         Assert.Equal(2, status.TotalParts);
         Assert.Equal(2, status.CompletedParts);
@@ -156,7 +156,7 @@ public sealed class ExportRealAudioWorkflowTests
             ready.DataRoot, new FailingCatalogProvider(), encoder: new BundledOpusPartEncoder(FfmpegFixture.Tools));
         await reopened.ResumeConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromMinutes(3));
 
-        Assert.Equal(ConversionPhase.Completed, reopened.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
         Assert.False(Directory.Exists(ready.Tree.Root));
         Assert.Equal(secondHash, ConversionTestSupport.Sha256OfFile(second));
         Assert.Equal(secondWritten, File.GetLastWriteTimeUtc(second));

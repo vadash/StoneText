@@ -44,7 +44,7 @@ public sealed class CastSnapshotRaceTests
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-snapshot-containment");
         (ReadyWorkflow ready, MainWindowViewModel model, ScriptedProvider _) = ReadyModel(caseDirectory);
 
-        CastSnapshot before = ready.Workflow.ReadCastSnapshot();
+        CastSnapshot before = ready.Workflow.ReadSnapshot().Cast;
         Assert.Equal(
             [CastRoleKind.Narrator, CastRoleKind.UnknownSpeaker, CastRoleKind.Character],
             before.Roles.Select(role => role.Kind).ToArray());
@@ -54,20 +54,18 @@ public sealed class CastSnapshotRaceTests
         await model.StartConversionAsync();
 
         // The book is complete and its cast is gone from the workflow.
-        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ConversionStatus.Phase);
-        Assert.Null(ready.Workflow.CurrentAnalysis);
-        Assert.Equal(2, ready.Workflow.CastRoles.Count);
+        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
+        Assert.Null(ready.Workflow.ReadSnapshot().Analysis);
+        Assert.Equal(2, ready.Workflow.ReadSnapshot().Cast.Roles.Count);
 
         // The hazard the snapshot closes, stated as the workflow's own contract: the role the
-        // earlier list named is no longer a current role, so asking the live book about it is
-        // refused. That refusal — and the null dereference when the role list itself moved
-        // between two reads — is exactly what a per-row re-read of the workflow could hit while
-        // a conversion cleared the cast on its own thread.
+        // earlier list named is no longer a current role, so a freshly read snapshot cannot
+        // resolve it. A per-row re-read of the workflow could hit exactly this while a
+        // conversion cleared the cast on its own thread.
         CastRole vanished = before.Roles[2];
         Assert.Equal(CastRoleKind.Character, vanished.Kind);
-        Assert.DoesNotContain(ready.Workflow.CastRoles, role => role.RoleKey == vanished.RoleKey);
-        Assert.Throws<ArgumentException>(() => ready.Workflow.Assignment(vanished));
-        Assert.Throws<ArgumentException>(() => ready.Workflow.CastingNote(vanished));
+        Assert.DoesNotContain(ready.Workflow.ReadSnapshot().Cast.Roles, role => role.RoleKey == vanished.RoleKey);
+        Assert.Null(ready.Workflow.ReadSnapshot().Cast.StateOf(vanished));
 
         // The earlier snapshot is unchanged and still resolves every role it names: this is the
         // lookup the cleared book cannot answer, and the snapshot never has to ask it.
@@ -84,7 +82,7 @@ public sealed class CastSnapshotRaceTests
         Assert.Equal(0, before.PendingAutoCastCount);
 
         // The freshly taken snapshot describes the cleared book just as coherently.
-        CastSnapshot after = ready.Workflow.ReadCastSnapshot();
+        CastSnapshot after = ready.Workflow.ReadSnapshot().Cast;
         AssertCoherent(after);
         Assert.Equal(2, after.Roles.Count);
         Assert.All(after.RoleStates, state => Assert.Null(state.Assignment));
@@ -115,7 +113,7 @@ public sealed class CastSnapshotRaceTests
             {
                 while (Volatile.Read(ref stop) == 0)
                 {
-                    CastSnapshot snapshot = ready.Workflow.ReadCastSnapshot();
+                    CastSnapshot snapshot = ready.Workflow.ReadSnapshot().Cast;
                     AssertCoherent(snapshot);
                     Interlocked.Increment(ref reads);
                     firstRead.TrySetResult(snapshot.Roles.Count);
@@ -155,13 +153,13 @@ public sealed class CastSnapshotRaceTests
 
         // The run settled on the completed book: the cast was cleared as one write, and the
         // cleared state reads as consistently as the live one did throughout.
-        ConversionStatus status = ready.Workflow.ConversionStatus;
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
         Assert.Equal(8, status.CompletedChunks);
         Assert.Equal(8, status.TotalChunks);
         Assert.Empty(failures);
 
-        CastSnapshot after = ready.Workflow.ReadCastSnapshot();
+        CastSnapshot after = ready.Workflow.ReadSnapshot().Cast;
         AssertCoherent(after);
         Assert.Equal(
             [(CastRoleKind.Narrator, (string?)null), (CastRoleKind.UnknownSpeaker, (string?)null)],

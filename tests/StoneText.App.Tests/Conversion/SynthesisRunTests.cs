@@ -88,8 +88,8 @@ public sealed class SynthesisRunTests
             first.GetProperty("input_fingerprint").GetString(),
             record.RootElement.GetProperty("chunk").GetProperty("input_fingerprint").GetString());
 
-        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ConversionStatus.Phase);
-        Assert.Equal(8, ready.Workflow.ConversionStatus.CompletedChunks);
+        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
+        Assert.Equal(8, ready.Workflow.ReadSnapshot().Conversion.CompletedChunks);
         Assert.False(Directory.Exists(ready.Tree.Root));
     }
 
@@ -113,7 +113,7 @@ public sealed class SynthesisRunTests
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None);
 
-        ConversionStatus status = ready.Workflow.ConversionStatus;
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(5, status.RequestedConcurrency);
         Assert.Equal(2, status.EffectiveConcurrency);
         Assert.True(status.ConcurrencyCapped);
@@ -166,9 +166,9 @@ public sealed class SynthesisRunTests
         Assert.Equal(["chunk-000000", "chunk-000001"],
             committed.Select(chunk => chunk.GetProperty("chunk_id").GetString()!).ToArray());
 
-        ConversionStatus status = ready.Workflow.ConversionStatus;
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Failed, status.Phase);
-        Assert.True(ready.Workflow.IsConversionStarted);
+        Assert.True(ready.Workflow.ReadSnapshot().ConversionCheckpointed);
         Assert.Equal("chunk-000002", status.Failure!.ChunkId);
         Assert.Equal(2, status.CompletedChunks);
     }
@@ -201,8 +201,8 @@ public sealed class SynthesisRunTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => conversion);
 
         Assert.True(lateRequestObservedCancellation);
-        Assert.True(ready.Workflow.IsConversionStarted);
-        Assert.Equal(ConversionPhase.Cancelled, ready.Workflow.ConversionStatus.Phase);
+        Assert.True(ready.Workflow.ReadSnapshot().ConversionCheckpointed);
+        Assert.Equal(ConversionPhase.Cancelled, ready.Workflow.ReadSnapshot().Conversion.Phase);
         string native = ready.Tree.Native;
         // The blocked request's chunk never commits: no audio and no record for it, and the
         // interrupted request leaves no temporary sibling behind.
@@ -263,7 +263,7 @@ public sealed class SynthesisRunTests
         Assert.Empty(Directory.GetFiles(native, "*.mp3"));
         Assert.Empty(Directory.GetFiles(native, "*.json"));
         Assert.Empty(Directory.GetFiles(native, "*.tmp"));
-        Assert.Equal(ConversionPhase.Failed, ready.Workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Failed, ready.Workflow.ReadSnapshot().Conversion.Phase);
     }
 
     [Fact]
@@ -325,9 +325,9 @@ public sealed class SynthesisRunTests
 
         // Cancellation before the checkpoint is not a failure and leaves no stage: nothing durable
         // was started, the book is not locked, and no request was made.
-        Assert.Equal(ConversionPhase.Cancelled, ready.Workflow.ConversionStatus.Phase);
-        Assert.Null(ready.Workflow.ConversionStatus.Failure);
-        Assert.False(ready.Workflow.IsConversionStarted);
+        Assert.Equal(ConversionPhase.Cancelled, ready.Workflow.ReadSnapshot().Conversion.Phase);
+        Assert.Null(ready.Workflow.ReadSnapshot().Conversion.Failure);
+        Assert.False(ready.Workflow.ReadSnapshot().ConversionCheckpointed);
         Assert.Empty(provider.Requests);
         Assert.False(File.Exists(ready.Tree.Snapshot));
         Assert.False(File.Exists(ready.Tree.Recovery));
@@ -348,7 +348,7 @@ public sealed class SynthesisRunTests
         });
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory, provider, requestedConcurrency: 1, identitySource: () => current!);
-        current = SynthesisIdentity.Capture(ready.Workflow.CurrentCatalog, provider: null, requestedConcurrency: 1);
+        current = SynthesisIdentity.Capture(ready.Workflow.ReadSnapshot().Catalog, provider: null, requestedConcurrency: 1);
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
@@ -391,14 +391,14 @@ public sealed class SynthesisRunTests
 
         Task conversion = ready.Workflow.StartConversionAsync(CancellationToken.None);
         await firstRequestSeen.Task;
-        Assert.True(ready.Workflow.IsConversionInFlight);
+        Assert.True(ready.Workflow.ReadSnapshot().ConversionInFlight);
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
         held.SetResult();
         await conversion;
 
         Assert.Equal(1, Volatile.Read(ref settled));
-        Assert.False(ready.Workflow.IsConversionInFlight);
+        Assert.False(ready.Workflow.ReadSnapshot().ConversionInFlight);
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
         Assert.Equal(1, Volatile.Read(ref settled));
@@ -447,7 +447,7 @@ public sealed class SynthesisRunTests
         Assert.Equal("chunk-000006", failure.ChunkId);
         Assert.True(tokenSignalledAtReturn);
         Assert.Equal(1, Volatile.Read(ref settled));
-        Assert.Equal(ConversionPhase.Failed, ready.Workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Failed, ready.Workflow.ReadSnapshot().Conversion.Phase);
         string native = ready.Tree.Native;
         Assert.True(File.Exists(Path.Combine(native, "chunk-000000.mp3")));
         Assert.False(File.Exists(Path.Combine(native, "chunk-000001.mp3")));

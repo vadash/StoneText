@@ -35,7 +35,7 @@ public sealed record ConversionRecoveryOffer(
 /// owns the cast state: the ordered speaking roles, their manual voice assignments, the
 /// reserved-voice rule, and the readiness gate over the current non-stale voice catalog.
 /// Review edits operate on the live analysis: rename, explicit merge, and casting-preference
-/// edits replace CurrentAnalysis with a new ranked result and never re-import or re-run the
+/// edits replace _analysis with a new ranked result and never re-import or re-run the
 /// worker.
 /// Neither import nor analysis keeps persisted progress: an interrupted stage is a visible
 /// failure, and a new attempt begins at import with a fresh conversion identity.
@@ -63,13 +63,21 @@ public sealed partial class BookWorkflow
     private readonly Func<IOpusPartEncoder> _exportEncoderFactory;
     private readonly Func<SynthesisIdentity> _identitySource;
 
-    // One gate over the book's cast state: the live analysis (or the restored snapshot
-    // characters), the assignments, the casting notes, and the catalog the readiness gate reads.
-    // Writers hold it across a whole clear, restore, or plan application, so a concurrent reader
-    // never observes a half-cleared book: a role list that no longer matches the assignments and
-    // readiness that come with it. Composite readers take one snapshot under this gate instead
-    // of re-reading per row. Reentrant, so the single-fact reads may be used inside a writer.
-    private readonly object _castGate = new();
+    // One gate over the whole live book: the import, the analysis (or the restored snapshot
+    // characters), the assignments, the casting notes, the accent selection, the catalog the
+    // readiness gate reads, the conversion status with its checkpoint flag, and the unfinished
+    // conversion offered on disk. Writers hold it across a whole clear, restore, or plan
+    // application, so a concurrent reader never observes a half-cleared book: a role list that no
+    // longer matches the assignments and readiness that come with it. Readers take one
+    // BookSnapshot under this gate instead of re-reading per fact. A conversion settles on
+    // whichever thread completed it and clears the book from there, so this gate is the only
+    // thing that makes a screen's view of the book coherent.
+    private readonly object _bookGate = new();
+
+    private ImportResult? _import;
+    private AnalysisResult? _analysis;
+    private EdgeCatalogResult? _catalog;
+    private AccentSelection _castingAccents = new(Us: true, Uk: true, Other: false);
 
     // Keyed by role key, so a rename or preference edit never orphans an assignment; entries of
     // merged-away members are simply never consulted again.
@@ -80,25 +88,25 @@ public sealed partial class BookWorkflow
     // assignment. Keyed by role key like the assignments.
     private readonly Dictionary<string, string> _castingNotes = new(StringComparer.Ordinal);
 
+    // The frozen character rows restored for a recovered conversion; the cast reads them while
+    // _analysis is null, so the saved cast renders without re-running analysis or casting.
+    private IReadOnlyList<SnapshotCharacter> _restoredCharacters = [];
+
+    // The live conversion state: one record holding the phase with its counters, so a phase
+    // report can never publish a counter from another report. Guarded by _bookGate.
     private ConversionStatus _conversionStatus = null!;
     private bool _conversionStarted;
-    private int _conversionCompletedChunks;
-    private int _conversionTotalChunks;
-    private int _conversionCompletedParts;
-    private int _conversionTotalParts;
-    private int _conversionEffectiveConcurrency;
-    private bool _conversionConcurrencyCapped;
+
+    // True once the run's synthesis task has settled, whichever way it settled; export reports
+    // read it to tell a still-synthesizing export from a draining one. Written by the run alone.
     private bool _conversionSynthesisSettled;
 
-    // The valid unfinished conversions on disk, newest first, and the one currently offered.
-    // Discovery runs at construction and again whenever a start, resume, or discard settles.
-    private IReadOnlyList<UnfinishedConversion> _recoveryCandidates = [];
+    // The unfinished conversion currently offered, and the durable record behind it, which the
+    // resume path needs for its work tree and snapshot pair. Discovery runs at construction and
+    // again whenever a start, resume, or discard settles; the published pair is guarded by
+    // _bookGate.
     private UnfinishedConversion? _unfinishedWork;
     private ConversionRecoveryOffer? _unfinishedOffer;
-
-    // The frozen character rows restored for a recovered conversion; CastRoles reads them while
-    // CurrentAnalysis is null, so the saved cast renders without re-running analysis or casting.
-    private IReadOnlyList<SnapshotCharacter> _restoredCharacters = [];
 
     public BookWorkflow(string dataRoot, IEdgeSpeechProvider edge)
         : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, edge)
@@ -161,7 +169,7 @@ public sealed partial class BookWorkflow
         _exportConcurrency = exportConcurrency;
         _exportEncoderFactory = exportEncoderFactory
             ?? (() => new BundledOpusPartEncoder(FfmpegTools.Resolve(AppContext.BaseDirectory)));
-        _identitySource = identitySource ?? (() => SynthesisIdentity.Capture(CurrentCatalog, _edge, _requestedConcurrency));
+        _identitySource = identitySource ?? (() => SynthesisIdentity.Capture(_catalog, _edge, _requestedConcurrency));
         _conversionStatus = IdleStatus();
         RefreshRecoveryOffers();
     }
@@ -179,26 +187,32 @@ public sealed partial class BookWorkflow
         false,
         Failure: null);
 
-    public ImportResult? CurrentImport { get; private set; }
-
-    public AnalysisResult? CurrentAnalysis { get; private set; }
-
     /// <summary>
-    /// The current voice catalog: the last successful retrieval, stale-marked by a failed refresh
-    /// that had a success to keep. Null before the first success and after a fresh import.
-    /// Staleness never establishes online availability.
+    /// One consistent read of the whole live book: the import, the analysis, the catalog, the cast
+    /// with its readiness and accent selection, the conversion status, the checkpoint and
+    /// in-flight flags, and the unfinished conversion offered on disk. Every screen takes one of
+    /// these instead of re-reading the workflow per fact, so it can never pair an import with an
+    /// analysis or a cast from a different state of the book. Completing a book clears all of it
+    /// on a background thread, and this single read is what makes that clear observable as one
+    /// step.
     /// </summary>
-    public EdgeCatalogResult? CurrentCatalog { get; private set; }
+    internal BookSnapshot ReadSnapshot()
+    {
+        lock (_bookGate)
+            return SnapshotCore();
+    }
 
-    /// <summary>
-    /// True once this conversion's single analysis attempt has started. Success, failure, and
-    /// cancellation all keep it true until the next Import resets it, so the UI can gate the
-    /// Analyze command on the same truth the workflow enforces.
-    /// </summary>
-    public bool AnalysisAttempted => _workspace.AnalysisAttempted;
-
-    /// <summary>True strictly between BeginAnalysisRun and the run's settle; the UI's Analyze/Cancel gates read it.</summary>
-    public bool IsAnalysisInFlight => _workspace.IsAnalysisInFlight;
+    private BookSnapshot SnapshotCore() => new(
+        _import,
+        _analysis,
+        _catalog,
+        ReadCastCore(),
+        _conversionStatus,
+        _conversionStarted,
+        _workspace.IsConversionInFlight,
+        _unfinishedOffer,
+        _workspace.AnalysisAttempted,
+        _workspace.IsAnalysisInFlight);
 
     /// <summary>Starts the single-flight analysis run owned by the workspace.</summary>
     internal ConversionWorkspace.AnalysisRunScope BeginAnalysisRun() => _workspace.BeginAnalysisRun();
@@ -213,28 +227,6 @@ public sealed partial class BookWorkflow
         remove => _workspace.AnalysisSettled -= value;
     }
 
-    /// <summary>The current conversion state; never null. Idle until the first attempt starts.</summary>
-    public ConversionStatus ConversionStatus => _conversionStatus;
-
-    /// <summary>
-    /// The newest valid unfinished conversion under the DATA root, or null when none exists. Its
-    /// presence blocks another book until it is resumed or discarded.
-    /// </summary>
-    public ConversionRecoveryOffer? UnfinishedConversion => _unfinishedOffer;
-
-    /// <summary>True while any valid unfinished conversion exists on disk.</summary>
-    public bool HasUnfinishedConversion => _unfinishedOffer is not null;
-
-    /// <summary>
-    /// True once this book's checkpoint was written and cleared again only when the conversion
-    /// completes and its work tree is gone. Until then the book stays locked for the lifetime of
-    /// this conversion, whatever its outcome.
-    /// </summary>
-    public bool IsConversionStarted => _conversionStarted;
-
-    /// <summary>True strictly between the start of a conversion attempt and its settle.</summary>
-    public bool IsConversionInFlight => _workspace.IsConversionInFlight;
-
     /// <summary>Raised on the settling thread once a started conversion has fully settled.</summary>
     public event Action? ConversionSettled
     {
@@ -246,30 +238,24 @@ public sealed partial class BookWorkflow
     public void CancelConversion() => _workspace.CancelConversion();
 
     /// <summary>
-    /// The preview file for one generation of one voice, inside the live import's owned tree. The
-    /// generation keeps concurrent preview runs from sharing one file. A workflow with no live
-    /// import has no preview area to write into, so the call throws.
-    /// </summary>
-    public string PreviewFilePath(int generation, string voiceId) =>
-        (CurrentImport ?? throw new InvalidOperationException("Nothing to preview: import an EPUB first."))
-            .Tree.PreviewFile(generation, voiceId);
-
-    /// <summary>
     /// The checkpoint freezes the book: from the moment a conversion attempt starts, no import,
     /// analysis, review, casting, or catalog change may alter what the attempt plans and
     /// synthesizes. A checkpoint that never lands leaves the state untouched and unlocked.
     /// </summary>
     private void RequireConversionUnlocked(string operation)
     {
-        if (_conversionStarted || _workspace.IsConversionInFlight)
+        lock (_bookGate)
         {
-            throw new InvalidOperationException(
-                $"{operation} is not available while a conversion exists or is starting; the book and its cast are frozen.");
-        }
-        if (HasUnfinishedConversion)
-        {
-            throw new InvalidOperationException(
-                $"{operation} is not available while an unfinished conversion exists; resume it or discard its working data first.");
+            if (_conversionStarted || _workspace.IsConversionInFlight)
+            {
+                throw new InvalidOperationException(
+                    $"{operation} is not available while a conversion exists or is starting; the book and its cast are frozen.");
+            }
+            if (_unfinishedOffer is not null)
+            {
+                throw new InvalidOperationException(
+                    $"{operation} is not available while an unfinished conversion exists; resume it or discard its working data first.");
+            }
         }
     }
 }

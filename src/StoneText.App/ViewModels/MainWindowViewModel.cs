@@ -28,7 +28,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         _marshal = marshal;
         Casting = new CastingViewModel(workflow, edgeProvider, marshal, new MediaPlayerPreviewPlayer());
         ImportCommand = new RelayCommand(
-            () => _ = ImportAsync(), () => !_importing && !_workflow.IsAnalysisInFlight && !IsBookLocked);
+            () => _ = ImportAsync(), () => !_importing && CanImport);
         AnalyzeCommand = new RelayCommand(() => _ = AnalyzeAsync(), () => CanAnalyze);
         CancelAnalysisCommand = new RelayCommand(() => _workflow.CancelAnalysis(), () => IsAnalyzing);
         RenameCommand = new RelayCommand(RenameSelected, parameter => CanEditReview && SelectedRows(parameter).Count() == 1);
@@ -47,10 +47,10 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public ICommand DiscardConversionCommand { get; }
 
     /// <summary>True while a valid unfinished conversion is offered on launch.</summary>
-    public bool IsRecoveryOffered => _workflow.UnfinishedConversion is not null;
+    public bool IsRecoveryOffered => _workflow.ReadSnapshot().Unfinished is not null;
 
     /// <summary>True while any valid unfinished conversion exists on disk.</summary>
-    public bool HasUnfinishedConversion => _workflow.HasUnfinishedConversion;
+    public bool HasUnfinishedConversion => _workflow.ReadSnapshot().Unfinished is not null;
 
     private string _recoveryNoticeText = "";
 
@@ -86,9 +86,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
     }
 
-    private bool CanResume => IsRecoveryOffered && !_workflow.IsConversionInFlight;
+    private bool CanResume => _workflow.ReadSnapshot() is { Unfinished: not null, ConversionInFlight: false };
 
-    private bool CanDiscard => IsRecoveryOffered && !_workflow.IsConversionInFlight;
+    private bool CanDiscard => _workflow.ReadSnapshot() is { Unfinished: not null, ConversionInFlight: false };
 
     /// <summary>
     /// Convenience wiring for hosts that never cast: the casting provider resolves to one whose
@@ -114,18 +114,39 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// until the next import resets the conversion, so a repeat click can never surface the
     /// workflow's already-ran failure after a completed review.
     /// </summary>
-    private bool CanAnalyze =>
-        !_importing && !_workflow.IsAnalysisInFlight && !IsBookLocked
-        && _workflow.CurrentImport is not null
-        && !_workflow.AnalysisAttempted;
+    private bool CanImport
+    {
+        get
+        {
+            BookSnapshot book = _workflow.ReadSnapshot();
+            return !_importing && !book.AnalysisInFlight && !book.IsBookLocked;
+        }
+    }
+
+    private bool CanAnalyze
+    {
+        get
+        {
+            BookSnapshot book = _workflow.ReadSnapshot();
+            return !_importing && !book.AnalysisInFlight && !book.IsBookLocked
+                && book.HasImport
+                && !book.AnalysisAttempted;
+        }
+    }
 
     /// <summary>
     /// Review edits operate on the live analysis: they gate during import and analysis work,
     /// whenever no successful result is committed (unanalysed, cancelled, failed, or after a
     /// fresh import cleared the review), and once a conversion holds the book.
     /// </summary>
-    private bool CanEditReview =>
-        !_importing && !_workflow.IsAnalysisInFlight && !IsBookLocked && _workflow.CurrentAnalysis is not null;
+    private bool CanEditReview
+    {
+        get
+        {
+            BookSnapshot book = _workflow.ReadSnapshot();
+            return !_importing && !book.AnalysisInFlight && !book.IsBookLocked && book.Analysis is not null;
+        }
+    }
 
     public ObservableCollection<ChapterRowViewModel> Rows { get; } = [];
 
@@ -142,7 +163,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public ICommand MergeCommand { get; }
 
     /// <summary>True while an analysis run owns the worker; gates Analyze and enables Cancel.</summary>
-    public bool IsAnalyzing => _workflow.IsAnalysisInFlight;
+    public bool IsAnalyzing => _workflow.ReadSnapshot().AnalysisInFlight;
 
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
 

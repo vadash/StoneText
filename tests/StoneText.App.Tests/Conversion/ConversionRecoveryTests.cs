@@ -30,16 +30,16 @@ public sealed class ConversionRecoveryTests
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         BookWorkflow reopened = ReadyWorkflow.Open(dataRoot, provider);
 
-        ConversionRecoveryOffer? offer = reopened.UnfinishedConversion;
+        ConversionRecoveryOffer? offer = reopened.ReadSnapshot().Unfinished;
         Assert.NotNull(offer);
         Assert.Equal(ReadyWorkflow.ConversionId, offer.ConversionId);
         Assert.Equal("ready.epub", offer.BookFileName);
-        Assert.Equal(ready.Workflow.CurrentImport!.BookStem, offer.BookStem);
+        Assert.Equal(ready.Workflow.ReadSnapshot().Import!.BookStem, offer.BookStem);
         Assert.Equal(2, offer.CommittedChunks);
         Assert.Equal(8, offer.TotalChunks);
-        Assert.True(reopened.HasUnfinishedConversion);
-        Assert.Null(reopened.CurrentImport);
-        Assert.Null(reopened.CurrentAnalysis);
+        Assert.True(reopened.ReadSnapshot().Unfinished is not null);
+        Assert.Null(reopened.ReadSnapshot().Import);
+        Assert.Null(reopened.ReadSnapshot().Analysis);
         Assert.Empty(provider.Requests);
         Assert.Equal(snapshotBefore, File.ReadAllBytes(ready.Tree.Snapshot));
 
@@ -49,7 +49,7 @@ public sealed class ConversionRecoveryTests
         Assert.Contains("discard", refused.Message, StringComparison.OrdinalIgnoreCase);
 
         BookWorkflow restarted = ReadyWorkflow.Open(dataRoot, provider);
-        Assert.Equal(offer, restarted.UnfinishedConversion);
+        Assert.Equal(offer, restarted.ReadSnapshot().Unfinished);
         Assert.Equal(snapshotBefore, File.ReadAllBytes(ready.Tree.Snapshot));
         Assert.Empty(provider.Requests);
     }
@@ -85,8 +85,8 @@ public sealed class ConversionRecoveryTests
             dataRoot,
             new ScriptedProvider(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)));
 
-        Assert.Null(reopened.UnfinishedConversion);
-        Assert.False(reopened.HasUnfinishedConversion);
+        Assert.Null(reopened.ReadSnapshot().Unfinished);
+        Assert.False(reopened.ReadSnapshot().Unfinished is not null);
         Assert.True(File.Exists(ConversionWorkTree.Open(orphan).Snapshot));
         Assert.True(File.Exists(ConversionWorkTree.Open(disagreement).Snapshot));
         Assert.True(File.Exists(ConversionWorkTree.Open(disagreement).Recovery));
@@ -108,8 +108,8 @@ public sealed class ConversionRecoveryTests
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, new ScriptedProvider(
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)));
 
-        Assert.Null(reopened.UnfinishedConversion);
-        Assert.False(reopened.HasUnfinishedConversion);
+        Assert.Null(reopened.ReadSnapshot().Unfinished);
+        Assert.False(reopened.ReadSnapshot().Unfinished is not null);
         ImportResult imported = reopened.Import(ready.EpubPath);
         Assert.NotNull(imported);
         Assert.True(Directory.Exists(workRoot));
@@ -128,8 +128,8 @@ public sealed class ConversionRecoveryTests
         recovery["snapshot_sha256"] = new string('0', 64);
         ConversionTestSupport.WriteJson(recoveryPath, recovery);
         BookWorkflow wrongHash = ReadyWorkflow.Open(dataRoot, RecoveryTestSupport.IdleProvider());
-        Assert.Null(wrongHash.UnfinishedConversion);
-        Assert.False(wrongHash.HasUnfinishedConversion);
+        Assert.Null(wrongHash.ReadSnapshot().Unfinished);
+        Assert.False(wrongHash.ReadSnapshot().Unfinished is not null);
         Assert.True(File.Exists(recoveryPath));
 
         File.WriteAllBytes(recoveryPath, goodRecovery);
@@ -137,13 +137,13 @@ public sealed class ConversionRecoveryTests
         recovery["conversion_id"] = "99999999-9999-9999-9999-999999999999";
         ConversionTestSupport.WriteJson(recoveryPath, recovery);
         BookWorkflow wrongId = ReadyWorkflow.Open(dataRoot, RecoveryTestSupport.IdleProvider());
-        Assert.Null(wrongId.UnfinishedConversion);
-        Assert.False(wrongId.HasUnfinishedConversion);
+        Assert.Null(wrongId.ReadSnapshot().Unfinished);
+        Assert.False(wrongId.ReadSnapshot().Unfinished is not null);
         Assert.True(File.Exists(recoveryPath));
 
         File.WriteAllBytes(recoveryPath, goodRecovery);
         BookWorkflow restored = ReadyWorkflow.Open(dataRoot, RecoveryTestSupport.IdleProvider());
-        Assert.NotNull(restored.UnfinishedConversion);
+        Assert.NotNull(restored.ReadSnapshot().Unfinished);
     }
 
     [Fact]
@@ -165,7 +165,7 @@ public sealed class ConversionRecoveryTests
         recovery["finalization"]!["finalize_complete"] = false;
         ConversionTestSupport.WriteJson(recoveryPath, recovery);
         BookWorkflow contradicted = ReadyWorkflow.Open(dataRoot, RecoveryTestSupport.IdleProvider());
-        Assert.Null(contradicted.UnfinishedConversion);
+        Assert.Null(contradicted.ReadSnapshot().Unfinished);
         Assert.True(File.Exists(recoveryPath));
 
         File.WriteAllBytes(recoveryPath, goodRecovery);
@@ -173,25 +173,25 @@ public sealed class ConversionRecoveryTests
         recovery["finalization"]!["audio_metadata_path"] = $"books/elsewhere/{folder}.json";
         ConversionTestSupport.WriteJson(recoveryPath, recovery);
         BookWorkflow wrongPath = ReadyWorkflow.Open(dataRoot, RecoveryTestSupport.IdleProvider());
-        Assert.Null(wrongPath.UnfinishedConversion);
+        Assert.Null(wrongPath.ReadSnapshot().Unfinished);
 
         File.WriteAllBytes(recoveryPath, goodRecovery);
         recovery = ConversionTestSupport.ReadNode(recoveryPath);
         recovery["finalization"]!["content_sha256"] = "";
         ConversionTestSupport.WriteJson(recoveryPath, recovery);
         BookWorkflow noHash = ReadyWorkflow.Open(dataRoot, RecoveryTestSupport.IdleProvider());
-        Assert.Null(noHash.UnfinishedConversion);
+        Assert.Null(noHash.ReadSnapshot().Unfinished);
 
         File.WriteAllBytes(recoveryPath, goodRecovery);
         recovery = ConversionTestSupport.ReadNode(recoveryPath);
         recovery["finalization"]!["cleanup_pending"] = false;
         ConversionTestSupport.WriteJson(recoveryPath, recovery);
         BookWorkflow cleanupDone = ReadyWorkflow.Open(dataRoot, RecoveryTestSupport.IdleProvider());
-        Assert.Null(cleanupDone.UnfinishedConversion);
+        Assert.Null(cleanupDone.ReadSnapshot().Unfinished);
 
         File.WriteAllBytes(recoveryPath, goodRecovery);
         BookWorkflow restored = ReadyWorkflow.Open(dataRoot, RecoveryTestSupport.IdleProvider());
-        Assert.NotNull(restored.UnfinishedConversion);
+        Assert.NotNull(restored.ReadSnapshot().Unfinished);
     }
 
 }

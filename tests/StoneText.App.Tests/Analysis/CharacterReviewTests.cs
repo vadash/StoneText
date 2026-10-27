@@ -62,7 +62,7 @@ public sealed class CharacterReviewTests
         Assert.Equal(tom with { DisplayName = "Uncle Tom" }, renamed);
         Assert.Equal(
             [("3", "Uncle Tom", 2), ("12", "Anna", 2), ("15", "Annamary", 1), ("45", "Miles", 1), ("50", "Jacob", 1)],
-            workflow.CurrentAnalysis!.Characters.Select(character =>
+            workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
                 (character.CharacterId, character.DisplayName, character.PassageCount)).ToArray());
     }
 
@@ -71,7 +71,7 @@ public sealed class CharacterReviewTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("canned-merge");
         BookWorkflow workflow = AnalyzedCannedWorkflow(caseDirectory);
-        AnalysisResult before = workflow.CurrentAnalysis!;
+        AnalysisResult before = workflow.ReadSnapshot().Analysis!;
         // Equal counts break numerically (3 before 12), never lexicographically ("12" < "3").
         Assert.Equal(
             [("3", 2), ("12", 2), ("15", 1), ("45", 1), ("50", 1)],
@@ -82,7 +82,7 @@ public sealed class CharacterReviewTests
 
         Assert.Equal(
             [("12", 3), ("3", 2), ("45", 1), ("50", 1)],
-            workflow.CurrentAnalysis!.Characters.Select(character =>
+            workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
                 (character.CharacterId, character.PassageCount)).ToArray());
         CharacterReview merged = Row(workflow, "12");
         Assert.Equal(["12", "15"], merged.OriginalIds);
@@ -99,7 +99,7 @@ public sealed class CharacterReviewTests
         workflow.MergeCharacters("3", "12");
         Assert.Equal(
             [("3", 5), ("45", 1), ("50", 1)],
-            workflow.CurrentAnalysis!.Characters.Select(character =>
+            workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
                 (character.CharacterId, character.PassageCount)).ToArray());
         CharacterReview repeated = Row(workflow, "3");
         Assert.Equal(["3", "12", "15"], repeated.OriginalIds);
@@ -119,7 +119,7 @@ public sealed class CharacterReviewTests
             ("45", "Miles", ""),
             ("50", "Jacob", ""),
         ];
-        Assert.Equal(separate, workflow.CurrentAnalysis!.Characters.Select(character =>
+        Assert.Equal(separate, workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
             (character.CharacterId, character.DisplayName, string.Join("|", character.Aliases))).ToArray());
 
         // Narrator and unknown-speaker markers are not review rows, an unknown id is no merge
@@ -132,7 +132,7 @@ public sealed class CharacterReviewTests
         Assert.Throws<ArgumentException>(() => workflow.MergeCharacters("3", "3"));
         Assert.Throws<ArgumentException>(() => workflow.MergeCharacters());
         Assert.Throws<ArgumentException>(() => workflow.MergeCharacters(null));
-        Assert.Equal(separate, workflow.CurrentAnalysis!.Characters.Select(character =>
+        Assert.Equal(separate, workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
             (character.CharacterId, character.DisplayName, string.Join("|", character.Aliases))).ToArray());
     }
 
@@ -153,7 +153,7 @@ public sealed class CharacterReviewTests
         // Both included chapters still contribute to the merged review row.
         Assert.Equal(
             [2, 1],
-            workflow.GetIncludedChapters().Select(chapter =>
+            workflow.ReadSnapshot().IncludedChapters.Select(chapter =>
                 merged.Spans.Count(span => span.SpineIndex == chapter.SpineIndex)).ToArray());
     }
 
@@ -284,7 +284,7 @@ public sealed class CharacterReviewTests
         Assert.Throws<ArgumentException>(() => workflow.SetCastingPreference("narrator", CastingPreference.Unrestricted));
         Assert.Equal(
             [("12", "Anna", 3), ("3", "Uncle Tom", 2), ("45", "Miles", 2)],
-            workflow.CurrentAnalysis!.Characters.Select(character =>
+            workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
                 (character.CharacterId, character.DisplayName, character.PassageCount)).ToArray());
         Assert.Equal(CastingPreference.Male, Row(workflow, "45").Preference);
     }
@@ -305,7 +305,7 @@ public sealed class CharacterReviewTests
             });
         workflow.Import(CannedEpub(caseDirectory));
         workflow.Analyze();
-        ImportResult import = workflow.CurrentImport!;
+        ImportResult import = workflow.ReadSnapshot().Import!;
         string resultFile = import.Tree.Analysis.ResultFile;
         string resultBefore = File.ReadAllText(resultFile);
 
@@ -314,13 +314,13 @@ public sealed class CharacterReviewTests
         workflow.SetCastingPreference("3", CastingPreference.Female);
 
         Assert.Equal(1, analyzeRuns);
-        Assert.True(workflow.AnalysisAttempted);
-        Assert.Same(import, workflow.CurrentImport);
+        Assert.True(workflow.ReadSnapshot().AnalysisAttempted);
+        Assert.Same(import, workflow.ReadSnapshot().Import);
         Assert.Equal(resultBefore, File.ReadAllText(resultFile));
         // All three edits persist in one review; a rerun would restore the five original rows.
         Assert.Equal(
             [("12", "Anna", 3), ("3", "Uncle Tom", 2), ("45", "Miles", 1), ("50", "Jacob", 1)],
-            workflow.CurrentAnalysis!.Characters.Select(character =>
+            workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
                 (character.CharacterId, character.DisplayName, character.PassageCount)).ToArray());
         Assert.Equal(["12", "15"], Row(workflow, "12").OriginalIds);
         Assert.Equal(CastingPreference.Female, Row(workflow, "3").Preference);
@@ -351,10 +351,10 @@ public sealed class CharacterReviewTests
     }
 
     private static CharacterReview Row(BookWorkflow workflow, string characterId) =>
-        workflow.CurrentAnalysis!.Characters.Single(character => character.CharacterId == characterId);
+        workflow.ReadSnapshot().Analysis!.Characters.Single(character => character.CharacterId == characterId);
 
     private static string SpanText(BookWorkflow workflow, SourceSpan span) =>
-        workflow.GetIncludedChapters().Single(chapter => chapter.SpineIndex == span.SpineIndex)
+        workflow.ReadSnapshot().IncludedChapters.Single(chapter => chapter.SpineIndex == span.SpineIndex)
             .Text[span.CharStart..span.CharEnd];
 
     private static CharacterReview EvidenceRow(string characterId, params (string Surface, int Count)[] pronouns) =>

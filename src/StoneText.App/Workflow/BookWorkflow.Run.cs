@@ -38,9 +38,11 @@ public sealed partial class BookWorkflow
             string? recoveryPhase,
             RecoveryFinalization? finalization) = request;
         PartPlan plan = ChapterPartPlanner.Plan(snapshot);
-        _conversionTotalParts = plan.TotalParts;
-        _conversionCompletedParts = 0;
-        _conversionSynthesisSettled = synthesisProvider is null;
+        lock (_bookGate)
+        {
+            _conversionStatus = _conversionStatus with { TotalParts = plan.TotalParts, CompletedParts = 0 };
+            _conversionSynthesisSettled = synthesisProvider is null;
+        }
         var recovery = new ConversionRecoveryLedger(
             tree.Recovery,
             snapshot.ConversionId,
@@ -151,10 +153,9 @@ public sealed partial class BookWorkflow
             if (synthesisError is not null)
                 throw synthesisError;
 
-            _conversionCompletedChunks = chunks.Count;
-            _conversionCompletedParts = export.CompletedParts;
             // A cancelled run keeps its committed work and never finalizes a book the user stopped.
             runCancellation.Token.ThrowIfCancellationRequested();
+            UpdateConversion(status => status with { CompletedChunks = chunks.Count, CompletedParts = export.CompletedParts });
             SetConversionPhase(
                 ConversionPhase.Finalizing, ConversionStage.Finalize, StageLabel(ConversionStage.Finalize), failure: null);
             progress?.Report(new ConversionProgress(
@@ -195,25 +196,18 @@ public sealed partial class BookWorkflow
     /// </summary>
     private void CompleteBook()
     {
-        int completedChunks = _conversionCompletedChunks;
-        int totalChunks = _conversionTotalChunks;
-        int completedParts = _conversionCompletedParts;
-        int totalParts = _conversionTotalParts;
-        int effectiveConcurrency = _conversionEffectiveConcurrency;
-        bool concurrencyCapped = _conversionConcurrencyCapped;
-        ResetBookState();
-        _conversionStatus = new ConversionStatus(
-            ConversionPhase.Completed,
-            Stage: null,
-            "completed",
-            completedChunks,
-            totalChunks,
-            completedParts,
-            totalParts,
-            _requestedConcurrency,
-            effectiveConcurrency,
-            concurrencyCapped,
-            Failure: null);
+        lock (_bookGate)
+        {
+            ConversionStatus completed = _conversionStatus with
+            {
+                Phase = ConversionPhase.Completed,
+                Stage = null,
+                StageLabel = "completed",
+                Failure = null,
+            };
+            ResetBookStateCore();
+            _conversionStatus = completed;
+        }
     }
 
     private void OnChunkCommitted(
@@ -224,32 +218,51 @@ public sealed partial class BookWorkflow
         int totalChunks,
         IProgress<ConversionProgress>? progress)
     {
-        int completed = Interlocked.Increment(ref _conversionCompletedChunks);
-        SetConversionStage(ConversionStage.Synthesis, effectiveConcurrency, concurrencyCapped, completed, totalChunks);
+        ConversionStatus status;
+        lock (_bookGate)
+        {
+            status = _conversionStatus with
+            {
+                Phase = ConversionPhase.Synthesizing,
+                Stage = ConversionStage.Synthesis,
+                StageLabel = StageLabel(ConversionStage.Synthesis),
+                EffectiveConcurrency = effectiveConcurrency,
+                ConcurrencyCapped = concurrencyCapped,
+                CompletedChunks = _conversionStatus.CompletedChunks + 1,
+                TotalChunks = totalChunks,
+                Failure = null,
+            };
+            _conversionStatus = status;
+        }
         export.ChunkCommitted(committed);
         progress?.Report(new ConversionProgress(
-            "synthesizing",
-            completed,
-            totalChunks,
-            Volatile.Read(ref _conversionCompletedParts),
-            Volatile.Read(ref _conversionTotalParts)));
+            "synthesizing", status.CompletedChunks, totalChunks, status.CompletedParts, status.TotalParts));
     }
 
     private void OnPartsCommitted(int completed, int totalChunks, IProgress<ConversionProgress>? progress)
     {
-        Volatile.Write(ref _conversionCompletedParts, completed);
-        bool synthesisSettled = Volatile.Read(ref _conversionSynthesisSettled);
-        if (synthesisSettled && completed < _conversionTotalParts)
+        bool synthesisSettled;
+        ConversionStatus status;
+        lock (_bookGate)
         {
-            SetConversionPhase(
-                ConversionPhase.Exporting, ConversionStage.Export, StageLabel(ConversionStage.Export), failure: null);
+            synthesisSettled = _conversionSynthesisSettled;
+            status = _conversionStatus with
+            {
+                CompletedParts = completed,
+                Phase = synthesisSettled && completed < _conversionStatus.TotalParts
+                    ? ConversionPhase.Exporting
+                    : _conversionStatus.Phase,
+                Stage = synthesisSettled && completed < _conversionStatus.TotalParts
+                    ? ConversionStage.Export
+                    : _conversionStatus.Stage,
+                StageLabel = synthesisSettled && completed < _conversionStatus.TotalParts
+                    ? StageLabel(ConversionStage.Export)
+                    : _conversionStatus.StageLabel,
+            };
+            _conversionStatus = status;
         }
         progress?.Report(new ConversionProgress(
-            synthesisSettled ? "exporting" : "synthesizing",
-            Volatile.Read(ref _conversionCompletedChunks),
-            totalChunks,
-            completed,
-            _conversionTotalParts));
+            synthesisSettled ? "exporting" : "synthesizing", status.CompletedChunks, totalChunks, completed, status.TotalParts));
     }
 
     /// <summary>
@@ -290,27 +303,37 @@ public sealed partial class BookWorkflow
     };
 
     private void SetConversionStage(
-        ConversionStage stage, int effectiveConcurrency, bool concurrencyCapped, int completed, int total)
-    {
-        _conversionEffectiveConcurrency = effectiveConcurrency;
-        _conversionConcurrencyCapped = concurrencyCapped;
-        _conversionCompletedChunks = completed;
-        _conversionTotalChunks = total;
-        SetConversionPhase(ConversionPhase.Synthesizing, stage, StageLabel(stage), failure: null);
-    }
+        ConversionStage stage, int effectiveConcurrency, bool concurrencyCapped, int completed, int total) =>
+        UpdateConversion(status => status with
+        {
+            Phase = ConversionPhase.Synthesizing,
+            Stage = stage,
+            StageLabel = StageLabel(stage),
+            EffectiveConcurrency = effectiveConcurrency,
+            ConcurrencyCapped = concurrencyCapped,
+            CompletedChunks = completed,
+            TotalChunks = total,
+            Failure = null,
+        });
 
     private void SetConversionPhase(
         ConversionPhase phase, ConversionStage? stage, string stageLabel, ConversionFailure? failure) =>
-        _conversionStatus = new ConversionStatus(
-            phase,
-            stage,
-            stageLabel,
-            _conversionCompletedChunks,
-            _conversionTotalChunks,
-            _conversionCompletedParts,
-            _conversionTotalParts,
-            _requestedConcurrency,
-            _conversionEffectiveConcurrency,
-            _conversionConcurrencyCapped,
-            failure);
+        UpdateConversion(status => status with
+        {
+            Phase = phase,
+            Stage = stage,
+            StageLabel = stageLabel,
+            Failure = failure,
+        });
+
+    /// <summary>
+    /// The one write of the live conversion state: a whole-record replacement under the book gate,
+    /// so a reader never pairs a phase with a counter from another report. The status is a record
+    /// with every counter in it, so nothing outside it can publish a number the phase did not carry.
+    /// </summary>
+    private void UpdateConversion(Func<ConversionStatus, ConversionStatus> change)
+    {
+        lock (_bookGate)
+            _conversionStatus = change(_conversionStatus);
+    }
 }

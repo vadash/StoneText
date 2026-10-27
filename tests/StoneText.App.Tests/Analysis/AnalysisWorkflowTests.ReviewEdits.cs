@@ -57,7 +57,7 @@ public sealed partial class AnalysisWorkflowTests
         var workflow = NewWorkflow(dataRoot);
         var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
         await model.ImportAsync();
-        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
         await model.AnalyzeAsync();
 
         CharacterReviewRowViewModel row = model.ReviewRows[0];
@@ -68,7 +68,7 @@ public sealed partial class AnalysisWorkflowTests
         // Only the display name moved. The pure CharacterReviewTests own the full rename
         // contract, so this asserts the visible row surface: the stable identity, count, and
         // aliases keep their ranked places while the name changes.
-        CharacterReview tom = workflow.CurrentAnalysis!.Characters.Single(character => character.CharacterId == "0");
+        CharacterReview tom = workflow.ReadSnapshot().Analysis!.Characters.Single(character => character.CharacterId == "0");
         Assert.Equal("Uncle Tom", tom.DisplayName);
         Assert.Equal(
             [(1, "0", "Uncle Tom", 2), (2, "1", "Anna", 2)],
@@ -165,7 +165,7 @@ public sealed partial class AnalysisWorkflowTests
         string? visible = null;
         failingModel.AnalysisFailed += message => visible = message;
         await failingModel.ImportPathAsync(epub);
-        failingWorkflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        failingWorkflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
         await failingModel.AnalyzeAsync();
         Assert.NotNull(visible);
         Assert.Empty(failingModel.ReviewRows);
@@ -177,7 +177,7 @@ public sealed partial class AnalysisWorkflowTests
         var doneWorkflow = new BookWorkflow(dataRoot, () => "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", FixtureAnalyze);
         var doneModel = new MainWindowViewModel(doneWorkflow, action => action()) { PickEpubPath = () => epub };
         await doneModel.ImportPathAsync(epub);
-        doneWorkflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        doneWorkflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
         await doneModel.AnalyzeAsync();
         Assert.Equal(2, doneModel.ReviewRows.Count);
         Assert.False(doneModel.RenameCommand.CanExecute(null));

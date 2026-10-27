@@ -52,7 +52,7 @@ public sealed class EndToEndConversionTests
 
         await workflow.StartConversionAsync(CancellationToken.None, progress);
 
-        ConversionStatus status = workflow.ConversionStatus;
+        ConversionStatus status = workflow.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
         Assert.Equal(8, status.CompletedChunks);
         Assert.Equal(8, status.TotalChunks);
@@ -89,6 +89,6 @@ public sealed class EndToEndConversionTests
 
         // A fresh import is the only way to start another book, and it works.
         Assert.NotNull(workflow.Import(preservedEpub));
-        Assert.Equal(ConversionPhase.Idle, workflow.ConversionStatus.Phase);
+        Assert.Equal(ConversionPhase.Idle, workflow.ReadSnapshot().Conversion.Phase);
     }
 }

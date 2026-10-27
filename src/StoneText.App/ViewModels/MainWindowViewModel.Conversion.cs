@@ -16,14 +16,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public ICommand CancelConversionCommand { get; }
 
     /// <summary>True while a conversion attempt owns the speech provider; enables Cancel.</summary>
-    public bool IsConverting => _workflow.IsConversionInFlight;
+    public bool IsConverting => _workflow.ReadSnapshot().ConversionInFlight;
 
     /// <summary>
     /// The book and its cast are frozen once a conversion exists or is starting: import,
     /// analysis, review, and casting stay unavailable, while progress and status stay readable.
     /// </summary>
-    public bool IsBookLocked =>
-        _workflow.IsConversionStarted || _workflow.IsConversionInFlight || _workflow.HasUnfinishedConversion;
+    public bool IsBookLocked => _workflow.ReadSnapshot().IsBookLocked;
 
     private int _conversionProgressPercent;
 
@@ -87,13 +86,19 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// </summary>
     public bool SuppressConversionFailures { get; set; }
 
-    private bool CanStartConversion =>
-        !_importing && !_workflow.IsAnalysisInFlight
-        && !_workflow.IsConversionInFlight && !_workflow.IsConversionStarted
-        && !_workflow.HasUnfinishedConversion
-        && _workflow.CurrentImport is not null
-        && _workflow.CurrentAnalysis is not null
-        && _workflow.Readiness.Complete;
+    private bool CanStartConversion
+    {
+        get
+        {
+            BookSnapshot book = _workflow.ReadSnapshot();
+            return !_importing && !book.AnalysisInFlight
+                && !book.ConversionInFlight && !book.ConversionCheckpointed
+                && book.Unfinished is null
+                && book.HasImport
+                && book.Analysis is not null
+                && book.Cast.Readiness.Complete;
+        }
+    }
 
     /// <summary>
     /// Freezes the book and runs the bounded synthesis off the workflow. The attempt starts
@@ -265,13 +270,14 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     private void PopulateRecoveredBook()
     {
+        BookSnapshot book = _workflow.ReadSnapshot();
         Rows.Clear();
-        if (_workflow.CurrentImport is not null)
+        if (book.Import is { } import)
         {
-            foreach (Chapter chapter in ChapterEdgeRows.Select(_workflow.CurrentImport.Chapters))
+            foreach (Chapter chapter in ChapterEdgeRows.Select(import.Chapters))
                 Rows.Add(new ChapterRowViewModel(chapter));
         }
-        ReplaceReviewRows(_workflow.CurrentAnalysis);
+        ReplaceReviewRows(book.Analysis);
         Casting.RefreshRoles();
     }
 
@@ -282,9 +288,10 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// </summary>
     private void SyncRecoveryOffer()
     {
-        ConversionRecoveryOffer? offer = _workflow.UnfinishedConversion;
+        BookSnapshot book = _workflow.ReadSnapshot();
+        ConversionRecoveryOffer? offer = book.Unfinished;
         RecoveryNoticeText = offer is null ? "" : RecoveryNoticeFor(offer);
-        ConversionLockedText = offer is null && !_workflow.IsConversionStarted && !_workflow.IsConversionInFlight
+        ConversionLockedText = offer is null && !book.ConversionCheckpointed && !book.ConversionInFlight
             ? ""
             : "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen.";
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsRecoveryOffered)));
@@ -322,7 +329,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     private void SyncConversionStatus()
     {
-        ConversionStatus status = _workflow.ConversionStatus;
+        BookSnapshot book = _workflow.ReadSnapshot();
+        ConversionStatus status = book.Conversion;
         // A completed conversion no longer has a book: its import, analysis, and cast are gone
         // with the working data, so the surfaces clear instead of showing the finished book.
         if (status.Phase == ConversionPhase.Completed)
@@ -331,7 +339,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             ReviewRows.Clear();
             Casting.ResetForNewImport();
         }
-        ConversionStageText = StageTextFor(status);
+        ConversionStageText = StageTextFor(status, book.ConversionCheckpointed);
         ConversionFailureText = status.Failure is { } failure
             ? FailureTextFor(failure)
             : _conversionFailureOverride;
@@ -343,7 +351,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
     }
 
-    private string StageTextFor(ConversionStatus status)
+    private static string StageTextFor(ConversionStatus status, bool checkpointed)
     {
         switch (status.Phase)
         {
@@ -374,13 +382,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             case ConversionPhase.Exporting:
                 return $"Exporting chapter parts: {status.CompletedParts} of {status.TotalParts} parts committed.";
             case ConversionPhase.Cancelled:
-                if (!_workflow.IsConversionStarted)
+                if (!checkpointed)
                     return "Conversion cancelled before the checkpoint: nothing was written and the book stays editable.";
                 return $"Conversion cancelled: {status.CompletedChunks} of {status.TotalChunks} chunks committed; "
                     + "the conversion is unfinished.";
             case ConversionPhase.Failed:
                 string failedStage = Capitalize(status.Failure?.StageLabel ?? status.StageLabel);
-                string tail = _workflow.IsConversionStarted
+                string tail = checkpointed
                     ? "the conversion is unfinished."
                     : "nothing was written and the book stays editable.";
                 return $"{failedStage} failed: {status.CompletedChunks} of {status.TotalChunks} chunks committed; {tail}";

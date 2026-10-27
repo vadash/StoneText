@@ -73,7 +73,7 @@ public sealed partial class AnalysisWorkflowTests
         string epub = AttributionEpub(caseDirectory);
         var workflow = NewWorkflow(dataRoot);
         workflow.Import(epub);
-        workflow.CurrentImport!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
+        workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
         workflow.Analyze();
         return workflow;
     }
