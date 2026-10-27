@@ -7,6 +7,8 @@ One file per decision, numbered from 0001, never renumbered and never deleted wh
 | [0001](0001-wpf-with-isolated-python-workers.md) | WPF with isolated Python workers | accepted |
 | [0002](0002-prove-each-rule-once.md) | Prove each rule once, in the layer that can see it | accepted |
 | [0003](0003-one-pinned-formatter-per-language.md) | One pinned formatter and linter per language, run offline from the work root | accepted |
+| [0004](0004-powershell-7-is-the-only-host.md) | PowerShell 7.4 is the only host, and the build tooling stays Windows-only | accepted |
+| [0005](0005-build-tooling-is-flat-dot-sourced-parts.md) | Build tooling is flat dot-sourced parts, not modules | accepted |
 
 When a decision is replaced, set `status: superseded by ADR-NNNN` in its frontmatter. If the successor restates it in full, retire the old file and add its number and title to the table below.
 

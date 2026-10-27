@@ -6,6 +6,8 @@
 
 `-ListScenarios` is the current list and the only source of truth for names, descriptions, and opt-in status — the registry (`build/smoke/ScenarioRegistry.ps1`) owns them, and its loader refuses an unlisted scenario file, a record whose name differs from its file, a duplicated name, and an unregistered verdict.
 
+A scenario file is the record and nothing else: `-Prepare`, `-ParentFlow`, and `-WorkerFlow` each dot-source the one part holding their body from `build/smoke/flows/<Name>/` and call it. The parts cannot live beside the record because the scenarios directory must hold exactly one listed file per record, and each phase loads its own part because the registry invokes a record with `&`, so the scope it was created in is gone by the time a phase runs. The shared desktop helpers live in `build/smoke/desktop/` behind `build/smoke/WorkerDesktop.ps1`, and the fixtures behind `build/smoke/SmokeHelpers.ps1` in `build/smoke/fixtures/`.
+
 `-Scenario All` runs every **non-opt-in** scenario in registry order. Four are opt-in because they are minutes-scale or need something the machine may not have: `EdgePreview` (internet and an audio device), `CastingManual`, `CastingAutomatic`, and `ConversionRecovery` (each runs a real BookNLP analysis).
 
 Choose the narrowest scenario that exercises your change, then confirm the exit code. Every run appends a registered pure verdict to its report entry and the harness derives the exit code from those verdicts; a scenario that mutates its own success criterion has stopped proving anything.

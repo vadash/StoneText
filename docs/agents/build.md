@@ -4,7 +4,7 @@ Steps for anything that compiles, stages, or publishes. The commands are the int
 
 ## Entry points
 
-Run every one from the repository root. Each loads `build/BuildHarness.ps1` before its first child, so containment and deadlines hold for the whole tree.
+Run every one from the repository root, under `pwsh` (PowerShell 7.4 or later). Each loads `build/BuildHarness.ps1` before its first child, so containment and deadlines hold for the whole tree, and that load refuses a Windows PowerShell host by name rather than failing later inside a dot-sourced part.
 
 | Command | Does | Wall time |
 | --- | --- | --- |
@@ -39,9 +39,9 @@ Every child starts through `build/ProcessRunner.ps1` with a finite positive wall
 
 ## Adding a self-test
 
-`Invoke-Checks.ps1 -Mode Verify` runs fourteen named self-tests before restore: the process-tree runner, build clear, evidence recorder, UIA driver, the verdict suite and its self-test, the scenario registry, the worker-runtime rail, the worker bundle, the FFmpeg bundle, the bundle manifest, the containment probe, the line-count report, and the source-size thresholds.
+`Invoke-Checks.ps1 -Mode Verify` runs sixteen named self-tests before restore: the process-tree runner, build clear, build harness, build parts loader, evidence recorder, UIA driver, the verdict suite and its self-test, the scenario registry, the worker-runtime rail, the worker bundle, the FFmpeg bundle, the bundle manifest, the containment probe, the line-count report, and the source-size thresholds.
 
-A fifteenth runs after the PSSA import rather than with the others, because the formatter and the linter both resolve their rules from the pin: `Invoke-HookSelfTest` proves the pre-commit gate's four rejections — an unformatted file, a lint finding, an oversized staged blob, and a partially staged file whose unstaged half must survive.
+A seventeenth runs after the PSSA import rather than with the others, because the formatter and the linter both resolve their rules from the pin: `Invoke-HookSelfTest` proves the pre-commit gate's rejections — an unformatted file, a stray byte-order mark, a lint finding, an oversized staged blob, and a partially staged file whose unstaged half must survive.
 
 A new guard belongs in that block: write `Invoke-<Thing>SelfTest` in its module, call it beside the others, and prove the rejection that guard exists to make, one per defect class.
 
