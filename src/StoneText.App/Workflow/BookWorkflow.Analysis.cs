@@ -1,0 +1,248 @@
+using System.Security.Cryptography;
+using StoneText.App.Analysis;
+using StoneText.App.Audio;
+using StoneText.App.BookProcessing;
+using StoneText.App.Conversion;
+using StoneText.App.Edge;
+using StoneText.App.Persistence;
+using StoneText.App.Workspace;
+
+namespace StoneText.App.Workflow;
+
+/// <summary>Import, analysis, review edits, and the voice catalog the rest of the workflow reads.</summary>
+public sealed partial class BookWorkflow
+{
+    private CatalogRefreshResult RefreshCatalogCore(CancellationToken cancellation)
+    {
+        IEdgeSpeechProvider provider = _edge
+            ?? throw new InvalidOperationException("No Edge provider is wired into the workflow for catalog refresh.");
+        try
+        {
+            EdgeCatalogResult fresh = provider.Catalog(cancellation);
+            lock (_castGate)
+                CurrentCatalog = fresh;
+            return new CatalogRefreshResult(CatalogRefreshOutcome.Fresh, null);
+        }
+        catch (EdgeFailedException failure)
+        {
+            lock (_castGate)
+            {
+                if (CurrentCatalog is null)
+                    return new CatalogRefreshResult(CatalogRefreshOutcome.Failed, failure.Message);
+                CurrentCatalog = CurrentCatalog.AsStale();
+            }
+            return new CatalogRefreshResult(CatalogRefreshOutcome.KeptStale, failure.Message);
+        }
+    }
+
+    private static SynthesisIdentity SnapshotIdentity(ConversionSnapshot snapshot, int providerCapacity) =>
+        new(
+            snapshot.Synthesis.ProviderId,
+            snapshot.Synthesis.ChunkLimitCharacters,
+            snapshot.Synthesis.Profile,
+            snapshot.Synthesis.PackageRevision,
+            snapshot.Synthesis.RuntimeRevision,
+            providerCapacity);
+
+    private static SynthesisChunk[] SnapshotChunks(ConversionSnapshot snapshot) =>
+        snapshot.Chunks
+            .Select(chunk => new SynthesisChunk(
+                chunk.Index, chunk.ChunkId, chunk.ChapterSpineIndex, chunk.Role, chunk.Text, chunk.TextSha256))
+            .ToArray();
+
+    public ImportResult Import(string epubPath)
+    {
+        RequireConversionUnlocked("Import");
+        if (!File.Exists(epubPath))
+            throw new ImportFailedException($"EPUB file not found: {epubPath}");
+
+        string originalFileName = Path.GetFileName(epubPath);
+        string stem = SafeStem.FromFileName(originalFileName);
+        string conversionId = _newConversionId();
+        string workRoot = _workspace.CreateConversionTree(conversionId);
+
+        // A failed extraction keeps the owned work tree: only this conversion's disposable work is
+        // affected, and discarding owned work belongs to the later conversion-lifecycle tickets.
+        IReadOnlyList<Chapter> chapters = EpubImporter.Import(epubPath, ConversionWorkspace.ExtractionDirectory(workRoot));
+        string sourceSha256 = AtomicFile.Sha256HexOfFile(epubPath);
+        var result = new ImportResult(conversionId, originalFileName, stem, workRoot, chapters, sourceSha256);
+        // Analysis belongs to one conversion: a fresh import drops the previous result; the
+        // workspace resets the attempt gate when the fresh work tree is created.
+        // The cast belongs to one conversion too: choices, roles, the held catalog, and the
+        // automatic-casting notes reset with the analysis state they were built from. One write
+        // under the cast gate, so a screen never renders the old roles against a cleared cast.
+        lock (_castGate)
+        {
+            CurrentImport = result;
+            CurrentAnalysis = null;
+            CurrentCatalog = null;
+            _assignments.Clear();
+            _castingNotes.Clear();
+            _restoredCharacters = [];
+            CastingAccents = new AccentSelection(true, true, false);
+        }
+        _conversionStatus = IdleStatus();
+        return result;
+    }
+
+    /// <summary>
+    /// The prepared included-chapter text: included chapters in spine order with their exact text.
+    /// Excluded chapters appear nowhere in this list.
+    /// </summary>
+    public IReadOnlyList<Chapter> GetIncludedChapters() =>
+        CurrentImport?.Chapters.Where(chapter => chapter.Included).ToArray() ?? [];
+
+    /// <summary>
+    /// Analyzes the included chapters with the bundled offline big-model worker and returns the
+    /// ranked review result. Exactly one bundled worker process runs, it has exited before this
+    /// returns, and any failure — missing assets, protocol faults, worker exit, cancellation — is
+    /// a visible AnalysisFailedException with no partial or persisted result. A new attempt after
+    /// a failure restarts at import with a fresh conversion identity.
+    /// </summary>
+    public AnalysisResult Analyze(
+        IProgress<WorkerProtocol.AnalysisProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        RequireConversionUnlocked("Analysis");
+        ImportResult import = CurrentImport
+            ?? throw new AnalysisFailedException("Nothing to analyze: import an EPUB first.", AnalysisFailureKind.WorkerReported);
+        _workspace.EnsureAttemptAllowed(import.ConversionId, CurrentAnalysis is not null);
+        IReadOnlyList<Chapter> included = GetIncludedChapters();
+        if (included.Count == 0)
+        {
+            _workspace.MarkAttempted();
+            throw new AnalysisFailedException("Nothing to analyze: no chapter is included.", AnalysisFailureKind.WorkerReported);
+        }
+
+        _workspace.MarkAttempted();
+        AnalysisJob job = WorkerAssets.CreateJob(import, included);
+        AnalysisResult result = _analyzeRun(job, cancellationToken, progress);
+        // The roles and the assignments they are keyed against publish together: the analysis's
+        // back and the previous book's voices are never visible at the same time.
+        lock (_castGate)
+            CurrentAnalysis = result;
+        return result;
+    }
+
+    /// <summary>
+    /// Renames one review character's display name. The stable identity, aliases, passage
+    /// count, samples, and chapter spans stay unchanged, and the canonical ranking orders by
+    /// identity, so a rename reorders nothing. An unknown id is refused and leaves the review
+    /// state untouched; narrator and unknown-speaker roles are not review characters.
+    /// </summary>
+    public AnalysisResult RenameCharacter(string characterId, string displayName)
+    {
+        RequireConversionUnlocked("Renaming a character");
+        lock (_castGate)
+        {
+            CharacterReview character = RequireCharacter(characterId);
+            CurrentAnalysis = CurrentAnalysis!.WithCharacters(
+                CurrentAnalysis.Characters.Select(row =>
+                    row.CharacterId == characterId ? character with { DisplayName = displayName } : row));
+            return CurrentAnalysis;
+        }
+    }
+
+    /// <summary>
+    /// Explicitly combines two or more review characters the user recognizes as one. The
+    /// surviving identity is the smallest original identity; the merged row unites the aliases,
+    /// sums the members' dialogue-passage counts (already-mapped passages are never recounted),
+    /// keeps every source span, and records every original identity in OriginalIds so the later
+    /// snapshot knows what was combined. Each original's raw pronoun evidence and explicit
+    /// override stay recorded, so disagreeing suggestions and override collisions remain
+    /// visible and one deliberate choice can still replace them. Member unions follow
+    /// stable-identity order, so call order is irrelevant. Refusals (fewer than two distinct
+    /// ids, or an id that is not a current review character) leave the review state untouched.
+    /// </summary>
+    public AnalysisResult MergeCharacters(params string[]? characterIds)
+    {
+        RequireConversionUnlocked("Merging characters");
+        lock (_castGate)
+            return MergeCharactersCore(characterIds);
+    }
+
+    private AnalysisResult MergeCharactersCore(string[]? characterIds)
+    {
+        AnalysisResult analysis = CurrentAnalysis
+            ?? throw new ArgumentException("Nothing to merge: analysis has not run for this conversion.", nameof(characterIds));
+        var ids = new HashSet<string>(characterIds ?? []);
+        Dictionary<string, CharacterReview> rowsById = analysis.Characters.ToDictionary(row => row.CharacterId);
+        if (ids.Count < 2 || ids.Any(id => !rowsById.ContainsKey(id)))
+            throw new ArgumentException(
+                "A merge needs two or more distinct ids of current review characters; narrator and unknown-speaker roles are not review rows.",
+                nameof(characterIds));
+
+        CharacterReview[] members = ids
+            .Select(id => rowsById[id])
+            .OrderBy(AnalysisResult.IdentityRank)
+            .ThenBy(row => row.CharacterId, StringComparer.Ordinal)
+            .ToArray();
+        CharacterReview survivor = members[0];
+        var aliases = new List<string>();
+        var originalIds = new List<string>();
+        var spans = new List<SourceSpan>();
+        // Original ids partition across members, so these per-id unions never collide.
+        var pronouns = new Dictionary<string, IReadOnlyDictionary<string, int>>();
+        var overrides = new Dictionary<string, CastingPreference>();
+        foreach (CharacterReview member in members)
+        {
+            originalIds.AddRange(member.OriginalIds);
+            aliases.AddRange(member.Aliases);
+            spans.AddRange(member.Spans);
+            foreach (string originalId in member.OriginalIds)
+            {
+                if (member.PronounsByOriginalId.TryGetValue(originalId, out IReadOnlyDictionary<string, int>? counts))
+                    pronouns[originalId] = counts;
+                if (member.Overrides.TryGetValue(originalId, out CastingPreference preference))
+                    overrides[originalId] = preference;
+            }
+        }
+        var merged = new CharacterReview(
+            survivor.CharacterId,
+            survivor.DisplayName,
+            members.Sum(member => member.PassageCount),
+            DistinctInOrder(aliases),
+            members.SelectMany(member => member.Samples).Take(MaxSamples).ToArray(),
+            spans,
+            DistinctInOrder(originalIds),
+            pronouns,
+            overrides);
+        CurrentAnalysis = analysis.WithCharacters(
+            analysis.Characters.Where(row => !ids.Contains(row.CharacterId)).Append(merged));
+        return CurrentAnalysis;
+    }
+
+    /// <summary>
+    /// Records or clears one review row's explicit casting preference. Both are whole-row
+    /// decisions: setting replaces every per-original override the row carries with one
+    /// row-wide value, and clearing removes every active override, including member overrides
+    /// inherited through a merge, so the retained evidence speaks again. Raw evidence and the
+    /// suggestion it implies are never rewritten. Refusals leave the review state untouched.
+    /// </summary>
+    public AnalysisResult SetCastingPreference(string characterId, CastingPreference? preference)
+    {
+        RequireConversionUnlocked("Changing a casting preference");
+        lock (_castGate)
+        {
+            CharacterReview character = RequireCharacter(characterId);
+            var overrides = new Dictionary<string, CastingPreference>();
+            if (preference is not null)
+                overrides[characterId] = preference.Value;
+            CurrentAnalysis = CurrentAnalysis!.WithCharacters(
+                CurrentAnalysis.Characters.Select(row =>
+                    row.CharacterId == characterId ? character with { Overrides = overrides } : row));
+            return CurrentAnalysis;
+        }
+    }
+
+    /// <summary>
+    /// Refreshes the voice catalog through the provider; the same Catalog operation every time.
+    /// On an outage the last success stays current and is stale-marked; with no prior success the
+    /// failure is reported without a catalog.
+    /// </summary>
+    public CatalogRefreshResult RefreshCatalog(CancellationToken cancellation)
+    {
+        RequireConversionUnlocked("Refreshing the voice catalog");
+        return RefreshCatalogCore(cancellation);
+    }
+}
