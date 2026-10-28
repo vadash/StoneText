@@ -1,0 +1,265 @@
+using System.Text;
+using StoneText.App.Phonon;
+using StoneText.App.ProcessControl;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Infrastructure;
+using Xunit;
+
+namespace StoneText.App.Tests.Phonon;
+
+/// <summary>
+/// The provider seam for local Phonon synthesis. Everything the provider can decide without
+/// running ptts it decides first: a foreign voice, non-default settings, blank text, oversized
+/// text, and a runtime whose executable, weights, or voice asset is absent are all rejected
+/// before a child starts, so a rejection here is never a misreported child failure.
+/// </summary>
+public sealed class PhononProviderTests
+{
+    [Fact]
+    public void Describe_reports_a_local_provider_with_the_planned_capacity()
+    {
+        PhononProviderOptions options = Options(Runtime());
+
+        TtsProviderDescription description = new PhononProvider(options).Describe();
+
+        Assert.Equal("phonon", description.ProviderId);
+        Assert.False(description.OnlineRequired);
+        Assert.Equal(2000, description.ChunkLimitCharacters);
+        Assert.Equal("wav", description.NativeFormat.Container);
+        Assert.Equal(24000, description.NativeFormat.SampleRateHz);
+        Assert.Equal(1, description.NativeFormat.Channels);
+        Assert.Equal(16, description.NativeFormat.BitsPerSample);
+        Assert.Null(description.NativeFormat.TargetBitrateBps);
+        Assert.Empty(description.SupportedControls);
+        Assert.Equal(options.LaunchPlan.ChildCount, description.UsableConcurrency);
+        Assert.True(description.Available);
+        Assert.Null(description.AvailabilityReason);
+    }
+
+    [Fact]
+    public void Describe_names_the_first_missing_runtime_asset()
+    {
+        string runtime = Runtime();
+        File.Delete(Path.Combine(runtime, "ptts.exe"));
+
+        TtsProviderDescription description = new PhononProvider(Options(runtime)).Describe();
+
+        Assert.False(description.Available);
+        Assert.Contains("ptts.exe", description.AvailabilityReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Describe_names_missing_weights_when_the_executable_is_present()
+    {
+        string runtime = Runtime();
+        File.Delete(Path.Combine(runtime, "model", "model.q8.gguf"));
+
+        TtsProviderDescription description = new PhononProvider(Options(runtime)).Describe();
+
+        Assert.False(description.Available);
+        Assert.Contains("model.q8.gguf", description.AvailabilityReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Catalog_of_an_absent_file_is_provider_unavailable()
+    {
+        string runtime = Runtime();
+        File.Delete(Path.Combine(runtime, "voices.jsonl"));
+
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(
+            () => new PhononProvider(Options(runtime)).Catalog(CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
+    }
+
+    [Fact]
+    public void Catalog_reads_the_pinned_file_and_never_goes_stale()
+    {
+        string runtime = Runtime();
+        var provider = new PhononProvider(Options(runtime));
+
+        TtsCatalogResult first = provider.Catalog(CancellationToken.None);
+        TtsCatalogResult second = provider.Catalog(CancellationToken.None);
+
+        Assert.NotEmpty(first.Records);
+        Assert.False(first.IsStale);
+        Assert.False(second.IsStale);
+        Assert.Equal(first.SourceRevision, second.SourceRevision);
+        Assert.All(first.Records, record => Assert.Equal(PhononProvider.ProviderId, record.Reference.Provider));
+    }
+
+    [Fact]
+    public void A_foreign_voice_reference_is_an_invalid_request_before_any_child()
+    {
+        PhononProvider provider = ProviderWithNoExecutable();
+
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
+            new TtsSynthesisRequest(new VoiceReference("edge", "en-US-AriaNeural"), "Hello.", Destination()),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
+    }
+
+    [Fact]
+    public void Blank_text_is_an_invalid_request()
+    {
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => ProviderWithNoExecutable().Synthesize(
+            new TtsSynthesisRequest(UsVoice, "   ", Destination()),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
+    }
+
+    [Fact]
+    public void Text_over_the_chunk_limit_is_an_invalid_request()
+    {
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => ProviderWithNoExecutable().Synthesize(
+            new TtsSynthesisRequest(UsVoice, new string('a', 2001), Destination()),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
+    }
+
+    [Fact]
+    public void Text_at_the_chunk_limit_is_not_rejected_for_its_length()
+    {
+        // The limit is 2,000 scalars, so exactly 2,000 must reach the runtime check instead of the
+        // request check; a runtime without an executable reports that check, which proves the
+        // length passed.
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => ProviderWithNoExecutable().Synthesize(
+            new TtsSynthesisRequest(UsVoice, new string('a', 2000), Destination()),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
+    }
+
+    [Fact]
+    public void A_non_default_setting_is_an_invalid_request()
+    {
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => ProviderWithNoExecutable().Synthesize(
+            new TtsSynthesisRequest(UsVoice, "Hello.", Destination()),
+            TtsSynthesisSettings.Default with { Rate = "+10%" },
+            CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.InvalidRequest, failure.Category);
+    }
+
+    [Fact]
+    public void A_missing_executable_is_provider_unavailable()
+    {
+        string runtime = Runtime();
+        File.Delete(Path.Combine(runtime, "ptts.exe"));
+
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => new PhononProvider(Options(runtime))
+            .Synthesize(
+                new TtsSynthesisRequest(UsVoice, "Hello.", Destination()),
+                TtsSynthesisSettings.Default,
+                CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
+        Assert.Contains("ptts.exe", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_missing_weights_file_is_provider_unavailable()
+    {
+        string runtime = Runtime();
+        File.Delete(Path.Combine(runtime, "model", "model.q8.gguf"));
+
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => new PhononProvider(Options(runtime))
+            .Synthesize(
+                new TtsSynthesisRequest(UsVoice, "Hello.", Destination()),
+                TtsSynthesisSettings.Default,
+                CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
+    }
+
+    [Fact]
+    public void A_voice_asset_the_catalogue_names_but_the_runtime_lacks_is_provider_unavailable()
+    {
+        // The executable and the weights are real files here, so only the absent voice asset can
+        // explain the rejection.
+        string runtime = Runtime();
+
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => new PhononProvider(Options(runtime))
+            .Synthesize(
+                new TtsSynthesisRequest(new VoiceReference("phonon", "ghost"), "Hello.", Destination()),
+                TtsSynthesisSettings.Default,
+                CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
+        Assert.Contains("ghost", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_cancelled_call_throws_before_any_child()
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+
+        // A cancelled run is not a TTS failure: it is the caller's own outcome, and it reaches the
+        // caller as the cancellation it is. The runtime here has no real executable, so a child
+        // that started would surface as a provider failure instead.
+        Assert.ThrowsAny<OperationCanceledException>(() => Provider().Synthesize(
+            new TtsSynthesisRequest(UsVoice, "Hello.", Destination()),
+            TtsSynthesisSettings.Default,
+            cancellation.Token));
+    }
+
+    private static readonly VoiceReference UsVoice = new("phonon", "us-female");
+
+    private static PhononProvider Provider() => new(Options(Runtime()));
+
+    /// <summary>
+    /// A provider over a complete scratch runtime whose executable has been removed. Every request
+    /// rejection must be provable here: a run that reached the child would report
+    /// <see cref="TtsFailureCategory.ProviderUnavailable"/> instead, so a category of
+    /// <see cref="TtsFailureCategory.InvalidRequest"/> proves no child was started.
+    /// </summary>
+    private static PhononProvider ProviderWithNoExecutable()
+    {
+        string runtime = Runtime();
+        File.Delete(Path.Combine(runtime, "ptts.exe"));
+        return new PhononProvider(Options(runtime));
+    }
+
+    /// <summary>
+    /// A scratch runtime with the two assets the provider can check without running ptts: a
+    /// stand-in executable and an empty weights file. The executable is never started by these
+    /// tests, so a copy of a real one is not needed and none is made from the cache.
+    /// </summary>
+    private static string Runtime()
+    {
+        string runtime = WorkPaths.NewCaseDirectory("phonon-runtime");
+        File.WriteAllBytes(Path.Combine(runtime, "ptts.exe"), [0x4D, 0x5A]);
+        string model = Path.Combine(runtime, "model");
+        Directory.CreateDirectory(model);
+        File.WriteAllBytes(Path.Combine(model, "model.q8.gguf"), []);
+        string voices = Path.Combine(runtime, "voices");
+        Directory.CreateDirectory(voices);
+        File.WriteAllBytes(Path.Combine(voices, "us-female.safetensors"), [0x01]);
+        // "ghost" is catalogued but has no asset, which is the disagreement the provider reports;
+        // "us-female" is the complete voice.
+        File.WriteAllText(
+            Path.Combine(runtime, "voices.jsonl"),
+            PhononCatalogTests.Row("us-female", "en", "en-us", "female") + "\n"
+            + PhononCatalogTests.Row("ghost", "en", "en-gb", "male") + "\n",
+            new UTF8Encoding(false));
+        return runtime;
+    }
+
+    private static string Destination() =>
+        Path.Combine(WorkPaths.NewCaseDirectory("phonon-destination"), "chunk.wav");
+
+    private static PhononProviderOptions Options(string runtime) => new()
+    {
+        RuntimeDirectory = runtime,
+        LaunchPlan = ChildLaunchPlan.ForSynthesis(ProcessorTopology.Read(), 2),
+        Deadline = TimeSpan.FromMinutes(1),
+    };
+}

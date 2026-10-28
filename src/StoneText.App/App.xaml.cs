@@ -2,6 +2,8 @@ using System.Windows;
 using StoneText.App.Bootstrap;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
+using StoneText.App.Phonon;
+using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
 
@@ -38,7 +40,14 @@ public partial class App : Application
 
         // The provider set is assembled once here and handed to both the workflow and the window,
         // so the workflow and the casting previews resolve the same providers by their ids.
-        var providers = new TtsProviderRegistry(edgeProvider);
+        // Phonon is local, so its plan is pinned from the startup topology: the children it may run
+        // are the cores the plan leaves free, and each child is pinned to one of them.
+        var providers = new TtsProviderRegistry(edgeProvider, new PhononProvider(new PhononProviderOptions
+        {
+            RuntimeDirectory = Path.Combine(AppContext.BaseDirectory, "runtime", "phonon"),
+            LaunchPlan = ChildLaunchPlan.ForSynthesis(_bootstrap.Topology, _bootstrap.Config.PhononConcurrency),
+            Deadline = TimeSpan.FromMinutes(10),
+        }));
 
         // The policy is created once here and frozen into the conversion checkpoint, so later
         // slices never re-read configuration.
