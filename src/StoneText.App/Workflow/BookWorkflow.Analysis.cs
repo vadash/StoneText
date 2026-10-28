@@ -69,15 +69,21 @@ public sealed partial class BookWorkflow
             return new Dictionary<string, string>(_catalogRevisions, StringComparer.Ordinal);
     }
 
-    private static SynthesisIdentity SnapshotIdentity(ConversionSnapshot snapshot, int providerCapacity) =>
+    /// <summary>
+    /// The synthesis identity a resumed run must hold, rebuilt from the frozen snapshot. Each
+    /// section keeps its own provider's current usable concurrency, because capacity is scheduling
+    /// only and a resume may use a different width than the first attempt; the requested width
+    /// stands in for a provider the registry no longer holds.
+    /// </summary>
+    private SynthesisIdentity SnapshotIdentity(ConversionSnapshot snapshot) =>
         new(
             [.. snapshot.Synthesis.Providers.Select(section => new SynthesisProviderIdentity(
                 section.ProviderId,
                 section.ChunkLimitCharacters,
                 section.NativeFormat,
                 section.PackageRevision,
-                section.RuntimeRevision))],
-            providerCapacity);
+                section.RuntimeRevision,
+                _providers.Description(section.ProviderId)?.UsableConcurrency ?? _requestedConcurrency))]);
 
     private static SynthesisChunk[] SnapshotChunks(ConversionSnapshot snapshot) =>
         snapshot.Chunks

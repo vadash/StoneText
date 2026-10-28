@@ -135,8 +135,8 @@ public sealed class SynthesisRunTests
                     "The service rejected the voice silently.", TtsFailureKind.WorkerReported, TtsFailureCategory.VoiceUnusable);
             }
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
-        });
-        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, requestedConcurrency: 1);
+        }, ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
@@ -250,8 +250,8 @@ public sealed class SynthesisRunTests
             _ => ConversionTestSupport.StereoFrames(2),
         };
         var provider = new ScriptedProvider(
-            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(audio, declaredFrames: 2));
-        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, requestedConcurrency: 1);
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(audio, declaredFrames: 2), ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
@@ -272,8 +272,8 @@ public sealed class SynthesisRunTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("conversion-untracked-native");
         var provider = new ScriptedProvider(
-            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
-        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, requestedConcurrency: 1);
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2), ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
         string planted = ready.Tree.NativeAudio("chunk-000000", "mp3");
         File.WriteAllBytes(planted, ConversionTestSupport.NativeFrames(1));
 
@@ -299,8 +299,8 @@ public sealed class SynthesisRunTests
             File.WriteAllBytes(request.DestinationPath, ConversionTestSupport.NativeFrames(2));
             // Two frames measure 0.048 s; the reply claims half a second.
             return ScriptedProvider.Result(request, 25);
-        });
-        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, requestedConcurrency: 1);
+        }, ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
@@ -352,14 +352,13 @@ public sealed class SynthesisRunTests
                 ],
             };
             return result;
-        });
+        }, ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         ReadyWorkflow ready = ReadyWorkflow.Create(
-            caseDirectory, provider, requestedConcurrency: 1, identitySource: _ => current!);
+            caseDirectory, provider, identitySource: _ => current!);
         current = SynthesisIdentity.Capture(
             new Dictionary<string, string>(StringComparer.Ordinal) { [EdgeProvider.ProviderId] = "fixture-catalog-1" },
             new TtsProviderRegistry(provider),
-            [EdgeProvider.ProviderId],
-            requestedConcurrency: 1);
+            [EdgeProvider.ProviderId]);
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));

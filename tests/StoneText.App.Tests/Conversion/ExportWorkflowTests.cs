@@ -44,7 +44,7 @@ public sealed class ExportWorkflowTests
                     throw new InvalidOperationException("Chapter one never exported while chapter two was held.");
             }
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, cancellation);
-        });
+        }, ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory, provider, requestedConcurrency: 1, encoder: encoder);
         heldText = SynthesisChunkPlanner

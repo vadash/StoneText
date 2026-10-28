@@ -41,9 +41,6 @@ public sealed class TtsProviderRegistry
             descriptions.Add(description);
         }
         Descriptions = descriptions;
-        UsableConcurrency = descriptions.Count == 0
-            ? null
-            : descriptions.Min(description => description.UsableConcurrency);
     }
 
     /// <summary>The registry that holds no provider.</summary>
@@ -54,13 +51,6 @@ public sealed class TtsProviderRegistry
 
     /// <summary>The held providers' descriptions, in the same assembly order.</summary>
     public IReadOnlyList<TtsProviderDescription> Descriptions { get; }
-
-    /// <summary>
-    /// The smallest usable concurrency any held provider reports, which is the width one run may
-    /// use comfortably across every provider it may call. Null when the registry holds no provider,
-    /// because nothing bounds the width.
-    /// </summary>
-    public int? UsableConcurrency { get; }
 
     /// <summary>The provider that reports the given provider id, or null when the registry holds none.</summary>
     public ITtsProvider? Resolve(string providerId) =>

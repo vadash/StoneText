@@ -272,8 +272,8 @@ public sealed class ConversionResumeTests
                     field == "chunk-limit" ? chunkLimit + 1 : chunkLimit,
                     field == "profile" ? new TtsAudioFormat("mp3", 24000, 1, targetBitrateBps: 128000) : format,
                     package,
-                    field == "runtime" ? "sha256:changed-runtime" : runtime)],
-                2);
+                    field == "runtime" ? "sha256:changed-runtime" : runtime,
+                    UsableConcurrency: 2)]);
         }
 
         var provider = new ScriptedProvider(
@@ -375,7 +375,7 @@ public sealed class ConversionResumeTests
             release.Task.Wait(CancellationToken.None);
             cancellation.ThrowIfCancellationRequested();
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
-        });
+        }, ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, provider, requestedConcurrency: 1);
         var progress = new CollectingProgress(report => report.Stage == "synthesizing" && report.CompletedChunks >= 3);
 

@@ -10,11 +10,11 @@ namespace StoneText.App.Conversion;
 internal sealed record CommittedChunk(SynthesisChunk Chunk, string RelativeNativePath, string ContentSha256, double DurationSeconds);
 
 /// <summary>
-/// The bounded synthesis run over the frozen checkpoint. Exactly the effective worker count of
-/// requests is in flight at most, dispatch follows the chunk order, and a chunk commits only when
-/// its audio passes the native profile check. A failure or cancellation stops dispatch, signals
-/// running requests through their real cancellation token, keeps every committed chunk, and
-/// records the outcome in recovery.json.
+/// The bounded synthesis run over the frozen checkpoint. Each participating provider owns one lane
+/// as wide as that provider's own usable concurrency, so two providers advance at the same time and
+/// neither waits for the other's ceiling. A chunk commits only when its audio passes the native
+/// profile check. A failure or cancellation stops dispatch, signals running requests through their
+/// real cancellation token, keeps every committed chunk, and records the outcome in recovery.json.
 /// </summary>
 internal sealed class ConversionRun
 {
@@ -26,7 +26,7 @@ internal sealed class ConversionRun
     private readonly SynthesisIdentity _identity;
     private readonly Func<IReadOnlyCollection<string>, SynthesisIdentity> _currentIdentity;
     private readonly IReadOnlyCollection<string> _providerIds;
-    private readonly int _effectiveConcurrency;
+    private readonly IReadOnlyList<SynthesisLane> _lanes;
     private readonly CancellationTokenSource _cancellation;
     private readonly Action<CommittedChunk>? _committed;
 
@@ -35,7 +35,6 @@ internal sealed class ConversionRun
     private readonly HashSet<int> _seeded = [];
     private ConversionFailedException? _failure;
     private int _stop;
-    private int _next = -1;
 
     public ConversionRun(
         TtsProviderRegistry providers,
@@ -45,7 +44,6 @@ internal sealed class ConversionRun
         ConversionRecoveryLedger recovery,
         SynthesisIdentity identity,
         Func<IReadOnlyCollection<string>, SynthesisIdentity> currentIdentity,
-        int effectiveConcurrency,
         CancellationTokenSource cancellation,
         Action<CommittedChunk>? committed = null)
     {
@@ -57,7 +55,7 @@ internal sealed class ConversionRun
         _identity = identity;
         _currentIdentity = currentIdentity;
         _providerIds = [.. identity.Providers.Select(section => section.ProviderId)];
-        _effectiveConcurrency = Math.Max(1, effectiveConcurrency);
+        _lanes = identity.Lanes();
         _cancellation = cancellation;
         _committed = committed;
         SeedExisting(_recovery.Chunks);
@@ -92,9 +90,17 @@ internal sealed class ConversionRun
         using CancellationTokenRegistration registration =
             _cancellation.Token.Register(static state => ((ConversionRun)state!).RequestStop(), this);
 
-        Task[] workers = Enumerable.Range(0, Math.Min(_effectiveConcurrency, Math.Max(1, _chunks.Count)))
-            .Select(_ => WorkerAsync())
+        // One cursor per lane, shared by that lane's workers, so a lane's width is parallelism and
+        // not a second copy of the same plan.
+        Task[] workers = _lanes
+            .SelectMany((lane, laneIndex) =>
+            {
+                var cursor = new LaneCursor(_chunks, chunk => LaneIndexFor(chunk) == laneIndex, _seeded);
+                return Enumerable.Range(0, lane.Width).Select(_ => WorkerAsync(cursor));
+            })
             .ToArray();
+        if (workers.Length == 0)
+            workers = [WorkerAsync(new LaneCursor(_chunks, _ => true, _seeded))];
         await Task.WhenAll(workers).ConfigureAwait(false);
 
         if (_failure is not null)
@@ -117,17 +123,15 @@ internal sealed class ConversionRun
             return _committedChunks.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToArray();
     }
 
-    private async Task WorkerAsync()
+    private async Task WorkerAsync(LaneCursor cursor)
     {
         while (true)
         {
             if (StopRequested)
                 return;
-            int index = Interlocked.Increment(ref _next);
-            if (index >= _chunks.Count)
+            int index = cursor.Next();
+            if (index < 0)
                 return;
-            if (_seeded.Contains(index))
-                continue;
             if (!IdentityHolds(_chunks[index]))
                 return;
 
@@ -176,6 +180,26 @@ internal sealed class ConversionRun
             }
         }
     }
+
+    /// <summary>
+    /// The lane that owns a chunk: the lane of the provider the chunk's voice names. A chunk whose
+    /// role has no voice belongs to no provider, so the first lane claims it and the worker reports
+    /// the missing voice instead of dropping the chunk silently. A provider with no lane is the
+    /// same case, because a chunk no section describes cannot be committed either.
+    /// </summary>
+    private int LaneIndexFor(SynthesisChunk chunk)
+    {
+        string? provider = ProviderFor(chunk);
+        for (int lane = 0; lane < _lanes.Count; lane++)
+        {
+            if (string.Equals(_lanes[lane].ProviderId, provider, StringComparison.Ordinal))
+                return lane;
+        }
+        return 0;
+    }
+
+    private string? ProviderFor(SynthesisChunk chunk) =>
+        _voices.TryGetValue(chunk.Role, out VoiceReference? voice) ? voice.Provider : null;
 
     private VoiceReference VoiceFor(SynthesisChunk chunk)
     {

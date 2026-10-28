@@ -29,11 +29,13 @@ public sealed class ConversionViewModelTests
         Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult>? synthesize = null,
         int requestedConcurrency = 2,
         bool assignVoices = true,
-        TtsCatalogResult? catalog = null)
+        TtsCatalogResult? catalog = null,
+        TtsProviderDescription? description = null)
     {
         var provider = new ScriptedProvider(
             catalog ?? ReadyWorkflow.Catalog(),
-            synthesize ?? ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+            synthesize ?? ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2),
+            description);
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory, provider, requestedConcurrency: requestedConcurrency, assignVoices: assignVoices);
         var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline);
@@ -185,7 +187,8 @@ public sealed class ConversionViewModelTests
                         "The service returned no audio.", TtsFailureKind.WorkerReported, TtsFailureCategory.Synthesis);
                 return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, cancellation);
             },
-            requestedConcurrency: 1);
+            requestedConcurrency: 1,
+            description: ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         var failures = new List<string>();
         model.ConversionFailed += failures.Add;
 
@@ -240,7 +243,8 @@ public sealed class ConversionViewModelTests
                 cancellation.ThrowIfCancellationRequested();
                 throw new InvalidOperationException("A cancelled request never completes.");
             },
-            requestedConcurrency: 1);
+            requestedConcurrency: 1,
+            description: ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         var failures = new List<string>();
         model.ConversionFailed += failures.Add;
 

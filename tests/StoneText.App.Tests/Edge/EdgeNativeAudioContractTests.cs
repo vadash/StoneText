@@ -80,7 +80,8 @@ public sealed class EdgeNativeAudioContractTests
         string caseDirectory = WorkPaths.NewCaseDirectory($"edge-native-{mode}");
         var routed = new RoutedProvider(
             new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")),
-            new EdgeProvider(EdgeFixtureSupport.Options(mode)));
+            new EdgeProvider(EdgeFixtureSupport.Options(mode)),
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory,
             routed,

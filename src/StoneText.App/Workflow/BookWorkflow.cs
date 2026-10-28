@@ -175,8 +175,7 @@ public sealed partial class BookWorkflow
         _exportEncoderFactory = exportEncoderFactory
             ?? (() => new BundledOpusPartEncoder(FfmpegTools.Resolve(AppContext.BaseDirectory)));
         _identitySource = identitySource
-            ?? (participating => SynthesisIdentity.Capture(
-                CatalogRevisions(), _providers, participating, _requestedConcurrency));
+            ?? (participating => SynthesisIdentity.Capture(CatalogRevisions(), _providers, participating));
         _conversionStatus = IdleStatus();
         RefreshRecoveryOffers();
     }

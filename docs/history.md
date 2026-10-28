@@ -25,6 +25,7 @@ Read a record only when its guard is what you are about to touch.
 | A chunk was measured and committed as the one MP3 profile, whatever its provider wrote | `TtsProviderDescription.NativeFormat` → `NativeAudio.Measure(path, format)` dispatch on the declared container + `tests/StoneText.App.Tests/Conversion/NativeContainerConversionTests.cs` |
 | "UIA cannot reach the Casting section" | none — the release was stale. Publish before citing a smoke. |
 | `PROCESS_MODE_BACKGROUND_BEGIN` failed with 87 on every child | `ChildPriority.Apply` sets the CPU class and the IO priority separately, each read back before resume; `tests/StoneText.App.Tests/Audio/ToolProcessPriorityTests.cs` observes the running child from outside |
+| A fast provider ate a slow provider's chunks in a multi-provider book | one `SynthesisLane` per participating provider, each width its own usable concurrency, and a `LaneCursor` that steps over a foreign index instead of consuming it; `tests/StoneText.App.Tests/Conversion/SynthesisLaneTests.cs` |
 
 ## Constraints a test cannot state
 
@@ -43,6 +44,7 @@ Keep these; they are the residue that costs a day to rediscover.
 - **A child's stdout is text-decoded by the runner.** `git cat-file blob` through a captured stdout file arrives with LF turned into CRLF; `git checkout-index --prefix=<dir>` writes the index bytes to disk exactly and is the only capture that survives `Invoke-Formatter`'s mixed-ending refusal.
 - **A child's scheduling class needs two calls and a read-back.** `PROCESS_MODE_BACKGROUND_BEGIN` is refused for a child this app creates (`ERROR_INVALID_PARAMETER`) and the memory-priority variant returns `0xC000000D`; `SetPriorityClass` plus `NtSetInformationProcess(ProcessIoPriority)` each succeed while the child is suspended, and the process-level IO hint covers threads the child creates later. A child inherits its parent's class, so a host already at below normal proves nothing — read the values back through a separate process handle.
 - **A staged file's dirty check has to run before the index is written.** `git diff --quiet` compares the working copy to the index, so asking after `update-index` answers yes for every file.
+- **Synthesis capacity is per provider, and a lane cursor may not consume another lane's chunk.** A book-wide minimum capacity makes the slowest provider throttle every other one, so each participating provider holds its own lane width. Sharing one cursor across lanes is worse: whichever lane reaches an index first takes it, and the fast provider then starves the slow one out of its own plan. A `LaneCursor` therefore keeps its own position in the shared plan and steps over an index it does not own or a seeded one.
 
 ## The conversion smoke and the cleanup-pending state
 

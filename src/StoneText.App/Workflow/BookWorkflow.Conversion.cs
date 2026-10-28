@@ -78,8 +78,8 @@ public sealed partial class BookWorkflow
                 book.IncludedChapters, analysis, identity.Providers.Min(section => section.ChunkLimitCharacters));
             cancellation.ThrowIfCancellationRequested();
 
-            int effectiveConcurrency = Math.Min(_requestedConcurrency, identity.ProviderCapacity);
-            bool concurrencyCapped = _requestedConcurrency > identity.ProviderCapacity;
+            int effectiveConcurrency = identity.Width;
+            bool concurrencyCapped = _requestedConcurrency > effectiveConcurrency;
             progress?.Report(new ConversionProgress("checkpoint", 0, chunks.Count));
             SetConversionStage(
                 ConversionStage.Checkpoint, effectiveConcurrency, concurrencyCapped, completed: 0, total: chunks.Count);
@@ -217,8 +217,7 @@ public sealed partial class BookWorkflow
                 TotalChunks = chunks.Length,
             });
 
-            int providerCapacity = _providers.UsableConcurrency ?? _requestedConcurrency;
-            SynthesisIdentity frozen = SnapshotIdentity(record.Snapshot, providerCapacity);
+            SynthesisIdentity frozen = SnapshotIdentity(record.Snapshot);
             bool needsSynthesis = remaining.Length > 0;
             int effectiveConcurrency;
             bool concurrencyCapped;
@@ -256,8 +255,8 @@ public sealed partial class BookWorkflow
                 }
 
                 RequireUsableVoices(remaining);
-                effectiveConcurrency = Math.Min(_requestedConcurrency, current.ProviderCapacity);
-                concurrencyCapped = _requestedConcurrency > current.ProviderCapacity;
+                effectiveConcurrency = current.Width;
+                concurrencyCapped = _requestedConcurrency > effectiveConcurrency;
                 SetConversionStage(
                     ConversionStage.Synthesis,
                     effectiveConcurrency,
@@ -271,8 +270,8 @@ public sealed partial class BookWorkflow
                 // Every chunk is already committed: nothing will be synthesized, so resume needs
                 // no network round-trip. The restored cast reads as unverified until a refresh,
                 // and the missing-voice reason is established when speech is actually resumed.
-                effectiveConcurrency = Math.Min(_requestedConcurrency, providerCapacity);
-                concurrencyCapped = _requestedConcurrency > providerCapacity;
+                effectiveConcurrency = frozen.Width;
+                concurrencyCapped = _requestedConcurrency > effectiveConcurrency;
                 // No synthesis runs, so no stage report carries these; the settled status must
                 // still name the concurrency this resume would have used.
                 UpdateConversion(status => status with

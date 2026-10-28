@@ -91,7 +91,6 @@ public sealed partial class BookWorkflow
                     recovery,
                     frozenIdentity,
                     _identitySource,
-                    effectiveConcurrency,
                     runCancellation,
                     committed => OnChunkCommitted(
                         committed, export, effectiveConcurrency, concurrencyCapped, chunks.Count, progress));

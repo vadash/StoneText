@@ -40,6 +40,8 @@ public sealed class TtsProviderRegistryTests
         Assert.Equal([first, second], registry.Providers);
         Assert.Equal(["alpha", "beta"], registry.Descriptions.Select(description => description.ProviderId));
         Assert.All(registry.Descriptions, description => Assert.Equal(2000, description.ChunkLimitCharacters));
+        // Each provider keeps its own width: the second provider's smaller number never narrows the first.
+        Assert.Equal([5, 2], registry.Descriptions.Select(description => description.UsableConcurrency));
         // Each description is captured once, when the registry is assembled.
         Assert.Equal(1, first.DescribeCalls);
         Assert.Equal(1, second.DescribeCalls);
@@ -55,21 +57,10 @@ public sealed class TtsProviderRegistryTests
     }
 
     [Fact]
-    public void Empty_resolves_nothing_and_reports_no_concurrency()
+    public void Empty_resolves_nothing()
     {
         Assert.Null(TtsProviderRegistry.Empty.Resolve("alpha"));
-        Assert.Null(TtsProviderRegistry.Empty.UsableConcurrency);
         Assert.Empty(TtsProviderRegistry.Empty.Providers);
-    }
-
-    [Fact]
-    public void Usable_concurrency_is_the_smallest_value_a_held_provider_reports()
-    {
-        var registry = new TtsProviderRegistry(
-            new FakeProvider("alpha", usableConcurrency: 2),
-            new FakeProvider("beta", usableConcurrency: 5));
-
-        Assert.Equal(2, registry.UsableConcurrency);
     }
 
     /// <summary>A provider whose id, description, and Describe call count the test controls.</summary>

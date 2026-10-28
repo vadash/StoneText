@@ -31,6 +31,11 @@ internal static class ScriptedProviderDescriptions
         Available: true,
         AvailabilityReason: null);
 
+    /// <summary>The Edge description with the given usable concurrency, so a test can pin the lane
+    /// width its scenario depends on instead of the provider's own maximum.</summary>
+    public static TtsProviderDescription EdgeWithConcurrency(int usableConcurrency) =>
+        Edge with { UsableConcurrency = usableConcurrency };
+
     /// <summary>The second wired provider: an offline provider that writes PCM WAV, so a test can
     /// prove the pipeline follows the container its provider declares rather than the MP3 one.</summary>
     public static TtsProviderDescription Wav => new(
