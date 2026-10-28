@@ -42,6 +42,6 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
 #                    Get-CastingRowState, Invoke-CastingRowSelect, Invoke-ReservedRowSelect,
 #                    Set-FilterToggle, Read-ReadinessText, Open-CastingModal,
 #                    Get-CastingModalRowIds, Get-CastingModalRowTexts, Invoke-CastingModalAssign,
-#                    Wait-CastingModalClosed, Wait-ReadinessText, Wait-CastingRefreshSettled,
-#                    Set-RolePreference
-# WorkerFixture.ps1  Set-FixtureMode, Invoke-EdgeCatalogProbe
+#                    Wait-CastingModalClosed, Wait-ReadinessText, Set-RolePreference
+# WorkerFixture.ps1  Set-FixtureMode, Get-FixtureCatalogLogPath, Reset-FixtureCatalogLog,
+#                    Read-FixtureCatalogLog, Wait-CastingRefreshObserved, Invoke-EdgeCatalogProbe

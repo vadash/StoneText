@@ -20,6 +20,8 @@ conversion-recovery smoke can change them between runs without rewording a comma
   smoke-synth-mode.txt     synthesize mode for the mixed mode
   smoke-synth-delay-ms.txt sleep before writing the frames (default 0, synthesize-slow 4000)
   smoke-synth-log.txt      when this file exists, each mp3-modes synthesis appends its chunk id
+  smoke-catalog-log.txt    when this file exists, each served catalog request appends one line
+                           naming the mode and the outcome (voice count, or the error category)
 """
 
 import asyncio
@@ -157,6 +159,7 @@ SCRIPT_DIRECTORY = os.path.dirname(os.path.abspath(__file__))
 SYNTH_MODE_FILE = "smoke-synth-mode.txt"
 SYNTH_DELAY_FILE = "smoke-synth-delay-ms.txt"
 SYNTH_LOG_FILE = "smoke-synth-log.txt"
+CATALOG_LOG_FILE = "smoke-catalog-log.txt"
 MP3_MODES = ("synthesize-mp3", "synthesize-slow")
 
 
@@ -188,38 +191,55 @@ def chunk_id_of(dest):
     return os.path.basename(dest or "").split(".", 1)[0]
 
 
-def append_synth_log_line(path, line):
+def append_log_line(path, line):
     with open(path, "a", encoding="ascii") as handle:
         handle.write(line)
 
 
-def log_synth_destination(dest):
+def append_existing_log_line(path, line, mutex_name):
     # Only an existing log file is appended to: absent means the app and the worker tests see
     # the unchanged fixture behavior, with no state created beside their own outputs.
     #
     # The app runs several one-shot fixture workers at once, and a plain append is not atomic
     # on Windows: two workers can seek to the same end offset and one line overwrites the
     # other. One process-wide named mutex serializes the appends across every worker generation.
-    path = os.path.join(SCRIPT_DIRECTORY, SYNTH_LOG_FILE)
     if not os.path.exists(path):
         return
-    line = chunk_id_of(dest) + "\n"
     mutex = None
     kernel32 = None
     if sys.platform == "win32":
         import ctypes
 
         kernel32 = ctypes.windll.kernel32
-        mutex = kernel32.CreateMutexW(None, False, "Local\\StoneTextEdgeFixtureSynthLog")
+        mutex = kernel32.CreateMutexW(None, False, mutex_name)
     if mutex:
         try:
             kernel32.WaitForSingleObject(mutex, 5000)
-            append_synth_log_line(path, line)
+            append_log_line(path, line)
         finally:
             kernel32.ReleaseMutex(mutex)
             kernel32.CloseHandle(mutex)
         return
-    append_synth_log_line(path, line)
+    append_log_line(path, line)
+
+
+def log_synth_destination(dest):
+    append_existing_log_line(
+        os.path.join(SCRIPT_DIRECTORY, SYNTH_LOG_FILE),
+        chunk_id_of(dest) + "\n",
+        "Local\\StoneTextEdgeFixtureSynthLog",
+    )
+
+
+def log_catalog_request(mode, outcome):
+    # One line per served catalog request names the mode and what the request produced, so a
+    # smoke run can prove a read happened at all: a held catalog plus a typed refusal changes
+    # nothing on the screen, and "nothing changed" cannot tell that apart from "nothing ran".
+    append_existing_log_line(
+        os.path.join(SCRIPT_DIRECTORY, CATALOG_LOG_FILE),
+        "%s %s\n" % (mode, outcome),
+        "Local\\StoneTextEdgeFixtureCatalogLog",
+    )
 
 
 def run_mp3_synthesis(stream, correlation_id, dest, mode):
@@ -308,10 +328,12 @@ def main():
     dest = request.get("dest")
 
     if mode in ("catalog-ok", "mixed") and op == "catalog":
+        log_catalog_request(mode, "voices=%d" % len(VOICES))
         stream.send("done", correlation_id, result="catalog", voices=VOICES, source_revision=SOURCE_REVISION)
         return 0
 
     if mode == "catalog-outage" and op == "catalog":
+        log_catalog_request(mode, "error=provider_unavailable")
         stream.send(
             "error",
             correlation_id,

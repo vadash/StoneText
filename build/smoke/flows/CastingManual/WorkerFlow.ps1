@@ -186,11 +186,10 @@ function Invoke-CastingManualWorkerFlow {
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'reservation-attempt'; state = $reservation })
     Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-reserved-crossing'
 
-    # The container-level select moves the ListBox selection even for a pick the
-    # workflow refused: the assignment stays with the saved voice while the visual
-    # selection rests on the attempted row until the next selection change. A role
-    # switch round-trip rebuilds the picker rows, so the post-round-trip checkbox
-    # states are the honest per-role view; both readings are recorded.
+    # The workflow refuses this select attempt, and the follow-up reads prove the
+    # assignment and the checkboxes did not move. A role-switch round trip rebuilds
+    # the picker rows, so the post-round-trip checkbox states are the honest
+    # per-role view; both readings are recorded.
     Select-RoleRow $mainHwnd $narratorId
     Wait-PickerTitle $mainHwnd 'Narrator' | Out-Null
     Select-RoleRow $mainHwnd $unknownId
@@ -276,10 +275,13 @@ function Invoke-CastingManualWorkerFlow {
     # Outage with a catalog already held: the failed read changes nothing. The held catalog
     # stays, every assignment stays, and readiness stays complete because readiness is judged
     # by what the catalog lists, never by how recently it was read. No notice is raised and no
-    # dialog appears (the refresh settle helper treats one as a failure).
+    # dialog appears (the refresh wait treats one as a failure). The screen alone cannot show
+    # the read happened, so the fixture worker's catalog log is the proof, and the step
+    # records which refusal it named.
     Set-FixtureMode 'catalog-outage' -StepName 'fixture-mode-set-outage'
+    $outageLog = Reset-FixtureCatalogLog
     Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
-    $outageRefreshed = Wait-CastingRefreshSettled $mainHwnd
+    $outageObserved = Wait-CastingRefreshObserved $mainHwnd -ExpectedMode 'catalog-outage'
     $outageAssignments = [ordered]@{
         narrator  = [string](Get-RoleRowState $mainHwnd $narratorId).assignment
         unknown   = [string](Get-RoleRowState $mainHwnd $unknownId).assignment
@@ -287,19 +289,24 @@ function Invoke-CastingManualWorkerFlow {
     }
     $outageRows = Get-CastingRowIds $mainHwnd
     Add-EvidenceStep -Steps $steps -Step (@{
-            step          = 'catalog-outage-held'
-            refreshRan    = $outageRefreshed
-            readinessText = (Read-ReadinessText $mainHwnd)
-            assignments   = $outageAssignments
-            uiVoiceIds    = $outageRows
+            step           = 'catalog-outage-held'
+            refreshRan     = [bool]$outageObserved.refreshRan
+            catalogOutcome = [string]$outageObserved.outcome
+            catalogLog     = [string]$outageLog
+            catalogLines   = @($outageObserved.requests)
+            readinessText  = (Read-ReadinessText $mainHwnd)
+            assignments    = $outageAssignments
+            uiVoiceIds     = $outageRows
         })
     Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-catalog-outage-held'
 
     # Recovery: catalog-ok again. The read lands, the held catalog is replaced by an identical
     # one, and nothing in the cast moves — same assignments, same readiness, same preference.
+    # The log line names the voice count this read actually served.
     Set-FixtureMode 'catalog-ok' -StepName 'fixture-mode-set-restored'
+    $restoredLog = Reset-FixtureCatalogLog
     Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
-    $restoredRefreshed = Wait-CastingRefreshSettled $mainHwnd
+    $restoredObserved = Wait-CastingRefreshObserved $mainHwnd -ExpectedMode 'catalog-ok'
     $restoredAssignments = [ordered]@{
         narrator  = [string](Get-RoleRowState $mainHwnd $narratorId).assignment
         unknown   = [string](Get-RoleRowState $mainHwnd $unknownId).assignment
@@ -309,7 +316,10 @@ function Invoke-CastingManualWorkerFlow {
     $preferenceFinal = ([string](Get-RoleRowState $mainHwnd $characterId).preference)
     Add-EvidenceStep -Steps $steps -Step (@{
             step               = 'catalog-restored-held'
-            refreshRan         = $restoredRefreshed
+            refreshRan         = [bool]$restoredObserved.refreshRan
+            catalogOutcome     = [string]$restoredObserved.outcome
+            catalogLog         = [string]$restoredLog
+            catalogLines       = @($restoredObserved.requests)
             readinessText      = (Read-ReadinessText $mainHwnd)
             assignments        = $restoredAssignments
             uiVoiceIds         = $restoredIds

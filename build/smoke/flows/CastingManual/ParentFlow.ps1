@@ -138,13 +138,15 @@ function Invoke-CastingManualParentFlow {
                 afterAssignments = [string]$firstReadyStep.readinessText
             }
             outage           = [ordered]@{
-                refreshRan    = [bool]$outageStep.refreshRan
-                readinessText = [string]$outageStep.readinessText
-                assignments   = $outageStep.assignments
-                uiVoiceIds    = $outageStep.uiVoiceIds
+                refreshRan     = [bool]$outageStep.refreshRan
+                catalogOutcome = [string]$outageStep.catalogOutcome
+                readinessText  = [string]$outageStep.readinessText
+                assignments    = $outageStep.assignments
+                uiVoiceIds     = $outageStep.uiVoiceIds
             }
             recovery         = [ordered]@{
                 refreshRan         = [bool]$restoredStep.refreshRan
+                catalogOutcome     = [string]$restoredStep.catalogOutcome
                 readinessText      = [string]$restoredStep.readinessText
                 assignments        = $restoredStep.assignments
                 uiVoiceIds         = $restoredStep.uiVoiceIds

@@ -153,11 +153,21 @@ function Invoke-CastingManualVerdict {
 
     # The assignment modal: one row per character in the frozen order, that row's Assign button
     # retargets the picker and closes the window, and the voice lands through the picker after.
-    $modalRowIds = if ($null -ne $modal) { @($modal.rowIds) } else { @() }
-    $modalRowTexts = if ($null -ne $modal) { @($modal.rowTexts) } else { @() }
+    # The criterion asks whether the character's own row is among the rows the modal lists,
+    # never how many rows there are: a run whose cast merges into one row is as valid as one
+    # that keeps them apart, and only the identity of the row is the contract.
+    # Arrays initialised then filled inside a plain if body, never assigned from the if's own
+    # output: an if assigned to a variable unrolls a one-element array into the bare string, so
+    # a reader that counts or indexes the rows would see string semantics exactly when the
+    # modal holds a single row.
+    $modalRowIds = @()
+    $modalRowTexts = @()
+    if ($null -ne $modal) {
+        $modalRowIds = @($modal.rowIds)
+        $modalRowTexts = @($modal.rowTexts)
+    }
     Add-VerdictFailure -Failed $Failed -Name 'modal-assignment.rowIds' `
-        -Condition ($null -ne $modal -and $modalRowIds.Count -eq 1 -and
-        $modalRowIds[0] -eq [string]$modal.castCharacterRowId)
+        -Condition ($null -ne $modal -and $modalRowIds -contains [string]$modal.castCharacterRowId)
     Add-VerdictFailure -Failed $Failed -Name 'modal-assignment.rowTexts.characterName' `
         -Condition ($null -ne $modal -and $modalRowTexts -contains [string]$modal.castCharacterName)
     Add-VerdictFailure -Failed $Failed -Name 'modal-assignment.rowTexts.assignment' `
@@ -240,8 +250,14 @@ function Invoke-CastingManualVerdict {
     # A refresh that fails while a catalog is held changes nothing: the held catalog stays, every
     # assignment stays, and readiness stays the ready verdict. The following successful refresh
     # changes nothing either. No notice is read anywhere, because the screen raises none.
+    #
+    # "Nothing changed" cannot distinguish a served read from a click that did nothing, so
+    # refreshRan is read from the fixture worker's own catalog log: the outage must name the
+    # provider refusal, the recovery a positive voice count.
     Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.refreshRan' `
         -Condition ($null -ne $outage -and [bool]$outage.refreshRan)
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.catalogOutcome' `
+        -Condition ($null -ne $outage -and [string]$outage.catalogOutcome -eq 'error=provider_unavailable')
     Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.readinessText' `
         -Condition ($null -ne $outage -and [string]$outage.readinessText -eq 'The cast is ready.')
     Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.assignments.narrator' `
@@ -259,6 +275,8 @@ function Invoke-CastingManualVerdict {
         ($outageIds -contains 'en-GB-SoniaNeural'))
     Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.refreshRan' `
         -Condition ($null -ne $restored -and [bool]$restored.refreshRan)
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.catalogOutcome' `
+        -Condition ($null -ne $restored -and [string]$restored.catalogOutcome -match '^voices=[1-9][0-9]*$')
     Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.readinessText' `
         -Condition ($null -ne $restored -and [string]$restored.readinessText -eq 'The cast is ready.')
     Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.assignments.narrator' `

@@ -296,45 +296,6 @@ function Wait-ReadinessText {
     }
 }
 
-# The refresh command is gated on its own running flag, so the button going disabled and
-# enabled again is the only on-screen proof that one refresh ran to completion: a read that
-# fails while a catalog is already held changes nothing else on the screen. Returns $true when
-# that transition was observed, $false when the click never started a refresh; a dialog while
-# the refresh runs is a failure, not an observation.
-function Wait-CastingRefreshSettled {
-    param([IntPtr]$MainHwnd, [int]$StartSeconds = 10, [int]$FinishSeconds = 60)
-    $started = Wait-UiaCondition -Driver $driver -PollMilliseconds 25 -TimeoutSeconds $StartSeconds -Optional `
-        -Description 'the refresh button to report a running refresh' `
-        -Probe {
-        $button = Find-ElementById $MainHwnd 'CastingRefreshButton'
-        if ($null -eq $button) { return $null }
-        if ($button.Current.IsEnabled) { return $null }
-        return $true
-    } -StateOf {
-        param($value)
-        'the refresh button stayed enabled: no refresh started'
-    }
-    if ($null -eq $started) { return $false }
-    $finished = Wait-UiaCondition -Driver $driver -PollMilliseconds 100 -TimeoutSeconds $FinishSeconds -Optional `
-        -Description 'the running refresh to finish' `
-        -Probe {
-        $button = Find-ElementById $MainHwnd 'CastingRefreshButton'
-        if ($null -eq $button) { return $null }
-        if ($button.Current.IsEnabled) { return $true }
-        return $null
-    } -StateOf {
-        param($value)
-        'the refresh button stayed disabled'
-    } -EachPoll {
-        $failureLines = Read-AppDialogLines
-        if ($null -ne $failureLines) { throw ('unexpected failure dialog during a catalog refresh: ' + ($failureLines -join ' | ')) }
-    }
-    if ($null -eq $finished) { return $false }
-    $failureLines = Read-AppDialogLines
-    if ($null -ne $failureLines) { throw ('unexpected failure dialog during a catalog refresh: ' + ($failureLines -join ' | ')) }
-    return $true
-}
-
 # The character's preference editor: expand the row's combo, pick by name,
 # collapse. The popup realizes its items only while expanded.
 function Set-RolePreference {

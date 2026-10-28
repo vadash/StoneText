@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
     Waits for a top-level window of the process, matched by process id and optional name.
+    This includes an owned window, which nests under its owner instead of beside it.
 #>
 function Wait-UiaWindow {
     param(
@@ -21,13 +22,19 @@ function Wait-UiaWindow {
     $pidCondition = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::ProcessIdProperty, $targetPid)
 
+    # A WPF window with Owner set is not a TreeScope.Children member of the UIA desktop root:
+    # the control-view walker reports its parent as the owner window. The child scope is
+    # tried first because it is the cheap read, and the descendant walk only runs when the
+    # window is not a root child.
     return Wait-UiaCondition -Driver $Driver -Description $description -TimeoutSeconds $TimeoutSeconds -Optional:$Optional `
         -Probe {
         $windowCondition = if ($Name) {
             New-Object System.Windows.Automation.AndCondition($pidCondition, (New-Object System.Windows.Automation.PropertyCondition(
                         [System.Windows.Automation.AutomationElement]::NameProperty, $Name)))
         } else { $pidCondition }
-        $Driver.Root.FindFirst([System.Windows.Automation.TreeScope]::Children, $windowCondition)
+        $child = $Driver.Root.FindFirst([System.Windows.Automation.TreeScope]::Children, $windowCondition)
+        if ($null -ne $child) { return $child }
+        $Driver.Root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $windowCondition)
     } -StateOf {
         param($value)
         if ($null -eq $value) { 'window not found' } else { Get-UiaElementState -Element $value }
