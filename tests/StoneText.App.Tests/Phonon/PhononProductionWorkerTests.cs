@@ -81,7 +81,7 @@ public sealed class PhononProductionWorkerTests
         Assert.DoesNotContain(catalog.Records, record => record.Gender == VoiceGender.Unknown);
 
         // Every catalogued voice is castable: its asset ships with the runtime.
-        foreach (VoiceCatalogRecord record in catalog.Records.Take(3))
+        foreach (VoiceCatalogRecord record in catalog.Records)
         {
             Assert.True(File.Exists(Path.Combine(runtime, "voices", record.Reference.VoiceId + ".safetensors")),
                 $"the catalogue names {record.Reference.VoiceId} but the runtime has no asset for it");

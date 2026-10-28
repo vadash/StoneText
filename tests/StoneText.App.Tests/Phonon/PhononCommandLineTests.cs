@@ -17,11 +17,12 @@ public sealed class PhononCommandLineTests
     {
         PhononProviderOptions options = Options(@"C:\app folder\runtime\phonon");
 
-        string line = PhononCommandLine.Build(
+        string line = PhononCommandLine.Arguments(
             options, new ChildLaunchSlot(0xCL, 2), "abc123", @"C:\tmp\chunk.wav", "Hello.");
 
+        // The launcher supplies the executable itself, so the line starts at the text.
         Assert.Equal(
-            "\"C:\\app folder\\runtime\\phonon\\ptts.exe\" Hello."
+            "Hello."
             + " -m \"C:\\app folder\\runtime\\phonon\\model\""
             + " --voice-catalog \"C:\\app folder\\runtime\\phonon\""
             + " --lang en --device cpu -v abc123 --quant q8_0 --weights model.q8.gguf"
@@ -36,9 +37,9 @@ public sealed class PhononCommandLineTests
     {
         PhononProviderOptions options = Options(@"C:\runtime\phonon");
 
-        string pinned = PhononCommandLine.Build(
+        string pinned = PhononCommandLine.Arguments(
             options, new ChildLaunchSlot(0x30L, 2), "abc123", @"C:\tmp\chunk.wav", "Hello.");
-        string selfChoosing = PhononCommandLine.Build(
+        string selfChoosing = PhononCommandLine.Arguments(
             options, new ChildLaunchSlot(0, 0), "abc123", @"C:\tmp\chunk.wav", "Hello.");
 
         Assert.Contains(" --threads 2 ", pinned, StringComparison.Ordinal);
@@ -52,7 +53,7 @@ public sealed class PhononCommandLineTests
     {
         PhononProviderOptions options = Options(@"C:\runtime\phonon");
 
-        string line = PhononCommandLine.Build(
+        string line = PhononCommandLine.Arguments(
             options, new ChildLaunchSlot(0xCL, 2), "abc123", @"C:\tmp\chunk.wav", "He said \"hi\" to me.");
 
         Assert.Contains("\"He said \\\"hi\\\" to me.\"", line, StringComparison.Ordinal);
@@ -70,7 +71,7 @@ public sealed class PhononCommandLineTests
             Device = "vulkan",
         };
 
-        string line = PhononCommandLine.Build(
+        string line = PhononCommandLine.Arguments(
             options, new ChildLaunchSlot(0xCL, 2), "abc123", @"C:\tmp\chunk.wav", "Bonjour.");
 
         Assert.Contains("-m C:\\runtime\\phonon\\weights", line, StringComparison.Ordinal);

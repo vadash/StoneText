@@ -118,19 +118,30 @@ internal sealed class PhononProvider : ITtsProvider
 
         cancellation.ThrowIfCancellationRequested();
         _child.Run(request.Voice.VoiceId, request.Text, request.DestinationPath, cancellation);
+        return Complete(request, request.DestinationPath);
+    }
 
+    /// <summary>
+    /// The result for a child that exited cleanly: the duration is read from the file it wrote, so
+    /// the provider never reports a number it did not measure. A file the declared format does not
+    /// describe is a local output failure rather than a synthesis one, because the child made no
+    /// claim to weigh against it — nothing about the text or the voice is left to retry.
+    /// </summary>
+    internal static TtsSynthesisResult Complete(TtsSynthesisRequest request, string audioPath)
+    {
+        ArgumentNullException.ThrowIfNull(request);
         NativeAudioInfo measured;
         try
         {
-            measured = NativeWavAudio.Measure(request.DestinationPath, NativeFormat);
+            measured = NativeWavAudio.Measure(audioPath, NativeFormat);
         }
         catch (InvalidNativeAudioException ex)
         {
             throw new TtsFailedException(
                 $"ptts wrote a file the declared WAV format does not describe: {ex.Message}",
-                TtsFailureKind.WorkerReported, TtsFailureCategory.Synthesis);
+                TtsFailureKind.WorkerReported, TtsFailureCategory.LocalOutput);
         }
-        return new TtsSynthesisResult(request.Voice, request.DestinationPath, NativeFormat, measured.DurationSeconds);
+        return new TtsSynthesisResult(request.Voice, audioPath, NativeFormat, measured.DurationSeconds);
     }
 
     /// <summary>

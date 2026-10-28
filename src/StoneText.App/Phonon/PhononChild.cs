@@ -88,7 +88,7 @@ internal sealed class PhononChild
 
             // Whatever a failed child left behind is discarded: the commit path must never measure a
             // partial file as audio.
-            TtsFailureCategory category = PhononFailure.Classify(exitCode, standardError, producedOutput);
+            TtsFailureCategory category = PhononFailure.Classify(exitCode, standardError);
             TryDelete(destinationPath);
             throw new TtsFailedException(
                 category == TtsFailureCategory.LocalOutput

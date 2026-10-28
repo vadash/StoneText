@@ -12,15 +12,6 @@ namespace StoneText.App.Phonon;
 internal static class PhononCommandLine
 {
     /// <summary>
-    /// The full command line, executable first, then the text, then the flags. This is the shape a
-    /// log line or a bug report shows; the child process itself takes the executable separately and
-    /// is started from <see cref="Arguments"/>.
-    /// </summary>
-    public static string Build(
-        PhononProviderOptions options, ChildLaunchSlot slot, string voiceId, string destinationPath, string text) =>
-        string.Join(' ', ToolProcess.QuoteArgument(Executable(options)), Arguments(options, slot, voiceId, destinationPath, text));
-
-    /// <summary>
     /// Everything after the executable, which the child launcher supplies itself: passing the
     /// executable here as well would hand ptts a second positional argument and make it reject the
     /// text as unexpected.
@@ -48,11 +39,5 @@ internal static class PhononCommandLine
             "--threads", threads.ToString(System.Globalization.CultureInfo.InvariantCulture),
             "-o", ToolProcess.QuoteArgument(destinationPath),
         });
-    }
-
-    private static string Executable(PhononProviderOptions options)
-    {
-        ArgumentNullException.ThrowIfNull(options);
-        return options.ExecutablePath;
     }
 }

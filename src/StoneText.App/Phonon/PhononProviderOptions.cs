@@ -50,16 +50,16 @@ internal sealed record PhononProviderOptions
 
     public string WeightsPath => Path.Combine(ModelPath, ModelWeights);
 
-    public string CatalogPath =>
-        Path.IsPathRooted(CatalogFileName) ? CatalogFileName : Path.Combine(RuntimeDirectory, CatalogFileName);
+    public string CatalogPath => Path.IsPathRooted(CatalogFileName)
+        ? CatalogFileName
+        : Path.Combine(RuntimeDirectory, CatalogFileName);
 
     /// <summary>
     /// The <c>--voice-catalog</c> value. ptts looks the voice up in a JSONL file or in the folder
     /// holding one, so a catalogue inside the runtime is named by its folder and one staged
     /// elsewhere is named by its own path.
     /// </summary>
-    public string VoiceCatalogArgument =>
-        Path.IsPathRooted(CatalogFileName) ? CatalogFileName : RuntimeDirectory;
+    public string VoiceCatalogArgument => Path.IsPathRooted(CatalogFileName) ? CatalogPath : RuntimeDirectory;
 
     /// <summary>The voice's weights asset, which a catalogued voice must have to be synthesized.</summary>
     public string VoiceAssetPath(string voiceId) =>

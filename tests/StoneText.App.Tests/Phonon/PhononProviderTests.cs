@@ -2,6 +2,7 @@ using System.Text;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
+using StoneText.App.Tests.Conversion;
 using StoneText.App.Tests.Infrastructure;
 using Xunit;
 
@@ -209,6 +210,35 @@ public sealed class PhononProviderTests
             new TtsSynthesisRequest(UsVoice, "Hello.", Destination()),
             TtsSynthesisSettings.Default,
             cancellation.Token));
+    }
+
+    [Fact]
+    public void A_file_the_declared_format_does_not_describe_is_a_local_output_failure()
+    {
+        // A child can exit cleanly and still leave something that is not the WAV the provider
+        // declares. ptts made no claim about that file, so the chunk is a local output failure:
+        // there is nothing about the text or the voice left to retry.
+        string destination = Path.Combine(WorkPaths.NewCaseDirectory("phonon-garbage"), "chunk.wav");
+        File.WriteAllText(destination, "this is not a RIFF file", new UTF8Encoding(false));
+
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => PhononProvider.Complete(
+            new TtsSynthesisRequest(UsVoice, "Hello.", destination), destination));
+
+        Assert.Equal(TtsFailureCategory.LocalOutput, failure.Category);
+    }
+
+    [Fact]
+    public void A_wav_outside_the_declared_profile_is_a_local_output_failure()
+    {
+        // A well-formed WAV at the wrong sample rate is still not the file this provider promises,
+        // so the same category applies rather than a synthesis failure.
+        string destination = Path.Combine(WorkPaths.NewCaseDirectory("phonon-wrong-rate"), "chunk.wav");
+        File.WriteAllBytes(destination, ConversionTestSupport.WavFrames(2400, sampleRateHz: 16000));
+
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => PhononProvider.Complete(
+            new TtsSynthesisRequest(UsVoice, "Hello.", destination), destination));
+
+        Assert.Equal(TtsFailureCategory.LocalOutput, failure.Category);
     }
 
     private static readonly VoiceReference UsVoice = new("phonon", "us-female");

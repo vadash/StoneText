@@ -99,8 +99,10 @@ internal sealed class ConversionRun
                 return Enumerable.Range(0, lane.Width).Select(_ => WorkerAsync(cursor));
             })
             .ToArray();
+        // No lane means the snapshot named no provider, which the workflow refuses before a run
+        // exists; a bare worker here would walk into another provider's chunks.
         if (workers.Length == 0)
-            workers = [WorkerAsync(new LaneCursor(_chunks, _ => true, _seeded))];
+            throw new ConversionFailedException(ConversionStage.Synthesis, "The snapshot names no provider.");
         await Task.WhenAll(workers).ConfigureAwait(false);
 
         if (_failure is not null)

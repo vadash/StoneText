@@ -18,9 +18,11 @@ internal static partial class PhononFailure
     /// <summary>
     /// One chunk's failure category from what the child left behind. A clean exit is a local output
     /// failure whether the file is absent, empty, or short, because the file was the one thing the
-    /// child owed; ptts's own exit code is only trusted for a non-zero status.
+    /// child owed; ptts's own exit code is only trusted for a non-zero status. The file's presence
+    /// is not an input: the child returns before classifying when a clean exit left audio behind,
+    /// and a clean exit that did not is the same failure whatever is on disk.
     /// </summary>
-    public static TtsFailureCategory Classify(int exitCode, string standardError, bool producedOutput)
+    public static TtsFailureCategory Classify(int exitCode, string standardError)
     {
         if (exitCode == 0)
             return TtsFailureCategory.LocalOutput;
