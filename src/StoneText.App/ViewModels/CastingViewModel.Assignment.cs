@@ -35,10 +35,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private void RebuildPickerColumns(CastSnapshot snapshot)
     {
         lock (_stateGate)
-        {
             RebuildPickerColumnsCore(snapshot);
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
-        }
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
     }
 
     /// <summary>

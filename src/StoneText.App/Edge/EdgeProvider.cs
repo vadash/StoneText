@@ -86,8 +86,7 @@ public sealed class EdgeProvider : ITtsProvider
 
     /// <summary>
     /// Lists the live service catalog as normalized records. Refresh is the same operation; on
-    /// an outage it fails visibly with a typed category, and the caller keeps its last success
-    /// marked stale.
+    /// an outage it fails visibly with a typed category, and the caller keeps its last success.
     /// </summary>
     public TtsCatalogResult Catalog(CancellationToken cancellation)
     {
