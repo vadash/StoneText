@@ -1,3 +1,4 @@
+using StoneText.App.Edge;
 using StoneText.App.Speech;
 using Xunit;
 
@@ -85,6 +86,7 @@ public sealed class TtsProviderRegistryTests
                 providerId,
                 OnlineRequired: true,
                 ChunkLimitCharacters: 2000,
+                EdgeProvider.NativeFormat,
                 UsableConcurrency: usableConcurrency,
                 SupportedControls: [],
                 Available: true,

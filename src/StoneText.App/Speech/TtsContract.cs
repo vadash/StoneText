@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace StoneText.App.Speech;
 
 /// <summary>
@@ -81,13 +83,106 @@ public sealed record TtsCatalogResult(
     public TtsCatalogResult AsStale() => this with { IsStale = true };
 }
 
+/// <summary>
+/// One provider's native audio format: the container it writes, the sample rate and channel count
+/// of the written file, and the shape that container carries — a target bitrate for a frame-coded
+/// container such as MP3, a sample width for a PCM container such as WAV. It is provider data, so
+/// the conversion stores a chunk in the container named here instead of holding a container of its
+/// own. The container is the file extension and the measured shape is what recovery validates
+/// against, so it must be the format the provider really writes.
+/// </summary>
+public sealed record TtsAudioFormat
+{
+    public TtsAudioFormat(
+        string container,
+        int sampleRateHz,
+        int channels,
+        int? targetBitrateBps = null,
+        int? bitsPerSample = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(container);
+        if (container.Length > 16 || !container.All(IsContainerCharacter))
+        {
+            throw new ArgumentException(
+                $"'{container}' is not a container name: use up to 16 lowercase letters, digits, or underscores.",
+                nameof(container));
+        }
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(sampleRateHz, 0);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(channels, 0);
+        if (targetBitrateBps is <= 0)
+            throw new ArgumentOutOfRangeException(nameof(targetBitrateBps), targetBitrateBps, "A target bitrate is positive.");
+        if (bitsPerSample is <= 0 || (bitsPerSample is { } bits && bits % 8 != 0))
+            throw new ArgumentOutOfRangeException(nameof(bitsPerSample), bitsPerSample, "A sample width is whole bytes.");
+        if (targetBitrateBps is null && bitsPerSample is null)
+        {
+            throw new ArgumentException(
+                "A native format names a target bitrate, a sample width, or both.", nameof(targetBitrateBps));
+        }
+        Container = container;
+        SampleRateHz = sampleRateHz;
+        Channels = channels;
+        TargetBitrateBps = targetBitrateBps;
+        BitsPerSample = bitsPerSample;
+    }
+
+    /// <summary>The container name, which is also the native file extension without its dot.</summary>
+    public string Container { get; }
+
+    public int SampleRateHz { get; }
+
+    public int Channels { get; }
+
+    /// <summary>The target bitrate of a frame-coded container; null when the container has none.</summary>
+    public int? TargetBitrateBps { get; }
+
+    /// <summary>The sample width of a PCM container; null when the container has no samples.</summary>
+    public int? BitsPerSample { get; }
+
+    /// <summary>The channel count as the profile spells it: mono, stereo, or the counted width.</summary>
+    [JsonIgnore]
+    public string ChannelLabel => Channels switch
+    {
+        1 => "mono",
+        2 => "stereo",
+        _ => $"{Channels}ch",
+    };
+
+    /// <summary>The native file extension, dot included, for a file this format describes.</summary>
+    [JsonIgnore]
+    public string FileExtension => "." + Container;
+
+    /// <summary>
+    /// The profile string a checkpoint records for this format, for example
+    /// <c>mp3/24000hz/mono/96000bps</c> or <c>wav/24000hz/mono/16bit</c>. It carries exactly the
+    /// facts this format states, so two different formats never share one profile.
+    /// </summary>
+    [JsonIgnore]
+    public string Profile
+    {
+        get
+        {
+            var segments = new List<string>(5) { Container, $"{SampleRateHz}hz", ChannelLabel };
+            if (TargetBitrateBps is { } bitrate)
+                segments.Add($"{bitrate}bps");
+            if (BitsPerSample is { } bits)
+                segments.Add($"{bits}bit");
+            return string.Join("/", segments);
+        }
+    }
+
+    private static bool IsContainerCharacter(char value) =>
+        char.IsAsciiLetterLower(value) || char.IsAsciiDigit(value) || value == '_';
+}
+
 /// <summary>The TTS provider description: stable id, online requirement, the application chunk
-/// limit, usable concurrency (configured capacity capped at the policy maximum), the supported
-/// synthesis controls (none in v1), and availability with a reason.</summary>
+/// limit, the native audio format the provider writes, usable concurrency (configured capacity
+/// capped at the policy maximum), the supported synthesis controls (none in v1), and availability
+/// with a reason.</summary>
 public sealed record TtsProviderDescription(
     string ProviderId,
     bool OnlineRequired,
     int ChunkLimitCharacters,
+    TtsAudioFormat NativeFormat,
     int UsableConcurrency,
     IReadOnlyList<string> SupportedControls,
     bool Available,
@@ -116,14 +211,12 @@ public sealed record TtsSynthesisSettings
 public sealed record TtsSynthesisRequest(VoiceReference Voice, string Text, string DestinationPath);
 
 /// <summary>
-/// A completed native synthesis: the actual provider-qualified voice, the MP3 container at
-/// 24 kHz mono with the 96 kbps target, and the measured duration of the committed file.
+/// A completed native synthesis: the actual provider-qualified voice, the native format of the
+/// written file, and the measured duration of the committed file. The result is the provider's
+/// declaration; the conversion measures the file itself and rejects a declaration that disagrees.
 /// </summary>
 public sealed record TtsSynthesisResult(
     VoiceReference Voice,
     string OutputPath,
-    string Container,
-    int SampleRateHz,
-    int Channels,
-    int TargetBitrateBps,
+    TtsAudioFormat Format,
     double DurationSeconds);

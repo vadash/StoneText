@@ -61,7 +61,7 @@ public sealed partial class BookWorkflow
     private readonly int _requestedConcurrency;
     private readonly int _exportConcurrency;
     private readonly Func<IOpusPartEncoder> _exportEncoderFactory;
-    private readonly Func<SynthesisIdentity> _identitySource;
+    private readonly Func<IReadOnlyCollection<string>, SynthesisIdentity> _identitySource;
 
     // One gate over the whole live book: the import, the analysis (or the restored snapshot
     // characters), the assignments, the casting notes, the accent selection, the catalog the
@@ -77,6 +77,11 @@ public sealed partial class BookWorkflow
     private ImportResult? _import;
     private AnalysisResult? _analysis;
     private TtsCatalogResult? _catalog;
+
+    // Each held provider's catalog revision, keyed by provider id, captured with the catalog so a
+    // participating provider's synthesis section records its own package revision rather than the
+    // concatenation the published catalog carries. Guarded by _bookGate.
+    private readonly Dictionary<string, string> _catalogRevisions = new(StringComparer.Ordinal);
     private AccentSelection _castingAccents = new(Us: true, Uk: true, Other: false);
 
     // Keyed by role key, so a rename or preference edit never orphans an assignment; entries of
@@ -155,7 +160,7 @@ public sealed partial class BookWorkflow
         TtsProviderRegistry? providers = null,
         OutputPolicy? outputPolicy = null,
         int requestedConcurrency = 2,
-        Func<SynthesisIdentity>? identitySource = null,
+        Func<IReadOnlyCollection<string>, SynthesisIdentity>? identitySource = null,
         int exportConcurrency = 4,
         Func<IOpusPartEncoder>? exportEncoderFactory = null)
     {
@@ -169,7 +174,9 @@ public sealed partial class BookWorkflow
         _exportConcurrency = exportConcurrency;
         _exportEncoderFactory = exportEncoderFactory
             ?? (() => new BundledOpusPartEncoder(FfmpegTools.Resolve(AppContext.BaseDirectory)));
-        _identitySource = identitySource ?? (() => SynthesisIdentity.Capture(_catalog, _providers, _requestedConcurrency));
+        _identitySource = identitySource
+            ?? (participating => SynthesisIdentity.Capture(
+                CatalogRevisions(), _providers, participating, _requestedConcurrency));
         _conversionStatus = IdleStatus();
         RefreshRecoveryOffers();
     }

@@ -10,6 +10,7 @@ One file per decision, numbered from 0001, never renumbered and never deleted wh
 | [0004](0004-powershell-7-is-the-only-host.md) | PowerShell 7.4 is the only host, and the build tooling stays Windows-only | accepted |
 | [0005](0005-build-tooling-is-flat-dot-sourced-parts.md) | Build tooling is flat dot-sourced parts, not modules | accepted |
 | [0006](0006-child-scheduling-class-before-resume.md) | A child's scheduling class is applied and read back while the child is still suspended | accepted |
+| [0007](0007-native-format-is-provider-data.md) | A provider's native format is provider data, not conversion configuration | accepted |
 
 When a decision is replaced, set `status: superseded by ADR-NNNN` in its frontmatter. If the successor restates it in full, retire the old file and add its number and title to the table below.
 

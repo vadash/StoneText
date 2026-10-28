@@ -6,6 +6,7 @@ using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
+using StoneText.App.Edge;
 using StoneText.App.Tests.Conversion;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Text;
@@ -85,7 +86,7 @@ internal sealed class ScriptedOpusEncoder : IOpusPartEncoder
     private EncodedPart DefaultEncode(PartEncodingRequest request, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        double duration = request.SourceAudioPaths.Sum(path => NativeMp3Audio.Measure(path).DurationSeconds);
+        double duration = request.SourceAudioPaths.Sum(ConversionTestSupport.MeasuredDurationOf);
         EncodedPart part = WritePart(request, duration);
         Interlocked.Exchange(ref _lastSize, part.SizeBytes);
         return part;

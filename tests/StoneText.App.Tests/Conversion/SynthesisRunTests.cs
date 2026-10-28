@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using StoneText.App.Conversion;
+using StoneText.App.Edge;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
@@ -273,7 +274,7 @@ public sealed class SynthesisRunTests
         var provider = new ScriptedProvider(
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, requestedConcurrency: 1);
-        string planted = ready.Tree.NativeAudio("chunk-000000");
+        string planted = ready.Tree.NativeAudio("chunk-000000", "mp3");
         File.WriteAllBytes(planted, ConversionTestSupport.NativeFrames(1));
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
@@ -343,13 +344,22 @@ public sealed class SynthesisRunTests
         {
             TtsSynthesisResult result = ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
                 request, settings, CancellationToken.None);
-            current = current! with { PackageRevision = "changed-catalog" };
+            current = current! with
+            {
+                Providers =
+                [
+                    .. current.Providers.Select(section => section with { PackageRevision = "changed-catalog" }),
+                ],
+            };
             return result;
         });
         ReadyWorkflow ready = ReadyWorkflow.Create(
-            caseDirectory, provider, requestedConcurrency: 1, identitySource: () => current!);
+            caseDirectory, provider, requestedConcurrency: 1, identitySource: _ => current!);
         current = SynthesisIdentity.Capture(
-            ready.Workflow.ReadSnapshot().Catalog, TtsProviderRegistry.Empty, requestedConcurrency: 1);
+            new Dictionary<string, string>(StringComparer.Ordinal) { [EdgeProvider.ProviderId] = "fixture-catalog-1" },
+            new TtsProviderRegistry(provider),
+            [EdgeProvider.ProviderId],
+            requestedConcurrency: 1);
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));

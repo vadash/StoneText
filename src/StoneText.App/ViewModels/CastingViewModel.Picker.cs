@@ -121,7 +121,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         }
         StopPreview();
         int generation = ++_previewGeneration;
-        string destination = book.PreviewFile(generation, row.VoiceId);
+        string destination = book.PreviewFile(
+            generation, row.VoiceId, provider.Describe().NativeFormat.Container);
         var request = new TtsSynthesisRequest(row.Reference, PreviewSentence, destination);
         var cancellation = new CancellationTokenSource();
         _previewCancellation = cancellation;

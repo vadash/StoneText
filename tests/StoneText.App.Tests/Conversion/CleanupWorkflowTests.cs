@@ -84,7 +84,7 @@ public sealed class CleanupWorkflowTests
         (byte[] audioBefore, byte[] parentBefore) = ConversionTestSupport.MetadataCopies(first);
         Dictionary<string, (string Hash, DateTime Written)> partsBefore =
             ConversionTestSupport.PartState(folder);
-        string leftover = ConversionWorkTree.Open(workRoot).NativeAudio("chunk-000000");
+        string leftover = ConversionWorkTree.Open(workRoot).NativeAudio("chunk-000000", "mp3");
         Assert.True(File.Exists(leftover));
 
         bool analyzed = false;
@@ -151,7 +151,7 @@ public sealed class CleanupWorkflowTests
         (byte[] audioBefore, byte[] parentBefore) = ConversionTestSupport.MetadataCopies(ready);
         Dictionary<string, (string Hash, DateTime Written)> partsBefore =
             ConversionTestSupport.PartState(folder);
-        string lockedPath = ConversionWorkTree.Open(workRoot).NativeAudio("chunk-000000");
+        string lockedPath = ConversionWorkTree.Open(workRoot).NativeAudio("chunk-000000", "mp3");
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, Scripted());
         Assert.Equal(ConversionFinalizeState.Finalized, workflow.ReadSnapshot().Unfinished!.FinalizeState);
 
@@ -243,7 +243,7 @@ public sealed class CleanupWorkflowTests
         (byte[] audioBefore, byte[] parentBefore) = ConversionTestSupport.MetadataCopies(ready);
         Dictionary<string, (string Hash, DateTime Written)> partsBefore =
             ConversionTestSupport.PartState(folder);
-        string lockedPath = ConversionWorkTree.Open(workRoot).NativeAudio("chunk-000000");
+        string lockedPath = ConversionWorkTree.Open(workRoot).NativeAudio("chunk-000000", "mp3");
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, Scripted());
         using (new FileStream(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
         {

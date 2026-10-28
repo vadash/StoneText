@@ -225,23 +225,34 @@ internal static class ConversionRecovery
                     snapshotChunk.Role);
             }
 
-            RecoveryAudioValidation.RequireSameIdentity("provider_id", snapshot.Synthesis.ProviderId, entry.Provider, snapshotChunk);
+            SnapshotSynthesisProvider section = snapshot.Synthesis.Section(assignment.Provider)
+                ?? throw new ConversionFailedException(
+                    ConversionStage.Checkpoint,
+                    $"The frozen checkpoint has no synthesis section for the provider '{assignment.Provider}' of {snapshotChunk.ChunkId}. Restore the original inputs or discard the unfinished conversion.",
+                    snapshotChunk.Index,
+                    snapshotChunk.ChunkId,
+                    snapshotChunk.Role);
+
+            RecoveryAudioValidation.RequireSameIdentity("provider_id", section.ProviderId, entry.Provider, snapshotChunk);
             RecoveryAudioValidation.RequireSameIdentity("voice_id", assignment.VoiceId, entry.VoiceId, snapshotChunk);
-            RecoveryAudioValidation.RequireSameIdentity("output_profile", snapshot.Synthesis.Profile, entry.Profile, snapshotChunk);
-            RecoveryAudioValidation.RequireSameIdentity("runtime_revision", snapshot.Synthesis.RuntimeRevision, entry.RuntimeRevision, snapshotChunk);
+            RecoveryAudioValidation.RequireSameIdentity(
+                "output_profile", section.NativeFormat.Profile, entry.Profile, snapshotChunk);
+            RecoveryAudioValidation.RequireSameIdentity(
+                "runtime_revision", section.RuntimeRevision, entry.RuntimeRevision, snapshotChunk);
 
             string expectedFingerprint = ConversionRun.InputFingerprint(
-                snapshot.Synthesis.ProviderId,
+                section.ProviderId,
                 assignment.VoiceId,
-                snapshot.Synthesis.Profile,
-                snapshot.Synthesis.RuntimeRevision,
+                section.NativeFormat.Profile,
+                section.RuntimeRevision,
                 snapshotChunk.TextSha256);
-            string expectedRelativePath = ConversionWorkTree.RelativeNativeAudio(snapshotChunk.ChunkId);
-            string audioPath = record.Tree.NativeAudio(snapshotChunk.ChunkId);
+            string expectedRelativePath = ConversionWorkTree.RelativeNativeAudio(
+                snapshotChunk.ChunkId, section.NativeFormat.Container);
+            string audioPath = record.Tree.NativeAudio(snapshotChunk.ChunkId, section.NativeFormat.Container);
             if (!string.Equals(entry.InputFingerprint, expectedFingerprint, StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(entry.RelativeNativePath, expectedRelativePath, StringComparison.Ordinal)
                 || !File.Exists(audioPath)
-                || !RecoveryAudioValidation.AudioMatches(audioPath, entry))
+                || !RecoveryAudioValidation.AudioMatches(audioPath, entry, section.NativeFormat))
             {
                 record.Tree.DeleteRecordedFile(entry.RelativeNativePath);
                 record.Tree.DeleteNativeAudio(entry.ChunkId);

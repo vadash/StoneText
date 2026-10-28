@@ -108,6 +108,7 @@ public sealed partial class BookWorkflow
         _import = null;
         _analysis = null;
         _catalog = null;
+        _catalogRevisions.Clear();
         _assignments.Clear();
         _castingNotes.Clear();
         _restoredCharacters = [];

@@ -138,7 +138,13 @@ internal sealed partial class ConversionExportRun
             EncodedPart encoded = _encoder.Encode(
                 new PartEncodingRequest(
                     temporary,
-                    inputs.Select(chunk => _tree.NativeAudio(chunk.Chunk.ChunkId)).ToArray(),
+                    [.. inputs.Select(chunk => _tree.RecordedNativeAudio(chunk.RelativeNativePath)
+                        ?? throw new ConversionFailedException(
+                            ConversionStage.Export,
+                            $"Chapter {chapter.SpineIndex} part {part.PartIndex + 1} records the committed audio of "
+                            + $"{chunk.Chunk.ChunkId} outside the conversion's native area, so it cannot be exported.",
+                            chapterSpineIndex: chapter.SpineIndex,
+                            partFileName: part.FileName))],
                     _tree.Temp,
                     _snapshot.OutputPolicy.NominalBitrateBps,
                     _snapshot.OutputPolicy.CompressionLevel,

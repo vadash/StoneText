@@ -1,4 +1,5 @@
 using StoneText.App.Conversion;
+using StoneText.App.Edge;
 using StoneText.App.Workspace;
 using Xunit;
 
@@ -255,6 +256,11 @@ public sealed class ChapterPartPlannerTests
             [],
             [],
             new SnapshotAccents(Us: true, Uk: true, Other: false),
-            new SnapshotSynthesis("edge", 2000, 2, 2, false, "provider-defaults", "mp3", 24000, 1, 96000, "profile", "package", "runtime"),
+            new SnapshotSynthesis(
+                [new SnapshotSynthesisProvider("edge", 2000, EdgeProvider.NativeFormat, "package", "runtime")],
+                2,
+                2,
+                false,
+                "provider-defaults"),
             policy ?? DefaultPolicy());
 }

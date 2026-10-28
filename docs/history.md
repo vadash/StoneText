@@ -22,6 +22,7 @@ Read a record only when its guard is what you are about to touch.
 | A cleanup marker could not be found without a snapshot | `recovery.json` is the marker, deleted last, resolved through the conversion's own identity |
 | A screen paired two facts from two states of the book | `BookWorkflow.ReadSnapshot()` + `BookSnapshot` — one read of the whole book under one gate; `tests/StoneText.App.Tests/Casting/CastSnapshotRaceTests.cs` |
 | The `ConversionRecovery` smoke asserted the pre-#26 world | the scenario's `cleanup-blocked` step + its verdict criteria |
+| A chunk was measured and committed as the one MP3 profile, whatever its provider wrote | `TtsProviderDescription.NativeFormat` → `NativeAudio.Measure(path, format)` dispatch on the declared container + `tests/StoneText.App.Tests/Conversion/NativeContainerConversionTests.cs` |
 | "UIA cannot reach the Casting section" | none — the release was stale. Publish before citing a smoke. |
 | `PROCESS_MODE_BACKGROUND_BEGIN` failed with 87 on every child | `ChildPriority.Apply` sets the CPU class and the IO priority separately, each read back before resume; `tests/StoneText.App.Tests/Audio/ToolProcessPriorityTests.cs` observes the running child from outside |
 

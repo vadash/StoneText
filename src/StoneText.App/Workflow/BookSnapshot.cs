@@ -49,7 +49,7 @@ internal sealed record BookSnapshot(
     /// generation keeps concurrent preview runs from sharing one file. A snapshot without an import
     /// has no preview area to write into, so the call throws.
     /// </summary>
-    public string PreviewFile(int generation, string voiceId) =>
+    public string PreviewFile(int generation, string voiceId, string container) =>
         (Import ?? throw new InvalidOperationException("Nothing to preview: import an EPUB first."))
-            .Tree.PreviewFile(generation, voiceId);
+            .Tree.PreviewFile(generation, voiceId, container);
 }

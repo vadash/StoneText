@@ -1,4 +1,3 @@
-using StoneText.App.Edge;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
@@ -25,7 +24,8 @@ internal sealed class ConversionRun
     private readonly ConversionWorkTree _tree;
     private readonly ConversionRecoveryLedger _recovery;
     private readonly SynthesisIdentity _identity;
-    private readonly Func<SynthesisIdentity> _currentIdentity;
+    private readonly Func<IReadOnlyCollection<string>, SynthesisIdentity> _currentIdentity;
+    private readonly IReadOnlyCollection<string> _providerIds;
     private readonly int _effectiveConcurrency;
     private readonly CancellationTokenSource _cancellation;
     private readonly Action<CommittedChunk>? _committed;
@@ -44,7 +44,7 @@ internal sealed class ConversionRun
         ConversionWorkTree tree,
         ConversionRecoveryLedger recovery,
         SynthesisIdentity identity,
-        Func<SynthesisIdentity> currentIdentity,
+        Func<IReadOnlyCollection<string>, SynthesisIdentity> currentIdentity,
         int effectiveConcurrency,
         CancellationTokenSource cancellation,
         Action<CommittedChunk>? committed = null)
@@ -56,6 +56,7 @@ internal sealed class ConversionRun
         _recovery = recovery;
         _identity = identity;
         _currentIdentity = currentIdentity;
+        _providerIds = [.. identity.Providers.Select(section => section.ProviderId)];
         _effectiveConcurrency = Math.Max(1, effectiveConcurrency);
         _cancellation = cancellation;
         _committed = committed;
@@ -131,10 +132,13 @@ internal sealed class ConversionRun
                 return;
 
             SynthesisChunk chunk = _chunks[index];
-            string destination = AtomicFile.TemporarySibling(_tree.NativeAudioTemporary(chunk.ChunkId));
+            string? destination = null;
             try
             {
                 VoiceReference voice = VoiceFor(chunk);
+                SynthesisProviderIdentity section = SectionFor(voice, chunk);
+                destination = AtomicFile.TemporarySibling(
+                    _tree.NativeAudioTemporary(chunk.ChunkId, section.NativeFormat.Container));
                 ITtsProvider provider = _providers.Resolve(voice.Provider)
                     ?? throw new ConversionFailedException(
                         ConversionStage.Synthesis,
@@ -147,7 +151,7 @@ internal sealed class ConversionRun
                         () => provider.Synthesize(RequestFor(voice, chunk, destination), TtsSynthesisSettings.Default, requestCancellation.Token),
                         CancellationToken.None)
                     .ConfigureAwait(false);
-                if (!Commit(chunk, destination, result))
+                if (!Commit(chunk, destination, section, result))
                     return;
             }
             catch (OperationCanceledException)
@@ -167,7 +171,8 @@ internal sealed class ConversionRun
             }
             finally
             {
-                AtomicFile.DeleteQuietly(destination);
+                if (destination is not null)
+                    AtomicFile.DeleteQuietly(destination);
             }
         }
     }
@@ -190,16 +195,34 @@ internal sealed class ConversionRun
         new(voice, chunk.Text, destination);
 
     /// <summary>
+    /// The frozen section of the provider that will synthesize this chunk. A chunk whose provider
+    /// has no frozen section cannot be committed, because nothing records which audio it would be.
+    /// </summary>
+    private SynthesisProviderIdentity SectionFor(VoiceReference voice, SynthesisChunk chunk)
+    {
+        try
+        {
+            return _identity.Section(voice.Provider);
+        }
+        catch (ConversionFailedException failure)
+        {
+            throw new ConversionFailedException(
+                failure.Stage, failure.Reason!, chunk.Index, chunk.ChunkId, chunk.Role);
+        }
+    }
+
+    /// <summary>
     /// Validates the audio, then commits it, its record, and the updated recovery under the commit
     /// lock. Returns false when a stop signal arrived or a commit problem was recorded, so the
     /// worker stops without starting another chunk.
     /// </summary>
-    private bool Commit(SynthesisChunk chunk, string destination, TtsSynthesisResult result)
+    private bool Commit(
+        SynthesisChunk chunk, string destination, SynthesisProviderIdentity section, TtsSynthesisResult result)
     {
-        NativeMp3Info info;
+        NativeAudioInfo info;
         try
         {
-            info = NativeMp3Audio.Measure(destination);
+            info = NativeAudio.Measure(destination, section.NativeFormat);
         }
         catch (InvalidNativeAudioException failure)
         {
@@ -211,7 +234,29 @@ internal sealed class ConversionRun
                 chunk.Role,
                 TtsFailureCategory.Synthesis);
         }
-        if (Math.Abs(info.DurationSeconds - result.DurationSeconds) > 0.05)
+        if (!NativeAudio.MatchesFormat(section.NativeFormat, info))
+        {
+            throw new ConversionFailedException(
+                ConversionStage.Synthesis,
+                NativeAudio.DescribeFormatMismatch(section.NativeFormat, info),
+                chunk.Index,
+                chunk.ChunkId,
+                chunk.Role,
+                TtsFailureCategory.Synthesis);
+        }
+        if (!string.Equals(result.Format.Profile, section.NativeFormat.Profile, StringComparison.Ordinal))
+        {
+            throw new ConversionFailedException(
+                ConversionStage.Synthesis,
+                $"The provider reported the native format '{result.Format.Profile}' for {chunk.ChunkId}, "
+                + $"but the frozen conversion records '{section.NativeFormat.Profile}'.",
+                chunk.Index,
+                chunk.ChunkId,
+                chunk.Role,
+                TtsFailureCategory.Synthesis,
+                isMismatch: true);
+        }
+        if (Math.Abs(info.DurationSeconds - result.DurationSeconds) > RecoveryAudioValidation.DurationToleranceSeconds)
         {
             throw new ConversionFailedException(
                 ConversionStage.Synthesis,
@@ -231,7 +276,8 @@ internal sealed class ConversionRun
                 return false;
             }
 
-            string audioPath = _tree.NativeAudio(chunk.ChunkId);
+            string relativePath = ConversionWorkTree.RelativeNativeAudio(chunk.ChunkId, info.Container);
+            string audioPath = _tree.NativeAudio(chunk.ChunkId, info.Container);
             string recordPath = _tree.NativeRecord(chunk.ChunkId);
             if (File.Exists(audioPath))
             {
@@ -250,15 +296,15 @@ internal sealed class ConversionRun
                 entry = new RecoveryChunk(
                     chunk.ChunkId,
                     chunk.Index,
-                    Fingerprint(chunk, _voices[chunk.Role]),
-                    _identity.ProviderId,
+                    Fingerprint(chunk, _voices[chunk.Role], section),
+                    section.ProviderId,
                     _voices[chunk.Role].VoiceId,
-                    _identity.OutputProfile,
-                    _identity.RuntimeRevision,
-                    ConversionWorkTree.RelativeNativeAudio(chunk.ChunkId),
+                    section.NativeFormat.Profile,
+                    section.RuntimeRevision,
+                    relativePath,
                     AtomicFile.Sha256HexOfFile(audioPath),
                     new RecoveryFormat(
-                        EdgeProvider.OutputContainer, info.SampleRateHz, info.Channels, info.BitrateBps),
+                        info.Container, info.SampleRateHz, info.Channels, info.TargetBitrateBps),
                     info.DurationSeconds);
 
                 if (StopRequested)
@@ -306,7 +352,9 @@ internal sealed class ConversionRun
 
     private bool IdentityHolds(SynthesisChunk? nextChunk)
     {
-        if (_currentIdentity().AudioDifference(_identity) is not { } difference)
+        // A mid-conversion check only re-reads the providers this run commits with, so a provider
+        // that was never participating cannot fail a conversion it does not take part in.
+        if (_currentIdentity(_providerIds).AudioDifference(_identity) is not { } difference)
             return true;
         var mismatch = new ConversionFailedException(
             ConversionStage.Synthesis,
@@ -340,8 +388,13 @@ internal sealed class ConversionRun
         AtomicFile.Sha256Hex(System.Text.Encoding.UTF8.GetBytes(string.Join(
             "\n", providerId, voiceId, profile, runtimeRevision, textSha256)));
 
-    private string Fingerprint(SynthesisChunk chunk, VoiceReference voice) =>
-        InputFingerprint(_identity.ProviderId, voice.VoiceId, _identity.OutputProfile, _identity.RuntimeRevision, chunk.TextSha256);
+    private static string Fingerprint(SynthesisChunk chunk, VoiceReference voice, SynthesisProviderIdentity section) =>
+        InputFingerprint(
+            section.ProviderId,
+            voice.VoiceId,
+            section.NativeFormat.Profile,
+            section.RuntimeRevision,
+            chunk.TextSha256);
 }
 
 /// <summary>The unfinished-conversion record: the checkpoint identity, the phase, the failure
@@ -386,7 +439,7 @@ internal sealed record RecoveryChunk(
     RecoveryFormat Format,
     double DurationSeconds);
 
-internal sealed record RecoveryFormat(string Container, int SampleRateHz, int Channels, int TargetBitrateBps);
+internal sealed record RecoveryFormat(string Container, int SampleRateHz, int Channels, int? TargetBitrateBps);
 
 /// <summary>One committed input of an exported part: the chunk identity and the content hash
 /// that was encoded. The ordered list is the part's input-result identity.</summary>

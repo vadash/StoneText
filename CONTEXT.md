@@ -20,7 +20,7 @@ One conversion's owned folder under the work parent, holding exactly four areas 
 _Avoid_: Work root, when the tree is meant
 
 **Conversion snapshot**:
-The fixed book text, chapter order, speaking roles, and voice choices for one conversion. Resuming uses the same snapshot rather than analyzing or casting the book again.
+The fixed book text, chapter order, speaking roles, and voice choices for one conversion, plus one synthesis section per participating provider — that provider's native format, chunk limit, catalog package revision, and worker runtime revision. Resuming uses the same snapshot rather than analyzing or casting the book again, and compares only the sections of the providers that synthesize the book, so a provider assigned no voice neither gets a section nor blocks a resume.
 
 **Conversion recovery**:
 Continuing unfinished speech synthesis and audio export while retaining valid completed work. The conversion snapshot restores the book, cast, and voice choices, so the book is not analyzed or cast again, and committed audio and exported parts are reused only after they validate against the snapshot. It does not include resuming analysis or editing a finished audiobook.

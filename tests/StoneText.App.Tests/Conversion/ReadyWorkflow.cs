@@ -58,7 +58,9 @@ internal sealed class ReadyWorkflow
         ITtsProvider provider,
         OutputPolicy? outputPolicy = null,
         int requestedConcurrency = 2,
-        Func<SynthesisIdentity>? identitySource = null,
+        Func<IReadOnlyCollection<string>, SynthesisIdentity>? identitySource = null,
+        IReadOnlyList<ITtsProvider>? extraProviders = null,
+        string voiceProvider = EdgeProvider.ProviderId,
         Action? analyzeRan = null,
         IOpusPartEncoder? encoder = null,
         int exportConcurrency = 4)
@@ -72,7 +74,7 @@ internal sealed class ReadyWorkflow
                 analyzeRan?.Invoke();
                 throw new InvalidOperationException("An interrupted conversion must resume without analysis.");
             },
-            new TtsProviderRegistry(provider),
+            new TtsProviderRegistry([provider, .. extraProviders ?? []]),
             outputPolicy,
             requestedConcurrency,
             identitySource,
@@ -85,7 +87,9 @@ internal sealed class ReadyWorkflow
         ITtsProvider provider,
         OutputPolicy? outputPolicy = null,
         int requestedConcurrency = 2,
-        Func<SynthesisIdentity>? identitySource = null,
+        Func<IReadOnlyCollection<string>, SynthesisIdentity>? identitySource = null,
+        IReadOnlyList<ITtsProvider>? extraProviders = null,
+        string voiceProvider = EdgeProvider.ProviderId,
         bool assignVoices = true,
         Action? analyzeRan = null,
         Func<CastRole, string>? voiceIds = null,
@@ -105,7 +109,7 @@ internal sealed class ReadyWorkflow
                 analyzeRan?.Invoke();
                 return canned!;
             },
-            new TtsProviderRegistry(provider),
+            new TtsProviderRegistry([provider, .. extraProviders ?? []]),
             outputPolicy,
             requestedConcurrency,
             identitySource,
@@ -124,11 +128,14 @@ internal sealed class ReadyWorkflow
         workflow.Analyze();
         workflow.RefreshCatalog(CancellationToken.None);
         if (assignVoices)
-            AssignEveryRole(workflow, voiceIds);
+            AssignEveryRole(workflow, voiceIds, voiceProvider);
         return new ReadyWorkflow(workflow, epub, canned, tree);
     }
 
-    public static void AssignEveryRole(BookWorkflow workflow, Func<CastRole, string>? voiceIds = null)
+    public static void AssignEveryRole(
+        BookWorkflow workflow,
+        Func<CastRole, string>? voiceIds = null,
+        string voiceProvider = EdgeProvider.ProviderId)
     {
         foreach (CastRole role in workflow.ReadSnapshot().Cast.Roles)
         {
@@ -138,7 +145,7 @@ internal sealed class ReadyWorkflow
                 CastRoleKind.UnknownSpeaker => ReadyBook.UnknownVoice,
                 _ => ReadyBook.TomVoice,
             };
-            workflow.AssignVoice(role, new VoiceReference(EdgeProvider.ProviderId, voiceId));
+            workflow.AssignVoice(role, new VoiceReference(voiceProvider, voiceId));
         }
     }
 

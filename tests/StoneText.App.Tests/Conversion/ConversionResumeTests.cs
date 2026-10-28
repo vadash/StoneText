@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
@@ -251,26 +252,27 @@ public sealed class ConversionResumeTests
         string caseDirectory = WorkPaths.NewCaseDirectory($"recovery-identity-{field}");
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
         JsonNode snapshot = ConversionTestSupport.ReadNode(ready.Tree.Snapshot);
-        JsonNode synthesis = snapshot["synthesis"]!;
-        string package = synthesis["package_revision"]!.GetValue<string>();
-        string profile = synthesis["profile"]!.GetValue<string>();
-        string runtime = synthesis["runtime_revision"]!.GetValue<string>();
-        int chunkLimit = synthesis["chunk_limit_characters"]!.GetValue<int>();
+        JsonNode section = snapshot["synthesis"]!["providers"]!.AsArray()[0]!;
+        string package = section["package_revision"]!.GetValue<string>();
+        string runtime = section["runtime_revision"]!.GetValue<string>();
+        int chunkLimit = section["chunk_limit_characters"]!.GetValue<int>();
+        TtsAudioFormat format = JsonSerializer.Deserialize<TtsAudioFormat>(section["native_format"]!.ToJsonString(), ConversionJson.Options)!;
 
         TtsCatalogResult catalog = ReadyWorkflow.Catalog();
-        Func<SynthesisIdentity>? identitySource = null;
+        Func<IReadOnlyCollection<string>, SynthesisIdentity>? identitySource = null;
         if (field == "package")
         {
             catalog = new TtsCatalogResult(catalog.Records, "changed-catalog", catalog.RetrievedAt);
         }
         else
         {
-            identitySource = () => new SynthesisIdentity(
-                field == "provider" ? "other-provider" : "edge",
-                field == "chunk-limit" ? chunkLimit + 1 : chunkLimit,
-                field == "profile" ? "mp3/changed-profile" : profile,
-                package,
-                field == "runtime" ? "sha256:changed-runtime" : runtime,
+            identitySource = _ => new SynthesisIdentity(
+                [new SynthesisProviderIdentity(
+                    field == "provider" ? "other-provider" : "edge",
+                    field == "chunk-limit" ? chunkLimit + 1 : chunkLimit,
+                    field == "profile" ? new TtsAudioFormat("mp3", 24000, 1, targetBitrateBps: 128000) : format,
+                    package,
+                    field == "runtime" ? "sha256:changed-runtime" : runtime)],
                 2);
         }
 
@@ -295,7 +297,7 @@ public sealed class ConversionResumeTests
         Assert.Contains(field switch
         {
             "package" => "changed-catalog",
-            "profile" => "mp3/changed-profile",
+            "profile" => "mp3/24000hz/mono/128000bps",
             "runtime" => "sha256:changed-runtime",
             "provider" => "other-provider",
             _ => (chunkLimit + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),

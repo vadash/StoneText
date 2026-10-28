@@ -125,7 +125,7 @@ public sealed class ConversionDiscardTests
         string caseDirectory = WorkPaths.NewCaseDirectory("recovery-discard-locked");
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, RecoveryTestSupport.IdleProvider());
-        string lockedPath = ready.Tree.NativeAudio("chunk-000000");
+        string lockedPath = ready.Tree.NativeAudio("chunk-000000", "mp3");
 
         using (FileStream locked = new(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
         {

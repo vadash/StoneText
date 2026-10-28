@@ -16,7 +16,7 @@ internal static class RecoveryCleanup
         var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (RecoveryChunk entry in entries)
         {
-            keep.Add(Path.GetFullPath(tree.NativeAudio(entry.ChunkId)));
+            keep.Add(Path.GetFullPath(tree.NativeAudio(entry.ChunkId, entry.Format.Container)));
             keep.Add(Path.GetFullPath(tree.NativeRecord(entry.ChunkId)));
         }
         if (Directory.Exists(tree.Native))

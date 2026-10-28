@@ -1,70 +1,135 @@
 using StoneText.App.Analysis;
-using StoneText.App.Edge;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
+using StoneText.App.Workflow;
 
 namespace StoneText.App.Conversion;
 
 /// <summary>
-/// The synthesis identity frozen with the checkpoint: everything that decides the audio bytes.
-/// A change to any field mid-conversion means the run would mix profiles, so the run stops with a
-/// mismatch instead of committing audio the checkpoint does not describe.
+/// One participating provider's frozen synthesis identity: the provider id, the chunk limit it
+/// reported, the native format it writes, and the catalog package revision and worker runtime
+/// revision the audio was made with. A book may use several providers, so the identity holds one
+/// of these per provider that will actually synthesize, never one book-wide profile.
 /// </summary>
-internal sealed record SynthesisIdentity(
+internal sealed record SynthesisProviderIdentity(
     string ProviderId,
     int ChunkLimitCharacters,
-    string OutputProfile,
+    TtsAudioFormat NativeFormat,
     string PackageRevision,
-    string RuntimeRevision,
+    string RuntimeRevision);
+
+/// <summary>
+/// The synthesis identity frozen with the checkpoint: one section per participating provider, plus
+/// the scheduling capacity the run may use. A change to any participating section mid-conversion
+/// means the run would mix audio the checkpoint does not describe, so the run stops with a mismatch
+/// instead of committing it. A provider that synthesizes no chunk of this book has no section and
+/// so never decides anything about it.
+/// </summary>
+internal sealed record SynthesisIdentity(
+    IReadOnlyList<SynthesisProviderIdentity> Providers,
     int ProviderCapacity)
 {
-    public const string EdgeProviderId = "edge";
-
-    public const string OutputProfileValue = "mp3/24000hz/mono/96000bps";
-
     public const string UnpublishedRevision = "unpublished";
 
     /// <summary>
-    /// Captures the identity the run must hold. The package revision comes from the live catalog
-    /// and the runtime revision from the worker bundle manifest; both read "unpublished" when the
-    /// corresponding artifact is absent, never a guessed value. Capacity comes from the smallest
-    /// width the held providers report; an empty registry has no provider to bound the width, so
-    /// the requested width stands, and nothing can be synthesized in that case.
+    /// Captures the identity the run must hold for the given participating providers, in provider
+    /// id order so the frozen snapshot is deterministic. The package revision of each section is
+    /// that provider's own catalog revision, and the runtime revision of every section is the one
+    /// worker bundle manifest, both reading "unpublished" when the corresponding artifact is
+    /// absent, never a guessed value. Capacity comes from the smallest width the held providers
+    /// report; an empty registry has no provider to bound the width, so the requested width stands.
+    /// A participating provider the registry does not hold stops the capture, because its section
+    /// could only be invented.
     /// </summary>
     public static SynthesisIdentity Capture(
-        TtsCatalogResult? catalog, TtsProviderRegistry providers, int requestedConcurrency)
+        IReadOnlyDictionary<string, string> providerRevisions,
+        TtsProviderRegistry providers,
+        IReadOnlyCollection<string> participatingProviderIds,
+        int requestedConcurrency)
     {
-        int capacity = providers.UsableConcurrency ?? requestedConcurrency;
-        return new SynthesisIdentity(
-            EdgeProviderId,
-            EdgeProvider.ChunkLimitCharacters,
-            OutputProfileValue,
-            catalog?.SourceRevision ?? UnpublishedRevision,
-            CurrentRuntimeRevision(),
-            capacity);
+        string runtime = CurrentRuntimeRevision();
+        var sections = new List<SynthesisProviderIdentity>(participatingProviderIds.Count);
+        foreach (string providerId in participatingProviderIds.Order(StringComparer.Ordinal))
+        {
+            TtsProviderDescription description = providers.Description(providerId)
+                ?? throw new ConversionFailedException(
+                    ConversionStage.Synthesis,
+                    $"No provider is wired for the voice provider '{providerId}', "
+                    + "so its section of the synthesis identity cannot be captured.");
+            sections.Add(new SynthesisProviderIdentity(
+                description.ProviderId,
+                description.ChunkLimitCharacters,
+                description.NativeFormat,
+                RevisionOf(providerRevisions, providerId),
+                runtime));
+        }
+        return new SynthesisIdentity(sections, providers.UsableConcurrency ?? requestedConcurrency);
     }
 
+    /// <summary>The participating providers' package revisions, distinct and in section order.</summary>
+    public string PackageRevision => Join(Providers.Select(section => section.PackageRevision));
+
+    /// <summary>The participating providers' runtime revisions, distinct and in section order.</summary>
+    public string RuntimeRevision => Join(Providers.Select(section => section.RuntimeRevision));
+
+    /// <summary>One participating provider's section; a provider outside this identity is a failure.</summary>
+    public SynthesisProviderIdentity Section(string providerId) =>
+        Providers.FirstOrDefault(section => string.Equals(section.ProviderId, providerId, StringComparison.Ordinal))
+        ?? throw new ConversionFailedException(
+            ConversionStage.Synthesis,
+            $"The synthesis identity has no section for the provider '{providerId}', "
+            + "so no chunk of that provider can be committed or reused.");
+
     /// <summary>
-    /// The first audio-affecting field that differs, with both values, or null when the audio
-    /// identity matches. Provider capacity is scheduling only, so a reopened conversion may change
-    /// its request count without changing the bytes it commits.
+    /// The first audio-affecting field that differs, with both values, or null when every
+    /// participating section matches. The receiver is the current identity and the argument is the
+    /// frozen one, so the reported values read "was frozen, now current". Provider capacity is
+    /// scheduling only, so a reopened conversion may change its request count without changing the
+    /// bytes it commits.
     /// </summary>
-    public (string Field, string Expected, string Actual)? AudioDifference(SynthesisIdentity other)
+    public (string Field, string Expected, string Actual)? AudioDifference(SynthesisIdentity frozen)
     {
-        if (ProviderId != other.ProviderId)
-            return ("provider_id", ProviderId, other.ProviderId);
-        if (ChunkLimitCharacters != other.ChunkLimitCharacters)
-            return ("chunk_limit_characters", Invariant(ChunkLimitCharacters), Invariant(other.ChunkLimitCharacters));
-        if (OutputProfile != other.OutputProfile)
-            return ("output_profile", OutputProfile, other.OutputProfile);
-        if (PackageRevision != other.PackageRevision)
-            return ("package_revision", PackageRevision, other.PackageRevision);
-        if (RuntimeRevision != other.RuntimeRevision)
-            return ("runtime_revision", RuntimeRevision, other.RuntimeRevision);
+        string expectedProviders = Join(frozen.Providers.Select(section => section.ProviderId));
+        string actualProviders = Join(Providers.Select(section => section.ProviderId));
+        if (!string.Equals(expectedProviders, actualProviders, StringComparison.Ordinal))
+            return ("provider_id", expectedProviders, actualProviders);
+
+        foreach (SynthesisProviderIdentity expected in frozen.Providers)
+        {
+            SynthesisProviderIdentity actual = Section(expected.ProviderId);
+            if (actual.ChunkLimitCharacters != expected.ChunkLimitCharacters)
+            {
+                return ("chunk_limit_characters",
+                    Invariant(expected.ChunkLimitCharacters), Invariant(actual.ChunkLimitCharacters));
+            }
+            if (!string.Equals(
+                    actual.NativeFormat.Profile, expected.NativeFormat.Profile, StringComparison.Ordinal))
+            {
+                return ("output_profile", expected.NativeFormat.Profile, actual.NativeFormat.Profile);
+            }
+            if (!string.Equals(actual.PackageRevision, expected.PackageRevision, StringComparison.Ordinal))
+                return ("package_revision", expected.PackageRevision, actual.PackageRevision);
+            if (!string.Equals(actual.RuntimeRevision, expected.RuntimeRevision, StringComparison.Ordinal))
+                return ("runtime_revision", expected.RuntimeRevision, actual.RuntimeRevision);
+        }
         return null;
     }
 
-    private static string Invariant(int value) => value.ToString(System.Globalization.CultureInfo.InvariantCulture);
+    private static string RevisionOf(IReadOnlyDictionary<string, string> providerRevisions, string providerId) =>
+        providerRevisions.TryGetValue(providerId, out string? revision) && revision.Length > 0
+            ? revision
+            : UnpublishedRevision;
+
+    private static string Join(IEnumerable<string> values)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        string joined = string.Join(
+            "+", values.Where(value => value.Length > 0).Where(seen.Add));
+        return joined.Length > 0 ? joined : UnpublishedRevision;
+    }
+
+    private static string Invariant(int value) =>
+        value.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>
     /// "sha256:&lt;hex&gt;" over the worker bundle manifest when it sits beside the executable,

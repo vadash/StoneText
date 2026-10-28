@@ -77,6 +77,56 @@ internal static class ConversionTestSupport
         return audio;
     }
 
+    /// <summary>Bytes per PCM WAV sample frame at the scripted WAV format: mono 16-bit.</summary>
+    public const int WavFrameBytes = 2;
+
+    public const int WavSampleRateHz = 24000;
+
+    /// <summary>A complete RIFF/WAVE file of the given sample frames: PCM, 24 kHz, mono, 16-bit.</summary>
+    public static byte[] WavFrames(int frames, int sampleRateHz = WavSampleRateHz, int channels = 1)
+    {
+        int bits = 16;
+        int blockAlign = channels * bits / 8;
+        int dataBytes = frames * blockAlign;
+        using var stream = new MemoryStream();
+        using var writer = new BinaryWriter(stream);
+        writer.Write("RIFF"u8);
+        writer.Write(36 + dataBytes);
+        writer.Write("WAVE"u8);
+        writer.Write("fmt "u8);
+        writer.Write(16);
+        writer.Write((short)1);
+        writer.Write((short)channels);
+        writer.Write(sampleRateHz);
+        writer.Write(sampleRateHz * blockAlign);
+        writer.Write((short)blockAlign);
+        writer.Write((short)bits);
+        writer.Write("data"u8);
+        writer.Write(dataBytes);
+        writer.Write(new byte[dataBytes]);
+        writer.Flush();
+        return stream.ToArray();
+    }
+
+    /// <summary>The duration of a committed native file, measured as the container its provider declares.</summary>
+    public static double MeasuredDuration(string path, TtsAudioFormat format) =>
+        NativeAudio.Measure(path, format).DurationSeconds;
+
+    /// <summary>
+    /// The duration of a committed native file, measured as the container its extension names. A
+    /// test that sums a part's source audio uses this so an exported WAV chunk measures as WAV.
+    /// </summary>
+    public static double MeasuredDurationOf(string path) =>
+        NativeAudio.Measure(path, FormatForExtension(Path.GetExtension(path))).DurationSeconds;
+
+    /// <summary>The scripted format of the container an extension names.</summary>
+    public static TtsAudioFormat FormatForExtension(string extension) => extension switch
+    {
+        ".mp3" => EdgeProvider.NativeFormat,
+        ".wav" => ScriptedProviderDescriptions.WavFormat,
+        _ => throw new ArgumentOutOfRangeException(nameof(extension), extension, "Not a scripted native container."),
+    };
+
     public static int ScalarCount(string text) => UnicodeText.ScalarCount(text);
 
     public static AnalysisResult AnalysisFor(string characters, string unknownSpans = "[]") =>
@@ -97,9 +147,13 @@ internal static class ConversionTestSupport
         """;
 
     /// <summary>An Edge catalog holding the named voices, all built-in and available.</summary>
-    public static TtsCatalogResult CatalogFor(params string[] voiceIds) => new(
+    public static TtsCatalogResult CatalogFor(params string[] voiceIds) =>
+        CatalogForProvider(EdgeProvider.ProviderId, voiceIds);
+
+    /// <summary>A catalog holding the named voices of one provider, all built-in and available.</summary>
+    public static TtsCatalogResult CatalogForProvider(string providerId, params string[] voiceIds) => new(
         voiceIds.Select(voiceId => new VoiceCatalogRecord(
-            new VoiceReference(EdgeProvider.ProviderId, voiceId),
+            new VoiceReference(providerId, voiceId),
             BuiltIn: true,
             voiceId,
             Description: null,

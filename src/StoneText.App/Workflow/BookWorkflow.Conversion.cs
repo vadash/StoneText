@@ -3,7 +3,6 @@ using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
-using StoneText.App.Edge;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Workspace;
@@ -13,6 +12,18 @@ namespace StoneText.App.Workflow;
 /// <summary>Starting and resuming a conversion attempt: the checkpoint, the resume path, and the cleanup-only path.</summary>
 public sealed partial class BookWorkflow
 {
+    /// <summary>
+    /// The distinct providers the frozen cast synthesizes with, in provider id order. A provider
+    /// held by the registry but assigned no voice is not participating, so it gets no synthesis
+    /// section and can neither block this conversion nor claim audio it never wrote.
+    /// </summary>
+    private static IReadOnlyCollection<string> ParticipatingProviders(CastSnapshot cast) =>
+        [.. cast.RoleStates
+            .Select(state => state.Assignment?.Voice.Provider)
+            .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(providerId => providerId, StringComparer.Ordinal)];
+
     /// <summary>
     /// Freezes the book, synthesizes the committed speech, exports the ready chapters' Opus
     /// parts, writes both exported metadata copies, and finally removes the conversion's owned
@@ -57,11 +68,16 @@ public sealed partial class BookWorkflow
             progress?.Report(new ConversionProgress("chunking", 0, 0));
             SetConversionStage(ConversionStage.Chunking, effectiveConcurrency: 0, concurrencyCapped: false, completed: 0, total: 0);
 
+            // The identity is captured before the chunk stream because it names the providers that
+            // will actually synthesize this book, and their narrowest chunk limit is the one every
+            // chunk must fit: the stream is planned once, for all of them.
+            SynthesisIdentity identity = _identitySource(ParticipatingProviders(cast));
+            if (identity.Providers.Count == 0)
+                throw new InvalidOperationException("Nothing to convert: the cast holds no voice to synthesize with.");
             IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan(
-                book.IncludedChapters, analysis, EdgeProvider.ChunkLimitCharacters);
+                book.IncludedChapters, analysis, identity.Providers.Min(section => section.ChunkLimitCharacters));
             cancellation.ThrowIfCancellationRequested();
 
-            SynthesisIdentity identity = _identitySource();
             int effectiveConcurrency = Math.Min(_requestedConcurrency, identity.ProviderCapacity);
             bool concurrencyCapped = _requestedConcurrency > identity.ProviderCapacity;
             progress?.Report(new ConversionProgress("checkpoint", 0, chunks.Count));
@@ -224,7 +240,8 @@ public sealed partial class BookWorkflow
                         remaining[0].Role);
                 }
 
-                SynthesisIdentity current = _identitySource();
+                SynthesisIdentity current = _identitySource(
+                    [.. frozen.Providers.Select(section => section.ProviderId)]);
                 if (current.AudioDifference(frozen) is { } difference)
                 {
                     throw new ConversionFailedException(

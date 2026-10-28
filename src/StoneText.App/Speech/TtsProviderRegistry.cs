@@ -10,6 +10,7 @@ namespace StoneText.App.Speech;
 public sealed class TtsProviderRegistry
 {
     private readonly Dictionary<string, ITtsProvider> _byId;
+    private readonly Dictionary<string, TtsProviderDescription> _descriptions;
     private readonly ITtsProvider[] _providers;
 
     /// <summary>
@@ -24,6 +25,7 @@ public sealed class TtsProviderRegistry
         ArgumentNullException.ThrowIfNull(providers);
         _providers = providers.ToArray();
         _byId = new Dictionary<string, ITtsProvider>(_providers.Length, StringComparer.Ordinal);
+        _descriptions = new Dictionary<string, TtsProviderDescription>(_providers.Length, StringComparer.Ordinal);
         var descriptions = new List<TtsProviderDescription>(_providers.Length);
         foreach (ITtsProvider provider in _providers)
         {
@@ -35,6 +37,7 @@ public sealed class TtsProviderRegistry
                     $"Two speech providers report the provider id '{description.ProviderId}'; one id names one provider.",
                     nameof(providers));
             }
+            _descriptions.Add(description.ProviderId, description);
             descriptions.Add(description);
         }
         Descriptions = descriptions;
@@ -62,4 +65,11 @@ public sealed class TtsProviderRegistry
     /// <summary>The provider that reports the given provider id, or null when the registry holds none.</summary>
     public ITtsProvider? Resolve(string providerId) =>
         _byId.TryGetValue(providerId, out ITtsProvider? provider) ? provider : null;
+
+    /// <summary>
+    /// The description the provider with this id gave at startup, or null when the registry holds
+    /// no such provider. It is the same captured description <see cref="Descriptions"/> reports.
+    /// </summary>
+    public TtsProviderDescription? Description(string providerId) =>
+        _descriptions.TryGetValue(providerId, out TtsProviderDescription? description) ? description : null;
 }

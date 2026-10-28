@@ -76,24 +76,37 @@ internal sealed class ConversionWorkTree
     public string Recovery => Path.Combine(Root, "recovery.json");
 
     /// <summary>
-    /// The preview file for one generation of one voice. The generation in the name keeps
-    /// concurrent preview runs from sharing one file.
+    /// The preview file for one generation of one voice, in the container the voice's provider
+    /// writes. The generation in the name keeps concurrent preview runs from sharing one file.
     /// </summary>
-    public string PreviewFile(int generation, string voiceId) =>
-        Path.Combine(PreviewDirectory, $"preview-{generation}-{voiceId}.mp3");
+    public string PreviewFile(int generation, string voiceId, string container) =>
+        Path.Combine(PreviewDirectory, $"preview-{generation}-{voiceId}{Extension(container)}");
 
-    public string NativeAudio(string chunkId) => Path.Combine(Native, chunkId + ".mp3");
+    /// <summary>The committed native audio of one chunk, in the container the chunk's provider writes.</summary>
+    public string NativeAudio(string chunkId, string container) =>
+        Path.Combine(Native, chunkId + Extension(container));
 
     public string NativeRecord(string chunkId) => Path.Combine(Native, chunkId + ".json");
 
     /// <summary>The half-written sibling a synthesis request leaves when it is interrupted.</summary>
-    public string NativeAudioTemporary(string chunkId) => NativeAudio(chunkId) + ".tmp";
+    public string NativeAudioTemporary(string chunkId, string container) =>
+        NativeAudio(chunkId, container) + ".tmp";
 
     /// <summary>
     /// The durable work-root-relative audio path the recovery record stores. It is data, not a
     /// display string: recovery validation compares a recorded value against this form.
     /// </summary>
-    public static string RelativeNativeAudio(string chunkId) => "native/" + chunkId + ".mp3";
+    public static string RelativeNativeAudio(string chunkId, string container) =>
+        "native/" + chunkId + Extension(container);
+
+    /// <summary>The absolute path of a recorded native audio path, or null when it escapes the tree.</summary>
+    public string? RecordedNativeAudio(string relativePath)
+    {
+        if (string.IsNullOrEmpty(relativePath) || Path.IsPathRooted(relativePath))
+            return null;
+        string fullPath = Path.GetFullPath(Path.Combine(Root, relativePath));
+        return IsInside(Native, fullPath) ? fullPath : null;
+    }
 
     /// <summary>
     /// The environment every child process of this conversion runs with: TEMP and TMP stay inside
@@ -119,14 +132,23 @@ internal sealed class ConversionWorkTree
     }
 
     /// <summary>
-    /// Removes everything one rejected chunk left in the native area: its audio, its record, and
-    /// the temporary an interrupted request wrote.
+    /// Removes everything one rejected chunk left in the native area: its audio in every measured
+    /// container, its record, and the temporary an interrupted request wrote.
     /// </summary>
     public void DeleteNativeAudio(string chunkId)
     {
-        AtomicFile.DeleteQuietly(NativeAudio(chunkId));
+        foreach (string container in Conversion.NativeAudio.Containers)
+        {
+            AtomicFile.DeleteQuietly(NativeAudio(chunkId, container));
+            AtomicFile.DeleteQuietly(NativeAudioTemporary(chunkId, container));
+        }
         AtomicFile.DeleteQuietly(NativeRecord(chunkId));
-        AtomicFile.DeleteQuietly(NativeAudioTemporary(chunkId));
+    }
+
+    private static string Extension(string container)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(container);
+        return "." + container;
     }
 
     private static bool IsInside(string area, string fullPath)

@@ -22,6 +22,7 @@ public sealed partial class BookWorkflow
             // the published catalog is their concatenation, so no voice is dropped and none wins.
             var records = new List<VoiceCatalogRecord>();
             var revisions = new List<string>();
+            var byProvider = new Dictionary<string, string>(StringComparer.Ordinal);
             DateTimeOffset retrievedAt = DateTimeOffset.MinValue;
             foreach (ITtsProvider provider in _providers.Providers)
             {
@@ -31,10 +32,18 @@ public sealed partial class BookWorkflow
                     revisions.Add(catalog.SourceRevision);
                 if (catalog.RetrievedAt > retrievedAt)
                     retrievedAt = catalog.RetrievedAt;
+                string providerId = provider.Describe().ProviderId;
+                if (catalog.SourceRevision.Length > 0)
+                    byProvider[providerId] = catalog.SourceRevision;
             }
             var fresh = new TtsCatalogResult(records, string.Join("+", revisions), retrievedAt);
             lock (_bookGate)
+            {
                 _catalog = fresh;
+                _catalogRevisions.Clear();
+                foreach ((string providerId, string revision) in byProvider)
+                    _catalogRevisions[providerId] = revision;
+            }
             return new CatalogRefreshResult(CatalogRefreshOutcome.Fresh, null);
         }
         catch (TtsFailedException failure)
@@ -49,13 +58,25 @@ public sealed partial class BookWorkflow
         }
     }
 
+    /// <summary>
+    /// The catalog revision each held provider's last successful refresh reported, keyed by
+    /// provider id. A provider whose catalog is unknown is simply absent, so the identity capture
+    /// records it as unpublished rather than borrowing another provider's revision.
+    /// </summary>
+    private Dictionary<string, string> CatalogRevisions()
+    {
+        lock (_bookGate)
+            return new Dictionary<string, string>(_catalogRevisions, StringComparer.Ordinal);
+    }
+
     private static SynthesisIdentity SnapshotIdentity(ConversionSnapshot snapshot, int providerCapacity) =>
         new(
-            snapshot.Synthesis.ProviderId,
-            snapshot.Synthesis.ChunkLimitCharacters,
-            snapshot.Synthesis.Profile,
-            snapshot.Synthesis.PackageRevision,
-            snapshot.Synthesis.RuntimeRevision,
+            [.. snapshot.Synthesis.Providers.Select(section => new SynthesisProviderIdentity(
+                section.ProviderId,
+                section.ChunkLimitCharacters,
+                section.NativeFormat,
+                section.PackageRevision,
+                section.RuntimeRevision))],
             providerCapacity);
 
     private static SynthesisChunk[] SnapshotChunks(ConversionSnapshot snapshot) =>
@@ -90,6 +111,7 @@ public sealed partial class BookWorkflow
             _import = result;
             _analysis = null;
             _catalog = null;
+            _catalogRevisions.Clear();
             _assignments.Clear();
             _castingNotes.Clear();
             _restoredCharacters = [];

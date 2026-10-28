@@ -1,6 +1,6 @@
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
-using StoneText.App.Edge;
+using StoneText.App.Speech;
 using StoneText.App.Workflow;
 
 namespace StoneText.App.Conversion;
@@ -24,14 +24,18 @@ internal sealed record ConversionSnapshot(
     SnapshotSynthesis Synthesis,
     SnapshotOutputPolicy OutputPolicy)
 {
-    public const int CurrentSchemaVersion = 1;
+    public const int CurrentSchemaVersion = 2;
 
     public const string ExtractionRevision = "epub-spine-v1";
     public const string AnalysisRevision = "booknlp-attribution-v1";
     public const string ModelRevision = "booknlp-big";
     public const string ChunkingRevision = "lossless-chunk-v1";
     public const string CastingRevision = "automatic-casting-v1";
-    public const string SynthesisProfileRevision = "edge-default-mp3-24khz-mono-96kbps-v1";
+
+    /// <summary>The revision of the synthesis-profile rules: one native format per participating
+    /// provider, recorded in that provider's own synthesis section.</summary>
+    public const string SynthesisProfileRevision = "provider-native-formats-v1";
+
     public const string ProviderDefaultsSettings = "provider-defaults";
 
     public static ConversionSnapshot Create(
@@ -103,19 +107,16 @@ internal sealed record ConversionSnapshot(
             assignments,
             new SnapshotAccents(accents.Us, accents.Uk, accents.Other),
             new SnapshotSynthesis(
-                identity.ProviderId,
-                identity.ChunkLimitCharacters,
+                [.. identity.Providers.Select(section => new SnapshotSynthesisProvider(
+                    section.ProviderId,
+                    section.ChunkLimitCharacters,
+                    section.NativeFormat,
+                    section.PackageRevision,
+                    section.RuntimeRevision))],
                 requestedConcurrency,
                 effectiveConcurrency,
                 concurrencyCapped,
-                ProviderDefaultsSettings,
-                EdgeProvider.OutputContainer,
-                EdgeProvider.OutputSampleRateHz,
-                EdgeProvider.OutputChannels,
-                EdgeProvider.OutputTargetBitrateBps,
-                identity.OutputProfile,
-                identity.PackageRevision,
-                identity.RuntimeRevision),
+                ProviderDefaultsSettings),
             new SnapshotOutputPolicy(
                 outputPolicy.Container,
                 outputPolicy.RateControl,
@@ -156,18 +157,33 @@ internal sealed record SnapshotAssignment(string Role, string? CharacterId, stri
 
 internal sealed record SnapshotAccents(bool Us, bool Uk, bool Other);
 
+/// <summary>
+/// The frozen synthesis plan: one section per participating provider, in provider id order, beside
+/// the run's concurrency and settings. A provider that synthesizes none of this book's chunks has
+/// no section, so it can neither block a resume nor claim audio it did not write.
+/// </summary>
 internal sealed record SnapshotSynthesis(
-    string ProviderId,
-    int ChunkLimitCharacters,
+    IReadOnlyList<SnapshotSynthesisProvider> Providers,
     int RequestedConcurrency,
     int EffectiveConcurrency,
     bool ConcurrencyCapped,
-    string Settings,
-    string Container,
-    int SampleRateHz,
-    int Channels,
-    int TargetBitrateBps,
-    string Profile,
+    string Settings)
+{
+    /// <summary>The frozen section of the provider with this id, or null when it participates in nothing.</summary>
+    public SnapshotSynthesisProvider? Section(string providerId) =>
+        Providers.FirstOrDefault(section => string.Equals(section.ProviderId, providerId, StringComparison.Ordinal));
+}
+
+/// <summary>
+/// One participating provider's frozen synthesis identity: the chunk limit it set, the native
+/// format it writes, and the catalog package revision and worker runtime revision its audio was
+/// made with. The profile string recovery compares is the native format's own profile, so the
+/// frozen record cannot disagree with itself.
+/// </summary>
+internal sealed record SnapshotSynthesisProvider(
+    string ProviderId,
+    int ChunkLimitCharacters,
+    TtsAudioFormat NativeFormat,
     string PackageRevision,
     string RuntimeRevision);
 

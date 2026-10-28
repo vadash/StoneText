@@ -51,10 +51,9 @@ public sealed class EdgeProvider : ITtsProvider
     /// <summary>The concurrency capacity the provider reports regardless of configuration.</summary>
     public const int MaxUsableConcurrency = 2;
 
-    public const string OutputContainer = "mp3";
-    public const int OutputSampleRateHz = 24000;
-    public const int OutputChannels = 1;
-    public const int OutputTargetBitrateBps = 96000;
+    /// <summary>The one native format Edge writes: MP3 at 24 kHz mono with the 96 kbps target.</summary>
+    public static readonly TtsAudioFormat NativeFormat = new(
+        "mp3", sampleRateHz: 24000, channels: 1, targetBitrateBps: 96000);
 
     private readonly EdgeProviderOptions _options;
 
@@ -78,6 +77,7 @@ public sealed class EdgeProvider : ITtsProvider
             ProviderId,
             OnlineRequired: true,
             ChunkLimitCharacters,
+            NativeFormat,
             UsableConcurrency: Math.Min(_options.ConfiguredConcurrency, MaxUsableConcurrency),
             SupportedControls: [],
             Available: reason is null,
@@ -160,10 +160,7 @@ public sealed class EdgeProvider : ITtsProvider
         return new TtsSynthesisResult(
             request.Voice,
             request.DestinationPath,
-            OutputContainer,
-            OutputSampleRateHz,
-            OutputChannels,
-            OutputTargetBitrateBps,
+            NativeFormat,
             duration);
     }
 

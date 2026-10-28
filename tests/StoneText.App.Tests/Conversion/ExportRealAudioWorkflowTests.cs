@@ -30,7 +30,7 @@ public sealed class ExportRealAudioWorkflowTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("export-real-audio");
         string nativeMp3 = CreateNativeMp3(caseDirectory);
-        double chunkDuration = NativeMp3Audio.Measure(nativeMp3).DurationSeconds;
+        double chunkDuration = NativeMp3Audio.Measure(nativeMp3, EdgeProvider.NativeFormat).DurationSeconds;
         byte[] nativeBytes = File.ReadAllBytes(nativeMp3);
         var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, _, _) =>
         {
@@ -39,10 +39,7 @@ public sealed class ExportRealAudioWorkflowTests
             return new TtsSynthesisResult(
                 request.Voice,
                 request.DestinationPath,
-                EdgeProvider.OutputContainer,
-                EdgeProvider.OutputSampleRateHz,
-                EdgeProvider.OutputChannels,
-                EdgeProvider.OutputTargetBitrateBps,
+                EdgeProvider.NativeFormat,
                 chunkDuration);
         });
         using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
@@ -113,7 +110,7 @@ public sealed class ExportRealAudioWorkflowTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("export-real-audio-resume");
         string nativeMp3 = CreateNativeMp3(caseDirectory);
-        double chunkDuration = NativeMp3Audio.Measure(nativeMp3).DurationSeconds;
+        double chunkDuration = NativeMp3Audio.Measure(nativeMp3, EdgeProvider.NativeFormat).DurationSeconds;
         byte[] nativeBytes = File.ReadAllBytes(nativeMp3);
         var provider = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, _, _) =>
         {
@@ -122,10 +119,7 @@ public sealed class ExportRealAudioWorkflowTests
             return new TtsSynthesisResult(
                 request.Voice,
                 request.DestinationPath,
-                EdgeProvider.OutputContainer,
-                EdgeProvider.OutputSampleRateHz,
-                EdgeProvider.OutputChannels,
-                EdgeProvider.OutputTargetBitrateBps,
+                EdgeProvider.NativeFormat,
                 chunkDuration);
         });
         string folderName = BookOutput.FolderName("ready", ReadyWorkflow.ConversionId);

@@ -109,10 +109,10 @@ public sealed class EdgeSettingsTests
         Assert.Equal("edge", result.Voice.Provider);
         Assert.Equal("en-US-AriaNeural", result.Voice.VoiceId);
         Assert.Equal(request.DestinationPath, result.OutputPath);
-        Assert.Equal("mp3", result.Container);
-        Assert.Equal(24000, result.SampleRateHz);
-        Assert.Equal(1, result.Channels);
-        Assert.Equal(96000, result.TargetBitrateBps);
+        Assert.Equal("mp3", result.Format.Container);
+        Assert.Equal(24000, result.Format.SampleRateHz);
+        Assert.Equal(1, result.Format.Channels);
+        Assert.Equal(96000, result.Format.TargetBitrateBps);
         Assert.Equal(1.5, result.DurationSeconds);
         Assert.True(File.Exists(request.DestinationPath));
     }

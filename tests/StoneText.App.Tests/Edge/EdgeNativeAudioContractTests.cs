@@ -32,14 +32,15 @@ public sealed class EdgeNativeAudioContractTests
 
         TtsSynthesisResult result = provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None);
 
-        Assert.Equal("mp3", result.Container);
-        Assert.Equal(24000, result.SampleRateHz);
-        Assert.Equal(1, result.Channels);
-        Assert.Equal(96000, result.TargetBitrateBps);
+        Assert.Equal("mp3", result.Format.Container);
+        Assert.Equal(24000, result.Format.SampleRateHz);
+        Assert.Equal(1, result.Format.Channels);
+        Assert.Equal(96000, result.Format.TargetBitrateBps);
+        Assert.Equal("mp3/24000hz/mono/96000bps", result.Format.Profile);
         Assert.Equal(63 * 576 / 24000.0, result.DurationSeconds, 6);
-        NativeMp3Info info = NativeMp3Audio.Measure(request.DestinationPath);
-        Assert.Equal(63, info.Frames);
+        NativeAudioInfo info = NativeMp3Audio.Measure(request.DestinationPath, result.Format);
         Assert.Equal(1.512, info.DurationSeconds, 6);
+        Assert.Equal(96000, info.TargetBitrateBps);
     }
 
     [Fact]
@@ -53,7 +54,7 @@ public sealed class EdgeNativeAudioContractTests
 
         Assert.True(result.DurationSeconds > 0);
         Assert.Equal(0, new FileInfo(request.DestinationPath).Length);
-        Assert.Null(NativeMp3Audio.TryMeasure(request.DestinationPath, out string? reason));
+        Assert.Null(NativeMp3Audio.TryMeasure(request.DestinationPath, result.Format, out string? reason));
         Assert.Contains("frame", reason, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -67,7 +68,7 @@ public sealed class EdgeNativeAudioContractTests
         TtsSynthesisResult result = provider.Synthesize(request, TtsSynthesisSettings.Default, CancellationToken.None);
 
         Assert.True(result.DurationSeconds > 0);
-        Assert.Null(NativeMp3Audio.TryMeasure(request.DestinationPath, out string? reason));
+        Assert.Null(NativeMp3Audio.TryMeasure(request.DestinationPath, result.Format, out string? reason));
         Assert.Contains("trailing", reason, StringComparison.OrdinalIgnoreCase);
     }
 

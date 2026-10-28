@@ -50,7 +50,7 @@ public sealed class SnapshotCheckpointTests
         using JsonDocument document = JsonDocument.Parse(bytes);
         JsonElement root = document.RootElement;
 
-        Assert.Equal(1, root.GetProperty("schema_version").GetInt32());
+        Assert.Equal(2, root.GetProperty("schema_version").GetInt32());
         Assert.Equal(ReadyWorkflow.ConversionId, root.GetProperty("conversion_id").GetString());
         Assert.NotEqual(0xEF, bytes[0]);
 
@@ -67,7 +67,7 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal("booknlp-big", revisions.GetProperty("model").GetString());
         Assert.Equal("lossless-chunk-v1", revisions.GetProperty("chunking").GetString());
         Assert.Equal("automatic-casting-v1", revisions.GetProperty("casting").GetString());
-        Assert.Equal("edge-default-mp3-24khz-mono-96kbps-v1", revisions.GetProperty("profile").GetString());
+        Assert.Equal("provider-native-formats-v1", revisions.GetProperty("profile").GetString());
         Assert.Equal("fixture-catalog-1", revisions.GetProperty("package").GetString());
         Assert.Equal(ExpectedRuntimeRevision(), revisions.GetProperty("runtime").GetString());
 
@@ -113,19 +113,22 @@ public sealed class SnapshotCheckpointTests
         Assert.True(accents.GetProperty("other").GetBoolean());
 
         JsonElement synthesis = root.GetProperty("synthesis");
-        Assert.Equal("edge", synthesis.GetProperty("provider_id").GetString());
-        Assert.Equal(2000, synthesis.GetProperty("chunk_limit_characters").GetInt32());
         Assert.Equal(2, synthesis.GetProperty("requested_concurrency").GetInt32());
         Assert.Equal(2, synthesis.GetProperty("effective_concurrency").GetInt32());
         Assert.False(synthesis.GetProperty("concurrency_capped").GetBoolean());
         Assert.Equal("provider-defaults", synthesis.GetProperty("settings").GetString());
-        Assert.Equal("mp3", synthesis.GetProperty("container").GetString());
-        Assert.Equal(24000, synthesis.GetProperty("sample_rate_hz").GetInt32());
-        Assert.Equal(1, synthesis.GetProperty("channels").GetInt32());
-        Assert.Equal(96000, synthesis.GetProperty("target_bitrate_bps").GetInt32());
-        Assert.Equal("mp3/24000hz/mono/96000bps", synthesis.GetProperty("profile").GetString());
-        Assert.Equal("fixture-catalog-1", synthesis.GetProperty("package_revision").GetString());
-        Assert.Equal(revisions.GetProperty("runtime").GetString(), synthesis.GetProperty("runtime_revision").GetString());
+        JsonElement[] providers = Array(synthesis, "providers");
+        JsonElement section = Assert.Single(providers);
+        Assert.Equal("edge", section.GetProperty("provider_id").GetString());
+        Assert.Equal(2000, section.GetProperty("chunk_limit_characters").GetInt32());
+        Assert.Equal("fixture-catalog-1", section.GetProperty("package_revision").GetString());
+        Assert.Equal(revisions.GetProperty("runtime").GetString(), section.GetProperty("runtime_revision").GetString());
+        JsonElement native = section.GetProperty("native_format");
+        Assert.Equal("mp3", native.GetProperty("container").GetString());
+        Assert.Equal(24000, native.GetProperty("sample_rate_hz").GetInt32());
+        Assert.Equal(1, native.GetProperty("channels").GetInt32());
+        Assert.Equal(96000, native.GetProperty("target_bitrate_bps").GetInt32());
+        Assert.Equal(JsonValueKind.Null, native.GetProperty("bits_per_sample").ValueKind);
 
         JsonElement policy = root.GetProperty("output_policy");
         Assert.Equal("ogg_opus", policy.GetProperty("container").GetString());

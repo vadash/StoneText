@@ -63,7 +63,7 @@ public sealed class ConversionWorkspaceLayoutTests
         Assert.Equal(Path.Combine(tree.Root, "analysis", "output"), tree.Analysis.OutputDirectory);
         Assert.Equal(Path.Combine(tree.Root, "analysis", "result.json"), tree.Analysis.ResultFile);
         Assert.Equal(Path.Combine(tree.Root, "native"), tree.Native);
-        Assert.Equal(Path.Combine(tree.Root, "native", "chunk-000000.mp3"), tree.NativeAudio("chunk-000000"));
+        Assert.Equal(Path.Combine(tree.Root, "native", "chunk-000000.mp3"), tree.NativeAudio("chunk-000000", "mp3"));
         Assert.Equal(Path.Combine(tree.Root, "native", "chunk-000000.json"), tree.NativeRecord("chunk-000000"));
         Assert.Equal(Path.Combine(tree.Root, "snapshot.json"), tree.Snapshot);
         Assert.Equal(Path.Combine(tree.Root, "recovery.json"), tree.Recovery);
@@ -71,12 +71,15 @@ public sealed class ConversionWorkspaceLayoutTests
     }
 
     [Fact]
-    public void Preview_file_naming_carries_generation_and_voice_id()
+    public void Preview_file_naming_carries_generation_voice_id_and_the_provider_container()
     {
         ConversionWorkTree tree = ConversionWorkTree.Open(Path.Combine(Path.GetTempPath(), "stonetext-layout", "conv"));
 
         Assert.Equal(
             Path.Combine(tree.Root, "preview", "preview-7-edge-female-neutral.mp3"),
-            tree.PreviewFile(7, "edge-female-neutral"));
+            tree.PreviewFile(7, "edge-female-neutral", "mp3"));
+        Assert.Equal(
+            Path.Combine(tree.Root, "preview", "preview-7-phonon-female-neutral.wav"),
+            tree.PreviewFile(7, "phonon-female-neutral", "wav"));
     }
 }

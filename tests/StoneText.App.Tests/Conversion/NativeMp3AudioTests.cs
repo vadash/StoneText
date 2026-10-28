@@ -1,28 +1,31 @@
 using StoneText.App.Conversion;
+using StoneText.App.Edge;
+using StoneText.App.Speech;
 using Xunit;
 
 namespace StoneText.App.Tests.Conversion;
 
 /// <summary>
-/// Strict native MP3 validation: complete frames only, the exact pinned profile (MPEG-2 Layer
-/// III, 24 kHz, mono, 96 kbps), and exact consumption of the file, so an empty, partial, or
+/// Strict native MP3 validation: complete frames only, every frame the declared profile (MPEG-2
+/// Layer III, 24 kHz, mono, 96 kbps), and exact consumption of the file, so an empty, partial, or
 /// wrongly encoded provider output can never be committed as speech.
 /// </summary>
 public sealed class NativeMp3AudioTests
 {
     [Fact]
-    public void A_complete_frame_chain_measures_frames_duration_and_format()
+    public void A_complete_frame_chain_measures_its_duration_and_declared_format()
     {
         string path = WriteFile("native-valid", ConversionTestSupport.NativeFrames(63));
 
-        NativeMp3Info info = NativeMp3Audio.Measure(path);
+        NativeAudioInfo info = NativeMp3Audio.Measure(path, EdgeProvider.NativeFormat);
 
-        Assert.Equal(63, info.Frames);
+        Assert.Equal("mp3", info.Container);
         Assert.Equal(63 * 576 / 24000.0, info.DurationSeconds, 6);
         Assert.Equal(24000, info.SampleRateHz);
         Assert.Equal(1, info.Channels);
-        Assert.Equal(96000, info.BitrateBps);
-        Assert.NotNull(NativeMp3Audio.TryMeasure(path, out string? reason));
+        Assert.Equal(96000, info.TargetBitrateBps);
+        Assert.Null(info.BitsPerSample);
+        Assert.NotNull(NativeMp3Audio.TryMeasure(path, EdgeProvider.NativeFormat, out string? reason));
         Assert.Null(reason);
     }
 
@@ -31,10 +34,10 @@ public sealed class NativeMp3AudioTests
     {
         string path = WriteFile("native-partial", ConversionTestSupport.PartialFrames(3));
 
-        Assert.Null(NativeMp3Audio.TryMeasure(path, out string? reason));
+        Assert.Null(NativeMp3Audio.TryMeasure(path, EdgeProvider.NativeFormat, out string? reason));
         Assert.Contains("trailing", reason, StringComparison.OrdinalIgnoreCase);
         InvalidNativeAudioException failure = Assert.Throws<InvalidNativeAudioException>(
-            () => NativeMp3Audio.Measure(path));
+            () => NativeMp3Audio.Measure(path, EdgeProvider.NativeFormat));
         Assert.Contains("trailing", failure.Message, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -43,9 +46,9 @@ public sealed class NativeMp3AudioTests
     {
         string path = WriteFile("native-empty", []);
 
-        Assert.Null(NativeMp3Audio.TryMeasure(path, out string? reason));
+        Assert.Null(NativeMp3Audio.TryMeasure(path, EdgeProvider.NativeFormat, out string? reason));
         Assert.Contains("frame", reason, StringComparison.OrdinalIgnoreCase);
-        Assert.Throws<InvalidNativeAudioException>(() => NativeMp3Audio.Measure(path));
+        Assert.Throws<InvalidNativeAudioException>(() => NativeMp3Audio.Measure(path, EdgeProvider.NativeFormat));
     }
 
     [Fact]
@@ -53,7 +56,7 @@ public sealed class NativeMp3AudioTests
     {
         string path = WriteFile("native-stereo", ConversionTestSupport.StereoFrames(2));
 
-        Assert.Null(NativeMp3Audio.TryMeasure(path, out string? reason));
+        Assert.Null(NativeMp3Audio.TryMeasure(path, EdgeProvider.NativeFormat, out string? reason));
         Assert.Contains("mono", reason, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -62,8 +65,18 @@ public sealed class NativeMp3AudioTests
     {
         string path = WriteFile("native-mpeg1", ConversionTestSupport.Mpeg1Frames(2));
 
-        Assert.Null(NativeMp3Audio.TryMeasure(path, out string? reason));
-        Assert.Contains("MPEG-2", reason, StringComparison.OrdinalIgnoreCase);
+        Assert.Null(NativeMp3Audio.TryMeasure(path, EdgeProvider.NativeFormat, out string? reason));
+        Assert.Contains("sample rate", reason, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void A_chain_that_disagrees_with_a_declared_wav_format_is_rejected()
+    {
+        string path = WriteFile("native-mp3-as-wav", ConversionTestSupport.NativeFrames(2));
+
+        Assert.Null(NativeMp3Audio.TryMeasure(
+            path, new TtsAudioFormat("mp3", 24000, 1, bitsPerSample: 16), out string? reason));
+        Assert.Contains("bitrate", reason, StringComparison.OrdinalIgnoreCase);
     }
 
     private static string WriteFile(string label, byte[] bytes)

@@ -25,10 +25,27 @@ internal static class ScriptedProviderDescriptions
         EdgeProvider.ProviderId,
         OnlineRequired: true,
         EdgeProvider.ChunkLimitCharacters,
+        EdgeProvider.NativeFormat,
         UsableConcurrency: EdgeProvider.MaxUsableConcurrency,
         SupportedControls: [],
         Available: true,
         AvailabilityReason: null);
+
+    /// <summary>The second wired provider: an offline provider that writes PCM WAV, so a test can
+    /// prove the pipeline follows the container its provider declares rather than the MP3 one.</summary>
+    public static TtsProviderDescription Wav => new(
+        WavProviderId,
+        OnlineRequired: false,
+        ChunkLimitCharacters: 1200,
+        NativeFormat: WavFormat,
+        UsableConcurrency: 1,
+        SupportedControls: [],
+        Available: true,
+        AvailabilityReason: null);
+
+    public const string WavProviderId = "phonon";
+
+    public static readonly TtsAudioFormat WavFormat = new("wav", sampleRateHz: 24000, channels: 1, bitsPerSample: 16);
 }
 
 /// <summary>A provider whose catalog fails and which records any synthesis request it receives.</summary>
@@ -55,7 +72,8 @@ internal sealed class FailingCatalogProvider : ITtsProvider
 /// </summary>
 internal sealed class ScriptedProvider(
     TtsCatalogResult catalog,
-    Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> synthesize) : ITtsProvider
+    Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> synthesize,
+    TtsProviderDescription? description = null) : ITtsProvider
 {
     private readonly List<TtsSynthesisRequest> _requests = [];
 
@@ -77,7 +95,7 @@ internal sealed class ScriptedProvider(
     /// <summary>How often the catalog was read; an offline resume proves this stays zero.</summary>
     public int CatalogCalls => Volatile.Read(ref _catalogCalls);
 
-    public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+    public TtsProviderDescription Describe() => description ?? ScriptedProviderDescriptions.Edge;
 
     public TtsCatalogResult Catalog(CancellationToken cancellation)
     {
@@ -112,11 +130,16 @@ internal sealed class ScriptedProvider(
     public static TtsSynthesisResult Result(TtsSynthesisRequest request, int frames) => new(
         request.Voice,
         request.DestinationPath,
-        EdgeProvider.OutputContainer,
-        ConversionTestSupport.NativeSampleRateHz,
-        EdgeProvider.OutputChannels,
-        ConversionTestSupport.NativeBitrateBps,
+        EdgeProvider.NativeFormat,
         frames * ConversionTestSupport.NativeFrameSeconds);
+
+    /// <summary>The declared result of a provider that writes PCM WAV: the samples it claims, at
+    /// the WAV format's rate, and no bitrate at all.</summary>
+    public static TtsSynthesisResult WavResult(TtsSynthesisRequest request, int samples) => new(
+        request.Voice,
+        request.DestinationPath,
+        ScriptedProviderDescriptions.WavFormat,
+        samples / (double)ScriptedProviderDescriptions.WavFormat.SampleRateHz);
 
     /// <summary>Writes the given bytes and reports the declared duration the caller names.</summary>
     public static Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> Writing(
@@ -129,13 +152,26 @@ internal sealed class ScriptedProvider(
             return Result(request, declaredFrames);
         };
     }
+
+    /// <summary>Writes the given WAV bytes and reports the declared sample count the caller names.</summary>
+    public static Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> WavWriting(
+        byte[] audio, int declaredSamples)
+    {
+        return (request, _, _) =>
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+            File.WriteAllBytes(request.DestinationPath, audio);
+            return WavResult(request, declaredSamples);
+        };
+    }
 }
 
 /// <summary>Routes the catalog and synthesis to two providers, as the real fixture workers need
 /// one process mode per operation.</summary>
-internal sealed class RoutedProvider(ITtsProvider catalog, ITtsProvider synth) : ITtsProvider
+internal sealed class RoutedProvider(
+    ITtsProvider catalog, ITtsProvider synth, TtsProviderDescription? description = null) : ITtsProvider
 {
-    public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+    public TtsProviderDescription Describe() => description ?? ScriptedProviderDescriptions.Edge;
 
     public TtsCatalogResult Catalog(CancellationToken cancellation) => catalog.Catalog(cancellation);
 

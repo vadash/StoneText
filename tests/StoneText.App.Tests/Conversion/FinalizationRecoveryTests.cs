@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json;
 using System.Text;
 using StoneText.App.Conversion;
+using StoneText.App.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
@@ -302,7 +303,7 @@ public sealed class FinalizationRecoveryTests
         {
             Handler = (request, cancellation) => ScriptedOpusEncoder.WritePart(
                 request,
-                request.SourceAudioPaths.Sum(path => NativeMp3Audio.Measure(path).DurationSeconds) + 0.05),
+                request.SourceAudioPaths.Sum(path => ConversionTestSupport.MeasuredDurationOf(path)) + 0.05),
         };
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: encoder);
         using var finalized = new WorkTreeCapture(
@@ -350,7 +351,7 @@ public sealed class FinalizationRecoveryTests
         {
             Handler = (request, cancellation) => ScriptedOpusEncoder.WritePart(
                 request,
-                request.SourceAudioPaths.Sum(path => NativeMp3Audio.Measure(path).DurationSeconds) + 0.05),
+                request.SourceAudioPaths.Sum(path => ConversionTestSupport.MeasuredDurationOf(path)) + 0.05),
         };
         BookWorkflow firstResume = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: firstEncoder);
         ConversionFailedException stillBlocked = await Assert.ThrowsAsync<ConversionFailedException>(
@@ -380,7 +381,7 @@ public sealed class FinalizationRecoveryTests
         {
             Handler = (request, cancellation) => ScriptedOpusEncoder.WritePart(
                 request,
-                request.SourceAudioPaths.Sum(path => NativeMp3Audio.Measure(path).DurationSeconds) + 0.10),
+                request.SourceAudioPaths.Sum(path => ConversionTestSupport.MeasuredDurationOf(path)) + 0.10),
         };
         BookWorkflow secondResume = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: secondEncoder);
         using var finalized = new WorkTreeCapture(
