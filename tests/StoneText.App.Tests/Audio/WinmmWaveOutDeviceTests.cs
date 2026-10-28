@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using StoneText.App.Audio;
 using StoneText.App.Tests.Infrastructure;
 using Xunit;
@@ -23,7 +24,7 @@ public sealed class WinmmWaveOutDeviceTests
         string caseDirectory = WorkPaths.NewCaseDirectory("preview-play");
         string preview = Path.Combine(caseDirectory, "preview.wav");
         File.Copy(FfmpegFixture.FixtureWav, preview);
-        int devices = WinmmWaveOutDevice.DeviceCount;
+        int devices = RenderDeviceCount();
 
         var player = new WaveOutPreviewPlayer(
             () => new BundledPreviewAudioDecoder(FfmpegFixture.Tools),
@@ -61,4 +62,13 @@ public sealed class WinmmWaveOutDeviceTests
         File.Delete(preview);
         Assert.False(File.Exists(preview));
     }
+
+    /// <summary>
+    /// Asked of winmm directly, so the production type carries no member that only a test reads:
+    /// zero devices makes the failure branch the expected one, not a reason to skip.
+    /// </summary>
+    private static int RenderDeviceCount() => (int)waveOutGetNumDevs();
+
+    [DllImport("winmm.dll")]
+    private static extern uint waveOutGetNumDevs();
 }

@@ -141,8 +141,7 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         if (result.ExitCode != 0)
         {
             throw new OpusEncodingException(
-                $"FFmpeg could not encode {request.Title}: exit {result.ExitCode}"
-                + (result.StandardError.Length == 0 ? "." : " — " + Tail(result.StandardError)));
+                ToolErrorText.Append($"FFmpeg could not encode {request.Title}: exit {result.ExitCode}", result.StandardError));
         }
     }
 
@@ -164,8 +163,8 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         if (result.ExitCode != 0)
         {
             throw new OpusEncodingException(
-                $"FFprobe could not inspect {Path.GetFileName(path)}: exit {result.ExitCode}"
-                + (result.StandardError.Length == 0 ? "." : " — " + Tail(result.StandardError)));
+                ToolErrorText.Append(
+                    $"FFprobe could not inspect {Path.GetFileName(path)}: exit {result.ExitCode}", result.StandardError));
         }
 
         try
@@ -240,11 +239,12 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         if (result.ExitCode != 0)
         {
             throw new OpusEncodingException(
-                $"The encoded part does not decode cleanly: exit {result.ExitCode}"
-                + (result.StandardError.Length == 0 ? "." : " — " + Tail(result.StandardError)));
+                ToolErrorText.Append(
+                    $"The encoded part does not decode cleanly: exit {result.ExitCode}", result.StandardError));
         }
         if (result.StandardError.Length > 0)
-            throw new OpusEncodingException($"The encoded part reported decode errors: {Tail(result.StandardError)}");
+            throw new OpusEncodingException(
+                $"The encoded part reported decode errors: {ToolErrorText.Tail(result.StandardError)}");
     }
 
     private static void AssertMatchesPolicy(EncodedPart measured, PartEncodingRequest request)
@@ -288,7 +288,4 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
                 $"The encoded part track is '{track ?? "<missing>"}'; expected {expectedTrack}.");
         }
     }
-
-    private static string Tail(string value) =>
-        value.Length <= 600 ? value : value[^600..];
 }

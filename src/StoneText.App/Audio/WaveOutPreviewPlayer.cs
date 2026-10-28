@@ -5,10 +5,10 @@ namespace StoneText.App.Audio;
 /// <summary>
 /// The production preview player: it decodes the preview through <see cref="IPreviewAudioDecoder"/>
 /// and hands the whole PCM buffer to one <see cref="IWaveOutDevice"/>. The decode and the playback
-/// both run off the caller's thread, so the UI thread never waits for FFmpeg or for the device.
-/// The player holds no file handle, because the decoder's child releases the file when it exits
-/// and the buffer lives in memory; that is why the caller can delete the file after
-/// <see cref="Close"/> returns.
+/// both run on a background task, so opening and starting a preview leave the caller's thread at
+/// once; only <see cref="Close"/> waits, and it waits for a bounded time. The player holds no file
+/// handle, because the decoder's child releases the file when it exits and the buffer lives in
+/// memory; that is why the caller can delete the file after <see cref="Close"/> returns.
 /// </summary>
 /// <remarks>
 /// The two factories run on the first <see cref="Open"/> instead of in the constructor, so a
@@ -26,9 +26,10 @@ internal sealed class WaveOutPreviewPlayer(
     private static readonly TimeSpan TrailingMargin = TimeSpan.FromMilliseconds(250);
 
     /// <summary>
-    /// A close waits at most this long for the background work. The tool runner already waits up
-    /// to five seconds for a killed child, so the deadline above that keeps the guarantee that no
-    /// FFmpeg child is alive when the close returns, in the worst case and not only the common one.
+    /// A close waits at most this long for the background work. A cancellation kills the child and
+    /// the runner waits up to five seconds for it, so the common close is far quicker than this;
+    /// a decode that ignores its kill is abandoned rather than freezing the window, and the
+    /// caller's delete then reports itself.
     /// </summary>
     private static readonly TimeSpan CloseDeadline = TimeSpan.FromSeconds(10);
 
@@ -51,8 +52,6 @@ internal sealed class WaveOutPreviewPlayer(
     private int _deviceGeneration;
 
     private int _generation;
-
-    private int _runningThreadId;
 
     /// <summary>Raised on a background thread for every failure; the message is user-visible text.</summary>
     public event Action<string>? OpenFailed;
@@ -121,8 +120,7 @@ internal sealed class WaveOutPreviewPlayer(
         try
         {
             cancellation?.Cancel();
-            if (!IsRunningHere(work))
-                work.Wait(CloseDeadline);
+            work.Wait(CloseDeadline);
             CloseDevice(null);
         }
         catch (Exception failure)
@@ -144,16 +142,8 @@ internal sealed class WaveOutPreviewPlayer(
         }
     }
 
-    /// <summary>
-    /// A close issued from the worker thread itself must not wait for that worker, so the wait is
-    /// skipped when the current thread is the one running the work.
-    /// </summary>
-    private bool IsRunningHere(Task work) =>
-        !work.IsCompleted && Volatile.Read(ref _runningThreadId) == Environment.CurrentManagedThreadId;
-
     private void Run(int generation, string path, CancellationToken cancellation)
     {
-        Volatile.Write(ref _runningThreadId, Environment.CurrentManagedThreadId);
         try
         {
             DecodedPreviewAudio audio = decoderFactory().Decode(path, cancellation);
@@ -176,7 +166,6 @@ internal sealed class WaveOutPreviewPlayer(
         finally
         {
             CloseDevice(generation);
-            Volatile.Write(ref _runningThreadId, 0);
         }
     }
 

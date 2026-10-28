@@ -33,9 +33,6 @@ internal sealed class WinmmWaveOutDevice : IWaveOutDevice
 
     private bool _written;
 
-    /// <summary>The render devices this machine has; zero means the preview can only report a failure.</summary>
-    public static int DeviceCount => (int)waveOutGetNumDevs();
-
     public void Open(int sampleRateHz, int channels, short bitsPerSample)
     {
         if (_handle != IntPtr.Zero)
@@ -85,7 +82,16 @@ internal sealed class WinmmWaveOutDevice : IWaveOutDevice
         _prepared = true;
         result = waveOutWrite(handle, _header, (uint)Marshal.SizeOf<WAVEHDR>());
         if (result != 0)
+        {
+            // A header that was prepared but never queued still owns the pinned buffer, so the
+            // failing call releases it here: closing afterwards would otherwise wait for a
+            // "buffer returned" flag that can never arrive.
+            _ = waveOutReset(handle);
+            _ = waveOutUnprepareHeader(handle, _header, (uint)Marshal.SizeOf<WAVEHDR>());
+            _prepared = false;
+            ReleaseBuffer();
             throw Failure("start playback", result);
+        }
         _written = true;
     }
 
@@ -210,9 +216,6 @@ internal sealed class WinmmWaveOutDevice : IWaveOutDevice
         public IntPtr lpNext;
         public IntPtr reserved;
     }
-
-    [DllImport("winmm.dll")]
-    private static extern uint waveOutGetNumDevs();
 
     [DllImport("winmm.dll")]
     private static extern int waveOutOpen(

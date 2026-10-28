@@ -34,8 +34,9 @@ internal interface IPreviewAudioDecoder
 {
     /// <summary>
     /// Decodes <paramref name="path"/> to the buffer the wave-output device writes. A
-    /// cancellation propagates unchanged; every other failure is a
-    /// <see cref="PreviewDecodingException"/>.
+    /// cancellation propagates unchanged, and a file that cannot be decoded is a
+    /// <see cref="PreviewDecodingException"/>; a runner failure before the child starts (a
+    /// missing executable, a refused job assignment) keeps the runner's own exception.
     /// </summary>
     DecodedPreviewAudio Decode(string path, CancellationToken cancellation);
 }
@@ -50,11 +51,9 @@ internal sealed class BundledPreviewAudioDecoder(FfmpegTools tools) : IPreviewAu
     /// <summary>One preview sentence is small work; a runaway child is killed and named.</summary>
     public static readonly TimeSpan DecodeDeadline = TimeSpan.FromMinutes(2);
 
-    private const int ErrorTailLength = 600;
-
     /// <summary>
     /// Decodes <paramref name="path"/> to raw little-endian PCM on stdout. A cancellation
-    /// propagates unchanged; every other failure is a <see cref="PreviewDecodingException"/>.
+    /// propagates unchanged; a decode that fails is a <see cref="PreviewDecodingException"/>.
     /// </summary>
     public DecodedPreviewAudio Decode(string path, CancellationToken cancellation)
     {
@@ -80,14 +79,10 @@ internal sealed class BundledPreviewAudioDecoder(FfmpegTools tools) : IPreviewAu
         if (result.ExitCode != 0)
         {
             throw new PreviewDecodingException(
-                $"FFmpeg could not decode {fileName}: exit {result.ExitCode}"
-                + (result.StandardError.Length == 0 ? "." : " — " + Tail(result.StandardError)));
+                ToolErrorText.Append($"FFmpeg could not decode {fileName}: exit {result.ExitCode}", result.StandardError));
         }
         if (result.StandardOutput.Length < DecodedPreviewAudio.Channels * (DecodedPreviewAudio.BitsPerSample / 8))
             throw new PreviewDecodingException($"FFmpeg decoded no audio from {fileName}.");
         return new DecodedPreviewAudio(result.StandardOutput);
     }
-
-    private static string Tail(string value) =>
-        value.Length <= ErrorTailLength ? value : value[^ErrorTailLength..];
 }
