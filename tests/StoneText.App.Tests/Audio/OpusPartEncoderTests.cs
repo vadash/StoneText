@@ -10,8 +10,9 @@ namespace StoneText.App.Tests.Audio;
 /// The real bundled-FFmpeg export path on real native audio: one ordered decode-to-encode pass
 /// into Ogg Opus, mono, VBR at the requested nominal bitrate, 24 kHz provider input used
 /// directly, inherited metadata stripped, and only the numeric title plus a consecutive track
-/// number left player-visible. Probe and decode evidence comes from the same bundled pair the
-/// application ships.
+/// number left player-visible. A chapter part can mix the native chunk formats the providers
+/// produce, so the mixed MP3 and WAV cases prove the exported duration is the sum of the sources.
+/// Probe and decode evidence comes from the same bundled pair the application ships.
 /// </summary>
 [Collection("WorkerProcesses")]
 [Trait("Tier", "Slow")]
@@ -55,7 +56,7 @@ public sealed class OpusPartEncoderTests
         double measuredBitrate = part.SizeBytes * 8 / part.DurationSeconds;
         Assert.InRange(measuredBitrate, 35000, 80000);
         Assert.DoesNotContain(part.Tags.Values, value => value.Contains("spoiler", StringComparison.OrdinalIgnoreCase));
-        ProbePaths(destination, part);
+        ProbePaths(destination, part, "000100", "1");
     }
 
     [Fact]
@@ -104,6 +105,84 @@ public sealed class OpusPartEncoderTests
         Assert.Contains("missing.mp3", failure.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Mixed_mp3_and_wav_chunks_export_the_summed_duration_with_no_leftover_work_file()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("opus-encoder-mixed");
+        string[] sources =
+        [
+            CreateNativeChunk(caseDirectory, "chunk-000000.mp3", ""),
+            CreateWavChunk(caseDirectory, "chunk-000001.wav"),
+            CreateNativeChunk(caseDirectory, "chunk-000002.mp3", ""),
+            CreateWavChunk(caseDirectory, "chunk-000003.wav"),
+            CreateNativeChunk(caseDirectory, "chunk-000004.mp3", ""),
+            CreateWavChunk(caseDirectory, "chunk-000005.wav"),
+        ];
+        Assert.Equal("mp3", Probe(sources[0]).Codec);
+        Assert.Equal("pcm_s16le", Probe(sources[1]).Codec);
+        double expectedSeconds = sources.Sum(MeasureSeconds);
+        string workDirectory = Path.Combine(caseDirectory, "work");
+        Directory.CreateDirectory(workDirectory);
+        string destination = Path.Combine(caseDirectory, "000100.opus.working.tmp");
+        using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
+
+        EncodedPart part = encoder.Encode(
+            new PartEncodingRequest(
+                destination,
+                sources,
+                workDirectory,
+                NominalBitrateBps: 48000,
+                CompressionLevel: 7,
+                Title: "000100",
+                TrackNumber: 1),
+            CancellationToken.None);
+
+        Assert.Equal("opus", part.Codec);
+        Assert.Equal(1, part.Channels);
+        Assert.Equal(48000, part.SampleRateHz);
+        Assert.Equal("000100", part.Tags["title"]);
+        Assert.Equal("1", part.Tags["track"]);
+        Assert.InRange(part.DurationSeconds, expectedSeconds - 0.05, expectedSeconds + 0.05);
+        Assert.Empty(Directory.GetFiles(workDirectory));
+        ProbePaths(destination, part, "000100", "1");
+    }
+
+    [Fact]
+    public void All_wav_chunks_export_into_one_playable_mono_48khz_opus_part()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("opus-encoder-wav");
+        string[] sources =
+        [
+            CreateWavChunk(caseDirectory, "chunk-000000.wav"),
+            CreateWavChunk(caseDirectory, "chunk-000001.wav"),
+        ];
+        double expectedSeconds = sources.Sum(MeasureSeconds);
+        string destination = Path.Combine(caseDirectory, "000200.opus.working.tmp");
+        using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
+
+        EncodedPart part = encoder.Encode(
+            new PartEncodingRequest(
+                destination,
+                sources,
+                Path.Combine(caseDirectory, "work"),
+                NominalBitrateBps: 48000,
+                CompressionLevel: 7,
+                Title: "000200",
+                TrackNumber: 2),
+            CancellationToken.None);
+
+        Assert.True(File.Exists(destination));
+        Assert.Equal("ogg", part.Container);
+        Assert.Equal("opus", part.Codec);
+        Assert.Equal(1, part.Channels);
+        Assert.Equal(48000, part.SampleRateHz);
+        Assert.True(part.SizeBytes > 0);
+        Assert.InRange(part.DurationSeconds, expectedSeconds - 0.05, expectedSeconds + 0.05);
+        Assert.Equal("000200", part.Tags["title"]);
+        Assert.Equal("2", part.Tags["track"]);
+        ProbePaths(destination, part, "000200", "2");
+    }
+
     private static string CreateNativeChunk(string directory, string name, string title)
     {
         string destination = Path.Combine(directory, name);
@@ -126,7 +205,34 @@ public sealed class OpusPartEncoderTests
         return destination;
     }
 
-    private static void ProbePaths(string partPath, EncodedPart expected)
+    private static string CreateWavChunk(string directory, string name)
+    {
+        string destination = Path.Combine(directory, name);
+        using var process = new ToolProcess();
+        ToolRunResult result = process.Run(
+            FfmpegFixture.Tools.FfmpegPath,
+            ["-hide_banner", "-nostdin", "-v", "error", "-y", "-i", FfmpegFixture.FixtureWav, "-c:a", "pcm_s16le", destination],
+            directory,
+            TimeSpan.FromMinutes(2),
+            CancellationToken.None);
+        Assert.True(result.ExitCode == 0, result.StandardError);
+        return destination;
+    }
+
+    private static double MeasureSeconds(string path)
+    {
+        using var process = new ToolProcess();
+        ToolRunResult result = process.Run(
+            FfmpegFixture.Tools.FfprobePath,
+            ["-hide_banner", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+            Path.GetDirectoryName(path)!,
+            TimeSpan.FromMinutes(1),
+            CancellationToken.None);
+        Assert.True(result.ExitCode == 0, result.StandardError);
+        return double.Parse(result.StandardOutput.Trim(), CultureInfo.InvariantCulture);
+    }
+
+    private static void ProbePaths(string partPath, EncodedPart expected, string expectedTitle, string expectedTrack)
     {
         using var process = new ToolProcess();
         ToolRunResult result = process.Run(
@@ -148,8 +254,8 @@ public sealed class OpusPartEncoderTests
         Assert.Equal(48000, int.Parse(stream.GetProperty("sample_rate").GetString()!, CultureInfo.InvariantCulture));
         Assert.Equal(expected.DurationSeconds, double.Parse(stream.GetProperty("duration").GetString()!, CultureInfo.InvariantCulture), 2);
         JsonElement tags = stream.GetProperty("tags");
-        Assert.Equal("000100", tags.GetProperty("title").GetString());
-        Assert.Equal("1", tags.GetProperty("track").GetString());
+        Assert.Equal(expectedTitle, tags.GetProperty("title").GetString());
+        Assert.Equal(expectedTrack, tags.GetProperty("track").GetString());
     }
 
     private static ProbedInput Probe(string path)

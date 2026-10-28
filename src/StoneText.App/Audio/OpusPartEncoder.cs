@@ -40,13 +40,17 @@ internal interface IOpusPartEncoder : IDisposable
 }
 
 /// <summary>
-/// One decode-to-encode pass through the bundled FFmpeg into Ogg Opus. The ordered committed
-/// native chunks feed FFmpeg's concat demuxer — the same stream profile by construction, no
-/// byte-level joining and no intermediate audio file — and libopus encodes once: mono, VBR on,
-/// the frozen nominal bitrate and compression level, application audio, and no min/max rate or
-/// thread tuning. Metadata starts empty, so no inherited chapter or EPUB tag survives; only the
-/// numeric title and a consecutive track number are written. The result is probed with the
-/// bundled FFprobe and decoded once more with FFmpeg before it can be committed.
+/// One decode-to-encode pass through the bundled FFmpeg into Ogg Opus. Every ordered committed
+/// native chunk is its own FFmpeg input, and one filter graph gives each input its own
+/// normalization link (float planar, 24 kHz, mono) before a single concat joins those links into
+/// one stream, so no byte-level joining and no intermediate audio file is needed. The graph
+/// travels in a script file because the concat demuxer adopted the first file's stream
+/// parameters and then reported success while dropping samples from the rest (#61). libopus
+/// encodes that one output stream once: mono, VBR on, the frozen nominal bitrate and compression
+/// level, application audio, and no min/max rate or thread tuning. Metadata starts empty, so no
+/// inherited chapter or EPUB tag survives; only the numeric title and a consecutive track number
+/// are written. The result is probed with the bundled FFprobe and decoded once more with FFmpeg
+/// before it can be committed.
 /// </summary>
 internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncoder
 {
@@ -68,12 +72,12 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         }
 
         Directory.CreateDirectory(request.WorkDirectory);
-        string listPath = Path.Combine(
-            request.WorkDirectory, $"part-{Path.GetFileNameWithoutExtension(request.DestinationPath)}-{Guid.NewGuid():N}.txt");
+        string stem = Path.GetFileNameWithoutExtension(request.DestinationPath);
+        string graphPath = Path.Combine(request.WorkDirectory, $"part-{stem}-{Guid.NewGuid():N}.filtergraph");
         try
         {
-            WriteConcatList(listPath, request.SourceAudioPaths);
-            RunEncode(request, listPath, cancellation);
+            WriteFilterGraph(graphPath, request.SourceAudioPaths.Count);
+            RunEncode(request, graphPath, cancellation);
             EncodedPart measured = Probe(request.DestinationPath, cancellation);
             AssertMatchesPolicy(measured, request);
             VerifyDecodes(request.DestinationPath, cancellation);
@@ -81,8 +85,8 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         }
         finally
         {
-            if (File.Exists(listPath))
-                File.Delete(listPath);
+            if (File.Exists(graphPath))
+                File.Delete(graphPath);
         }
     }
 
@@ -95,20 +99,21 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
 
     public void Dispose() => _process.Dispose();
 
-    private static void WriteConcatList(string listPath, IReadOnlyList<string> sourcePaths)
+    private static void WriteFilterGraph(string graphPath, int sourceCount)
     {
-        var lines = new List<string>(sourcePaths.Count);
-        foreach (string source in sourcePaths)
+        const string normalize = "aresample=24000,aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono";
+        var labels = new string[sourceCount];
+        var lines = new List<string>(sourceCount + 1);
+        for (int index = 0; index < sourceCount; index++)
         {
-            // The concat demuxer reads UTF-8; forward slashes avoid backslash escaping rules, and
-            // a single quote inside the path is escaped with the demuxer's own quote rule.
-            string path = Path.GetFullPath(source).Replace('\\', '/').Replace("'", @"'\''");
-            lines.Add($"file '{path}'");
+            lines.Add($"[{index}:a]{normalize}[in{index}];");
+            labels[index] = $"[in{index}]";
         }
-        File.WriteAllLines(listPath, lines, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        lines.Add($"{string.Join("", labels)}concat=n={sourceCount}:v=0:a=1[out]");
+        File.WriteAllLines(graphPath, lines, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
-    private void RunEncode(PartEncodingRequest request, string listPath, CancellationToken cancellation)
+    private void RunEncode(PartEncodingRequest request, string graphPath, CancellationToken cancellation)
     {
         List<string> arguments =
         [
@@ -116,9 +121,9 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
             "-nostdin",
             "-v", "error",
             "-y",
-            "-f", "concat",
-            "-safe", "0",
-            "-i", listPath,
+            .. request.SourceAudioPaths.SelectMany(source => new[] { "-i", Path.GetFullPath(source) }),
+            "-/filter_complex", Path.GetFullPath(graphPath),
+            "-map", "[out]",
             "-map_metadata", "-1",
             "-c:a", "libopus",
             "-b:a", request.NominalBitrateBps.ToString(CultureInfo.InvariantCulture),
