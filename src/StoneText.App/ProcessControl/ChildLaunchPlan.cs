@@ -59,4 +59,22 @@ public sealed record ChildLaunchPlan(
             ChildLaunchAttributes.Low,
             [.. hosts.Take(Math.Min(width, hosts.Count)).Select(core => new ChildLaunchSlot(core.AffinityMask, core.ThreadCount))]);
     }
+
+    /// <summary>
+    /// Plans a pinned synthesis batch from the machine's topology and the configured concurrency.
+    /// The configured concurrency caps the width, and core zero stays free for the UI, so a value
+    /// above the machine's capacity gives one child per remaining physical core and no more.
+    /// A topology with one logical processor per core therefore falls back to one thread per
+    /// child, which is all such a machine has to give each one.
+    /// </summary>
+    public static ChildLaunchPlan ForSynthesis(ProcessorTopology topology, int configuredConcurrency)
+    {
+        ArgumentNullException.ThrowIfNull(topology);
+
+        // A machine that reports a single core has nothing to give up for the UI, so the width
+        // floor keeps that one core in the plan instead of launching nothing.
+        int width = Math.Max(
+            1, Math.Min(configuredConcurrency, Math.Max(1, topology.PhysicalCoreCount - 1)));
+        return For(topology, width, ChildLaunchKind.PinnedSynthesis);
+    }
 }

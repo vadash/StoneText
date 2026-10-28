@@ -177,6 +177,24 @@ public static class WinProcess
         ChildLaunchAttributes attributes,
         out ISuspendedChildResumer resume)
     {
+        return StartSuspended(
+            executable, arguments, workingDirectory, environment, attributes, new ChildLaunchSlot(0, 0), out resume);
+    }
+
+    /// <summary>
+    /// Starts the child suspended at the given scheduling class and pinned to the planned slot;
+    /// the caller must assign it to a job and then call <see cref="ISuspendedChildResumer.Resume"/>
+    /// before any child code runs. The affinity is set and read back while the child is still
+    /// suspended, so a pin the OS refused fails the launch with the same kill-and-reap path as a
+    /// refused scheduling class. A slot with a zero mask leaves the child unpinned.
+    /// </summary>
+    public static StartedChild StartSuspended(
+        string executable, string arguments, string? workingDirectory,
+        IReadOnlyDictionary<string, string> environment,
+        ChildLaunchAttributes attributes,
+        ChildLaunchSlot slot,
+        out ISuspendedChildResumer resume)
+    {
         resume = null!;
         var inheritable = new SECURITY_ATTRIBUTES { nLength = Marshal.SizeOf<SECURITY_ATTRIBUTES>(), bInheritHandle = true };
         IntPtr stdinRead = IntPtr.Zero, stdinWrite = IntPtr.Zero;
@@ -236,6 +254,10 @@ public static class WinProcess
             // now, so a launch the OS did not honour fails here — with the finally below killing
             // the suspended child — instead of running at whatever class it inherited.
             ChildPriority.Apply(child.ProcessHandle, attributes, executable);
+            // The affinity follows the scheduling class: the planned slot names the processors
+            // this child owns, and a pin the OS refused fails the launch here too, while the
+            // child is still suspended.
+            ChildAffinity.Apply(child.ProcessHandle, slot.AffinityMask, executable);
             // The resumer gets its own duplicated handle: two objects must never hold the
             // same handle value, or one Dispose closes a value the OS has since handed to
             // an unrelated pipe and breaks that pipe's child.

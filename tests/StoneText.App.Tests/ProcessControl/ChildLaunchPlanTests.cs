@@ -88,6 +88,57 @@ public sealed class ChildLaunchPlanTests
             () => ChildLaunchPlan.For(TwoThreadsPerCore(6), width: 0, ChildLaunchKind.PinnedSynthesis));
     }
 
+    [Fact]
+    public void A_synthesis_plan_caps_its_width_at_the_configured_concurrency()
+    {
+        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(TwoThreadsPerCore(6), configuredConcurrency: 4);
+
+        Assert.Equal(ChildLaunchKind.PinnedSynthesis, plan.Kind);
+        Assert.Equal(4, plan.ChildCount);
+        Assert.Equal([0xCL, 0x30L, 0xC0L, 0x300L], plan.Slots.Select(slot => slot.AffinityMask));
+        Assert.All(plan.Slots, slot => Assert.Equal(2, slot.ThreadCount));
+    }
+
+    [Fact]
+    public void A_synthesis_plan_wider_than_the_machine_stops_at_physical_cores_minus_one()
+    {
+        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(TwoThreadsPerCore(6), configuredConcurrency: 99);
+
+        Assert.Equal(5, plan.ChildCount);
+        Assert.Equal([0xCL, 0x30L, 0xC0L, 0x300L, 0xC00L], plan.Slots.Select(slot => slot.AffinityMask));
+        Assert.All(plan.Slots, slot => Assert.Equal(2, slot.ThreadCount));
+    }
+
+    [Fact]
+    public void A_synthesis_plan_on_one_logical_processor_per_core_uses_one_thread_per_child()
+    {
+        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(OneThreadPerCore(5), configuredConcurrency: 99);
+
+        Assert.Equal(4, plan.ChildCount);
+        Assert.All(plan.Slots, slot => Assert.Equal(1, slot.ThreadCount));
+        Assert.DoesNotContain(0x1L, plan.Slots.Select(slot => slot.AffinityMask));
+    }
+
+    [Fact]
+    public void A_synthesis_plan_on_a_single_core_machine_still_plans_one_child()
+    {
+        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(OneThreadPerCore(1), configuredConcurrency: 3);
+
+        Assert.Equal(1, plan.ChildCount);
+        Assert.Equal(0x1L, plan.Slots[0].AffinityMask);
+        Assert.Equal(1, plan.Slots[0].ThreadCount);
+    }
+
+    [Fact]
+    public void A_synthesis_plan_below_one_configured_child_still_plans_one()
+    {
+        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(TwoThreadsPerCore(6), configuredConcurrency: 0);
+
+        Assert.Equal(1, plan.ChildCount);
+        Assert.Equal(0xCL, plan.Slots[0].AffinityMask);
+        Assert.Equal(2, plan.Slots[0].ThreadCount);
+    }
+
     /// <summary>Six cores of two threads: masks 0x3, 0xC, 0x30 and so on, as Windows enumerates SMT.</summary>
     private static ProcessorTopology TwoThreadsPerCore(int cores) => new(
         0,
