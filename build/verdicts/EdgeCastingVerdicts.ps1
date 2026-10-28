@@ -153,13 +153,10 @@ function Invoke-CastingManualVerdict {
 
     # The assignment modal: one row per character in the frozen order, that row's Assign button
     # retargets the picker and closes the window, and the voice lands through the picker after.
-    # The criterion asks whether the character's own row is among the rows the modal lists,
-    # never how many rows there are: a run whose cast merges into one row is as valid as one
-    # that keeps them apart, and only the identity of the row is the contract.
     # Arrays initialised then filled inside a plain if body, never assigned from the if's own
     # output: an if assigned to a variable unrolls a one-element array into the bare string, so
     # a reader that counts or indexes the rows would see string semantics exactly when the
-    # modal holds a single row.
+    # modal holds a single row — the one case the merge step always produces.
     $modalRowIds = @()
     $modalRowTexts = @()
     if ($null -ne $modal) {
@@ -167,7 +164,8 @@ function Invoke-CastingManualVerdict {
         $modalRowTexts = @($modal.rowTexts)
     }
     Add-VerdictFailure -Failed $Failed -Name 'modal-assignment.rowIds' `
-        -Condition ($null -ne $modal -and $modalRowIds -contains [string]$modal.castCharacterRowId)
+        -Condition ($null -ne $modal -and $modalRowIds.Count -eq 1 -and
+        $modalRowIds[0] -eq [string]$modal.castCharacterRowId)
     Add-VerdictFailure -Failed $Failed -Name 'modal-assignment.rowTexts.characterName' `
         -Condition ($null -ne $modal -and $modalRowTexts -contains [string]$modal.castCharacterName)
     Add-VerdictFailure -Failed $Failed -Name 'modal-assignment.rowTexts.assignment' `
