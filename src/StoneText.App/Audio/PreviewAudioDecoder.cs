@@ -26,11 +26,26 @@ internal sealed class PreviewDecodingException(string message, Exception? innerE
     : Exception(message, innerException);
 
 /// <summary>
+/// The preview decode seam the player drives: one file in, one in-memory PCM buffer out. The
+/// production binding is <see cref="BundledPreviewAudioDecoder"/>; the player tests bind a fake
+/// so no process starts. This is test-seam design, not product abstraction.
+/// </summary>
+internal interface IPreviewAudioDecoder
+{
+    /// <summary>
+    /// Decodes <paramref name="path"/> to the buffer the wave-output device writes. A
+    /// cancellation propagates unchanged; every other failure is a
+    /// <see cref="PreviewDecodingException"/>.
+    /// </summary>
+    DecodedPreviewAudio Decode(string path, CancellationToken cancellation);
+}
+
+/// <summary>
 /// Decodes any audio container the providers write (MP3, WAV, later Ogg) through the bundled
 /// FFmpeg into <see cref="DecodedPreviewAudio"/>. One decode per call, so the decoder holds no
 /// process and needs no disposal; the caller owns the cancellation and a deadline bounds the child.
 /// </summary>
-internal sealed class PreviewAudioDecoder(FfmpegTools tools)
+internal sealed class BundledPreviewAudioDecoder(FfmpegTools tools) : IPreviewAudioDecoder
 {
     /// <summary>One preview sentence is small work; a runaway child is killed and named.</summary>
     public static readonly TimeSpan DecodeDeadline = TimeSpan.FromMinutes(2);

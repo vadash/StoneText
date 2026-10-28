@@ -8,14 +8,14 @@ namespace StoneText.App.Tests.Audio;
 
 /// <summary>
 /// The real bundled-FFmpeg preview decode path: every container a provider writes (MP3 from Edge,
-/// WAV from Phonon, Ogg later) goes through one <see cref="PreviewAudioDecoder.Decode"/> call and
+/// WAV from Phonon, Ogg later) goes through one <see cref="BundledPreviewAudioDecoder.Decode"/> call and
 /// comes back as the same in-memory mono 24 kHz 16-bit PCM buffer the wave-output device writes.
 /// The Ogg copy named `.mp3` proves the container decision comes from the bytes, and the two
 /// failure cases prove the message names the file the user asked for.
 /// </summary>
 [Collection("WorkerProcesses")]
 [Trait("Tier", "Slow")]
-public sealed class PreviewAudioDecoderTests
+public sealed class BundledPreviewAudioDecoderTests
 {
     private const int FrameToleranceMilliseconds = 60;
 
@@ -89,7 +89,7 @@ public sealed class PreviewAudioDecoderTests
 
     private static DecodedPreviewAudio Decode(string path)
     {
-        var decoder = new PreviewAudioDecoder(FfmpegFixture.Tools);
+        var decoder = new BundledPreviewAudioDecoder(FfmpegFixture.Tools);
         return decoder.Decode(path, CancellationToken.None);
     }
 

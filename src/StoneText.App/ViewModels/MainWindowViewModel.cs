@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using StoneText.App.Analysis;
+using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
@@ -26,7 +27,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     {
         _workflow = workflow;
         _marshal = marshal;
-        Casting = new CastingViewModel(workflow, providers, marshal, new MediaPlayerPreviewPlayer());
+        Casting = new CastingViewModel(
+            workflow,
+            providers,
+            marshal,
+            new WaveOutPreviewPlayer(
+                () => new BundledPreviewAudioDecoder(FfmpegTools.Resolve(AppContext.BaseDirectory)),
+                () => new WinmmWaveOutDevice()));
         ImportCommand = new RelayCommand(
             () => _ = ImportAsync(), () => !_importing && CanImport);
         AnalyzeCommand = new RelayCommand(() => _ = AnalyzeAsync(), () => CanAnalyze);
