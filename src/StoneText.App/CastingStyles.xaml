@@ -1,0 +1,98 @@
+<ResourceDictionary x:Class="StoneText.App.CastingStyles"
+                    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- Shared by the main window and the assignment window: the casting screen and its modal
+         render the identical picker, so the picker lives here once and its automation ids are
+         emitted from inside the template rather than duplicated per window. -->
+    <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
+    <TextDecorationCollection x:Key="ReservedStrike">
+        <TextDecoration Location="Strikethrough" />
+    </TextDecorationCollection>
+
+    <!-- Selection chrome is neutralized (no border, background, row highlight, or inner
+         scrollbar): the list reads as a plain row stack, with native selection underneath. -->
+    <Style x:Key="PlainListBoxItem" TargetType="ListBoxItem">
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <ContentPresenter />
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- One voice row: the select control carries the active role's current choice and takes
+         the voice; the row is not inside a selectable list, so the command is the only path. -->
+    <DataTemplate x:Key="VoicePickerRow">
+        <!-- Label, not StackPanel: plain panels have no UIA peer, so the row AutomationId would
+             be invisible to automation and assistive tools. -->
+        <Label Margin="2" AutomationProperties.AutomationId="{Binding RowAutomationId}">
+            <Label.Style>
+                <Style TargetType="Label">
+                    <Style.Triggers>
+                        <!-- An unavailable voice takes no mouse or keyboard interaction; Play
+                             stays disabled with it. Reserved-but-available voices stay
+                             interactive: they remain visible and previewable, only their select
+                             control is disabled. -->
+                        <DataTrigger Binding="{Binding IsAvailable}" Value="False">
+                            <Setter Property="Focusable" Value="False" />
+                            <Setter Property="IsHitTestVisible" Value="False" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Label.Style>
+            <StackPanel>
+                <StackPanel Orientation="Horizontal">
+                    <CheckBox IsChecked="{Binding IsCurrentChoice, Mode=OneWay}"
+                              Checked="OnPickerRowChecked"
+                              Unchecked="OnPickerRowUnchecked"
+                              IsEnabled="{Binding IsSelectable}"
+                              VerticalAlignment="Center" Margin="0,0,6,0"
+                              AutomationProperties.AutomationId="CastingRowSelect" />
+                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextWrapping="Wrap">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <!-- A voice another role chose reads crossed out. -->
+                                    <DataTrigger Binding="{Binding IsHeldByOther}" Value="True">
+                                        <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </StackPanel>
+                <TextBlock Text="{Binding AccentLabel}" Margin="22,0,0,0" />
+                <TextBlock Text="{Binding ProblemText}" TextWrapping="Wrap" Margin="22,0,0,0" />
+                <Button Content="Play" Command="{Binding PlayCommand}" Padding="10,2"
+                        HorizontalAlignment="Left" Margin="22,2,0,0"
+                        AutomationProperties.AutomationId="CastingRowPlay" />
+            </StackPanel>
+        </Label>
+    </DataTemplate>
+
+    <!-- One provider-and-gender column: the ground shows the provider without reading text. -->
+    <DataTemplate x:Key="VoicePickerColumn">
+        <Border Background="{Binding Ground}" BorderBrush="#FFC8C8C8" BorderThickness="1"
+                Margin="2" Padding="4">
+            <DockPanel>
+                <Label DockPanel.Dock="Top" Content="{Binding Title}" FontWeight="SemiBold"
+                       AutomationProperties.AutomationId="{Binding Title, StringFormat='CastingPickColumn:{0}'}" />
+                <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource VoicePickerRow}" />
+            </DockPanel>
+        </Border>
+    </DataTemplate>
+
+    <!-- The four-column picker, bound to the CastingViewModel as its DataContext. The accent
+         filter governs the offered rows only, which is the view model's concern. -->
+    <DataTemplate x:Key="VoicePicker">
+        <ItemsControl ItemsSource="{Binding PickerColumns}" IsEnabled="{Binding IsEditable}"
+                      ItemTemplate="{StaticResource VoicePickerColumn}">
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                    <UniformGrid Columns="4" />
+                </ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+        </ItemsControl>
+    </DataTemplate>
+</ResourceDictionary>

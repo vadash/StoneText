@@ -1,0 +1,55 @@
+<Window x:Class="StoneText.App.VoiceAssignmentWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:ClassModifier="internal"
+        Title="Assign voices" Width="900" Height="560"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        AutomationProperties.AutomationId="CastingVoiceModal">
+    <!-- The DataContext is the same CastingViewModel the main window binds, so this list and the
+         picker read one state with no copying. -->
+    <DockPanel Margin="8">
+        <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
+            <!-- No automation id: the main window's picker title owns CastingPickerTitle. -->
+            <TextBlock Text="{Binding PickerTitle}" FontWeight="SemiBold" TextWrapping="Wrap" />
+        </DockPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,8,0,0">
+            <Button DockPanel.Dock="Right" Content="Close" Command="{Binding CloseAssignmentCommand}"
+                    Padding="16,4"
+                    AutomationProperties.AutomationId="CastingModalClose" />
+            <TextBlock Text="Choose the voice for the selected character."
+                       VerticalAlignment="Center" />
+        </DockPanel>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="240" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <!-- The characters in the order frozen when analysis finished; assigning one
+                 retargets the picker beside it and closes this window. -->
+            <ScrollViewer Grid.Column="0" VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding ModalRows}"
+                              AutomationProperties.AutomationId="CastingModalRows">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <!-- Label, not StackPanel: the row AutomationId needs a UIA peer. -->
+                            <Label Margin="2" AutomationProperties.AutomationId="{Binding AutomationId}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding AssignmentText}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding ProviderText}" TextWrapping="Wrap" />
+                                    <TextBlock Text="{Binding ProblemText}" TextWrapping="Wrap" />
+                                    <Button Content="Assign" Command="{Binding AssignCommand}" Padding="10,2"
+                                            HorizontalAlignment="Left" Margin="0,2,0,0"
+                                            AutomationProperties.AutomationId="CastingModalAssign" />
+                                </StackPanel>
+                            </Label>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto" Margin="8,0,0,0">
+                <ContentControl Content="{Binding}" ContentTemplate="{StaticResource VoicePicker}" />
+            </ScrollViewer>
+        </Grid>
+    </DockPanel>
+</Window>

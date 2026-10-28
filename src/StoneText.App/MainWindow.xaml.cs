@@ -13,6 +13,7 @@ public partial class MainWindow : Window
 {
     private readonly BookWorkflow _workflow;
     private readonly MainWindowViewModel _model;
+    private VoiceAssignmentWindow? _assignmentWindow;
     private bool _drainingConversionForClose;
     private bool _drainingAnalysisForClose;
 
@@ -32,7 +33,56 @@ public partial class MainWindow : Window
             MessageBox.Show(this, message, "StoneText", MessageBoxButton.OK, MessageBoxImage.Error);
         _model.Casting.RefreshFailed += message =>
             MessageBox.Show(this, message, "StoneText", MessageBoxButton.OK, MessageBoxImage.Error);
+        _model.Casting.AssignmentModalChanged += OnAssignmentModalChanged;
         DataContext = _model;
+    }
+
+    /// <summary>
+    /// One modeless assignment window, created on first open and reused after. The view model
+    /// owns the open flag, so closing the window by its own button, by a modal assign, or by the
+    /// window chrome all route back through <see cref="CastingViewModel.CloseAssignmentCommand"/>.
+    /// </summary>
+    private void OnAssignmentModalChanged(bool open)
+    {
+        if (!open)
+        {
+            CloseAssignmentWindow();
+            return;
+        }
+
+        if (_assignmentWindow is null)
+        {
+            _assignmentWindow = new VoiceAssignmentWindow(_model.Casting) { Owner = this };
+            _assignmentWindow.Closed += OnAssignmentWindowClosed;
+        }
+
+        _assignmentWindow.Show();
+        _assignmentWindow.Activate();
+    }
+
+    private void OnAssignmentWindowClosed(object? sender, EventArgs e)
+    {
+        // Nulled before routing back through the view model: the close below re-enters
+        // OnAssignmentModalChanged, which must not Close an already closed window.
+        _assignmentWindow = null;
+        if (_model.Casting.IsAssignmentModalOpen)
+            _model.Casting.CloseAssignmentCommand.Execute(null);
+    }
+
+    /// <summary>
+    /// The view model raises the modal event only on a change, so a second click while the window
+    /// is already open would otherwise leave it buried behind the main window. Click precedes the
+    /// command, so this only raises the window that exists; opening stays the command's job.
+    /// </summary>
+    private void OnAssignVoicesClicked(object sender, RoutedEventArgs e) => _assignmentWindow?.Activate();
+
+    private void CloseAssignmentWindow()
+    {
+        VoiceAssignmentWindow? window = _assignmentWindow;
+        if (window is null)
+            return;
+        _assignmentWindow = null;
+        window.Close();
     }
 
     /// <summary>
@@ -61,7 +111,13 @@ public partial class MainWindow : Window
         }
 
         if (!_model.IsAnalyzing)
+        {
+            // Closing for real: no modal can open after this, and the owned window must not
+            // outlive its owner.
+            _model.Casting.AssignmentModalChanged -= OnAssignmentModalChanged;
+            CloseAssignmentWindow();
             return;
+        }
 
         // A second close during the drain is canceled too: the window may only close once the
         // analysis has fully settled, whatever the user clicks while the worker is running.
