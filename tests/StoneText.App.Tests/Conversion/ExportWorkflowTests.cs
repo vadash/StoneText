@@ -20,7 +20,7 @@ namespace StoneText.App.Tests.Conversion;
 /// valid recorded parts are reused under the frozen output policy while partial files are
 /// discarded and regenerated.
 /// </summary>
-public sealed class ExportWorkflowTests
+public sealed partial class ExportWorkflowTests
 {
     [Fact]
     public async Task A_ready_chapter_exports_while_another_chapter_still_synthesizes()

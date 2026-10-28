@@ -105,6 +105,143 @@ public sealed class ExportRealAudioWorkflowTests
         Assert.Equal(8, Directory.GetFiles(native, "*.json").Length);
     }
 
+    /// <summary>
+    /// The export path over a book whose chunks come from two providers in two containers at once:
+    /// the first chapter's part holds MP3 chunks from the Edge-shaped provider and a WAV chunk from
+    /// the PCM provider, yet the part still measures the sum of its members and carries only the
+    /// numeric title and track number. The mixed containers are proved from the committed native
+    /// audio and the recovery record, not from any command line.
+    /// </summary>
+    [Fact]
+    public async Task Real_chunks_of_both_native_containers_export_into_one_probe_verified_part()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("export-real-audio-mixed");
+        string nativeMp3 = CreateNativeMp3(caseDirectory, seconds: 0.4);
+        double mp3Duration = NativeMp3Audio.Measure(nativeMp3, EdgeProvider.NativeFormat).DurationSeconds;
+        byte[] mp3Bytes = File.ReadAllBytes(nativeMp3);
+        string nativeWav = CreateNativeWav(caseDirectory, seconds: 0.4);
+        double wavDuration = NativeWavAudio.Measure(nativeWav, ScriptedProviderDescriptions.WavFormat).DurationSeconds;
+        byte[] wavBytes = File.ReadAllBytes(nativeWav);
+
+        var edge = new ScriptedProvider(ReadyWorkflow.Catalog(), (request, _, _) =>
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+            File.WriteAllBytes(request.DestinationPath, mp3Bytes);
+            return new TtsSynthesisResult(
+                request.Voice, request.DestinationPath, EdgeProvider.NativeFormat, mp3Duration);
+        });
+        var phonon = new ScriptedProvider(
+            ConversionTestSupport.CatalogForProvider(
+                ScriptedProviderDescriptions.WavProviderId,
+                ReadyBook.NarratorVoice,
+                ReadyBook.UnknownVoice,
+                ReadyBook.TomVoice),
+            (request, _, _) =>
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+                File.WriteAllBytes(request.DestinationPath, wavBytes);
+                return new TtsSynthesisResult(
+                    request.Voice, request.DestinationPath, ScriptedProviderDescriptions.WavFormat, wavDuration);
+            },
+            ScriptedProviderDescriptions.Wav);
+
+        using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            edge,
+            requestedConcurrency: 1,
+            extraProviders: [phonon],
+            encoder: encoder);
+        CastRole unknownSpeaker = ready.Workflow.ReadSnapshot().Cast.Roles
+            .Single(role => role.Kind == CastRoleKind.UnknownSpeaker);
+        ready.Workflow.AssignVoice(
+            unknownSpeaker,
+            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.UnknownVoice));
+
+        using var retained = new WorkTreeCapture(
+            ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));
+        await ready.Workflow.StartConversionAsync(
+            CancellationToken.None, retained.AtFinalized).WaitAsync(TimeSpan.FromMinutes(3));
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        Assert.Equal(2, status.TotalParts);
+        Assert.Equal(2, status.CompletedParts);
+        Assert.False(Directory.Exists(ready.Tree.Root));
+
+        string folder = Path.Combine(ready.DataRoot, "books", $"ready--{ReadyWorkflow.ConversionId}");
+        Assert.Equal(
+            ["000100.opus", "000200.opus"],
+            Directory.GetFiles(folder, "*.opus").Select(path => Path.GetFileName(path)!).Order(StringComparer.Ordinal).ToArray());
+        Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
+
+        ConversionWorkTree captured = ConversionWorkTree.Open(retained.CopyRoot);
+        Assert.True(retained.Captured, "The run never reported finalized, so its work tree was not captured.");
+        using JsonDocument recovery = JsonDocument.Parse(File.ReadAllBytes(captured.Recovery));
+        RecoveryChunk[] chunks = recovery.RootElement.GetProperty("chunks")
+            .Deserialize<RecoveryChunk[]>(ConversionJson.Options)!;
+        var chunkDurations = chunks.ToDictionary(chunk => chunk.ChunkId, chunk => chunk.DurationSeconds);
+        var chunkContainers = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (RecoveryChunk chunk in chunks)
+        {
+            string? nativeFile = captured.RecordedNativeAudio(chunk.RelativeNativePath);
+            Assert.True(
+                nativeFile is not null && File.Exists(nativeFile),
+                $"{chunk.ChunkId} records {chunk.RelativeNativePath}, which is not a file in the captured tree.");
+            chunkContainers[chunk.ChunkId] = Path.GetExtension(nativeFile!);
+        }
+        RecoveryPart[] parts = recovery.RootElement.GetProperty("parts")
+            .Deserialize<RecoveryPart[]>(ConversionJson.Options)!;
+
+        foreach ((RecoveryPart part, int expectedTrack) in parts.Select((part, index) => (part, index + 1)))
+        {
+            string path = Path.Combine(folder, part.FileName);
+            ProbedPart probed = Probe(path);
+            Assert.Equal("ogg", probed.Container);
+            Assert.Equal("opus", probed.Codec);
+            Assert.Equal(1, probed.Channels);
+            Assert.Equal(48000, probed.SampleRate);
+            Assert.Equal(part.FileName[..^".opus".Length], probed.Title);
+            Assert.Equal(expectedTrack.ToString(CultureInfo.InvariantCulture), probed.Track);
+            Assert.Equal(expectedTrack, part.TrackNumber);
+            Assert.All(probed.Tags.Keys, key => Assert.Contains(key, PartTags));
+
+            double expected = part.Inputs.Sum(input => chunkDurations[input.ChunkId]);
+            double tolerance = Math.Max(0.25, expected * 0.01);
+            Assert.True(
+                Math.Abs(probed.Duration - expected) <= tolerance,
+                $"{part.FileName} measures {probed.Duration:0.###} s but its {part.Inputs.Count} member chunk(s) "
+                    + $"total {expected:0.###} s.");
+            Assert.Equal(part.DurationSeconds, probed.Duration, 2);
+            AssertDecodes(path);
+        }
+
+        // Both native containers really were committed, and the first chapter's part — four
+        // narration and character chunks from one provider plus one unknown-speaker chunk from the
+        // other — names both containers among its members.
+        Assert.Contains(".mp3", chunkContainers.Values);
+        Assert.Contains(".wav", chunkContainers.Values);
+        RecoveryPart mixedPart = parts.Single(part => part.FileName == "000100.opus");
+        Assert.Equal(
+            [".mp3", ".wav"],
+            mixedPart.Inputs
+                .Select(input => chunkContainers[input.ChunkId])
+                .Distinct(StringComparer.Ordinal)
+                .Order(StringComparer.Ordinal)
+                .ToArray());
+
+        // The committed native audio really holds both containers, one file per chunk record.
+        string native = captured.Native;
+        string[] nativeAudio = Directory.GetFiles(native)
+            .Where(path => path.EndsWith(".mp3", StringComparison.Ordinal) || path.EndsWith(".wav", StringComparison.Ordinal))
+            .ToArray();
+        Assert.Equal(chunks.Length, nativeAudio.Length);
+        Assert.Equal(chunks.Length, Directory.GetFiles(native, "*.json").Length);
+        Assert.Empty(Directory.GetFiles(native, "*.tmp"));
+        Assert.Contains(nativeAudio, path => path.EndsWith(".mp3", StringComparison.Ordinal));
+        Assert.Contains(nativeAudio, path => path.EndsWith(".wav", StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task A_corrupt_real_part_is_re_encoded_on_resume_and_the_book_stays_finalized()
     {
@@ -179,23 +316,49 @@ public sealed class ExportRealAudioWorkflowTests
         }
     }
 
-    private static string CreateNativeMp3(string directory)
+    private static string CreateNativeMp3(string directory, double? seconds = null)
     {
         string destination = Path.Combine(directory, "native-source.mp3");
+        var arguments = new List<string>
+        {
+            "-hide_banner", "-nostdin", "-v", "error", "-y",
+            "-i", FfmpegFixture.FixtureWav,
+            "-map_metadata", "-1",
+            "-c:a", "libmp3lame", "-b:a", "96k", "-ar", "24000", "-ac", "1",
+            "-write_xing", "0", "-write_id3v1", "0", "-id3v2_version", "0",
+        };
+        if (seconds is { } duration)
+        {
+            arguments.Add("-t");
+            arguments.Add(duration.ToString("0.###", CultureInfo.InvariantCulture));
+        }
+        arguments.Add(destination);
         using var process = new ToolProcess();
         ToolRunResult result = process.Run(
-            FfmpegFixture.Tools.FfmpegPath,
-            [
-                "-hide_banner", "-nostdin", "-v", "error", "-y",
-                "-i", FfmpegFixture.FixtureWav,
-                "-map_metadata", "-1",
-                "-c:a", "libmp3lame", "-b:a", "96k", "-ar", "24000", "-ac", "1",
-                "-write_xing", "0", "-write_id3v1", "0", "-id3v2_version", "0",
-                destination,
-            ],
-            directory,
-            TimeSpan.FromMinutes(2),
-            CancellationToken.None);
+            FfmpegFixture.Tools.FfmpegPath, arguments, directory, TimeSpan.FromMinutes(2), CancellationToken.None);
+        Assert.True(result.ExitCode == 0, result.StandardError);
+        return destination;
+    }
+
+    private static string CreateNativeWav(string directory, double? seconds = null)
+    {
+        string destination = Path.Combine(directory, "native-source.wav");
+        var arguments = new List<string>
+        {
+            "-hide_banner", "-nostdin", "-v", "error", "-y",
+            "-i", FfmpegFixture.FixtureWav,
+            "-map_metadata", "-1",
+            "-c:a", "pcm_s16le",
+        };
+        if (seconds is { } duration)
+        {
+            arguments.Add("-t");
+            arguments.Add(duration.ToString("0.###", CultureInfo.InvariantCulture));
+        }
+        arguments.Add(destination);
+        using var process = new ToolProcess();
+        ToolRunResult result = process.Run(
+            FfmpegFixture.Tools.FfmpegPath, arguments, directory, TimeSpan.FromMinutes(2), CancellationToken.None);
         Assert.True(result.ExitCode == 0, result.StandardError);
         return destination;
     }

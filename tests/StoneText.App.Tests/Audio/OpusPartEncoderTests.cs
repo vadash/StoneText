@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using StoneText.App.Audio;
@@ -147,6 +148,62 @@ public sealed class OpusPartEncoderTests
         ProbePaths(destination, part, "000100", "1");
     }
 
+    /// <summary>
+    /// The largest part the planner can build: 27 chunks, because a part holds at most 54 000
+    /// planned characters and one chunk holds at most 2 000. Alternating the two native containers
+    /// also mixes MP3's 1 152-sample frames with WAV's whole frames, which is the alignment case
+    /// most likely to drift; the exported part must still measure the sum of its sources and the
+    /// whole encode must finish inside the deadline the application allows a part.
+    /// </summary>
+    [Fact]
+    public void Twenty_seven_mixed_chunks_measure_the_summed_duration_inside_the_encode_deadline()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("opus-encoder-worst-case");
+        const int chunkCount = 27;
+        var sources = new string[chunkCount];
+        for (int index = 0; index < chunkCount; index++)
+        {
+            sources[index] = index % 2 == 0
+                ? CreateNativeChunk(caseDirectory, $"chunk-{index:D6}.mp3", "", seconds: 0.2)
+                : CreateWavChunk(caseDirectory, $"chunk-{index:D6}.wav", seconds: 0.2);
+        }
+        Assert.Equal(14, sources.Count(path => path.EndsWith(".mp3", StringComparison.Ordinal)));
+        Assert.Equal(13, sources.Count(path => path.EndsWith(".wav", StringComparison.Ordinal)));
+        double expectedSeconds = sources.Sum(MeasureSeconds);
+
+        string workDirectory = Path.Combine(caseDirectory, "work");
+        Directory.CreateDirectory(workDirectory);
+        string destination = Path.Combine(caseDirectory, "000100.opus.working.tmp");
+        using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
+
+        var stopwatch = Stopwatch.StartNew();
+        EncodedPart part = encoder.Encode(
+            new PartEncodingRequest(
+                destination,
+                sources,
+                workDirectory,
+                NominalBitrateBps: 48000,
+                CompressionLevel: 7,
+                Title: "000100",
+                TrackNumber: 1),
+            CancellationToken.None);
+        stopwatch.Stop();
+
+        Assert.Equal("ogg", part.Container);
+        Assert.Equal("opus", part.Codec);
+        Assert.Equal(1, part.Channels);
+        Assert.Equal(48000, part.SampleRateHz);
+        Assert.InRange(part.DurationSeconds, expectedSeconds - 0.05, expectedSeconds + 0.05);
+        Assert.Equal("000100", part.Tags["title"]);
+        Assert.Equal("1", part.Tags["track"]);
+        Assert.True(
+            stopwatch.Elapsed < BundledOpusPartEncoder.EncodeDeadline,
+            $"{chunkCount} mixed chunks took {stopwatch.Elapsed.TotalSeconds:0.0} s to encode, "
+                + $"which is not inside the {BundledOpusPartEncoder.EncodeDeadline.TotalMinutes:0} minute deadline.");
+        Assert.Empty(Directory.GetFiles(workDirectory));
+        ProbePaths(destination, part, "000100", "1");
+    }
+
     [Fact]
     public void All_wav_chunks_export_into_one_playable_mono_48khz_opus_part()
     {
@@ -183,7 +240,7 @@ public sealed class OpusPartEncoderTests
         ProbePaths(destination, part, "000200", "2");
     }
 
-    private static string CreateNativeChunk(string directory, string name, string title)
+    private static string CreateNativeChunk(string directory, string name, string title, double? seconds = null)
     {
         string destination = Path.Combine(directory, name);
         var arguments = new List<string>
@@ -192,6 +249,11 @@ public sealed class OpusPartEncoderTests
             "-i", FfmpegFixture.FixtureWav,
             "-c:a", "libmp3lame", "-b:a", "96k", "-ar", "24000", "-ac", "1",
         };
+        if (seconds is { } duration)
+        {
+            arguments.Add("-t");
+            arguments.Add(duration.ToString("0.###", CultureInfo.InvariantCulture));
+        }
         if (title.Length > 0)
         {
             arguments.Add("-metadata");
@@ -205,16 +267,24 @@ public sealed class OpusPartEncoderTests
         return destination;
     }
 
-    private static string CreateWavChunk(string directory, string name)
+    private static string CreateWavChunk(string directory, string name, double? seconds = null)
     {
         string destination = Path.Combine(directory, name);
+        var arguments = new List<string>
+        {
+            "-hide_banner", "-nostdin", "-v", "error", "-y",
+            "-i", FfmpegFixture.FixtureWav,
+            "-c:a", "pcm_s16le",
+        };
+        if (seconds is { } duration)
+        {
+            arguments.Add("-t");
+            arguments.Add(duration.ToString("0.###", CultureInfo.InvariantCulture));
+        }
+        arguments.Add(destination);
         using var process = new ToolProcess();
         ToolRunResult result = process.Run(
-            FfmpegFixture.Tools.FfmpegPath,
-            ["-hide_banner", "-nostdin", "-v", "error", "-y", "-i", FfmpegFixture.FixtureWav, "-c:a", "pcm_s16le", destination],
-            directory,
-            TimeSpan.FromMinutes(2),
-            CancellationToken.None);
+            FfmpegFixture.Tools.FfmpegPath, arguments, directory, TimeSpan.FromMinutes(2), CancellationToken.None);
         Assert.True(result.ExitCode == 0, result.StandardError);
         return destination;
     }
@@ -256,6 +326,15 @@ public sealed class OpusPartEncoderTests
         JsonElement tags = stream.GetProperty("tags");
         Assert.Equal(expectedTitle, tags.GetProperty("title").GetString());
         Assert.Equal(expectedTrack, tags.GetProperty("track").GetString());
+
+        // A part the bundled FFmpeg cannot decode to the end is not a part a player can play.
+        ToolRunResult decoded = process.Run(
+            FfmpegFixture.Tools.FfmpegPath,
+            ["-hide_banner", "-nostdin", "-v", "error", "-i", partPath, "-f", "null", "-"],
+            Path.GetDirectoryName(partPath)!,
+            TimeSpan.FromMinutes(1),
+            CancellationToken.None);
+        Assert.True(decoded.ExitCode == 0, decoded.StandardError);
     }
 
     private static ProbedInput Probe(string path)

@@ -26,6 +26,13 @@ Read a record only when its guard is what you are about to touch.
 | "UIA cannot reach the Casting section" | none — the release was stale. Publish before citing a smoke. |
 | `PROCESS_MODE_BACKGROUND_BEGIN` failed with 87 on every child | `ChildPriority.Apply` sets the CPU class and the IO priority separately, each read back before resume; `tests/StoneText.App.Tests/Audio/ToolProcessPriorityTests.cs` observes the running child from outside |
 | A fast provider ate a slow provider's chunks in a multi-provider book | one `SynthesisLane` per participating provider, each width its own usable concurrency, and a `LaneCursor` that steps over a foreign index instead of consuming it; `tests/StoneText.App.Tests/Conversion/SynthesisLaneTests.cs` |
+| The concat demuxer joined eight mixed MP3/WAV part members to 6.05 s with exit code 0 and `Header missing` on stderr instead of 16.0065 s | one FFmpeg filter graph per part — one normalizing link per member, one `concat`, one encode — and the summed-duration proof in `tests/StoneText.App.Tests/Audio/OpusPartEncoderTests.cs` + `tests/StoneText.App.Tests/Conversion/ExportRealAudioWorkflowTests.cs` |
+
+## The mixed-container part that measured half its members
+
+Eight mixed MP3/WAV members summed to 16.0065 s, yet the concat-demuxer part measured 6.05 s while FFmpeg exited 0 — only `Header missing` on stderr hinted at it, and nothing compared the part with its inputs.
+
+The one-graph encoder normalizes every member and concatenates them in the same graph, and `ConversionExportRun.AssertDurationConsistent` fails the part when its duration disagrees with the summed inputs; the guards are `tests/StoneText.App.Tests/Audio/OpusPartEncoderTests.cs` and `tests/StoneText.App.Tests/Conversion/ExportRealAudioWorkflowTests.cs`.
 
 ## Constraints a test cannot state
 

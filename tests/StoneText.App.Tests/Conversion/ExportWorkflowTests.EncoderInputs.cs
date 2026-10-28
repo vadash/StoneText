@@ -1,0 +1,91 @@
+using StoneText.App.Audio;
+using StoneText.App.Conversion;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Conversion;
+
+/// <summary>
+/// What the export hands the encoder: one request per planned part holding that part's member
+/// sources in the frozen order whatever container each member was written in, and a part
+/// duration that must match what its members measure — a disagreement fails the export visibly
+/// and leaves no part or partial file behind.
+/// </summary>
+public sealed partial class ExportWorkflowTests
+{
+    [Fact]
+    public async Task A_part_that_measures_another_duration_than_its_members_fails_and_leaves_no_file()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("export-duration-mismatch");
+        var encoder = new ScriptedOpusEncoder
+        {
+            Handler = (request, _) => ScriptedOpusEncoder.WritePart(request, 100.0),
+        };
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted(), encoder: encoder);
+        foreach (var chapter in ready.Workflow.ReadSnapshot().Import!.Chapters)
+            chapter.Included = chapter.SpineIndex == 0;
+
+        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None));
+
+        Assert.Equal(ConversionStage.Export, failure.Stage);
+        Assert.Equal("000100.opus", failure.PartFileName);
+        Assert.Equal("000100", Assert.Single(encoder.Requests).Title);
+        Assert.Contains("000100.opus measures 100 s but its", failure.Reason, StringComparison.Ordinal);
+        Assert.Contains("member chunk(s) total", failure.Reason, StringComparison.Ordinal);
+        Assert.Contains("was not preserved", failure.Reason, StringComparison.Ordinal);
+        Assert.Empty(ConversionTestSupport.PartFiles(ready));
+        Assert.Empty(Directory.GetFiles(BookDirectory(ready), "*.tmp"));
+    }
+
+    [Fact]
+    public async Task A_mixed_container_part_reaches_the_encoder_as_one_source_per_member_in_frozen_order()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("export-mixed-containers");
+        var encoder = new ScriptedOpusEncoder();
+        var phonon = new ScriptedProvider(
+            ConversionTestSupport.CatalogForProvider(
+                ScriptedProviderDescriptions.WavProviderId,
+                ReadyBook.NarratorVoice,
+                ReadyBook.UnknownVoice,
+                ReadyBook.TomVoice),
+            ScriptedProvider.WavWriting(ConversionTestSupport.WavFrames(2400), 2400),
+            ScriptedProviderDescriptions.Wav);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory, Scripted(), extraProviders: [phonon], encoder: encoder);
+        ready.Workflow.AssignVoice(
+            ready.Workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker),
+            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.UnknownVoice));
+        string native = Path.GetFullPath(ready.Tree.Native) + Path.DirectorySeparatorChar;
+        encoder.Handler = (request, _) =>
+        {
+            Assert.All(
+                request.SourceAudioPaths,
+                path => Assert.StartsWith(native, Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase));
+            Assert.All(request.SourceAudioPaths, path => Assert.True(File.Exists(path), path));
+            return WriteMeasured(request);
+        };
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+
+        ExportedPart[] parts = ConversionTestSupport.ExportedParts(ready);
+        Assert.Equal(2, parts.Length);
+        Assert.Equal(parts.Length, encoder.Requests.Count);
+        foreach (ExportedPart part in parts)
+        {
+            PartEncodingRequest request = Assert.Single(
+                encoder.Requests, candidate => candidate.Title == part.FileName[..^".opus".Length]);
+            Assert.Equal(
+                part.ChunkIds.ToArray(),
+                request.SourceAudioPaths.Select(path => Path.GetFileNameWithoutExtension(path)!).ToArray());
+        }
+
+        Assert.Contains(
+            encoder.Requests,
+            request => request.SourceAudioPaths.Any(path => path.EndsWith(".mp3", StringComparison.Ordinal))
+                && request.SourceAudioPaths.Any(path => path.EndsWith(".wav", StringComparison.Ordinal)));
+    }
+}
