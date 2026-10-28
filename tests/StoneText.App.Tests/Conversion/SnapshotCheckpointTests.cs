@@ -50,7 +50,7 @@ public sealed class SnapshotCheckpointTests
         using JsonDocument document = JsonDocument.Parse(bytes);
         JsonElement root = document.RootElement;
 
-        Assert.Equal(2, root.GetProperty("schema_version").GetInt32());
+        Assert.Equal(3, root.GetProperty("schema_version").GetInt32());
         Assert.Equal(ReadyWorkflow.ConversionId, root.GetProperty("conversion_id").GetString());
         Assert.NotEqual(0xEF, bytes[0]);
 

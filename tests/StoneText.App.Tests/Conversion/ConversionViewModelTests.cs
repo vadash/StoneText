@@ -182,9 +182,11 @@ public sealed class ConversionViewModelTests
             caseDirectory,
             (request, settings, cancellation) =>
             {
+                // A refused request is the failure that still stops the run: an online failure the
+                // service might repeat is retried and then covered by the role's fallback voice.
                 if (Interlocked.Increment(ref calls) == 3)
                     throw new TtsFailedException(
-                        "The service returned no audio.", TtsFailureKind.WorkerReported, TtsFailureCategory.Synthesis);
+                        "The service rejected the request.", TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
                 return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, cancellation);
             },
             requestedConcurrency: 1,
@@ -209,7 +211,7 @@ public sealed class ConversionViewModelTests
         Assert.Contains("chunk-000002", message, StringComparison.Ordinal);
         Assert.Contains("index 2", message, StringComparison.Ordinal);
         Assert.Contains($"role {failingChunk.Role}", message, StringComparison.Ordinal);
-        Assert.Contains("The service returned no audio.", message, StringComparison.Ordinal);
+        Assert.Contains("The service rejected the request.", message, StringComparison.Ordinal);
         Assert.Contains("failed", model.ConversionStageText, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("unfinished", model.ConversionStageText, StringComparison.Ordinal);
         Assert.DoesNotContain("exported", model.ConversionStageText, StringComparison.OrdinalIgnoreCase);

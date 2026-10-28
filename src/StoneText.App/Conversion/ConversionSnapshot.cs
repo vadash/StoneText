@@ -24,7 +24,7 @@ internal sealed record ConversionSnapshot(
     SnapshotSynthesis Synthesis,
     SnapshotOutputPolicy OutputPolicy)
 {
-    public const int CurrentSchemaVersion = 2;
+    public const int CurrentSchemaVersion = 3;
 
     public const string ExtractionRevision = "epub-spine-v1";
     public const string AnalysisRevision = "booknlp-attribution-v1";
@@ -45,6 +45,7 @@ internal sealed record ConversionSnapshot(
         CastReadiness readiness,
         IReadOnlyList<CastRole> roles,
         Func<CastRole, CastAssignment?> assignment,
+        Func<CastRole, VoiceReference?>? fallback,
         AccentSelection accents,
         SynthesisIdentity identity,
         int requestedConcurrency,
@@ -67,12 +68,17 @@ internal sealed record ConversionSnapshot(
                 ?? throw new ConversionFailedException(
                     ConversionStage.Checkpoint,
                     $"The conversion cannot freeze while {role.DisplayName} has no voice assigned.");
+            // The reservation is frozen with the assignment, because a resume must be able to
+            // accept a chunk the role voiced with it without re-deriving the cast's fallback rule.
+            VoiceReference? reserved = fallback?.Invoke(role);
             assignments.Add(new SnapshotAssignment(
                 role.RoleKey,
                 role.CharacterId,
                 held.Voice.Provider,
                 held.Voice.VoiceId,
-                held.Provenance == VoiceProvenance.Manual ? "manual" : "auto"));
+                held.Provenance == VoiceProvenance.Manual ? "manual" : "auto",
+                reserved?.Provider,
+                reserved?.VoiceId));
         }
 
         return new ConversionSnapshot(
@@ -153,7 +159,26 @@ internal sealed record SnapshotCharacter(
     CastingPreference Preference,
     int PassageCount);
 
-internal sealed record SnapshotAssignment(string Role, string? CharacterId, string Provider, string VoiceId, string Provenance);
+/// <summary>
+/// One frozen role: the voice it speaks with, and the reserved offline voice it switches to when
+/// that voice's online provider fails twice. The reservation is null for a role whose voice needs
+/// no network and for the two fallback rows themselves.
+/// </summary>
+internal sealed record SnapshotAssignment(
+    string Role,
+    string? CharacterId,
+    string Provider,
+    string VoiceId,
+    string Provenance,
+    string? FallbackProvider = null,
+    string? FallbackVoiceId = null)
+{
+    /// <summary>The reserved offline voice, or null when this role has none.</summary>
+    public VoiceReference? Fallback =>
+        FallbackProvider is not null && FallbackVoiceId is not null
+            ? new VoiceReference(FallbackProvider, FallbackVoiceId)
+            : null;
+}
 
 internal sealed record SnapshotAccents(bool Us, bool Uk, bool Other);
 

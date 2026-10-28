@@ -83,10 +83,19 @@ public sealed partial class BookWorkflow
                     assignment => assignment.Role,
                     assignment => new VoiceReference(assignment.Provider, assignment.VoiceId),
                     StringComparer.Ordinal);
+                // The reservations the checkpoint froze: the voices a role switches to once its
+                // online voice failed twice, so a resume never re-derives them from the cast.
+                var fallbacks = new FallbackPlan(snapshot.Assignments
+                    .Where(assignment => assignment.Fallback is not null)
+                    .ToDictionary(
+                        assignment => assignment.Role,
+                        assignment => assignment.Fallback!,
+                        StringComparer.Ordinal));
                 run = new ConversionRun(
                     _providers,
                     chunks,
                     voices,
+                    fallbacks,
                     tree,
                     recovery,
                     frozenIdentity,

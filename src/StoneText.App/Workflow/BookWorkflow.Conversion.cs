@@ -15,11 +15,15 @@ public sealed partial class BookWorkflow
     /// <summary>
     /// The distinct providers the frozen cast synthesizes with, in provider id order. A provider
     /// held by the registry but assigned no voice is not participating, so it gets no synthesis
-    /// section and can neither block this conversion nor claim audio it never wrote.
+    /// section and can neither block this conversion nor claim audio it never wrote. A reserved
+    /// fallback voice counts as participating: its provider writes the audio of every chunk a role
+    /// switches to it, and a commit needs the frozen section of the provider that wrote the file.
+    /// Readiness already reserves those voices, so counting them here costs nothing, and this list
+    /// stops depending on that readiness rule staying true.
     /// </summary>
     private static IReadOnlyCollection<string> ParticipatingProviders(CastSnapshot cast) =>
         [.. cast.RoleStates
-            .Select(state => state.Assignment?.Voice.Provider)
+            .SelectMany(state => new[] { state.Assignment?.Voice.Provider, state.Fallback?.Provider })
             .OfType<string>()
             .Distinct(StringComparer.Ordinal)
             .OrderBy(providerId => providerId, StringComparer.Ordinal)];
@@ -86,7 +90,10 @@ public sealed partial class BookWorkflow
 
             ConversionSnapshot snapshot = ConversionSnapshot.Create(
                 import, analysis, chunks, readiness, cast.Roles,
-                role => cast.StateOf(role)?.Assignment, _castingAccents, identity,
+                role => cast.StateOf(role)?.Assignment,
+                role => cast.StateOf(role)?.Fallback,
+                _castingAccents,
+                identity,
                 _requestedConcurrency, effectiveConcurrency, concurrencyCapped, _outputPolicy);
             byte[] snapshotBytes = snapshot.Serialize();
             try

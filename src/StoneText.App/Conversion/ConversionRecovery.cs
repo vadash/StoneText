@@ -1,8 +1,10 @@
 using System.Text.Json;
 using StoneText.App.BookProcessing;
 using StoneText.App.Persistence;
+using StoneText.App.Speech;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
+
 namespace StoneText.App.Conversion;
 
 /// <summary>
@@ -225,16 +227,26 @@ internal static class ConversionRecovery
                     snapshotChunk.Role);
             }
 
-            SnapshotSynthesisProvider section = snapshot.Synthesis.Section(assignment.Provider)
+            // The entry names the voice that wrote its audio: the role's assigned voice, or the
+            // reserved offline voice the role switched to when the assigned one failed. Both are
+            // frozen in the checkpoint, so either can be validated against its own section, and
+            // anything else is a genuine identity conflict.
+            VoiceReference assigned = new(assignment.Provider, assignment.VoiceId);
+            VoiceReference expected = assignment.Fallback is { } reservation
+                && string.Equals(reservation.Provider, entry.Provider, StringComparison.Ordinal)
+                && string.Equals(reservation.VoiceId, entry.VoiceId, StringComparison.Ordinal)
+                    ? reservation
+                    : assigned;
+            SnapshotSynthesisProvider section = snapshot.Synthesis.Section(expected.Provider)
                 ?? throw new ConversionFailedException(
                     ConversionStage.Checkpoint,
-                    $"The frozen checkpoint has no synthesis section for the provider '{assignment.Provider}' of {snapshotChunk.ChunkId}. Restore the original inputs or discard the unfinished conversion.",
+                    $"The frozen checkpoint has no synthesis section for the provider '{expected.Provider}' of {snapshotChunk.ChunkId}. Restore the original inputs or discard the unfinished conversion.",
                     snapshotChunk.Index,
                     snapshotChunk.ChunkId,
                     snapshotChunk.Role);
 
             RecoveryAudioValidation.RequireSameIdentity("provider_id", section.ProviderId, entry.Provider, snapshotChunk);
-            RecoveryAudioValidation.RequireSameIdentity("voice_id", assignment.VoiceId, entry.VoiceId, snapshotChunk);
+            RecoveryAudioValidation.RequireSameIdentity("voice_id", expected.VoiceId, entry.VoiceId, snapshotChunk);
             RecoveryAudioValidation.RequireSameIdentity(
                 "output_profile", section.NativeFormat.Profile, entry.Profile, snapshotChunk);
             RecoveryAudioValidation.RequireSameIdentity(
@@ -242,7 +254,7 @@ internal static class ConversionRecovery
 
             string expectedFingerprint = ConversionRun.InputFingerprint(
                 section.ProviderId,
-                assignment.VoiceId,
+                expected.VoiceId,
                 section.NativeFormat.Profile,
                 section.RuntimeRevision,
                 snapshotChunk.TextSha256);
@@ -261,7 +273,11 @@ internal static class ConversionRecovery
 
             entries.Add(entry);
             committed.Add(new CommittedChunk(
-                RecoveryAudioValidation.ToSynthesisChunk(snapshotChunk), expectedRelativePath, entry.ContentSha256, entry.DurationSeconds));
+                RecoveryAudioValidation.ToSynthesisChunk(snapshotChunk),
+                expectedRelativePath,
+                entry.ContentSha256,
+                entry.DurationSeconds,
+                expected));
             AtomicFile.WriteAllBytesAtomic(
                 record.Tree.NativeRecord(snapshotChunk.ChunkId),
                 ConversionJson.SerializeToUtf8(new ChunkRecordDocument(
