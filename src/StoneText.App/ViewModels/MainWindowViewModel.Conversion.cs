@@ -349,7 +349,29 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
     }
 
-    private static string StageTextFor(ConversionStatus status, bool checkpointed)
+    /// <summary>
+    /// The stage line the screen renders. A run that reached its fallback voices appends how many
+    /// chunks they voiced and which roles, so the substitution is never silent; the suffix is
+    /// empty for a run that needed none and the line stays exactly as it was.
+    /// </summary>
+    private static string StageTextFor(ConversionStatus status, bool checkpointed) =>
+        StageTextCoreFor(status, checkpointed) + FallbackTextFor(status);
+
+    /// <summary>
+    /// Names the fallback share and the roles behind it, because a substituted voice changes what
+    /// the listener hears and the run is the only place that fact exists.
+    /// </summary>
+    private static string FallbackTextFor(ConversionStatus status)
+    {
+        if (status.FallbackChunks == 0)
+            return "";
+        string roles = string.Join(", ", status.FallbackRoles);
+        return status.FallbackChunks == 1
+            ? $" 1 chunk was voiced by its role's fallback voice ({roles})."
+            : $" {status.FallbackChunks} chunks were voiced by their roles' fallback voices ({roles}).";
+    }
+
+    private static string StageTextCoreFor(ConversionStatus status, bool checkpointed)
     {
         switch (status.Phase)
         {

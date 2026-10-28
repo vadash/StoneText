@@ -91,7 +91,9 @@ public sealed record ConversionFailure(
 
 /// <summary>The current conversion state the UI renders: the phase with its user-visible stage
 /// label, chunk progress, the concurrency the run requested and actually used, and the failure
-/// when the attempt failed.</summary>
+/// when the attempt failed. The fallback share is the number of chunks a role's reserved fallback
+/// voice actually voiced, plus the roles those chunks belong to, so the substitution a run made
+/// stays visible after the work tree is gone.</summary>
 public sealed record ConversionStatus(
     ConversionPhase Phase,
     ConversionStage? Stage,
@@ -103,7 +105,9 @@ public sealed record ConversionStatus(
     int RequestedConcurrency,
     int EffectiveConcurrency,
     bool ConcurrencyCapped,
-    ConversionFailure? Failure);
+    ConversionFailure? Failure,
+    int FallbackChunks,
+    IReadOnlyList<string> FallbackRoles);
 
 /// <summary>A typed visible conversion failure at the workflow seam. The reason names what went
 /// wrong without exposing package text, and the stage plus chunk identify where it happened.</summary>

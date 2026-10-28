@@ -191,7 +191,9 @@ public sealed partial class BookWorkflow
         _requestedConcurrency,
         0,
         false,
-        Failure: null);
+        Failure: null,
+        0,
+        []);
 
     /// <summary>
     /// One consistent read of the whole live book: the import, the analysis, the catalog, the cast

@@ -18,7 +18,7 @@ namespace StoneText.App.Tests.Conversion;
 /// would repeat, and an offline provider's own failure, keep today's behaviour: one attempt, a
 /// recorded failure, and a run that stops.
 /// </summary>
-public sealed class FallbackRunTests
+public sealed partial class FallbackRunTests
 {
     private static readonly string WavProviderId = ScriptedProviderDescriptions.WavProviderId;
 
@@ -65,6 +65,31 @@ public sealed class FallbackRunTests
         Assert.Equal(8, observer.Records.Count);
         Assert.All(observer.Records.Values, record => Assert.Equal(EdgeProvider.ProviderId, ProviderOf(record)));
         Assert.All(observer.Records.Values, record => Assert.Equal("mp3", ContainerOf(record)));
+    }
+
+    [Fact]
+    public async Task A_run_that_needed_no_fallback_reports_none()
+    {
+        var edge = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2),
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        ScriptedProvider phonon = FallbackProvider();
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("fallback-none"),
+            edge,
+            requestedConcurrency: 1,
+            extraProviders: [phonon]);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None);
+
+        // A retry that succeeded is not a fallback: the role kept its own voice for the book.
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        Assert.Equal(8, status.CompletedChunks);
+        Assert.Equal(0, status.FallbackChunks);
+        Assert.Empty(status.FallbackRoles);
+        Assert.Empty(phonon.Requests);
     }
 
     [Fact]
@@ -152,8 +177,11 @@ public sealed class FallbackRunTests
         JsonNode fallbackEntry = FallbackEntry(ready)!;
         int fallbackIndex = fallbackEntry["chunk_index"]!.GetValue<int>();
         string fallbackText = interrupted.Texts[fallbackIndex];
-        int seeded = ConversionTestSupport.ReadNode(ready.Tree.Recovery)!["chunks"]!.AsArray().Count;
+        JsonArray committedByInterrupt = ConversionTestSupport.ReadNode(ready.Tree.Recovery)!["chunks"]!.AsArray();
+        int seeded = committedByInterrupt.Count;
         Assert.True(seeded < interrupted.Texts.Length, $"The interrupt committed every chunk ({seeded}).");
+        int seededFallback = committedByInterrupt.Count(
+            entry => entry?["provider"]?.GetValue<string>() == WavProviderId);
 
         Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> writeMp3 =
             ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2);
@@ -179,146 +207,13 @@ public sealed class FallbackRunTests
         Assert.Equal(
             ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceIdOf(observer.Records[fallbackIndex]));
         Assert.Equal("wav", ContainerOf(observer.Records[fallbackIndex]));
-    }
-
-    [Theory]
-    [InlineData(TtsFailureCategory.InvalidRequest)]
-    [InlineData(TtsFailureCategory.VoiceUnusable)]
-    [InlineData(TtsFailureCategory.LocalOutput)]
-    public async Task A_refused_online_chunk_is_not_retried_and_does_not_fall_back(TtsFailureCategory category)
-    {
-        var edge = new ScriptedProvider(
-            ReadyWorkflow.Catalog(),
-            (request, settings, cancellation) => throw new TtsFailedException(
-                "The Edge service refused the request.", TtsFailureKind.WorkerReported, category),
-            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
-        ScriptedProvider phonon = FallbackProvider();
-        ReadyWorkflow ready = ReadyWorkflow.Create(
-            WorkPaths.NewCaseDirectory($"fallback-refused-{category}"),
-            edge,
-            requestedConcurrency: 1,
-            extraProviders: [phonon]);
-        var observer = new RunObserver(ready);
-
-        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
-            () => ready.Workflow.StartConversionAsync(CancellationToken.None, observer.Progress));
-
-        Assert.Equal(ConversionStage.Synthesis, failure.Stage);
-        Assert.Equal("chunk-000000", failure.ChunkId);
-        Assert.Equal(observer.Roles[0], failure.Role);
-        Assert.Equal(category, failure.Category);
-        Assert.Single(edge.Requests);
-        Assert.Empty(phonon.Requests);
-        Assert.Empty(NativeFiles(ready));
-    }
-
-    [Theory]
-    [InlineData(TtsFailureCategory.InvalidRequest)]
-    [InlineData(TtsFailureCategory.VoiceUnusable)]
-    [InlineData(TtsFailureCategory.LocalOutput)]
-    public async Task A_refused_chunk_that_wrote_partial_audio_leaves_no_temporary_file(TtsFailureCategory category)
-    {
-        var edge = new ScriptedProvider(
-            ReadyWorkflow.Catalog(),
-            (request, settings, cancellation) =>
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
-                File.WriteAllBytes(request.DestinationPath, ConversionTestSupport.NativeFrames(1));
-                throw new TtsFailedException(
-                    "The Edge service refused the request.", TtsFailureKind.WorkerReported, category);
-            },
-            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
-        ScriptedProvider phonon = FallbackProvider();
-        ReadyWorkflow ready = ReadyWorkflow.Create(
-            WorkPaths.NewCaseDirectory($"fallback-partial-{category}"),
-            edge,
-            requestedConcurrency: 1,
-            extraProviders: [phonon]);
-        var observer = new RunObserver(ready);
-
-        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
-            () => ready.Workflow.StartConversionAsync(CancellationToken.None, observer.Progress));
-
-        Assert.Equal(category, failure.Category);
-        Assert.Single(edge.Requests);
-        Assert.Empty(phonon.Requests);
-        Assert.Empty(Directory.GetFiles(ready.Tree.Native, "*.tmp", SearchOption.AllDirectories));
-    }
-
-    [Fact]
-    public async Task A_chunk_whose_two_edge_attempts_write_then_fail_leaves_no_temporary_file_after_the_fallback()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("fallback-partial-switch");
-        Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> writeMp3 =
-            ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2);
-        var edge = new ScriptedProvider(
-            ReadyWorkflow.Catalog(),
-            (request, settings, cancellation) =>
-            {
-                if (request.Voice.VoiceId != ReadyBook.NarratorVoice)
-                    return writeMp3(request, settings, cancellation);
-                Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
-                File.WriteAllBytes(request.DestinationPath, ConversionTestSupport.PartialFrames(2));
-                throw new TtsFailedException(
-                    "The Edge service dropped the response.",
-                    TtsFailureKind.WorkerReported,
-                    TtsFailureCategory.ProviderUnavailable);
-            },
-            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
-        ScriptedProvider phonon = FallbackProvider();
-        ReadyWorkflow ready = ReadyWorkflow.Create(
-            caseDirectory, edge, requestedConcurrency: 1, extraProviders: [phonon]);
-        using var retained = new WorkTreeCapture(
-            ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));
-        var observer = new RunObserver(ready);
-
-        await ready.Workflow.StartConversionAsync(
-            CancellationToken.None, new TeeProgress(observer.Progress, retained.AtFinalized));
-
-        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
-        // Two attempts on the narrator voice, then the fallback voices every chunk of its role.
-        Assert.Equal(2, edge.Requests.Count(request => request.Voice.VoiceId == ReadyBook.NarratorVoice));
-        Assert.NotEmpty(phonon.Requests);
-        // A completed conversion removes its work tree, so the copy taken at "finalized" carries
-        // the files the run had on disk.
-        Assert.Empty(Directory.GetFiles(retained.PathOf("native"), "*.tmp", SearchOption.AllDirectories));
-    }
-
-    [Fact]
-    public async Task An_offline_chunk_is_not_retried_and_never_reaches_edge()
-    {
-        var phonon = new ScriptedProvider(
-            ScriptedProviderDescriptions.OfflineVoices(
-                (ReadyBook.NarratorVoice, VoiceGender.Female),
-                (ReadyBook.UnknownVoice, VoiceGender.Male),
-                (ReadyBook.TomVoice, VoiceGender.Female),
-                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
-                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
-            (request, settings, cancellation) => throw new TtsFailedException(
-                "The offline voice module exited.",
-                TtsFailureKind.WorkerReported,
-                TtsFailureCategory.ProviderUnavailable),
-            ScriptedProviderDescriptions.Wav);
-        var edge = new ScriptedProvider(
-            ReadyWorkflow.Catalog(),
-            ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2),
-            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
-        ReadyWorkflow ready = ReadyWorkflow.Create(
-            WorkPaths.NewCaseDirectory("fallback-offline"),
-            phonon,
-            requestedConcurrency: 1,
-            extraProviders: [edge],
-            voiceProvider: WavProviderId);
-        var observer = new RunObserver(ready);
-
-        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
-            () => ready.Workflow.StartConversionAsync(CancellationToken.None, observer.Progress));
-
-        Assert.Equal("chunk-000000", failure.ChunkId);
-        Assert.Equal(observer.Roles[0], failure.Role);
-        Assert.Single(phonon.Requests);
-        Assert.Empty(edge.Requests);
-        Assert.Empty(NativeFiles(ready));
+        // The chunk the earlier attempt already voiced with the fallback is part of the resume's
+        // report: a seeded chunk counts by the voice its commit recorded, exactly like a fresh one.
+        // Edge recovered for the resumed run, so no later chunk switches and the seeded one is all.
+        ConversionStatus resumedStatus = resumed.ReadSnapshot().Conversion;
+        Assert.True(seededFallback > 0, "The interrupt must have committed a fallback chunk.");
+        Assert.Equal(seededFallback, resumedStatus.FallbackChunks);
+        Assert.Equal([observer.NarratorRole], resumedStatus.FallbackRoles);
     }
 
     [Fact]
@@ -351,6 +246,63 @@ public sealed class FallbackRunTests
         Assert.Equal(2, edge.Requests.Count);
         Assert.Single(phonon.Requests);
         Assert.Empty(NativeFiles(ready));
+    }
+
+    [Fact]
+    public async Task The_run_reports_the_fallback_chunks_and_the_roles_they_belong_to()
+    {
+        FallbackScenario scenario = await RunFallbackAsync("fallback-report");
+
+        ConversionStatus status = scenario.Ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        Assert.Equal(scenario.NarratorChunks.Length, status.FallbackChunks);
+        Assert.Equal([scenario.Observer.NarratorRole], status.FallbackRoles);
+
+        // The report is a summary, not a read of the work tree: the completed run removed it and
+        // the completed status still names the chunks and the role.
+        Assert.False(Directory.Exists(scenario.Ready.Tree.Root));
+        ConversionStatus settled = scenario.Ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(scenario.NarratorChunks.Length, settled.FallbackChunks);
+        Assert.Equal([scenario.Observer.NarratorRole], settled.FallbackRoles);
+    }
+
+    [Fact]
+    public async Task Cancelling_a_run_while_an_edge_chunk_is_in_flight_never_switches_the_role()
+    {
+        var inFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var edge = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            (_, _, cancellation) =>
+            {
+                inFlight.TrySetResult();
+                // The run signals the running request through its real token, and the provider's
+                // own cancellation is the outcome: it never returns audio the run would commit.
+                cancellation.WaitHandle.WaitOne();
+                cancellation.ThrowIfCancellationRequested();
+                throw new InvalidOperationException("A cancelled request never completes.");
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        ScriptedProvider phonon = FallbackProvider();
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("fallback-cancel"),
+            edge,
+            requestedConcurrency: 1,
+            extraProviders: [phonon]);
+        var observer = new RunObserver(ready);
+
+        Task run = ready.Workflow.StartConversionAsync(CancellationToken.None, observer.Progress);
+        await inFlight.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        ready.Workflow.CancelConversion();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
+
+        // No retry and no replacement: a cancelled chunk is a stopped run, not a failed voice.
+        Assert.Single(edge.Requests);
+        Assert.Empty(phonon.Requests);
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Cancelled, status.Phase);
+        Assert.Equal(0, status.FallbackChunks);
+        Assert.Empty(status.FallbackRoles);
     }
 
     private sealed record FallbackScenario(

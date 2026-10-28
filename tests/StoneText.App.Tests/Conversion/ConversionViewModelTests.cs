@@ -20,7 +20,7 @@ namespace StoneText.App.Tests.Conversion;
 /// failure, and lock notice say exactly what happened; a failed or cancelled attempt keeps its
 /// committed chunks and offers no recovery control.
 /// </summary>
-public sealed class ConversionViewModelTests
+public sealed partial class ConversionViewModelTests
 {
     private static void MarshalInline(Action action) => action();
 
@@ -30,14 +30,19 @@ public sealed class ConversionViewModelTests
         int requestedConcurrency = 2,
         bool assignVoices = true,
         TtsCatalogResult? catalog = null,
-        TtsProviderDescription? description = null)
+        TtsProviderDescription? description = null,
+        IReadOnlyList<ITtsProvider>? extraProviders = null)
     {
         var provider = new ScriptedProvider(
             catalog ?? ReadyWorkflow.Catalog(),
             synthesize ?? ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2),
             description);
         ReadyWorkflow ready = ReadyWorkflow.Create(
-            caseDirectory, provider, requestedConcurrency: requestedConcurrency, assignVoices: assignVoices);
+            caseDirectory,
+            provider,
+            requestedConcurrency: requestedConcurrency,
+            assignVoices: assignVoices,
+            extraProviders: extraProviders);
         var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline);
         return (ready.Workflow, model, provider);
     }

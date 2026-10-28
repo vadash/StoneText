@@ -38,9 +38,28 @@ public sealed partial class BookWorkflow
             string? recoveryPhase,
             RecoveryFinalization? finalization) = request;
         PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+        // The reservations the checkpoint froze: the voices a role switches to once its online
+        // voice failed twice, so a resume never re-derives them from the cast.
+        Dictionary<string, VoiceReference> reserved = snapshot.Assignments
+            .Where(assignment => assignment.Fallback is not null)
+            .ToDictionary(
+                assignment => assignment.Role,
+                assignment => assignment.Fallback!,
+                StringComparer.Ordinal);
+        var tally = new FallbackTally(reserved);
+        // Seeded chunks were committed by an earlier attempt of this book, so a resumed run that
+        // synthesizes nothing still reports the fallback chunks it inherited.
+        foreach (CommittedChunk seeded in seededChunks)
+            tally.Note(seeded);
         lock (_bookGate)
         {
-            _conversionStatus = _conversionStatus with { TotalParts = plan.TotalParts, CompletedParts = 0 };
+            _conversionStatus = _conversionStatus with
+            {
+                TotalParts = plan.TotalParts,
+                CompletedParts = 0,
+                FallbackChunks = tally.Chunks,
+                FallbackRoles = tally.Roles,
+            };
             _conversionSynthesisSettled = !synthesize;
         }
         var recovery = new ConversionRecoveryLedger(
@@ -83,14 +102,9 @@ public sealed partial class BookWorkflow
                     assignment => assignment.Role,
                     assignment => new VoiceReference(assignment.Provider, assignment.VoiceId),
                     StringComparer.Ordinal);
-                // The reservations the checkpoint froze: the voices a role switches to once its
-                // online voice failed twice, so a resume never re-derives them from the cast.
-                var fallbacks = new FallbackPlan(snapshot.Assignments
-                    .Where(assignment => assignment.Fallback is not null)
-                    .ToDictionary(
-                        assignment => assignment.Role,
-                        assignment => assignment.Fallback!,
-                        StringComparer.Ordinal));
+                // The same reservations the tally counts against, so a chunk can only be counted as
+                // fallback for the role whose reservation actually voiced it.
+                var fallbacks = new FallbackPlan(reserved);
                 run = new ConversionRun(
                     _providers,
                     chunks,
@@ -102,7 +116,7 @@ public sealed partial class BookWorkflow
                     _identitySource,
                     runCancellation,
                     committed => OnChunkCommitted(
-                        committed, export, effectiveConcurrency, concurrencyCapped, chunks.Count, progress));
+                        committed, tally, export, effectiveConcurrency, concurrencyCapped, chunks.Count, progress));
             }
 
             if (run is null)
@@ -220,6 +234,7 @@ public sealed partial class BookWorkflow
 
     private void OnChunkCommitted(
         CommittedChunk committed,
+        FallbackTally tally,
         ConversionExportRun export,
         int effectiveConcurrency,
         bool concurrencyCapped,
@@ -229,6 +244,9 @@ public sealed partial class BookWorkflow
         ConversionStatus status;
         lock (_bookGate)
         {
+            // The note and the status it lands in are one step under the gate, so a reader never
+            // sees a fallback count from a different commit than the chunk counter beside it.
+            tally.Note(committed);
             status = _conversionStatus with
             {
                 Phase = ConversionPhase.Synthesizing,
@@ -239,6 +257,8 @@ public sealed partial class BookWorkflow
                 CompletedChunks = _conversionStatus.CompletedChunks + 1,
                 TotalChunks = totalChunks,
                 Failure = null,
+                FallbackChunks = tally.Chunks,
+                FallbackRoles = tally.Roles,
             };
             _conversionStatus = status;
         }
@@ -343,5 +363,29 @@ public sealed partial class BookWorkflow
     {
         lock (_bookGate)
             _conversionStatus = change(_conversionStatus);
+    }
+
+    /// <summary>
+    /// Counts the chunks a role's reserved fallback voice voiced, per role, for the run's status.
+    /// A chunk counts by the voice its commit recorded, so a seeded chunk of a resumed run counts
+    /// exactly like a fresh one, and a chunk voiced by the role's assigned voice never counts.
+    /// </summary>
+    private sealed class FallbackTally(IReadOnlyDictionary<string, VoiceReference> reserved)
+    {
+        private readonly Dictionary<string, int> _chunks = new(StringComparer.Ordinal);
+
+        public int Chunks => _chunks.Values.Sum();
+
+        /// <summary>The role keys with at least one fallback chunk, sorted ordinal for a stable line.</summary>
+        public IReadOnlyList<string> Roles => [.. _chunks.Keys.OrderBy(role => role, StringComparer.Ordinal)];
+
+        public void Note(CommittedChunk committed)
+        {
+            if (committed.Voice is not { } voice
+                || !reserved.TryGetValue(committed.Chunk.Role, out VoiceReference? fallback)
+                || fallback != voice)
+                return;
+            _chunks[committed.Chunk.Role] = _chunks.GetValueOrDefault(committed.Chunk.Role) + 1;
+        }
     }
 }
