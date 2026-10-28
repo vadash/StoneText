@@ -56,6 +56,14 @@
     remedies named), the restore to the wide pool, narrator takeover of an automatically held
     voice (the holder relocates immediately, every other row keeps its voice), and a recast
     that keeps manual choices fixed and repeats identically.
+    MixedProviders (opt-in by name like the other casting scenarios) casts one book across
+    both providers in a single run: the same fixture-staged catalog puts the narrator and one
+    character on the fixture Edge worker while the unknown speaker, that character's partner
+    and both reserved fallback rows take staged Phonon voices, so the conversion produces Edge
+    MP3 and Phonon WAV chunks in one book. It records the staged runtime's ptts --version line
+    and pinned assets, the committed chunk set, every exported Ogg Opus part's probe beside the
+    duration sum of its member chunks, the observed speech and export children's scheduling
+    class and affinity masks against the launch plan, and the network state.
     The worker runs the production offline path (HF_HUB_OFFLINE=1 et al.). Kernel-enforced
     network denial is not provable on this repo layout without elevated traverse grants, so no
     scenario attempts it; the unmet prerequisite is recorded in docs/history.md, "Prerequisite:

@@ -50,13 +50,14 @@
         casting-automatic.epub offline. It needs a publish directory, so the check suite
         loads the capture and never reruns the scenario.
 
-    The remaining six registered scenarios carry no sample because no live recording exists
-    here: BookAnalysis, AnalysisAssets, AnalysisInterrupt, CastingManual and CastingAutomatic
-    each need a publish tree plus a minutes-scale real BookNLP analysis, and EdgePreview
-    additionally needs a reachable live Edge TTS service and an audio render device. They are
-    named in $script:UnprovenScenarios and still run live when those prerequisites exist.
-    Recording one means running the scenario for real, committing the report that run wrote,
-    and deleting the name from that list.
+    The remaining seven registered scenarios carry no sample because no live recording exists
+    here: BookAnalysis, AnalysisAssets, AnalysisInterrupt, CastingManual, CastingAutomatic and
+    MixedProviders each need a publish tree plus a minutes-scale real BookNLP analysis, and
+    EdgePreview additionally needs a reachable live Edge TTS service and an audio render device.
+    The new-registration rule applies to MixedProviders as well: its desktop surface cannot pass
+    until a live run records its report. They are named in $script:UnprovenScenarios and still
+    run live when those prerequisites exist. Recording one means running the scenario for real,
+    committing the report that run wrote, and deleting the name from that list.
 
     Verdict functions live under build/verdicts, one family per file; this loader
     dot-sources every *.ps1 there (sorted by name), so a desktop-free machine can load
@@ -82,6 +83,7 @@ $script:VerdictRegistry = [ordered]@{
     CastingManual      = 'Invoke-CastingManualVerdict'
     CastingAutomatic   = 'Invoke-CastingAutomaticVerdict'
     ConversionRecovery = 'Invoke-ConversionRecoveryVerdict'
+    MixedProviders     = 'Invoke-MixedProvidersVerdict'
 }
 
 # Registered scenarios with no live recording in this environment. They carry no committed
@@ -94,6 +96,7 @@ $script:UnprovenScenarios = @(
     'EdgePreview'
     'CastingManual'
     'CastingAutomatic'
+    'MixedProviders'
 )
 
 <#

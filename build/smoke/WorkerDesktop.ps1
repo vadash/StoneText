@@ -24,7 +24,8 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
             'ReviewRows.ps1',
             'Close.ps1',
             'Casting.ps1',
-            'WorkerFixture.ps1'
+            'WorkerFixture.ps1',
+            'Providers.ps1'
         ))) { . $part }
 
 # Interop.ps1        StoneTextSmoke.DialogNative, StoneTextSmoke.AudioMeter (compiled once)
@@ -45,3 +46,6 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
 #                    Wait-CastingModalClosed, Wait-ReadinessText, Set-RolePreference
 # WorkerFixture.ps1  Set-FixtureMode, Get-FixtureCatalogLogPath, Reset-FixtureCatalogLog,
 #                    Read-FixtureCatalogLog, Wait-CastingRefreshObserved, Invoke-EdgeCatalogProbe
+# Providers.ps1      Get-SmokeSynthesisPlanMasks, Invoke-SmokeBoundedTool,
+#                    Get-SmokeStagedPhononVoiceId, Invoke-SmokePttsVersionProbe,
+#                    Get-SmokeChildObservation, Get-SmokeOpusPartProbe

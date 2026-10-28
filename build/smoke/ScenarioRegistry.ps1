@@ -37,6 +37,7 @@ $script:ScenarioFiles = @(
     'CastingManual.ps1'
     'CastingAutomatic.ps1'
     'ConversionRecovery.ps1'
+    'MixedProviders.ps1'
 )
 
 function Get-SmokeRecordValue {
