@@ -49,15 +49,23 @@
         separate data root 'Däta Røøt 27', with the real bundled BookNLP worker analyzing
         casting-automatic.epub offline. It needs a publish directory, so the check suite
         loads the capture and never reruns the scenario.
+      - MixedProviders: LIVE recording, captured from a passing run in this environment
+        (`-Scenario MixedProviders`, 2026-10-29). The file is the exact
+        scenario-MixedProviders.json that run wrote: the real bundled BookNLP worker analyzed
+        casting-automatic.epub offline, the cast held Edge voices served by the deterministic
+        fixture worker and local Phonon voices from the pinned runtime, and both providers
+        committed chunks that the export joined into two chapter parts. It needs a publish
+        directory, so the check suite loads the capture and never reruns the scenario. Its Edge
+        side is the fixture worker (the live Edge service was not exercised); its analysis and
+        its Phonon synthesis are real.
 
-    The remaining seven registered scenarios carry no sample because no live recording exists
-    here: BookAnalysis, AnalysisAssets, AnalysisInterrupt, CastingManual, CastingAutomatic and
-    MixedProviders each need a publish tree plus a minutes-scale real BookNLP analysis, and
-    EdgePreview additionally needs a reachable live Edge TTS service and an audio render device.
-    The new-registration rule applies to MixedProviders as well: its desktop surface cannot pass
-    until a live run records its report. They are named in $script:UnprovenScenarios and still
-    run live when those prerequisites exist. Recording one means running the scenario for real,
-    committing the report that run wrote, and deleting the name from that list.
+    The remaining six registered scenarios carry no sample because no live recording exists
+    here: BookAnalysis, AnalysisAssets, AnalysisInterrupt, CastingManual and CastingAutomatic
+    each need a publish tree plus a minutes-scale real BookNLP analysis, and EdgePreview
+    additionally needs a reachable live Edge TTS service and an audio render device. They are
+    named in $script:UnprovenScenarios and still run live when those prerequisites exist.
+    Recording one means running the scenario for real, committing the report that run wrote,
+    and deleting the name from that list.
 
     Verdict functions live under build/verdicts, one family per file; this loader
     dot-sources every *.ps1 there (sorted by name), so a desktop-free machine can load
@@ -96,7 +104,6 @@ $script:UnprovenScenarios = @(
     'EdgePreview'
     'CastingManual'
     'CastingAutomatic'
-    'MixedProviders'
 )
 
 <#
@@ -323,6 +330,9 @@ $script:VerdictMutations = [ordered]@{
     ImportInteraction  = @{ Step = 'app-exit'; Field = 'exitCode'; Value = $null; Criterion = 'app-exit.exitCode' }
     BundleRelocation   = @{ Step = 'app-tree'; Field = 'addedFileCount'; Value = 1; Criterion = 'app-tree.addedFileCount' }
     ConversionRecovery = @{ Step = 'work-tree'; Field = 'abandonedTreePresent'; Value = $true; Criterion = 'work-tree.abandonedTreePresent' }
+    # The honesty field: a document that claims the network was exercised cannot pass, because
+    # this scenario's whole offline claim rests on that statement.
+    MixedProviders     = @{ Step = 'network'; Field = 'exercised'; Value = $true; Criterion = 'network.exercised' }
 }
 
 <#

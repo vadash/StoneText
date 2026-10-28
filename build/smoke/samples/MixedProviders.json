@@ -1,0 +1,625 @@
+{
+  "ok": true,
+  "steps": [
+    {
+      "step": "app-exit",
+      "exitCode": 0
+    },
+    {
+      "error": null,
+      "steps": [
+        {
+          "step": "phonon-version",
+          "executablePresent": true,
+          "exitCode": 0,
+          "reportedLine": "ptts 0.5.0",
+          "pinnedLine": "ptts 0.5.0",
+          "modelFileCount": 7,
+          "catalogRowCount": 25,
+          "missingTensorCount": 0,
+          "error": ""
+        },
+        {
+          "step": "import-button-invoked"
+        },
+        {
+          "name": null,
+          "step": "book-invoked"
+        },
+        {
+          "step": "file-dialog-accepted"
+        },
+        {
+          "bookStem": "casting-automatic",
+          "step": "import"
+        },
+        {
+          "workers": "408: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\workers\\booknlp\\worker.py\"",
+          "step": "worker-python-running"
+        },
+        {
+          "step": "review-rows",
+          "count": 2,
+          "names": [
+            "Marcus",
+            "Ella"
+          ]
+        },
+        {
+          "workerGone": true,
+          "step": "analysis-worker-gone"
+        },
+        {
+          "step": "catalog-fresh",
+          "uiVoiceIds": [
+            "en-US-AriaNeural",
+            "en-GB-SoniaNeural",
+            "en-GB-RyanNeural",
+            "NbpkqMVS3CJeq2j8",
+            "NIWIOv5vTi5eRMj8",
+            "vjFyp2BcCyTlUmYb",
+            "4SZHfMpw-p46Ywgs",
+            "bXwrkHhURL1VFJdG",
+            "nGzMHMPAWGaJFHOo",
+            "6PWnV0Nq4wu7RVBT",
+            "GgfEkEJtxZR7gnpy",
+            "uem82D50GRv2Dwma",
+            "y9bQqIDnyxwqK01t",
+            "gDT1nz7Ie36ZhL-C",
+            "m9MxpY6IUGXtWp76",
+            "gfP44RlHwr2kEwk7",
+            "LMDIYE0Oa377Qh6Z",
+            "40QrMVgAxFiUnP9f",
+            "0zLApsZfVLLNaEGl",
+            "_6Aslh2DxfmnRLmP",
+            "qIxlZ7Ei8KvWlyQH",
+            "d9XCyhjo4JhkHF1d",
+            "X6NceqF285Gr04gb",
+            "YyKcxPG7iIgS3jsK",
+            "zUCxzrOrugTSis03",
+            "JOW0vchyswkQUMDS",
+            "dME3IWyZBvmh1n1q",
+            "Zn7g6NxLqXlJb7Qi"
+          ],
+          "readiness": "Not ready: Narrator, Unknown speaker, Marcus, Ella"
+        },
+        {
+          "step": "cast-roles",
+          "characterRoleIds": [
+            "CastingRoleRow:0",
+            "CastingRoleRow:1"
+          ],
+          "characterNames": [
+            "Assign a voice — Marcus",
+            "Assign a voice — Ella"
+          ],
+          "roleRowIds": [
+            "CastingRoleRow:narrator",
+            "CastingRoleRow:fallback-female",
+            "CastingRoleRow:fallback-male",
+            "CastingRoleRow:unknown-speaker",
+            "CastingRoleRow:0",
+            "CastingRoleRow:1"
+          ]
+        },
+        {
+          "step": "narrator-assigned",
+          "assignment": "en-US-AriaNeural (edge)",
+          "voiceId": "en-US-AriaNeural"
+        },
+        {
+          "step": "unknown-assigned",
+          "assignment": "6PWnV0Nq4wu7RVBT (phonon)",
+          "voiceId": "6PWnV0Nq4wu7RVBT"
+        },
+        {
+          "step": "fallback-assigned",
+          "femaleVoiceId": "NbpkqMVS3CJeq2j8",
+          "femaleAssignment": "NbpkqMVS3CJeq2j8 (phonon)",
+          "maleVoiceId": "LMDIYE0Oa377Qh6Z",
+          "maleAssignment": "LMDIYE0Oa377Qh6Z (phonon)",
+          "distinctVoices": true
+        },
+        {
+          "step": "characters-assigned",
+          "firstRoleId": "CastingRoleRow:0",
+          "firstVoiceId": "en-GB-RyanNeural",
+          "firstAssignment": "en-GB-RyanNeural (edge)",
+          "secondRoleId": "CastingRoleRow:1",
+          "secondVoiceId": "X6NceqF285Gr04gb",
+          "secondAssignment": "X6NceqF285Gr04gb (phonon)"
+        },
+        {
+          "readinessText": "The cast is ready.",
+          "step": "cast-ready"
+        },
+        {
+          "step": "conversion-status",
+          "statusText": "Book complete: 2 of 2 chapter parts and both metadata copies saved. The working data was removed; import an EPUB to start another book.",
+          "samples": 10,
+          "conversionId": "1cfd8910-bdf1-480f-99ed-8edf77dc0256",
+          "bookStem": "casting-automatic",
+          "snapshotChunkCount": 23
+        },
+        {
+          "step": "committed-chunks",
+          "conversionId": "1cfd8910-bdf1-480f-99ed-8edf77dc0256",
+          "snapshotChunkCount": 23,
+          "chunks": [
+            {
+              "chunkId": "chunk-000000",
+              "index": 0,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000007",
+              "index": 7,
+              "provider": "phonon",
+              "container": "wav",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 2.32
+            },
+            {
+              "chunkId": "chunk-000012",
+              "index": 12,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000018",
+              "index": 18,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000014",
+              "index": 14,
+              "provider": "phonon",
+              "container": "wav",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 2.48
+            },
+            {
+              "chunkId": "chunk-000008",
+              "index": 8,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000021",
+              "index": 21,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000013",
+              "index": 13,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000022",
+              "index": 22,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000020",
+              "index": 20,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000005",
+              "index": 5,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000004",
+              "index": 4,
+              "provider": "phonon",
+              "container": "wav",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 2.48
+            },
+            {
+              "chunkId": "chunk-000010",
+              "index": 10,
+              "provider": "phonon",
+              "container": "wav",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 2.8
+            },
+            {
+              "chunkId": "chunk-000001",
+              "index": 1,
+              "provider": "phonon",
+              "container": "wav",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 2.4
+            },
+            {
+              "chunkId": "chunk-000002",
+              "index": 2,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000006",
+              "index": 6,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000015",
+              "index": 15,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000017",
+              "index": 17,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000009",
+              "index": 9,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000016",
+              "index": 16,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000011",
+              "index": 11,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            },
+            {
+              "chunkId": "chunk-000019",
+              "index": 19,
+              "provider": "phonon",
+              "container": "wav",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 2.56
+            },
+            {
+              "chunkId": "chunk-000003",
+              "index": 3,
+              "provider": "edge",
+              "container": "mp3",
+              "sampleRate": 24000,
+              "channels": 1,
+              "durationSeconds": 1.512
+            }
+          ],
+          "providers": [
+            "edge",
+            "phonon"
+          ],
+          "containers": [
+            "mp3",
+            "wav"
+          ],
+          "parts": [
+            {
+              "fileName": "000200.opus",
+              "relativePath": "books/casting-automatic--1cfd8910-bdf1-480f-99ed-8edf77dc0256/000200.opus",
+              "chapterOrdinal": 2,
+              "partIndex": 0,
+              "trackNumber": 2,
+              "durationSeconds": 17.1425,
+              "memberChunkIds": [
+                "chunk-000013",
+                "chunk-000014",
+                "chunk-000015",
+                "chunk-000016",
+                "chunk-000017",
+                "chunk-000018",
+                "chunk-000019",
+                "chunk-000020",
+                "chunk-000021",
+                "chunk-000022"
+              ]
+            },
+            {
+              "fileName": "000100.opus",
+              "relativePath": "books/casting-automatic--1cfd8910-bdf1-480f-99ed-8edf77dc0256/000100.opus",
+              "chapterOrdinal": 1,
+              "partIndex": 0,
+              "trackNumber": 1,
+              "durationSeconds": 23.6145,
+              "memberChunkIds": [
+                "chunk-000000",
+                "chunk-000001",
+                "chunk-000002",
+                "chunk-000003",
+                "chunk-000004",
+                "chunk-000005",
+                "chunk-000006",
+                "chunk-000007",
+                "chunk-000008",
+                "chunk-000009",
+                "chunk-000010",
+                "chunk-000011",
+                "chunk-000012"
+              ]
+            }
+          ]
+        },
+        {
+          "step": "export",
+          "bookFolder": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-data\\books\\casting-automatic--1cfd8910-bdf1-480f-99ed-8edf77dc0256",
+          "bookFolderPresent": true,
+          "partFileNames": [
+            "000100.opus",
+            "000200.opus"
+          ],
+          "parts": [
+            {
+              "fileName": "000100.opus",
+              "probeOk": true,
+              "codec": "opus",
+              "container": "ogg",
+              "channels": 1,
+              "sampleRate": 48000,
+              "durationSeconds": 23.6145,
+              "memberChunkIds": [
+                "chunk-000000",
+                "chunk-000001",
+                "chunk-000002",
+                "chunk-000003",
+                "chunk-000004",
+                "chunk-000005",
+                "chunk-000006",
+                "chunk-000007",
+                "chunk-000008",
+                "chunk-000009",
+                "chunk-000010",
+                "chunk-000011",
+                "chunk-000012"
+              ],
+              "error": ""
+            },
+            {
+              "fileName": "000200.opus",
+              "probeOk": true,
+              "codec": "opus",
+              "container": "ogg",
+              "channels": 1,
+              "sampleRate": 48000,
+              "durationSeconds": 17.1425,
+              "memberChunkIds": [
+                "chunk-000013",
+                "chunk-000014",
+                "chunk-000015",
+                "chunk-000016",
+                "chunk-000017",
+                "chunk-000018",
+                "chunk-000019",
+                "chunk-000020",
+                "chunk-000021",
+                "chunk-000022"
+              ],
+              "error": ""
+            }
+          ]
+        },
+        {
+          "step": "children",
+          "hostPriorityClass": "Normal",
+          "appPriorityClass": "Normal",
+          "plannedMasks": [
+            12,
+            48,
+            192,
+            768
+          ],
+          "observed": [
+            {
+              "pid": 11136,
+              "name": "python",
+              "executable": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\edge\\python.exe",
+              "role": "edge-worker",
+              "priorityClass": "BelowNormal",
+              "affinityMask": 0,
+              "commandLine": "\"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\edge\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\workers\\edge\\worker.py\""
+            },
+            {
+              "pid": 16904,
+              "name": "python",
+              "executable": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\edge\\python.exe",
+              "role": "edge-worker",
+              "priorityClass": "BelowNormal",
+              "affinityMask": 0,
+              "commandLine": "\"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\edge\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\workers\\edge\\worker.py\""
+            },
+            {
+              "pid": 6320,
+              "name": "ptts",
+              "executable": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\phonon\\ptts.exe",
+              "role": "ptts",
+              "priorityClass": "BelowNormal",
+              "affinityMask": 12
+            },
+            {
+              "pid": 18452,
+              "name": "ptts",
+              "executable": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\phonon\\ptts.exe",
+              "role": "ptts",
+              "priorityClass": "BelowNormal",
+              "affinityMask": 192
+            },
+            {
+              "pid": 8024,
+              "name": "ffmpeg",
+              "executable": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\ffmpeg\\ffmpeg.exe",
+              "role": "ffmpeg",
+              "priorityClass": "BelowNormal",
+              "affinityMask": 0
+            },
+            {
+              "pid": 9924,
+              "name": "python",
+              "executable": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\edge\\python.exe",
+              "role": "edge-worker",
+              "priorityClass": "BelowNormal",
+              "affinityMask": 0,
+              "commandLine": "\"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\edge\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\workers\\edge\\worker.py\""
+            },
+            {
+              "pid": 16744,
+              "name": "ptts",
+              "executable": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\phonon\\ptts.exe",
+              "role": "ptts",
+              "priorityClass": "BelowNormal",
+              "affinityMask": 48
+            },
+            {
+              "pid": 352,
+              "name": "ptts",
+              "executable": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\phonon\\ptts.exe",
+              "role": "ptts",
+              "priorityClass": "BelowNormal",
+              "affinityMask": 48
+            },
+            {
+              "pid": 17184,
+              "name": "ptts",
+              "executable": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\phonon\\ptts.exe",
+              "role": "ptts",
+              "priorityClass": "BelowNormal",
+              "affinityMask": 12
+            },
+            {
+              "pid": 12780,
+              "name": "ffmpeg",
+              "executable": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\ffmpeg\\ffmpeg.exe",
+              "role": "ffmpeg",
+              "priorityClass": "BelowNormal",
+              "affinityMask": 0
+            },
+            {
+              "pid": 17588,
+              "name": "ptts",
+              "executable": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\phonon\\ptts.exe",
+              "role": "ptts",
+              "priorityClass": "BelowNormal",
+              "affinityMask": 768
+            },
+            {
+              "pid": 6892,
+              "name": "python",
+              "executable": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\edge\\python.exe",
+              "role": "python",
+              "priorityClass": "",
+              "affinityMask": 0,
+              "commandLine": ""
+            },
+            {
+              "pid": 6816,
+              "name": "python",
+              "executable": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\edge\\python.exe",
+              "role": "edge-worker",
+              "priorityClass": "BelowNormal",
+              "affinityMask": 0,
+              "commandLine": "\"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\edge\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\workers\\edge\\worker.py\""
+            },
+            {
+              "pid": 16264,
+              "name": "ffmpeg",
+              "executable": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\mixed-providers-app\\runtime\\ffmpeg\\ffmpeg.exe",
+              "role": "ffmpeg",
+              "priorityClass": "BelowNormal",
+              "affinityMask": 0
+            }
+          ]
+        },
+        {
+          "step": "window-closed"
+        }
+      ],
+      "ok": true,
+      "step": "worker"
+    },
+    {
+      "step": "orphan-workers",
+      "pids": []
+    },
+    {
+      "step": "catalog-staging",
+      "fixtureWorkerPresent": true,
+      "modeFilePresent": true,
+      "mode": "mixed",
+      "synthMode": "synthesize-mp3",
+      "liveServiceExercised": false,
+      "mechanism": "deterministic fixture worker staged over workers/edge/worker.py in this scenario's app copy; the live Edge service and a real service catalog were NOT exercised"
+    },
+    {
+      "step": "network",
+      "exercised": false,
+      "mechanism": "the bundled BookNLP worker runs its production offline path (HF_HUB_OFFLINE=1) and the Edge side is the deterministic fixture worker; kernel network denial was not attempted, so this run proves no service was reached, not that the network was blocked"
+    }
+  ]
+}

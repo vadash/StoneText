@@ -156,7 +156,10 @@ function Invoke-MixedProvidersWorkerFlow {
         Select-RoleRow $MainHwnd $RoleId
         [void](Wait-PickerTitle $MainHwnd $RoleTitle)
         Invoke-CastingRowSelect $MainHwnd $VoiceId
-        return (Wait-RoleAssignment $MainHwnd $RoleId $VoiceId)
+        # The assignment label names the provider after the id, so the wait matches the whole
+        # label; a voice the fixture catalog served is an Edge voice and every other one is local.
+        $provider = if ($edgeVoices -contains $VoiceId) { 'edge' } else { 'phonon' }
+        return (Wait-RoleAssignment $MainHwnd $RoleId "$VoiceId ($provider)")
     }
 
     # The narrator speaks the narration through the fixture Edge worker; the unknown speaker and
@@ -228,10 +231,15 @@ function Invoke-MixedProvidersWorkerFlow {
             if ($poll.status -like 'Exporting chapter parts:*' -or $poll.status -like 'Finalizing the book:*' -or
                 $poll.status -like 'Book finalized:*') {
                 # One FFmpeg encode of a tiny part is short-lived; a short burst is how the export
-                # children are seen rather than missed between two polls.
+                # children are seen rather than missed between two polls. The same burst reads the
+                # record again, because a part exists only between its commit and the cleanup that
+                # removes the work tree before the run reports the book complete.
                 for ($sample = 0; $sample -lt 8; $sample++) {
                     Start-Sleep -Milliseconds 50
                     $null = Get-SmokeChildObservation -AppDir $appDir -Seen $childSeen
+                    foreach ($tree in @(Get-ConversionTree $workParent)) {
+                        Read-ConversionRecord -TreePath $tree.FullName -State $state
+                    }
                 }
             }
             if ($poll.status -like 'Book complete:*') { return $poll.status }
@@ -318,7 +326,10 @@ function Invoke-MixedProvidersWorkerFlow {
     try { $hostPriorityClass = [string](Get-Process -Id $PID).PriorityClass } catch { $hostPriorityClass = '' }
     $appPriorityClass = ''
     try { $appPriorityClass = [string](Get-Process -Id ([int]$job.ProcessId)).PriorityClass } catch { $appPriorityClass = '' }
-    $plannedMasks = @(Get-SmokeSynthesisPlanMasks -AppDir $appDir)
+    # The plan probe hands back its mask list as one object, so a pipeline flattens it; wrapping
+    # the call in @() would record the list inside another array.
+    $plan = Get-SmokeSynthesisPlanMasks -AppDir $appDir
+    $plannedMasks = @($plan | ForEach-Object { [long]$_ })
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
             step              = 'children'
             hostPriorityClass = $hostPriorityClass
