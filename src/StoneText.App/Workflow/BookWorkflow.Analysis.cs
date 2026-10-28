@@ -12,7 +12,14 @@ namespace StoneText.App.Workflow;
 /// <summary>Import, analysis, review edits, and the voice catalog the rest of the workflow reads.</summary>
 public sealed partial class BookWorkflow
 {
-    private CatalogRefreshResult RefreshCatalogCore(CancellationToken cancellation)
+    /// <summary>
+    /// Reads every held provider's catalog and reports what arrived. A successful read replaces the
+    /// held catalog and its per-provider revisions. A failed read changes nothing: the previous
+    /// catalog stays exactly as it was, because the cast is judged by what the catalog says about a
+    /// voice, never by how recently it said it. The failure message is returned for the screen to
+    /// show; no caller branches on it.
+    /// </summary>
+    private CatalogRead RefreshCatalogCore(CancellationToken cancellation)
     {
         if (_providers.Providers.Count == 0)
             throw new InvalidOperationException("No speech provider is wired into the workflow for catalog refresh.");
@@ -44,17 +51,12 @@ public sealed partial class BookWorkflow
                 foreach ((string providerId, string revision) in byProvider)
                     _catalogRevisions[providerId] = revision;
             }
-            return new CatalogRefreshResult(CatalogRefreshOutcome.Fresh, null);
+            return new CatalogRead(fresh, null);
         }
         catch (TtsFailedException failure)
         {
             lock (_bookGate)
-            {
-                if (_catalog is null)
-                    return new CatalogRefreshResult(CatalogRefreshOutcome.Failed, failure.Message);
-                _catalog = _catalog.AsStale();
-            }
-            return new CatalogRefreshResult(CatalogRefreshOutcome.KeptStale, failure.Message);
+                return new CatalogRead(_catalog, failure.Message);
         }
     }
 
@@ -272,10 +274,11 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// Refreshes the voice catalog through the provider; the same Catalog operation every time.
-    /// On an outage the last success stays current and is stale-marked; with no prior success the
-    /// failure is reported without a catalog.
+    /// On a failure the last catalog the workflow holds stays exactly as it was, and the failure
+    /// message comes back beside it, because a cast is judged by what the catalog says, not by how
+    /// recently it said it.
     /// </summary>
-    public CatalogRefreshResult RefreshCatalog(CancellationToken cancellation)
+    public CatalogRead RefreshCatalog(CancellationToken cancellation)
     {
         RequireConversionUnlocked("Refreshing the voice catalog");
         return RefreshCatalogCore(cancellation);

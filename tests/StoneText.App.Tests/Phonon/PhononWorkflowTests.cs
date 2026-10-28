@@ -97,12 +97,15 @@ public sealed class PhononWorkflowTests
     /// </summary>
     private static ReadyWorkflow Create(string caseDirectory, int declaredSamples)
     {
+        // The two fallback rows only accept a gendered offline voice, so the fixture catalog
+        // carries real genders instead of the generic unknown ones.
         var provider = new ScriptedProvider(
-            ConversionTestSupport.CatalogForProvider(
-                ScriptedProviderDescriptions.WavProviderId,
-                ReadyBook.NarratorVoice,
-                ReadyBook.UnknownVoice,
-                ReadyBook.TomVoice),
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Male),
+                (ReadyBook.TomVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
             ScriptedProvider.WavWriting(ConversionTestSupport.WavFrames(2400), declaredSamples),
             ScriptedProviderDescriptions.Wav);
         return ReadyWorkflow.Create(

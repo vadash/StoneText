@@ -91,11 +91,12 @@ public sealed class SynthesisLaneTests
         var threeArrived = new CountdownEvent(3);
         int calls = 0;
         var provider = new ScriptedProvider(
-            ConversionTestSupport.CatalogForProvider(
-                ScriptedProviderDescriptions.WavProviderId,
-                ReadyBook.NarratorVoice,
-                ReadyBook.UnknownVoice,
-                ReadyBook.TomVoice),
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Male),
+                (ReadyBook.TomVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
             (request, settings, cancellation) =>
             {
                 if (Interlocked.Increment(ref calls) <= 3)
@@ -203,7 +204,10 @@ public sealed class SynthesisLaneTests
         return (ready, edge, phonon);
     }
 
-    /// <summary>Every voice of both scripted providers, because the cast names one of each.</summary>
+    /// <summary>
+    /// Every voice of both scripted providers, because the cast names one of each, plus the two
+    /// gendered offline voices the fixed fallback rows reserve.
+    /// </summary>
     private static TtsCatalogResult CombinedCatalog()
     {
         string[] voices = [ReadyBook.NarratorVoice, ReadyBook.UnknownVoice, ReadyBook.TomVoice];
@@ -211,6 +215,7 @@ public sealed class SynthesisLaneTests
             [
                 .. ConversionTestSupport.CatalogForProvider(EdgeProvider.ProviderId, voices).Records,
                 .. ConversionTestSupport.CatalogForProvider(ScriptedProviderDescriptions.WavProviderId, voices).Records,
+                .. ScriptedProviderDescriptions.FallbackVoices().Records,
             ],
             "fixture-catalog-1",
             DateTimeOffset.UnixEpoch);

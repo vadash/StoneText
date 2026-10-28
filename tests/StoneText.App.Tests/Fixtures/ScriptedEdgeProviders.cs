@@ -50,7 +50,61 @@ internal static class ScriptedProviderDescriptions
 
     public const string WavProviderId = "phonon";
 
+    /// <summary>The two gendered offline voices the fixed fallback rows reserve.</summary>
+    public const string FemaleFallbackVoice = "fallback-female";
+
+    public const string MaleFallbackVoice = "fallback-male";
+
     public static readonly TtsAudioFormat WavFormat = new("wav", sampleRateHz: 24000, channels: 1, bitsPerSample: 16);
+
+    /// <summary>
+    /// The two fallback voices the fixed rows reserve, with the genders those rows need. A casting
+    /// test that wants the fallback reservation proved needs the real metadata gender, which the
+    /// generic catalog helpers never carry.
+    /// </summary>
+    public static TtsCatalogResult FallbackVoices() => new(
+        [
+            FallbackRecord(FemaleFallbackVoice, VoiceGender.Female),
+            FallbackRecord(MaleFallbackVoice, VoiceGender.Male),
+        ],
+        "fixture-catalog-1",
+        DateTimeOffset.UnixEpoch);
+
+    /// <summary>
+    /// The offline provider a casting test binds: it publishes the two fallback voices, or the
+    /// voices the caller names, and refuses to synthesize, because a casting test stops at the
+    /// cast.
+    /// </summary>
+    public static ScriptedProvider OfflineCastingProvider(TtsCatalogResult? catalog = null) => new(
+        catalog ?? FallbackVoices(),
+        (TtsSynthesisRequest _, TtsSynthesisSettings _, CancellationToken _) =>
+            throw new NotSupportedException("A casting test never synthesizes."),
+        Wav);
+
+    /// <summary>A catalog of offline voices with the genders a two-provider cast needs.</summary>
+    public static TtsCatalogResult OfflineVoices(params (string VoiceId, VoiceGender Gender)[] voices) => new(
+        [.. voices.Select(voice => FallbackRecord(voice.VoiceId, voice.Gender))],
+        "fixture-catalog-1",
+        DateTimeOffset.UnixEpoch);
+
+    private static VoiceCatalogRecord FallbackRecord(string voiceId, VoiceGender gender) => new(
+        new VoiceReference(WavProviderId, voiceId),
+        BuiltIn: true,
+        voiceId,
+        Description: null,
+        gender,
+        VoiceAccent.Us,
+        SourceRevision: "fixture-catalog-1",
+        Available: true,
+        ProblemReason: null);
+
+    /// <summary>
+    /// The registry a casting test binds: the provider under test plus the offline provider that
+    /// publishes the two fallback voices. The fallback rows are speaking roles, so a casting
+    /// test that needs them assigned needs that provider wired.
+    /// </summary>
+    public static TtsProviderRegistry CastingRegistry(ITtsProvider online) =>
+        new(online, OfflineCastingProvider());
 }
 
 /// <summary>A provider whose catalog fails and which records any synthesis request it receives.</summary>

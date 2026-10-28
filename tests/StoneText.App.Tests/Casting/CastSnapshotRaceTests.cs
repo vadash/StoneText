@@ -34,7 +34,7 @@ public sealed class CastSnapshotRaceTests
 
     /// <summary>
     /// The deterministic half of the proof, with no timing in it: a snapshot taken before the book
-    /// completes keeps answering for its own three roles after the completion cleared the workflow.
+    /// completes keeps answering for its own five roles after the completion cleared the workflow.
     /// The pre-fix screen asked the workflow per row instead, and that lookup refuses a role the
     /// cleared book no longer has — every time, not intermittently.
     /// </summary>
@@ -46,7 +46,8 @@ public sealed class CastSnapshotRaceTests
 
         CastSnapshot before = ready.Workflow.ReadSnapshot().Cast;
         Assert.Equal(
-            [CastRoleKind.Narrator, CastRoleKind.UnknownSpeaker, CastRoleKind.Character],
+            [CastRoleKind.Narrator, CastRoleKind.FallbackFemale, CastRoleKind.FallbackMale,
+                CastRoleKind.UnknownSpeaker, CastRoleKind.Character],
             before.Roles.Select(role => role.Kind).ToArray());
         Assert.True(before.Readiness.Complete);
         Assert.All(before.Roles, role => Assert.NotNull(before.StateOf(role)?.Assignment));
@@ -56,13 +57,13 @@ public sealed class CastSnapshotRaceTests
         // The book is complete and its cast is gone from the workflow.
         Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
         Assert.Null(ready.Workflow.ReadSnapshot().Analysis);
-        Assert.Equal(2, ready.Workflow.ReadSnapshot().Cast.Roles.Count);
+        Assert.Equal(4, ready.Workflow.ReadSnapshot().Cast.Roles.Count);
 
         // The hazard the snapshot closes, stated as the workflow's own contract: the role the
         // earlier list named is no longer a current role, so a freshly read snapshot cannot
         // resolve it. A per-row re-read of the workflow could hit exactly this while a
         // conversion cleared the cast on its own thread.
-        CastRole vanished = before.Roles[2];
+        CastRole vanished = before.Roles[4];
         Assert.Equal(CastRoleKind.Character, vanished.Kind);
         Assert.DoesNotContain(ready.Workflow.ReadSnapshot().Cast.Roles, role => role.RoleKey == vanished.RoleKey);
         Assert.Null(ready.Workflow.ReadSnapshot().Cast.StateOf(vanished));
@@ -84,7 +85,7 @@ public sealed class CastSnapshotRaceTests
         // The freshly taken snapshot describes the cleared book just as coherently.
         CastSnapshot after = ready.Workflow.ReadSnapshot().Cast;
         AssertCoherent(after);
-        Assert.Equal(2, after.Roles.Count);
+        Assert.Equal(4, after.Roles.Count);
         Assert.All(after.RoleStates, state => Assert.Null(state.Assignment));
         Assert.Equal(0, after.PendingAutoCastCount);
     }
@@ -133,10 +134,10 @@ public sealed class CastSnapshotRaceTests
         };
 
         reader.Start();
-        // The ready book's cast is the narrator, the unknown speaker, and its one character, so
-        // the first read proves the reader is racing a live cast rather than an empty one.
+        // The ready book's cast is the four fixed rows and its one character, so the first read
+        // proves the reader is racing a live cast rather than an empty one.
         int firstRoles = await firstRead.Task.WaitAsync(TimeSpan.FromSeconds(30));
-        Assert.Equal(3, firstRoles);
+        Assert.Equal(5, firstRoles);
 
         try
         {
@@ -162,13 +163,18 @@ public sealed class CastSnapshotRaceTests
         CastSnapshot after = ready.Workflow.ReadSnapshot().Cast;
         AssertCoherent(after);
         Assert.Equal(
-            [(CastRoleKind.Narrator, (string?)null), (CastRoleKind.UnknownSpeaker, (string?)null)],
+            [
+                (CastRoleKind.Narrator, (string?)null),
+                (CastRoleKind.FallbackFemale, (string?)null),
+                (CastRoleKind.FallbackMale, (string?)null),
+                (CastRoleKind.UnknownSpeaker, (string?)null),
+            ],
             after.Roles.Select(role => (role.Kind, role.CharacterId)).ToArray());
         Assert.All(after.RoleStates, state => Assert.Null(state.Assignment));
         Assert.Equal(0, after.PendingAutoCastCount);
         Assert.Null(after.Catalog);
-        // The screen followed the same clear: the two speaking roles remain and hold no voice.
-        Assert.Equal(2, model.Casting.RoleRows.Count);
+        // The screen followed the same clear: the four fixed rows remain and hold no voice.
+        Assert.Equal(4, model.Casting.RoleRows.Count);
         Assert.All(model.Casting.RoleRows, row => Assert.Equal("not chosen", row.AssignmentText));
     }
 

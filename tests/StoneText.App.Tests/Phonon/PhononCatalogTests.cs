@@ -10,7 +10,8 @@ namespace StoneText.App.Tests.Phonon;
 /// The catalogue is a pinned local JSONL file: only English rows that name a gender become
 /// voices, the accent comes from the locale, and a persona row (no gender, locale
 /// "characters") never does, because it is not a voice a book role can be cast to. A local
-/// catalogue cannot go stale, so it never reports staleness and never asks the network.
+/// catalogue has no upstream that could have moved, so a read is the file itself and never a
+/// freshness verdict.
 /// </summary>
 public sealed class PhononCatalogTests
 {
@@ -56,16 +57,16 @@ public sealed class PhononCatalogTests
     }
 
     [Fact]
-    public void A_local_catalogue_never_reports_staleness()
+    public void A_second_read_of_the_same_file_agrees_with_the_first()
     {
         string path = WriteCatalog(Row("us-female", "en", "en-us", "female"));
 
         TtsCatalogResult first = PhononCatalog.Read(path, SourceRevision);
         TtsCatalogResult second = PhononCatalog.Read(path, SourceRevision);
 
-        Assert.False(first.IsStale);
-        Assert.False(second.IsStale);
+        Assert.Equal(first.Records, second.Records);
         Assert.Equal(SourceRevision, first.SourceRevision);
+        Assert.Equal(SourceRevision, second.SourceRevision);
         Assert.Equal(File.GetLastWriteTimeUtc(path), first.RetrievedAt.UtcDateTime);
     }
 
@@ -77,7 +78,6 @@ public sealed class PhononCatalogTests
         TtsCatalogResult catalog = PhononCatalog.Read(path, SourceRevision);
 
         Assert.Empty(catalog.Records);
-        Assert.False(catalog.IsStale);
         Assert.Equal(SourceRevision, catalog.SourceRevision);
     }
 

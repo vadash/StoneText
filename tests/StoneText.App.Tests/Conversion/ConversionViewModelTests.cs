@@ -298,9 +298,18 @@ public sealed class ConversionViewModelTests
         Task run = model.StartConversionAsync();
         await bothRequestsEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
-        Assert.Equal(5, workflow.ReadSnapshot().Conversion.RequestedConcurrency);
+        ConversionStatus status = workflow.ReadSnapshot().Conversion;
+        Assert.Equal(5, status.RequestedConcurrency);
+        // The capped width the run reports is the sum of the participating lanes: the Edge lane
+        // every speaking role synthesizes through, plus the offline lane the fixed fallback rows
+        // hold. The stage line must name that number, the configured one, and that it was capped.
+        Assert.Equal(
+            ScriptedProviderDescriptions.Edge.UsableConcurrency + ScriptedProviderDescriptions.Wav.UsableConcurrency,
+            status.EffectiveConcurrency);
+        Assert.True(status.ConcurrencyCapped);
         Assert.Contains(
-            "2 synthesis request(s) in parallel (configured 5, capped at 2).",
+            $"{status.EffectiveConcurrency} synthesis request(s) in parallel "
+            + $"(configured {status.RequestedConcurrency}, capped at {status.EffectiveConcurrency}).",
             model.ConversionStageText,
             StringComparison.Ordinal);
 
@@ -366,10 +375,13 @@ public sealed class ConversionViewModelTests
         Assert.Equal(8, workflow.ReadSnapshot().Conversion.CompletedChunks);
         Assert.Equal(6, provider.Requests.Count);
         // The finished book's surfaces are cleared with its working data: the chapter rows and the
-        // review are gone, and only the two book-independent roles remain.
+        // review are gone, and only the four fixed roles remain.
         Assert.Empty(model.Rows);
         Assert.Empty(model.ReviewRows);
-        Assert.Equal(2, model.Casting.RoleRows.Count);
+        Assert.Equal(
+            [CastRoleKind.Narrator, CastRoleKind.FallbackFemale, CastRoleKind.FallbackMale, CastRoleKind.UnknownSpeaker],
+            model.Casting.RoleRows.Select(row => row.Role.Kind).ToArray());
+        Assert.All(model.Casting.RoleRows, row => Assert.Null(row.Role.CharacterId));
         Assert.False(model.IsRecoveryOffered);
         Assert.False(model.IsBookLocked);
         Assert.Equal("", model.RecoveryNoticeText);

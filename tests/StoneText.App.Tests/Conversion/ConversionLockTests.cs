@@ -47,7 +47,7 @@ public sealed class ConversionLockTests
         // Nothing moved: the review, the cast order, the assignments, and the accent selection are
         // exactly the frozen state, and the reads stay available to the UI.
         Assert.Same(analysis, workflow.ReadSnapshot().Analysis);
-        Assert.Equal(["narrator", "unknown-speaker", "1"], RoleKeys(workflow));
+        Assert.Equal(["narrator", "fallback-female", "fallback-male", "unknown-speaker", "1"], RoleKeys(workflow));
         Assert.Equal(narratorVoice, workflow.ReadSnapshot().Cast.StateOf(narrator)?.Assignment!.Voice);
         Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
         Assert.True(workflow.ReadSnapshot().Cast.Accents.Us);
@@ -95,6 +95,8 @@ public sealed class ConversionLockTests
         workflow.ReadSnapshot().Cast.Roles.Select(role => role.CharacterId ?? (role.Kind switch
         {
             CastRoleKind.Narrator => "narrator",
+            CastRoleKind.FallbackFemale => "fallback-female",
+            CastRoleKind.FallbackMale => "fallback-male",
             _ => "unknown-speaker",
         })).ToArray();
 }

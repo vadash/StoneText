@@ -69,19 +69,14 @@ public sealed class TtsFailedException(string message, TtsFailureKind kind, TtsF
 }
 
 /// <summary>
-/// One catalog retrieval: the normalized records, the source revision they came from, the
-/// retrieval time, and the caller-side stale flag. During an outage the caller keeps the last
-/// success marked stale; staleness never establishes online availability.
+/// One catalog retrieval: the normalized records, the source revision they came from, and the
+/// retrieval time. Freshness is deliberately absent — a catalog is a statement about which voices
+/// exist, and the cast reads it as such however old it is.
 /// </summary>
 public sealed record TtsCatalogResult(
     IReadOnlyList<VoiceCatalogRecord> Records,
     string SourceRevision,
-    DateTimeOffset RetrievedAt,
-    bool IsStale = false)
-{
-    /// <summary>Marks this catalog as stale after a refresh outage; records are unchanged.</summary>
-    public TtsCatalogResult AsStale() => this with { IsStale = true };
-}
+    DateTimeOffset RetrievedAt);
 
 /// <summary>
 /// One provider's native audio format: the container it writes, the sample rate and channel count

@@ -129,12 +129,21 @@ public sealed class FinalizationWorkflowTests
         Assert.Equal(1, character.GetProperty("passage_count").GetInt32());
 
         JsonElement[] assignments = root.GetProperty("assignments").EnumerateArray().ToArray();
-        Assert.Equal(3, assignments.Length);
+        // Every cast row is exported, the two fixed fallback rows included: they hold the offline
+        // provider's gendered voices, every other row holds an Edge voice.
+        Assert.Equal(
+            ["narrator", "fallback-female", "fallback-male", "unknown-speaker", "1"],
+            assignments.Select(assignment => assignment.GetProperty("role").GetString()!).ToArray());
+        Assert.Equal(
+            [EdgeProvider.ProviderId, ScriptedProviderDescriptions.WavProviderId,
+                ScriptedProviderDescriptions.WavProviderId, EdgeProvider.ProviderId, EdgeProvider.ProviderId],
+            assignments.Select(assignment => assignment.GetProperty("provider").GetString()!).ToArray());
         Assert.All(assignments, assignment =>
-        {
-            Assert.Equal(EdgeProvider.ProviderId, assignment.GetProperty("provider").GetString());
-            Assert.Equal("manual", assignment.GetProperty("provenance").GetString());
-        });
+            Assert.Equal("manual", assignment.GetProperty("provenance").GetString()));
+        Assert.Equal(
+            [ReadyBook.NarratorVoice, ScriptedProviderDescriptions.FemaleFallbackVoice,
+                ScriptedProviderDescriptions.MaleFallbackVoice, ReadyBook.UnknownVoice, ReadyBook.TomVoice],
+            assignments.Select(assignment => assignment.GetProperty("voice_id").GetString()!).ToArray());
         JsonElement narrator = assignments.Single(
             assignment => assignment.GetProperty("role").GetString() == "narrator");
         Assert.Equal(ReadyBook.NarratorVoice, narrator.GetProperty("voice_id").GetString());

@@ -48,23 +48,46 @@ public sealed partial class BookWorkflow
     }
 
     /// <summary>
-    /// Records the manual voice assignment for one role. A voice reserved by another role is
-    /// refused without any state change, and a role that is not a current cast role is refused.
-    /// A successful assignment takes over the voice from every automatic holder: exactly the
+    /// Records the manual voice assignment for one role. A role that is not a current cast role is
+    /// refused, and so is a voice the cast cannot offer: one a fallback role holds, and anything
+    /// that is not a fallback role's own gender-matched offline voice when the role taking it is a
+    /// fallback. A successful assignment takes the voice from a role that held it manually — that
+    /// role becomes unassigned and reads as such, because the user picked the voice for this role
+    /// and a saved choice never silently relocates. Automatic holders are different: exactly the
     /// affected automatic characters are relocated in the deterministic processing order by the
-    /// same five-step precedence against the state as it now stands (the taken voice is reserved
-    /// and no longer offered), or they are marked visibly unassigned with a reason when no
-    /// eligible voice exists. The user's new choice and every unaffected assignment never move.
+    /// same precedence against the state as it now stands, or they are marked visibly unassigned
+    /// with a reason when no eligible voice exists. The user's new choice and every unaffected
+    /// assignment never move.
     /// </summary>
     public void AssignVoice(CastRole role, VoiceReference voice)
     {
         RequireConversionUnlocked("Assigning a voice");
         lock (_bookGate)
         {
-            RequireRole(role);
-            if (IsVoiceReservedCore(voice, role, CastRolesCore(_analysis)))
+            IReadOnlyList<CastRole> roles = CastRolesCore(_analysis);
+            RequireRole(role, roles);
+            CastRole? holder = HolderOfCore(voice, roles);
+            if (holder is { Kind: CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale }
+                && holder.RoleKey != role.RoleKey)
+            {
                 throw new ArgumentException(
-                    $"The voice {voice.Provider}/{voice.VoiceId} is a reserved voice of another role.", nameof(voice));
+                    $"The voice {voice.Provider}/{voice.VoiceId} is reserved as the {holder.DisplayName} fallback.",
+                    nameof(voice));
+            }
+            if (IsFallbackRole(role) && !IsFallbackVoiceCore(role.Kind, voice))
+            {
+                throw new ArgumentException(
+                    $"The {role.DisplayName} fallback only holds a Phonon {FallbackGenderName(role.Kind)} voice.",
+                    nameof(voice));
+            }
+
+            // A manual holder loses the voice rather than being moved: taking a voice is a user
+            // decision about this role, and relocating another user's choice would rewrite it.
+            if (holder is not null && holder.RoleKey != role.RoleKey)
+            {
+                _assignments.Remove(holder.RoleKey);
+                _castingNotes.Remove(holder.RoleKey);
+            }
             _assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
             _castingNotes.Remove(role.RoleKey);
             RepairAutomaticHoldersOf(voice);
@@ -212,16 +235,17 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// The readiness gate over an already-taken role list and catalog: complete only when every
-    /// role holds an assignment that is available in the current non-stale catalog and pairwise
-    /// distinct. Problems name exactly the deficient roles, one each, in cast order; a conflict
-    /// outranks an availability problem, because either way the role needs a new voice.
-    /// Distinctness is re-checked here independently of the AssignVoice guard, so a stored
-    /// duplicate can never read as ready. Called with the book gate held, over the very role list
-    /// the snapshot returns.
+    /// role holds an assignment the catalog lists as available and no two roles hold the same
+    /// voice. Problems name exactly the deficient roles, one each, in cast order; a conflict
+    /// outranks an availability problem, because either way the role needs a new voice. The
+    /// catalog's age is never consulted: a role whose voice the catalog still lists is ready
+    /// whether that catalog arrived a minute or a month ago, and only a voice the catalog no
+    /// longer carries blocks. Distinctness is re-checked here independently of the assignment
+    /// guard, so a stored duplicate can never read as ready. Called with the book gate held, over
+    /// the very role list the snapshot returns.
     /// </summary>
     private CastReadiness ReadinessCore(IReadOnlyList<CastRole> roles, TtsCatalogResult? catalog)
     {
-        bool availabilityVerified = catalog is { IsStale: false };
         var problemByRole = new Dictionary<string, CastRoleProblem>();
         var assigned = new List<(CastRole Role, VoiceReference Voice)>();
         foreach (CastRole role in roles)
@@ -250,14 +274,7 @@ public sealed partial class BookWorkflow
         {
             if (problemByRole.ContainsKey(role.RoleKey))
                 continue;
-            if (!availabilityVerified)
-            {
-                problemByRole[role.RoleKey] = new CastRoleProblem(
-                    role, CastProblemKind.AvailabilityUnverified,
-                    $"{voice.VoiceId} could not be checked against a current voice catalog.");
-                continue;
-            }
-            VoiceCatalogRecord? record = catalog!.Records
+            VoiceCatalogRecord? record = catalog?.Records
                 .FirstOrDefault(candidate => candidate.Reference == voice);
             if (record is null)
             {
@@ -286,6 +303,8 @@ public sealed partial class BookWorkflow
         var roles = new List<CastRole>
         {
             new(CastRoleKind.Narrator, null, "Narrator", 0, null),
+            new(CastRoleKind.FallbackFemale, null, "Edge fallback female", 0, null),
+            new(CastRoleKind.FallbackMale, null, "Edge fallback male", 0, null),
             new(CastRoleKind.UnknownSpeaker, null, "Unknown speaker", 0, null),
         };
         if (analysis is not null)
@@ -309,12 +328,34 @@ public sealed partial class BookWorkflow
             : roles.Count(role => role.Kind == CastRoleKind.Character
                 && AssignmentOrNull(role) is not { Provenance: VoiceProvenance.Manual });
 
-    private bool IsVoiceReservedCore(VoiceReference voice, CastRole forRole, IReadOnlyList<CastRole> roles)
+    /// <summary>
+    /// The role that currently holds the voice, or null when no role does. Whoever asks — the
+    /// assignment guard or the picker's strike-through — reads this one answer, so no two parts of
+    /// the cast can disagree about who owns a voice.
+    /// </summary>
+    private CastRole? HolderOfCore(VoiceReference voice, IReadOnlyList<CastRole> roles) =>
+        roles.FirstOrDefault(role => AssignmentOrNull(role)?.Voice == voice);
+
+    internal static bool IsFallbackRole(CastRole role) =>
+        role.Kind is CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale;
+
+    private static string FallbackGenderName(CastRoleKind kind) =>
+        kind == CastRoleKind.FallbackFemale ? "female" : "male";
+
+    /// <summary>
+    /// Whether this fallback role may hold the voice: an offline voice whose catalog record names
+    /// the same gender. The offline provider is the one that needs no network — Phonon today — so
+    /// the fallback works exactly when Edge cannot be reached. A voice with no catalog record, a
+    /// network provider's voice, and a record whose gender is unknown all fail, because none of
+    /// them can voice the chunks this row exists for.
+    /// </summary>
+    private bool IsFallbackVoiceCore(CastRoleKind kind, VoiceReference voice)
     {
-        RequireRole(forRole, roles);
-        return roles.Any(other => other.RoleKey != forRole.RoleKey
-            && AssignmentOrNull(other) is { Provenance: VoiceProvenance.Manual } manual
-            && manual.Voice == voice);
+        VoiceGender gender = kind == CastRoleKind.FallbackFemale ? VoiceGender.Female : VoiceGender.Male;
+        if (_catalog?.Records.FirstOrDefault(record => record.Reference == voice) is not { } record)
+            return false;
+        return record.Gender == gender
+            && _providers.Description(voice.Provider) is { OnlineRequired: false };
     }
 
     private CastAssignment? AssignmentOrNull(CastRole role) =>

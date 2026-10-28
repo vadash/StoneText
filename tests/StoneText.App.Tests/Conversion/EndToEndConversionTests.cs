@@ -65,8 +65,19 @@ public sealed class EndToEndConversionTests
         using (JsonDocument snapshot = JsonDocument.Parse(snapshotAtFinalized!))
         {
             Assert.Equal(8, snapshot.RootElement.GetProperty("chunks").GetArrayLength());
+            // The Edge worker bundle names the revision the Edge section froze, and the book-wide
+            // package revision is the distinct join of the participating sections' revisions — the
+            // offline provider the fallback rows use contributes its own.
+            JsonElement[] sections = [.. snapshot.RootElement
+                .GetProperty("synthesis").GetProperty("providers").EnumerateArray()];
+            JsonElement edge = sections.Single(
+                section => section.GetProperty("provider_id").GetString() == EdgeProvider.ProviderId);
+            Assert.Equal("fixture-edge-tts 1.0", edge.GetProperty("package_revision").GetString());
             Assert.Equal(
-                "fixture-edge-tts 1.0",
+                string.Join(
+                    "+",
+                    sections.Select(section => section.GetProperty("package_revision").GetString()!)
+                        .Distinct(StringComparer.Ordinal)),
                 snapshot.RootElement.GetProperty("revisions").GetProperty("package").GetString());
         }
         Assert.Equal(8, partsAtFinalized!.Length);

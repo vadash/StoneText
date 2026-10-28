@@ -14,11 +14,12 @@ namespace StoneText.App.Tests.Casting;
 
 /// <summary>
 /// The cast state at the public BookWorkflow seam over the real fixture workers: the ordered
-/// cast roles (narrator, unknown speaker, then the ranked characters), manual voice assignments
-/// as provider-qualified references with manual provenance, reserved-voice rejection, the
-/// readiness gate against the current non-stale catalog, retention across stale and
-/// voice-disappeared catalogs, evidence-suggestion preferences that edits never rewrite, and
-/// the fresh-import reset.
+/// cast roles (narrator, the two Edge fallback rows, the unknown speaker, then the ranked
+/// characters), manual voice assignments as provider-qualified references with manual
+/// provenance, the fallback reservation and its gendered offline voice rule, the readiness gate
+/// over the current catalog, retention when a refresh fails or a voice disappears, the manual
+/// takeover that leaves the earlier holder visibly unassigned, evidence-suggestion preferences
+/// that edits never rewrite, and the fresh-import reset.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class CastStateTests
@@ -32,6 +33,10 @@ public sealed class CastStateTests
 
     private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");
     private static readonly VoiceReference Ryan = new("edge", "en-GB-RyanNeural");
+    private static readonly VoiceReference FemaleFallback =
+        new(ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.FemaleFallbackVoice);
+    private static readonly VoiceReference MaleFallback =
+        new(ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.MaleFallbackVoice);
 
     /// <summary>Canned fixture operations finish in about a second; tight IPC budgets turn any
     /// wedged worker into a fast typed failure naming the worker's own stderr instead of a hang.</summary>
@@ -99,18 +104,39 @@ public sealed class CastStateTests
     private static CastRole Role(BookWorkflow workflow, string characterId) =>
         workflow.ReadSnapshot().Cast.Roles.Single(role => role.CharacterId == characterId);
 
+    private static CastRole FixedRole(BookWorkflow workflow, CastRoleKind kind) =>
+        workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == kind);
+
+    /// <summary>
+    /// A book whose cast is complete: the narrator and unknown speaker on Edge voices, each
+    /// fallback row on its own gendered offline voice, and every character on the voice the test
+    /// names. Used by the tests that care about a state other than assignment.
+    /// </summary>
+    private static void AssignCompleteCast(BookWorkflow workflow, params (string CharacterId, VoiceReference Voice)[] characters)
+    {
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), Ryan);
+        foreach ((string characterId, VoiceReference voice) in characters)
+            workflow.AssignVoice(Role(workflow, characterId), voice);
+    }
+
     [Fact]
-    public void Cast_roles_are_narrator_unknown_speaker_then_ranked_characters()
+    public void Cast_roles_lead_with_the_four_fixed_rows_then_ranked_characters()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-role-order");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, RankingEpub(caseDirectory), "booknlp_output_ranking");
 
-        // Counts descend (4, 2, 2, 2); the equal counts break numerically (8, 23, 31), never
-        // lexicographically. The narrator and unknown speaker lead, separated from characters.
+        // The four fixed rows lead in a fixed order, then the characters descend by passage
+        // count (4, 2, 2, 2); the equal counts break numerically (8, 23, 31), never
+        // lexicographically.
         Assert.Equal(
             [
                 (CastRoleKind.Narrator, null, "Narrator", 0),
+                (CastRoleKind.FallbackFemale, null, "Edge fallback female", 0),
+                (CastRoleKind.FallbackMale, null, "Edge fallback male", 0),
                 (CastRoleKind.UnknownSpeaker, null, "Unknown speaker", 0),
                 (CastRoleKind.Character, "5", "Zoë", 4),
                 (CastRoleKind.Character, "8", "Annamary", 2),
@@ -120,9 +146,8 @@ public sealed class CastStateTests
             workflow.ReadSnapshot().Cast.Roles.Select(role =>
                 (role.Kind, role.CharacterId, role.DisplayName, role.PassageCount)).ToArray());
         // Casting preference is a characters-only concept.
-        Assert.Null(workflow.ReadSnapshot().Cast.Roles[0].Preference);
-        Assert.Null(workflow.ReadSnapshot().Cast.Roles[1].Preference);
-        Assert.All(workflow.ReadSnapshot().Cast.Roles.Skip(2), role => Assert.NotNull(role.Preference));
+        Assert.All(workflow.ReadSnapshot().Cast.Roles.Take(4), role => Assert.Null(role.Preference));
+        Assert.All(workflow.ReadSnapshot().Cast.Roles.Skip(4), role => Assert.NotNull(role.Preference));
     }
 
     [Fact]
@@ -142,17 +167,19 @@ public sealed class CastStateTests
     }
 
     [Fact]
-    public void Empty_readiness_names_narrator_unknown_speaker_and_every_character()
+    public void Empty_readiness_names_every_fixed_row_and_every_character()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-readiness-empty");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge");
 
         Assert.False(workflow.ReadSnapshot().Cast.Readiness.Complete);
-        // Numeric tie-break (2, 2, 2) orders Tom, Anna, Annamary after the built-in roles.
+        // Numeric tie-break (2, 2, 2) orders Tom, Anna, Annamary after the four fixed rows.
         Assert.Equal(
             [
                 (CastRoleKind.Narrator, CastProblemKind.Unassigned),
+                (CastRoleKind.FallbackFemale, CastProblemKind.Unassigned),
+                (CastRoleKind.FallbackMale, CastProblemKind.Unassigned),
                 (CastRoleKind.UnknownSpeaker, CastProblemKind.Unassigned),
                 (CastRoleKind.Character, CastProblemKind.Unassigned),
                 (CastRoleKind.Character, CastProblemKind.Unassigned),
@@ -167,13 +194,20 @@ public sealed class CastStateTests
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-readiness-partial");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
-            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Aria);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria);
 
         Assert.False(workflow.ReadSnapshot().Cast.Readiness.Complete);
         Assert.Equal(
-            [CastRoleKind.UnknownSpeaker, CastRoleKind.Character, CastRoleKind.Character, CastRoleKind.Character],
+            [
+                CastRoleKind.FallbackFemale,
+                CastRoleKind.FallbackMale,
+                CastRoleKind.UnknownSpeaker,
+                CastRoleKind.Character,
+                CastRoleKind.Character,
+                CastRoleKind.Character,
+            ],
             workflow.ReadSnapshot().Cast.Readiness.Problems.Select(problem => problem.Role.Kind).ToArray());
         Assert.All(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => Assert.Equal(CastProblemKind.Unassigned, problem.Kind));
     }
@@ -184,36 +218,90 @@ public sealed class CastStateTests
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-readiness-complete");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
-            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
-        // Every distinct available voice in the fixture catalog except the deprecated Sonia.
-        IReadOnlyList<CastRole> roles = workflow.ReadSnapshot().Cast.Roles;
-        workflow.AssignVoice(roles[0], Aria);
-        workflow.AssignVoice(roles[1], Ryan);
-        workflow.AssignVoice(Role(workflow, "3"), new VoiceReference("edge", "xx-XX-NoGenderNeural"));
-        workflow.AssignVoice(Role(workflow, "12"), new VoiceReference("edge", "en-AU-NatashaNeural"));
-        workflow.AssignVoice(Role(workflow, "15"), new VoiceReference("edge", "de-DE-KatjaNeural"));
+        // Every role holds a distinct available voice: the two fallback rows hold the offline
+        // voices reserved for them, and every character a distinct Edge voice.
+        AssignCompleteCast(
+            workflow,
+            ("3", new VoiceReference("edge", "xx-XX-NoGenderNeural")),
+            ("12", new VoiceReference("edge", "en-AU-NatashaNeural")),
+            ("15", new VoiceReference("edge", "de-DE-KatjaNeural")));
 
         Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
         Assert.Empty(workflow.ReadSnapshot().Cast.Readiness.Problems);
     }
 
     [Fact]
-    public void Assigning_a_reserved_voice_to_a_second_role_is_rejected_without_state_change()
+    public void A_fallback_row_refuses_an_edge_voice_and_a_phonon_voice_of_the_wrong_gender()
     {
-        string caseDirectory = WorkPaths.NewCaseDirectory("cast-reserved");
+        string caseDirectory = WorkPaths.NewCaseDirectory("cast-fallback-voice-rule");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
-            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Aria);
+        CastRole female = FixedRole(workflow, CastRoleKind.FallbackFemale);
 
-        Assert.True(workflow.ReadSnapshot().Cast.IsReservedByOther(Aria, workflow.ReadSnapshot().Cast.Roles[1]));
-        Assert.False(workflow.ReadSnapshot().Cast.IsReservedByOther(Aria, workflow.ReadSnapshot().Cast.Roles[0]));
-        Assert.Throws<ArgumentException>(() => workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[1], Aria));
-        // The rejection changed nothing: the holder keeps the voice, the second role stays empty.
-        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment);
-        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[1])?.Assignment);
+        // A voice from the online provider is not the fallback's to hold, however usable it is.
+        ArgumentException online = Assert.Throws<ArgumentException>(() => workflow.AssignVoice(female, Aria));
+        Assert.Contains("only holds a Phonon female voice", online.Message, StringComparison.Ordinal);
+        // The offline provider's male voice is the wrong gender for this row.
+        ArgumentException wrongGender = Assert.Throws<ArgumentException>(() => workflow.AssignVoice(female, MaleFallback));
+        Assert.Contains("only holds a Phonon female voice", wrongGender.Message, StringComparison.Ordinal);
+        // Its own gender's offline voice is exactly what the row exists for.
+        workflow.AssignVoice(female, FemaleFallback);
+        Assert.Equal(
+            new CastAssignment(FemaleFallback, VoiceProvenance.Manual),
+            workflow.ReadSnapshot().Cast.StateOf(female)?.Assignment);
+    }
+
+    [Fact]
+    public void A_character_cannot_take_a_fallback_voice_and_readiness_names_the_reservation()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("cast-fallback-reserved");
+        BookWorkflow workflow = AnalyzedWorkflow(
+            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        workflow.RefreshCatalog(CancellationToken.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
+
+        ArgumentException refusal = Assert.Throws<ArgumentException>(
+            () => workflow.AssignVoice(Role(workflow, "3"), FemaleFallback));
+
+        Assert.Contains("is reserved as the Edge fallback female fallback", refusal.Message, StringComparison.Ordinal);
+        // The refusal changed nothing: the fallback row keeps its voice, the character stays empty.
+        Assert.Equal(
+            new CastAssignment(FemaleFallback, VoiceProvenance.Manual),
+            workflow.ReadSnapshot().Cast.StateOf(FixedRole(workflow, CastRoleKind.FallbackFemale))?.Assignment);
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "3"))?.Assignment);
+    }
+
+    [Fact]
+    public void A_manual_assignment_takes_a_voice_from_an_earlier_holder_and_leaves_it_visibly_unassigned()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("cast-takeover");
+        BookWorkflow workflow = AnalyzedWorkflow(
+            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        workflow.RefreshCatalog(CancellationToken.None);
+        CastRole narrator = FixedRole(workflow, CastRoleKind.Narrator);
+        CastRole tom = Role(workflow, "3");
+        workflow.AssignVoice(narrator, Aria);
+        Assert.True(workflow.ReadSnapshot().Cast.IsReservedByOther(Aria, tom));
+
+        workflow.AssignVoice(tom, Aria);
+
+        // The user picked the voice for this row: the earlier holder loses it outright, is not
+        // relocated, and reads as having no voice rather than as a hidden conflict.
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), workflow.ReadSnapshot().Cast.StateOf(tom)?.Assignment);
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(narrator)?.Assignment);
+        Assert.Equal(
+            "Narrator has no voice chosen yet.",
+            workflow.ReadSnapshot().Cast.StateOf(narrator)?.Problem);
+        Assert.DoesNotContain(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => problem.Kind == CastProblemKind.Conflict);
+        CastRoleProblem unassigned = workflow.ReadSnapshot().Cast.Readiness.Problems
+            .Single(problem => problem.Role.Kind == CastRoleKind.Narrator);
+        Assert.Equal(CastProblemKind.Unassigned, unassigned.Kind);
     }
 
     [Fact]
@@ -222,17 +310,19 @@ public sealed class CastStateTests
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-conflict-defense");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
-            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Aria);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria);
         // Defense probe: force the duplicate past the guard so the independent recheck shows.
-        workflow.ForceAssignment(workflow.ReadSnapshot().Cast.Roles[1], Aria);
+        workflow.ForceAssignment(FixedRole(workflow, CastRoleKind.UnknownSpeaker), Aria);
 
         Assert.False(workflow.ReadSnapshot().Cast.Readiness.Complete);
-        // Both duplicate holders read as conflicts; the empty characters still read as unassigned.
+        // Both duplicate holders read as conflicts; every empty row still reads as unassigned.
         Assert.Equal(
             [
                 (CastRoleKind.Narrator, CastProblemKind.Conflict),
+                (CastRoleKind.FallbackFemale, CastProblemKind.Unassigned),
+                (CastRoleKind.FallbackMale, CastProblemKind.Unassigned),
                 (CastRoleKind.UnknownSpeaker, CastProblemKind.Conflict),
                 (CastRoleKind.Character, CastProblemKind.Unassigned),
                 (CastRoleKind.Character, CastProblemKind.Unassigned),
@@ -240,50 +330,46 @@ public sealed class CastStateTests
             ],
             workflow.ReadSnapshot().Cast.Readiness.Problems.Select(problem => (problem.Role.Kind, problem.Kind)).ToArray());
         // Reassigning one role to an unreserved voice clears both conflicts.
-        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[1], Ryan);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), Ryan);
         Assert.DoesNotContain(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => problem.Kind == CastProblemKind.Conflict);
     }
 
     [Fact]
-    public void A_refresh_outage_keeps_assignments_and_reads_as_unverified_until_recovery()
+    public void A_failed_refresh_keeps_the_previous_catalog_and_the_cast_judged_by_it()
     {
-        string caseDirectory = WorkPaths.NewCaseDirectory("cast-stale");
+        string caseDirectory = WorkPaths.NewCaseDirectory("cast-outage");
         var scripted = new ScriptedCatalog(
             new EdgeProvider(FixtureOptions("catalog-ok")),
             new EdgeProvider(FixtureOptions("catalog-outage")),
             new EdgeProvider(FixtureOptions("catalog-ok")));
         BookWorkflow workflow = AnalyzedWorkflow(
-            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge", new TtsProviderRegistry(scripted));
+            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
+            new TtsProviderRegistry(scripted, ScriptedProviderDescriptions.OfflineCastingProvider()));
         workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Aria);
-        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[1], Ryan);
+        AssignCompleteCast(
+            workflow,
+            ("3", new VoiceReference("edge", "xx-XX-NoGenderNeural")),
+            ("12", new VoiceReference("edge", "en-AU-NatashaNeural")),
+            ("15", new VoiceReference("edge", "de-DE-KatjaNeural")));
+        Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
+        TtsCatalogResult kept = workflow.ReadSnapshot().Catalog!;
 
-        workflow.RefreshCatalog(CancellationToken.None);
+        CatalogRead outage = workflow.RefreshCatalog(CancellationToken.None);
 
-        // The outage keeps the last success stale-marked and erases no choice, but a stale
-        // catalog never verifies availability, so the cast cannot read as ready from it.
-        Assert.True(workflow.ReadSnapshot().Catalog!.IsStale);
-        Assert.False(workflow.ReadSnapshot().Cast.Readiness.Complete);
-        Assert.Equal(
-            [
-                (CastRoleKind.Narrator, CastProblemKind.AvailabilityUnverified),
-                (CastRoleKind.UnknownSpeaker, CastProblemKind.AvailabilityUnverified),
-                (CastRoleKind.Character, CastProblemKind.Unassigned),
-                (CastRoleKind.Character, CastProblemKind.Unassigned),
-                (CastRoleKind.Character, CastProblemKind.Unassigned),
-            ],
-            workflow.ReadSnapshot().Cast.Readiness.Problems.Select(problem => (problem.Role.Kind, problem.Kind)).ToArray());
-        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment);
+        // The failure is reported beside the catalog the workflow still holds, unchanged: the
+        // cast is judged by what that catalog says about each voice, never by its age.
+        Assert.NotNull(outage.FailureMessage);
+        Assert.Same(kept, outage.Catalog);
+        Assert.Same(kept, workflow.ReadSnapshot().Catalog);
+        Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
+        Assert.Empty(workflow.ReadSnapshot().Cast.Readiness.Problems);
+        Assert.Equal(new CastAssignment(new VoiceReference("edge", "xx-XX-NoGenderNeural"), VoiceProvenance.Manual),
+            workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "3"))?.Assignment);
 
-        workflow.RefreshCatalog(CancellationToken.None);
+        CatalogRead recovered = workflow.RefreshCatalog(CancellationToken.None);
 
-        // A good refresh verifies again: the held assignments are valid and only the still
-        // unassigned characters block readiness.
-        Assert.False(workflow.ReadSnapshot().Catalog!.IsStale);
-        Assert.Equal(
-            [CastRoleKind.Character, CastRoleKind.Character, CastRoleKind.Character],
-            workflow.ReadSnapshot().Cast.Readiness.Problems.Select(problem => problem.Role.Kind).ToArray());
-        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment);
+        Assert.Null(recovered.FailureMessage);
+        Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
     }
 
     [Fact]
@@ -294,17 +380,18 @@ public sealed class CastStateTests
             new EdgeProvider(FixtureOptions("catalog-ok")),
             new CatalogWithoutVoice("en-US-AriaNeural", new EdgeProvider(FixtureOptions("catalog-ok"))));
         BookWorkflow workflow = AnalyzedWorkflow(
-            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge", new TtsProviderRegistry(scripted));
+            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
+            new TtsProviderRegistry(scripted, ScriptedProviderDescriptions.OfflineCastingProvider()));
         workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Aria);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria);
 
         workflow.RefreshCatalog(CancellationToken.None);
 
         // The choice is never erased: it stays assigned, but the missing voice names its reason
         // and keeps the cast not ready until another voice is picked.
-        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment);
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), workflow.ReadSnapshot().Cast.StateOf(FixedRole(workflow, CastRoleKind.Narrator))?.Assignment);
         Assert.False(workflow.ReadSnapshot().Cast.Readiness.Complete);
-        // The narrator's problem names the missing voice; the still-empty characters read as unassigned.
+        // The narrator's problem names the missing voice; the still-empty rows read as unassigned.
         CastRoleProblem narrator = workflow.ReadSnapshot().Cast.Readiness.Problems.Single(problem => problem.Role.Kind == CastRoleKind.Narrator);
         Assert.Equal(CastProblemKind.VoiceUnavailable, narrator.Kind);
         Assert.Contains("no longer in the service catalog", narrator.Reason, StringComparison.Ordinal);
@@ -316,7 +403,7 @@ public sealed class CastStateTests
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-preference");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
-            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
 
         // Initial suggestions come straight from the referential evidence: he/him/his, she/her,
@@ -342,20 +429,24 @@ public sealed class CastStateTests
         Directory.CreateDirectory(dataRoot);
         var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"),
             (job, cancellation, progress) => FixtureAnalyze(job, progress, "booknlp_output_merge", cancellation),
-            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         workflow.Import(MergeEpub(caseDirectory, "cast.epub"));
         workflow.Analyze();
         workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Aria);
-        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[1], Ryan);
+        AssignCompleteCast(
+            workflow,
+            ("3", new VoiceReference("edge", "xx-XX-NoGenderNeural")),
+            ("12", new VoiceReference("edge", "en-AU-NatashaNeural")),
+            ("15", new VoiceReference("edge", "de-DE-KatjaNeural")));
+        Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
 
         workflow.Import(MergeEpub(caseDirectory, "cast-again.epub"));
 
-        // The fresh conversion starts from an empty cast and no catalog, like the analysis state.
+        // The fresh conversion starts from an empty cast and no catalog, like the analysis state:
+        // the four fixed rows remain and nothing holds a voice.
         Assert.Null(workflow.ReadSnapshot().Catalog);
-        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment);
-        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[1])?.Assignment);
-        Assert.Equal(2, workflow.ReadSnapshot().Cast.Roles.Count);
+        Assert.Equal(4, workflow.ReadSnapshot().Cast.Roles.Count);
+        Assert.All(workflow.ReadSnapshot().Cast.RoleStates, state => Assert.Null(state.Assignment));
         Assert.All(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => Assert.Equal(CastProblemKind.Unassigned, problem.Kind));
     }
 

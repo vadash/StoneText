@@ -99,13 +99,21 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal(1, character.GetProperty("passage_count").GetInt32());
 
         JsonElement[] assignments = Array(root, "assignments");
-        Assert.Equal(["narrator", "unknown-speaker", "1"], assignments.Select(row => row.GetProperty("role").GetString()!).ToArray());
-        Assert.All(assignments, row => Assert.Equal("edge", row.GetProperty("provider").GetString()));
+        Assert.Equal(["narrator", "fallback-female", "fallback-male", "unknown-speaker", "1"],
+            assignments.Select(row => row.GetProperty("role").GetString()!).ToArray());
+        // The two fixed fallback rows are the only Phonon assignments; every other row is Edge.
         Assert.All(assignments, row => Assert.Equal("manual", row.GetProperty("provenance").GetString()));
-        Assert.Equal([ReadyBook.NarratorVoice, ReadyBook.UnknownVoice, ReadyBook.TomVoice],
+        Assert.Equal(
+            ["edge", "phonon", "phonon", "edge", "edge"],
+            assignments.Select(row => row.GetProperty("provider").GetString()!).ToArray());
+        Assert.Equal(
+            [ReadyBook.NarratorVoice, ScriptedProviderDescriptions.FemaleFallbackVoice,
+                ScriptedProviderDescriptions.MaleFallbackVoice, ReadyBook.UnknownVoice, ReadyBook.TomVoice],
             assignments.Select(row => row.GetProperty("voice_id").GetString()!).ToArray());
         Assert.Null(assignments[0].GetProperty("character_id").GetString());
-        Assert.Equal("1", assignments[2].GetProperty("character_id").GetString());
+        Assert.Null(assignments[1].GetProperty("character_id").GetString());
+        Assert.Null(assignments[2].GetProperty("character_id").GetString());
+        Assert.Equal("1", assignments[4].GetProperty("character_id").GetString());
 
         JsonElement accents = root.GetProperty("accents");
         Assert.False(accents.GetProperty("us").GetBoolean());
@@ -114,12 +122,17 @@ public sealed class SnapshotCheckpointTests
 
         JsonElement synthesis = root.GetProperty("synthesis");
         Assert.Equal(2, synthesis.GetProperty("requested_concurrency").GetInt32());
-        Assert.Equal(2, synthesis.GetProperty("effective_concurrency").GetInt32());
+        // Two providers participate: the Edge voices every speaking role holds and the offline
+        // provider the two fallback rows hold. Each lane contributes its own width, so the run
+        // may have more requests in flight than were configured, which is not a cap.
+        Assert.Equal(
+            ScriptedProviderDescriptions.Edge.UsableConcurrency + ScriptedProviderDescriptions.Wav.UsableConcurrency,
+            synthesis.GetProperty("effective_concurrency").GetInt32());
         Assert.False(synthesis.GetProperty("concurrency_capped").GetBoolean());
         Assert.Equal("provider-defaults", synthesis.GetProperty("settings").GetString());
         JsonElement[] providers = Array(synthesis, "providers");
-        JsonElement section = Assert.Single(providers);
-        Assert.Equal("edge", section.GetProperty("provider_id").GetString());
+        Assert.Equal(["edge", "phonon"], providers.Select(section => section.GetProperty("provider_id").GetString()!).ToArray());
+        JsonElement section = providers[0];
         Assert.Equal(2000, section.GetProperty("chunk_limit_characters").GetInt32());
         Assert.Equal("fixture-catalog-1", section.GetProperty("package_revision").GetString());
         Assert.Equal(revisions.GetProperty("runtime").GetString(), section.GetProperty("runtime_revision").GetString());
@@ -129,6 +142,14 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal(1, native.GetProperty("channels").GetInt32());
         Assert.Equal(96000, native.GetProperty("target_bitrate_bps").GetInt32());
         Assert.Equal(JsonValueKind.Null, native.GetProperty("bits_per_sample").ValueKind);
+        // The fallback rows' offline provider keeps its own chunk limit and PCM WAV format, so one
+        // provider's ceiling and container never leak into another's section.
+        JsonElement offline = providers[1];
+        Assert.Equal(1200, offline.GetProperty("chunk_limit_characters").GetInt32());
+        JsonElement wav = offline.GetProperty("native_format");
+        Assert.Equal("wav", wav.GetProperty("container").GetString());
+        Assert.Equal(16, wav.GetProperty("bits_per_sample").GetInt32());
+        Assert.Equal(JsonValueKind.Null, wav.GetProperty("target_bitrate_bps").ValueKind);
 
         JsonElement policy = root.GetProperty("output_policy");
         Assert.Equal("ogg_opus", policy.GetProperty("container").GetString());
@@ -341,7 +362,7 @@ public sealed class SnapshotCheckpointTests
         Assert.Contains("Tommy", Array(character, "aliases").Select(alias => alias.GetString()));
         Assert.Equal("male", character.GetProperty("preference").GetString());
         Assert.Equal(2, character.GetProperty("passage_count").GetInt32());
-        Assert.Equal(["narrator", "unknown-speaker", "1"],
+        Assert.Equal(["narrator", "fallback-female", "fallback-male", "unknown-speaker", "1"],
             Array(document.RootElement, "assignments").Select(row => row.GetProperty("role").GetString()!).ToArray());
     }
 

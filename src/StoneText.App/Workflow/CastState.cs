@@ -3,19 +3,25 @@ using StoneText.App.Speech;
 
 namespace StoneText.App.Workflow;
 
-/// <summary>The kind of speaking role in the cast: the narrator, the unknown speaker, or a review character.</summary>
+/// <summary>
+/// The kind of speaking role in the cast: the narrator, one of the two reserved fallback roles,
+/// the unknown speaker, or a review character. A fallback role holds the offline voice a failed
+/// Edge request falls back to, so it is a reservation rather than a role that owns chunks.
+/// </summary>
 public enum CastRoleKind
 {
     Narrator,
     UnknownSpeaker,
     Character,
+    FallbackFemale,
+    FallbackMale,
 }
 
 /// <summary>
-/// One speaking role of the book's cast. The narrator and the one unknown speaker are always
-/// present and carry no casting preference; characters follow in the canonical review ranking
-/// with their dialogue-passage count and current casting preference. Role identity across
-/// renames and preference edits is the kind plus the character id.
+/// One speaking role of the book's cast. The narrator, the two fallback roles, and the one
+/// unknown speaker are always present and carry no casting preference; characters follow in the
+/// canonical review ranking with their dialogue-passage count and current casting preference.
+/// Role identity across renames and preference edits is the kind plus the character id.
 /// </summary>
 public sealed record CastRole(
     CastRoleKind Kind,
@@ -28,6 +34,8 @@ public sealed record CastRole(
     {
         CastRoleKind.Narrator => "narrator",
         CastRoleKind.UnknownSpeaker => "unknown-speaker",
+        CastRoleKind.FallbackFemale => "fallback-female",
+        CastRoleKind.FallbackMale => "fallback-male",
         _ => CharacterId ?? throw new InvalidOperationException("A character role carries a character id."),
     };
 }
@@ -61,7 +69,6 @@ public enum CastProblemKind
 {
     Unassigned,
     VoiceUnavailable,
-    AvailabilityUnverified,
     Conflict,
 }
 
@@ -70,8 +77,8 @@ public sealed record CastRoleProblem(CastRole Role, CastProblemKind Kind, string
 
 /// <summary>
 /// The readiness gate over the whole cast: complete only when every role holds an assignment
-/// that is available in the current non-stale catalog and pairwise distinct. Problems name
-/// exactly the deficient roles.
+/// that the catalog lists as available and that no other role holds. Problems name exactly the
+/// deficient roles.
 /// </summary>
 public sealed record CastReadiness(bool Complete, IReadOnlyList<CastRoleProblem> Problems);
 
@@ -108,18 +115,9 @@ internal sealed record CastSnapshot(
             && manual.Voice == voice);
 }
 
-/// <summary>The outcome of one catalog refresh at the workflow seam.</summary>
-public enum CatalogRefreshOutcome
-{
-    /// <summary>A fresh catalog was retrieved; it is the current one.</summary>
-    Fresh,
-
-    /// <summary>The refresh failed and the last success is kept, stale-marked.</summary>
-    KeptStale,
-
-    /// <summary>The refresh failed and no prior success exists to keep.</summary>
-    Failed,
-}
-
-/// <summary>One catalog refresh outcome with the failure message when the refresh failed.</summary>
-public sealed record CatalogRefreshResult(CatalogRefreshOutcome Outcome, string? FailureMessage);
+/// <summary>
+/// What one catalog read returned: the catalog the workflow now holds, and the failure message
+/// when this read failed and the previous catalog was kept. It never reports freshness, because
+/// nothing in the cast is judged by the catalog's age.
+/// </summary>
+public sealed record CatalogRead(TtsCatalogResult? Catalog, string? FailureMessage);

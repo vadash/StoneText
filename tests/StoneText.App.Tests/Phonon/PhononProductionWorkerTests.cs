@@ -67,7 +67,6 @@ public sealed class PhononProductionWorkerTests
         _output.WriteLine($"catalog read took {elapsed.ElapsedMilliseconds} ms with {catalog.Records.Count} records");
 
         Assert.Equal(25, catalog.Records.Count);
-        Assert.False(catalog.IsStale);
         Assert.All(catalog.Records, record => Assert.Equal("phonon", record.Reference.Provider));
 
         var us = catalog.Records.Where(record => record.Accent == VoiceAccent.Us).ToList();

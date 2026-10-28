@@ -26,11 +26,12 @@ public sealed class NativeContainerConversionTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("conversion-wav");
         var provider = new ScriptedProvider(
-            ConversionTestSupport.CatalogForProvider(
-                ScriptedProviderDescriptions.WavProviderId,
-                ReadyBook.NarratorVoice,
-                ReadyBook.UnknownVoice,
-                ReadyBook.TomVoice),
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Male),
+                (ReadyBook.TomVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
             ScriptedProvider.WavWriting(ConversionTestSupport.WavFrames(2400), declaredSamples: 2400),
             ScriptedProviderDescriptions.Wav);
         ReadyWorkflow ready = ReadyWorkflow.Create(
@@ -84,11 +85,12 @@ public sealed class NativeContainerConversionTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("conversion-wav-duration");
         var provider = new ScriptedProvider(
-            ConversionTestSupport.CatalogForProvider(
-                ScriptedProviderDescriptions.WavProviderId,
-                ReadyBook.NarratorVoice,
-                ReadyBook.UnknownVoice,
-                ReadyBook.TomVoice),
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Male),
+                (ReadyBook.TomVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
             (request, _, _) =>
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
@@ -171,14 +173,14 @@ public sealed class NativeContainerConversionTests
         var provider = new ScriptedProvider(
             ConversionTestSupport.CatalogFor(ReadyBook.NarratorVoice, ReadyBook.UnknownVoice, ReadyBook.TomVoice),
             ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), declaredFrames: 2));
-        // The second provider is held by the workflow but assigned no voice, so it synthesizes
-        // nothing: the snapshot must record only the provider the cast actually uses.
-        var wav = new ScriptedProvider(
-            ConversionTestSupport.CatalogFor(ReadyBook.NarratorVoice, ReadyBook.UnknownVoice, ReadyBook.TomVoice),
+        // A third provider is held by the workflow but assigned no voice, so it synthesizes
+        // nothing: the snapshot must record only the providers the cast actually uses.
+        var spare = new ScriptedProvider(
+            ConversionTestSupport.CatalogForProvider("spare", "unused-voice"),
             ScriptedProvider.WavWriting(ConversionTestSupport.WavFrames(2400), 2400),
-            ScriptedProviderDescriptions.Wav);
+            ScriptedProviderDescriptions.Wav with { ProviderId = "spare" });
         ReadyWorkflow ready = ReadyWorkflow.Create(
-            caseDirectory, provider, requestedConcurrency: 1, extraProviders: [wav]);
+            caseDirectory, provider, requestedConcurrency: 1, extraProviders: [spare]);
         byte[]? atCheckpoint = null;
         var progress = new InlineProgress(report =>
         {
@@ -191,7 +193,12 @@ public sealed class NativeContainerConversionTests
         Assert.NotNull(atCheckpoint);
         using JsonDocument snapshot = JsonDocument.Parse(atCheckpoint!);
         JsonElement providers = snapshot.RootElement.GetProperty("synthesis").GetProperty("providers");
-        JsonElement section = Assert.Single(providers.EnumerateArray());
+        // The Edge provider speaks every speaking role; the offline provider holds the two fixed
+        // fallback rows, so both participate and the unassigned provider does not.
+        Assert.Equal(
+            [EdgeProvider.ProviderId, ScriptedProviderDescriptions.WavProviderId],
+            providers.EnumerateArray().Select(section => section.GetProperty("provider_id").GetString()!).ToArray());
+        JsonElement section = providers.EnumerateArray().First();
         Assert.Equal(EdgeProvider.ProviderId, section.GetProperty("provider_id").GetString());
         JsonElement native = section.GetProperty("native_format");
         Assert.Equal("mp3", native.GetProperty("container").GetString());
@@ -201,8 +208,8 @@ public sealed class NativeContainerConversionTests
         Assert.Equal(
             EdgeProvider.ChunkLimitCharacters,
             section.GetProperty("chunk_limit_characters").GetInt32());
-        // The held WAV provider was never asked to write anything.
-        Assert.Empty(wav.Requests);
+        // The held provider that was assigned no voice was never asked to write anything.
+        Assert.Empty(spare.Requests);
     }
 
     [Fact]
@@ -215,11 +222,12 @@ public sealed class NativeContainerConversionTests
         DateTime chunk0Written = File.GetLastWriteTimeUtc(Path.Combine(native, "chunk-000000.wav"));
 
         var resumeProvider = new ScriptedProvider(
-            ConversionTestSupport.CatalogForProvider(
-                ScriptedProviderDescriptions.WavProviderId,
-                ReadyBook.NarratorVoice,
-                ReadyBook.UnknownVoice,
-                ReadyBook.TomVoice),
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Male),
+                (ReadyBook.TomVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
             ScriptedProvider.WavWriting(ConversionTestSupport.WavFrames(2400), 2400),
             ScriptedProviderDescriptions.Wav);
         // An Edge provider is wired but holds no voice of this conversion: its absent section must
@@ -260,11 +268,12 @@ public sealed class NativeContainerConversionTests
         byte[] survivor = File.ReadAllBytes(Path.Combine(native, "chunk-000001.wav"));
 
         var provider = new ScriptedProvider(
-            ConversionTestSupport.CatalogForProvider(
-                ScriptedProviderDescriptions.WavProviderId,
-                ReadyBook.NarratorVoice,
-                ReadyBook.UnknownVoice,
-                ReadyBook.TomVoice),
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Male),
+                (ReadyBook.TomVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
             ScriptedProvider.WavWriting(ConversionTestSupport.WavFrames(2400), 2400),
             ScriptedProviderDescriptions.Wav);
         BookWorkflow reopened = ReadyWorkflow.Open(
@@ -289,11 +298,12 @@ public sealed class NativeContainerConversionTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int calls = 0;
         var provider = new ScriptedProvider(
-            ConversionTestSupport.CatalogForProvider(
-                ScriptedProviderDescriptions.WavProviderId,
-                ReadyBook.NarratorVoice,
-                ReadyBook.UnknownVoice,
-                ReadyBook.TomVoice),
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Male),
+                (ReadyBook.TomVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
             (request, settings, cancellation) =>
             {
                 if (Interlocked.Increment(ref calls) > commits)

@@ -10,8 +10,7 @@ namespace StoneText.App.Tests.Edge;
 /// edge-tts-shaped voices and the provider maps them onto the normalized record — provider
 /// "edge", en-US→US / en-GB→UK with unknown accents preserved, metadata gender, no age,
 /// provenance, and group names never read as accents. A refresh outage surfaces as a visible
-/// typed failure, and the last-successful catalog carries caller-side stale state without
-/// changing any record.
+/// typed failure, and a catalog read never carries a freshness verdict of its own.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class EdgeCatalogTests
@@ -39,7 +38,6 @@ public sealed class EdgeCatalogTests
         var provider = new EdgeProvider(Options("catalog-ok"));
         TtsCatalogResult catalog = provider.Catalog(CancellationToken.None);
 
-        Assert.False(catalog.IsStale);
         Assert.True(catalog.RetrievedAt <= DateTimeOffset.Now);
         Assert.All(catalog.Records, record => Assert.Equal("edge", record.Reference.Provider));
 
@@ -85,20 +83,19 @@ public sealed class EdgeCatalogTests
     }
 
     [Fact]
-    public void Stale_marking_keeps_records_and_does_not_establish_availability()
+    public void A_second_read_reports_the_same_records_and_availability()
     {
         var provider = new EdgeProvider(Options("catalog-ok"));
-        TtsCatalogResult fresh = provider.Catalog(CancellationToken.None);
-        Assert.False(fresh.IsStale);
+        TtsCatalogResult first = provider.Catalog(CancellationToken.None);
+        TtsCatalogResult second = provider.Catalog(CancellationToken.None);
 
-        TtsCatalogResult stale = fresh.AsStale();
-        Assert.True(stale.IsStale);
-        Assert.Equal(fresh.Records, stale.Records);
-        Assert.Equal(fresh.SourceRevision, stale.SourceRevision);
-        Assert.Equal(fresh.RetrievedAt, stale.RetrievedAt);
-        // Staleness changes no record: availability statements stay exactly as retrieved, and
-        // a stale catalog never certifies the online service.
-        Assert.All(stale.Records, record => Assert.Equal("edge", record.Reference.Provider));
+        // Availability is the service's own statement per record: a re-read restates exactly
+        // what the first read said, including the deprecated voice's reason, and never
+        // re-certifies a record the service marked unusable.
+        Assert.Equal(first.Records, second.Records);
+        Assert.All(second.Records, record => Assert.Equal("edge", record.Reference.Provider));
+        Assert.False(ById(second, "en-GB-SoniaNeural").Available);
+        Assert.False(string.IsNullOrEmpty(ById(second, "en-GB-SoniaNeural").ProblemReason));
     }
 
     private static VoiceCatalogRecord ById(TtsCatalogResult catalog, string voiceId) =>

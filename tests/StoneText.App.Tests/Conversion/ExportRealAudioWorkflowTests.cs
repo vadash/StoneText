@@ -131,11 +131,12 @@ public sealed class ExportRealAudioWorkflowTests
                 request.Voice, request.DestinationPath, EdgeProvider.NativeFormat, mp3Duration);
         });
         var phonon = new ScriptedProvider(
-            ConversionTestSupport.CatalogForProvider(
-                ScriptedProviderDescriptions.WavProviderId,
-                ReadyBook.NarratorVoice,
-                ReadyBook.UnknownVoice,
-                ReadyBook.TomVoice),
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Male),
+                (ReadyBook.TomVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
             (request, _, _) =>
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);

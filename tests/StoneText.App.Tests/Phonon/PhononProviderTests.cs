@@ -74,7 +74,7 @@ public sealed class PhononProviderTests
     }
 
     [Fact]
-    public void Catalog_reads_the_pinned_file_and_never_goes_stale()
+    public void Catalog_reads_the_pinned_file_again_on_every_call()
     {
         string runtime = Runtime();
         var provider = new PhononProvider(Options(runtime));
@@ -83,8 +83,7 @@ public sealed class PhononProviderTests
         TtsCatalogResult second = provider.Catalog(CancellationToken.None);
 
         Assert.NotEmpty(first.Records);
-        Assert.False(first.IsStale);
-        Assert.False(second.IsStale);
+        Assert.Equal(first.Records, second.Records);
         Assert.Equal(first.SourceRevision, second.SourceRevision);
         Assert.All(first.Records, record => Assert.Equal(PhononProvider.ProviderId, record.Reference.Provider));
     }

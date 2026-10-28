@@ -74,7 +74,7 @@ internal sealed class ReadyWorkflow
                 analyzeRan?.Invoke();
                 throw new InvalidOperationException("An interrupted conversion must resume without analysis.");
             },
-            new TtsProviderRegistry([provider, .. extraProviders ?? []]),
+            new TtsProviderRegistry(WithOfflineFallback([provider, .. extraProviders ?? []])),
             outputPolicy,
             requestedConcurrency,
             identitySource,
@@ -101,6 +101,10 @@ internal sealed class ReadyWorkflow
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         AnalysisResult? canned = null;
+        // The two fixed fallback rows only take an offline voice, so a ready book needs one
+        // offline provider wired even when every speaking role speaks through Edge. A caller that
+        // already brought an offline provider (the Phonon tests) supplies the fallback voices too.
+        var registry = new TtsProviderRegistry(WithOfflineFallback([provider, .. extraProviders ?? []]));
         var workflow = new BookWorkflow(
             dataRoot,
             () => ConversionId,
@@ -109,7 +113,7 @@ internal sealed class ReadyWorkflow
                 analyzeRan?.Invoke();
                 return canned!;
             },
-            new TtsProviderRegistry([provider, .. extraProviders ?? []]),
+            registry,
             outputPolicy,
             requestedConcurrency,
             identitySource,
@@ -132,21 +136,87 @@ internal sealed class ReadyWorkflow
         return new ReadyWorkflow(workflow, epub, canned, tree);
     }
 
+    /// <summary>
+    /// Adds the fixture's offline provider when the caller wired none: the two fixed fallback rows
+    /// only take an offline voice, so every ready book needs one whatever its speaking roles use.
+    /// </summary>
+    private static ITtsProvider[] WithOfflineFallback(ITtsProvider[] wired) =>
+        wired.Any(held => held.Describe().ProviderId == ScriptedProviderDescriptions.WavProviderId)
+            ? wired
+            : [.. wired, ScriptedProviderDescriptions.OfflineCastingProvider()];
+
+    /// <summary>
+    /// Assigns every cast role. A caller that names voices names one for every row, the two
+    /// fallback rows included. Without a delegate the ordinary rows cast from the caller's
+    /// provider, and each fallback row takes the first catalog voice of its gender the workflow
+    /// accepts, so the fixture obeys the fallback rule instead of restating it. A catalog with no
+    /// acceptable fallback voice fails here by name, because a ready book has no unassigned row.
+    /// </summary>
     public static void AssignEveryRole(
         BookWorkflow workflow,
         Func<CastRole, string>? voiceIds = null,
         string voiceProvider = EdgeProvider.ProviderId)
     {
-        foreach (CastRole role in workflow.ReadSnapshot().Cast.Roles)
+        IReadOnlyList<CastRole> roles = workflow.ReadSnapshot().Cast.Roles;
+        // Ordinary rows first, so the fallback rows can steer clear of every voice already held:
+        // the two fallback reservations must never collide with a speaking role's voice.
+        foreach (CastRole role in roles.Where(role => role.Kind is not (CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale)))
         {
-            string voiceId = voiceIds?.Invoke(role) ?? role.Kind switch
+            if (voiceIds is not null)
             {
-                CastRoleKind.Narrator => ReadyBook.NarratorVoice,
-                CastRoleKind.UnknownSpeaker => ReadyBook.UnknownVoice,
-                _ => ReadyBook.TomVoice,
-            };
-            workflow.AssignVoice(role, new VoiceReference(voiceProvider, voiceId));
+                workflow.AssignVoice(role, new VoiceReference(voiceProvider, voiceIds(role)));
+                continue;
+            }
+            if (role.Kind is not (CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale))
+            {
+                string voiceId = role.Kind switch
+                {
+                    CastRoleKind.Narrator => ReadyBook.NarratorVoice,
+                    CastRoleKind.UnknownSpeaker => ReadyBook.UnknownVoice,
+                    _ => ReadyBook.TomVoice,
+                };
+                workflow.AssignVoice(role, new VoiceReference(voiceProvider, voiceId));
+            }
         }
+        foreach (CastRole role in roles.Where(role => role.Kind is CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale))
+            AssignFallbackVoice(workflow, role);
+    }
+
+    /// <summary>
+    /// Gives one fallback row the first catalog voice of its gender the workflow accepts. The
+    /// acceptance is the workflow's own fallback rule, so this helper never has to restate it.
+    /// </summary>
+    private static void AssignFallbackVoice(BookWorkflow workflow, CastRole role)
+    {
+        VoiceGender gender = role.Kind == CastRoleKind.FallbackFemale ? VoiceGender.Female : VoiceGender.Male;
+        IReadOnlyList<VoiceCatalogRecord> records = workflow.ReadSnapshot().Catalog?.Records ?? [];
+        // A voice a speaking role already holds is not a fallback candidate: assigning it would
+        // take the voice away from that role, and a ready book has no unassigned row.
+        VoiceReference[] held = workflow.ReadSnapshot().Cast.RoleStates
+            .Where(state => state.Role.RoleKey != role.RoleKey && state.Assignment is not null)
+            .Select(state => state.Assignment!.Voice)
+            .ToArray();
+        ArgumentException? refusal = null;
+        string preferredId = role.Kind == CastRoleKind.FallbackFemale
+            ? ScriptedProviderDescriptions.FemaleFallbackVoice
+            : ScriptedProviderDescriptions.MaleFallbackVoice;
+        foreach (VoiceCatalogRecord record in records
+            .Where(record => record.Gender == gender && !held.Contains(record.Reference))
+            .OrderByDescending(record => record.Reference.VoiceId == preferredId))
+        {
+            try
+            {
+                workflow.AssignVoice(role, record.Reference);
+                return;
+            }
+            catch (ArgumentException error)
+            {
+                refusal = error;
+            }
+        }
+        throw new InvalidOperationException(
+            $"The fixture catalog offers no {gender} fallback voice for the {role.DisplayName} row.",
+            refusal);
     }
 
     /// <summary>The catalog every scripted conversion test binds first.</summary>

@@ -125,8 +125,6 @@
                         IsEnabled="{Binding Casting.IsEditable}"
                         HorizontalAlignment="Left" Margin="2,0,2,4"
                         AutomationProperties.AutomationId="CastingRefreshButton" />
-                <TextBlock Text="{Binding Casting.StaleNotice}" TextWrapping="Wrap" Margin="2,0,2,4"
-                           AutomationProperties.AutomationId="CastingStaleNotice" />
                 <!-- Readiness is a status read from the workflow, never a button. -->
                 <TextBlock Text="{Binding Casting.ReadinessText}" FontWeight="SemiBold" Margin="2,0,2,4"
                            AutomationProperties.AutomationId="CastingReadiness" />

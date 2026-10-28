@@ -60,9 +60,12 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Refresh is the same Catalog operation every time, run by the workflow: it returns whether
-    /// a fresh catalog arrived, the last success was kept stale-marked, or nothing could be kept.
-    /// The picker always rebuilds from the workflow-held result.
+    /// Refresh is the same Catalog operation every time, run by the workflow: it returns the
+    /// catalog the workflow now holds, plus the failure message when this read failed. A read that
+    /// fails while a catalog is already held leaves that catalog in place and the picker simply
+    /// shows it again; only a failure with nothing to show surfaces as a failure. The picker always
+    /// rebuilds from the workflow-held result, so it can never show rows from a catalog the
+    /// workflow does not have.
     /// </summary>
     public async Task RefreshAsync()
     {
@@ -71,25 +74,14 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         IsRefreshing = true;
         try
         {
-            CatalogRefreshResult outcome = await Task.Run(
+            CatalogRead read = await Task.Run(
                 () => _workflow.RefreshCatalog(CancellationToken.None)).ConfigureAwait(true);
             _marshal(() =>
             {
-                if (outcome.Outcome == CatalogRefreshOutcome.Failed)
+                if (read.Catalog is null)
                 {
-                    RefreshFailed?.Invoke($"The voice catalog could not be retrieved: {outcome.FailureMessage}");
+                    RefreshFailed?.Invoke($"The voice catalog could not be retrieved: {read.FailureMessage}");
                     return;
-                }
-                if (outcome.Outcome == CatalogRefreshOutcome.KeptStale)
-                {
-                    IsStale = true;
-                    StaleNotice = "The voice catalog could not be refreshed; the list below is the last retrieved catalog. "
-                        + outcome.FailureMessage;
-                }
-                else
-                {
-                    IsStale = false;
-                    StaleNotice = "";
                 }
                 RebuildPickerRows();
                 SyncFromWorkflow();
@@ -199,8 +191,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             _isUkAccentEnabled = true;
             _isOtherAccentsEnabled = false;
             _selectedRow = null;
-            IsStale = false;
-            StaleNotice = "";
             AutoCastBlockedText = "";
             // Re-entrant by design: the role rebuild takes the same gate and must land as part
             // of this one publication, not as a second, separately ordered one.

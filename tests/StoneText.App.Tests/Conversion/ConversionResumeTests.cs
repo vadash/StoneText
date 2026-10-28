@@ -228,9 +228,14 @@ public sealed class ConversionResumeTests
         ConversionStatus status = reopened.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
         Assert.Equal(5, status.RequestedConcurrency);
-        Assert.Equal(2, status.EffectiveConcurrency);
+        // The cast holds a fallback voice from the offline provider, so its lane joins the run:
+        // the configured width is bounded by the sum of the participating lanes' own capacities.
+        Assert.Equal(
+            ScriptedProviderDescriptions.Edge.UsableConcurrency + ScriptedProviderDescriptions.Wav.UsableConcurrency,
+            status.EffectiveConcurrency);
         Assert.True(status.ConcurrencyCapped);
-        Assert.Equal(2, provider.MaxInFlight);
+        // Every chunk belongs to the Edge lane, which still runs exactly at its own capacity.
+        Assert.Equal(ScriptedProviderDescriptions.Edge.UsableConcurrency, provider.MaxInFlight);
         Assert.Equal(6, provider.Requests.Count);
         string completedNative = ConversionWorkTree.Open(completed.CopyRoot).Native;
         Assert.Equal(
@@ -252,11 +257,10 @@ public sealed class ConversionResumeTests
         string caseDirectory = WorkPaths.NewCaseDirectory($"recovery-identity-{field}");
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
         JsonNode snapshot = ConversionTestSupport.ReadNode(ready.Tree.Snapshot);
-        JsonNode section = snapshot["synthesis"]!["providers"]!.AsArray()[0]!;
-        string package = section["package_revision"]!.GetValue<string>();
-        string runtime = section["runtime_revision"]!.GetValue<string>();
-        int chunkLimit = section["chunk_limit_characters"]!.GetValue<int>();
-        TtsAudioFormat format = JsonSerializer.Deserialize<TtsAudioFormat>(section["native_format"]!.ToJsonString(), ConversionJson.Options)!;
+        JsonNode[] sections = [.. snapshot["synthesis"]!["providers"]!.AsArray().Select(node => node!)];
+        JsonNode edge = sections.Single(
+            section => section["provider_id"]!.GetValue<string>() == ScriptedProviderDescriptions.Edge.ProviderId);
+        int chunkLimit = edge["chunk_limit_characters"]!.GetValue<int>();
 
         TtsCatalogResult catalog = ReadyWorkflow.Catalog();
         Func<IReadOnlyCollection<string>, SynthesisIdentity>? identitySource = null;
@@ -266,14 +270,34 @@ public sealed class ConversionResumeTests
         }
         else
         {
-            identitySource = _ => new SynthesisIdentity(
-                [new SynthesisProviderIdentity(
-                    field == "provider" ? "other-provider" : "edge",
-                    field == "chunk-limit" ? chunkLimit + 1 : chunkLimit,
-                    field == "profile" ? new TtsAudioFormat("mp3", 24000, 1, targetBitrateBps: 128000) : format,
-                    package,
-                    field == "runtime" ? "sha256:changed-runtime" : runtime,
-                    UsableConcurrency: 2)]);
+            // The frozen identity carries one section per participating provider, so the injected
+            // one must too: a single-section identity would report the provider set as the
+            // difference first and never reach the field this case changes.
+            identitySource = _ => new SynthesisIdentity([.. sections.Select(Mutated)]);
+        }
+
+        // Every section the checkpoint froze, with the one field this case changes applied to the
+        // Edge section the case names.
+        SynthesisProviderIdentity Mutated(JsonNode section)
+        {
+            string providerId = section["provider_id"]!.GetValue<string>();
+            bool changed = providerId == ScriptedProviderDescriptions.Edge.ProviderId;
+            return new SynthesisProviderIdentity(
+                changed && field == "provider" ? "other-provider" : providerId,
+                changed && field == "chunk-limit"
+                    ? chunkLimit + 1
+                    : section["chunk_limit_characters"]!.GetValue<int>(),
+                changed && field == "profile"
+                    ? new TtsAudioFormat("mp3", 24000, 1, targetBitrateBps: 128000)
+                    : JsonSerializer.Deserialize<TtsAudioFormat>(
+                        section["native_format"]!.ToJsonString(), ConversionJson.Options)!,
+                section["package_revision"]!.GetValue<string>(),
+                changed && field == "runtime"
+                    ? "sha256:changed-runtime"
+                    : section["runtime_revision"]!.GetValue<string>(),
+                changed
+                    ? ScriptedProviderDescriptions.Edge.UsableConcurrency
+                    : ScriptedProviderDescriptions.Wav.UsableConcurrency);
         }
 
         var provider = new ScriptedProvider(

@@ -97,7 +97,7 @@ public sealed class CastRolePickerTests
     private static void MarshalInline(Action action) => action();
 
     [Fact]
-    public void Role_rows_lead_with_narrator_and_unknown_speaker_then_separated_characters()
+    public void Role_rows_lead_with_the_four_fixed_rows_then_separated_characters()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-role-rows");
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
@@ -106,6 +106,8 @@ public sealed class CastRolePickerTests
         Assert.Equal(
             [
                 (CastRoleKind.Narrator, null, 0),
+                (CastRoleKind.FallbackFemale, null, 0),
+                (CastRoleKind.FallbackMale, null, 0),
                 (CastRoleKind.UnknownSpeaker, null, 0),
                 (CastRoleKind.Character, "3", 2),
                 (CastRoleKind.Character, "12", 2),
@@ -113,21 +115,23 @@ public sealed class CastRolePickerTests
             ],
             casting.RoleRows.Select(row => (row.Kind, row.Role.CharacterId, row.PassageCount)).ToArray());
         Assert.Equal("CastingRoleRow:narrator", casting.RoleRows[0].RoleAutomationId);
-        Assert.Equal("CastingRoleRow:unknown-speaker", casting.RoleRows[1].RoleAutomationId);
-        Assert.Equal("CastingRoleRow:3", casting.RoleRows[2].RoleAutomationId);
-        // Only the first character row carries the separation marker from the built-in roles.
-        Assert.Equal([false, false, true, false, false], casting.RoleRows.Select(row => row.IsFirstCharacter).ToArray());
+        Assert.Equal("CastingRoleRow:fallback-female", casting.RoleRows[1].RoleAutomationId);
+        Assert.Equal("CastingRoleRow:fallback-male", casting.RoleRows[2].RoleAutomationId);
+        Assert.Equal("CastingRoleRow:unknown-speaker", casting.RoleRows[3].RoleAutomationId);
+        Assert.Equal("CastingRoleRow:3", casting.RoleRows[4].RoleAutomationId);
+        // Only the first character row carries the separation marker from the fixed rows.
+        Assert.Equal([false, false, false, false, true, false, false],
+            casting.RoleRows.Select(row => row.IsFirstCharacter).ToArray());
         // The casting preference editor exists on character roles only.
-        Assert.False(casting.RoleRows[0].IsPreferenceEditable);
-        Assert.False(casting.RoleRows[1].IsPreferenceEditable);
-        Assert.All(casting.RoleRows.Skip(2), row => Assert.True(row.IsPreferenceEditable));
-        Assert.Contains("2 dialogue passages", casting.RoleRows[2].Summary, StringComparison.Ordinal);
+        Assert.All(casting.RoleRows.Take(4), row => Assert.False(row.IsPreferenceEditable));
+        Assert.All(casting.RoleRows.Skip(4), row => Assert.True(row.IsPreferenceEditable));
+        Assert.Contains("2 dialogue passages", casting.RoleRows[4].Summary, StringComparison.Ordinal);
         // An untouched role reads as not chosen, and the narrator is the active role.
         Assert.All(casting.RoleRows, row => Assert.Equal("not chosen", row.AssignmentText));
         Assert.Same(casting.RoleRows[0], casting.SelectedRoleRow);
         // Readiness is a status naming the deficient roles, never a button or a gate of its own.
         Assert.False(casting.IsReady);
-        Assert.StartsWith("Not ready: Narrator, Unknown speaker", casting.ReadinessText, StringComparison.Ordinal);
+        Assert.StartsWith("Not ready: Narrator, Edge fallback female, Edge fallback male, Unknown speaker", casting.ReadinessText, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -213,28 +217,34 @@ public sealed class CastRolePickerTests
     public async Task Manual_picks_alone_flip_readiness_complete_and_partial_names_exactly_missing_roles()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-readiness");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
         await casting.RefreshAsync();
         casting.IsOtherAccentsEnabled = true;
 
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");
-        casting.SelectedRoleRow = casting.RoleRows[1];
+        casting.SelectedRoleRow = casting.RoleRows[3];
         casting.SelectedRow = Row(casting, "en-GB-RyanNeural");
 
+        // The narrator and the unknown speaker now hold voices; the two fallback rows and every
+        // character still read as missing, and readiness names them.
         Assert.False(casting.IsReady);
         string partial = casting.ReadinessText;
-        Assert.StartsWith("Not ready: ", partial, StringComparison.Ordinal);
-        foreach (CastRoleRowViewModel character in casting.RoleRows.Skip(2))
+        Assert.StartsWith("Not ready: Edge fallback female, Edge fallback male", partial, StringComparison.Ordinal);
+        foreach (CastRoleRowViewModel character in casting.RoleRows.Skip(4))
             Assert.Contains(character.DisplayName, partial, StringComparison.Ordinal);
         Assert.DoesNotContain("Narrator", partial, StringComparison.Ordinal);
         Assert.DoesNotContain("Unknown speaker", partial, StringComparison.Ordinal);
 
-        // Every remaining role is filled by an explicit manual pick; the fixture catalog has
-        // exactly five usable voices.
+        // Each fallback row takes its own gendered offline voice, and every character an explicit
+        // Edge pick: the fixture catalog has exactly five usable Edge voices.
+        casting.SelectedRoleRow = casting.RoleRows[1];
+        casting.SelectedRow = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
+        casting.SelectedRoleRow = casting.RoleRows[2];
+        casting.SelectedRow = Row(casting, ScriptedProviderDescriptions.MaleFallbackVoice);
         string[] remainingVoices = ["en-AU-NatashaNeural", "xx-XX-NoGenderNeural", "de-DE-KatjaNeural"];
         int index = 0;
-        foreach (CastRoleRowViewModel character in casting.RoleRows.Skip(2))
+        foreach (CastRoleRowViewModel character in casting.RoleRows.Skip(4))
         {
             casting.SelectedRoleRow = character;
             casting.SelectedRow = Row(casting, remainingVoices[index++]);
@@ -269,31 +279,33 @@ public sealed class CastRolePickerTests
     }
 
     [Fact]
-    public async Task A_stale_outage_keeps_choices_and_blocks_readiness()
+    public async Task A_refresh_outage_keeps_choices_visible_and_the_cast_judged_by_the_kept_catalog()
     {
-        string caseDirectory = WorkPaths.NewCaseDirectory("picker-stale");
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-outage");
         var scripted = new ScriptedCatalog(
             new EdgeProvider(FixtureOptions("catalog-ok")),
             new EdgeProvider(FixtureOptions("catalog-outage")));
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(scripted));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(scripted), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(
+            caseDirectory, new TtsProviderRegistry(scripted, ScriptedProviderDescriptions.OfflineCastingProvider()));
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(scripted, ScriptedProviderDescriptions.OfflineCastingProvider()), MarshalInline, new NeverPlayer());
         await casting.RefreshAsync();
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");
-        casting.SelectedRoleRow = casting.RoleRows[1];
+        casting.SelectedRoleRow = casting.RoleRows[3];
         casting.SelectedRow = Row(casting, "en-GB-RyanNeural");
         Assert.DoesNotContain(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => problem.Kind != CastProblemKind.Unassigned);
 
         await casting.RefreshAsync();
 
-        Assert.True(casting.IsStale);
-        Assert.NotEmpty(casting.StaleNotice);
-        // Both choices survive the outage, still selected, and the stale catalog never
-        // verifies availability, so readiness stays blocked with the per-role reason.
+        // Both choices survive the outage, still selected, and the catalog the workflow kept is
+        // the only evidence: the narrator and unknown speaker stay ready, and the rows with no
+        // voice are the only thing blocking readiness.
         Assert.Same(Row(casting, "en-GB-RyanNeural"), casting.SelectedRow);
         Assert.True(Row(casting, "en-GB-RyanNeural").IsCurrentChoice);
         Assert.False(casting.IsReady);
-        Assert.Contains("could not be checked", RoleRow(casting, CastRoleKind.Narrator).ProblemText, StringComparison.Ordinal);
-        Assert.Contains("could not be checked", RoleRow(casting, CastRoleKind.UnknownSpeaker).ProblemText, StringComparison.Ordinal);
+        Assert.DoesNotContain(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => problem.Kind != CastProblemKind.Unassigned);
+        Assert.Equal("", RoleRow(casting, CastRoleKind.Narrator).ProblemText);
+        Assert.Equal("", RoleRow(casting, CastRoleKind.UnknownSpeaker).ProblemText);
+        Assert.Contains("no voice chosen yet", RoleRow(casting, CastRoleKind.FallbackFemale).ProblemText, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -336,12 +348,9 @@ public sealed class CastRolePickerTests
         workflow.Import(MergeEpub(caseDirectory, "second.epub"));
         casting.ResetForNewImport();
 
-        Assert.Equal(2, casting.RoleRows.Count);
-        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment);
-        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[1])?.Assignment);
+        Assert.Equal(4, casting.RoleRows.Count);
+        Assert.All(workflow.ReadSnapshot().Cast.RoleStates, state => Assert.Null(state.Assignment));
         Assert.Empty(casting.Rows);
-        Assert.False(casting.IsStale);
-        Assert.Empty(casting.StaleNotice);
         Assert.False(casting.IsOtherAccentsEnabled);
         Assert.Same(casting.RoleRows[0], casting.SelectedRoleRow);
         Assert.False(casting.IsReady);

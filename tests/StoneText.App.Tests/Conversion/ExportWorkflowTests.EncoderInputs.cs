@@ -47,11 +47,12 @@ public sealed partial class ExportWorkflowTests
         string caseDirectory = WorkPaths.NewCaseDirectory("export-mixed-containers");
         var encoder = new ScriptedOpusEncoder();
         var phonon = new ScriptedProvider(
-            ConversionTestSupport.CatalogForProvider(
-                ScriptedProviderDescriptions.WavProviderId,
-                ReadyBook.NarratorVoice,
-                ReadyBook.UnknownVoice,
-                ReadyBook.TomVoice),
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Male),
+                (ReadyBook.TomVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
             ScriptedProvider.WavWriting(ConversionTestSupport.WavFrames(2400), 2400),
             ScriptedProviderDescriptions.Wav);
         ReadyWorkflow ready = ReadyWorkflow.Create(

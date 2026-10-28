@@ -224,20 +224,11 @@ public sealed partial class BookWorkflow
             if (needsSynthesis)
             {
                 // The catalog is a blocking worker round-trip; keep it off the caller's thread so
-                // the launch screen stays responsive while the offer is being resumed.
-                CatalogRefreshResult refresh = await Task.Run(
-                    () => RefreshCatalogCore(cancellation), cancellation).ConfigureAwait(false);
-                if (refresh.Outcome != CatalogRefreshOutcome.Fresh)
-                {
-                    throw new ConversionFailedException(
-                        ConversionStage.Synthesis,
-                        "The voice catalog could not be refreshed before resuming: "
-                        + (refresh.FailureMessage ?? "the service is unavailable")
-                        + ". The committed audio and the saved cast stay as they are.",
-                        remaining[0].Index,
-                        remaining[0].ChunkId,
-                        remaining[0].Role);
-                }
+                // the launch screen stays responsive while the offer is being resumed. What comes
+                // back only updates the catalog and its revisions: a refresh that fails leaves the
+                // previous catalog in place, and the voice check below is the only gate, because a
+                // stale catalog still names the voices that exist.
+                await Task.Run(() => RefreshCatalogCore(cancellation), cancellation).ConfigureAwait(false);
 
                 SynthesisIdentity current = _identitySource(
                     [.. frozen.Providers.Select(section => section.ProviderId)]);

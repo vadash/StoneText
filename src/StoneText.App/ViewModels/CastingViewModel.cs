@@ -54,8 +54,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private readonly object _stateGate = new();
 
     private bool _refreshing;
-    private bool _isStale;
-    private string _staleNotice = "";
     private CastRoleRowViewModel? _selectedRoleRow;
     private CastingRowViewModel? _selectedRow;
     private bool _isUsAccentEnabled = true;
@@ -267,32 +265,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             _refreshing = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsRefreshing)));
             CommandManager.InvalidateRequerySuggested();
-        }
-    }
-
-    /// <summary>
-    /// True when the visible catalog is the last success kept after a refresh outage. Staleness
-    /// never implies online availability.
-    /// </summary>
-    public bool IsStale
-    {
-        get => _isStale;
-        private set
-        {
-            if (_isStale == value) return;
-            _isStale = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsStale)));
-        }
-    }
-
-    public string StaleNotice
-    {
-        get => _staleNotice;
-        private set
-        {
-            if (_staleNotice == value) return;
-            _staleNotice = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(StaleNotice)));
         }
     }
 

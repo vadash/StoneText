@@ -15,8 +15,8 @@ namespace StoneText.App.Tests.Casting;
 /// voice into the conversion's preview area; exactly one preview runs at a time, a replaced
 /// preview's synthesis is really cancelled and its late reply neither plays nor commits;
 /// a saved choice the catalog dropped or marked unusable stays selected, visible, and blocked;
-/// a refresh outage keeps the last catalog visible and stale-marked; rows carry the gender the
-/// view groups on.
+/// a refresh outage keeps the catalog the workflow already held, with no freshness verdict to
+/// report; rows carry the gender the view groups on.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class CastingWorkflowTests
@@ -199,7 +199,7 @@ public sealed class CastingWorkflowTests
     }
 
     [Fact]
-    public async Task A_refresh_outage_keeps_the_last_catalog_visible_and_marks_it_stale()
+    public async Task A_refresh_outage_keeps_the_last_catalog_visible_and_never_marks_it()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-outage");
         var player = new StubPlayer();
@@ -208,18 +208,22 @@ public sealed class CastingWorkflowTests
             new EdgeProvider(FixtureOptions("catalog-outage")));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, switching);
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(switching), MarshalInline, player);
+        List<string> failures = [];
+        casting.RefreshFailed += failures.Add;
 
         await casting.RefreshAsync();
-        Assert.False(casting.IsStale);
         Row(casting, "en-US-AriaNeural");
+        TtsCatalogResult kept = workflow.ReadSnapshot().Catalog!;
 
         await casting.RefreshAsync();
 
-        Assert.True(casting.IsStale);
-        Assert.NotEmpty(casting.StaleNotice);
-        // The last success stays visible; staleness never implies online availability.
+        // The failed read keeps the catalog the workflow already held, so every voice the screen
+        // showed stays offered, and the screen says nothing about a voice needing a fresher
+        // catalog to be trusted.
+        Assert.Empty(failures);
         Row(casting, "en-US-AriaNeural");
         Row(casting, "en-GB-RyanNeural");
+        Assert.Same(kept, workflow.ReadSnapshot().Catalog);
     }
 
     [Fact]
@@ -236,9 +240,7 @@ public sealed class CastingWorkflowTests
         await casting.RefreshAsync();
 
         // No catalog existed to keep: the failure surfaces with the provider's reason (the app
-        // shows it as a dialog), nothing reads as a stale success, and the picker stays empty.
-        Assert.False(casting.IsStale);
-        Assert.Empty(casting.StaleNotice);
+        // shows it as a dialog) and the picker stays empty, because nothing was ever read.
         Assert.Empty(casting.Rows);
         Assert.Null(workflow.ReadSnapshot().Catalog);
         Assert.False(workflow.ReadSnapshot().Cast.Readiness.Complete);
