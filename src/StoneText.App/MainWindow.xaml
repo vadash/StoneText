@@ -164,6 +164,10 @@
                                                    AutomationProperties.AutomationId="CastingRoleProblem" />
                                         <TextBlock Text="{Binding ProvenanceText}" VerticalAlignment="Center" Margin="0,0,8,0"
                                                    AutomationProperties.AutomationId="CastingRoleProvenance" />
+                                        <!-- The reserved voice this row's chunks switch to when its
+                                             own provider fails; empty on a role that needs no fallback. -->
+                                        <TextBlock Text="{Binding FallbackText}" VerticalAlignment="Center" Margin="0,0,8,0"
+                                                   AutomationProperties.AutomationId="CastingRoleFallback" />
                                         <ComboBox ItemsSource="{Binding PreferenceOptions}"
                                                   SelectedItem="{Binding Preference, Mode=TwoWay}" Width="130"
                                                   VerticalAlignment="Center"

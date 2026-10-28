@@ -85,7 +85,7 @@ _Avoid_: Gender classifier
 A voice chosen by the user for the narrator, the unknown speaker, or a character. It is unavailable for assignment to another role, whether that assignment is manual or by automatic casting.
 
 **Cast readiness**:
-The check that every speaking role of the book project holds a voice assignment that is available in the current voice catalog and distinct from every other role's. An incomplete readiness names the deficient roles. A stale catalog still counts as available: a voice that worked keeps working, and only a voice the catalog no longer carries blocks.
+The check that every speaking role of the book project holds a voice assignment that is available in the current voice catalog and distinct from every other role's. A cast containing any role on a provider that needs the network also needs both reserved fallback voices, because an Edge failure in that cast must fall back to one of them; a cast entirely on an offline provider needs neither. The two reserved rows are exempt from the distinctness check, since both may share one reserved voice. An incomplete readiness names the deficient roles. A stale catalog still counts as available: a voice that worked keeps working, and only a voice the catalog no longer carries blocks.
 
 **Fallback voice assignment**:
 A reserved Phonon voice the user gives a speaking role so an Edge failure does not cost the role its voice. Exactly two exist — one female, one male — and neither is available for ordinary assignment. A chunk that still fails after its one retry is voiced by the fallback matching the role's assigned voice; nothing else triggers fallback.

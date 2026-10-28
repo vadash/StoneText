@@ -83,10 +83,17 @@ public sealed record CastRoleProblem(CastRole Role, CastProblemKind Kind, string
 public sealed record CastReadiness(bool Complete, IReadOnlyList<CastRoleProblem> Problems);
 
 /// <summary>
-/// One role's whole cast state as one read of the workflow saw it: the role, its assignment, and
-/// its user-visible problem (the automatic-casting note first, then the readiness problem).
+/// One role's whole cast state as one read of the workflow saw it: the role, its assignment, its
+/// user-visible problem (the automatic-casting note first, then the readiness problem), and the
+/// reserved voice this role's chunks switch to when its own provider fails. The fallback is null
+/// when the role is one of the fallback rows itself, and when its provider needs no network,
+/// because the fallback exists only for the failure of a provider that talks to a service.
 /// </summary>
-internal sealed record CastRoleState(CastRole Role, CastAssignment? Assignment, string? Problem);
+internal sealed record CastRoleState(
+    CastRole Role,
+    CastAssignment? Assignment,
+    string? Problem,
+    VoiceReference? Fallback = null);
 
 /// <summary>
 /// One consistent read of the whole cast: the ordered roles, each role's assignment and problem,

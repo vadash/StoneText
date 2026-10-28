@@ -174,12 +174,11 @@ public sealed class CastStateTests
             caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge");
 
         Assert.False(workflow.ReadSnapshot().Cast.Readiness.Complete);
-        // Numeric tie-break (2, 2, 2) orders Tom, Anna, Annamary after the four fixed rows.
+        // Nothing is assigned, so no chunk can need a fallback yet: the two reserved rows are not
+        // demanded. Numeric tie-break (2, 2, 2) orders Tom, Anna, Annamary after the fixed rows.
         Assert.Equal(
             [
                 (CastRoleKind.Narrator, CastProblemKind.Unassigned),
-                (CastRoleKind.FallbackFemale, CastProblemKind.Unassigned),
-                (CastRoleKind.FallbackMale, CastProblemKind.Unassigned),
                 (CastRoleKind.UnknownSpeaker, CastProblemKind.Unassigned),
                 (CastRoleKind.Character, CastProblemKind.Unassigned),
                 (CastRoleKind.Character, CastProblemKind.Unassigned),

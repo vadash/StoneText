@@ -131,8 +131,10 @@ public sealed class CastRolePickerTests
         Assert.All(casting.RoleRows, row => Assert.Equal("not chosen", row.AssignmentText));
         Assert.Same(casting.RoleRows[0], casting.SelectedRoleRow);
         // Readiness is a status naming the deficient roles, never a button or a gate of its own.
+        // No role holds a voice yet, so no chunk can need a fallback and the two reserved rows
+        // are not among the named roles.
         Assert.False(casting.IsReady);
-        Assert.StartsWith("Not ready: Narrator, Edge fallback female, Edge fallback male, Unknown speaker", casting.ReadinessText, StringComparison.Ordinal);
+        Assert.StartsWith("Not ready: Narrator, Unknown speaker", casting.ReadinessText, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -175,8 +177,8 @@ public sealed class CastRolePickerTests
     public async Task A_metadata_unknown_gender_voice_is_selectable_and_counts_toward_readiness()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-unknown-gender");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
         await casting.RefreshAsync();
         casting.IsOtherAccentsEnabled = true;
         int problemsBefore = workflow.ReadSnapshot().Cast.Readiness.Problems.Count;
@@ -188,7 +190,9 @@ public sealed class CastRolePickerTests
         Assert.Equal(new VoiceReference("edge", "xx-XX-NoGenderNeural"), workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice);
         Assert.True(noGender.IsCurrentChoice);
         Assert.Same(noGender, casting.SelectedRow);
-        Assert.Equal(problemsBefore - 1, workflow.ReadSnapshot().Cast.Readiness.Problems.Count);
+        // The pick fills the narrator's row and turns the cast into one that needs a fallback, so
+        // the two reserved rows join the problems at the same time as the narrator's row clears.
+        Assert.Equal(problemsBefore + 1, workflow.ReadSnapshot().Cast.Readiness.Problems.Count);
     }
 
     [Fact]
@@ -350,7 +354,7 @@ public sealed class CastRolePickerTests
         Assert.DoesNotContain(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => problem.Kind != CastProblemKind.Unassigned);
         Assert.Equal("", RoleRow(casting, CastRoleKind.Narrator).ProblemText);
         Assert.Equal("", RoleRow(casting, CastRoleKind.UnknownSpeaker).ProblemText);
-        Assert.Contains("no voice chosen yet", RoleRow(casting, CastRoleKind.FallbackFemale).ProblemText, StringComparison.Ordinal);
+        Assert.Contains("has no fallback voice chosen yet", RoleRow(casting, CastRoleKind.FallbackFemale).ProblemText, StringComparison.Ordinal);
     }
 
     [Fact]

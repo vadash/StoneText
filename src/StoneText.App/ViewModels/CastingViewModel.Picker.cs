@@ -40,7 +40,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 CastRole role = state.Role;
                 bool isCharacter = role.Kind == CastRoleKind.Character;
                 RoleRows.Add(new CastRoleRowViewModel(
-                    role, state.Assignment, state.Problem,
+                    role, state.Assignment, state.Problem, state.Fallback,
                     isCharacter && firstCharacter,
                     (row, preference) => SetPreference(row, preference),
                     AssignFromRole,
@@ -288,7 +288,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         foreach (CastRoleRowViewModel row in RoleRows)
         {
             CastRoleState? state = snapshot.StateOf(row.Role);
-            row.Sync(state?.Assignment, state?.Problem);
+            row.Sync(state?.Assignment, state?.Problem, state?.Fallback);
         }
         IsReady = readiness.Complete;
         ReadinessText = readiness.Complete

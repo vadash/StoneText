@@ -1,4 +1,5 @@
 using StoneText.App.Analysis;
+using StoneText.App.Speech;
 using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
@@ -29,12 +30,14 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     private string _providerText;
     private string _provenanceText;
     private string _problemText;
+    private string _fallbackText;
     private CastingPreference _preference;
 
     public CastRoleRowViewModel(
         CastRole role,
         CastAssignment? assignment,
         string? problemText,
+        VoiceReference? fallback,
         bool isFirstCharacter,
         Action<CastRoleRowViewModel, CastingPreference> setPreference,
         Action<CastRoleRowViewModel> assign,
@@ -47,6 +50,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         _providerText = assignment is null ? "" : assignment.Voice.Provider;
         _provenanceText = assignment is null ? "" : ProvenanceLabel(assignment.Provenance);
         _problemText = problemText ?? "";
+        _fallbackText = FallbackLabel(fallback);
         _preference = role.Preference ?? CastingPreference.Unrestricted;
         IsFirstCharacter = isFirstCharacter;
         _setPreference = setPreference;
@@ -128,6 +132,25 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         }
     }
 
+    /// <summary>
+    /// The reserved voice this role's chunks switch to when its assigned provider fails, written
+    /// as its identity and provider, or empty when the role has no fallback: the reserved rows
+    /// themselves, and every role whose provider needs no network.
+    /// </summary>
+    public string FallbackText
+    {
+        get => _fallbackText;
+        private set
+        {
+            if (_fallbackText == value) return;
+            _fallbackText = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(FallbackText)));
+        }
+    }
+
+    private static string FallbackLabel(VoiceReference? fallback) =>
+        fallback is null ? "" : $"fallback: {fallback.VoiceId} ({fallback.Provider})";
+
     /// <summary>Retargets the voice picker to this role.</summary>
     public System.Windows.Input.ICommand AssignCommand { get; }
 
@@ -150,8 +173,8 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         }
     }
 
-    /// <summary>Re-syncs the mirrored assignment and readiness state from the workflow.</summary>
-    public void Sync(CastAssignment? assignment, string? problemText)
+    /// <summary>Re-syncs the mirrored assignment, readiness, and fallback state from the workflow.</summary>
+    public void Sync(CastAssignment? assignment, string? problemText, VoiceReference? fallback)
     {
         AssignmentText = assignment is null
             ? "not chosen"
@@ -159,6 +182,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         ProviderText = assignment is null ? "" : assignment.Voice.Provider;
         ProvenanceText = assignment is null ? "" : ProvenanceLabel(assignment.Provenance);
         ProblemText = problemText ?? "";
+        FallbackText = FallbackLabel(fallback);
     }
 
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;

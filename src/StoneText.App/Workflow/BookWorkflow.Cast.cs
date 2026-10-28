@@ -21,7 +21,8 @@ public sealed partial class BookWorkflow
     /// instead of re-reading the workflow per row, so it can never pair a role list with an
     /// assignment or a readiness answer from a different state of the book. Completing a book
     /// clears the cast on the conversion's background thread, and this read is what makes that
-    /// clear observable as one step.
+    /// clear observable as one step. Each role state also carries the fallback the role would
+    /// switch to, because the conversion freezes it from this same read and the screen shows it.
     /// </summary>
     private CastSnapshot ReadCastCore()
     {
@@ -31,12 +32,17 @@ public sealed partial class BookWorkflow
         foreach (CastRoleProblem problem in readiness.Problems)
             reasonByRole[problem.Role.RoleKey] = problem.Reason;
         CastRoleState[] states = roles
-            .Select(role => new CastRoleState(
-                role,
-                AssignmentOrNull(role),
-                _castingNotes.TryGetValue(role.RoleKey, out string? note)
-                    ? note
-                    : reasonByRole.TryGetValue(role.RoleKey, out string? reason) ? reason : null))
+            .Select(role =>
+            {
+                CastAssignment? assignment = AssignmentOrNull(role);
+                return new CastRoleState(
+                    role,
+                    assignment,
+                    _castingNotes.TryGetValue(role.RoleKey, out string? note)
+                        ? note
+                        : reasonByRole.TryGetValue(role.RoleKey, out string? reason) ? reason : null,
+                    FallbackForCore(role, roles, assignment));
+            })
             .ToArray();
         return new CastSnapshot(
             roles,
@@ -240,31 +246,55 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// The readiness gate over an already-taken role list and catalog: complete only when every
-    /// role holds an assignment the catalog lists as available and no two roles hold the same
-    /// voice. Problems name exactly the deficient roles, one each, in cast order; a conflict
-    /// outranks an availability problem, because either way the role needs a new voice. The
-    /// catalog's age is never consulted: a role whose voice the catalog still lists is ready
-    /// whether that catalog arrived a minute or a month ago, and only a voice the catalog no
-    /// longer carries blocks. Distinctness is re-checked here independently of the assignment
-    /// guard, so a stored duplicate can never read as ready. Called with the book gate held, over
-    /// the very role list the snapshot returns.
+    /// considered role holds an assignment the catalog lists as available and no two roles hold
+    /// the same voice, with the fallback reservations demanded exactly when the cast can need
+    /// them. A cast containing any role on a provider that needs the network demands both
+    /// reserved offline voices, because an Edge failure in that cast has to fall back to one of
+    /// them; a cast entirely on an offline provider demands none, because nothing in it can fail
+    /// on the network, and the two fallback rows are then not considered at all. Problems name
+    /// exactly the deficient roles, one each, in cast order; a conflict outranks an availability
+    /// problem, because either way the role needs a new voice. The two fallback rows are left out
+    /// of the duplicate check because both may share one reserved voice by design. The catalog's
+    /// age is never consulted: a role whose voice the catalog still lists is ready whether that
+    /// catalog arrived a minute or a month ago, and only a voice the catalog no longer carries
+    /// blocks. Distinctness is re-checked here independently of the assignment guard, so a stored
+    /// duplicate can never read as ready. Called with the book gate held, over the very role list
+    /// the snapshot returns.
     /// </summary>
     private CastReadiness ReadinessCore(IReadOnlyList<CastRole> roles, TtsCatalogResult? catalog)
     {
+        bool fallbackRequired = roles.Any(role => !IsFallbackRole(role)
+            && AssignmentOrNull(role) is { } held
+            && _providers.Description(held.Voice.Provider) is { OnlineRequired: true });
         var problemByRole = new Dictionary<string, CastRoleProblem>();
         var assigned = new List<(CastRole Role, VoiceReference Voice)>();
         foreach (CastRole role in roles)
         {
+            bool fallbackRow = IsFallbackRole(role);
+            if (fallbackRow && !fallbackRequired)
+                continue;
             CastAssignment? assignment = AssignmentOrNull(role);
             if (assignment is null)
+            {
                 problemByRole[role.RoleKey] = new CastRoleProblem(
-                    role, CastProblemKind.Unassigned, $"{role.DisplayName} has no voice chosen yet.");
+                    role, CastProblemKind.Unassigned,
+                    fallbackRow
+                        ? $"{role.DisplayName} has no fallback voice chosen yet."
+                        : $"{role.DisplayName} has no voice chosen yet.");
+            }
             else
+            {
                 assigned.Add((role, assignment.Voice));
+            }
         }
 
+        // Both fallback rows may hold one reserved voice by design, so they stay out of the
+        // duplicate grouping; a voice they hold is still checked against the catalog below.
         foreach (IGrouping<VoiceReference, (CastRole Role, VoiceReference Voice)> duplicate
-            in assigned.GroupBy(entry => entry.Voice).Where(group => group.Count() > 1))
+            in assigned
+                .Where(entry => !IsFallbackRole(entry.Role))
+                .GroupBy(entry => entry.Voice)
+                .Where(group => group.Count() > 1))
         {
             foreach (CastRole role in duplicate.Select(entry => entry.Role))
             {
@@ -367,6 +397,31 @@ public sealed partial class BookWorkflow
 
     private CastAssignment? AssignmentOrNull(CastRole role) =>
         _assignments.TryGetValue(role.RoleKey, out CastAssignment? assignment) ? assignment : null;
+
+    /// <summary>
+    /// The reserved voice this role's chunks switch to when its own provider fails, or null when
+    /// no fallback can apply. Only a role whose provider needs the network has one: an offline
+    /// provider cannot fail on the network, so its roles never fall back. A fallback row has none
+    /// either, because it is the reservation, not a role that owns chunks. The gender of the
+    /// role's assigned voice picks the reservation, and a voice whose catalog record is unknown or
+    /// absent takes the female one, so a role never ends up with a male fallback it cannot match.
+    /// A reservation that is not chosen yet resolves to null here; the readiness gate, not this
+    /// resolver, is what demands it.
+    /// </summary>
+    private VoiceReference? FallbackForCore(CastRole role, IReadOnlyList<CastRole> roles, CastAssignment? assignment)
+    {
+        if (IsFallbackRole(role) || assignment is null)
+            return null;
+        if (_providers.Description(assignment.Voice.Provider) is not { OnlineRequired: true })
+            return null;
+        VoiceGender gender = _catalog?.Records
+            .FirstOrDefault(record => record.Reference == assignment.Voice)?.Gender ?? VoiceGender.Unknown;
+        CastRoleKind reservation = gender == VoiceGender.Male
+            ? CastRoleKind.FallbackMale
+            : CastRoleKind.FallbackFemale;
+        CastRole? row = roles.FirstOrDefault(candidate => candidate.Kind == reservation);
+        return row is null ? null : AssignmentOrNull(row)?.Voice;
+    }
 
     private CastRole RequireRole(CastRole role, IReadOnlyList<CastRole>? roles = null) =>
         (roles ?? CastRolesCore(_analysis)).SingleOrDefault(candidate => candidate.RoleKey == role.RoleKey)
