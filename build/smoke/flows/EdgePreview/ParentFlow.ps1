@@ -51,7 +51,6 @@ function Invoke-EdgePreviewParentFlow {
                 workerVoiceCount         = [int]$catalogStep.workerVoiceCount
                 workerAvailableCount     = [int]$catalogStep.workerAvailableCount
                 sourceRevision           = [string]$catalogStep.sourceRevision
-                staleNotice              = [string]$catalogStep.staleNotice
                 previewSentenceSpecFixed = 'The quick brown fox jumps over the lazy dog.'
             }
             prerequisite     = [ordered]@{

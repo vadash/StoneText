@@ -13,7 +13,7 @@ Read a record only when its guard is what you are about to touch.
 | preshed 3.0.14 broke every spaCy model load | `build/pip-booknlp-constraints.txt` + the publish's staged-pipeline load proof |
 | A review-rows wait returned one row as a hashtable | `return ,@($rows)` in `build/smoke/WorkerDesktop.ps1` |
 | `WindowPattern.Close()` no-ops on a ghost desktop | `Request-AppClose` / `Close-AppWindow` (raw `WM_CLOSE`) |
-| Picker selection desynced when the workflow refused a voice | `CastingViewModel.RestoreSelection` + the `CastingManual` smoke's `attemptedStillUnchecked` / `ownerStillChecked` fields |
+| Picker selection desynced when the workflow refused a voice | `CastingViewModel.RestoreSelection` + the `CastingManual` smoke's `attemptedStillUnchecked` / `attemptedUnchecked` / `ownerChecked` fields |
 | `__pycache__` shipped in the release | `-B` first at every spawn site + `sys.dont_write_bytecode` and a throwaway `cfile` in the compile step + `Assert-WorkerBundleBytecodeFree` |
 | `dotnet format` reported a phantom `WHITESPACE` error | the one-line rule in [code-style.md](code-style.md) + `.gitattributes` LF pin |
 | One `Invoke-Formatter` pass left text the same formatter would change | `Get-FormattedText` reformats to a fixpoint |

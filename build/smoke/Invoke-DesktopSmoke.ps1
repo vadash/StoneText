@@ -38,10 +38,13 @@
     state, alias unions, ranks, action gating, screenshots, and the worker-stayed-exited proof.
     CastingManual (opt-in by name, like EdgePreview, because its real BookNLP analysis makes
     it minutes-scale) drives the manual casting screen end to end: import, real offline
-    analysis, review merge, catalog refresh, narrator/unknown-speaker/character assignments,
-    the reserved-voice refusal, accent-filter toggling with out-of-filter retention, the
-    casting preference editor, and the outage path (stale notice, blocked readiness, retained
-    choices) followed by recovery to "The cast is ready.". Its catalog is NOT the live Edge
+    analysis, review merge, catalog refresh, the assignment modal (one row per character in
+    the frozen order; its Assign button retargets the picker and closes the window),
+    narrator/unknown-speaker/character assignments landed through the picker, the
+    reserved-voice refusal, accent-filter toggling with out-of-filter retention, the casting
+    preference editor, and an outage refresh that keeps the held catalog: every assignment
+    and the ready verdict survive it unchanged, with no notice and no dialog, and the
+    successful refresh after it changes nothing either. Its catalog is NOT the live Edge
     service: the app has no provider override seam, so the scenario stages the deterministic
     fixture worker (tests/fixtures/workers/edge_fixture_worker.py) over the bundle's
     workers/edge/worker.py in its own app copy and dispatches catalog-ok / catalog-outage

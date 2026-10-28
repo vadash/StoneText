@@ -24,6 +24,27 @@ function Get-CastingRowIds {
     return , $ids
 }
 
+# The fallback rows reserve the offline provider's voices, so the voice a fallback row may hold
+# comes from the staged Phonon catalogue the app itself reads: the first English row of the
+# wanted gender, in catalogue order. Reading the asset is what keeps the scenario from naming a
+# voice id of its own, and the assignment the app then reports proves the row's gender rule held.
+function Get-PhononFallbackVoiceId {
+    param([string]$AppDir, [ValidateSet('female', 'male')] [string]$Gender)
+    $catalogPath = Join-Path $AppDir 'runtime/phonon/voices.jsonl'
+    if (-not (Test-Path $catalogPath)) { throw "the staged Phonon catalogue is missing: $catalogPath" }
+    foreach ($line in [System.IO.File]::ReadAllLines($catalogPath, [System.Text.Encoding]::UTF8)) {
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        $row = $line | ConvertFrom-Json
+        if ([string]$row.language -ne 'en') { continue }
+        if ([string]$row.gender -ne $Gender) { continue }
+        if ([string]$row.locale -eq 'characters') { continue }
+        # The app's own reader drops a row with no id or no asset file, so it never offers one.
+        if ([string]::IsNullOrEmpty([string]$row.voice_id) -or [string]::IsNullOrEmpty([string]$row.filename)) { continue }
+        return [string]$row.voice_id
+    }
+    throw "the staged Phonon catalogue holds no English $Gender voice."
+}
+
 # Settles when the sorted row set is identical across two reads and satisfies the
 # membership predicate; every read re-walks because filter toggles rebuild rows.
 function Wait-CastingRows {
@@ -202,11 +223,60 @@ function Read-ReadinessText {
     return [string]$element.Current.Name
 }
 
-function Read-StaleNotice {
-    param([IntPtr]$MainHwnd)
-    $element = Find-ElementById $MainHwnd 'CastingStaleNotice'
-    if ($null -eq $element) { return '' }
-    return [string]$element.Current.Name
+# The assignment modal is a second top-level window of the same process over the same view
+# model: it lists the characters in the frozen analysis order, and one row's Assign button
+# retargets the main picker and closes the window. Every read and click below is scoped to
+# the modal's own handle, never to the main window's tree.
+function Open-CastingModal {
+    param([IntPtr]$MainHwnd, [int]$Seconds = 20)
+    Invoke-ButtonById $MainHwnd 'CastingAssignVoicesButton'
+    return Wait-UiaWindow -Driver $driver -Name 'Assign voices' -TimeoutSeconds $Seconds
+}
+
+# Row order is the tree order FindAll reports, which is the ItemsControl's item order.
+function Get-CastingModalRowIds {
+    param([IntPtr]$ModalHwnd)
+    $live = [System.Windows.Automation.AutomationElement]::FromHandle($ModalHwnd)
+    $ids = @()
+    if ($null -eq $live) { return , $ids }
+    foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $id = [string]$element.Current.AutomationId
+        if ($id -like 'CastingModalRow:*') { $ids += $id }
+    }
+    return , $ids
+}
+
+# One row's visible lines: the display name, then the assignment text (or "not chosen"), then
+# the provider and any readiness problem, in template order.
+function Get-CastingModalRowTexts {
+    param([IntPtr]$ModalHwnd, [string]$RowAutoId)
+    $row = Find-ElementById $ModalHwnd $RowAutoId
+    if ($null -eq $row) { return , @() }
+    $textCondition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+    $texts = @()
+    foreach ($element in $row.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) {
+        $text = [string]$element.Current.Name
+        if ($text.Length -gt 0) { $texts += $text }
+    }
+    return , $texts
+}
+
+function Invoke-CastingModalAssign {
+    param([IntPtr]$ModalHwnd, [string]$RowAutoId)
+    $row = Wait-ElementById $ModalHwnd $RowAutoId
+    $assignCondition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingModalAssign')
+    $button = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $assignCondition)
+    if ($null -eq $button) { throw "assign button not found in modal row $RowAutoId" }
+    Invoke-UiaElement -Element $button
+}
+
+function Wait-CastingModalClosed {
+    param([IntPtr]$ModalHwnd, [int]$Seconds = 20)
+    $closed = Wait-UiaWindowClosed -Driver $driver -WindowHandle $ModalHwnd -TimeoutSeconds $Seconds -Optional `
+        -Description 'the Assign voices window to close after an assignment'
+    return ($null -ne $closed)
 }
 
 function Wait-ReadinessText {
@@ -224,6 +294,45 @@ function Wait-ReadinessText {
         $failureLines = Read-AppDialogLines
         if ($null -ne $failureLines) { throw ('unexpected failure dialog while waiting on readiness: ' + ($failureLines -join ' | ')) }
     }
+}
+
+# The refresh command is gated on its own running flag, so the button going disabled and
+# enabled again is the only on-screen proof that one refresh ran to completion: a read that
+# fails while a catalog is already held changes nothing else on the screen. Returns $true when
+# that transition was observed, $false when the click never started a refresh; a dialog while
+# the refresh runs is a failure, not an observation.
+function Wait-CastingRefreshSettled {
+    param([IntPtr]$MainHwnd, [int]$StartSeconds = 10, [int]$FinishSeconds = 60)
+    $started = Wait-UiaCondition -Driver $driver -PollMilliseconds 25 -TimeoutSeconds $StartSeconds -Optional `
+        -Description 'the refresh button to report a running refresh' `
+        -Probe {
+        $button = Find-ElementById $MainHwnd 'CastingRefreshButton'
+        if ($null -eq $button) { return $null }
+        if ($button.Current.IsEnabled) { return $null }
+        return $true
+    } -StateOf {
+        param($value)
+        'the refresh button stayed enabled: no refresh started'
+    }
+    if ($null -eq $started) { return $false }
+    $finished = Wait-UiaCondition -Driver $driver -PollMilliseconds 100 -TimeoutSeconds $FinishSeconds -Optional `
+        -Description 'the running refresh to finish' `
+        -Probe {
+        $button = Find-ElementById $MainHwnd 'CastingRefreshButton'
+        if ($null -eq $button) { return $null }
+        if ($button.Current.IsEnabled) { return $true }
+        return $null
+    } -StateOf {
+        param($value)
+        'the refresh button stayed disabled'
+    } -EachPoll {
+        $failureLines = Read-AppDialogLines
+        if ($null -ne $failureLines) { throw ('unexpected failure dialog during a catalog refresh: ' + ($failureLines -join ' | ')) }
+    }
+    if ($null -eq $finished) { return $false }
+    $failureLines = Read-AppDialogLines
+    if ($null -ne $failureLines) { throw ('unexpected failure dialog during a catalog refresh: ' + ($failureLines -join ' | ')) }
+    return $true
 }
 
 # The character's preference editor: expand the row's combo, pick by name,

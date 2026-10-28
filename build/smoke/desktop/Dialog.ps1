@@ -124,8 +124,9 @@ function Import-EpubThroughPicker {
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'file-dialog-accepted' })
 }
 
-# Any app MessageBox during casting is an unexpected failure (the mid-session outage
-# surfaces as the stale notice, never a dialog): fail with its real text.
+# Any app MessageBox during casting is an unexpected failure: fail with its real text. A
+# catalog refresh that fails while a catalog is already held surfaces nothing at all, so a
+# dialog here always means something the smoke did not anticipate.
 function Read-AppDialogLines {
     $dialogHwnd = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
     if ($dialogHwnd -eq [IntPtr]::Zero) { return $null }

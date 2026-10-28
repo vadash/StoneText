@@ -109,11 +109,6 @@ function Invoke-EdgePreviewWorkerFlow {
     Invoke-ButtonById $mainHwnd 'CastingRefreshButton' -Seconds 60
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'casting-refresh-clicked' })
     $uiVoiceIds = Wait-CastingRows $mainHwnd { param($ids) $true }
-    $staleElement = ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)).FindFirst(
-        [System.Windows.Automation.TreeScope]::Descendants,
-        (New-Object System.Windows.Automation.PropertyCondition(
-            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingStaleNotice')))
-    $staleNotice = if ($null -ne $staleElement) { [string]$staleElement.Current.Name } else { '' }
     Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'edge-preview-casting-rows'
 
     $catalogProbe = Invoke-EdgeCatalogProbe -AppDir $job.AppDir
@@ -124,7 +119,6 @@ function Invoke-EdgePreviewWorkerFlow {
             workerVoiceCount     = $catalogProbe.voiceCount
             workerAvailableCount = $catalogProbe.availableCount
             sourceRevision       = $catalogProbe.sourceRevision
-            staleNotice          = $staleNotice
         })
 
     $preferred = @('en-US-GuyNeural', 'en-US-AriaNeural', 'en-US-JennyNeural')

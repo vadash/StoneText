@@ -44,8 +44,6 @@ function Invoke-EdgePreviewVerdict {
         -Condition ($null -ne $catalog -and [int]$catalog.workerVoiceCount -gt 0)
     Add-VerdictFailure -Failed $Failed -Name 'live-catalog.sourceRevision' `
         -Condition ($null -ne $catalog -and -not [string]::IsNullOrWhiteSpace([string]$catalog.sourceRevision))
-    Add-VerdictFailure -Failed $Failed -Name 'live-catalog.staleNotice' `
-        -Condition ($null -ne $catalog -and $null -ne $catalog.staleNotice -and [string]$catalog.staleNotice -eq '')
     Add-VerdictFailure -Failed $Failed -Name 'media-device.renderDevicePresent' `
         -Condition ($null -ne $device -and [bool]$device.renderDevicePresent)
 
@@ -99,9 +97,10 @@ function Invoke-EdgePreviewVerdict {
 }
 
 # CastingManual: the fixture-staged manual casting flow. Catalog freshness, the analysis
-# worker's exit before casting, the three role assignments, the casting preference, the
-# reserved-voice refusal, accent-filter retention, and the outage/recovery path are all
-# re-encoded from the worker's raw observations.
+# worker's exit before casting, the assignment modal's row and retarget, the three role
+# assignments, the casting preference, the reserved-voice refusal, accent-filter retention,
+# and the outage/recovery refreshes that keep the held catalog — with every assignment and
+# the ready verdict intact — are all re-encoded from the worker's raw observations.
 function Invoke-CastingManualVerdict {
     param($Evidence, $Failed)
     $steps = $Evidence.steps
@@ -113,9 +112,11 @@ function Invoke-CastingManualVerdict {
 
     $fresh = Get-VerdictStep -Steps $workerSteps -Name 'catalog-fresh'
     $gone = Get-VerdictStep -Steps $workerSteps -Name 'worker-exited-before-casting'
+    $modal = Get-VerdictStep -Steps $workerSteps -Name 'modal-assignment'
     $narrator = Get-VerdictStep -Steps $workerSteps -Name 'narrator-assigned'
     $unknown = Get-VerdictStep -Steps $workerSteps -Name 'unknown-assigned'
     $character = Get-VerdictStep -Steps $workerSteps -Name 'character-assigned'
+    $fallback = Get-VerdictStep -Steps $workerSteps -Name 'fallback-assigned'
     $preference = Get-VerdictStep -Steps $workerSteps -Name 'character-preference'
     $reservation = Get-VerdictStep -Steps $workerSteps -Name 'reservation-attempt'
     $clean = Get-VerdictStep -Steps $workerSteps -Name 'reservation-clean-state'
@@ -125,8 +126,8 @@ function Invoke-CastingManualVerdict {
     $otherOff = Get-VerdictStep -Steps $workerSteps -Name 'filter-other-off'
     $beforeCatalog = Get-VerdictStep -Steps $workerSteps -Name 'readiness-before-catalog'
     $firstReady = Get-VerdictStep -Steps $workerSteps -Name 'first-ready'
-    $outage = Get-VerdictStep -Steps $workerSteps -Name 'stale-outage'
-    $restored = Get-VerdictStep -Steps $workerSteps -Name 'restored-ready'
+    $outage = Get-VerdictStep -Steps $workerSteps -Name 'catalog-outage-held'
+    $restored = Get-VerdictStep -Steps $workerSteps -Name 'catalog-restored-held'
 
     Add-VerdictFailure -Failed $Failed -Name 'worker.ok' `
         -Condition ($null -ne $worker -and [bool]$worker.ok)
@@ -141,8 +142,32 @@ function Invoke-CastingManualVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'catalog-staging.modeFilePresent' `
         -Condition ($null -ne $staging -and [bool]$staging.modeFilePresent)
 
-    Add-VerdictFailure -Failed $Failed -Name 'catalog-fresh.staleNotice' `
-        -Condition ($null -ne $fresh -and $null -ne $fresh.staleNotice -and [string]$fresh.staleNotice -eq '')
+    # The initial refresh lands the fixture's default US+UK pool, and the screen names the
+    # deficient roles: one catalog read, nothing cast yet.
+    $freshIds = if ($null -ne $fresh) { @($fresh.uiVoiceIds) } else { @() }
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-fresh.uiVoiceIds' `
+        -Condition (($freshIds -contains 'en-US-AriaNeural') -and ($freshIds -contains 'en-GB-RyanNeural') -and
+        ($freshIds -contains 'en-GB-SoniaNeural'))
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-fresh.readiness' `
+        -Condition ($null -ne $fresh -and ([string]$fresh.readiness -like 'Not ready:*'))
+
+    # The assignment modal: one row per character in the frozen order, that row's Assign button
+    # retargets the picker and closes the window, and the voice lands through the picker after.
+    $modalRowIds = if ($null -ne $modal) { @($modal.rowIds) } else { @() }
+    $modalRowTexts = if ($null -ne $modal) { @($modal.rowTexts) } else { @() }
+    Add-VerdictFailure -Failed $Failed -Name 'modal-assignment.rowIds' `
+        -Condition ($null -ne $modal -and $modalRowIds.Count -eq 1 -and
+        $modalRowIds[0] -eq [string]$modal.castCharacterRowId)
+    Add-VerdictFailure -Failed $Failed -Name 'modal-assignment.rowTexts.characterName' `
+        -Condition ($null -ne $modal -and $modalRowTexts -contains [string]$modal.castCharacterName)
+    Add-VerdictFailure -Failed $Failed -Name 'modal-assignment.rowTexts.assignment' `
+        -Condition ($null -ne $modal -and $modalRowTexts -contains 'not chosen')
+    Add-VerdictFailure -Failed $Failed -Name 'modal-assignment.closed' `
+        -Condition ($null -ne $modal -and [bool]$modal.closed)
+    Add-VerdictFailure -Failed $Failed -Name 'modal-assignment.pickerTitleBefore' `
+        -Condition ($null -ne $modal -and ([string]$modal.pickerTitleBefore).Contains('Narrator'))
+    Add-VerdictFailure -Failed $Failed -Name 'modal-assignment.pickerTitleAfter' `
+        -Condition ($null -ne $modal -and ([string]$modal.pickerTitleAfter).Contains([string]$modal.castCharacterName))
     Add-VerdictFailure -Failed $Failed -Name 'worker-exited-before-casting.workerGone' `
         -Condition ($null -ne $gone -and [bool]$gone.workerGone)
 
@@ -152,39 +177,47 @@ function Invoke-CastingManualVerdict {
         -Condition ($null -ne $unknown -and [string]$unknown.assignment -eq 'en-GB-RyanNeural (edge)')
     Add-VerdictFailure -Failed $Failed -Name 'character-assigned.assignment' `
         -Condition ($null -ne $character -and [string]$character.assignment -eq 'en-AU-NatashaNeural (edge)')
+
+    # The two reserved fallback rows take their own gendered offline voice, read from the Phonon
+    # column the screen drew, so the cast can be complete at all.
+    Add-VerdictFailure -Failed $Failed -Name 'fallback-assigned.femaleAssignment' `
+        -Condition ($null -ne $fallback -and [string]$fallback.femaleAssignment -eq ("{0} (phonon)" -f [string]$fallback.femaleVoiceId))
+    Add-VerdictFailure -Failed $Failed -Name 'fallback-assigned.maleAssignment' `
+        -Condition ($null -ne $fallback -and [string]$fallback.maleAssignment -eq ("{0} (phonon)" -f [string]$fallback.maleVoiceId))
+    Add-VerdictFailure -Failed $Failed -Name 'fallback-assigned.distinctVoices' `
+        -Condition ($null -ne $fallback -and [bool]$fallback.distinctVoices)
     Add-VerdictFailure -Failed $Failed -Name 'character-preference.readback' `
         -Condition ($null -ne $preference -and $null -ne $preference.readback -and $null -ne $preference.set -and
         [string]$preference.readback -eq [string]$preference.set)
 
-    # Reserved-voice refusal: disabled control, refused selection, unchanged assignment, and
-    # the clean per-role view after a role round-trip.
+    # Reserved-voice refusal: the fallback row's own voice reads crossed out and its select
+    # control disabled for another role, the container attempt leaves the assignment alone, and
+    # the clean per-role view after a round-trip agrees.
     $reservationState = if ($null -ne $reservation) { $reservation.state } else { $null }
     Add-VerdictFailure -Failed $Failed -Name 'reservation-attempt.state.checkboxDisabled' `
         -Condition ($null -ne $reservationState -and [bool]$reservationState.checkboxDisabled)
+    Add-VerdictFailure -Failed $Failed -Name 'reservation-attempt.state.attemptedStillUnchecked' `
+        -Condition ($null -ne $reservationState -and [bool]$reservationState.attemptedStillUnchecked)
     Add-VerdictFailure -Failed $Failed -Name 'reservation-attempt.state.assignmentUnchanged' `
         -Condition ($null -ne $reservationState -and [bool]$reservationState.assignmentUnchanged)
-    Add-VerdictFailure -Failed $Failed -Name 'reservation-clean-state.ariaUnchecked' `
-        -Condition ($null -ne $clean -and [bool]$clean.ariaUnchecked)
-    Add-VerdictFailure -Failed $Failed -Name 'reservation-clean-state.ryanChecked' `
-        -Condition ($null -ne $clean -and [bool]$clean.ryanChecked)
-    Add-VerdictFailure -Failed $Failed -Name 'reservation-clean-state.ariaStillDisabled' `
-        -Condition ($null -ne $clean -and [bool]$clean.ariaStillDisabled)
+    Add-VerdictFailure -Failed $Failed -Name 'reservation-clean-state.attemptedUnchecked' `
+        -Condition ($null -ne $clean -and [bool]$clean.attemptedUnchecked)
+    Add-VerdictFailure -Failed $Failed -Name 'reservation-clean-state.ownerChecked' `
+        -Condition ($null -ne $clean -and [bool]$clean.ownerChecked)
+    Add-VerdictFailure -Failed $Failed -Name 'reservation-clean-state.attemptedStillDisabled' `
+        -Condition ($null -ne $clean -and [bool]$clean.attemptedStillDisabled)
 
-    # Accent filters: broadening reveals the Other pool; narrowing hides only unowned rows,
-    # keeps reserved voices visible-but-unselectable, and leaves readiness untouched; the
-    # out-of-filter saved choice stays selected and counted.
+    # Accent filters: broadening reveals the Other pool; narrowing hides only unowned rows and
+    # keeps a held voice visible-but-unselectable, leaving readiness untouched; the out-of-filter
+    # saved choice stays selected and counted.
     Add-VerdictFailure -Failed $Failed -Name 'filter-other-on.uiVoiceIds' `
         -Condition ($null -ne $otherOn -and (@($otherOn.uiVoiceIds) -contains 'en-AU-NatashaNeural'))
     Add-VerdictFailure -Failed $Failed -Name 'filter-uk-off.soniaHidden' `
         -Condition ($null -ne $ukOff -and [bool]$ukOff.soniaHidden)
+    Add-VerdictFailure -Failed $Failed -Name 'filter-uk-off.uiVoiceIds' `
+        -Condition ($null -ne $ukOff -and (@($ukOff.uiVoiceIds) -notcontains 'en-GB-SoniaNeural'))
     Add-VerdictFailure -Failed $Failed -Name 'filter-uk-off.ryanKeptVisible' `
         -Condition ($null -ne $ukOff -and [bool]$ukOff.ryanKeptVisible)
-    Add-VerdictFailure -Failed $Failed -Name 'filter-uk-off.ariaKeptVisible' `
-        -Condition ($null -ne $ukOff -and [bool]$ukOff.ariaKeptVisible)
-    Add-VerdictFailure -Failed $Failed -Name 'filter-uk-off.ryanUnselectable' `
-        -Condition ($null -ne $ukOff -and [bool]$ukOff.ryanUnselectable)
-    Add-VerdictFailure -Failed $Failed -Name 'filter-uk-off.ariaUnselectable' `
-        -Condition ($null -ne $ukOff -and [bool]$ukOff.ariaUnselectable)
     Add-VerdictFailure -Failed $Failed -Name 'filter-uk-off.readinessUnchanged' `
         -Condition ($null -ne $ukOff -and [bool]$ukOff.readinessUnchanged)
     Add-VerdictFailure -Failed $Failed -Name 'filter-uk-on.soniaRestored' `
@@ -204,32 +237,44 @@ function Invoke-CastingManualVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'first-ready.readinessText' `
         -Condition ($null -ne $firstReady -and [string]$firstReady.readinessText -eq 'The cast is ready.')
 
-    # Outage keeps the stale-marked catalog, blocks readiness, and retains every assignment,
-    # reservation, and row; recovery clears the notice and restores the saved preference.
-    Add-VerdictFailure -Failed $Failed -Name 'stale-outage.staleNotice' `
-        -Condition ($null -ne $outage -and ([string]$outage.staleNotice).Length -gt 0)
-    Add-VerdictFailure -Failed $Failed -Name 'stale-outage.readinessText' `
-        -Condition ($null -ne $outage -and ([string]$outage.readinessText -like 'Not ready:*'))
-    Add-VerdictFailure -Failed $Failed -Name 'stale-outage.assignments.narrator' `
+    # A refresh that fails while a catalog is held changes nothing: the held catalog stays, every
+    # assignment stays, and readiness stays the ready verdict. The following successful refresh
+    # changes nothing either. No notice is read anywhere, because the screen raises none.
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.refreshRan' `
+        -Condition ($null -ne $outage -and [bool]$outage.refreshRan)
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.readinessText' `
+        -Condition ($null -ne $outage -and [string]$outage.readinessText -eq 'The cast is ready.')
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.assignments.narrator' `
         -Condition ($null -ne $outage -and $null -ne $outage.assignments -and
         [string]$outage.assignments.narrator -eq 'en-US-AriaNeural (edge)')
-    Add-VerdictFailure -Failed $Failed -Name 'stale-outage.assignments.unknown' `
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.assignments.unknown' `
         -Condition ($null -ne $outage -and $null -ne $outage.assignments -and
         [string]$outage.assignments.unknown -eq 'en-GB-RyanNeural (edge)')
-    Add-VerdictFailure -Failed $Failed -Name 'stale-outage.assignments.character' `
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.assignments.character' `
         -Condition ($null -ne $outage -and $null -ne $outage.assignments -and
         [string]$outage.assignments.character -eq 'en-AU-NatashaNeural (edge)')
-    Add-VerdictFailure -Failed $Failed -Name 'stale-outage.reservedStillBlocked' `
-        -Condition ($null -ne $outage -and [bool]$outage.reservedStillBlocked)
     $outageIds = if ($null -ne $outage) { @($outage.uiVoiceIds) } else { @() }
-    Add-VerdictFailure -Failed $Failed -Name 'stale-outage.uiVoiceIds' `
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.uiVoiceIds' `
         -Condition (($outageIds -contains 'en-US-AriaNeural') -and ($outageIds -contains 'en-GB-RyanNeural') -and
-        ($outageIds -contains 'en-AU-NatashaNeural'))
-    Add-VerdictFailure -Failed $Failed -Name 'restored-ready.staleNotice' `
-        -Condition ($null -ne $restored -and $null -ne $restored.staleNotice -and [string]$restored.staleNotice -eq '')
-    Add-VerdictFailure -Failed $Failed -Name 'restored-ready.readinessText' `
+        ($outageIds -contains 'en-GB-SoniaNeural'))
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.refreshRan' `
+        -Condition ($null -ne $restored -and [bool]$restored.refreshRan)
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.readinessText' `
         -Condition ($null -ne $restored -and [string]$restored.readinessText -eq 'The cast is ready.')
-    Add-VerdictFailure -Failed $Failed -Name 'restored-ready.preferenceReadback' `
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.assignments.narrator' `
+        -Condition ($null -ne $restored -and $null -ne $restored.assignments -and
+        [string]$restored.assignments.narrator -eq 'en-US-AriaNeural (edge)')
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.assignments.unknown' `
+        -Condition ($null -ne $restored -and $null -ne $restored.assignments -and
+        [string]$restored.assignments.unknown -eq 'en-GB-RyanNeural (edge)')
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.assignments.character' `
+        -Condition ($null -ne $restored -and $null -ne $restored.assignments -and
+        [string]$restored.assignments.character -eq 'en-AU-NatashaNeural (edge)')
+    $restoredIds = if ($null -ne $restored) { @($restored.uiVoiceIds) } else { @() }
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.uiVoiceIds' `
+        -Condition (($restoredIds -contains 'en-US-AriaNeural') -and ($restoredIds -contains 'en-GB-RyanNeural') -and
+        ($restoredIds -contains 'en-GB-SoniaNeural'))
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.preferenceReadback' `
         -Condition ($null -ne $restored -and [string]$restored.preferenceReadback -eq 'Female')
 }
 
