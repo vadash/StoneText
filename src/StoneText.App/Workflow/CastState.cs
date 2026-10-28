@@ -108,11 +108,24 @@ internal sealed record CastSnapshot(
     public CastRoleState? StateOf(CastRole role) =>
         RoleStates.FirstOrDefault(state => state.Role.RoleKey == role.RoleKey);
 
-    /// <summary>Whether the voice is a reserved voice of any role in this snapshot other than the given one.</summary>
-    public bool IsReservedByOther(VoiceReference voice, CastRole forRole) =>
+    /// <summary>
+    /// Whether any role other than the given one holds the voice, whatever the provenance of
+    /// that hold. An automatic hold counts because the assignment seam takes the voice from it
+    /// too, by relocating its holder.
+    /// </summary>
+    public bool HeldByOther(VoiceReference voice, CastRole forRole) =>
         RoleStates.Any(state => state.Role.RoleKey != forRole.RoleKey
-            && state.Assignment is { Provenance: VoiceProvenance.Manual } manual
-            && manual.Voice == voice);
+            && state.Assignment?.Voice == voice);
+
+    /// <summary>
+    /// The fallback role that holds the voice, or null when no fallback role other than the
+    /// given one does. A fallback voice is reserved for its row, so it can never be assigned to
+    /// an ordinary role.
+    /// </summary>
+    public CastRole? FallbackOwnerOf(VoiceReference voice, CastRole forRole) =>
+        RoleStates.FirstOrDefault(state => state.Role.RoleKey != forRole.RoleKey
+            && state.Assignment?.Voice == voice
+            && state.Role.Kind is CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale)?.Role;
 }
 
 /// <summary>

@@ -4,13 +4,14 @@ using StoneText.App.Workflow;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// One speaking role on the casting screen: the narrator and the unknown speaker first, then
-/// the ranked characters with their dialogue-passage counts. The row mirrors the workflow's
-/// state — its current manual voice assignment and its readiness problem — and holds no casting
-/// policy of its own. Character rows carry the casting preference editor, which commits through
-/// the workflow and never rewrites assignments. Rows are rebuilt when the workflow's role list
-/// changes; assignment and problem updates arrive through <see cref="Sync"/> so an assignment
-/// never rebuilds the collections a view is iterating.
+/// One speaking role on the casting screen: the narrator, the two fallback reservations, and the
+/// unknown speaker first, then the ranked characters with their dialogue-passage counts. The row
+/// mirrors the workflow's state — its current manual voice assignment and its readiness problem —
+/// and holds no casting policy of its own. Every row carries the same assign action, which
+/// retargets the four-column picker to this role. Character rows also carry the casting preference
+/// editor, which commits through the workflow and never rewrites assignments. Rows are rebuilt when
+/// the workflow's role list changes; assignment and problem updates arrive through
+/// <see cref="Sync"/> so an assignment never rebuilds the collections a view is iterating.
 /// </summary>
 internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
@@ -22,8 +23,10 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     public IReadOnlyList<CastingPreference> PreferenceOptions { get; } = PreferenceChoices;
 
     private readonly Action<CastRoleRowViewModel, CastingPreference> _setPreference;
+    private readonly Func<bool> _canAssign;
 
     private string _assignmentText;
+    private string _providerText;
     private string _provenanceText;
     private string _problemText;
     private CastingPreference _preference;
@@ -33,17 +36,22 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         CastAssignment? assignment,
         string? problemText,
         bool isFirstCharacter,
-        Action<CastRoleRowViewModel, CastingPreference> setPreference)
+        Action<CastRoleRowViewModel, CastingPreference> setPreference,
+        Action<CastRoleRowViewModel> assign,
+        Func<bool> canAssign)
     {
         Role = role;
         _assignmentText = assignment is null
             ? "not chosen"
             : $"{assignment.Voice.VoiceId} ({assignment.Voice.Provider})";
+        _providerText = assignment is null ? "" : assignment.Voice.Provider;
         _provenanceText = assignment is null ? "" : ProvenanceLabel(assignment.Provenance);
         _problemText = problemText ?? "";
         _preference = role.Preference ?? CastingPreference.Unrestricted;
         IsFirstCharacter = isFirstCharacter;
         _setPreference = setPreference;
+        _canAssign = canAssign;
+        AssignCommand = new RelayCommand(() => assign(this), canAssign);
     }
 
     public CastRole Role { get; }
@@ -81,6 +89,18 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         }
     }
 
+    /// <summary>The provider id of the current voice, empty while the role holds no voice.</summary>
+    public string ProviderText
+    {
+        get => _providerText;
+        private set
+        {
+            if (_providerText == value) return;
+            _providerText = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ProviderText)));
+        }
+    }
+
     /// <summary>How the current assignment was chosen: "manual" or "automatic", empty while the role is unassigned.</summary>
     public string ProvenanceText
     {
@@ -108,6 +128,12 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         }
     }
 
+    /// <summary>Retargets the voice picker to this role.</summary>
+    public System.Windows.Input.ICommand AssignCommand { get; }
+
+    /// <summary>True while this role's assignment can be retargeted; false once the cast is frozen.</summary>
+    public bool CanAssign => _canAssign();
+
     /// <summary>
     /// The casting preference the editor shows; character roles start from the workflow's
     /// evidence suggestion. Setting it commits through the workflow and never touches assignments.
@@ -130,6 +156,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         AssignmentText = assignment is null
             ? "not chosen"
             : $"{assignment.Voice.VoiceId} ({assignment.Voice.Provider})";
+        ProviderText = assignment is null ? "" : assignment.Voice.Provider;
         ProvenanceText = assignment is null ? "" : ProvenanceLabel(assignment.Provenance);
         ProblemText = problemText ?? "";
     }

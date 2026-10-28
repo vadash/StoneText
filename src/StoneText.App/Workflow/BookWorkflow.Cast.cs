@@ -336,9 +336,9 @@ public sealed partial class BookWorkflow
                 && AssignmentOrNull(role) is not { Provenance: VoiceProvenance.Manual });
 
     /// <summary>
-    /// The role that currently holds the voice, or null when no role does. Whoever asks — the
-    /// assignment guard or the picker's strike-through — reads this one answer, so no two parts of
-    /// the cast can disagree about who owns a voice.
+    /// The role that currently holds the voice, or null when no role does. The assignment guard
+    /// and the screen's struck-through rows read holding from the same cast snapshot, so no two
+    /// parts of the cast can disagree about who owns a voice.
     /// </summary>
     private CastRole? HolderOfCore(VoiceReference voice, IReadOnlyList<CastRole> roles) =>
         roles.FirstOrDefault(role => AssignmentOrNull(role)?.Voice == voice);

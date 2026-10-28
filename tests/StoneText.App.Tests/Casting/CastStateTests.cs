@@ -287,7 +287,8 @@ public sealed class CastStateTests
         CastRole narrator = FixedRole(workflow, CastRoleKind.Narrator);
         CastRole tom = Role(workflow, "3");
         workflow.AssignVoice(narrator, Aria);
-        Assert.True(workflow.ReadSnapshot().Cast.IsReservedByOther(Aria, tom));
+        Assert.True(workflow.ReadSnapshot().Cast.HeldByOther(Aria, tom));
+        Assert.Null(workflow.ReadSnapshot().Cast.FallbackOwnerOf(Aria, tom));
 
         workflow.AssignVoice(tom, Aria);
 

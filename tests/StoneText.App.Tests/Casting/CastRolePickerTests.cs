@@ -15,12 +15,13 @@ namespace StoneText.App.Tests.Casting;
 
 /// <summary>
 /// The role-centric casting screen at the ViewModel seam over the real fixture workers: the
-/// narrator and unknown speaker lead the role rows with a separation marker before the ranked
-/// characters; the per-role picker offers US + UK accents by default behind an explicit
-/// broadening toggle; a voice reserved by another role is crossed out and unselectable while
-/// its owner keeps it selectable; manual picks alone flip the workflow's readiness status and
-/// name the deficient roles; narrowing the filter or losing the catalog never erases a saved
-/// choice; a casting-preference edit never rewrites a voice assignment.
+/// narrator, the two fallback reservations, and the unknown speaker lead the role rows with a
+/// separation marker before the ranked characters; the picker offers US + UK accents by default
+/// behind an explicit broadening toggle; a voice another role holds is crossed out, and taking it
+/// moves the voice while a fallback row's reservation refuses the take; manual picks alone flip the
+/// workflow's readiness status and name the deficient roles; narrowing the filter or losing the
+/// catalog never erases a saved choice; a casting-preference edit never rewrites a voice
+/// assignment.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class CastRolePickerTests
@@ -144,22 +145,30 @@ public sealed class CastRolePickerTests
         await casting.RefreshAsync();
 
         // Default filter is US + UK: the German voice, the Australian voice, and the
-        // no-locale voice are not offered.
+        // no-locale voice are not offered. Rows are flattened column then row order, so the
+        // Edge female column comes first and the Edge male column after it.
         Assert.Equal(
-            ["en-GB-RyanNeural", "en-US-AriaNeural", "en-GB-SoniaNeural"],
+            ["Edge female", "Edge male", "Phonon female", "Phonon male"],
+            casting.PickerColumns.Select(column => column.Title).ToArray());
+        Assert.Equal(
+            ["en-US-AriaNeural", "en-GB-SoniaNeural", "en-GB-RyanNeural"],
             casting.Rows.Select(row => row.VoiceId).ToArray());
 
         casting.IsOtherAccentsEnabled = true;
 
         Assert.Contains(Row(casting, "en-AU-NatashaNeural"), casting.Rows);
-        // The German voice is offered only inside the explicit unknown-accent broadening,
-        // grouped by its real metadata gender; no accent or gender is inferred from its name
-        // or its "Characters" content category.
+        // The German voice is offered only inside the explicit unknown-accent broadening, in its
+        // real metadata gender's column; no accent or gender is inferred from its name or its
+        // "Characters" content category.
         CastingRowViewModel katja = Row(casting, "de-DE-KatjaNeural");
-        Assert.Equal("Female voices", katja.GroupHeader);
+        Assert.Contains(katja, casting.PickerColumns[0].Rows);
+        Assert.Equal(VoiceGender.Female, katja.Gender);
         Assert.Equal("unknown accent", katja.AccentLabel);
+        // A voice whose catalog gender is unknown has no truthful gender column, so it follows
+        // the female voices of its provider and says why.
         CastingRowViewModel noGender = Row(casting, "xx-XX-NoGenderNeural");
-        Assert.Equal("Unknown gender", noGender.GroupHeader);
+        Assert.Same(noGender, casting.PickerColumns[0].Rows[^1]);
+        Assert.Equal("Gender unknown", noGender.ProblemText);
     }
 
     [Fact]
@@ -183,9 +192,9 @@ public sealed class CastRolePickerTests
     }
 
     [Fact]
-    public async Task A_reserved_voice_is_crossed_out_in_other_pickers_and_kept_by_its_owner()
+    public async Task A_voice_held_by_another_role_is_struck_and_taking_it_leaves_that_role_unassigned()
     {
-        string caseDirectory = WorkPaths.NewCaseDirectory("picker-reserved");
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-held");
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
         await casting.RefreshAsync();
@@ -194,23 +203,59 @@ public sealed class CastRolePickerTests
 
         casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.UnknownSpeaker);
         CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
-        Assert.True(aria.IsReservedByOther);
-        Assert.False(aria.IsSelectable);
-        // The reserved voice stays previewable and its row stays visible.
+        // Held by an ordinary role: struck, still selectable, and still previewable.
+        Assert.True(aria.IsHeldByOther);
+        Assert.False(aria.IsFallbackVoiceOfOther);
+        Assert.True(aria.IsSelectable);
         Assert.True(aria.PlayCommand.CanExecute(null));
+        Assert.True(aria.SelectCommand.CanExecute(null));
+
         casting.SelectedRow = aria;
 
-        // The pick is refused: the unknown speaker keeps no assignment and the selection
-        // falls back to that role's current choice.
-        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[1])?.Assignment);
-        Assert.NotSame(aria, casting.SelectedRow);
+        // The pick moves the voice: the unknown speaker takes it and the earlier manual holder
+        // reads unassigned rather than the pick being refused.
+        Assert.Equal(Aria, workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[3])?.Assignment!.Voice);
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment);
+        Assert.Equal("not chosen", RoleRow(casting, CastRoleKind.Narrator).AssignmentText);
+        Assert.Same(aria, casting.SelectedRow);
 
         casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.Narrator);
-        CastingRowViewModel owned = Row(casting, "en-US-AriaNeural");
-        Assert.False(owned.IsReservedByOther);
-        Assert.True(owned.IsCurrentChoice);
-        Assert.Same(owned, casting.SelectedRow);
-        Assert.True(owned.PlayCommand.CanExecute(null));
+        CastingRowViewModel nowHeldByOther = Row(casting, "en-US-AriaNeural");
+        Assert.True(nowHeldByOther.IsHeldByOther);
+        Assert.True(nowHeldByOther.IsSelectable);
+        Assert.True(nowHeldByOther.PlayCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_fallback_held_voice_is_struck_selectable_false_and_refused()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-fallback-held");
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        await casting.RefreshAsync();
+        CastRoleRowViewModel fallback = RoleRow(casting, CastRoleKind.FallbackFemale);
+        casting.SelectedRoleRow = fallback;
+        casting.SelectedRow = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
+        Assert.Equal(
+            new VoiceReference("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice),
+            workflow.ReadSnapshot().Cast.StateOf(fallback.Role)?.Assignment!.Voice);
+
+        casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.Character, "3");
+        CastingRowViewModel reserved = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
+        Assert.True(reserved.IsHeldByOther);
+        Assert.True(reserved.IsFallbackVoiceOfOther);
+        Assert.False(reserved.IsSelectable);
+        Assert.False(reserved.SelectCommand.CanExecute(null));
+
+        casting.SelectedRow = reserved;
+
+        // The reservation refuses the take: the character stays empty, the fallback row keeps
+        // its voice, and the selection falls back to the character's own (absent) choice.
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(RoleRow(casting, CastRoleKind.Character, "3").Role)?.Assignment);
+        Assert.Equal(
+            new VoiceReference("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice),
+            workflow.ReadSnapshot().Cast.StateOf(fallback.Role)?.Assignment!.Voice);
+        Assert.NotSame(reserved, casting.SelectedRow);
     }
 
     [Fact]

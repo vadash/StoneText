@@ -11,36 +11,34 @@ namespace StoneText.App.ViewModels;
 
 /// <summary>
 /// The role-centric casting screen over the workflow's cast state. Role rows read the
-/// workflow's roles, assignments, and readiness gate; the per-role picker offers the
-/// workflow-held catalog grouped by metadata gender, narrowed by the accent filter (US + UK on
-/// by default, unknown accents off until broadened). Selecting an offered voice assigns it to
-/// the active role through the workflow, which enforces the reserved-voice rule: a voice
-/// another role chose is crossed out and unselectable in this picker, while the owning role
-/// keeps it selectable. The filter governs offered rows only — the active role's own choice and
-/// every reserved voice stay visible, and a choice the catalog dropped or marked unusable stays
-/// selected with its reason, never erased. A refresh that fails keeps the catalog the workflow
-/// already holds and the picker simply shows it again, because the cast is judged by what the
-/// catalog says about a voice, never by how recently it said it. Readiness is a status read from
-/// the workflow, never a button. Preview is strictly
-/// one at a time: starting a new preview cancels the previous synthesis request and stops its
-/// playback, and a late reply from a cancelled preview neither plays nor commits anything.
-/// Preview never alters casting state. Auto cast and recast fill every character role that
-/// lacks a manual assignment through the workflow's plan, gated on the analysis being present;
-/// the standing count text shows how many characters the next pass would fill before it runs,
-/// and the blocked text lists the roles a pass could not fill with the remedies to fix them.
-/// Once a conversion exists or is starting the checkpoint froze the cast, so the screen is not
-/// editable: selection, preference, preview, refresh, and casting passes change nothing while
-/// Stop still releases a running preview.
+/// workflow's roles, assignments, and readiness gate; every row carries the same assign action,
+/// which retargets the screen's one voice picker to that role. The picker is four fixed columns,
+/// Edge female, Edge male, Phonon female, and Phonon male, on their provider's ground, narrowed by
+/// the accent filter (US + UK on by default, unknown accents off until broadened). A voice another
+/// role holds reads crossed out; selecting it takes the voice from that role, which the workflow
+/// performs by moving an automatic holder and leaving a manual holder visibly unassigned. A voice
+/// a fallback row holds is struck through and refused, because the two fallback rows reserve
+/// their voices. The assignment modal lists the characters in the order frozen when analysis
+/// finished and opens this same picker for one of them. The filter governs offered rows only —
+/// the role's own choice and every held voice stay visible, and a choice the catalog dropped or
+/// marked unusable stays shown with its reason, never erased. A refresh that fails keeps the
+/// catalog the workflow already holds and the picker simply shows it again, because the cast is
+/// judged by what the catalog says about a voice, never by how recently it said it. Readiness is a
+/// status read from the workflow, never a button. Preview is strictly one at a time: starting a
+/// new preview cancels the previous synthesis request and stops its playback, and a late reply
+/// from a cancelled preview neither plays nor commits anything. Preview never alters casting
+/// state. Auto cast and recast fill every character role that lacks a manual assignment through
+/// the workflow's plan, gated on the analysis being present; the standing count text shows how
+/// many characters the next pass would fill before it runs, and the blocked text lists the roles
+/// a pass could not fill with the remedies to fix them. Once a conversion exists or is starting
+/// the checkpoint froze the cast, so the screen is not editable: selection, preference, preview,
+/// refresh, casting passes, and the assignment modal change nothing while Stop still releases a
+/// running preview.
 /// </summary>
 internal sealed partial class CastingViewModel : INotifyPropertyChanged
 {
     /// <summary>The exact sentence every preview synthesizes; never book text.</summary>
     public const string PreviewSentence = "The quick brown fox jumps over the lazy dog.";
-
-    // The fixed gender order of the flat rows; the view's CollectionViewSource groups on the
-    // row GroupHeader in encounter order, so this order is what fixes the visible group order.
-    private static readonly VoiceGender[] GenderOrder =
-        [VoiceGender.Male, VoiceGender.Female, VoiceGender.Unknown];
 
     private readonly BookWorkflow _workflow;
     private readonly TtsProviderRegistry _providers;
@@ -61,11 +59,13 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private bool _isUsAccentEnabled = true;
     private bool _isUkAccentEnabled = true;
     private bool _isOtherAccentsEnabled;
+    private bool _isAssignmentModalOpen;
     private bool _isReady;
     private string _readinessText = "";
     private string _autoCastCountText = "";
     private string _autoCastBlockedText = "";
     private string _pickerTitle = "";
+    private IReadOnlyList<CastingPickColumnViewModel> _pickerColumns = [];
     private CancellationTokenSource? _previewCancellation;
     private int _previewGeneration;
     private string? _previewFilePath;
@@ -86,6 +86,10 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         RefreshCommand = new RelayCommand(
             () => _ = RefreshAsync(),
             () => !_refreshing && HasImport && IsEditable);
+        OpenAssignmentCommand = new RelayCommand(
+            () => SetAssignmentModalOpen(true),
+            () => IsEditable);
+        CloseAssignmentCommand = new RelayCommand(() => SetAssignmentModalOpen(false));
         AutoCastCommand = new RelayCommand(
             () => RunAutomaticCast(_workflow.AutoCast),
             CanRunAutomaticCast);
@@ -116,12 +120,31 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// <summary>The speaking roles: narrator and unknown speaker first, then the ranked characters.</summary>
     public ObservableCollection<CastRoleRowViewModel> RoleRows { get; } = [];
 
-    /// <summary>The active role's picker rows: offered voices, its own choice, and reserved voices.</summary>
+    /// <summary>
+    /// The four voice columns in their fixed order: Edge female, Edge male, Phonon female, Phonon
+    /// male. Every column carries the voices of its provider and gender, the accent filter applied
+    /// to all of them.
+    /// </summary>
+    public IReadOnlyList<CastingPickColumnViewModel> PickerColumns
+    {
+        get => _pickerColumns;
+        private set
+        {
+            if (ReferenceEquals(_pickerColumns, value)) return;
+            _pickerColumns = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PickerColumns)));
+        }
+    }
+
+    /// <summary>
+    /// Every picker row flattened in column order then row order. The columns are the surface;
+    /// this list exists so callers can read the whole offer as one sequence.
+    /// </summary>
     public ObservableCollection<CastingRowViewModel> Rows { get; } = [];
 
     /// <summary>
     /// The active role row, bound TwoWay to the role list's native selection: picking a role
-    /// swaps the picker to that role's view of the catalog.
+    /// retargets the picker to that role.
     /// </summary>
     public CastRoleRowViewModel? SelectedRoleRow
     {
@@ -132,16 +155,17 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 return;
             _selectedRoleRow = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
-            PickerTitle = value is null ? "" : $"Voice picker — {value.DisplayName}";
-            RebuildPickerRows();
+            PickerTitle = value is null ? "" : $"Assign a voice — {value.DisplayName}";
+            RebuildPickerColumns();
         }
     }
 
     /// <summary>
     /// The view's single picker selection, bound TwoWay to SelectedItem: WPF owns exclusivity.
-    /// Setting it assigns the voice to the active role through the workflow; a reserved or
-    /// unusable voice is refused, and deselection is not unassignment, so the selection falls
-    /// back to the role's current choice in those cases.
+    /// Setting it assigns the voice to the active role through the workflow, so a voice an
+    /// ordinary role holds is taken from that role. An unavailable voice and a voice a fallback
+    /// row holds are refused, and deselection is not unassignment, so the selection falls back to
+    /// the role's current choice in those cases.
     /// </summary>
     public CastingRowViewModel? SelectedRow
     {
@@ -161,13 +185,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 RestoreSelection();
                 return;
             }
-            try
+            if (!TryAssign(_selectedRoleRow.Role, value.Reference))
             {
-                _workflow.AssignVoice(_selectedRoleRow.Role, value.Reference);
-            }
-            catch (ArgumentException)
-            {
-                // The workflow's reserved-voice guard refused: nothing changed.
                 RestoreSelection();
                 return;
             }
@@ -175,6 +194,99 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
             SyncFromWorkflow();
         }
+    }
+
+    /// <summary>
+    /// True while the assignment modal is open. Opening it lists characters only; assigning a row
+    /// closes it, because choosing a voice needs the whole screen.
+    /// </summary>
+    public bool IsAssignmentModalOpen => _isAssignmentModalOpen;
+
+    /// <summary>Opens the character assignment modal; refused while the cast is frozen.</summary>
+    public ICommand OpenAssignmentCommand { get; }
+
+    public ICommand CloseAssignmentCommand { get; }
+
+    /// <summary>Raised when the assignment modal opens or closes, so the view can show or hide it.</summary>
+    public event Action<bool>? AssignmentModalChanged;
+
+    /// <summary>
+    /// The characters the assignment modal lists, in the snapshot's role order. That order is the
+    /// one frozen when analysis finished, so a row never moves under the pointer while the book is
+    /// open; the list is rebuilt only when the workflow's role list changes, never on an
+    /// assignment, a filter edit, or a readiness change.
+    /// </summary>
+    public ObservableCollection<CastingModalRowViewModel> ModalRows { get; } = [];
+
+    /// <summary>
+    /// Retargets the picker to this role. The four columns are the whole picker, so the action
+    /// only decides which role the next voice goes to.
+    /// </summary>
+    public void AssignFromRole(CastRoleRowViewModel row)
+    {
+        if (!IsEditable)
+            return;
+        SetAssignmentModalOpen(false);
+        RetargetTo(row.Role);
+    }
+
+    /// <summary>
+    /// Retargets the picker to the character behind this modal row and closes the modal, which
+    /// leaves the columns showing that character's voices.
+    /// </summary>
+    public void AssignFromModalRow(CastingModalRowViewModel row)
+    {
+        if (!IsEditable)
+            return;
+        SetAssignmentModalOpen(false);
+        RetargetTo(row.Row.Role);
+    }
+
+    private void RetargetTo(CastRole role)
+    {
+        CastRoleRowViewModel? target = RoleRows.FirstOrDefault(
+            row => row.Kind == role.Kind && row.Role.CharacterId == role.CharacterId);
+        if (target is not null && !ReferenceEquals(target, _selectedRoleRow))
+            SelectedRoleRow = target;
+    }
+
+    private void SetAssignmentModalOpen(bool open)
+    {
+        if (_isAssignmentModalOpen == open)
+            return;
+        _isAssignmentModalOpen = open;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsAssignmentModalOpen)));
+        AssignmentModalChanged?.Invoke(open);
+    }
+
+    /// <summary>
+    /// Takes the voice for the role through the workflow, which moves it from an automatic holder
+    /// and leaves a manual holder visibly unassigned. The workflow's fallback reservation and its
+    /// role check are the only refusals; a refused take changes nothing.
+    /// </summary>
+    private bool TryAssign(CastRole role, VoiceReference voice)
+    {
+        try
+        {
+            _workflow.AssignVoice(role, voice);
+            return true;
+        }
+        catch (ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Takes a picker row's voice for the active role, from the row's own select action.</summary>
+    private void AssignToActiveRole(CastingRowViewModel row)
+    {
+        if (_selectedRoleRow is null || !IsEditable || !row.IsSelectable)
+            return;
+        if (!TryAssign(_selectedRoleRow.Role, row.Reference))
+            return;
+        _selectedRow = row;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
+        SyncFromWorkflow();
     }
 
     /// <summary>The offered voices' accent filter: US and UK are on by default; the unknown-accent
@@ -187,7 +299,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             if (_isUsAccentEnabled == value) return;
             _isUsAccentEnabled = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUsAccentEnabled)));
-            RebuildPickerRows();
+            RebuildPickerColumns();
         }
     }
 
@@ -199,7 +311,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             if (_isUkAccentEnabled == value) return;
             _isUkAccentEnabled = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUkAccentEnabled)));
-            RebuildPickerRows();
+            RebuildPickerColumns();
         }
     }
 
@@ -211,7 +323,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             if (_isOtherAccentsEnabled == value) return;
             _isOtherAccentsEnabled = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsOtherAccentsEnabled)));
-            RebuildPickerRows();
+            RebuildPickerColumns();
         }
     }
 

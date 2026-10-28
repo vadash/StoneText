@@ -4,12 +4,11 @@ using StoneText.App.Speech;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// One voice picker row for the active role: the normalized catalog voice with its accent,
-/// availability with a problem reason, and the presentation-only grouping key. The row mirrors
-/// the workflow's reserved-voice rule for the active role — a voice another role chose is
-/// crossed out and unselectable here, while the role's own current choice stays selectable —
-/// and carries no casting policy. Selection is the view's single ListBox selection, surfaced as
-/// <see cref="CastingViewModel.SelectedRow"/>.
+/// One voice row of the picker: the normalized catalog voice with its accent, availability with
+/// a problem reason, and the strike state the view reads. A voice another role holds reads
+/// crossed out, but only a voice a fallback row holds is refused: taking an ordinary role's
+/// voice is how the user moves a voice from one role to another, while a fallback voice belongs
+/// to its reservation. The row carries no casting policy; it mirrors one cast snapshot.
 /// </summary>
 internal sealed class CastingRowViewModel(
     VoiceReference reference,
@@ -18,11 +17,13 @@ internal sealed class CastingRowViewModel(
     VoiceAccent accent,
     bool isAvailable,
     string? problemReason,
-    string? groupHeaderOverride,
     Action play,
-    Func<bool> canPlay) : INotifyPropertyChanged
+    Func<bool> canPlay,
+    Action select,
+    Func<bool> canSelect) : INotifyPropertyChanged
 {
-    private bool _isReservedByOther;
+    private bool _isHeldByOther;
+    private bool _isFallbackVoiceOfOther;
     private bool _isCurrentChoice;
 
     /// <summary>The provider-qualified identity; display names and labels are never identity.</summary>
@@ -30,7 +31,7 @@ internal sealed class CastingRowViewModel(
 
     public string VoiceId => Reference.VoiceId;
 
-    /// <summary>The voice's gender; grouping is presentation only.</summary>
+    /// <summary>The voice's gender; the column it appears in is the one thing it decides.</summary>
     public VoiceGender Gender { get; } = gender;
 
     /// <summary>The normalized accent; the picker's accent filter reads this, never names or descriptions.</summary>
@@ -52,23 +53,42 @@ internal sealed class CastingRowViewModel(
 
     public string ProblemText => problemReason ?? "";
 
-    /// <summary>Whether the active role may take this voice: available and not reserved by another role.</summary>
-    public bool IsSelectable => IsAvailable && !IsReservedByOther;
+    /// <summary>
+    /// Whether the assignment target may take this voice: available, and not a voice a fallback
+    /// row holds. A voice an ordinary role holds stays selectable, because selecting it takes the
+    /// voice from that role.
+    /// </summary>
+    public bool IsSelectable => IsAvailable && !IsFallbackVoiceOfOther;
 
-    /// <summary>True when a role other than the active one holds this voice; the row reads crossed out and its select control is disabled.</summary>
-    public bool IsReservedByOther
+    /// <summary>
+    /// True when any other role holds this voice, whatever the provenance of that hold; the row
+    /// reads crossed out and selecting it moves the voice.
+    /// </summary>
+    public bool IsHeldByOther
     {
-        get => _isReservedByOther;
+        get => _isHeldByOther;
         set
         {
-            if (_isReservedByOther == value) return;
-            _isReservedByOther = value;
-            RaiseChanged(nameof(IsReservedByOther));
+            if (_isHeldByOther == value) return;
+            _isHeldByOther = value;
+            RaiseChanged(nameof(IsHeldByOther));
+        }
+    }
+
+    /// <summary>True when a fallback row holds this voice, which makes the reservation refuse the take.</summary>
+    public bool IsFallbackVoiceOfOther
+    {
+        get => _isFallbackVoiceOfOther;
+        set
+        {
+            if (_isFallbackVoiceOfOther == value) return;
+            _isFallbackVoiceOfOther = value;
+            RaiseChanged(nameof(IsFallbackVoiceOfOther));
             RaiseChanged(nameof(IsSelectable));
         }
     }
 
-    /// <summary>True when the active role's current voice assignment is this voice.</summary>
+    /// <summary>True when the assignment target's current voice assignment is this voice.</summary>
     public bool IsCurrentChoice
     {
         get => _isCurrentChoice;
@@ -80,19 +100,10 @@ internal sealed class CastingRowViewModel(
         }
     }
 
-    /// <summary>
-    /// The presentation group this row belongs to; the view's CollectionViewSource groups on
-    /// this key. The retained saved-choice row overrides its gender group so it stays in its
-    /// own "Saved choice" group instead of "Unknown gender".
-    /// </summary>
-    public string GroupHeader => groupHeaderOverride ?? Gender switch
-    {
-        VoiceGender.Male => "Male voices",
-        VoiceGender.Female => "Female voices",
-        _ => "Unknown gender",
-    };
-
     public System.Windows.Input.ICommand PlayCommand { get; } = new RelayCommand(() => play(), canPlay);
+
+    /// <summary>Takes this voice for the assignment target, which moves it from any ordinary holder.</summary>
+    public System.Windows.Input.ICommand SelectCommand { get; } = new RelayCommand(() => select(), canSelect);
 
     private void RaiseChanged(string name) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));

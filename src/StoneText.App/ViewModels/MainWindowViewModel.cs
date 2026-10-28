@@ -11,7 +11,7 @@ namespace StoneText.App.ViewModels;
 
 /// <summary>
 /// UI view model for the import control, chapter edge view, the analysis review with its
-/// explicit rename/merge commands over selected rows, the casting picker, and the conversion
+/// explicit rename/merge commands over selected rows, the casting screen, and the conversion
 /// start/cancel with its stage, progress, failure, and unfinished-conversion lock.
 /// Import, analysis, and conversion work runs off the dispatcher; rows and failure messages are
 /// marshalled back to the caller's context.
@@ -103,7 +103,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     {
     }
 
-    /// <summary>The casting picker; it works on the live import because previews go to its preview area.</summary>
+    /// <summary>The casting screen; it works on the live import because previews go to its preview area.</summary>
     public CastingViewModel Casting { get; }
 
     /// <summary>
