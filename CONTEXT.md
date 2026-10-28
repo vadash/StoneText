@@ -112,6 +112,9 @@ The conversion phase that writes the exported book metadata twice — beside the
 **Cleanup**:
 The conversion phase that removes exactly one finalized conversion's owned work tree — extracted text, raw NLP outputs, native synthesis chunks, temporaries, preview audio, the snapshot, and the recovery record — leaving only the final Opus files and both metadata copies. Its scope comes from the conversion's own identity records under the work root, never from path guessing or directory classification, and the finalization record is deleted last, so an interrupted cleanup resumes cleanup only. A cleanup that cannot delete is *cleanup-pending*: the book stays finished and its audio and metadata stay intact, but the conversion keeps blocking a new book until resume-cleanup or discard succeeds. A *completed* conversion can never resume, re-export, or restart.
 
+**Preview player**:
+The single player every voice preview goes through: it decodes the provider's file with the bundled FFmpeg into PCM mono 24 kHz 16-bit, independent of the container's extension, and writes that buffer to one Windows wave-output device. It holds no media framework and no player binary. Stopping a preview closes the device and waits for the decode child before the work tree deletes the file, and every failure — unreadable file, missing FFmpeg, device error — reaches the screen as that player's open-failure text.
+
 **Export job**:
 One chapter part encoded by one bundled FFmpeg process. The configured export concurrency bounds how many export jobs run at once, independently of synthesis concurrency.
 

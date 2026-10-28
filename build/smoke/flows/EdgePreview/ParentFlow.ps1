@@ -25,14 +25,15 @@ function Invoke-EdgePreviewParentFlow {
         $cancelStep = Get-VerdictStep -Steps $job.steps -Name 'cancel-preview'
         $releaseStep = Get-VerdictStep -Steps $job.steps -Name 'release-previous-preview'
         $mp3PlaybackStep = Get-VerdictStep -Steps $job.steps -Name 'preview-b-playback'
-        $wavStep = Get-VerdictStep -Steps $job.steps -Name 'wav-playback'
+        $winmmStep = Get-VerdictStep -Steps $job.steps -Name 'winmm-playback'
+        $pcmStep = Get-VerdictStep -Steps $job.steps -Name 'pcm-playback'
         $formatStep = Get-VerdictStep -Steps $job.steps -Name 'format-probe'
         $orphanPids = @(Get-WorkerPythonPids -AppDir $appDir)
 
-        $wavAudibleSituation = if (-not [bool]$deviceStep.renderDevicePresent) {
-            'no active render device present: playback proven by MediaOpened and duration only, no audible claim possible'
+        $pcmAudibleSituation = if (-not [bool]$deviceStep.renderDevicePresent) {
+            'no active render device present: the player must report a device failure and no audible claim is possible'
         } else {
-            'render device present; audibility rests on the real synthesis and playback pipeline, not on peak metering (driver-dependent, often zero)'
+            'render device present and the production device accepted a buffer; audibility itself rests on the real synthesis and playback pipeline, not on peak metering (driver-dependent, often zero)'
         }
 
         # Observations only; the pure verdict decides the scenario.
@@ -78,20 +79,25 @@ function Invoke-EdgePreviewParentFlow {
                 filesAfter          = $releaseStep.filesAfter
             }
             playback         = [ordered]@{
-                mp3 = [ordered]@{
+                mp3   = [ordered]@{
                     voiceId = [string]$mp3PlaybackStep.voiceId
                     file    = [string]$mp3PlaybackStep.file
                     bytes   = [long]$mp3PlaybackStep.bytes
                 }
-                wav = [ordered]@{
-                    mediaOpened            = [bool]$wavStep.mediaOpened
-                    durationSeconds        = [double]$wavStep.durationSeconds
-                    positionAdvanced       = [bool]$wavStep.positionAdvanced
-                    maxPositionSeconds     = [double]$wavStep.maxPositionSeconds
-                    mediaFailed            = [string]$wavStep.mediaFailed
-                    copyReleasedAfterClose = [bool]$wavStep.copyReleasedAfterClose
-                    playerHost             = [string]$wavStep.playerHost
-                    audibleDeviceSituation = $wavAudibleSituation
+                pcm   = [ordered]@{
+                    deviceCount            = [int]$pcmStep.deviceCount
+                    openedWithoutFailure   = [bool]$pcmStep.openedWithoutFailure
+                    failureMessage         = [string]$pcmStep.failureMessage
+                    copyReleasedAfterClose = [bool]$pcmStep.copyReleasedAfterClose
+                    playerHost             = [string]$pcmStep.playerHost
+                    decode                 = [string]$pcmStep.decode
+                    audibleDeviceSituation = $pcmAudibleSituation
+                }
+                winmm = [ordered]@{
+                    deviceCount    = [int]$winmmStep.deviceCount
+                    bufferAccepted = [bool]$winmmStep.bufferAccepted
+                    deviceFailure  = [string]$winmmStep.deviceFailure
+                    deviceHost     = [string]$winmmStep.deviceHost
                 }
             }
             format           = [ordered]@{

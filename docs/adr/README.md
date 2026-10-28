@@ -11,6 +11,7 @@ One file per decision, numbered from 0001, never renumbered and never deleted wh
 | [0005](0005-build-tooling-is-flat-dot-sourced-parts.md) | Build tooling is flat dot-sourced parts, not modules | accepted |
 | [0006](0006-child-scheduling-class-before-resume.md) | A child's scheduling class is applied and read back while the child is still suspended | accepted |
 | [0007](0007-native-format-is-provider-data.md) | A provider's native format is provider data, not conversion configuration | accepted |
+| [0008](0008-preview-decodes-through-ffmpeg-and-plays-through-the-wave-device.md) | Preview decodes through the bundled FFmpeg and plays through the wave-output device | accepted |
 
 When a decision is replaced, set `status: superseded by ADR-NNNN` in its frontmatter. If the successor restates it in full, retire the old file and add its number and title to the table below.
 

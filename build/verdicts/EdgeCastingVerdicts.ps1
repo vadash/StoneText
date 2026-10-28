@@ -13,9 +13,10 @@
 #>
 
 # EdgePreview: live Edge catalog, real synthesis cancellation, the close-before-delete file
-# release, PCM WAV playback through the production player, and the committed MP3's measured
-# format. The live service and an audio render device are prerequisites: their absence is a
-# failing criterion, never a silent pass.
+# release, the production player decoding the committed fixture through the bundled FFmpeg and
+# playing it on the wave-output device, and the committed MP3's measured format. The live
+# service and an audio render device are prerequisites: their absence is a failing criterion,
+# never a silent pass.
 function Invoke-EdgePreviewVerdict {
     param($Evidence, $Failed)
     $steps = $Evidence.steps
@@ -28,7 +29,8 @@ function Invoke-EdgePreviewVerdict {
     $cancel = Get-VerdictStep -Steps $workerSteps -Name 'cancel-preview'
     $release = Get-VerdictStep -Steps $workerSteps -Name 'release-previous-preview'
     $mp3 = Get-VerdictStep -Steps $workerSteps -Name 'preview-b-playback'
-    $wav = Get-VerdictStep -Steps $workerSteps -Name 'wav-playback'
+    $winmm = Get-VerdictStep -Steps $workerSteps -Name 'winmm-playback'
+    $pcm = Get-VerdictStep -Steps $workerSteps -Name 'pcm-playback'
     $format = Get-VerdictStep -Steps $workerSteps -Name 'format-probe'
     $gone = Get-VerdictStep -Steps $workerSteps -Name 'workers-gone'
 
@@ -67,14 +69,18 @@ function Invoke-EdgePreviewVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'preview-b-playback.bytes' `
         -Condition ($null -ne $mp3 -and [long]$mp3.bytes -gt 0)
 
-    Add-VerdictFailure -Failed $Failed -Name 'wav-playback.mediaOpened' `
-        -Condition ($null -ne $wav -and [bool]$wav.mediaOpened)
-    Add-VerdictFailure -Failed $Failed -Name 'wav-playback.durationSeconds' `
-        -Condition ($null -ne $wav -and [double]$wav.durationSeconds -gt 0)
-    Add-VerdictFailure -Failed $Failed -Name 'wav-playback.positionAdvanced' `
-        -Condition ($null -ne $wav -and [bool]$wav.positionAdvanced)
-    Add-VerdictFailure -Failed $Failed -Name 'wav-playback.copyReleasedAfterClose' `
-        -Condition ($null -ne $wav -and [bool]$wav.copyReleasedAfterClose)
+    # The production device, driven directly with a known tone: its own answer about the machine.
+    Add-VerdictFailure -Failed $Failed -Name 'winmm-playback.bufferAccepted' `
+        -Condition ($null -ne $winmm -and [bool]$winmm.bufferAccepted)
+    Add-VerdictFailure -Failed $Failed -Name 'winmm-playback.deviceFailure' `
+        -Condition ($null -ne $winmm -and [string]$winmm.deviceFailure -eq '')
+    # The production player over the committed fixture: no failure reported and the file freed.
+    Add-VerdictFailure -Failed $Failed -Name 'pcm-playback.openedWithoutFailure' `
+        -Condition ($null -ne $pcm -and [bool]$pcm.openedWithoutFailure)
+    Add-VerdictFailure -Failed $Failed -Name 'pcm-playback.failureMessage' `
+        -Condition ($null -ne $pcm -and [string]$pcm.failureMessage -eq '')
+    Add-VerdictFailure -Failed $Failed -Name 'pcm-playback.copyReleasedAfterClose' `
+        -Condition ($null -ne $pcm -and [bool]$pcm.copyReleasedAfterClose)
 
     Add-VerdictFailure -Failed $Failed -Name 'format-probe.frames' `
         -Condition ($null -ne $format -and [int]$format.frames -gt 0)

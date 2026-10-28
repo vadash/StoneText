@@ -189,3 +189,179 @@ if (-not ('StoneTextSmoke.AudioMeter' -as [type])) {
     }
 '@
 }
+
+# The production preview path, hosted headlessly for the EdgePreview scenario: the published
+# StoneText.dll is loaded by reflection, so the smoke drives the same WaveOutPreviewPlayer,
+# bundled-FFmpeg decoder, and winmm wave-output device the app runs. The player moves its own
+# work onto a background thread, so every delegate handed to it is compiled C# rather than a
+# PowerShell script block, which has no runspace on that thread.
+if (-not ('StoneTextSmoke.PreviewProbe' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Linq.Expressions;
+using System.Reflection;
+using System.Runtime.InteropServices;
+
+namespace StoneTextSmoke
+{
+    public sealed class PreviewProbeResult
+    {
+        public int DeviceCount { get; set; }
+        public bool BufferAccepted { get; set; }
+        public string DeviceFailure { get; set; } = "";
+        public bool OpenedWithoutFailure { get; set; }
+        public string FailureMessage { get; set; } = "";
+    }
+
+    public static class PreviewProbe
+    {
+        private const string AudioNamespace = "StoneText.App.Audio.";
+        private const int SampleRateHz = 24000;
+        private const short BitsPerSample = 16;
+        private const int ChannelCount = 1;
+        private const BindingFlags AnyInstance = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        private static readonly List<string> Failures = new List<string>();
+
+        [DllImport("winmm.dll")]
+        private static extern uint waveOutGetNumDevs();
+
+        public static PreviewProbeResult Play(string appDirectory, string audioPath, int waitMilliseconds)
+        {
+            var result = new PreviewProbeResult { DeviceCount = (int)waveOutGetNumDevs() };
+            result.BufferAccepted = ExerciseDevice(appDirectory, out string deviceFailure);
+            result.DeviceFailure = deviceFailure;
+            lock (Failures) Failures.Clear();
+
+            Assembly assembly = Assembly.LoadFrom(System.IO.Path.Combine(appDirectory, "StoneText.dll"));
+            Type decoderType = Resolve(assembly, "BundledPreviewAudioDecoder");
+            Type deviceType = Resolve(assembly, "WinmmWaveOutDevice");
+            Type playerType = Resolve(assembly, "WaveOutPreviewPlayer");
+            Type toolsType = Resolve(assembly, "FfmpegTools");
+            Type decoderSeam = Resolve(assembly, "IPreviewAudioDecoder");
+            Type deviceSeam = Resolve(assembly, "IWaveOutDevice");
+
+            object tools = toolsType.GetMethod("Resolve", BindingFlags.Public | BindingFlags.Static)
+                .Invoke(null, new object[] { appDirectory });
+            object player;
+            try
+            {
+                object decoder = Construct(decoderType, tools);
+                object device = Construct(deviceType);
+                player = Construct(playerType, Constant(decoderSeam, decoder), Constant(deviceSeam, device));
+            }
+            catch (TargetInvocationException failure)
+            {
+                result.FailureMessage = Describe(failure);
+                return result;
+            }
+
+            EventInfo opened = playerType.GetEvent("OpenFailed", AnyInstance);
+            opened.AddEventHandler(player, Delegate.CreateDelegate(
+                opened.EventHandlerType, typeof(PreviewProbe).GetMethod(nameof(Record), BindingFlags.NonPublic | BindingFlags.Static)));
+
+            try
+            {
+                playerType.GetMethod("Open", AnyInstance).Invoke(player, new object[] { audioPath });
+                playerType.GetMethod("Play", AnyInstance).Invoke(player, new object[0]);
+                Wait(waitMilliseconds);
+                playerType.GetMethod("Close", AnyInstance).Invoke(player, new object[0]);
+            }
+            catch (TargetInvocationException failure)
+            {
+                result.FailureMessage = Describe(failure);
+                return result;
+            }
+
+            result.FailureMessage = string.Join(" | ", Messages());
+            result.OpenedWithoutFailure = result.FailureMessage.Length == 0;
+            return result;
+        }
+
+        private static bool ExerciseDevice(string appDirectory, out string failure)
+        {
+            failure = "";
+            try
+            {
+                Assembly assembly = Assembly.LoadFrom(System.IO.Path.Combine(appDirectory, "StoneText.dll"));
+                Type deviceType = Resolve(assembly, "WinmmWaveOutDevice");
+                object device = Construct(deviceType);
+                try
+                {
+                    deviceType.GetMethod("Open", AnyInstance).Invoke(device, new object[] { SampleRateHz, ChannelCount, BitsPerSample });
+                    deviceType.GetMethod("Write", AnyInstance).Invoke(device, new object[] { Tone(200) });
+                }
+                finally
+                {
+                    deviceType.GetMethod("Close", AnyInstance).Invoke(device, new object[0]);
+                }
+                return true;
+            }
+            catch (TargetInvocationException thrown)
+            {
+                failure = Describe(thrown);
+                return false;
+            }
+        }
+
+        private static byte[] Tone(int milliseconds)
+        {
+            int frames = SampleRateHz * milliseconds / 1000;
+            var samples = new byte[frames * ChannelCount * (BitsPerSample / 8)];
+            for (int frame = 0; frame < frames; frame++)
+            {
+                short value = (short)(8000 * Math.Sin(2 * Math.PI * 440 * frame / SampleRateHz));
+                byte[] bytes = BitConverter.GetBytes(value);
+                for (int channel = 0; channel < ChannelCount; channel++)
+                {
+                    int offset = (frame * ChannelCount + channel) * 2;
+                    samples[offset] = bytes[0];
+                    samples[offset + 1] = bytes[1];
+                }
+            }
+            return samples;
+        }
+
+        private static object Constant(Type seam, object instance) =>
+            Expression.Lambda(typeof(Func<>).MakeGenericType(seam), Expression.Convert(Expression.Constant(instance), seam)).Compile();
+
+        private static object Construct(Type type, params object[] arguments) =>
+            type.GetConstructors(AnyInstance)[0].Invoke(arguments);
+
+        private static Type Resolve(Assembly assembly, string name) =>
+            assembly.GetType(AudioNamespace + name, true);
+
+        private static void Wait(int milliseconds)
+        {
+            var clock = Stopwatch.StartNew();
+            while (clock.ElapsedMilliseconds < milliseconds)
+            {
+                lock (Failures)
+                {
+                    if (Failures.Count > 0) return;
+                }
+                System.Threading.Thread.Sleep(25);
+            }
+        }
+
+        private static string[] Messages()
+        {
+            lock (Failures) return Failures.ToArray();
+        }
+
+        private static string Describe(TargetInvocationException thrown)
+        {
+            Exception inner = thrown.InnerException ?? thrown;
+            return inner.Message;
+        }
+
+        private static void Record(string message)
+        {
+            lock (Failures) Failures.Add(message);
+        }
+    }
+}
+'@
+}

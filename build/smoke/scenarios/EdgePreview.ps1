@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    EdgePreview: the live Edge TTS catalog, previews, cancellation, and MP3 output on the
-    scenario's per-run ghost desktop.
+    EdgePreview: the live Edge TTS catalog, previews, cancellation, the production preview
+    player's decoded playback, and MP3 output on the scenario's per-run ghost desktop.
 #>
 
 # The phase bodies live in build/smoke/flows/EdgePreview. The registry runs this file with &
@@ -18,7 +18,7 @@ $null = Get-BuildPartPath -Directory (Join-Path $PSScriptRoot '../flows/EdgePrev
 
 New-SmokeScenario -Name 'EdgePreview' -OptIn -TimeoutSeconds 600 `
     -WorkerFields @('AppDir', 'DataRoot', 'BookStem') `
-    -Description 'Drives the real Edge TTS catalog, audible previews, cancellation, and MP3 output (needs internet and audio).' `
+    -Description 'Drives the real Edge TTS catalog, audible previews, cancellation, decoded playback, and MP3 output (needs internet and audio).' `
     -Prepare {
     param($smoke)
     . (Join-Path $PSScriptRoot '../flows/EdgePreview/Prepare.ps1')
@@ -38,4 +38,4 @@ New-SmokeScenario -Name 'EdgePreview' -OptIn -TimeoutSeconds 600 `
 
 # Prepare.ps1     fixture staging: the app copy, the data root, the fixture tome
 # ParentFlow.ps1  app launch, worker job, and the evidence report
-# WorkerFlow.ps1  live catalog, previews, cancellation, release, format probe, WAV playback
+# WorkerFlow.ps1  live catalog, previews, cancellation, release, format probe, PCM playback

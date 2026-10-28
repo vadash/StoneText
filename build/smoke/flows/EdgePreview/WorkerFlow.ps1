@@ -1,8 +1,9 @@
 <#
 .SYNOPSIS
     EdgePreview worker phase: the live Edge TTS catalog, MP3 previews and their
-    cancellation, the close-before-delete release, and PCM WAV playback through the
-    production player class, all observed through UI Automation.
+    cancellation, the close-before-delete release, and the production preview player
+    decoding the committed fixture through the bundled FFmpeg and playing it on the
+    wave-output device, all observed through UI Automation.
 #>
 
 function Invoke-EdgePreviewWorkerFlow {
@@ -12,10 +13,8 @@ function Invoke-EdgePreviewWorkerFlow {
     $steps = $worker.Steps
     # Opt-in live-service scenario: real catalog fetch, real MP3 previews of the
     # fixed preview sentence, real synthesis cancellation, the close-before-delete
-    # file release, PCM WAV playback through the production MediaPlayer class, and
-    # the committed 24 kHz/96 kbps mono MP3 probed by frame-walk arithmetic.
-    Add-Type -AssemblyName WindowsBase
-    Add-Type -AssemblyName PresentationCore
+    # file release, the production player decoding and playing the committed fixture,
+    # and the committed 24 kHz/96 kbps mono MP3 probed by frame-walk arithmetic.
 
     function Get-PreviewFileNames {
         param([string]$Directory)
@@ -299,68 +298,39 @@ print(json.dumps({
     Close-AppWindow $window
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
 
-    # (d) PCM WAV through the production player class, hosted by this smoke process:
-    # the committed 24 kHz mono 16-bit fixture, MediaOpened plus positive duration,
-    # position advancement while playing, and the honest audible-device situation.
-    $wavFixture = Join-Path $worker.Repo 'tests/fixtures/audio/preview-fixture.wav'
-    if (-not (Test-Path $wavFixture)) { throw "committed WAV fixture missing: $wavFixture" }
-    $wavCopy = Join-Path $worker.SmokeTemp "preview-fixture-$PID.wav"
-    Copy-Item $wavFixture $wavCopy -Force
-    $script:wavOpened = $false
-    $script:wavFailed = ''
-    $wavPlayer = New-Object System.Windows.Media.MediaPlayer
-    $wavPlayer.add_MediaOpened({ $script:wavOpened = $true })
-    $wavPlayer.add_MediaFailed({ param($mediaSender, $mediaArgs) $script:wavFailed = $mediaArgs.ErrorException.Message })
-    $emptyAction = [Action] { }
-    $pump = {
-        [void][System.Windows.Threading.Dispatcher]::CurrentDispatcher.Invoke(
-            $emptyAction, [System.Windows.Threading.DispatcherPriority]::Background)
-    }
+    # (d) The production preview path hosted headlessly: the published StoneText.dll's own
+    # WaveOutPreviewPlayer decodes the committed 24 kHz mono 16-bit fixture through the bundled
+    # FFmpeg and writes it to the Windows wave-output device. `winmm-playback` drives the device
+    # directly, so a machine with no device is reported as a device failure rather than mistaken
+    # for a decode failure; `pcm-playback` proves the player reports no failure and leaves the
+    # file deletable.
+    $previewFixture = Join-Path $worker.Repo 'tests/fixtures/audio/preview-fixture.wav'
+    if (-not (Test-Path $previewFixture)) { throw "committed WAV fixture missing: $previewFixture" }
+    $previewCopy = Join-Path $worker.SmokeTemp "preview-fixture-$PID.wav"
+    Copy-Item $previewFixture $previewCopy -Force
     try {
-        $wavPlayer.Open((New-Object System.Uri($wavCopy)))
-        [void](Wait-UiaCondition -Driver $driver -Description 'the WAV fixture to open' `
-                -TimeoutSeconds 30 -PollMilliseconds 50 -Optional -Probe {
-                & $pump
-                $script:wavOpened
-            } -StateOf {
-                param($value)
-                if ($value) { 'media opened' } else { "media not opened ($script:wavFailed)" }
-            })
-        $wavDuration = 0.0
-        if ($script:wavOpened -and $wavPlayer.NaturalDuration.HasTimeSpan) {
-            $wavDuration = $wavPlayer.NaturalDuration.TimeSpan.TotalSeconds
-        }
-        $playState = @{ max = [TimeSpan]::Zero }
-        if ($script:wavOpened) {
-            $wavPlayer.Position = [TimeSpan]::Zero
-            $wavPlayer.Play()
-            # Bounded sampling window: the driver owns the polling and the 40 ms pace.
-            [void](Wait-UiaCondition -Driver $driver -Description 'the WAV playback position sampling window' `
-                    -TimeoutSeconds 3 -PollMilliseconds 40 -Optional -Probe {
-                    & $pump
-                    if ($wavPlayer.Position -gt $playState.max) { $playState.max = $wavPlayer.Position }
-                    $false
-                } -StateOf {
-                    param($value)
-                    "max position $($playState.max.TotalSeconds)s"
-                })
-            $wavPlayer.Stop()
-        }
-        $maxPosition = $playState.max
+        $probe = [StoneTextSmoke.PreviewProbe]::Play([string]$job.AppDir, $previewCopy, 10000)
     } finally {
-        $wavPlayer.Close()
-        Remove-Item $wavCopy -Force -ErrorAction SilentlyContinue
-        $script:wavCopyReleased = (-not (Test-Path $wavCopy))
+        Remove-Item $previewCopy -Force -ErrorAction SilentlyContinue
+        $previewCopyReleased = (-not (Test-Path $previewCopy))
     }
     Add-EvidenceStep -Steps $steps -Step (@{
-            step                   = 'wav-playback'
-            mediaOpened            = $script:wavOpened
-            durationSeconds        = $wavDuration
-            maxPositionSeconds     = $maxPosition.TotalSeconds
-            positionAdvanced       = ($maxPosition.Ticks -gt 0)
-            mediaFailed            = $script:wavFailed
-            copyReleasedAfterClose = $script:wavCopyReleased
-            playerHost             = 'smoke worker process hosting System.Windows.Media.MediaPlayer (the production preview player class)'
+            step           = 'winmm-playback'
+            deviceCount    = $probe.DeviceCount
+            bufferAccepted = $probe.BufferAccepted
+            deviceFailure  = [string]$probe.DeviceFailure
+            deviceHost     = 'published StoneText.App.Audio.WinmmWaveOutDevice (production) hosted by the smoke worker'
+            fixture        = 'tests/fixtures/audio/preview-fixture.wav (24 kHz mono 16-bit PCM), copied into the smoke temp'
+        })
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step                   = 'pcm-playback'
+            deviceCount            = $probe.DeviceCount
+            renderDevicePresent    = $renderDevicePresent
+            openedWithoutFailure   = $probe.OpenedWithoutFailure
+            failureMessage         = [string]$probe.FailureMessage
+            copyReleasedAfterClose = $previewCopyReleased
+            playerHost             = 'published StoneText.App.Audio.WaveOutPreviewPlayer (production) hosted by the smoke worker'
+            decode                 = 'bundled FFmpeg through the application''s own tool runner, to 24000 Hz mono 16-bit PCM'
             fixture                = 'tests/fixtures/audio/preview-fixture.wav (24 kHz mono 16-bit PCM), copied into the smoke temp'
         })
 }
