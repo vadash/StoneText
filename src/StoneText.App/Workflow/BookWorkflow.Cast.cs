@@ -82,10 +82,15 @@ public sealed partial class BookWorkflow
             }
 
             // A manual holder loses the voice rather than being moved: taking a voice is a user
-            // decision about this role, and relocating another user's choice would rewrite it.
-            if (holder is not null && holder.RoleKey != role.RoleKey)
+            // decision about this role, and relocating another user's choice would rewrite it. An
+            // automatic holder is left in place on purpose, so the repair below still sees it and
+            // can move it somewhere else; removing it here would strand it silently.
+            bool manualHolder = holder is not null
+                && holder.RoleKey != role.RoleKey
+                && AssignmentOrNull(holder) is { Provenance: VoiceProvenance.Manual };
+            if (manualHolder)
             {
-                _assignments.Remove(holder.RoleKey);
+                _assignments.Remove(holder!.RoleKey);
                 _castingNotes.Remove(holder.RoleKey);
             }
             _assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
@@ -191,7 +196,7 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// Relocates every automatic holder of the voice a manual assignment just took, in the
-    /// deterministic processing order, by the same five-step precedence against the current
+    /// deterministic processing order, by the precedence against the current
     /// assignments with the taken voice reserved. A holder with no eligible voice becomes
     /// visibly unassigned with its reason and remedies. Unaffected roles are never touched.
     /// </summary>
@@ -280,7 +285,9 @@ public sealed partial class BookWorkflow
             {
                 problemByRole[role.RoleKey] = new CastRoleProblem(
                     role, CastProblemKind.VoiceUnavailable,
-                    $"{voice.VoiceId} is no longer in the service catalog.");
+                    catalog is null
+                        ? $"{voice.VoiceId} cannot be confirmed: no voice catalog has been read yet."
+                        : $"{voice.VoiceId} is no longer in the service catalog.");
             }
             else if (!record.Available)
             {

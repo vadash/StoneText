@@ -75,6 +75,29 @@ public sealed partial class AutomaticCastingTests
     }
 
     [Fact]
+    public void Taking_a_voice_from_an_automatic_holder_relocates_it_instead_of_stranding_it()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("autocast-relocate");
+        BookWorkflow workflow = CastingWorkflow(caseDirectory);
+        AssignFixedRows(workflow);
+        workflow.AutoCast(AllAccents);
+        VoiceReference taken = workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))!.Assignment!.Voice;
+
+        workflow.AssignVoice(Role(workflow, "1"), taken);
+
+        // The user's choice is manual; the automatic holder loses the voice but is moved to an
+        // unused one by the same pass rules, so a takeover never silently unassigns a character
+        // that had a voice.
+        Assert.Equal(new CastAssignment(taken, VoiceProvenance.Manual),
+            workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "1"))?.Assignment);
+        CastRoleState baker = Assert.IsType<CastRoleState>(workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2")));
+        Assert.NotNull(baker.Assignment);
+        Assert.Equal(VoiceProvenance.Automatic, baker.Assignment!.Provenance);
+        Assert.NotEqual(taken, baker.Assignment.Voice);
+        AssertNoVoiceAppearsTwice(workflow);
+    }
+
+    [Fact]
     public void A_fallback_row_voice_is_never_chosen_by_automatic_casting()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-fallback");

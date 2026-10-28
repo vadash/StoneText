@@ -18,8 +18,10 @@ namespace StoneText.App.ViewModels;
 /// another role chose is crossed out and unselectable in this picker, while the owning role
 /// keeps it selectable. The filter governs offered rows only — the active role's own choice and
 /// every reserved voice stay visible, and a choice the catalog dropped or marked unusable stays
-/// selected with its reason, never erased. Refresh keeps the last catalog stale-marked during
-/// an outage. Readiness is a status read from the workflow, never a button. Preview is strictly
+/// selected with its reason, never erased. A refresh that fails keeps the catalog the workflow
+/// already holds and the picker simply shows it again, because the cast is judged by what the
+/// catalog says about a voice, never by how recently it said it. Readiness is a status read from
+/// the workflow, never a button. Preview is strictly
 /// one at a time: starting a new preview cancels the previous synthesis request and stops its
 /// playback, and a late reply from a cancelled preview neither plays nor commits anything.
 /// Preview never alters casting state. Auto cast and recast fill every character role that

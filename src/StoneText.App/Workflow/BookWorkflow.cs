@@ -33,7 +33,7 @@ public sealed record ConversionRecoveryOffer(
 /// time: it imports a fresh EPUB into an owned work tree under the DATA root, holds the live
 /// chapter inclusion state, runs the offline big-model analysis of the included chapters, and
 /// owns the cast state: the ordered speaking roles, their manual voice assignments, the
-/// reserved-voice rule, and the readiness gate over the current non-stale voice catalog.
+/// reserved-voice rule, and the readiness gate over the voice catalog it holds.
 /// Review edits operate on the live analysis: rename, explicit merge, and casting-preference
 /// edits replace _analysis with a new ranked result and never re-import or re-run the
 /// worker.
