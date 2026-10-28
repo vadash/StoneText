@@ -10,11 +10,18 @@ namespace StoneText.App.Audio;
 internal sealed record ToolRunResult(int ExitCode, string StandardOutput, string StandardError);
 
 /// <summary>
+/// One bounded tool invocation's outcome when stdout carries binary data: the exit code, the raw
+/// bytes, and the trimmed error text.
+/// </summary>
+internal sealed record ToolBytesResult(int ExitCode, byte[] StandardOutput, string StandardError);
+
+/// <summary>
 /// One tool process at a time, owned by a kill-on-close job object: the child starts suspended,
 /// takes the low CPU class and very-low IO priority (both read back) before it may run, joins the
 /// job before its first instruction, and runs under a finite hard deadline with a caller
 /// cancellation. A deadline or cancellation kills the child tree and is a named failure, never a
-/// silent partial result.
+/// silent partial result. One run captures either a text stream or a binary one; the drain reads
+/// the child's stdout once, and bounding that stream's size is the caller's problem.
 /// </summary>
 internal sealed class ToolProcess : IDisposable
 {
@@ -26,7 +33,29 @@ internal sealed class ToolProcess : IDisposable
     /// <summary>The started child's pid, valid once a run has spawned its process.</summary>
     public int CurrentChildProcessId { get; private set; }
 
+    /// <summary>Runs the tool and decodes its stdout as UTF-8 text.</summary>
     public ToolRunResult Run(
+        string executable,
+        IReadOnlyList<string> arguments,
+        string workingDirectory,
+        TimeSpan deadline,
+        CancellationToken cancellation)
+    {
+        ToolBytesResult result = Execute(executable, arguments, workingDirectory, deadline, cancellation);
+        using var reader = new StreamReader(new MemoryStream(result.StandardOutput, writable: false), Encoding.UTF8);
+        return new ToolRunResult(result.ExitCode, reader.ReadToEnd(), result.StandardError);
+    }
+
+    /// <summary>Runs the tool and returns its stdout as the bytes the child wrote.</summary>
+    public ToolBytesResult RunBinary(
+        string executable,
+        IReadOnlyList<string> arguments,
+        string workingDirectory,
+        TimeSpan deadline,
+        CancellationToken cancellation) =>
+        Execute(executable, arguments, workingDirectory, deadline, cancellation);
+
+    private ToolBytesResult Execute(
         string executable,
         IReadOnlyList<string> arguments,
         string workingDirectory,
@@ -76,7 +105,7 @@ internal sealed class ToolProcess : IDisposable
                 new SafeFileHandle(child.StdoutReadHandle, ownsHandle: false), FileAccess.Read, 4096, isAsync: false);
             using var stderrStream = new FileStream(
                 new SafeFileHandle(child.StderrReadHandle, ownsHandle: false), FileAccess.Read, 4096, isAsync: false);
-            Task<string> stdout = Task.Run(() => new StreamReader(stdoutStream, Encoding.UTF8).ReadToEnd());
+            Task<byte[]> stdout = Task.Run(() => ReadAllBytes(stdoutStream));
             Task<string> stderr = Task.Run(() => new StreamReader(stderrStream, Encoding.UTF8).ReadToEnd());
 
             var elapsed = Stopwatch.StartNew();
@@ -98,15 +127,26 @@ internal sealed class ToolProcess : IDisposable
             }
 
             Task.WaitAll([stdout, stderr], ReaderDrainLimit);
-            string output = stdout.IsCompletedSuccessfully ? stdout.Result : "";
+            byte[] output = stdout.IsCompletedSuccessfully ? stdout.Result : [];
             string error = stderr.IsCompletedSuccessfully ? stderr.Result : "";
-            return new ToolRunResult(child.ExitCode, output, error.Trim());
+            return new ToolBytesResult(child.ExitCode, output, error.Trim());
         }
         finally
         {
             resume.Dispose();
             child.Dispose();
         }
+    }
+
+    /// <summary>
+    /// Reads the child's stdout pipe once, as raw bytes, into a buffer sized to the payload. The
+    /// text path decodes those same bytes after the drain, so no run reads the pipe twice.
+    /// </summary>
+    private static byte[] ReadAllBytes(Stream stream)
+    {
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer, 64 * 1024);
+        return buffer.ToArray();
     }
 
     public void Dispose()
