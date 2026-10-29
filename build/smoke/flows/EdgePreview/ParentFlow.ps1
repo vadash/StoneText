@@ -48,7 +48,7 @@ function Invoke-EdgePreviewParentFlow {
             worker           = $job
             exitCode         = $exitCode
             orphanWorkerPids = @($orphanPids)
-            notes            = [ordered]@{
+            playback         = [ordered]@{
                 pcmAudibility = 'device presence is recorded in the media-device step; audibility itself rests on the real synthesis and playback pipeline, not on peak metering (driver-dependent, often zero); when no active render device is present the player must report a device failure and no audible claim is possible'
             }
         }
