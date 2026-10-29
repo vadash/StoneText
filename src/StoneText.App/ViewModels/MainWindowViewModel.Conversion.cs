@@ -287,39 +287,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     {
         BookSnapshot book = _workflow.ReadSnapshot();
         ConversionRecoveryOffer? offer = book.Unfinished;
-        RecoveryNoticeText = offer is null ? "" : RecoveryNoticeFor(offer);
+        RecoveryNoticeText = offer?.Notice ?? "";
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsRecoveryOffered)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditInclusion)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
-    }
-
-    private static string RecoveryNoticeFor(ConversionRecoveryOffer offer)
-    {
-        const string discard = "Discard deletes only this conversion's working data.";
-        // A marker-only survivor lost its snapshot, so no book name survives; the conversion
-        // identity is then the only name the offer still carries.
-        string name = offer.BookFileName.Length > 0
-            ? offer.BookFileName
-            : offer.BookStem.Length > 0 ? offer.BookStem : offer.ConversionId;
-        string head = $"Unfinished conversion: \"{name}\" — ";
-        string cleanupProblem = offer.CleanupProblem is { Length: > 0 } problem
-            ? "Cleanup could not finish: " + problem + " "
-            : "";
-        switch (offer.FinalizeState)
-        {
-            case ConversionFinalizeState.Finalized:
-                return head + "finalized; only cleanup remains. " + cleanupProblem
-                    + "Resume removes only this conversion's remaining working data, never the final audio or "
-                    + "either metadata copy; " + discard;
-            case ConversionFinalizeState.Pending:
-                return head + $"all {offer.TotalChunks} chunks are committed; finalization is pending. " + cleanupProblem
-                    + "Resume writes the missing metadata copy; " + discard;
-        }
-        if (offer.CommittedChunks >= offer.TotalChunks)
-            return head + $"all {offer.TotalChunks} chunks are committed. Resume shows the completed speech state; " + discard;
-        return head + $"{offer.CommittedChunks} of {offer.TotalChunks} chunks committed. "
-            + "Resume continues only the missing chunks; " + discard;
     }
 
     private void SyncConversionStatus()

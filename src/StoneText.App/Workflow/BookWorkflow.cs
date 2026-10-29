@@ -16,8 +16,8 @@ namespace StoneText.App.Workflow;
 /// finish. A finalized offer is cleanup-only: every output and both metadata copies are committed,
 /// so Resume removes the conversion's remaining working data and never re-exports or re-synthesizes.
 /// <see cref="BookFileName"/> is empty when only the retained finalization marker survived a crash,
-/// so the offer is labelled by its stem. Every other offer is resumed by validating each claimed
-/// chunk before it reuses one.
+/// so the offer is labelled by its stem, or by the conversion identity when no stem survived.
+/// Every other offer is resumed by validating each claimed chunk before it reuses one.
 /// </summary>
 public sealed record ConversionRecoveryOffer(
     string ConversionId,
@@ -26,7 +26,43 @@ public sealed record ConversionRecoveryOffer(
     int CommittedChunks,
     int TotalChunks,
     ConversionFinalizeState FinalizeState = ConversionFinalizeState.None,
-    string? CleanupProblem = null);
+    string? CleanupProblem = null)
+{
+    /// <summary>
+    /// The sentence the launch screen shows for this offer: the book it names, what is already
+    /// committed, what Resume does for that state, and what Discard always deletes. A marker-only
+    /// survivor lost its snapshot, so no book name survives and the conversion identity is the
+    /// only name the offer still carries.
+    /// </summary>
+    public string Notice
+    {
+        get
+        {
+            const string discard = "Discard deletes only this conversion's working data.";
+            string name = BookFileName.Length > 0
+                ? BookFileName
+                : BookStem.Length > 0 ? BookStem : ConversionId;
+            string head = $"Unfinished conversion: \"{name}\" — ";
+            string cleanupProblem = CleanupProblem is { Length: > 0 } problem
+                ? "Cleanup could not finish: " + problem + " "
+                : "";
+            return FinalizeState switch
+            {
+                ConversionFinalizeState.Finalized => head + "finalized; only cleanup remains. " + cleanupProblem
+                    + "Resume removes only this conversion's remaining working data, never the final audio or "
+                    + "either metadata copy; " + discard,
+                ConversionFinalizeState.Pending => head
+                    + $"all {TotalChunks} chunks are committed; finalization is pending. " + cleanupProblem
+                    + "Resume writes the missing metadata copy; " + discard,
+                _ => CommittedChunks >= TotalChunks
+                    ? head + $"all {TotalChunks} chunks are committed. Resume shows the completed speech state; "
+                        + discard
+                    : head + $"{CommittedChunks} of {TotalChunks} chunks committed. "
+                        + "Resume continues only the missing chunks; " + discard,
+            };
+        }
+    }
+}
 
 /// <summary>
 /// The application-facing book workflow seam used by the UI. One workflow serves one book at a
