@@ -8,7 +8,7 @@
 
 A scenario file is the record and nothing else: `-Prepare`, `-ParentFlow`, and `-WorkerFlow` each dot-source the one part holding their body from `build/smoke/flows/<Name>/` and call it. The parts cannot live beside the record because the scenarios directory must hold exactly one listed file per record, and each phase loads its own part because the registry invokes a record with `&`, so the scope it was created in is gone by the time a phase runs. The shared desktop helpers live in `build/smoke/desktop/` behind `build/smoke/WorkerDesktop.ps1`, and the fixtures behind `build/smoke/SmokeHelpers.ps1` in `build/smoke/fixtures/`.
 
-`-Scenario All` runs every **non-opt-in** scenario in registry order. Four are opt-in because they are minutes-scale or need something the machine may not have: `EdgePreview` (internet and an audio device), `CastingManual`, `CastingAutomatic`, and `ConversionRecovery` (each runs a real BookNLP analysis).
+`-Scenario All` runs every **non-opt-in** scenario in registry order. Five are opt-in because they are minutes-scale or need something the machine may not have: `EdgePreview` (internet and an audio device), `CastingManual`, `CastingAutomatic`, `MixedProviders`, and `ConversionRecovery` (each runs a real BookNLP analysis).
 
 Choose the narrowest scenario that exercises your change, then confirm the exit code. Every run appends a registered pure verdict to its report entry and the harness derives the exit code from those verdicts; a scenario that mutates its own success criterion has stopped proving anything.
 
@@ -18,7 +18,7 @@ Evidence lands under `.work/scratch/smoke/evidence/` as JSON, screenshots, and l
 
 Regenerating a sample means running the scenario for real. Hand-editing recorded evidence is forbidden — if the app's behaviour legitimately changed, the scenario and its verdict change first, then a run produces the new sample.
 
-A sample exists only if a live run produced it. `BookAnalysis`, `AnalysisAssets`, `AnalysisInterrupt`, `EdgePreview`, `CastingManual`, and `CastingAutomatic` have never been recorded on this machine's prerequisites, so they carry no sample and the suite prints `unproven: 6 scenarios have no live sample: <names>`. Unproven is neither a pass nor a failure: those scenarios still run live when their prerequisites are present, and recording one means committing that run's report and deleting the name from `$script:UnprovenScenarios` in `build/Verdicts.ps1`. The other six scenarios are proven by their committed recordings, and a missing sample for one of those still fails the suite loudly.
+A sample exists only if a live run produced it. `BookAnalysis`, `AnalysisAssets`, `AnalysisInterrupt`, and `EdgePreview` have never been recorded on this machine's prerequisites, so they carry no sample and the suite prints `unproven: 4 scenarios have no live sample: <names>`. Unproven is neither a pass nor a failure: those scenarios still run live when their prerequisites are present, and recording one means committing that run's report and deleting the name from `$script:UnprovenScenarios` in `build/Verdicts.ps1`. The other nine scenarios are proven by their committed recordings, and a missing sample for one of those still fails the suite loudly.
 
 ## Isolation, and what it does not cover
 

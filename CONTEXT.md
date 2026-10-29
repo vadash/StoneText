@@ -119,7 +119,7 @@ The single player every voice preview goes through: it decodes the provider's fi
 One chapter part encoded by one bundled FFmpeg process. The configured export concurrency bounds how many export jobs run at once, independently of synthesis concurrency.
 
 **Child launch plan**:
-The shape one batch of children is launched with: how many children, which physical core and how many threads each may use, and the CPU priority class and IO priority they start at. It is derived from the processor topology the app reads once at startup and the batch's width — core zero stays free for the UI, and one thread is planned per SMT sibling — never from a live re-read while children run. The low class is already what every TTS and FFmpeg child gets and the BookNLP analysis worker is not planned by it and keeps the normal class; the pinning half is computed and tested, and no provider consumes it until local synthesis lands.
+The shape one batch of children is launched with: how many children, which physical core and how many threads each may use, and the CPU priority class and IO priority they start at. It is derived from the processor topology the app reads once at startup and the batch's width — core zero stays free for the UI, and one thread is planned per SMT sibling — never from a live re-read while children run. The low class is already what every TTS and FFmpeg child gets and the BookNLP analysis worker is not planned by it and keeps the normal class; the Phonon provider consumes the pinning half.
 
 ## Not yet in the app
 

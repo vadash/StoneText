@@ -78,8 +78,42 @@ Verification (seam + smoke + verdicts) fell from 23,662 to 21,098 lines: **−2,
 
 Limit: the acceptance criterion "ratio below 1.2×" is met only by the seam-only reading (1.02×). With smoke and verdicts counted as verification, the ratio is 1.61× — the whole-desktop-scenario suite does not fit under a 1.2× budget that includes it. Build tooling is reported as context and never counted as verification.
 
+## v2 provider-neutral pipeline (2026-10-29, development host)
+
+Host as in the first entry. `build/smoke/Invoke-DesktopSmoke.ps1 -Scenario MixedProviders` exit 0, 102.77 s wall, on `casting-automatic.epub`: the app exited 0, no orphaned worker remained, and the user's foreground window was unchanged. The committed recordings are `build/smoke/samples/MixedProviders.json` and, for the casting runs below, `CastingManual.json` and `CastingAutomatic.json`.
+
+- One conversion, two providers: 23 committed chunks (`snapshotChunkCount` 23) — 17 Edge `mp3` at 1.512 s each from the deterministic fixture worker and 6 Phonon `wav` at 2.32–2.80 s, which contributed 15.04 s of the run's 40.744 s. Each chunk record carries its provider, container, 24 kHz, mono, and nothing transcodes one provider's audio into the other's format. Limit: the Edge durations are the fixture worker's fixed 1.512 s output, so the provider mix is real and the Edge audio content is not.
+- Chapter parts: `000100.opus` (13 members) probes 23.6145 s against a member sum of 23.608 s; `000200.opus` (10 members) 17.1425 s against 17.136 s. Both deltas are 0.0065 s, inside the export's `max(0.25 s, 1 %)` tolerance. The residue is Ogg page padding, which is what the app's own `AssertDurationConsistent` allows, so this is a sum within tolerance, not sample-exact equality. Limit: one bundled FFprobe reading per part, taken after the encode.
+- Children: host and app both `Normal`; every speech and export child `BelowNormal` — 5 Edge workers and 3 FFmpeg unpinned (affinity 0), and 6 `ptts` at masks {12, 192, 48, 48, 12, 768}, a subset of the planned {12, 48, 192, 768} for `phonon.concurrency = 4`, core 0 free, two threads per child. Limit: the record holds priority class and affinity, not IO priority or the suspended start, which stay the child launch plan's own proof. Priority alone did not thin the batch: all 17 Edge and all 6 Phonon chunks committed in that one run.
+- Pinned runtime: `ptts.exe` printed `ptts 0.5.0`, equal to the manifest's pinned line, exit 0, 7 model files, 25 catalog rows, 0 missing tensors. Limit: the staged runtime in the scenario's own app copy, not a fresh install on another machine.
+- Network: `network.exercised = false`. The bundled BookNLP worker ran its production offline path (`HF_HUB_OFFLINE=1`) and the Edge side was the fixture worker; no kernel-level denial was attempted, because the AppContainer prerequisite in [history.md](../history.md) is still unmet. This records that no service was reached, not that the machine could not have reached one.
+- Substitutions: live Edge synthesis was **not** exercised — a deterministic fixture worker was staged over `workers/edge/worker.py` in `mixed` mode with `synthesize-mp3`, and the record states `catalog-staging.liveServiceExercised = false`. The analysis was real offline BookNLP and the Phonon synthesis was the real pinned runtime. The run used its own ghost win32 desktop, and its screenshots show a blank WPF client area for the `PrintWindow` reason recorded above.
+- Bundle these runs used: `build/Invoke-Checks.ps1 -Mode Publish` exit 0 in 2 m 47 s, 23,089 files, Phonon 0.5.0 with 25 voices, FFmpeg 8.1.2. Limit: the development host with the network available at build time, as the Phonon bundle entry states.
+
+### Synthesis rate (2026-10-29, staged runtime)
+
+- Pinned width 4 (masks {12, 48, 192, 768}, two threads each): 8 chunk-like lines from `casting-automatic.epub` produced 19.68 s of audio in 3.02 s wall, or 6.53 audio-s per wall-s. One unpinned process with `--threads 12` produced 19.60 s in 4.95 s, or 3.96 audio-s per wall-s. The pinned width is 1.65× the single process.
+- In the run itself `ptts` reported `generated 2.56s in 0.59s (RTF=0.2315, first chunk 152ms)` for `chunk-000019`, whose committed duration is exactly 2.56 s.
+- Method, so the number can be reproduced: `.work/scratch/phonon-bench.ps1` calls the staged `runtime/phonon/ptts.exe` with the model, voice, language, device, and quantization arguments the app uses, once per line, and sums the produced WAV durations with the bundled `runtime/ffmpeg/ffprobe.exe`. The script lives in scratch and is not committed.
+- Limit: 8 short lines through one staged runtime, wall time of separate processes; not a whole-book envelope and not the app's own scheduling path.
+
+### Export graph cost (2026-10-29, bundled FFmpeg)
+
+The graph shape the app encodes one chapter part with: one normalize link per member chunk, one concat, one libopus encode.
+
+- 13 inputs: 0.22 s, 162,565 B, 16.6 ms per input.
+- 200 inputs: 2.37 s, 2,528,568 B, 11.9 ms per input.
+- Method: `.work/scratch/export-bench.ps1` builds that graph with the bundled `runtime/ffmpeg/ffmpeg.exe` over generated 24 kHz mono chunks and times the encode. Scratch, not committed.
+- Limit: one graph per size, a single run, encode time only, over generated sine audio. The shape is the app's; the input is not a book, and this is not a whole-book envelope.
+
+### Casting on the v2 surface (2026-10-29)
+
+- `CastingManual` exit 0 in 269.30 s and `CastingAutomatic` exit 0 in 233.05 s, both on the stated prerequisites: real offline BookNLP analysis, the deterministic fixture Edge catalog, and the pinned Phonon voices for the two reserved fallback rows, which the record names `(phonon)` and distinct.
+- Limit: the live Edge service was not exercised in either casting run, exactly as the Casting entry above records. These samples prove the surface and the recorded cast, never the service.
+- Not observed: a Phonon voice preview through the preview player. No desktop preview of Phonon audio was exercised, so preview across the two containers stays unproven here.
+
 ## Never observed
 
-Never publishable as proven: the pinned Python patch at runtime; clean-Windows execution of any kind; big-model RAM and time at whole-book scale; clean-Windows WPF playback; strict-checkpoint big-model loading; live Edge synthesis through the casting screen; cast persistence across restart ([#9][recovery]); and every row of [acceptance.md](acceptance.md) as a whole scenario.
+Never publishable as proven: the pinned Python patch at runtime; clean-Windows execution of any kind; big-model RAM and time at whole-book scale; clean-Windows WPF playback; strict-checkpoint big-model loading; live Edge synthesis through the casting screen; a Phonon voice preview through the desktop player; cast persistence across restart ([#9][recovery]); and every row of [acceptance.md](acceptance.md) as a whole scenario.
 
 [recovery]: https://github.com/vadash/StoneText/issues/9#issuecomment-6323867066
