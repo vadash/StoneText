@@ -112,7 +112,8 @@ function Test-WorkerBundleStaged {
     Assembles the pinned worker bundles under .work/scratch/worker-bundle and emits build/worker-manifest.json.
 
 .DESCRIPTION
-    Loaded by build/Invoke-Build.ps1, the only caller. It never emits anything at load.
+    Loaded by build/Invoke-Build.ps1 and, for Get-WorkerPins, by build/Invoke-Checks.ps1.
+    It never emits anything at load.
 
     Build-time acquisition only: every download lands in .work/cache/downloads and is
     hash-checked against the pins below; every wheel resolves from PyPI into its vendor cache

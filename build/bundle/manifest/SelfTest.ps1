@@ -156,15 +156,17 @@ function Invoke-BundleManifestSelfTest {
 
 <#
 .SYNOPSIS
-    Proves the spaCy pin guard: the committed worker manifest passes, a wrong spacyModel.sha256
-    is refused, and the refusal names both hashes.
+    Proves the spaCy pin guard's refusal: a wrong spacyModel.sha256 is rejected, and the refusal
+    names both the recorded and the pinned hash.
+
+.DESCRIPTION
+    The committed record's acceptance is the Verify block's own Assert-WorkerManifestSpacyPin call
+    immediately before this one, so repeating it here would prove the same rule twice (ADR-0002).
 #>
 function Invoke-WorkerManifestSpacyPinSelfTest {
     param([Parameter(Mandatory)] $WorkerManifest, [Parameter(Mandatory)] $Pins)
 
-    Assert-WorkerManifestSpacyPin -WorkerManifest $WorkerManifest -Pins $Pins
     $wheel = [string]$WorkerManifest.spacyModel.wheel
-    $recorded = [string]$WorkerManifest.spacyModel.sha256
     $pinned = [string]$Pins[$wheel].sha256
     # Copy, so the caller's manifest keeps its committed hash.
     $mutatedModel = $WorkerManifest.spacyModel | Select-Object -Property *
@@ -178,5 +180,5 @@ function Invoke-WorkerManifestSpacyPinSelfTest {
     if (@(@($mutatedModel.sha256, $pinned) | Where-Object { $message -notmatch [regex]::Escape($_) }).Count -gt 0) {
         throw "spaCy pin self-test: a mutated spaCy hash failed for the wrong reason: $message"
     }
-    Write-Host "spaCy pin self-test passed: the committed manifest's sha256 $recorded for $wheel matches the pin table, and a mutated hash is rejected by name."
+    Write-Host "spaCy pin self-test passed: a sha256 recorded for $wheel and mutated to $($mutatedModel.sha256) is rejected by name, naming it and the pinned hash."
 }
