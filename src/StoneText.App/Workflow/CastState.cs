@@ -130,9 +130,7 @@ internal sealed record CastSnapshot(
     /// an ordinary role.
     /// </summary>
     public CastRole? FallbackOwnerOf(VoiceReference voice, CastRole forRole) =>
-        RoleStates.FirstOrDefault(state => state.Role.RoleKey != forRole.RoleKey
-            && state.Assignment?.Voice == voice
-            && state.Role.Kind is CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale)?.Role;
+        VoiceAssignability.FallbackOwnerOf(RoleStates, voice, forRole);
 }
 
 /// <summary>
@@ -141,6 +139,12 @@ internal sealed record CastSnapshot(
 /// nothing in the cast is judged by the catalog's age.
 /// </summary>
 public sealed record CatalogRead(TtsCatalogResult? Catalog, string? FailureMessage);
+
+/// <summary>
+/// A refused voice assignment: the user-visible reason and, when the refusal blames the voice
+/// argument, the parameter name the guard's exception reports.
+/// </summary>
+internal sealed record VoiceRefusal(string Reason, string? ParameterName);
 
 /// <summary>
 /// The one voice-assignability decision the cast shares: whether a voice may go to a role, and
@@ -153,11 +157,13 @@ public sealed record CatalogRead(TtsCatalogResult? Catalog, string? FailureMessa
 internal static class VoiceAssignability
 {
     /// <summary>
-    /// The reason the voice may not be assigned to the role, or null when it may. The checks run
-    /// in this order: the role must be a current cast role, a voice a fallback row holds is
-    /// reserved to that row, and a fallback row holds only its own gender's offline voice.
+    /// The refusal for this voice and role, or null when the voice may be assigned. The checks
+    /// run in this order: the role must be a current cast role, a voice a fallback row holds is
+    /// reserved to that row, and a fallback row holds only its own gender's offline voice. This
+    /// is the one owner of the decision: the assignment guard throws the answer's reason, and
+    /// the picker row's selectability is the answer's absence.
     /// </summary>
-    internal static string? RefusalReason(
+    internal static VoiceRefusal? Refusal(
         CastRole forRole,
         VoiceReference voice,
         IReadOnlyList<CastRoleState> roleStates,
@@ -165,17 +171,33 @@ internal static class VoiceAssignability
         TtsProviderRegistry providers)
     {
         if (!roleStates.Any(state => state.Role.RoleKey == forRole.RoleKey))
-            return $"Not a current cast role: {forRole.DisplayName}.";
-        CastRole? fallbackOwner = roleStates
-            .FirstOrDefault(state => state.Role.RoleKey != forRole.RoleKey
-                && state.Assignment?.Voice == voice
-                && IsFallbackRole(state.Role))?.Role;
-        if (fallbackOwner is not null)
-            return $"The voice {voice.Provider}/{voice.VoiceId} is reserved as the {fallbackOwner.DisplayName} fallback.";
+            return new VoiceRefusal($"Not a current cast role: {forRole.DisplayName}.", ParameterName: null);
+        if (FallbackOwnerOf(roleStates, voice, forRole) is { } fallbackOwner)
+        {
+            return new VoiceRefusal(
+                $"The voice {voice.Provider}/{voice.VoiceId} is reserved as the {fallbackOwner.DisplayName} fallback.",
+                nameof(voice));
+        }
         if (IsFallbackRole(forRole) && !IsFallbackVoice(forRole.Kind, voice, catalog, providers))
-            return $"The {forRole.DisplayName} fallback only holds a Phonon {GenderName(forRole.Kind)} voice.";
+        {
+            return new VoiceRefusal(
+                $"The {forRole.DisplayName} fallback only holds a Phonon {GenderName(forRole.Kind)} voice.",
+                nameof(voice));
+        }
         return null;
     }
+
+    /// <summary>
+    /// The fallback role other than the given one that holds the voice, or null when none does.
+    /// A fallback voice is reserved for its row, so no ordinary role may take it.
+    /// </summary>
+    internal static CastRole? FallbackOwnerOf(
+        IReadOnlyList<CastRoleState> roleStates,
+        VoiceReference voice,
+        CastRole forRole) =>
+        roleStates.FirstOrDefault(state => state.Role.RoleKey != forRole.RoleKey
+            && state.Assignment?.Voice == voice
+            && IsFallbackRole(state.Role))?.Role;
 
     internal static bool IsFallbackRole(CastRole role) =>
         role.Kind is CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale;

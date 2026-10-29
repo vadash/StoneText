@@ -74,8 +74,8 @@ public sealed partial class BookWorkflow
             CastRoleState[] states = roles
                 .Select(candidate => new CastRoleState(candidate, AssignmentOrNull(candidate), null))
                 .ToArray();
-            if (VoiceAssignability.RefusalReason(role, voice, states, _catalog, _providers) is { } refusal)
-                throw new ArgumentException(refusal, nameof(voice));
+            if (VoiceAssignability.Refusal(role, voice, states, _catalog, _providers) is { } refusal)
+                throw new ArgumentException(refusal.Reason, refusal.ParameterName);
             CastRole? holder = HolderOfCore(voice, roles);
 
             // A manual holder loses the voice rather than being moved: taking a voice is a user
