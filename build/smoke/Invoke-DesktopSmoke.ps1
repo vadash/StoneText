@@ -61,9 +61,9 @@
     character on the fixture Edge worker while the unknown speaker, that character's partner
     and both reserved fallback rows take staged Phonon voices, so the conversion produces Edge
     MP3 and Phonon WAV chunks in one book. It records the staged runtime's ptts --version line
-    and pinned assets, the committed chunk set, every exported Ogg Opus part's probe beside the
-    duration sum of its member chunks, the observed speech and export children's scheduling
-    class and affinity masks against the launch plan, and the network state.
+    and pinned assets, the committed chunk set, every exported part's own container probe and
+    non-empty audio, the observed speech and export children's real scheduling class while the
+    host stayed out of it, and the network state.
     The worker runs the production offline path (HF_HUB_OFFLINE=1 et al.). Kernel-enforced
     network denial is not provable on this repo layout without elevated traverse grants, so no
     scenario attempts it; the unmet prerequisite is recorded in docs/history.md, "Prerequisite:

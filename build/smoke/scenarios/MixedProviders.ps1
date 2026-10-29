@@ -21,7 +21,7 @@ $null = Get-BuildPartPath -Directory (Join-Path (Split-Path -Parent $PSScriptRoo
 
 New-SmokeScenario -Name 'MixedProviders' -OptIn -TimeoutSeconds 540 `
     -WorkerFields @('AppDir', 'DataRoot', 'BookStem', 'WorkerModeFile') `
-    -Description 'Mixed-provider cast and conversion: Edge plus Phonon chunks, exported parts measured against their chunks, and the children''s scheduling observed (minutes-scale analysis).' `
+    -Description 'Mixed-provider cast and conversion: Edge plus Phonon chunks, exported parts'' own container probes, and the children''s scheduling observed (minutes-scale analysis).' `
     -Prepare {
     param($smoke)
     . (Join-Path $PSScriptRoot '../flows/MixedProviders/Prepare.ps1')

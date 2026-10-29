@@ -7,12 +7,12 @@
 # fixture Edge worker and the unknown speaker and one character speak through the local Phonon
 # runtime, then converted and exported. The verdict re-encodes only what a seam cannot see: the
 # staged ptts reports the pinned version line with every catalogued tensor present, the committed
-# chunk set holds both providers and both native containers, every exported part decodes to
-# non-empty audio, the observed speech and export children ran at the low scheduling class while
-# the host did not, and the run states that it never exercised the network. The child launch
-# plan, the export graph's member-duration arithmetic and the Ogg Opus format constants belong to
-# ChildLaunchPlanTests, ExportRealAudioWorkflowTests, OpusPartEncoderTests and OutputPolicyTests,
-# so the verdict does not restate them.
+# chunk set holds both providers and both native containers, every exported part's own probe
+# reports the Ogg container with non-empty audio, the observed speech and export children ran at
+# the low scheduling class while the host did not, and the run states that it never exercised the
+# network. The child launch plan, the export graph's member-duration arithmetic and the Ogg Opus
+# format constants belong to ChildLaunchPlanTests, ExportRealAudioWorkflowTests,
+# OpusPartEncoderTests and OutputPolicyTests, so the verdict does not restate them.
 function Invoke-MixedProvidersVerdict {
     param($Evidence, $Failed)
     $steps = $Evidence.steps
@@ -145,8 +145,11 @@ function Invoke-MixedProvidersVerdict {
         $partList.Count -eq @($export.partFileNames).Count)
     foreach ($part in $partList) {
         $fileName = [string]$part.fileName
+        # The part's own probe is a live observation: its container and non-empty audio. Its
+        # codec name, channel count and sample rate are the output seam's shape, not restated.
         Add-VerdictFailure -Failed $Failed -Name ('export.part.' + $fileName + '.probe') -Condition (
             [bool]$part.probeOk -and
+            [string]$part.container -match 'ogg' -and
             [double]$part.durationSeconds -gt 0)
     }
 
