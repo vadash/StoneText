@@ -34,7 +34,7 @@
     that directory, and `Mutation` names the one-field corruption whose application must
     make the verdict emit its `Criterion`. A record carrying the pair is proven; a record
     carrying neither is unproven; the loader refuses half a pair. Provenance of each sample:
-      - ConfigFailure, SecondCopy, CrashRelease, ImportInteraction: captured from live
+      - ConfigFailure, SecondCopy, ImportInteraction: captured from live
         smoke runs in this environment after the verdict migration; each file is the exact
         scenario-<Name>.json document that run wrote. The ImportInteraction capture is a
         passing run on the scenario's per-run ghost desktop (its edge-row probe is scoped to

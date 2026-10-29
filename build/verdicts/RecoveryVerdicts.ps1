@@ -11,14 +11,15 @@
 # re-encodes only what a seam cannot see: both workers succeeded, the killed application's lock
 # was released, orphaned workers were reclaimed, the offer appeared before any other book and
 # named the book, the resumed run settled at cleanup pending with its one failure recorded and
-# surfaced on screen, export produced the planned parts, the fixture's synth log names exactly
-# the damaged plus missing chunks, the pending state kept the work tree and the offer and blocked
-# a new book, the discard then removed only the work tree, the protected DATA-root files
-# survived, and a brand-new import worked afterwards. Metadata copy identity, the finalized
-# record's content, the resumed chunks' own bytes, and the exported parts' codec name, channel
-# count, and sample rate belong to the workflow and output seams
-# (FinalizationWorkflowTests, FinalizationRecoveryTests, ConversionRecoveryTests,
-# OutputPolicyTests, OpusPartEncoderTests) and are not restated here.
+# surfaced on screen, export produced the planned parts, the pending state kept the work tree and
+# the offer and blocked a new book, the discard then removed only the work tree, the protected
+# DATA-root files survived, and a brand-new import worked afterwards. Metadata copy identity, the
+# finalized record's content, the resumed chunks' own bytes, the chunks the resume synthesizes,
+# and the exported parts' codec name, channel count, and sample rate belong to the workflow and
+# output seams (FinalizationWorkflowTests, FinalizationRecoveryTests, ConversionRecoveryTests,
+# OutputPolicyTests, OpusPartEncoderTests) and are not restated here. ConversionResumeTests owns
+# the resume-request rule: the resume requests exactly the damaged plus missing chunks and leaves
+# every intact chunk byte-identical.
 function Invoke-ConversionRecoveryVerdict {
     param($Evidence, $Failed)
     $steps = $Evidence.steps
@@ -43,7 +44,6 @@ function Invoke-ConversionRecoveryVerdict {
     $offer = Get-VerdictStep -Steps $recoverSteps -Name 'offer-shown'
     $complete = Get-VerdictStep -Steps $recoverSteps -Name 'resume-complete'
     $export = Get-VerdictStep -Steps $recoverSteps -Name 'export'
-    $log = Get-VerdictStep -Steps $recoverSteps -Name 'synth-log'
     $discard = Get-VerdictStep -Steps $recoverSteps -Name 'discard'
     $blocked = Get-VerdictStep -Steps $recoverSteps -Name 'cleanup-blocked'
     $postImport = Get-VerdictStep -Steps $recoverSteps -Name 'post-import'
@@ -145,21 +145,6 @@ function Invoke-ConversionRecoveryVerdict {
     # ---- FinalizationRecoveryTests, ConversionRecoveryTests) and are not restated here. What
     # ---- only a live run shows is that the export path completed with real parts, above, and
     # ---- that the pending state kept its work tree, below.
-
-    # ---- Only the missing and damaged chunks were synthesized again. ----
-    $logLines = if ($null -ne $log) { @($log.lines | ForEach-Object { [string]$_ }) } else { @() }
-    $expected = if ($null -ne $log) { @($log.expectedIds | ForEach-Object { [string]$_ }) } else { @() }
-    $expectedFromDamage = if ($null -ne $damage) {
-        @(@($damage.damagedIds) + @($damage.missingIds) | ForEach-Object { [string]$_ } | Sort-Object -Unique)
-    } else { @() }
-    Add-VerdictFailure -Failed $Failed -Name 'synth-log.exact' `
-        -Condition ($logLines.Count -gt 0 -and
-        (@($logLines | Sort-Object -Unique) -join ',') -eq (@($expected | Sort-Object -Unique) -join ','))
-    Add-VerdictFailure -Failed $Failed -Name 'synth-log.matchesDamage' `
-        -Condition ($null -ne $damage -and
-        (@($expected | Sort-Object -Unique) -join ',') -eq (@($expectedFromDamage | Sort-Object -Unique) -join ','))
-    Add-VerdictFailure -Failed $Failed -Name 'synth-log.noIntact' `
-        -Condition (@($logLines | Where-Object { @($log.intactIds) -contains $_ }).Count -eq 0)
 
     # ---- The cleanup-pending state keeps everything it must: the audio, both copies, the work
     # ---- tree, the offer, and the refusal of another book.

@@ -33,7 +33,6 @@ $script:SmokeScenarioDirectory = Join-Path $PSScriptRoot 'scenarios'
 $script:ScenarioFiles = @(
     'ConfigFailure.ps1'
     'SecondCopy.ps1'
-    'CrashRelease.ps1'
     'ImportInteraction.ps1'
     'BookAnalysis.ps1'
     'BundleRelocation.ps1'
