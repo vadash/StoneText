@@ -30,9 +30,12 @@ public sealed partial class AnalysisWorkflowTests
             File.WriteAllText(job.ResultFile, "{\"characters\":[]}");
             return AnalysisResult.FromJson("{\"characters\":[]}", job.ResultFile);
         });
-        workflow.Import(epub);
-        workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0).Included = false;
-        workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 2).Included = false;
+        ImportResult import = workflow.Import(epub);
+        workflow.SetChapterIncluded(import.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        Chapter excluded = import.Chapters.Single(chapter => chapter.SpineIndex == 2);
+        workflow.SetChapterIncluded(excluded, false);
+        // The toggle publishes, so this later read already sees the exclusion.
+        Assert.DoesNotContain(excluded, workflow.ReadSnapshot().IncludedChapters);
         workflow.Analyze();
 
         using JsonDocument input = JsonDocument.Parse(File.ReadAllText(seen!.InputFile));

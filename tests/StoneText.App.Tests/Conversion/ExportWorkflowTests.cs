@@ -394,7 +394,7 @@ public sealed partial class ExportWorkflowTests
         string caseDirectory = WorkPaths.NewCaseDirectory("export-empty");
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
         foreach (var chapter in ready.Workflow.ReadSnapshot().Import!.Chapters)
-            chapter.Included = false;
+            ready.Workflow.SetChapterIncluded(chapter, false);
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None);
 

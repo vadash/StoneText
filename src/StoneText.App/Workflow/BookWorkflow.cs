@@ -210,6 +210,27 @@ public sealed partial class BookWorkflow
             return SnapshotCore();
     }
 
+    /// <summary>
+    /// Sets one chapter's inclusion and returns the snapshot published with the toggle. Inclusion
+    /// is a book mutation because a conversion plans its chunks from the included set, so the
+    /// checkpoint's freeze covers it. A chapter that is not part of the live import is refused
+    /// and nothing changes.
+    /// </summary>
+    internal BookSnapshot SetChapterIncluded(Chapter chapter, bool included)
+    {
+        RequireConversionUnlocked("Changing chapter inclusion");
+        lock (_bookGate)
+        {
+            Chapter live = RequireChapter(chapter);
+            live.SetIncluded(included);
+            return SnapshotCore();
+        }
+    }
+
+    private Chapter RequireChapter(Chapter chapter) =>
+        _import?.Chapters.FirstOrDefault(candidate => ReferenceEquals(candidate, chapter))
+        ?? throw new ArgumentException($"Not a chapter of the imported book: {chapter.SourceHref}.", nameof(chapter));
+
     private BookSnapshot SnapshotCore() => new(
         _import,
         _analysis,

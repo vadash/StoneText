@@ -301,7 +301,7 @@ public sealed class SnapshotCheckpointTests
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory,
             new ScriptedProvider(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)));
-        ready.Workflow.ReadSnapshot().Import!.Chapters[1].Included = false;
+        ready.Workflow.SetChapterIncluded(ready.Workflow.ReadSnapshot().Import!.Chapters[1], false);
 
         using var retained = new WorkTreeCapture(
             ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));

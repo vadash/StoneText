@@ -56,6 +56,27 @@ public sealed class ConversionLockTests
     }
 
     [Fact]
+    public async Task Chapter_inclusion_is_refused_while_a_conversion_holds_the_book()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-lock-inclusion");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        BookWorkflow workflow = ready.Workflow;
+        BookSnapshot before = workflow.ReadSnapshot();
+        Chapter target = before.Import!.Chapters[1];
+        Chapter[] includedBefore = [.. before.IncludedChapters];
+
+        InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
+            () => workflow.SetChapterIncluded(target, false));
+
+        Assert.Contains("Changing chapter inclusion is not available", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("frozen", failure.Message, StringComparison.Ordinal);
+        // The refusal changes neither the chapter nor the published inclusion set. The captured
+        // array pins reference identity and spine order, because Chapter has reference equality.
+        Assert.True(target.Included);
+        Assert.Equal<Chapter>(includedBefore, workflow.ReadSnapshot().IncludedChapters);
+    }
+
+    [Fact]
     public async Task A_completed_conversion_releases_the_lock_and_a_fresh_import_starts_again()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("conversion-lock-completed");

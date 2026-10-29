@@ -319,9 +319,11 @@ internal static class ConversionRecovery
     {
         ConversionSnapshot snapshot = record.Snapshot;
         Chapter[] chapters = snapshot.Chapters
-            .Select(chapter => new Chapter(chapter.SpineIndex, chapter.SourceHref, "", chapter.Title)
+            .Select(chapter =>
             {
-                Included = chapter.Included,
+                var restored = new Chapter(chapter.SpineIndex, chapter.SourceHref, "", chapter.Title);
+                restored.SetIncluded(chapter.Included);
+                return restored;
             })
             .ToArray();
         return new ImportResult(

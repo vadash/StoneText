@@ -286,7 +286,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         if (book.Import is { } import)
         {
             foreach (Chapter chapter in ChapterEdgeRows.Select(import.Chapters))
-                Rows.Add(new ChapterRowViewModel(chapter));
+                Rows.Add(new ChapterRowViewModel(chapter, _workflow));
         }
         ReplaceReviewRows(book.Analysis);
         Casting.RefreshRoles();

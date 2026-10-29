@@ -30,5 +30,8 @@ public sealed class Chapter
     /// </summary>
     public string? Title { get; }
 
-    public bool Included { get; set; } = true;
+    public bool Included { get; private set; } = true;
+
+    /// <summary>Changes the flag; the workflow's inclusion operation and the recovery restore are the only writers.</summary>
+    internal void SetIncluded(bool included) => Included = included;
 }

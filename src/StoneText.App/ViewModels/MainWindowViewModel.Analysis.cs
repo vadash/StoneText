@@ -197,7 +197,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     {
         Rows.Clear();
         foreach (Chapter chapter in ChapterEdgeRows.Select(result.Chapters))
-            Rows.Add(new ChapterRowViewModel(chapter));
+            Rows.Add(new ChapterRowViewModel(chapter, _workflow));
         // A fresh import invalidates the previous analysis; the review area empties with it.
         ReplaceReviewRows(_workflow.ReadSnapshot().Analysis);
         // The new conversion's preview area starts empty, so any running preview stops with it.

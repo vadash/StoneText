@@ -26,7 +26,7 @@ public sealed partial class ExportWorkflowTests
         };
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted(), encoder: encoder);
         foreach (var chapter in ready.Workflow.ReadSnapshot().Import!.Chapters)
-            chapter.Included = chapter.SpineIndex == 0;
+            ready.Workflow.SetChapterIncluded(chapter, chapter.SpineIndex == 0);
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
