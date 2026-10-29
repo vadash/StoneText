@@ -15,9 +15,10 @@
 # the damaged plus missing chunks, the pending state kept the work tree and the offer and blocked
 # a new book, the discard then removed only the work tree, the protected DATA-root files
 # survived, and a brand-new import worked afterwards. Metadata copy identity, the finalized
-# record's content, and the resumed chunks' own bytes belong to the workflow seam
-# (FinalizationWorkflowTests, FinalizationRecoveryTests, ConversionRecoveryTests) and are not
-# restated here.
+# record's content, the resumed chunks' own bytes, and the exported parts' codec name, channel
+# count, and sample rate belong to the workflow and output seams
+# (FinalizationWorkflowTests, FinalizationRecoveryTests, ConversionRecoveryTests,
+# OutputPolicyTests, OpusPartEncoderTests) and are not restated here.
 function Invoke-ConversionRecoveryVerdict {
     param($Evidence, $Failed)
     $steps = $Evidence.steps
@@ -105,9 +106,12 @@ function Invoke-ConversionRecoveryVerdict {
         @($complete.cleanupDialogLines).Count -gt 0 -and
         ((@($complete.cleanupDialogLines) -join ' ') -match 'Cleanup failed'))
 
-    # ---- Export produced the planned parts through the bundled FFmpeg: Ogg Opus, mono,
-    # ---- numeric player title, consecutive track numbers, no inherited source metadata, and
-    # ---- the unfinished conversion retained every native chunk.
+    # ---- Export produced the planned parts through the bundled FFmpeg: each part probes cleanly
+    # ---- into the Ogg container with a positive duration, the numeric player title, a
+    # ---- consecutive track number, and no inherited source metadata, and the unfinished
+    # ---- conversion retained every native chunk. The parts' codec name, channel count, and
+    # ---- sample rate are the output seam's contract (OutputPolicyTests, OpusPartEncoderTests),
+    # ---- not restated here.
     $partList = if ($null -ne $export) { @($export.parts) } else { @() }
     Add-VerdictFailure -Failed $Failed -Name 'export.statusText' `
         -Condition ($null -ne $export -and ([string]$export.statusText) -like 'Cleanup pending:*')
@@ -125,10 +129,7 @@ function Invoke-ConversionRecoveryVerdict {
         $tagNames = @($part.tagNames | ForEach-Object { [string]$_ })
         Add-VerdictFailure -Failed $Failed -Name ('export.part.' + [string]$part.fileName) -Condition (
             [bool]$part.probeOk -and
-            [string]$part.codec -eq 'opus' -and
             [string]$part.container -match 'ogg' -and
-            [int]$part.channels -eq 1 -and
-            [int]$part.sampleRate -eq 48000 -and
             [double]$part.durationSeconds -gt 0 -and
             [string]$part.title -eq $stem -and
             [string]$part.track -eq ([string]($index + 1)) -and

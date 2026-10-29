@@ -7,14 +7,16 @@
     every failed criterion name to $Failed, and never throws on a missing step.
 
     The parent records only observations: the nested worker document, the application exit
-    code, the leftover worker pids, and the staged fixture-catalog presence booleans. Every
-    criterion the old parent switch enforced is re-encoded here, so the smoke's PASS/FAIL
-    and its process exit code come from this seam.
+    code, the leftover worker pids, and the staged fixture-catalog presence booleans, and this
+    seam decides the smoke's PASS/FAIL and its process exit code from them. The MP3 profile
+    (container, sample rate, channel mode, bitrate) is the product contract that
+    EdgeNativeAudioContractTests owns, so no criterion here restates it.
 #>
 
 # EdgePreview: live Edge catalog, real synthesis cancellation, the close-before-delete file
 # release, the production player decoding the committed fixture through the bundled FFmpeg and
-# playing it on the wave-output device, and the committed MP3's measured format. The live
+# playing it on the wave-output device, and the non-zero frame count that walk reports for the
+# committed MP3. The MP3 profile constants belong to EdgeNativeAudioContractTests. The live
 # service and an audio render device are prerequisites: their absence is a failing criterion,
 # never a silent pass.
 function Invoke-EdgePreviewVerdict {
@@ -80,17 +82,10 @@ function Invoke-EdgePreviewVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'pcm-playback.copyReleasedAfterClose' `
         -Condition ($null -ne $pcm -and [bool]$pcm.copyReleasedAfterClose)
 
+    # The decoded frame count observes the committed MP3 through the bundled FFmpeg in the live
+    # run, which no seam sees. Its profile constants are EdgeNativeAudioContractTests' contract.
     Add-VerdictFailure -Failed $Failed -Name 'format-probe.frames' `
         -Condition ($null -ne $format -and [int]$format.frames -gt 0)
-    Add-VerdictFailure -Failed $Failed -Name 'format-probe.headerSampleRateHz' `
-        -Condition ($null -ne $format -and [int]$format.headerSampleRateHz -eq 24000)
-    Add-VerdictFailure -Failed $Failed -Name 'format-probe.headerChannelMode' `
-        -Condition ($null -ne $format -and [string]$format.headerChannelMode -eq 'mono')
-    Add-VerdictFailure -Failed $Failed -Name 'format-probe.headerBitrateBps' `
-        -Condition ($null -ne $format -and [int]$format.headerBitrateBps -eq 96000)
-    Add-VerdictFailure -Failed $Failed -Name 'format-probe.arithmeticBitrateBps' `
-        -Condition ($null -ne $format -and [int]$format.arithmeticBitrateBps -ge 94000 -and
-        [int]$format.arithmeticBitrateBps -le 98000)
 
     Add-VerdictFailure -Failed $Failed -Name 'workers-gone.workerGone' `
         -Condition ($null -ne $gone -and [bool]$gone.workerGone)
