@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-29T13:30:22.0844926+03:00",
+  "generatedAt": "2026-10-29T15:06:56.9882647+03:00",
   "interpreter": {
     "distribution": "python-3.12.10-embed-amd64.zip",
     "version": "3.12.10",
@@ -657,7 +657,7 @@
   "spacyModel": {
     "name": "en_core_web_sm-3.8.0",
     "wheel": "en_core_web_sm-3.8.0-py3-none-any.whl",
-    "sha256": "fd7f4dfa8190e014013b9f08f3e973f4e4c26ffd179a204895533a7254813a70",
+    "sha256": "1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85",
     "loadedVia": "explicit model location models/spacy/en_core_web_sm",
     "path": "models/spacy/en_core_web_sm"
   },
