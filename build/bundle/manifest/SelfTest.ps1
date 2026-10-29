@@ -205,6 +205,7 @@ function Invoke-BundleManifestSelfTest {
 
     # A verifier that only ever fails would pass the loops above.
     Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null
+    Assert-WorkerBundleBytecodeFree -Root $release
     Write-Host ("Bundle manifest self-test passed: acceptance + {0} manifest mutations rejected by name ({1})" -f $mutations.Count, (($mutations | ForEach-Object { $_.name }) -join ', '))
     Write-Host ("RECORD self-test passed: {0} RECORD mutations rejected by name ({1})." -f $recordMutations.Count, (($recordMutations | ForEach-Object { $_.name }) -join ', '))
     Write-Host ("worker bundle staging scan self-test passed: {0} bytecode mutation rejected by name ({1})." -f $bytecodeMutations.Count, (($bytecodeMutations | ForEach-Object { $_.name }) -join ', '))
