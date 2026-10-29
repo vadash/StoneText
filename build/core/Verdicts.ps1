@@ -447,8 +447,9 @@ function Assert-VerdictSelfTestRefusal {
     that does not exist, a sample that does not exist, a mutation naming a step the sample
     lacks, a mutation naming a field the step lacks, and a mutation whose criterion the
     mutated evidence never fails. Each record proof starts from real files, so only one
-    argument under test is synthetic. The CastingAutomatic sample proves a renamed step
-    fails as count-before.fillCount. No app, publish directory, or desktop is touched.
+    argument under test is synthetic. The CastingAutomatic sample proves a renamed catalog-staging
+    step fails as catalog-staging.fixtureWorkerPresent. No app, publish directory, or desktop is
+    touched.
 #>
 function Invoke-VerdictsSelfTest {
     # Corrupted evidence is a failed verdict naming the evidence, never a crash.
@@ -485,12 +486,11 @@ function Invoke-VerdictsSelfTest {
     # it; the parent report carries the steps as recorded, so nothing hides the rename.
     $renameSample = Join-Path (Get-VerdictSampleDirectory) 'CastingAutomatic.json'
     $evidence = Get-Content -LiteralPath $renameSample -Raw -Encoding UTF8 | ConvertFrom-Json
-    $worker = Get-VerdictStep -Steps $evidence.steps -Name 'worker'
-    $count = Get-VerdictStep -Steps $worker.steps -Name 'count-before'
-    $count.step = 'count-before-renamed'
+    $staging = Get-VerdictStep -Steps $evidence.steps -Name 'catalog-staging'
+    $staging.step = 'catalog-staging-renamed'
     $renamed = Invoke-ScenarioVerdict -Scenario 'CastingAutomatic' -Evidence $evidence
-    if ($renamed.Passed -or @($renamed.FailedCriteria) -notcontains 'count-before.fillCount') {
-        throw 'Verdict self-test: a renamed step did not fail as count-before.fillCount.'
+    if ($renamed.Passed -or @($renamed.FailedCriteria) -notcontains 'catalog-staging.fixtureWorkerPresent') {
+        throw 'Verdict self-test: a renamed step did not fail as catalog-staging.fixtureWorkerPresent.'
     }
 
     Write-Host 'Verdict self-test passed: corrupted evidence, 5 record refusals, and a renamed step failing its criterion by name.'
