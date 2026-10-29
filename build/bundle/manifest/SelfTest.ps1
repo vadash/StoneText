@@ -8,7 +8,10 @@
     Loaded last by build/bundle/BundleManifest.ps1, after every function it exercises. It writes the smallest
     release the layout table, the purity scan and every section accept, records it, re-verifies it, and
     then proves one named rejection per defect class: a flipped byte, a deleted pin, a stray
-    __pycache__ and a wrong layout kind.
+    __pycache__, a wrong layout kind and a deleted Phonon voice tensor. The RECORD rule adds four more:
+    a wrong recorded size, a wrong recorded hash, an entry that escapes the packages root and an
+    unsupported hash prefix. Those four are proven against Test-PackageRecordTree directly, because a
+    mutated RECORD fails the manifest's own RECORD digest rule first.
 #>
 
 # Writes a RECORD line for one file, the way pip does for a --target install.
@@ -22,8 +25,10 @@ function New-BundleSelfTestRecordLine {
 
 <#
 .SYNOPSIS
-    Synthetic proof of the bundle manifest: acceptance plus one rejection per defect class,
-    namely a flipped byte, a deleted pin, a stray __pycache__ and a wrong layout kind.
+    Synthetic proof of the manifest and the RECORD rule: acceptance, then one named rejection per
+    defect class, namely a flipped byte, a deleted pin, a stray __pycache__, a wrong layout kind, a
+    deleted Phonon voice tensor, a wrong RECORD size, a wrong RECORD hash, a RECORD entry that
+    escapes the packages root and an unsupported RECORD hash.
 #>
 function Invoke-BundleManifestSelfTest {
     param([Parameter(Mandatory)] [string]$TempDir)
@@ -37,6 +42,22 @@ function Invoke-BundleManifestSelfTest {
         $full = Join-Path $release ($Relative -replace '/', '\')
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $full) | Out-Null
         [System.IO.File]::WriteAllText($full, $Content, $utf8)
+    }
+    # Proves every mutation is refused by name. Each one is applied, verified and reverted, so the
+    # fixture is intact for the next mutation and for the final acceptance run.
+    function Assert-FixtureRefusals {
+        param([object[]]$Mutations, [scriptblock]$Verify, [string]$Label)
+        foreach ($mutation in $Mutations) {
+            & $mutation.apply
+            $message = ''
+            try { & $Verify }
+            catch { $message = [string]$_.Exception.Message }
+            & $mutation.revert
+            if (-not $message) { throw "${Label}: '$($mutation.name)' was accepted; the verifier does not catch it." }
+            if (@($mutation.needles | Where-Object { $message -notmatch [regex]::Escape($_) }).Count -gt 0) {
+                throw "${Label}: '$($mutation.name)' failed for the wrong reason: $message"
+            }
+        }
     }
     # The smallest release the layout table, the purity scan and every section accept.
     $checkpoint = 'models/booknlp/big/fixture_checkpoint.model'
@@ -138,20 +159,41 @@ function Invoke-BundleManifestSelfTest {
             revert = { [System.IO.File]::WriteAllBytes($voiceFull, $voiceBytes) } 
         }
     )
-    foreach ($mutation in $mutations) {
-        & $mutation.apply
-        $message = ''
-        try { Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null }
-        catch { $message = [string]$_.Exception.Message }
-        & $mutation.revert
-        if (-not $message) { throw "bundle manifest self-test: '$($mutation.name)' was accepted; the verifier does not catch it." }
-        if (@($mutation.needles | Where-Object { $message -notmatch [regex]::Escape($_) }).Count -gt 0) {
-            throw "bundle manifest self-test: '$($mutation.name)' failed for the wrong reason: $message"
+    Assert-FixtureRefusals -Label 'bundle manifest self-test' -Mutations $mutations `
+        -Verify { Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null }
+
+    # A mutated RECORD fails the manifest's own RECORD digest rule first, so the four RECORD refusals
+    # are proven against the shared verifier directly. Both the staged worker bundle and the release
+    # call it, so one pass proves the rule for both.
+    $packagesRoot = Join-Path $release ('runtime/booknlp/packages' -replace '/', '\')
+    $recordFull = Join-Path (Join-Path $packagesRoot $dist) 'RECORD'
+    $recordBytes = [System.IO.File]::ReadAllBytes($recordFull)
+    $recordLines = @([System.IO.File]::ReadAllLines($recordFull))
+    $recordMutations = @(
+        @{ name = 'wrong RECORD size'; needles = @('RECORD records 999', 'fixturepkg/__init__.py')
+            apply  = { $lines = @($recordLines); $lines[0] = $lines[0] -replace ',\d+$', ',999'; [System.IO.File]::WriteAllLines($recordFull, $lines) }
+            revert = { [System.IO.File]::WriteAllBytes($recordFull, $recordBytes) }
         }
-    }
-    # A verifier that only ever fails would pass the loop above.
+        @{ name = 'wrong RECORD hash'; needles = @('fixturepkg/__init__.py', 'the shipped package tree is corrupt')
+            apply  = { $lines = @($recordLines); $lines[0] = $lines[0] -replace 'sha256=[^,]+', ('sha256=' + ('A' * 43)); [System.IO.File]::WriteAllLines($recordFull, $lines) }
+            revert = { [System.IO.File]::WriteAllBytes($recordFull, $recordBytes) }
+        }
+        @{ name = 'RECORD entry that escapes'; needles = @('escapes the vendored packages root', 'fixturepkg/../../escape.py')
+            apply  = { [System.IO.File]::WriteAllLines($recordFull, @($recordLines) + 'fixturepkg/../../escape.py,sha256=AAAA,1') }
+            revert = { [System.IO.File]::WriteAllBytes($recordFull, $recordBytes) }
+        }
+        @{ name = 'unsupported RECORD hash'; needles = @('unsupported RECORD hash', 'sha512=AAAA')
+            apply  = { $lines = @($recordLines); $lines[1] = $lines[1] -replace 'sha256=[^,]+', 'sha512=AAAA'; [System.IO.File]::WriteAllLines($recordFull, $lines) }
+            revert = { [System.IO.File]::WriteAllBytes($recordFull, $recordBytes) }
+        }
+    )
+    Assert-FixtureRefusals -Label 'RECORD self-test' -Mutations $recordMutations `
+        -Verify { Test-PackageRecordTree -PackagesRoot $packagesRoot -PatchedRelative @('fixturepkg/patched.py') }
+
+    # A verifier that only ever fails would pass the loops above.
     Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null
-    Write-Host ("Bundle manifest self-test passed: acceptance + {0} mutations rejected by name ({1})." -f $mutations.Count, (($mutations | ForEach-Object { $_.name }) -join ', '))
+    Write-Host ("Bundle manifest self-test passed: acceptance + {0} manifest mutations rejected by name ({1})" -f $mutations.Count, (($mutations | ForEach-Object { $_.name }) -join ', '))
+    Write-Host ("RECORD self-test passed: {0} RECORD mutations rejected by name ({1})." -f $recordMutations.Count, (($recordMutations | ForEach-Object { $_.name }) -join ', '))
 }
 
 <#
