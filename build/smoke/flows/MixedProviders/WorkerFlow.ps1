@@ -7,7 +7,8 @@
 .DESCRIPTION
     The work tree is deleted when the run's cleanup completes, so every read of the snapshot and
     recovery pair happens while the conversion still owns it and merges into this run's own
-    state. The verdict then compares the exported parts with the chunk durations recorded here.
+    state. The verdict then judges each exported part's own probe and the scheduling class the
+    children actually ran at.
 #>
 
 function Invoke-MixedProvidersWorkerFlow {
