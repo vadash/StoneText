@@ -141,3 +141,65 @@ internal sealed record CastSnapshot(
 /// nothing in the cast is judged by the catalog's age.
 /// </summary>
 public sealed record CatalogRead(TtsCatalogResult? Catalog, string? FailureMessage);
+
+/// <summary>
+/// The one voice-assignability decision the cast shares: whether a voice may go to a role, and
+/// the user-visible reason when it may not. The assignment guard refuses with this answer, and
+/// the casting picker marks a row selectable by the same answer, so a row can never look
+/// assignable and revert after the click. A catalog record's availability is not part of this
+/// answer: it says whether the voice still exists, which the row shows as a display fact, while
+/// this answer says who may hold the voice.
+/// </summary>
+internal static class VoiceAssignability
+{
+    /// <summary>
+    /// The reason the voice may not be assigned to the role, or null when it may. The checks run
+    /// in this order: the role must be a current cast role, a voice a fallback row holds is
+    /// reserved to that row, and a fallback row holds only its own gender's offline voice.
+    /// </summary>
+    internal static string? RefusalReason(
+        CastRole forRole,
+        VoiceReference voice,
+        IReadOnlyList<CastRoleState> roleStates,
+        TtsCatalogResult? catalog,
+        TtsProviderRegistry providers)
+    {
+        if (!roleStates.Any(state => state.Role.RoleKey == forRole.RoleKey))
+            return $"Not a current cast role: {forRole.DisplayName}.";
+        CastRole? fallbackOwner = roleStates
+            .FirstOrDefault(state => state.Role.RoleKey != forRole.RoleKey
+                && state.Assignment?.Voice == voice
+                && IsFallbackRole(state.Role))?.Role;
+        if (fallbackOwner is not null)
+            return $"The voice {voice.Provider}/{voice.VoiceId} is reserved as the {fallbackOwner.DisplayName} fallback.";
+        if (IsFallbackRole(forRole) && !IsFallbackVoice(forRole.Kind, voice, catalog, providers))
+            return $"The {forRole.DisplayName} fallback only holds a Phonon {GenderName(forRole.Kind)} voice.";
+        return null;
+    }
+
+    internal static bool IsFallbackRole(CastRole role) =>
+        role.Kind is CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale;
+
+    private static string GenderName(CastRoleKind kind) =>
+        kind == CastRoleKind.FallbackFemale ? "female" : "male";
+
+    /// <summary>
+    /// Whether a fallback role of this kind may hold the voice: an offline voice whose catalog
+    /// record names the same gender. The offline provider is the one that needs no network, so
+    /// the fallback works exactly when the online provider cannot be reached. A voice with no
+    /// catalog record, a network provider's voice, and a record whose gender is unknown all
+    /// fail, because none of them can voice the chunks this row exists for.
+    /// </summary>
+    private static bool IsFallbackVoice(
+        CastRoleKind kind,
+        VoiceReference voice,
+        TtsCatalogResult? catalog,
+        TtsProviderRegistry providers)
+    {
+        VoiceGender gender = kind == CastRoleKind.FallbackFemale ? VoiceGender.Female : VoiceGender.Male;
+        if (catalog?.Records.FirstOrDefault(record => record.Reference == voice) is not { } record)
+            return false;
+        return record.Gender == gender
+            && providers.Description(voice.Provider) is { OnlineRequired: false };
+    }
+}

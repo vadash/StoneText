@@ -71,21 +71,12 @@ public sealed partial class BookWorkflow
         lock (_bookGate)
         {
             IReadOnlyList<CastRole> roles = CastRolesCore(_analysis);
-            RequireRole(role, roles);
+            CastRoleState[] states = roles
+                .Select(candidate => new CastRoleState(candidate, AssignmentOrNull(candidate), null))
+                .ToArray();
+            if (VoiceAssignability.RefusalReason(role, voice, states, _catalog, _providers) is { } refusal)
+                throw new ArgumentException(refusal, nameof(voice));
             CastRole? holder = HolderOfCore(voice, roles);
-            if (holder is { Kind: CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale }
-                && holder.RoleKey != role.RoleKey)
-            {
-                throw new ArgumentException(
-                    $"The voice {voice.Provider}/{voice.VoiceId} is reserved as the {holder.DisplayName} fallback.",
-                    nameof(voice));
-            }
-            if (IsFallbackRole(role) && !IsFallbackVoiceCore(role.Kind, voice))
-            {
-                throw new ArgumentException(
-                    $"The {role.DisplayName} fallback only holds a Phonon {FallbackGenderName(role.Kind)} voice.",
-                    nameof(voice));
-            }
 
             // A manual holder loses the voice rather than being moved: taking a voice is a user
             // decision about this role, and relocating another user's choice would rewrite it. An
@@ -263,14 +254,14 @@ public sealed partial class BookWorkflow
     /// </summary>
     private CastReadiness ReadinessCore(IReadOnlyList<CastRole> roles, TtsCatalogResult? catalog)
     {
-        bool fallbackRequired = roles.Any(role => !IsFallbackRole(role)
+        bool fallbackRequired = roles.Any(role => !VoiceAssignability.IsFallbackRole(role)
             && AssignmentOrNull(role) is { } held
             && _providers.Description(held.Voice.Provider) is { OnlineRequired: true });
         var problemByRole = new Dictionary<string, CastRoleProblem>();
         var assigned = new List<(CastRole Role, VoiceReference Voice)>();
         foreach (CastRole role in roles)
         {
-            bool fallbackRow = IsFallbackRole(role);
+            bool fallbackRow = VoiceAssignability.IsFallbackRole(role);
             if (fallbackRow && !fallbackRequired)
                 continue;
             CastAssignment? assignment = AssignmentOrNull(role);
@@ -292,7 +283,7 @@ public sealed partial class BookWorkflow
         // duplicate grouping; a voice they hold is still checked against the catalog below.
         foreach (IGrouping<VoiceReference, (CastRole Role, VoiceReference Voice)> duplicate
             in assigned
-                .Where(entry => !IsFallbackRole(entry.Role))
+                .Where(entry => !VoiceAssignability.IsFallbackRole(entry.Role))
                 .GroupBy(entry => entry.Voice)
                 .Where(group => group.Count() > 1))
         {
@@ -373,28 +364,6 @@ public sealed partial class BookWorkflow
     private CastRole? HolderOfCore(VoiceReference voice, IReadOnlyList<CastRole> roles) =>
         roles.FirstOrDefault(role => AssignmentOrNull(role)?.Voice == voice);
 
-    internal static bool IsFallbackRole(CastRole role) =>
-        role.Kind is CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale;
-
-    private static string FallbackGenderName(CastRoleKind kind) =>
-        kind == CastRoleKind.FallbackFemale ? "female" : "male";
-
-    /// <summary>
-    /// Whether this fallback role may hold the voice: an offline voice whose catalog record names
-    /// the same gender. The offline provider is the one that needs no network — Phonon today — so
-    /// the fallback works exactly when Edge cannot be reached. A voice with no catalog record, a
-    /// network provider's voice, and a record whose gender is unknown all fail, because none of
-    /// them can voice the chunks this row exists for.
-    /// </summary>
-    private bool IsFallbackVoiceCore(CastRoleKind kind, VoiceReference voice)
-    {
-        VoiceGender gender = kind == CastRoleKind.FallbackFemale ? VoiceGender.Female : VoiceGender.Male;
-        if (_catalog?.Records.FirstOrDefault(record => record.Reference == voice) is not { } record)
-            return false;
-        return record.Gender == gender
-            && _providers.Description(voice.Provider) is { OnlineRequired: false };
-    }
-
     private CastAssignment? AssignmentOrNull(CastRole role) =>
         _assignments.TryGetValue(role.RoleKey, out CastAssignment? assignment) ? assignment : null;
 
@@ -410,7 +379,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     private VoiceReference? FallbackForCore(CastRole role, IReadOnlyList<CastRole> roles, CastAssignment? assignment)
     {
-        if (IsFallbackRole(role) || assignment is null)
+        if (VoiceAssignability.IsFallbackRole(role) || assignment is null)
             return null;
         if (_providers.Description(assignment.Voice.Provider) is not { OnlineRequired: true })
             return null;
