@@ -1,6 +1,8 @@
 <#
 .SYNOPSIS
-    The synthetic proof of the whole manifest: Invoke-BundleManifestSelfTest.
+    The synthetic proof of the whole manifest: Invoke-BundleManifestSelfTest. The worker manifest's
+    spaCy pin is proven beside it by Invoke-WorkerManifestSpacyPinSelfTest, against the committed
+    record rather than a synthetic release.
 
 .DESCRIPTION
     Loaded last by build/bundle/BundleManifest.ps1, after every function it exercises. It writes the smallest
@@ -150,4 +152,31 @@ function Invoke-BundleManifestSelfTest {
     # A verifier that only ever fails would pass the loop above.
     Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null
     Write-Host ("Bundle manifest self-test passed: acceptance + {0} mutations rejected by name ({1})." -f $mutations.Count, (($mutations | ForEach-Object { $_.name }) -join ', '))
+}
+
+<#
+.SYNOPSIS
+    Proves the spaCy pin guard: the committed worker manifest passes, a wrong spacyModel.sha256
+    is refused, and the refusal names both hashes.
+#>
+function Invoke-WorkerManifestSpacyPinSelfTest {
+    param([Parameter(Mandatory)] $WorkerManifest, [Parameter(Mandatory)] $Pins)
+
+    Assert-WorkerManifestSpacyPin -WorkerManifest $WorkerManifest -Pins $Pins
+    $wheel = [string]$WorkerManifest.spacyModel.wheel
+    $recorded = [string]$WorkerManifest.spacyModel.sha256
+    $pinned = [string]$Pins[$wheel].sha256
+    # Copy, so the caller's manifest keeps its committed hash.
+    $mutatedModel = $WorkerManifest.spacyModel | Select-Object -Property *
+    $mutatedModel.sha256 = '0' * 64
+    $mutatedManifest = $WorkerManifest | Select-Object -Property *
+    $mutatedManifest.spacyModel = $mutatedModel
+    $message = ''
+    try { Assert-WorkerManifestSpacyPin -WorkerManifest $mutatedManifest -Pins $Pins }
+    catch { $message = [string]$_.Exception.Message }
+    if (-not $message) { throw "spaCy pin self-test: a worker manifest recording sha256 $($mutatedModel.sha256) for $wheel was accepted; the guard does not catch it." }
+    if (@(@($mutatedModel.sha256, $pinned) | Where-Object { $message -notmatch [regex]::Escape($_) }).Count -gt 0) {
+        throw "spaCy pin self-test: a mutated spaCy hash failed for the wrong reason: $message"
+    }
+    Write-Host "spaCy pin self-test passed: the committed manifest's sha256 $recorded for $wheel matches the pin table, and a mutated hash is rejected by name."
 }

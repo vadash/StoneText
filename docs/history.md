@@ -27,12 +27,21 @@ Read a record only when its guard is what you are about to touch.
 | `PROCESS_MODE_BACKGROUND_BEGIN` failed with 87 on every child | `ChildPriority.Apply` sets the CPU class and the IO priority separately, each read back before resume; `tests/StoneText.App.Tests/Audio/ToolProcessPriorityTests.cs` observes the running child from outside |
 | A fast provider ate a slow provider's chunks in a multi-provider book | one `SynthesisLane` per participating provider, each width its own usable concurrency, and a `LaneCursor` that steps over a foreign index instead of consuming it; `tests/StoneText.App.Tests/Conversion/SynthesisLaneTests.cs` |
 | The concat demuxer joined eight mixed MP3/WAV part members to 6.05 s with exit code 0 and `Header missing` on stderr instead of 16.0065 s | one FFmpeg filter graph per part — one normalizing link per member, one `concat`, one encode — and the summed-duration proof in `tests/StoneText.App.Tests/Audio/OpusPartEncoderTests.cs` + `tests/StoneText.App.Tests/Conversion/ExportRealAudioWorkflowTests.cs` |
+| `worker-manifest.json` could record a `spacyModel.sha256` the pin table disagreed with, and Verify passed | `Assert-WorkerManifestSpacyPin` in `build/bundle/manifest/Models.ps1` + `Invoke-WorkerManifestSpacyPinSelfTest` |
 
 ## The mixed-container part that measured half its members
 
 Eight mixed MP3/WAV members summed to 16.0065 s, yet the concat-demuxer part measured 6.05 s while FFmpeg exited 0 — only `Header missing` on stderr hinted at it, and nothing compared the part with its inputs.
 
 The one-graph encoder normalizes every member and concatenates them in the same graph, and `ConversionExportRun.AssertDurationConsistent` fails the part when its duration disagrees with the summed inputs; the guards are `tests/StoneText.App.Tests/Audio/OpusPartEncoderTests.cs` and `tests/StoneText.App.Tests/Conversion/ExportRealAudioWorkflowTests.cs`.
+
+## The spaCy wheel hash no check read
+
+`worker-manifest.json` could record any `spacyModel.sha256` while the staged pipeline stayed correctly pinned, so a record that disagreed with the pin table shipped silently.
+
+The per-file hashes in `pins` cannot see it: each is computed from the staged file's bytes at write time, so the wrong value lives only in the record's own top-level field.
+
+`Assert-WorkerManifestSpacyPin` compares that field with `Get-WorkerPins` and names both hashes when they disagree; `Invoke-WorkerManifestSpacyPinSelfTest` proves the refusal in Verify.
 
 ## Constraints a test cannot state
 

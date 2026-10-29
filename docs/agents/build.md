@@ -53,9 +53,9 @@ Every child starts through `build/core/ProcessRunner.ps1` with a finite positive
 
 ## Adding a self-test
 
-`Invoke-Checks.ps1 -Mode Verify` runs eight named checks before the build: the process-tree runner, build clear, build harness, evidence recorder, the verdict suite and its self-test, the bundle manifest, and the containment probe.
+`Invoke-Checks.ps1 -Mode Verify` runs nine named checks before the build: the process-tree runner, build clear, build harness, evidence recorder, the verdict suite and its self-test, the bundle manifest, the worker manifest's spaCy pin, and the containment probe.
 
-An eighth runs after the PSSA import rather than with the others, because the formatter and the linter both resolve their rules from the pin: `Invoke-HookSelfTest` proves the pre-commit gate's rejections — an unformatted file, a stray byte-order mark, a lint finding, an oversized staged blob, and a partially staged file whose unstaged half must survive.
+A tenth runs after the PSSA import rather than with the others, because the formatter and the linter both resolve their rules from the pin: `Invoke-HookSelfTest` proves the pre-commit gate's rejections — an unformatted file, a stray byte-order mark, a lint finding, an oversized staged blob, and a partially staged file whose unstaged half must survive.
 
 A new guard belongs in that block: write `Invoke-<Thing>SelfTest` in its module, call it beside the others, and prove the rejection that guard exists to make, one per defect class. A guard that only re-states what the production path already refuses on every run is not a self-test; delete it.
 

@@ -39,6 +39,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'BuildHarness.ps1')
 . (Join-Path $PSScriptRoot 'smoke/ScenarioRegistry.ps1')
 . (Join-Path $PSScriptRoot 'bundle/WorkerRuntimeRail.ps1')
+. (Join-Path $PSScriptRoot 'bundle/WorkerInstall.ps1')
 . (Join-Path $PSScriptRoot 'bundle/WorkerBundle.ps1')
 . (Join-Path $PSScriptRoot 'bundle/FfmpegBundle.ps1')
 . (Join-Path $PSScriptRoot 'bundle/PhononBundle.ps1')
@@ -70,6 +71,12 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'verdict-suite' { Invoke-VerdictSuite -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }
     Invoke-Step 'verdicts-selftest' { Invoke-VerdictsSelfTest -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }
     Invoke-Step 'bundle-manifest-selftest' { Invoke-BundleManifestSelfTest -TempDir $paths.Temp }
+    Invoke-Step 'worker-manifest-spacy-pin-selftest' {
+        $workerManifest = Get-Content (Join-Path $PSScriptRoot 'worker-manifest.json') -Raw | ConvertFrom-Json
+        $pins = Get-WorkerPins
+        Assert-WorkerManifestSpacyPin -WorkerManifest $workerManifest -Pins $pins
+        Invoke-WorkerManifestSpacyPinSelfTest -WorkerManifest $workerManifest -Pins $pins
+    }
     Invoke-Step 'containment-probe-selftest' { Invoke-ContainmentProbeSelfTest -TempDir $paths.Temp }
 }
 

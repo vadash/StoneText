@@ -1,6 +1,7 @@
 <#
 .SYNOPSIS
-    The model record builders: checkpoints, Hugging Face snapshots and the spaCy pipeline.
+    The model record builders: checkpoints, Hugging Face snapshots and the spaCy pipeline, plus the
+    guard that compares the worker manifest's own spaCy hash with the pin table.
 
 .DESCRIPTION
     Loaded by build/bundle/BundleManifest.ps1 after Sections.ps1. BookNLP checkpoints and the spaCy pipeline
@@ -122,6 +123,26 @@ function Get-BundleSpacySection {
         config_bytes  = $config.bytes
         config_sha256 = $config.sha256
         files         = @($records)
+    }
+}
+
+# The manifest's own spaCy hash is compared with the pin table. The `pins` array cannot see a
+# wrong top-level value: every hash there is computed from the staged file bytes at write time,
+# so the staged pipeline can be pinned correctly while spacyModel.sha256 says something else.
+function Assert-WorkerManifestSpacyPin {
+    param([Parameter(Mandatory)] $WorkerManifest, [Parameter(Mandatory)] $Pins)
+
+    $spacy = $WorkerManifest.spacyModel
+    if ($null -eq $spacy) { throw 'worker-manifest.json records no spaCy model.' }
+    $wheel = [string]$spacy.wheel
+    if (-not $wheel) { throw 'worker-manifest.json records no spaCy wheel name.' }
+    if (-not $Pins.Contains($wheel)) {
+        throw "worker-manifest.json records the spaCy wheel $wheel, the pin table does not declare it."
+    }
+    $recorded = [string]$spacy.sha256
+    $pinned = [string]$Pins[$wheel].sha256
+    if ($recorded -ne $pinned) {
+        throw "worker-manifest.json records sha256 $recorded for $wheel, the pin table records $pinned."
     }
 }
 
