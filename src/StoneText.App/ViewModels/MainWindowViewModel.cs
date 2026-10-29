@@ -73,22 +73,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
     }
 
-    private string _conversionLockedText = "";
-
     /// <summary>
-    /// The frozen-book line. While a valid unfinished conversion is offered it names Resume and
-    /// Discard, because both are the only ways out of the lock.
+    /// The frozen-book line, empty exactly while the snapshot is unlocked, naming which fact
+    /// holds the lock: a run in flight, an unfinished conversion offered, or a written checkpoint.
     /// </summary>
-    public string ConversionLockedText
-    {
-        get => _conversionLockedText;
-        private set
-        {
-            if (_conversionLockedText == value) return;
-            _conversionLockedText = value;
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
-        }
-    }
+    public string ConversionLockedText => LockNoticeFor(_workflow.ReadSnapshot());
 
     /// <summary>Resume and discard share one gate: something is offered and no run owns it.</summary>
     private bool CanSettleRecovery => _workflow.ReadSnapshot() is { Unfinished: not null, ConversionInFlight: false };

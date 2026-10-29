@@ -91,13 +91,24 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         {
             BookSnapshot book = _workflow.ReadSnapshot();
             return !_importing && !book.AnalysisInFlight
-                && !book.ConversionInFlight && !book.ConversionCheckpointed
-                && book.Unfinished is null
+                && !book.IsBookLocked
                 && book.HasImport
                 && book.Analysis is not null
                 && book.Cast.Readiness.Complete;
         }
     }
+
+    /// <summary>
+    /// The notice that names which fact holds the lock, and is empty exactly when the snapshot is
+    /// unlocked.
+    /// </summary>
+    internal static string LockNoticeFor(BookSnapshot book) => book.Lock switch
+    {
+        BookLock.InFlight => "A conversion is running; the book and its cast are frozen.",
+        BookLock.Unfinished => "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen.",
+        BookLock.Checkpointed => "A conversion checkpoint was written; the book and its cast are frozen.",
+        _ => "",
+    };
 
     /// <summary>
     /// Freezes the book and runs the bounded synthesis off the workflow. The attempt starts
@@ -290,11 +301,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         BookSnapshot book = _workflow.ReadSnapshot();
         ConversionRecoveryOffer? offer = book.Unfinished;
         RecoveryNoticeText = offer is null ? "" : RecoveryNoticeFor(offer);
-        ConversionLockedText = offer is null && !book.ConversionCheckpointed && !book.ConversionInFlight
-            ? ""
-            : "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen.";
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsRecoveryOffered)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
     }
 
     private static string RecoveryNoticeFor(ConversionRecoveryOffer offer)
@@ -347,6 +356,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             : (int)((long)(status.CompletedChunks + status.CompletedParts) * 100 / totalWork);
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsConverting)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
     }
 
     /// <summary>

@@ -5,6 +5,18 @@ using StoneText.App.Speech;
 namespace StoneText.App.Workflow;
 
 /// <summary>
+/// The fact that froze the book: a conversion checkpoint was written, a conversion run is in
+/// flight, or an unfinished conversion is offered on disk. The snapshot names the fact once, so
+/// the lock notice and every gate read the same predicate.
+/// </summary>
+internal enum BookLock
+{
+    Checkpointed,
+    InFlight,
+    Unfinished,
+}
+
+/// <summary>
 /// One consistent read of everything the screens show about the live book: its import, its
 /// analysis, the voice catalog, the cast with its readiness gate and accent selection, the
 /// conversion status, whether the checkpoint froze the book, whether a conversion run is in
@@ -29,10 +41,21 @@ internal sealed record BookSnapshot(
     public bool HasImport => Import is not null;
 
     /// <summary>
-    /// Whether the book is frozen: a conversion exists or is starting, or an unfinished conversion
-    /// on disk blocks another one. Progress and status stay readable while it is frozen.
+    /// The fact that froze the book, or null when the book is unlocked. A run in flight outranks
+    /// the offer it is resuming, and the offer outranks a bare checkpoint because only it names
+    /// the way out.
     /// </summary>
-    public bool IsBookLocked => ConversionCheckpointed || ConversionInFlight || Unfinished is not null;
+    public BookLock? Lock => ConversionInFlight
+        ? BookLock.InFlight
+        : Unfinished is not null
+            ? BookLock.Unfinished
+            : ConversionCheckpointed ? BookLock.Checkpointed : null;
+
+    /// <summary>
+    /// Whether the book is frozen: the snapshot names the fact that holds the lock, and this is
+    /// that fact's presence. Progress and status stay readable while it is frozen.
+    /// </summary>
+    public bool IsBookLocked => Lock is not null;
 
     /// <summary>
     /// Whether the cast may still be edited: false once the checkpoint is written, because it froze

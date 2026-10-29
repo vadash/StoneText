@@ -342,6 +342,7 @@ public sealed partial class ConversionViewModelTests
         Assert.Contains("ConversionFailure", xaml, StringComparison.Ordinal);
         Assert.Contains("ConversionLockedNotice", xaml, StringComparison.Ordinal);
         Assert.Contains("{Binding IsBookLocked", xaml, StringComparison.Ordinal);
+        Assert.Contains("{Binding ConversionLockedText", xaml, StringComparison.Ordinal);
 
         PropertyInfo[] properties = typeof(MainWindowViewModel).GetProperties(BindingFlags.Public | BindingFlags.Instance);
         Assert.Contains(properties, property => property.Name == "ResumeConversionCommand");
@@ -370,6 +371,7 @@ public sealed partial class ConversionViewModelTests
             + "the book and its cast stay frozen.",
             model.ConversionLockedText);
         Assert.True(model.IsBookLocked);
+        Assert.False(model.StartConversionCommand.CanExecute(null));
         Assert.False(model.ImportCommand.CanExecute(null));
         Assert.True(model.ResumeConversionCommand.CanExecute(null));
         Assert.True(model.DiscardConversionCommand.CanExecute(null));
