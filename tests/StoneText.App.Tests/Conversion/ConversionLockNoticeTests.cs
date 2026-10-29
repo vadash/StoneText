@@ -1,3 +1,4 @@
+using StoneText.App.BookProcessing;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
@@ -38,6 +39,7 @@ public sealed class ConversionLockNoticeTests
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
 
         Assert.True(model.IsConverting);
+        Assert.False(model.CanEditInclusion);
         Assert.Equal(
             "A conversion is running; the book and its cast are frozen.",
             model.ConversionLockedText);
@@ -45,6 +47,23 @@ public sealed class ConversionLockNoticeTests
         model.CancelConversionCommand.Execute(null);
         gate.SetResult();
         await run.WaitAsync(TimeSpan.FromSeconds(20));
+    }
+
+    [Fact]
+    public async Task Chapter_inclusion_cannot_move_a_frozen_book_from_its_row()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-lock-row");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        Chapter target = ready.Workflow.ReadSnapshot().Import!.Chapters[1];
+        var row = new ChapterRowViewModel(target, ready.Workflow);
+
+        row.Included = false;
+
+        // The row re-reads the refused toggle, so it shows the value the book still holds, and the
+        // published inclusion set is the one the frozen plan was built from.
+        Assert.True(row.Included);
+        Assert.True(target.Included);
+        Assert.Contains(target, ready.Workflow.ReadSnapshot().IncludedChapters);
     }
 
     [Fact]

@@ -49,7 +49,9 @@
                 <ItemsControl ItemsSource="{Binding Rows}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <CheckBox IsChecked="{Binding Included, Mode=TwoWay}" Content="{Binding Label}" Margin="2" />
+                            <CheckBox IsChecked="{Binding Included, Mode=TwoWay}"
+                                      IsEnabled="{Binding DataContext.CanEditInclusion, RelativeSource={RelativeSource AncestorType=Window}}"
+                                      Content="{Binding Label}" Margin="2" />
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>

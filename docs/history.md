@@ -28,6 +28,7 @@ Read a record only when its guard is what you are about to touch.
 | A fast provider ate a slow provider's chunks in a multi-provider book | one `SynthesisLane` per participating provider, each width its own usable concurrency, and a `LaneCursor` that steps over a foreign index instead of consuming it; `tests/StoneText.App.Tests/Conversion/SynthesisLaneTests.cs` |
 | The concat demuxer joined eight mixed MP3/WAV part members to 6.05 s with exit code 0 and `Header missing` on stderr instead of 16.0065 s | one FFmpeg filter graph per part — one normalizing link per member, one `concat`, one encode — and the summed-duration proof in `tests/StoneText.App.Tests/Audio/OpusPartEncoderTests.cs` + `tests/StoneText.App.Tests/Conversion/ExportRealAudioWorkflowTests.cs` |
 | `worker-manifest.json` could record a `spacyModel.sha256` the pin table disagreed with, and Verify passed | `Assert-WorkerManifestSpacyPin` in `build/bundle/manifest/Models.ps1` + `Invoke-WorkerManifestSpacyPinSelfTest` |
+| Chapter inclusion was the one book mutation outside the book gate | `BookWorkflow.SetChapterIncluded` + `tests/StoneText.App.Tests/Conversion/ConversionLockTests.cs` |
 
 ## The mixed-container part that measured half its members
 
@@ -42,6 +43,12 @@ The one-graph encoder normalizes every member and concatenates them in the same 
 The per-file hashes in `pins` cannot see it: each is computed from the staged file's bytes at write time, so the wrong value lives only in the record's own top-level field.
 
 `Assert-WorkerManifestSpacyPin` compares that field with `Get-WorkerPins` and names both hashes when they disagree; `Invoke-WorkerManifestSpacyPinSelfTest` proves the refusal in Verify.
+
+## Chapter inclusion moved a frozen book
+
+The included set is what `Analyze` sends and what a conversion plans its chunks from, so a checkbox toggle is a book mutation like import or review, not a view-only flag.
+
+`ChapterRowViewModel` settles the toggle through `BookWorkflow.SetChapterIncluded` and re-reads the chapter after a refusal, so a checkbox never shows a value the book did not take.
 
 ## Constraints a test cannot state
 

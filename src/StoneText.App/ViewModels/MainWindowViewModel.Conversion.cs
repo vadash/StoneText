@@ -23,6 +23,12 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// </summary>
     public bool IsBookLocked => _workflow.ReadSnapshot().IsBookLocked;
 
+    /// <summary>
+    /// The chapter checkbox binds to this. Inclusion decides what a conversion plans, so it is a
+    /// book mutation and the same freeze that closes the book gate closes the control.
+    /// </summary>
+    public bool CanEditInclusion => !_workflow.ReadSnapshot().IsBookLocked;
+
     private int _conversionProgressPercent;
 
     /// <summary>Committed chunk share (0-100) for the progress bar; 0 while no chunk is planned.</summary>
@@ -304,6 +310,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         RecoveryNoticeText = offer is null ? "" : RecoveryNoticeFor(offer);
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsRecoveryOffered)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditInclusion)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
     }
 
@@ -357,6 +364,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             : (int)((long)(status.CompletedChunks + status.CompletedParts) * 100 / totalWork);
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsConverting)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditInclusion)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
     }
 

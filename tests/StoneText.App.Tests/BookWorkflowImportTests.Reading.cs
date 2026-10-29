@@ -158,6 +158,7 @@ public sealed partial class BookWorkflowImportTests
     {
         (BookWorkflow workflow, MainWindowViewModel model, _) = await ImportAsync(12, "toggle");
 
+        Assert.True(model.CanEditInclusion);
         model.Rows[1].Included = false;
         Chapter[] included = workflow.ReadSnapshot().IncludedChapters.ToArray();
         Assert.Equal(11, included.Length);
