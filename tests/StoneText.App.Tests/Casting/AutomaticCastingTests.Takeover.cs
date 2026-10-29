@@ -1,9 +1,7 @@
 using StoneText.App.Analysis;
 using StoneText.App.Edge;
 using StoneText.App.Speech;
-using StoneText.App.ProcessControl;
 using StoneText.App.Tests.Analysis;
-using StoneText.App.Tests.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
@@ -187,8 +185,8 @@ public sealed partial class AutomaticCastingTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-refresh-outage");
         var online = new ScriptedCatalog(
-            new EdgeProvider(FixtureOptions("catalog-ok")),
-            new EdgeProvider(FixtureOptions("catalog-outage")));
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")),
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-outage")));
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, DialogueEpub(caseDirectory), "booknlp_output_proximity",
             new TtsProviderRegistry(online, ScriptedProviderDescriptions.OfflineCastingProvider()));
@@ -220,7 +218,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-no-catalog");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, DialogueEpub(caseDirectory), "booknlp_output_proximity",
-            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok")), ScriptedProviderDescriptions.OfflineCastingProvider()));
+            new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")), ScriptedProviderDescriptions.OfflineCastingProvider()));
 
         AutoCastResult result = workflow.AutoCast(AllAccents);
 

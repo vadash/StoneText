@@ -1,4 +1,8 @@
 using System.Text.Json;
+using StoneText.App.Analysis;
+using StoneText.App.ProcessControl;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
 
 namespace StoneText.App.Tests.Analysis;
 
@@ -46,4 +50,46 @@ internal static class AnalysisFixtures
             new { spine_index = 2, source_href = "Text/ch02.xhtml", text = RankingChapter2Text },
         },
     });
+
+    // The shared merge book: Tom (male evidence), Anna (she/her), and Annamary (absent evidence)
+    // at two dialogue passages each, so every evidence suggestion is exercised unmerged and the
+    // frozen character order is 3, 12, 15. Offsets line up with booknlp_output_merge.
+    public const string MergeChapter1Body =
+        "Tom said, \"Where is Anna?\" Annamary answered, \"She left.\" Anna spoke, \"Here.\"";
+    public const string MergeChapter2Body =
+        "Tom left, \"Bye.\" \"Why?\" asked Anna. Annamary said, \"Goodbye now.\" \"Quiet,\" whispered Annamary.";
+
+    public static string MergeEpub(string caseDirectory, string fileName) =>
+        EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", MergeChapter1Body)
+            .AddChapter("Text/ch02.xhtml", MergeChapter2Body)
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
+            .Build(caseDirectory, fileName);
+
+    /// <summary>
+    /// The production analysis seam with the bundled worker swapped for a canned BookNLP output:
+    /// same client, same protocol, no big model.
+    /// </summary>
+    public static AnalysisResult FixtureAnalyze(
+        string cannedDirectory, AnalysisJob job, CancellationToken cancellation,
+        IProgress<WorkerProtocol.AnalysisProgress>? progress)
+    {
+        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
+        using var jobObject = JobObject.CreateKillOnClose();
+        var client = new BookNlpWorkerClient(jobObject);
+        client.Run(new WorkerRunOptions
+        {
+            PythonExecutable = python,
+            WorkerScript = Path.Combine(scripts, "attribution_worker.py"),
+            WorkingDirectory = Path.GetDirectoryName(job.InputFile)!,
+            ChildEnvironment = job.ChildEnvironment,
+            InputFile = job.InputFile,
+            OutputDirectory = Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "analysis", cannedDirectory),
+            ResultFile = job.ResultFile,
+            ModelsRoot = Path.GetDirectoryName(job.InputFile)!,
+            HandshakeTimeout = TimeSpan.FromSeconds(60),
+            TotalTimeout = TimeSpan.FromMinutes(5),
+        }, cancellation);
+        return AnalysisResult.FromJson(File.ReadAllText(job.ResultFile), job.ResultFile);
+    }
 }

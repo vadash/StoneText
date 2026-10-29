@@ -194,30 +194,12 @@ public sealed class FallbackReadinessTests
             ScriptedProviderDescriptions.CastingRegistry(
                 new ScriptedProvider(EdgeCatalog(), (_, _, _) => throw new NotSupportedException("No synthesis."))),
             action => action(),
-            new NeverPlayer());
+            new ScriptedPreviewPlayer());
 
         CastRoleRowViewModel narrator = casting.RoleRows.Single(row => row.Kind == CastRoleKind.Narrator);
         CastRoleRowViewModel fallbackRow = casting.RoleRows.Single(row => row.Kind == CastRoleKind.FallbackFemale);
 
         Assert.Equal($"fallback: {FemaleFallback.VoiceId} ({FemaleFallback.Provider})", narrator.FallbackText);
         Assert.Equal("", fallbackRow.FallbackText);
-    }
-
-    /// <summary>The playback seam stub for tests that never preview.</summary>
-    private sealed class NeverPlayer : IPreviewPlayer
-    {
-        public event Action<string>? OpenFailed;
-
-        public void FailOpen(string message) => OpenFailed?.Invoke(message);
-
-        public void Open(string path) => throw new NotSupportedException("Fallback tests never preview.");
-
-        public void Play()
-        {
-        }
-
-        public void Close()
-        {
-        }
     }
 }

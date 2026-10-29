@@ -2,7 +2,6 @@ using System.Text.Json;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.ProcessControl;
-using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
@@ -55,7 +54,8 @@ public sealed partial class AnalysisWorkflowTests
         Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
         // A fresh import resets the analysis state with a fresh conversion identity.
         string freshId = "11111111-1111-1111-1111-111111111111";
-        var reopened = new BookWorkflow(dataRoot, () => freshId, FixtureAnalyze);
+        var reopened = new BookWorkflow(dataRoot, () => freshId,
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
         reopened.Import(epub);
         reopened.SetChapterIncluded(reopened.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
         Assert.Null(reopened.ReadSnapshot().Analysis);
@@ -119,7 +119,8 @@ public sealed partial class AnalysisWorkflowTests
         AnalysisFailedException retry = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
         Assert.Contains("fresh conversion identity", retry.Message, StringComparison.Ordinal);
         // ...and a fresh import restores a runnable analysis.
-        var restarted = new BookWorkflow(dataRoot, () => "11111111-1111-1111-1111-111111111111", FixtureAnalyze);
+        var restarted = new BookWorkflow(dataRoot, () => "11111111-1111-1111-1111-111111111111",
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
         restarted.Import(epub);
         restarted.SetChapterIncluded(restarted.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
         restarted.Analyze();
@@ -187,7 +188,8 @@ public sealed partial class AnalysisWorkflowTests
         string epub = AttributionEpub(caseDirectory);
         // A fresh conversion identity per import: the workflow must allow the retry only as a
         // new conversion, never on the spent one.
-        var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"), FixtureAnalyze);
+        var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"),
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
         var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
 
         // No import yet: nothing to analyze.

@@ -2,7 +2,6 @@ using System.Text.Json;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.ProcessControl;
-using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
@@ -16,31 +15,14 @@ namespace StoneText.App.Tests.Analysis;
 /// </summary>
 public sealed partial class AnalysisWorkflowTests
 {
-    // The manual-merge fixture book: two near-identically named clusters (Anna/Annamary) only a
-    // user may combine, every character two passages, each with an alias the ranked row shows.
-    // Chapter texts line up with the canned offsets in booknlp_output_merge.
-    private const string MergeChapter1Body =
-        "Tom said, \"Where is Anna?\" Annamary answered, \"She left.\" Anna spoke, \"Here.\"";
-    private const string MergeChapter2Body =
-        "Tom left, \"Bye.\" \"Why?\" asked Anna. Annamary said, \"Goodbye now.\" \"Quiet,\" whispered Annamary.";
-
-    private static string MergeEpub(string caseDirectory)
-    {
-        return EpubBuilder.Book()
-            .AddChapter("Text/ch01.xhtml", MergeChapter1Body)
-            .AddChapter("Text/ch02.xhtml", MergeChapter2Body)
-            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
-            .Build(caseDirectory, "review.epub");
-    }
-
     private static async Task<(BookWorkflow Workflow, MainWindowViewModel Model)> AnalyzedReviewModelAsync(
         string caseDirectory)
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        string epub = MergeEpub(caseDirectory);
+        string epub = AnalysisFixtures.MergeEpub(caseDirectory, "review.epub");
         var workflow = new BookWorkflow(dataRoot, () => "88888888-8888-8888-8888-888888888888",
-            (job, cancellation, progress) => FixtureAnalyzeFrom("booknlp_output_merge", job, cancellation, progress));
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress));
         var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
         await model.ImportAsync();
         await model.AnalyzeAsync();
@@ -174,7 +156,8 @@ public sealed partial class AnalysisWorkflowTests
 
         // Completed: availability follows the selection rules carried by the command parameter —
         // rename needs exactly one selected row, merge needs two or more.
-        var doneWorkflow = new BookWorkflow(dataRoot, () => "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", FixtureAnalyze);
+        var doneWorkflow = new BookWorkflow(dataRoot, () => "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
         var doneModel = new MainWindowViewModel(doneWorkflow, action => action()) { PickEpubPath = () => epub };
         await doneModel.ImportPathAsync(epub);
         doneWorkflow.SetChapterIncluded(doneWorkflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);

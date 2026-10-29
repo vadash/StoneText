@@ -1,7 +1,6 @@
 using System.Text.Json;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
-using StoneText.App.ProcessControl;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -73,7 +72,7 @@ public sealed partial class AnalysisWorkflowTests
             .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
             .Build(caseDirectory, "ranking.epub");
         var workflow = new BookWorkflow(dataRoot, () => "22222222-2222-2222-2222-222222222222",
-            (job, token, progress) => FixtureAnalyzeFrom("booknlp_output_ranking", job, token, progress));
+            (job, token, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_ranking", job, token, progress));
         workflow.Import(epub);
         workflow.Analyze();
 
@@ -99,7 +98,7 @@ public sealed partial class AnalysisWorkflowTests
             .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
             .Build(caseDirectory, "ranking.epub");
         var workflow = new BookWorkflow(dataRoot, () => "33333333-3333-3333-3333-333333333333",
-            (job, token, progress) => FixtureAnalyzeFrom("booknlp_output_ranking", job, token, progress));
+            (job, token, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_ranking", job, token, progress));
         workflow.Import(epub);
         workflow.Analyze();
 

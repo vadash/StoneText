@@ -1,10 +1,8 @@
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Edge;
-using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Analysis;
-using StoneText.App.Tests.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -26,62 +24,19 @@ namespace StoneText.App.Tests.Casting;
 [Collection("WorkerProcesses")]
 public sealed partial class CastRolePickerTests
 {
-    // Same canned book as the cast-state round trip: Tom (male evidence), Anna (she/her), and
-    // Annamary (absent evidence) at two dialogue passages each.
-    private const string MergeChapter1Body =
-        "Tom said, \"Where is Anna?\" Annamary answered, \"She left.\" Anna spoke, \"Here.\"";
-    private const string MergeChapter2Body =
-        "Tom left, \"Bye.\" \"Why?\" asked Anna. Annamary said, \"Goodbye now.\" \"Quiet,\" whispered Annamary.";
-
     private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");
     private static readonly VoiceReference Ryan = new("edge", "en-GB-RyanNeural");
     private static readonly VoiceReference Katja = new("edge", "de-DE-KatjaNeural");
-
-    /// <summary>Canned fixture operations finish in about a second; tight IPC budgets turn any
-    /// wedged worker into a fast typed failure naming the worker's own stderr instead of a hang.</summary>
-    private static EdgeProviderOptions FixtureOptions(string mode) =>
-        EdgeCatalogTests.Options(mode) with
-        {
-            HandshakeTimeout = TimeSpan.FromSeconds(20),
-            TotalTimeout = TimeSpan.FromSeconds(45),
-        };
-
-    private static AnalysisResult FixtureAnalyze(
-        AnalysisJob job, CancellationToken cancellation, IProgress<WorkerProtocol.AnalysisProgress>? progress)
-    {
-        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
-        using var jobObject = JobObject.CreateKillOnClose();
-        var client = new BookNlpWorkerClient(jobObject);
-        client.Run(new WorkerRunOptions
-        {
-            PythonExecutable = python,
-            WorkerScript = Path.Combine(scripts, "attribution_worker.py"),
-            WorkingDirectory = Path.GetDirectoryName(job.InputFile)!,
-            ChildEnvironment = job.ChildEnvironment,
-            InputFile = job.InputFile,
-            OutputDirectory = Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "analysis", "booknlp_output_merge"),
-            ResultFile = job.ResultFile,
-            ModelsRoot = Path.GetDirectoryName(job.InputFile)!,
-            HandshakeTimeout = TimeSpan.FromSeconds(60),
-            TotalTimeout = TimeSpan.FromMinutes(5),
-        }, cancellation);
-        return AnalysisResult.FromJson(File.ReadAllText(job.ResultFile), job.ResultFile);
-    }
-
-    private static string MergeEpub(string caseDirectory, string fileName = "cast.epub") =>
-        EpubBuilder.Book()
-            .AddChapter("Text/ch01.xhtml", MergeChapter1Body)
-            .AddChapter("Text/ch02.xhtml", MergeChapter2Body)
-            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
-            .Build(caseDirectory, fileName);
 
     private static BookWorkflow AnalyzedWorkflow(string caseDirectory, TtsProviderRegistry? providers = null)
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = new BookWorkflow(
-            dataRoot, () => Guid.NewGuid().ToString("D"), FixtureAnalyze, providers);
-        workflow.Import(MergeEpub(caseDirectory));
+            dataRoot, () => Guid.NewGuid().ToString("D"),
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            providers);
+        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"));
         workflow.Analyze();
         return workflow;
     }
@@ -101,8 +56,8 @@ public sealed partial class CastRolePickerTests
     public void Role_rows_lead_with_the_four_fixed_rows_then_separated_characters()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-role-rows");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
 
         Assert.Equal(
             [
@@ -141,8 +96,8 @@ public sealed partial class CastRolePickerTests
     public async Task The_picker_offers_US_and_UK_voices_by_default_and_broadening_enables_unknown_accents()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-accent-filter");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
 
         await casting.RefreshAsync();
 
@@ -177,8 +132,8 @@ public sealed partial class CastRolePickerTests
     public async Task A_metadata_unknown_gender_voice_is_selectable_and_counts_toward_readiness()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-unknown-gender");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
         casting.IsOtherAccentsEnabled = true;
         int problemsBefore = workflow.ReadSnapshot().Cast.Readiness.Problems.Count;
@@ -199,8 +154,8 @@ public sealed partial class CastRolePickerTests
     public async Task A_voice_held_by_another_role_is_struck_and_taking_it_leaves_that_role_unassigned()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-held");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");
         Assert.Equal(Aria, workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice);
@@ -234,8 +189,8 @@ public sealed partial class CastRolePickerTests
     public async Task Manual_picks_alone_flip_readiness_complete_and_partial_names_exactly_missing_roles()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-readiness");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
         casting.IsOtherAccentsEnabled = true;
 
@@ -276,8 +231,8 @@ public sealed partial class CastRolePickerTests
     public async Task Narrowing_the_filter_keeps_an_out_of_filter_saved_choice_selected_and_counting()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-narrow-filter");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
         casting.IsOtherAccentsEnabled = true;
         casting.SelectedRow = Row(casting, "en-AU-NatashaNeural");
@@ -300,11 +255,11 @@ public sealed partial class CastRolePickerTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-outage");
         var scripted = new ScriptedCatalog(
-            new EdgeProvider(FixtureOptions("catalog-ok")),
-            new EdgeProvider(FixtureOptions("catalog-outage")));
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")),
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-outage")));
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, new TtsProviderRegistry(scripted, ScriptedProviderDescriptions.OfflineCastingProvider()));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(scripted, ScriptedProviderDescriptions.OfflineCastingProvider()), MarshalInline, new NeverPlayer());
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(scripted, ScriptedProviderDescriptions.OfflineCastingProvider()), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");
         casting.SelectedRoleRow = casting.RoleRows[3];
@@ -329,8 +284,8 @@ public sealed partial class CastRolePickerTests
     public async Task A_preference_edit_leaves_the_assignment_untouched()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-preference");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
         CastRoleRowViewModel tom = RoleRow(casting, CastRoleKind.Character, "3");
         // The editor starts from the workflow's evidence suggestion.
@@ -353,16 +308,17 @@ public sealed partial class CastRolePickerTests
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-import-reset");
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"), FixtureAnalyze,
-            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
-        workflow.Import(MergeEpub(caseDirectory, "first.epub"));
+        var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"),
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
+        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "first.epub"));
         workflow.Analyze();
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
         casting.IsOtherAccentsEnabled = true;
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");
 
-        workflow.Import(MergeEpub(caseDirectory, "second.epub"));
+        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "second.epub"));
         casting.ResetForNewImport();
 
         Assert.Equal(4, casting.RoleRows.Count);
@@ -386,23 +342,5 @@ public sealed partial class CastRolePickerTests
 
         public TtsSynthesisResult Synthesize(TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation) =>
             throw new NotSupportedException("Role-picker tests never synthesize.");
-    }
-
-    /// <summary>The playback seam stub for tests that never preview.</summary>
-    private sealed class NeverPlayer : IPreviewPlayer
-    {
-        public event Action<string>? OpenFailed;
-
-        public void FailOpen(string message) => OpenFailed?.Invoke(message);
-
-        public void Open(string path) => throw new NotSupportedException("Role-picker tests never preview.");
-
-        public void Play()
-        {
-        }
-
-        public void Close()
-        {
-        }
     }
 }

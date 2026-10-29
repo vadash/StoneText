@@ -1,11 +1,8 @@
 using System.Windows.Media;
-using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Edge;
-using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Analysis;
-using StoneText.App.Tests.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -23,60 +20,23 @@ namespace StoneText.App.Tests.Casting;
 [Collection("WorkerProcesses")]
 public sealed class VoicePickerColumnsTests
 {
-    private const string MergeChapter1Body =
-        "Tom said, \"Where is Anna?\" Annamary answered, \"She left.\" Anna spoke, \"Here.\"";
-    private const string MergeChapter2Body =
-        "Tom left, \"Bye.\" \"Why?\" asked Anna. Annamary said, \"Goodbye now.\" \"Quiet,\" whispered Annamary.";
-
     private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");
-
-    private static EdgeProviderOptions FixtureOptions(string mode) =>
-        EdgeCatalogTests.Options(mode) with
-        {
-            HandshakeTimeout = TimeSpan.FromSeconds(20),
-            TotalTimeout = TimeSpan.FromSeconds(45),
-        };
-
-    private static AnalysisResult FixtureAnalyze(
-        AnalysisJob job, CancellationToken cancellation, IProgress<WorkerProtocol.AnalysisProgress>? progress)
-    {
-        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
-        using var jobObject = JobObject.CreateKillOnClose();
-        var client = new BookNlpWorkerClient(jobObject);
-        client.Run(new WorkerRunOptions
-        {
-            PythonExecutable = python,
-            WorkerScript = Path.Combine(scripts, "attribution_worker.py"),
-            WorkingDirectory = Path.GetDirectoryName(job.InputFile)!,
-            ChildEnvironment = job.ChildEnvironment,
-            InputFile = job.InputFile,
-            OutputDirectory = Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "analysis", "booknlp_output_merge"),
-            ResultFile = job.ResultFile,
-            ModelsRoot = Path.GetDirectoryName(job.InputFile)!,
-            HandshakeTimeout = TimeSpan.FromSeconds(60),
-            TotalTimeout = TimeSpan.FromMinutes(5),
-        }, cancellation);
-        return AnalysisResult.FromJson(File.ReadAllText(job.ResultFile), job.ResultFile);
-    }
 
     private static BookWorkflow AnalyzedWorkflow(string caseDirectory, TtsProviderRegistry providers)
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = new BookWorkflow(
-            dataRoot, () => Guid.NewGuid().ToString("D"), FixtureAnalyze, providers);
-        string epub = EpubBuilder.Book()
-            .AddChapter("Text/ch01.xhtml", MergeChapter1Body)
-            .AddChapter("Text/ch02.xhtml", MergeChapter2Body)
-            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
-            .Build(caseDirectory, "columns.epub");
-        workflow.Import(epub);
+            dataRoot, () => Guid.NewGuid().ToString("D"),
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            providers);
+        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "columns.epub"));
         workflow.Analyze();
         return workflow;
     }
 
     private static CastingViewModel NewCasting(BookWorkflow workflow, TtsProviderRegistry providers) =>
-        new(workflow, providers, action => action(), new NeverPlayer());
+        new(workflow, providers, action => action(), new ScriptedPreviewPlayer());
 
     private static CastingRowViewModel Row(CastingViewModel casting, string voiceId) =>
         casting.Rows.Single(row => row.VoiceId == voiceId);
@@ -85,7 +45,7 @@ public sealed class VoicePickerColumnsTests
     public async Task The_four_columns_exist_in_fixed_order_on_their_provider_ground()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-columns");
-        var providers = new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok")));
+        var providers = new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
         CastingViewModel casting = NewCasting(workflow, providers);
 
@@ -110,7 +70,7 @@ public sealed class VoicePickerColumnsTests
     public async Task The_accent_filter_hides_a_voice_from_every_column_without_changing_an_assignment()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-column-filter");
-        var providers = new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok")));
+        var providers = new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
         CastingViewModel casting = NewCasting(workflow, providers);
         await casting.RefreshAsync();
@@ -139,7 +99,7 @@ public sealed class VoicePickerColumnsTests
     public async Task The_modal_lists_characters_in_the_frozen_order_and_retargets_the_picker()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-modal");
-        var providers = new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok")));
+        var providers = new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
         CastingViewModel casting = NewCasting(workflow, providers);
         await casting.RefreshAsync();
@@ -182,23 +142,5 @@ public sealed class VoicePickerColumnsTests
         casting.IsOtherAccentsEnabled = true;
         Assert.Equal(beforeFilter, casting.ModalRows);
         Assert.Same(target, casting.ModalRows[0]);
-    }
-
-    /// <summary>The playback seam stub for tests that never preview.</summary>
-    private sealed class NeverPlayer : IPreviewPlayer
-    {
-        public event Action<string>? OpenFailed;
-
-        public void FailOpen(string message) => OpenFailed?.Invoke(message);
-
-        public void Open(string path) => throw new NotSupportedException("Column tests never preview.");
-
-        public void Play()
-        {
-        }
-
-        public void Close()
-        {
-        }
     }
 }

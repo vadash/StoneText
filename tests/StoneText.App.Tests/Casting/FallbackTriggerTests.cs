@@ -54,7 +54,7 @@ public sealed class FallbackTriggerTests
         ScriptedProvider phonon = FallbackProvider();
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, edge, phonon);
         var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(edge, phonon), MarshalInline, new NeverPlayer());
+            workflow, new TtsProviderRegistry(edge, phonon), MarshalInline, new ScriptedPreviewPlayer());
         var failures = new List<string>();
         casting.PreviewFailed += failures.Add;
 
@@ -83,22 +83,4 @@ public sealed class FallbackTriggerTests
             (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
         ScriptedProvider.WavWriting(ConversionTestSupport.WavFrames(2400), declaredSamples: 2400),
         ScriptedProviderDescriptions.Wav);
-
-    /// <summary>The playback seam stub for a test whose preview never plays.</summary>
-    private sealed class NeverPlayer : IPreviewPlayer
-    {
-        public event Action<string>? OpenFailed;
-
-        public void FailOpen(string message) => OpenFailed?.Invoke(message);
-
-        public void Open(string path) => throw new NotSupportedException("This test never plays.");
-
-        public void Play()
-        {
-        }
-
-        public void Close()
-        {
-        }
-    }
 }

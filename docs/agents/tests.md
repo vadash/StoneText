@@ -34,7 +34,7 @@ A smoke criterion that restates a seam assertion is a defect in the smoke, not e
 ## Adapters you get for free
 
 - `ScriptedWorkerTransport` (`Infrastructure/`) satisfies the worker-client transport seam in-process: script malformed responses, version mismatches, EOF, out-of-order correlation, and cancel failures with no interpreter spawn. `Tier!=Slow`.
-- `FixtureAnalyzeFrom` (`Analysis/AnalysisWorkflowTests.cs`) feeds canned BookNLP output from `tests/fixtures/analysis/booknlp_output*` through the analysis seam, so review, merge, and casting tests never run NLP.
+- `AnalysisFixtures.FixtureAnalyze` (`Analysis/AnalysisFixtures.cs`) feeds canned BookNLP output from `tests/fixtures/analysis/booknlp_output*` through the analysis seam, so review, merge, and casting tests never run NLP.
 - Scripted synthesis outcomes over real work trees drive every conversion, resume, export, and finalization rule deterministically.
 - `Fixtures/EpubBuilder.cs` writes small deterministic EPUB zips for tests; the committed set under `tests/fixtures/epub/` is written by `Fixtures/EpubFixtureSet.cs` through that same builder, so one builder serves the suite and the committed set ([#47](https://github.com/vadash/StoneText/issues/47)).
 

@@ -1,10 +1,7 @@
-using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Edge;
-using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Analysis;
-using StoneText.App.Tests.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -23,67 +20,27 @@ namespace StoneText.App.Tests.Casting;
 [Collection("WorkerProcesses")]
 public sealed class CastingSeamTests
 {
-    // The canned three-character book the other casting fixtures drive: Tom (he/his → male),
-    // Anna (she/her → female), and Annamary (absent evidence → unrestricted) at two dialogue
-    // passages each, so the frozen character order is 3, 12, 15.
-    private const string MergeChapter1Body =
-        "Tom said, \"Where is Anna?\" Annamary answered, \"She left.\" Anna spoke, \"Here.\"";
-    private const string MergeChapter2Body =
-        "Tom left, \"Bye.\" \"Why?\" asked Anna. Annamary said, \"Goodbye now.\" \"Quiet,\" whispered Annamary.";
-
     private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");
     private static readonly VoiceReference Katja = new("edge", "de-DE-KatjaNeural");
     private static readonly VoiceReference NoGender = new("edge", "xx-XX-NoGenderNeural");
     private static readonly VoiceReference FemaleFallback = new("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice);
     private static readonly VoiceReference MaleFallback = new("phonon", ScriptedProviderDescriptions.MaleFallbackVoice);
 
-    private static EdgeProviderOptions FixtureOptions(string mode) =>
-        EdgeCatalogTests.Options(mode) with
-        {
-            HandshakeTimeout = TimeSpan.FromSeconds(20),
-            TotalTimeout = TimeSpan.FromSeconds(45),
-        };
-
-    private static AnalysisResult FixtureAnalyze(
-        AnalysisJob job, CancellationToken cancellation, IProgress<WorkerProtocol.AnalysisProgress>? progress)
-    {
-        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
-        using var jobObject = JobObject.CreateKillOnClose();
-        var client = new BookNlpWorkerClient(jobObject);
-        client.Run(new WorkerRunOptions
-        {
-            PythonExecutable = python,
-            WorkerScript = Path.Combine(scripts, "attribution_worker.py"),
-            WorkingDirectory = Path.GetDirectoryName(job.InputFile)!,
-            ChildEnvironment = job.ChildEnvironment,
-            InputFile = job.InputFile,
-            OutputDirectory = Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "analysis", "booknlp_output_merge"),
-            ResultFile = job.ResultFile,
-            ModelsRoot = Path.GetDirectoryName(job.InputFile)!,
-            HandshakeTimeout = TimeSpan.FromSeconds(60),
-            TotalTimeout = TimeSpan.FromMinutes(5),
-        }, cancellation);
-        return AnalysisResult.FromJson(File.ReadAllText(job.ResultFile), job.ResultFile);
-    }
-
     private static BookWorkflow AnalyzedWorkflow(string caseDirectory, TtsProviderRegistry providers)
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = new BookWorkflow(
-            dataRoot, () => Guid.NewGuid().ToString("D"), FixtureAnalyze, providers);
-        string epub = EpubBuilder.Book()
-            .AddChapter("Text/ch01.xhtml", MergeChapter1Body)
-            .AddChapter("Text/ch02.xhtml", MergeChapter2Body)
-            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
-            .Build(caseDirectory, "seam.epub");
-        workflow.Import(epub);
+            dataRoot, () => Guid.NewGuid().ToString("D"),
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            providers);
+        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "seam.epub"));
         workflow.Analyze();
         return workflow;
     }
 
     private static CastingViewModel NewCasting(BookWorkflow workflow, TtsProviderRegistry providers) =>
-        new(workflow, providers, MarshalInline, new NeverPlayer());
+        new(workflow, providers, MarshalInline, new ScriptedPreviewPlayer());
 
     private static void MarshalInline(Action action) => action();
 
@@ -108,7 +65,7 @@ public sealed class CastingSeamTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-seam");
         TtsProviderRegistry providers =
-            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok")));
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
         CastingViewModel casting = NewCasting(workflow, providers);
 
@@ -171,23 +128,5 @@ public sealed class CastingSeamTests
         Assert.Equal("The cast is ready.", casting.ReadinessText);
         Assert.Empty(workflow.ReadSnapshot().Cast.Readiness.Problems);
         Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
-    }
-
-    /// <summary>The playback seam stub for tests that never preview.</summary>
-    private sealed class NeverPlayer : IPreviewPlayer
-    {
-        public event Action<string>? OpenFailed;
-
-        public void FailOpen(string message) => OpenFailed?.Invoke(message);
-
-        public void Open(string path) => throw new NotSupportedException("Seam tests never preview.");
-
-        public void Play()
-        {
-        }
-
-        public void Close()
-        {
-        }
     }
 }

@@ -1,9 +1,6 @@
-using StoneText.App.Analysis;
 using StoneText.App.Edge;
-using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Analysis;
-using StoneText.App.Tests.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
@@ -44,13 +41,6 @@ public sealed partial class AutomaticCastingTests
     private static readonly AccentSelection UkAndOther = new(false, true, true);
     private static readonly AccentSelection AllAccents = new(true, true, true);
 
-    private static EdgeProviderOptions FixtureOptions(string mode) =>
-        EdgeCatalogTests.Options(mode) with
-        {
-            HandshakeTimeout = TimeSpan.FromSeconds(20),
-            TotalTimeout = TimeSpan.FromSeconds(45),
-        };
-
     private static string DialogueEpub(string caseDirectory, string fileName = "dialogue.epub")
     {
         return EpubBuilder.Book()
@@ -68,7 +58,7 @@ public sealed partial class AutomaticCastingTests
     {
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, DialogueEpub(caseDirectory), "booknlp_output_proximity",
-            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         return workflow;
     }
@@ -95,34 +85,11 @@ public sealed partial class AutomaticCastingTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = new BookWorkflow(dataRoot, () => "44444444-4444-4444-4444-444444444444",
-            (job, cancellation, progress) => FixtureAnalyze(job, progress, fixtureDirectory, cancellation),
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze(fixtureDirectory, job, cancellation, progress),
             providers);
         workflow.Import(epubPath);
         workflow.Analyze();
         return workflow;
-    }
-
-    private static AnalysisResult FixtureAnalyze(
-        AnalysisJob job, IProgress<WorkerProtocol.AnalysisProgress>? progress,
-        string fixtureDirectory, CancellationToken cancellation)
-    {
-        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
-        using var jobObject = JobObject.CreateKillOnClose();
-        var client = new BookNlpWorkerClient(jobObject);
-        client.Run(new WorkerRunOptions
-        {
-            PythonExecutable = python,
-            WorkerScript = Path.Combine(scripts, "attribution_worker.py"),
-            WorkingDirectory = Path.GetDirectoryName(job.InputFile)!,
-            ChildEnvironment = job.ChildEnvironment,
-            InputFile = job.InputFile,
-            OutputDirectory = Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "analysis", fixtureDirectory),
-            ResultFile = job.ResultFile,
-            ModelsRoot = Path.GetDirectoryName(job.InputFile)!,
-            HandshakeTimeout = TimeSpan.FromSeconds(60),
-            TotalTimeout = TimeSpan.FromMinutes(5),
-        }, cancellation);
-        return AnalysisResult.FromJson(File.ReadAllText(job.ResultFile), job.ResultFile);
     }
 
     private static CastRole Role(BookWorkflow workflow, string characterId) =>

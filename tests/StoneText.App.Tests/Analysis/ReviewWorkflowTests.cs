@@ -1,7 +1,5 @@
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
-using StoneText.App.ProcessControl;
-using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
 using Xunit;
@@ -23,14 +21,6 @@ public sealed class ReviewWorkflowTests
 
     private static readonly string[] HeThey = ["He", "They"];
 
-    // Two near-identically named clusters (Anna/Annamary) that only a user may combine, a
-    // rename target with passages in both chapters, an equal-count tie broken numerically,
-    // and one unattributed quotation that belongs to no review character.
-    private const string MergeChapter1Body =
-        "Tom said, \"Where is Anna?\" Annamary answered, \"She left.\" Anna spoke, \"Here.\"";
-    private const string MergeChapter2Body =
-        "Tom left, \"Bye.\" \"Why?\" asked Anna. Annamary said, \"Goodbye now.\" \"Quiet,\" whispered Annamary.";
-
     // A second canned BookNLP output over the same EPUB text and quotation offsets, carrying
     // every evidence category: consistent he/him/his and she/her rows, an absent row, a tied
     // and a non-tied mixed row, other-pronoun rows (they/it, he+they, hers-only), a second
@@ -38,50 +28,14 @@ public sealed class ReviewWorkflowTests
     // She/Her, He+They) proving the families match raw surfaces without recasing them.
     private const string EvidenceFixtureDirectory = "booknlp_output_evidence";
 
-    private static string MergeEpub(string caseDirectory)
-    {
-        return EpubBuilder.Book()
-            .AddChapter("Text/ch01.xhtml", MergeChapter1Body)
-            .AddChapter("Text/ch02.xhtml", MergeChapter2Body)
-            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
-            .Build(caseDirectory, "review.epub");
-    }
-
-    /// <summary>
-    /// The production seam with the bundled worker swapped for the deterministic review
-    /// fixture worker: same client, same protocol, canned BookNLP output, no big model.
-    /// </summary>
-    private static AnalysisResult FixtureAnalyze(
-        AnalysisJob job, CancellationToken cancellation, IProgress<WorkerProtocol.AnalysisProgress>? progress,
-        string fixtureDirectory = "booknlp_output_merge")
-    {
-        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
-        using var jobObject = JobObject.CreateKillOnClose();
-        var client = new BookNlpWorkerClient(jobObject);
-        client.Run(new WorkerRunOptions
-        {
-            PythonExecutable = python,
-            WorkerScript = Path.Combine(scripts, "attribution_worker.py"),
-            WorkingDirectory = Path.GetDirectoryName(job.InputFile)!,
-            ChildEnvironment = job.ChildEnvironment,
-            InputFile = job.InputFile,
-            OutputDirectory = Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "analysis", fixtureDirectory),
-            ResultFile = job.ResultFile,
-            ModelsRoot = Path.GetDirectoryName(job.InputFile)!,
-            HandshakeTimeout = TimeSpan.FromSeconds(60),
-            TotalTimeout = TimeSpan.FromMinutes(5),
-        }, cancellation);
-        return AnalysisResult.FromJson(File.ReadAllText(job.ResultFile), job.ResultFile);
-    }
-
     private static BookWorkflow AnalyzedMergeWorkflow(
         string caseDirectory, string fixtureDirectory = "booknlp_output_merge")
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = new BookWorkflow(dataRoot, () => "44444444-4444-4444-4444-444444444444",
-            (job, cancellation, progress) => FixtureAnalyze(job, cancellation, progress, fixtureDirectory));
-        workflow.Import(MergeEpub(caseDirectory));
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze(fixtureDirectory, job, cancellation, progress));
+        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "review.epub"));
         workflow.Analyze();
         return workflow;
     }

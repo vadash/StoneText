@@ -1,10 +1,8 @@
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Edge;
-using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Analysis;
-using StoneText.App.Tests.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
@@ -24,60 +22,12 @@ namespace StoneText.App.Tests.Casting;
 [Collection("WorkerProcesses")]
 public sealed class CastStateTests
 {
-    // Same canned book as the review round-trip: Tom (male evidence), Anna (she/her), and
-    // Annamary (absent evidence), so every evidence suggestion is exercised unmerged.
-    private const string MergeChapter1Body =
-        "Tom said, \"Where is Anna?\" Annamary answered, \"She left.\" Anna spoke, \"Here.\"";
-    private const string MergeChapter2Body =
-        "Tom left, \"Bye.\" \"Why?\" asked Anna. Annamary said, \"Goodbye now.\" \"Quiet,\" whispered Annamary.";
-
     private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");
     private static readonly VoiceReference Ryan = new("edge", "en-GB-RyanNeural");
     private static readonly VoiceReference FemaleFallback =
         new(ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.FemaleFallbackVoice);
     private static readonly VoiceReference MaleFallback =
         new(ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.MaleFallbackVoice);
-
-    /// <summary>Canned fixture operations finish in about a second; tight IPC budgets turn any
-    /// wedged worker into a fast typed failure naming the worker's own stderr instead of a hang.</summary>
-    private static EdgeProviderOptions FixtureOptions(string mode) =>
-        EdgeCatalogTests.Options(mode) with
-        {
-            HandshakeTimeout = TimeSpan.FromSeconds(20),
-            TotalTimeout = TimeSpan.FromSeconds(45),
-        };
-
-    private static AnalysisResult FixtureAnalyze(
-        AnalysisJob job, IProgress<WorkerProtocol.AnalysisProgress>? progress,
-        string fixtureDirectory, CancellationToken cancellation)
-    {
-        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
-        using var jobObject = JobObject.CreateKillOnClose();
-        var client = new BookNlpWorkerClient(jobObject);
-        client.Run(new WorkerRunOptions
-        {
-            PythonExecutable = python,
-            WorkerScript = Path.Combine(scripts, "attribution_worker.py"),
-            WorkingDirectory = Path.GetDirectoryName(job.InputFile)!,
-            ChildEnvironment = job.ChildEnvironment,
-            InputFile = job.InputFile,
-            OutputDirectory = Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "analysis", fixtureDirectory),
-            ResultFile = job.ResultFile,
-            ModelsRoot = Path.GetDirectoryName(job.InputFile)!,
-            HandshakeTimeout = TimeSpan.FromSeconds(60),
-            TotalTimeout = TimeSpan.FromMinutes(5),
-        }, cancellation);
-        return AnalysisResult.FromJson(File.ReadAllText(job.ResultFile), job.ResultFile);
-    }
-
-    private static string MergeEpub(string caseDirectory, string fileName = "cast.epub")
-    {
-        return EpubBuilder.Book()
-            .AddChapter("Text/ch01.xhtml", MergeChapter1Body)
-            .AddChapter("Text/ch02.xhtml", MergeChapter2Body)
-            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
-            .Build(caseDirectory, fileName);
-    }
 
     private static string RankingEpub(string caseDirectory)
     {
@@ -94,7 +44,7 @@ public sealed class CastStateTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = new BookWorkflow(dataRoot, () => "44444444-4444-4444-4444-444444444444",
-            (job, cancellation, progress) => FixtureAnalyze(job, progress, fixtureDirectory, cancellation),
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze(fixtureDirectory, job, cancellation, progress),
             providers);
         workflow.Import(epubPath);
         workflow.Analyze();
@@ -155,8 +105,8 @@ public sealed class CastStateTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-assignment");
         BookWorkflow workflow = AnalyzedWorkflow(
-            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
-            new TtsProviderRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge",
+            new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
 
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], Aria);
@@ -171,7 +121,7 @@ public sealed class CastStateTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-readiness-empty");
         BookWorkflow workflow = AnalyzedWorkflow(
-            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge");
+            caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge");
 
         Assert.False(workflow.ReadSnapshot().Cast.Readiness.Complete);
         // Nothing is assigned, so no chunk can need a fallback yet: the two reserved rows are not
@@ -192,8 +142,8 @@ public sealed class CastStateTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-readiness-partial");
         BookWorkflow workflow = AnalyzedWorkflow(
-            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
-            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge",
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria);
 
@@ -216,8 +166,8 @@ public sealed class CastStateTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-readiness-complete");
         BookWorkflow workflow = AnalyzedWorkflow(
-            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
-            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge",
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         // Every role holds a distinct available voice: the two fallback rows hold the offline
         // voices reserved for them, and every character a distinct Edge voice.
@@ -236,8 +186,8 @@ public sealed class CastStateTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-fallback-voice-rule");
         BookWorkflow workflow = AnalyzedWorkflow(
-            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
-            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge",
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         CastRole female = FixedRole(workflow, CastRoleKind.FallbackFemale);
 
@@ -259,8 +209,8 @@ public sealed class CastStateTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-fallback-reserved");
         BookWorkflow workflow = AnalyzedWorkflow(
-            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
-            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge",
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
 
@@ -280,8 +230,8 @@ public sealed class CastStateTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-takeover");
         BookWorkflow workflow = AnalyzedWorkflow(
-            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
-            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge",
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         CastRole narrator = FixedRole(workflow, CastRoleKind.Narrator);
         CastRole tom = Role(workflow, "3");
@@ -308,8 +258,8 @@ public sealed class CastStateTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-conflict-defense");
         BookWorkflow workflow = AnalyzedWorkflow(
-            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
-            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge",
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
         workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria);
         // Defense probe: force the duplicate past the guard so the independent recheck shows.
@@ -338,11 +288,11 @@ public sealed class CastStateTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-outage");
         var scripted = new ScriptedCatalog(
-            new EdgeProvider(FixtureOptions("catalog-ok")),
-            new EdgeProvider(FixtureOptions("catalog-outage")),
-            new EdgeProvider(FixtureOptions("catalog-ok")));
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")),
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-outage")),
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
         BookWorkflow workflow = AnalyzedWorkflow(
-            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
+            caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge",
             new TtsProviderRegistry(scripted, ScriptedProviderDescriptions.OfflineCastingProvider()));
         workflow.RefreshCatalog(CancellationToken.None);
         AssignCompleteCast(
@@ -376,10 +326,10 @@ public sealed class CastStateTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-missing-voice");
         var scripted = new ScriptedCatalog(
-            new EdgeProvider(FixtureOptions("catalog-ok")),
-            new CatalogWithoutVoice("en-US-AriaNeural", new EdgeProvider(FixtureOptions("catalog-ok"))));
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")),
+            new CatalogWithoutVoice("en-US-AriaNeural", new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         BookWorkflow workflow = AnalyzedWorkflow(
-            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
+            caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge",
             new TtsProviderRegistry(scripted, ScriptedProviderDescriptions.OfflineCastingProvider()));
         workflow.RefreshCatalog(CancellationToken.None);
         workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria);
@@ -401,8 +351,8 @@ public sealed class CastStateTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-preference");
         BookWorkflow workflow = AnalyzedWorkflow(
-            caseDirectory, MergeEpub(caseDirectory), "booknlp_output_merge",
-            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+            caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge",
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         workflow.RefreshCatalog(CancellationToken.None);
 
         // Initial suggestions come straight from the referential evidence: he/him/his, she/her,
@@ -427,9 +377,9 @@ public sealed class CastStateTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"),
-            (job, cancellation, progress) => FixtureAnalyze(job, progress, "booknlp_output_merge", cancellation),
-            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
-        workflow.Import(MergeEpub(caseDirectory, "cast.epub"));
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
+        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"));
         workflow.Analyze();
         workflow.RefreshCatalog(CancellationToken.None);
         AssignCompleteCast(
@@ -439,7 +389,7 @@ public sealed class CastStateTests
             ("15", new VoiceReference("edge", "de-DE-KatjaNeural")));
         Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
 
-        workflow.Import(MergeEpub(caseDirectory, "cast-again.epub"));
+        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "cast-again.epub"));
 
         // The fresh conversion starts from an empty cast and no catalog, like the analysis state:
         // the four fixed rows remain and nothing holds a voice.

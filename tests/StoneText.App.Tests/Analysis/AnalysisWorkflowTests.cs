@@ -1,7 +1,5 @@
 using System.Text.Json;
-using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
-using StoneText.App.ProcessControl;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -34,36 +32,8 @@ public sealed partial class AnalysisWorkflowTests
     private static BookWorkflow NewWorkflow(string dataRoot)
     {
         string identity = Interlocked.Increment(ref _sequence).ToString("D32");
-        return new(dataRoot, () => identity, FixtureAnalyze);
-    }
-
-    /// <summary>
-    /// The production seam with the bundled worker swapped for the deterministic attribution
-    /// fixture worker: same client, same protocol, canned BookNLP output, no big model.
-    /// </summary>
-    private static AnalysisResult FixtureAnalyze(AnalysisJob job, CancellationToken cancellation, IProgress<WorkerProtocol.AnalysisProgress>? progress) =>
-        FixtureAnalyzeFrom("booknlp_output", job, cancellation, progress);
-
-    private static AnalysisResult FixtureAnalyzeFrom(
-        string cannedDirectory, AnalysisJob job, CancellationToken cancellation, IProgress<WorkerProtocol.AnalysisProgress>? progress)
-    {
-        (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
-        using var jobObject = JobObject.CreateKillOnClose();
-        var client = new BookNlpWorkerClient(jobObject);
-        client.Run(new WorkerRunOptions
-        {
-            PythonExecutable = python,
-            WorkerScript = Path.Combine(scripts, "attribution_worker.py"),
-            WorkingDirectory = Path.GetDirectoryName(job.InputFile)!,
-            ChildEnvironment = job.ChildEnvironment,
-            InputFile = job.InputFile,
-            OutputDirectory = Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "analysis", cannedDirectory),
-            ResultFile = job.ResultFile,
-            ModelsRoot = Path.GetDirectoryName(job.InputFile)!,
-            HandshakeTimeout = TimeSpan.FromSeconds(60),
-            TotalTimeout = TimeSpan.FromMinutes(5),
-        }, cancellation);
-        return AnalysisResult.FromJson(File.ReadAllText(job.ResultFile), job.ResultFile);
+        return new(dataRoot, () => identity,
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
     }
 
     private static BookWorkflow AnalyzedWorkflow(string caseDirectory)

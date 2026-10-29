@@ -1,6 +1,5 @@
 using StoneText.App.Edge;
 using StoneText.App.Speech;
-using StoneText.App.Tests.Edge;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -38,15 +37,6 @@ public sealed class CastingWorkflowTests
     private static CastingRowViewModel Row(CastingViewModel casting, string voiceId) =>
         casting.Rows.Single(row => row.VoiceId == voiceId);
 
-    /// <summary>Canned fixture operations finish in about a second; tight IPC budgets turn any
-    /// wedged worker into a fast typed failure naming the worker's own stderr instead of a hang.</summary>
-    private static EdgeProviderOptions FixtureOptions(string mode) =>
-        EdgeCatalogTests.Options(mode) with
-        {
-            HandshakeTimeout = TimeSpan.FromSeconds(20),
-            TotalTimeout = TimeSpan.FromSeconds(45),
-        };
-
     /// <summary>Waits for the real cancellable worker's partial output: an external process's
     /// progress has no in-process signal, so the deterministic observation is the file-system
     /// event itself, not a delay poll.</summary>
@@ -71,10 +61,10 @@ public sealed class CastingWorkflowTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-preview");
         var recording = new RecordingProvider(
-            catalog: new EdgeProvider(FixtureOptions("catalog-ok")),
-            synth: new EdgeProvider(FixtureOptions("synthesize-ok")));
+            catalog: new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")),
+            synth: new EdgeProvider(EdgeFixtureSupport.Options("synthesize-ok")));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, recording);
-        var player = new StubPlayer();
+        var player = new ScriptedPreviewPlayer();
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(recording), MarshalInline, player);
 
         await casting.RefreshAsync();
@@ -103,13 +93,13 @@ public sealed class CastingWorkflowTests
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-duel");
         // The first voice routes to a real cancellable worker; every other voice completes at once.
         var recording = new RecordingProvider(
-            catalog: new EdgeProvider(FixtureOptions("catalog-ok")),
+            catalog: new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")),
             synth: new VoiceRoutedSynthesis(
                 "en-US-AriaNeural",
-                firstVoice: new EdgeProvider(FixtureOptions("cancel-real")),
-                rest: new EdgeProvider(FixtureOptions("synthesize-ok"))));
+                firstVoice: new EdgeProvider(EdgeFixtureSupport.Options("cancel-real")),
+                rest: new EdgeProvider(EdgeFixtureSupport.Options("synthesize-ok"))));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, recording);
-        var player = new StubPlayer();
+        var player = new ScriptedPreviewPlayer();
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(recording), MarshalInline, player);
 
         await casting.RefreshAsync();
@@ -143,10 +133,10 @@ public sealed class CastingWorkflowTests
         // casting seam receives a genuinely late successful reply for a replaced preview.
         var gated = new GatedFirstSynthesis(
             gatedVoiceId: "en-US-AriaNeural",
-            catalog: new EdgeProvider(FixtureOptions("catalog-ok")),
-            synth: new EdgeProvider(FixtureOptions("synthesize-ok")));
+            catalog: new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")),
+            synth: new EdgeProvider(EdgeFixtureSupport.Options("synthesize-ok")));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, gated);
-        var player = new StubPlayer();
+        var player = new ScriptedPreviewPlayer();
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(gated), MarshalInline, player);
 
         await casting.RefreshAsync();
@@ -176,12 +166,12 @@ public sealed class CastingWorkflowTests
     public async Task A_saved_choice_the_catalog_dropped_or_marked_unusable_stays_selected_visible_and_blocked(string voiceId)
     {
         string caseDirectory = WorkPaths.NewCaseDirectory($"casting-retention-{voiceId}");
-        var provider = new EdgeProvider(FixtureOptions("catalog-ok"));
+        var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         // The narrator holds the choice before the picker ever refreshes; assignments are the
         // workflow's, so retention follows them.
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], new VoiceReference("edge", voiceId));
-        var player = new StubPlayer();
+        var player = new ScriptedPreviewPlayer();
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, player);
 
         await casting.RefreshAsync();
@@ -202,10 +192,10 @@ public sealed class CastingWorkflowTests
     public async Task A_refresh_outage_keeps_the_last_catalog_visible_and_never_marks_it()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-outage");
-        var player = new StubPlayer();
+        var player = new ScriptedPreviewPlayer();
         var switching = new SwitchingCatalog(
-            new EdgeProvider(FixtureOptions("catalog-ok")),
-            new EdgeProvider(FixtureOptions("catalog-outage")));
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")),
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-outage")));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, switching);
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(switching), MarshalInline, player);
         List<string> failures = [];
@@ -230,8 +220,8 @@ public sealed class CastingWorkflowTests
     public async Task A_first_fetch_outage_fails_visibly_with_no_catalog_to_keep()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-first-fetch-failure");
-        var player = new StubPlayer();
-        var provider = new EdgeProvider(FixtureOptions("catalog-outage"));
+        var player = new ScriptedPreviewPlayer();
+        var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-outage"));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, player);
         string? failure = null;
@@ -252,9 +242,9 @@ public sealed class CastingWorkflowTests
     public async Task The_picker_columns_carry_each_voice_once_in_its_gender_column()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-groups");
-        var provider = new EdgeProvider(FixtureOptions("catalog-ok"));
+        var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
-        var player = new StubPlayer();
+        var player = new ScriptedPreviewPlayer();
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, player);
 
         await casting.RefreshAsync();
@@ -295,26 +285,6 @@ public sealed class CastingWorkflowTests
 
     private static TtsSynthesisRequest RequestFor(GatedFirstSynthesis provider, CastingRowViewModel row) =>
         provider.Requests.Single(request => request.Voice == row.Reference);
-
-    /// <summary>The stub player bound at the playback seam: it records opens and closes and never touches media.</summary>
-    private sealed class StubPlayer : IPreviewPlayer
-    {
-        public List<string> OpenedPaths { get; } = [];
-
-        public int CloseCount { get; private set; }
-
-        public event Action<string>? OpenFailed;
-
-        public void FailOpen(string message) => OpenFailed?.Invoke(message);
-
-        public void Open(string path) => OpenedPaths.Add(path);
-
-        public void Play()
-        {
-        }
-
-        public void Close() => CloseCount++;
-    }
 
     /// <summary>Records every synthesis request at the casting seam, then runs the real provider.</summary>
     private sealed class RecordingProvider(ITtsProvider catalog, ITtsProvider synth) : ITtsProvider

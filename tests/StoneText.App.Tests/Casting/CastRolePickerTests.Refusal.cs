@@ -19,8 +19,8 @@ public sealed partial class CastRolePickerTests
     public async Task A_fallback_held_voice_is_struck_selectable_false_and_refused()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-fallback-held");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
         CastRoleRowViewModel fallback = RoleRow(casting, CastRoleKind.FallbackFemale);
         casting.SelectedRoleRow = fallback;
@@ -59,8 +59,8 @@ public sealed partial class CastRolePickerTests
     public async Task A_fallback_column_offers_only_the_matching_gender_offline_voice()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-fallback-column");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
 
         casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.FallbackFemale);
@@ -90,8 +90,8 @@ public sealed partial class CastRolePickerTests
     public async Task A_stale_row_blocked_by_a_newer_reservation_reports_the_guard_and_restores_the_selection()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-stale-row");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
         CastRoleRowViewModel character = RoleRow(casting, CastRoleKind.Character, "3");
         casting.SelectedRoleRow = character;
