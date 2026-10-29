@@ -33,9 +33,8 @@ public sealed partial class AnalysisWorkflowTests
         ImportResult import = workflow.Import(epub);
         workflow.SetChapterIncluded(import.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
         Chapter excluded = import.Chapters.Single(chapter => chapter.SpineIndex == 2);
-        workflow.SetChapterIncluded(excluded, false);
-        // The toggle publishes, so this later read already sees the exclusion.
-        Assert.DoesNotContain(excluded, workflow.ReadSnapshot().IncludedChapters);
+        BookSnapshot published = workflow.SetChapterIncluded(excluded, false);
+        Assert.DoesNotContain(excluded, published.IncludedChapters);
         workflow.Analyze();
 
         using JsonDocument input = JsonDocument.Parse(File.ReadAllText(seen!.InputFile));
