@@ -22,6 +22,7 @@ function Get-WorkerPinnedDownloads {
         # --- Pinned artifacts: name, URL, SHA-256. A mismatch is a hard failure. ---
         @{ name = 'python-3.12.10-embed-amd64.zip'; url = 'https://www.python.org/ftp/python/3.12.10/python-3.12.10-embed-amd64.zip'; sha256 = '4acbed6dd1c744b0376e3b1cf57ce906f9dc9e95e68824584c8099a63025a3c3' }
         @{ name = 'get-pip.py'; url = 'https://bootstrap.pypa.io/pip/get-pip.py'; sha256 = 'f4448a01e3ab2914c65f4ca59d4cacba6b2dbde19a483fbac46587f8bbaff424' }
+        @{ name = 'pip-26.2.2-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/3f/06/3e4420302363fbb71be3c7f35ce042f54bfca330e3e66b3a2e3c4cca579f/pip-26.2.2-py3-none-any.whl'; sha256 = 'fd7f4dfa8190e014013b9f08f3e973f4e4c26ffd179a204895533a7254813a70' }
         @{ name = 'en_core_web_sm-3.8.0-py3-none-any.whl'; url = 'https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl'; sha256 = '1932429db727d4bff3deed6b34cfc05df17794f4a52eeb26cf8928f7c1a0fb85' }
         @{ name = 'entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model'; url = 'http://people.ischool.berkeley.edu/~dbamman/booknlp_models/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model'; sha256 = 'c67654ac10b3b49371544ccaf8ed76d224f0d274d23f7f7ea09e74f173ddbe06' }
         @{ name = 'coref_google_bert_uncased_L-12_H-768_A-12-v1.0.model'; url = 'http://people.ischool.berkeley.edu/~dbamman/booknlp_models/coref_google_bert_uncased_L-12_H-768_A-12-v1.0.model'; sha256 = '9b301a05eff4573d34ad2672f310110b716801759470044b07d1979a0dbb50d8' }
@@ -190,7 +191,12 @@ function Install-WorkerBundle {
         Expand-Archive -Force (Join-Path $downloads 'python-3.12.10-embed-amd64.zip') $buildPythonDir
         # The build interpreter needs pip; the shipped runtimes keep the locked-down ._pth.
         Set-Content -Path (Join-Path $buildPythonDir 'python312._pth') -Value "python312.zip`n.`nLib\site-packages`nimport site" -Encoding ASCII
-        $bootstrap = Invoke-TreeProcess -FilePath $buildPython -ArgumentList (Join-Path $downloads 'get-pip.py') `
+        # get-pip bootstraps pip, and --no-index --find-links makes it install the pinned wheel
+        # instead of whatever PyPI serves today: pip writes every package RECORD, so an unpinned
+        # pip makes the committed manifest disagree with a rebuild on the next machine.
+        $bootstrap = Invoke-TreeProcess -FilePath $buildPython -ArgumentList @(
+            (Join-Path $downloads 'get-pip.py'),
+            '--no-index', '--find-links', $downloads, 'pip==26.2.2') `
             -WorkingDirectory $buildPythonDir -DeadlineSeconds 1800 `
             -StdoutFile (Join-Path $temp 'get-pip.out') -StderrFile (Join-Path $temp 'get-pip.err')
         if ($bootstrap.ExitCode -ne 0) { throw "pip bootstrap failed (exit $($bootstrap.ExitCode)): $($bootstrap.StdErr)" }
@@ -236,7 +242,7 @@ function Install-WorkerBundle {
         Set-Content -Path (Join-Path $repoDir 'refs/main') -Value $spec.commit -NoNewline -Encoding ASCII
         $snapshot = Join-Path $repoDir ("snapshots/" + $spec.commit)
         New-Item -ItemType Directory -Force -Path $snapshot | Out-Null
-        foreach ($fileName in $spec.files.Keys) {
+        foreach ($fileName in @($spec.files.Keys | Sort-Object)) {
             Copy-Item (Join-Path $downloads $spec.files[$fileName]) (Join-Path $snapshot $fileName)
         }
     }
@@ -319,7 +325,7 @@ function Install-WorkerBundle {
     }
     foreach ($spec in $hfSnapshotSpecs) {
         $repoDirName = "models--" + ($spec.repo -replace '/', '--')
-        foreach ($fileName in $spec.files.Keys) {
+        foreach ($fileName in @($spec.files.Keys | Sort-Object)) {
             $downloadName = $spec.files[$fileName]
             $productionPath = "models/huggingface/hub/$repoDirName/snapshots/$($spec.commit)/$fileName"
             $productionFile = Join-Path (Join-Path (Join-Path (Join-Path $models 'huggingface/hub') $repoDirName) "snapshots/$($spec.commit)") $fileName
