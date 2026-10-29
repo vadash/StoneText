@@ -123,14 +123,6 @@ internal sealed record CastSnapshot(
     public bool HeldByOther(VoiceReference voice, CastRole forRole) =>
         RoleStates.Any(state => state.Role.RoleKey != forRole.RoleKey
             && state.Assignment?.Voice == voice);
-
-    /// <summary>
-    /// The fallback role that holds the voice, or null when no fallback role other than the
-    /// given one does. A fallback voice is reserved for its row, so it can never be assigned to
-    /// an ordinary role.
-    /// </summary>
-    public CastRole? FallbackOwnerOf(VoiceReference voice, CastRole forRole) =>
-        VoiceAssignability.FallbackOwnerOf(RoleStates, voice, forRole);
 }
 
 /// <summary>

@@ -64,6 +64,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private string _readinessText = "";
     private string _autoCastCountText = "";
     private string _autoCastBlockedText = "";
+    private string _assignmentProblemText = "";
     private string _pickerTitle = "";
     private IReadOnlyList<CastingPickColumnViewModel> _pickerColumns = [];
     private CancellationTokenSource? _previewCancellation;
@@ -156,6 +157,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             _selectedRoleRow = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
             PickerTitle = value is null ? "" : $"Assign a voice — {value.DisplayName}";
+            AssignmentProblemText = "";
             RebuildPickerColumns();
         }
     }
@@ -163,9 +165,10 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// <summary>
     /// The view's single picker selection, bound TwoWay to SelectedItem: WPF owns exclusivity.
     /// Setting it assigns the voice to the active role through the workflow, so a voice an
-    /// ordinary role holds is taken from that role. An unavailable voice and a voice a fallback
-    /// row holds are refused, and deselection is not unassignment, so the selection falls back to
-    /// the role's current choice in those cases.
+    /// ordinary role holds is taken from that role. A voice the shared answer refuses, an
+    /// unavailable voice, and a take the guard refuses change nothing: the refusal reason reaches
+    /// <see cref="AssignmentProblemText"/>, and because deselection is not unassignment the
+    /// selection falls back to the role's current choice.
     /// </summary>
     public CastingRowViewModel? SelectedRow
     {
@@ -180,7 +183,13 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 RestoreSelection();
                 return;
             }
-            if (value is null || _selectedRoleRow is null || !value.IsSelectable)
+            if (value is not null && !value.IsSelectable)
+            {
+                AssignmentProblemText = value.RefusalReason ?? "";
+                RestoreSelection();
+                return;
+            }
+            if (value is null || _selectedRoleRow is null)
             {
                 RestoreSelection();
                 return;
@@ -262,26 +271,38 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// <summary>
     /// Takes the voice for the role through the workflow, which moves it from an automatic holder
     /// and leaves a manual holder visibly unassigned. The workflow's fallback reservation and its
-    /// role check are the only refusals; a refused take changes nothing.
+    /// role check are the only refusals. A refused take changes nothing and reports its reason in
+    /// <see cref="AssignmentProblemText"/>; a successful take clears the previous reason.
     /// </summary>
     private bool TryAssign(CastRole role, VoiceReference voice)
     {
         try
         {
             _workflow.AssignVoice(role, voice);
+            AssignmentProblemText = "";
             return true;
         }
-        catch (ArgumentException)
+        catch (ArgumentException refusal)
         {
+            AssignmentProblemText = refusal.Message;
             return false;
         }
     }
 
-    /// <summary>Takes a picker row's voice for the active role, from the row's own select action.</summary>
+    /// <summary>
+    /// Takes a picker row's voice for the active role, from the row's own select action. A row
+    /// that somehow lost selectability reports the same shared refusal reason the selection
+    /// setter does, instead of returning silently.
+    /// </summary>
     private void AssignToActiveRole(CastingRowViewModel row)
     {
-        if (_selectedRoleRow is null || !IsEditable || !row.IsSelectable)
+        if (_selectedRoleRow is null || !IsEditable)
             return;
+        if (!row.IsSelectable)
+        {
+            AssignmentProblemText = row.RefusalReason ?? "";
+            return;
+        }
         if (!TryAssign(_selectedRoleRow.Role, row.Reference))
             return;
         _selectedRow = row;
@@ -336,6 +357,23 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             if (_pickerTitle == value) return;
             _pickerTitle = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PickerTitle)));
+        }
+    }
+
+    /// <summary>
+    /// The user-visible reason the last take left the cast unchanged, empty when nothing was
+    /// refused. A take refused for a known reason carries the shared assignability answer's
+    /// text, and a take the workflow refuses carries the guard's exception text, so a refused
+    /// row never reverts silently.
+    /// </summary>
+    public string AssignmentProblemText
+    {
+        get => _assignmentProblemText;
+        private set
+        {
+            if (_assignmentProblemText == value) return;
+            _assignmentProblemText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AssignmentProblemText)));
         }
     }
 

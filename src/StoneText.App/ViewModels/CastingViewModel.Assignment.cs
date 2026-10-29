@@ -124,19 +124,25 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Mirrors holding from one snapshot: struck when any other role holds the voice, refused
-    /// only when the holder is a fallback row.
+    /// Mirrors one snapshot's assignability onto a row: the shared answer supplies the refusal
+    /// reason, which decides selectability, and the hold flag supplies the strike, whatever the
+    /// holder's provenance.
     /// </summary>
-    private static void SyncHoldFlags(CastingRowViewModel row, CastSnapshot snapshot, CastRole? activeRole)
+    private void SyncHoldFlags(CastingRowViewModel row, CastSnapshot snapshot, CastRole? activeRole)
     {
         if (activeRole is null)
         {
             row.IsHeldByOther = false;
-            row.IsFallbackVoiceOfOther = false;
+            row.RefusalReason = null;
             return;
         }
-        row.IsFallbackVoiceOfOther = snapshot.FallbackOwnerOf(row.Reference, activeRole) is not null;
         row.IsHeldByOther = snapshot.HeldByOther(row.Reference, activeRole);
+        row.RefusalReason = VoiceAssignability.Refusal(
+            activeRole,
+            row.Reference,
+            snapshot.RoleStates,
+            snapshot.Catalog,
+            _providers)?.Reason;
     }
 
     /// <summary>The column a voice of this provider and gender belongs to, or null when none does.</summary>

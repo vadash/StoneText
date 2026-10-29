@@ -5,10 +5,11 @@ namespace StoneText.App.ViewModels;
 
 /// <summary>
 /// One voice row of the picker: the normalized catalog voice with its accent, availability with
-/// a problem reason, and the strike state the view reads. A voice another role holds reads
-/// crossed out, but only a voice a fallback row holds is refused: taking an ordinary role's
-/// voice is how the user moves a voice from one role to another, while a fallback voice belongs
-/// to its reservation. The row carries no casting policy; it mirrors one cast snapshot.
+/// a problem reason, and the strike state the view reads. Availability is a catalog display fact
+/// about whether the voice still exists. Whether the voice may go to the active role is not the
+/// row's decision: <see cref="RefusalReason"/> carries the shared assignability answer, so a row
+/// cannot look assignable and then revert after the click. The row carries no casting policy; it
+/// mirrors one cast snapshot.
 /// </summary>
 internal sealed class CastingRowViewModel(
     VoiceReference reference,
@@ -23,7 +24,7 @@ internal sealed class CastingRowViewModel(
     Func<bool> canSelect) : INotifyPropertyChanged
 {
     private bool _isHeldByOther;
-    private bool _isFallbackVoiceOfOther;
+    private string? _refusalReason;
     private bool _isCurrentChoice;
 
     /// <summary>The provider-qualified identity; display names and labels are never identity.</summary>
@@ -54,11 +55,11 @@ internal sealed class CastingRowViewModel(
     public string ProblemText => problemReason ?? "";
 
     /// <summary>
-    /// Whether the assignment target may take this voice: available, and not a voice a fallback
-    /// row holds. A voice an ordinary role holds stays selectable, because selecting it takes the
-    /// voice from that role.
+    /// Whether the assignment target may take this voice: the catalog still carries it and the
+    /// shared assignability answer has no refusal for it. A voice an ordinary role holds stays
+    /// selectable, because selecting it takes the voice from that role.
     /// </summary>
-    public bool IsSelectable => IsAvailable && !IsFallbackVoiceOfOther;
+    public bool IsSelectable => IsAvailable && RefusalReason is null;
 
     /// <summary>
     /// True when any other role holds this voice, whatever the provenance of that hold; the row
@@ -75,15 +76,19 @@ internal sealed class CastingRowViewModel(
         }
     }
 
-    /// <summary>True when a fallback row holds this voice, which makes the reservation refuse the take.</summary>
-    public bool IsFallbackVoiceOfOther
+    /// <summary>
+    /// The shared assignability answer's user-visible reason this voice may not go to the active
+    /// role, or null when it may. The row holds no policy of its own: the value is the same answer
+    /// the assignment guard throws, which is why the row is selectable exactly when it is null.
+    /// </summary>
+    public string? RefusalReason
     {
-        get => _isFallbackVoiceOfOther;
+        get => _refusalReason;
         set
         {
-            if (_isFallbackVoiceOfOther == value) return;
-            _isFallbackVoiceOfOther = value;
-            RaiseChanged(nameof(IsFallbackVoiceOfOther));
+            if (_refusalReason == value) return;
+            _refusalReason = value;
+            RaiseChanged(nameof(RefusalReason));
             RaiseChanged(nameof(IsSelectable));
         }
     }

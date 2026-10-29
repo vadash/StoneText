@@ -31,9 +31,10 @@
                 <Style TargetType="Label">
                     <Style.Triggers>
                         <!-- An unavailable voice takes no mouse or keyboard interaction; Play
-                             stays disabled with it. Reserved-but-available voices stay
-                             interactive: they remain visible and previewable, only their select
-                             control is disabled. -->
+                             stays disabled with it. A row the shared answer refuses stays
+                             interactive: it stays visible and previewable, and only its select
+                             control is disabled, so the refusal is a visible state rather than a
+                             click that reverts. -->
                         <DataTrigger Binding="{Binding IsAvailable}" Value="False">
                             <Setter Property="Focusable" Value="False" />
                             <Setter Property="IsHitTestVisible" Value="False" />
@@ -86,13 +87,17 @@
     <!-- The four-column picker, bound to the CastingViewModel as its DataContext. The accent
          filter governs the offered rows only, which is the view model's concern. -->
     <DataTemplate x:Key="VoicePicker">
-        <ItemsControl ItemsSource="{Binding PickerColumns}" IsEnabled="{Binding IsEditable}"
-                      ItemTemplate="{StaticResource VoicePickerColumn}">
-            <ItemsControl.ItemsPanel>
-                <ItemsPanelTemplate>
-                    <UniformGrid Columns="4" />
-                </ItemsPanelTemplate>
-            </ItemsControl.ItemsPanel>
-        </ItemsControl>
+        <StackPanel>
+            <ItemsControl ItemsSource="{Binding PickerColumns}" IsEnabled="{Binding IsEditable}"
+                          ItemTemplate="{StaticResource VoicePickerColumn}">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <UniformGrid Columns="4" />
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+            <TextBlock Text="{Binding AssignmentProblemText}" TextWrapping="Wrap" Margin="2,4,2,0"
+                       AutomationProperties.AutomationId="CastingAssignmentProblem" />
+        </StackPanel>
     </DataTemplate>
 </ResourceDictionary>

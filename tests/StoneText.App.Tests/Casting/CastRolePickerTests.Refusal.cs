@@ -1,0 +1,119 @@
+using StoneText.App.Edge;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Casting;
+
+/// <summary>
+/// The refusal half of the role picker: a fallback reservation and a fallback row's voice rule
+/// disable the row from the shared assignability answer, and a refusal that still happens — the
+/// workflow moved under the built rows — reports the guard's reason instead of silently reverting.
+/// </summary>
+public sealed partial class CastRolePickerTests
+{
+    [Fact]
+    public async Task A_fallback_held_voice_is_struck_selectable_false_and_refused()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-fallback-held");
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        await casting.RefreshAsync();
+        CastRoleRowViewModel fallback = RoleRow(casting, CastRoleKind.FallbackFemale);
+        casting.SelectedRoleRow = fallback;
+        casting.SelectedRow = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
+        Assert.Equal(
+            new VoiceReference("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice),
+            workflow.ReadSnapshot().Cast.StateOf(fallback.Role)?.Assignment!.Voice);
+
+        casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.Character, "3");
+        CastingRowViewModel reserved = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
+        Assert.True(reserved.IsHeldByOther);
+        Assert.Contains(
+            "reserved as the Edge fallback female fallback",
+            reserved.RefusalReason,
+            StringComparison.Ordinal);
+        Assert.False(reserved.IsSelectable);
+        Assert.False(reserved.SelectCommand.CanExecute(null));
+
+        casting.SelectedRow = reserved;
+
+        // The reservation refuses the take and says why: the reason reaches the picker, the
+        // character stays empty, the fallback row keeps its voice, and the selection falls back
+        // to the character's own (absent) choice.
+        Assert.Contains(
+            "reserved as the Edge fallback female fallback",
+            casting.AssignmentProblemText,
+            StringComparison.Ordinal);
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(RoleRow(casting, CastRoleKind.Character, "3").Role)?.Assignment);
+        Assert.Equal(
+            new VoiceReference("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice),
+            workflow.ReadSnapshot().Cast.StateOf(fallback.Role)?.Assignment!.Voice);
+        Assert.NotSame(reserved, casting.SelectedRow);
+    }
+
+    [Fact]
+    public async Task A_fallback_column_offers_only_the_matching_gender_offline_voice()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-fallback-column");
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        await casting.RefreshAsync();
+
+        casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.FallbackFemale);
+
+        // The shared answer refuses every voice the fallback row cannot hold, so the row is
+        // disabled instead of clickable-then-reverted.
+        CastingRowViewModel edge = Row(casting, "en-US-AriaNeural");
+        Assert.False(edge.IsSelectable);
+        Assert.False(edge.SelectCommand.CanExecute(null));
+        CastingRowViewModel wrongGender = Row(casting, ScriptedProviderDescriptions.MaleFallbackVoice);
+        Assert.False(wrongGender.IsSelectable);
+        Assert.False(wrongGender.SelectCommand.CanExecute(null));
+        CastingRowViewModel matched = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
+        Assert.True(matched.IsSelectable);
+        Assert.True(matched.SelectCommand.CanExecute(null));
+
+        casting.SelectedRow = matched;
+
+        Assert.Equal(
+            new VoiceReference("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice),
+            workflow.ReadSnapshot().Cast.StateOf(RoleRow(casting, CastRoleKind.FallbackFemale).Role)?.Assignment!.Voice);
+        Assert.Same(matched, casting.SelectedRow);
+        Assert.Equal("", casting.AssignmentProblemText);
+    }
+
+    [Fact]
+    public async Task A_stale_row_blocked_by_a_newer_reservation_reports_the_guard_and_restores_the_selection()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-stale-row");
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))));
+        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(FixtureOptions("catalog-ok"))), MarshalInline, new NeverPlayer());
+        await casting.RefreshAsync();
+        CastRoleRowViewModel character = RoleRow(casting, CastRoleKind.Character, "3");
+        casting.SelectedRoleRow = character;
+        CastingRowViewModel stale = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
+        Assert.True(stale.IsSelectable);
+
+        // The workflow moves under the built rows, so the row still looks assignable while the
+        // guard already refuses it.
+        workflow.AssignVoice(
+            RoleRow(casting, CastRoleKind.FallbackFemale).Role,
+            new VoiceReference("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice));
+
+        casting.SelectedRow = stale;
+
+        Assert.Contains(
+            "reserved as the Edge fallback female fallback",
+            casting.AssignmentProblemText,
+            StringComparison.Ordinal);
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(character.Role)?.Assignment);
+        Assert.Equal(
+            new VoiceReference("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice),
+            workflow.ReadSnapshot().Cast.StateOf(RoleRow(casting, CastRoleKind.FallbackFemale).Role)?.Assignment!.Voice);
+        Assert.Null(casting.SelectedRow);
+    }
+}
