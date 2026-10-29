@@ -46,6 +46,5 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
 #                    Wait-CastingModalClosed, Wait-ReadinessText, Set-RolePreference
 # WorkerFixture.ps1  Set-FixtureMode, Get-FixtureCatalogLogPath, Reset-FixtureCatalogLog,
 #                    Read-FixtureCatalogLog, Wait-CastingRefreshObserved, Invoke-EdgeCatalogProbe
-# Providers.ps1      Get-SmokeSynthesisPlanMasks, Invoke-SmokeBoundedTool,
-#                    Invoke-SmokePttsVersionProbe, Get-SmokeChildObservation,
-#                    Get-SmokeOpusPartProbe
+# Providers.ps1      Invoke-SmokeBoundedTool, Invoke-SmokePttsVersionProbe,
+#                    Get-SmokeChildObservation, Get-SmokeOpusPartProbe

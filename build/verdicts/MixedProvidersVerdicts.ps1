@@ -7,13 +7,12 @@
 # fixture Edge worker and the unknown speaker and one character speak through the local Phonon
 # runtime, then converted and exported. The verdict re-encodes only what a seam cannot see: the
 # staged ptts reports the pinned version line with every catalogued tensor present, the committed
-# chunk set holds both providers and both native containers, each exported Ogg Opus part decodes
-# and measures the sum of its member chunks within the export's own tolerance, the observed
-# speech and export children ran at the low scheduling class under the planned affinity, and the
-# run states that it never exercised the network. Chunk audio bytes, the export graph's own
-# correctness, and the child launch plan belong to the audio and workflow seams
-# (OpusPartEncoderTests, ExportRealAudioWorkflowTests, ToolProcessPriorityTests) and are not
-# restated here.
+# chunk set holds both providers and both native containers, every exported part decodes to
+# non-empty audio, the observed speech and export children ran at the low scheduling class while
+# the host did not, and the run states that it never exercised the network. The child launch
+# plan, the export graph's member-duration arithmetic and the Ogg Opus format constants belong to
+# ChildLaunchPlanTests, ExportRealAudioWorkflowTests, OpusPartEncoderTests and OutputPolicyTests,
+# so the verdict does not restate them.
 function Invoke-MixedProvidersVerdict {
     param($Evidence, $Failed)
     $steps = $Evidence.steps
@@ -136,9 +135,7 @@ function Invoke-MixedProvidersVerdict {
         -Condition (@($containers | Where-Object { $_ -eq 'mp3' }).Count -eq 1 -and
         @($containers | Where-Object { $_ -eq 'wav' }).Count -eq 1)
 
-    # ---- Every exported part decodes and measures the sum of its member chunks. ----
-    $chunkById = @{}
-    foreach ($chunk in $chunkList) { $chunkById[[string]$chunk.chunkId] = $chunk }
+    # ---- Every exported part decodes to non-empty audio. ----
     $partList = @()
     if ($null -ne $export) { $partList = @($export.parts) }
     Add-VerdictFailure -Failed $Failed -Name 'export.bookFolderPresent' `
@@ -150,26 +147,10 @@ function Invoke-MixedProvidersVerdict {
         $fileName = [string]$part.fileName
         Add-VerdictFailure -Failed $Failed -Name ('export.part.' + $fileName + '.probe') -Condition (
             [bool]$part.probeOk -and
-            [string]$part.codec -eq 'opus' -and
-            [string]$part.container -match 'ogg' -and
-            [int]$part.channels -eq 1 -and
-            [int]$part.sampleRate -eq 48000 -and
             [double]$part.durationSeconds -gt 0)
-        $memberIds = @($part.memberChunkIds | ForEach-Object { [string]$_ })
-        $memberSeconds = 0.0
-        $membersKnown = $memberIds.Count -gt 0
-        foreach ($memberId in $memberIds) {
-            if (-not $chunkById.ContainsKey($memberId)) { $membersKnown = $false; continue }
-            $memberSeconds += [double]$chunkById[$memberId].durationSeconds
-        }
-        $tolerance = [Math]::Max(0.25, $memberSeconds * 0.01)
-        Add-VerdictFailure -Failed $Failed -Name ('export.part.' + $fileName + '.durationSum') -Condition (
-            $membersKnown -and
-            $memberSeconds -gt 0 -and
-            [Math]::Abs([double]$part.durationSeconds - $memberSeconds) -le $tolerance)
     }
 
-    # ---- The children ran at the low class under the planned affinity, and the host did not. ----
+    # ---- The observed children ran at the low class, and the host did not. ----
     $observed = @()
     if ($null -ne $children) { $observed = @($children.observed) }
     $speech = @($observed | Where-Object { @('ptts', 'edge-worker') -contains [string]$_.role })
@@ -189,9 +170,4 @@ function Invoke-MixedProvidersVerdict {
         -not [string]::IsNullOrWhiteSpace([string]$children.hostPriorityClass) -and
         [string]$children.hostPriorityClass -ne 'BelowNormal' -and
         [string]$children.appPriorityClass -ne 'BelowNormal')
-    $plannedMasks = @()
-    if ($null -ne $children) { $plannedMasks = @($children.plannedMasks | ForEach-Object { [long]$_ }) }
-    Add-VerdictFailure -Failed $Failed -Name 'children.affinity' `
-        -Condition ($plannedMasks.Count -ge 1 -and
-        @($phonon | Where-Object { $plannedMasks -notcontains [long]$_.affinityMask }).Count -eq 0)
 }

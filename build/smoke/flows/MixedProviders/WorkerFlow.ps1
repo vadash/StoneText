@@ -305,20 +305,15 @@ function Invoke-MixedProvidersWorkerFlow {
             parts             = @($probedParts)
         })
 
-    # ---- The children the conversion started, and the plan they were launched with. ----
+    # ---- The children the conversion started. ----
     $hostPriorityClass = ''
     try { $hostPriorityClass = [string](Get-Process -Id $PID).PriorityClass } catch { $hostPriorityClass = '' }
     $appPriorityClass = ''
     try { $appPriorityClass = [string](Get-Process -Id ([int]$job.ProcessId)).PriorityClass } catch { $appPriorityClass = '' }
-    # The plan probe hands back its mask list as one object, so a pipeline flattens it; wrapping
-    # the call in @() would record the list inside another array.
-    $plan = Get-SmokeSynthesisPlanMasks -AppDir $appDir
-    $plannedMasks = @($plan | ForEach-Object { [long]$_ })
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
             step              = 'children'
             hostPriorityClass = $hostPriorityClass
             appPriorityClass  = $appPriorityClass
-            plannedMasks      = @($plannedMasks)
             observed          = @($childSeen.Values | Sort-Object -Property pid)
         })
 

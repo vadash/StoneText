@@ -1,93 +1,14 @@
 <#
 .SYNOPSIS
     Provider observations for scenarios that run more than one speech provider: the staged
-    runtime's own version line, the child launch plan, the scheduling class and affinity of the
-    children a conversion starts, and one exported part's format facts.
+    runtime's own version line, the scheduling class and affinity of the children a conversion
+    starts, and one exported part's format facts.
 
 .DESCRIPTION
     Every probe here reads the running system or a staged file; none of them decides whether a
     run passed. A probe returns plain data, the scenario records it as an evidence step, and the
     scenario's pure verdict judges it.
 #>
-
-# The application plans local synthesis children from the machine's physical-core topology: one
-# child per core, core zero left to the UI, and each child pinned to the sibling mask of its core.
-# This type reads the same processor relation the application reads, so Get-SmokeSynthesisPlanMasks
-# derives the expected masks from this machine's live cores under that same core-0-free rule.
-if (-not ('StoneTextSmoke.TopologyNative' -as [type])) {
-    Add-Type -TypeDefinition @'
-using System;
-using System.Collections.Generic;
-using System.Runtime.InteropServices;
-
-namespace StoneTextSmoke
-{
-    public static class TopologyNative
-    {
-        private const int RelationProcessorCore = 0;
-
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool GetLogicalProcessorInformationEx(int relationshipType, IntPtr buffer, ref uint length);
-
-        public static long[] CoreMasks()
-        {
-            uint length = 0;
-            GetLogicalProcessorInformationEx(RelationProcessorCore, IntPtr.Zero, ref length);
-            if (length == 0) { return Array.Empty<long>(); }
-            IntPtr buffer = Marshal.AllocHGlobal((int)length);
-            try
-            {
-                if (!GetLogicalProcessorInformationEx(RelationProcessorCore, buffer, ref length))
-                {
-                    return Array.Empty<long>();
-                }
-                var masks = new List<long>();
-                int offset = 0;
-                while (offset + 8 <= length)
-                {
-                    int size = Marshal.ReadInt32(buffer, offset + 4);
-                    if (size <= 0) { break; }
-                    int groupCount = Marshal.ReadInt16(buffer, offset + 30);
-                    int groupOffset = offset + 32;
-                    for (int group = 0; group < groupCount; group++)
-                    {
-                        long mask = Marshal.ReadInt64(buffer, groupOffset);
-                        int groupNumber = Marshal.ReadInt16(buffer, groupOffset + 8);
-                        if (groupNumber == 0 && mask != 0) { masks.Add(mask); }
-                        groupOffset += 16;
-                    }
-                    offset += size;
-                }
-                masks.Sort();
-                return masks.ToArray();
-            }
-            finally { Marshal.FreeHGlobal(buffer); }
-        }
-    }
-}
-'@
-}
-
-function Get-SmokeSynthesisPlanMasks {
-    # The affinity masks the application's launch plan hands its local synthesis children, in
-    # plan order: core zero stays free (a single-core machine keeps its only core), and the
-    # configured Phonon concurrency caps the width.
-    param([string]$AppDir)
-    $width = 1
-    $configPath = Join-Path $AppDir 'config.json'
-    if (Test-Path -LiteralPath $configPath) {
-        $config = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
-        if ($null -ne $config.phonon -and [int]$config.phonon.concurrency -gt 0) {
-            $width = [int]$config.phonon.concurrency
-        }
-    }
-    $cores = @([StoneTextSmoke.TopologyNative]::CoreMasks())
-    if ($cores.Count -eq 0) { return , @() }
-    $candidates = if ($cores.Count -gt 1) { @($cores | Select-Object -Skip 1) } else { @($cores) }
-    $count = [Math]::Min($width, $candidates.Count)
-    $masks = @(for ($index = 0; $index -lt $count; $index++) { [long]$candidates[$index] })
-    return , $masks
-}
 
 function Invoke-SmokeBoundedTool {
     # One child under a finite deadline; a probe that hangs is a failed probe, not a hung smoke.
@@ -237,8 +158,8 @@ function Get-SmokeChildObservation {
 }
 
 function Get-SmokeOpusPartProbe {
-    # One exported part decoded by the bundled FFprobe: format identity and measured duration, so
-    # the verdict can compare it with the durations of the chunks the part was assembled from.
+    # One exported part decoded by the bundled FFprobe: probe success and measured duration, which
+    # the verdict reads to prove the part decodes to non-empty audio.
     param([Parameter(Mandatory)] [string]$AppDir, [Parameter(Mandatory)] [string]$PartPath)
     $ffprobePath = Join-Path $AppDir 'runtime/ffmpeg/ffprobe.exe'
     $probe = [ordered]@{
