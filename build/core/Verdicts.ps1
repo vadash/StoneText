@@ -22,7 +22,7 @@
 
     Every failed criterion is listed as `<step>.<field>` for direct evidence checks; a
     derived comparison names the step/fields it reads (for example
-    `review-edits.merge.countSumPreserved`). All failures are collected; nothing is
+    `review-edits.merge.rowCountReduced`). All failures are collected; nothing is
     short-circuited.
 
     Committed samples live under build/smoke/samples: Invoke-VerdictSuite replays them, the
