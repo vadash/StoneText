@@ -122,7 +122,7 @@ public sealed partial class BookWorkflow
             if (run is null)
             {
                 SetConversionPhase(
-                    ConversionPhase.Exporting, ConversionStage.Export, StageLabel(ConversionStage.Export), failure: null);
+                    ConversionPhase.Exporting, ConversionStage.Export, failure: null);
                 progress?.Report(new ConversionProgress(
                     "exporting", chunks.Count, chunks.Count, 0, plan.TotalParts));
             }
@@ -149,7 +149,7 @@ public sealed partial class BookWorkflow
                 if (synthesisError is null)
                 {
                     SetConversionPhase(
-                        ConversionPhase.Exporting, ConversionStage.Export, StageLabel(ConversionStage.Export), failure: null);
+                        ConversionPhase.Exporting, ConversionStage.Export, failure: null);
                     progress?.Report(new ConversionProgress(
                         "exporting", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
                 }
@@ -179,12 +179,12 @@ public sealed partial class BookWorkflow
             runCancellation.Token.ThrowIfCancellationRequested();
             UpdateConversion(status => status with { CompletedChunks = chunks.Count, CompletedParts = export.CompletedParts });
             SetConversionPhase(
-                ConversionPhase.Finalizing, ConversionStage.Finalize, StageLabel(ConversionStage.Finalize), failure: null);
+                ConversionPhase.Finalizing, ConversionStage.Finalize, failure: null);
             progress?.Report(new ConversionProgress(
                 "finalizing", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
             ConversionFinalization.Run(snapshot, plan, _workspace.BooksParent, recovery);
             SetConversionPhase(
-                ConversionPhase.Finalized, ConversionStage.Finalize, "finalized", failure: null);
+                ConversionPhase.Finalized, ConversionStage.Finalize, failure: null);
             progress?.Report(new ConversionProgress(
                 "finalized", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
 
@@ -192,7 +192,7 @@ public sealed partial class BookWorkflow
             // delete that stopped midway would only leave residue. Started deletion runs to its
             // end, so the book either completes or names exactly why it could not.
             SetConversionPhase(
-                ConversionPhase.Cleaning, ConversionStage.Cleanup, "cleaning", failure: null);
+                ConversionPhase.Cleaning, ConversionStage.Cleanup, failure: null);
             progress?.Report(new ConversionProgress(
                 "cleaning", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
             try
@@ -224,7 +224,6 @@ public sealed partial class BookWorkflow
             {
                 Phase = ConversionPhase.Completed,
                 Stage = null,
-                StageLabel = "completed",
                 Failure = null,
             };
             ResetBookStateCore();
@@ -251,7 +250,6 @@ public sealed partial class BookWorkflow
             {
                 Phase = ConversionPhase.Synthesizing,
                 Stage = ConversionStage.Synthesis,
-                StageLabel = StageLabel(ConversionStage.Synthesis),
                 EffectiveConcurrency = effectiveConcurrency,
                 ConcurrencyCapped = concurrencyCapped,
                 CompletedChunks = _conversionStatus.CompletedChunks + 1,
@@ -283,9 +281,6 @@ public sealed partial class BookWorkflow
                 Stage = synthesisSettled && completed < _conversionStatus.TotalParts
                     ? ConversionStage.Export
                     : _conversionStatus.Stage,
-                StageLabel = synthesisSettled && completed < _conversionStatus.TotalParts
-                    ? StageLabel(ConversionStage.Export)
-                    : _conversionStatus.StageLabel,
             };
             _conversionStatus = status;
         }
@@ -302,17 +297,15 @@ public sealed partial class BookWorkflow
     {
         if (failure.Stage == ConversionStage.Cleanup)
         {
-            SetConversionPhase(
-                ConversionPhase.CleanupPending, failure.Stage, "cleanup pending", ToFailure(failure));
+            SetConversionPhase(ConversionPhase.CleanupPending, failure.Stage, ToFailure(failure));
             return;
         }
-        SetConversionPhase(ConversionPhase.Failed, failure.Stage, "failed", ToFailure(failure));
+        SetConversionPhase(ConversionPhase.Failed, failure.Stage, ToFailure(failure));
     }
 
     private static ConversionFailure ToFailure(ConversionFailedException failure) =>
         new(
             failure.Stage,
-            StageLabel(failure.Stage),
             failure.ChunkIndex,
             failure.ChunkId,
             failure.Role,
@@ -320,23 +313,12 @@ public sealed partial class BookWorkflow
             failure.ChapterSpineIndex,
             failure.PartFileName);
 
-    private static string StageLabel(ConversionStage stage) => stage switch
-    {
-        ConversionStage.Chunking => "chunking text",
-        ConversionStage.Checkpoint => "writing the conversion checkpoint",
-        ConversionStage.Export => "exporting chapter parts",
-        ConversionStage.Finalize => "finalizing the book",
-        ConversionStage.Cleanup => "cleanup",
-        _ => "synthesizing speech",
-    };
-
     private void SetConversionStage(
         ConversionStage stage, int effectiveConcurrency, bool concurrencyCapped, int completed, int total) =>
         UpdateConversion(status => status with
         {
             Phase = ConversionPhase.Synthesizing,
             Stage = stage,
-            StageLabel = StageLabel(stage),
             EffectiveConcurrency = effectiveConcurrency,
             ConcurrencyCapped = concurrencyCapped,
             CompletedChunks = completed,
@@ -345,12 +327,11 @@ public sealed partial class BookWorkflow
         });
 
     private void SetConversionPhase(
-        ConversionPhase phase, ConversionStage? stage, string stageLabel, ConversionFailure? failure) =>
+        ConversionPhase phase, ConversionStage? stage, ConversionFailure? failure) =>
         UpdateConversion(status => status with
         {
             Phase = phase,
             Stage = stage,
-            StageLabel = stageLabel,
             Failure = failure,
         });
 

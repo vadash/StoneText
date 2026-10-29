@@ -354,7 +354,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             ReviewRows.Clear();
             Casting.ResetForNewImport();
         }
-        ConversionStageText = StageTextFor(status, book.ConversionCheckpointed);
+        ConversionStageText = status.StageText;
         ConversionFailureText = status.Failure is { } failure
             ? FailureTextFor(failure)
             : _conversionFailureOverride;
@@ -368,90 +368,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
     }
 
-    /// <summary>
-    /// The stage line the screen renders. A run that reached its fallback voices appends how many
-    /// chunks they voiced and which roles, so the substitution is never silent; the suffix is
-    /// empty for a run that needed none and the line stays exactly as it was.
-    /// </summary>
-    private static string StageTextFor(ConversionStatus status, bool checkpointed) =>
-        StageTextCoreFor(status, checkpointed) + FallbackTextFor(status);
-
-    /// <summary>
-    /// Names the fallback share and the roles behind it, because a substituted voice changes what
-    /// the listener hears and the run is the only place that fact exists.
-    /// </summary>
-    private static string FallbackTextFor(ConversionStatus status)
-    {
-        if (status.FallbackChunks == 0)
-            return "";
-        string roles = string.Join(", ", status.FallbackRoles);
-        return status.FallbackChunks == 1
-            ? $" 1 chunk was voiced by its role's fallback voice ({roles})."
-            : $" {status.FallbackChunks} chunks were voiced by their roles' fallback voices ({roles}).";
-    }
-
-    private static string StageTextCoreFor(ConversionStatus status, bool checkpointed)
-    {
-        switch (status.Phase)
-        {
-            case ConversionPhase.Idle:
-                return "";
-            case ConversionPhase.Finalizing:
-                return status.TotalParts == 0
-                    ? "Finalizing the book: writing both metadata copies."
-                    : $"Finalizing the book: {status.CompletedParts} of {status.TotalParts} chapter parts committed; "
-                        + "writing both metadata copies.";
-            case ConversionPhase.Finalized:
-                return status.TotalParts == 0
-                    ? "Book finalized: the book has no included speech, so no audio parts were produced. "
-                        + "Both metadata copies are committed; cleanup is still pending."
-                    : $"Book finalized: {status.CompletedParts} of {status.TotalParts} chapter parts and both metadata copies "
-                        + "committed. Cleanup is still pending.";
-            case ConversionPhase.Cleaning:
-                return "Cleaning up: removing the book's working data.";
-            case ConversionPhase.CleanupPending:
-                return "Cleanup pending: the book's final audio and both metadata copies are saved, but its working "
-                    + "data could not be removed. Resume cleanup or discard the working data before starting another book.";
-            case ConversionPhase.Completed:
-                return status.TotalParts == 0
-                    ? "Book complete: the book has no included speech, so no audio parts were produced; both metadata "
-                        + "copies are saved. The working data was removed; import an EPUB to start another book."
-                    : $"Book complete: {status.CompletedParts} of {status.TotalParts} chapter parts and both metadata "
-                        + "copies saved. The working data was removed; import an EPUB to start another book.";
-            case ConversionPhase.Exporting:
-                return $"Exporting chapter parts: {status.CompletedParts} of {status.TotalParts} parts committed.";
-            case ConversionPhase.Cancelled:
-                if (!checkpointed)
-                    return "Conversion cancelled before the checkpoint: nothing was written and the book stays editable.";
-                return $"Conversion cancelled: {status.CompletedChunks} of {status.TotalChunks} chunks committed; "
-                    + "the conversion is unfinished.";
-            case ConversionPhase.Failed:
-                string failedStage = Capitalize(status.Failure?.StageLabel ?? status.StageLabel);
-                string tail = checkpointed
-                    ? "the conversion is unfinished."
-                    : "nothing was written and the book stays editable.";
-                return $"{failedStage} failed: {status.CompletedChunks} of {status.TotalChunks} chunks committed; {tail}";
-            default:
-                string label = Capitalize(status.StageLabel);
-                if (status.TotalChunks == 0)
-                    return label + ".";
-                string text = $"{label}: {status.CompletedChunks} of {status.TotalChunks} chunks committed.";
-                if (status.Stage == ConversionStage.Synthesis)
-                {
-                    text += $" {status.EffectiveConcurrency} synthesis request(s) in parallel";
-                    text += status.ConcurrencyCapped
-                        ? $" (configured {status.RequestedConcurrency}, capped at {status.EffectiveConcurrency})."
-                        : ".";
-                }
-                if (status.TotalParts > 0)
-                    text += $" {status.CompletedParts} of {status.TotalParts} chapter parts committed.";
-                return text;
-        }
-    }
-
     private static string FailureTextFor(ConversionFailure failure)
     {
-        string stage = Capitalize(failure.StageLabel);
+        string stage = failure.StageName;
         var details = new List<string>();
         if (failure.PartFileName is not null)
             details.Add(failure.PartFileName);
@@ -473,8 +392,5 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             ? $"{stage} failed — {string.Join(" ", details)}: {reason}"
             : $"{stage} failed — {reason}";
     }
-
-    private static string Capitalize(string value) =>
-        value.Length == 0 ? value : char.ToUpperInvariant(value[0]) + value[1..];
 
 }

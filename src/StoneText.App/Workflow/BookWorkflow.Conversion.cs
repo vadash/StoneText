@@ -108,7 +108,10 @@ public sealed partial class BookWorkflow
 
             string snapshotSha256 = AtomicFile.Sha256Hex(snapshotBytes);
             lock (_bookGate)
+            {
                 _conversionStarted = true;
+                _conversionStatus = _conversionStatus with { CheckpointWritten = true };
+            }
             try
             {
                 ConversionRecoveryLedger.WriteInitial(
@@ -148,7 +151,7 @@ public sealed partial class BookWorkflow
         }
         catch (OperationCanceledException)
         {
-            SetConversionPhase(ConversionPhase.Cancelled, _conversionStatus.Stage, "cancelled", failure: null);
+            SetConversionPhase(ConversionPhase.Cancelled, _conversionStatus.Stage, failure: null);
             throw;
         }
         finally
@@ -304,7 +307,7 @@ public sealed partial class BookWorkflow
         }
         catch (OperationCanceledException)
         {
-            SetConversionPhase(ConversionPhase.Cancelled, _conversionStatus.Stage, "cancelled", failure: null);
+            SetConversionPhase(ConversionPhase.Cancelled, _conversionStatus.Stage, failure: null);
             throw;
         }
         finally
@@ -329,7 +332,10 @@ public sealed partial class BookWorkflow
         try
         {
             lock (_bookGate)
+            {
                 _conversionStarted = true;
+                _conversionStatus = _conversionStatus with { CheckpointWritten = true };
+            }
             // Finalization committed every planned part, so the recorded parts are both the
             // completed and the total count the settled line reports. A marker-only survivor kept
             // that record even though its snapshot is gone.
@@ -343,7 +349,7 @@ public sealed partial class BookWorkflow
                 CompletedParts = finalParts,
                 TotalParts = finalParts,
             });
-            SetConversionPhase(ConversionPhase.Cleaning, ConversionStage.Cleanup, "cleaning", failure: null);
+            SetConversionPhase(ConversionPhase.Cleaning, ConversionStage.Cleanup, failure: null);
             progress?.Report(new ConversionProgress("cleaning", work.TotalChunks, work.TotalChunks));
             // The delete itself is never cancelled: a half-deleted tree only leaves residue the
             // next attempt has to remove anyway, and the committed outputs are already final.

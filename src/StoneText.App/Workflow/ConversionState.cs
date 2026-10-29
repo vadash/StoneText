@@ -81,23 +81,29 @@ public sealed record ConversionProgress(
 /// the user-visible reason.</summary>
 public sealed record ConversionFailure(
     ConversionStage Stage,
-    string StageLabel,
     int? ChunkIndex,
     string? ChunkId,
     string? Role,
     string? Reason,
     int? ChapterSpineIndex = null,
-    string? PartFileName = null);
+    string? PartFileName = null)
+{
+    /// <summary>The stage as the label table names it, for use inside a sentence.</summary>
+    public string StageLabel => ConversionProse.LabelFor(Stage);
 
-/// <summary>The current conversion state the UI renders: the phase with its user-visible stage
-/// label, chunk progress, the concurrency the run requested and actually used, and the failure
-/// when the attempt failed. The fallback share is the number of chunks a role's reserved fallback
-/// voice actually voiced, plus the roles those chunks belong to, so the substitution a run made
-/// stays visible after the work tree is gone.</summary>
+    /// <summary>The stage as a sentence opens with it: its first letter capitalized.</summary>
+    public string StageName => ConversionProse.Capitalize(StageLabel);
+}
+
+/// <summary>The current conversion state the UI renders: the phase, chunk progress, the
+/// concurrency the run requested and actually used, and the failure when the attempt failed. The
+/// fallback share is the number of chunks a role's reserved fallback voice actually voiced, plus
+/// the roles those chunks belong to, so the substitution a run made stays visible after the work
+/// tree is gone. The record also carries the sentence the screen shows, so the words about the
+/// phase live with the phase and no reader composes them.</summary>
 public sealed record ConversionStatus(
     ConversionPhase Phase,
     ConversionStage? Stage,
-    string StageLabel,
     int CompletedChunks,
     int TotalChunks,
     int CompletedParts,
@@ -107,7 +113,112 @@ public sealed record ConversionStatus(
     bool ConcurrencyCapped,
     ConversionFailure? Failure,
     int FallbackChunks,
-    IReadOnlyList<string> FallbackRoles);
+    IReadOnlyList<string> FallbackRoles)
+{
+    /// <summary>Whether this attempt wrote its checkpoint. A cancelled or failed attempt that
+    /// wrote none leaves the book editable, and its sentence says so.</summary>
+    public bool CheckpointWritten { get; init; }
+
+    /// <summary>
+    /// The line the screen shows for this status. A run that reached its fallback voices appends
+    /// how many chunks they voiced and which roles, because the substitution changes what the
+    /// listener hears; the suffix is empty for a run that needed none.
+    /// </summary>
+    public string StageText => CoreText + FallbackText;
+
+    private string CoreText => Phase switch
+    {
+        ConversionPhase.Idle => "",
+        ConversionPhase.Finalizing => TotalParts == 0
+            ? "Finalizing the book: writing both metadata copies."
+            : $"Finalizing the book: {CompletedParts} of {TotalParts} chapter parts committed; "
+                + "writing both metadata copies.",
+        ConversionPhase.Finalized => TotalParts == 0
+            ? "Book finalized: the book has no included speech, so no audio parts were produced. "
+                + "Both metadata copies are committed; cleanup is still pending."
+            : $"Book finalized: {CompletedParts} of {TotalParts} chapter parts and both metadata copies "
+                + "committed. Cleanup is still pending.",
+        ConversionPhase.Cleaning => "Cleaning up: removing the book's working data.",
+        ConversionPhase.CleanupPending => "Cleanup pending: the book's final audio and both metadata copies are saved, but its working "
+            + "data could not be removed. Resume cleanup or discard the working data before starting another book.",
+        ConversionPhase.Completed => TotalParts == 0
+            ? "Book complete: the book has no included speech, so no audio parts were produced; both metadata "
+                + "copies are saved. The working data was removed; import an EPUB to start another book."
+            : $"Book complete: {CompletedParts} of {TotalParts} chapter parts and both metadata "
+                + "copies saved. The working data was removed; import an EPUB to start another book.",
+        ConversionPhase.Exporting => $"Exporting chapter parts: {CompletedParts} of {TotalParts} parts committed.",
+        ConversionPhase.Cancelled => CheckpointWritten
+            ? $"Conversion cancelled: {CompletedChunks} of {TotalChunks} chunks committed; "
+                + "the conversion is unfinished."
+            : "Conversion cancelled before the checkpoint: nothing was written and the book stays editable.",
+        ConversionPhase.Failed => FailedText,
+        _ => SynthesisText,
+    };
+
+    private string FailedText
+    {
+        get
+        {
+            string stage = Failure?.StageName
+                ?? ConversionProse.Capitalize(ConversionProse.LabelFor(Stage));
+            string tail = CheckpointWritten
+                ? "the conversion is unfinished."
+                : "nothing was written and the book stays editable.";
+            return $"{stage} failed: {CompletedChunks} of {TotalChunks} chunks committed; {tail}";
+        }
+    }
+
+    private string SynthesisText
+    {
+        get
+        {
+            string label = ConversionProse.Capitalize(ConversionProse.LabelFor(Stage));
+            if (TotalChunks == 0)
+                return label + ".";
+            string text = $"{label}: {CompletedChunks} of {TotalChunks} chunks committed.";
+            if (Stage == ConversionStage.Synthesis)
+            {
+                text += $" {EffectiveConcurrency} synthesis request(s) in parallel";
+                text += ConcurrencyCapped
+                    ? $" (configured {RequestedConcurrency}, capped at {EffectiveConcurrency})."
+                    : ".";
+            }
+            if (TotalParts > 0)
+                text += $" {CompletedParts} of {TotalParts} chapter parts committed.";
+            return text;
+        }
+    }
+
+    private string FallbackText
+    {
+        get
+        {
+            if (FallbackChunks == 0)
+                return "";
+            string roles = string.Join(", ", FallbackRoles);
+            return FallbackChunks == 1
+                ? $" 1 chunk was voiced by its role's fallback voice ({roles})."
+                : $" {FallbackChunks} chunks were voiced by their roles' fallback voices ({roles}).";
+        }
+    }
+}
+
+/// <summary>The one mapping from a stage to the words the screen uses for it.</summary>
+file static class ConversionProse
+{
+    public static string LabelFor(ConversionStage? stage) => stage switch
+    {
+        ConversionStage.Chunking => "chunking text",
+        ConversionStage.Checkpoint => "writing the conversion checkpoint",
+        ConversionStage.Export => "exporting chapter parts",
+        ConversionStage.Finalize => "finalizing the book",
+        ConversionStage.Cleanup => "cleanup",
+        _ => "synthesizing speech",
+    };
+
+    public static string Capitalize(string value) =>
+        value.Length == 0 ? value : char.ToUpperInvariant(value[0]) + value[1..];
+}
 
 /// <summary>A typed visible conversion failure at the workflow seam. The reason names what went
 /// wrong without exposing package text, and the stage plus chunk identify where it happened.</summary>

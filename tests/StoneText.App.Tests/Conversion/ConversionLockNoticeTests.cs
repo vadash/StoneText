@@ -139,7 +139,6 @@ public sealed class ConversionLockNoticeTests
             Conversion: new ConversionStatus(
                 ConversionPhase.Idle,
                 Stage: null,
-                "",
                 0,
                 0,
                 0,

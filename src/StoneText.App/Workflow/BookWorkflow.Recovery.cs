@@ -86,7 +86,11 @@ public sealed partial class BookWorkflow
             _castingNotes.Clear();
             _castingAccents = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);
             _conversionSynthesisSettled = false;
-            _conversionStatus = IdleStatus() with { TotalChunks = snapshot.Chunks.Count };
+            _conversionStatus = IdleStatus() with
+            {
+                TotalChunks = snapshot.Chunks.Count,
+                CheckpointWritten = true,
+            };
         }
     }
 

@@ -183,7 +183,6 @@ public sealed partial class BookWorkflow
     private ConversionStatus IdleStatus() => new(
         ConversionPhase.Idle,
         Stage: null,
-        string.Empty,
         0,
         0,
         0,
