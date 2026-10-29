@@ -115,12 +115,10 @@ function Invoke-CastingManualVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'first-ready.readinessText' `
         -Condition ($null -ne $firstReady -and [string]$firstReady.readinessText -eq 'The cast is ready.')
 
-    # A refresh that fails while a catalog is held changes nothing, and the following successful
-    # refresh changes nothing either. No notice is read anywhere, because the screen raises none.
-    #
-    # "Nothing changed" cannot distinguish a served read from a click that did nothing, so
-    # refreshRan is read from the fixture worker's own catalog log: the outage must name the
-    # provider refusal, the recovery a positive voice count.
+    # The outage and the recovery are proven served, not clicked into nothing, by the fixture
+    # worker's own catalog log: the outage must name the provider refusal, the recovery a
+    # positive voice count. The held catalog and cast across the failed refresh belong to
+    # CastStateTests.
     Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.refreshRan' `
         -Condition ($null -ne $outage -and [bool]$outage.refreshRan)
     Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.catalogOutcome' `
@@ -132,9 +130,11 @@ function Invoke-CastingManualVerdict {
 }
 
 # CastingAutomatic: the engine's automatic pass over the fixture catalog. The verdict observes the
-# UIA row and control state and the real process tree: the blocked row stays unchosen and shows a
-# problem, the takeover row stays selectable, and the app and workers exit clean. The fill counts,
-# the blocked text and remedies, the narrator's relocation, and the recast's determinism belong to
+# rendered "Auto cast will fill N characters." sentence (no seam reads the announcement), the UIA
+# row and control state, and the real process tree: the announced count is positive and agrees
+# with the fills the first pass made, the blocked row stays unchosen and shows a problem, the
+# takeover row stays selectable, and the app and workers exit clean. The pass results, blocked
+# text and remedies, the narrator's relocation, and the recast's determinism belong to
 # AutomaticCastingTests.Takeover, whose pass and repeat assertions own them.
 function Invoke-CastingAutomaticVerdict {
     param($Evidence, $Failed)
@@ -146,6 +146,8 @@ function Invoke-CastingAutomaticVerdict {
     $staging = Get-VerdictStep -Steps $steps -Name 'catalog-staging'
 
     $gone = Get-VerdictStep -Steps $workerSteps -Name 'worker-exited-before-casting'
+    $count = Get-VerdictStep -Steps $workerSteps -Name 'count-before'
+    $first = Get-VerdictStep -Steps $workerSteps -Name 'first-pass'
     $blocked = Get-VerdictStep -Steps $workerSteps -Name 'blocked-rows'
     $takeover = Get-VerdictStep -Steps $workerSteps -Name 'takeover'
     $workersGone = Get-VerdictStep -Steps $workerSteps -Name 'workers-gone'
@@ -162,6 +164,13 @@ function Invoke-CastingAutomaticVerdict {
         -Condition ($null -ne $staging -and [bool]$staging.modeFilePresent)
     Add-VerdictFailure -Failed $Failed -Name 'worker-exited-before-casting.workerGone' `
         -Condition ($null -ne $gone -and [bool]$gone.workerGone)
+
+    # The standing sentence is rendered by the live WPF surface and no seam reads it, so its
+    # positive count and its agreement with the first pass's fills stay here.
+    Add-VerdictFailure -Failed $Failed -Name 'count-before.fillCount' `
+        -Condition ($null -ne $count -and [int]$count.fillCount -gt 0)
+    Add-VerdictFailure -Failed $Failed -Name 'first-pass.countConsistent' `
+        -Condition ($null -ne $first -and [bool]$first.countConsistent)
 
     Add-VerdictFailure -Failed $Failed -Name 'blocked-rows.rowNotChosen' `
         -Condition ($null -ne $blocked -and [bool]$blocked.rowNotChosen)
