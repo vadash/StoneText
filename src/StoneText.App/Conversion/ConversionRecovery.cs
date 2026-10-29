@@ -285,8 +285,41 @@ internal static class ConversionRecovery
                 overwrite: true);
         }
 
-        RecoveryCleanup.RemoveUnrecordedNativeFiles(record.Tree, entries);
+        RemoveUnrecordedNativeFiles(record.Tree, entries);
         return new RecoveryValidation(entries, committed);
+    }
+
+    /// <summary>
+    /// Deletes every audio and record in the native area that no validated entry claims, plus every
+    /// leftover temporary in the tree. The work tree owns the layout and the confined delete; this
+    /// class owns the sweep.
+    /// </summary>
+    private static void RemoveUnrecordedNativeFiles(
+        ConversionWorkTree tree, IReadOnlyList<RecoveryChunk> entries)
+    {
+        var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (RecoveryChunk entry in entries)
+        {
+            keep.Add(Path.GetFullPath(tree.NativeAudio(entry.ChunkId, entry.Format.Container)));
+            keep.Add(Path.GetFullPath(tree.NativeRecord(entry.ChunkId)));
+        }
+        if (Directory.Exists(tree.Native))
+        {
+            foreach (string file in Directory.EnumerateFiles(tree.Native, "*", SearchOption.TopDirectoryOnly))
+            {
+                if (!keep.Contains(Path.GetFullPath(file)))
+                    AtomicFile.DeleteQuietly(file);
+            }
+        }
+        RemoveTemporaryFiles(tree.Root);
+    }
+
+    private static void RemoveTemporaryFiles(string directory)
+    {
+        if (!Directory.Exists(directory))
+            return;
+        foreach (string file in Directory.EnumerateFiles(directory, "*.tmp", SearchOption.AllDirectories))
+            AtomicFile.DeleteQuietly(file);
     }
 
     /// <summary>

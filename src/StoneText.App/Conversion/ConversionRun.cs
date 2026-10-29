@@ -102,13 +102,29 @@ internal sealed partial class ConversionRun
         using CancellationTokenRegistration registration =
             _cancellation.Token.Register(static state => ((ConversionRun)state!).RequestStop(), this);
 
-        // One cursor per lane, shared by that lane's workers, so a lane's width is parallelism and
-        // not a second copy of the same plan.
+        // One position per lane, shared by that lane's workers, so a lane's width is parallelism
+        // and not a second copy of the same plan. A seeded index needs no request, and another
+        // lane's index is stepped over without being consumed, because only the lane it belongs
+        // to may claim it.
         Task[] workers = _lanes
             .SelectMany((lane, laneIndex) =>
             {
-                var cursor = new LaneCursor(_chunks, chunk => LaneIndexFor(chunk) == laneIndex, _seeded);
-                return Enumerable.Range(0, lane.Width).Select(_ => WorkerAsync(cursor));
+                int position = -1;
+                int Next()
+                {
+                    while (true)
+                    {
+                        int index = Interlocked.Increment(ref position);
+                        if (index >= _chunks.Count)
+                            return -1;
+                        if (_seeded.Contains(index))
+                            continue;
+                        if (LaneIndexFor(_chunks[index]) != laneIndex)
+                            continue;
+                        return index;
+                    }
+                }
+                return Enumerable.Range(0, lane.Width).Select(_ => WorkerAsync(Next));
             })
             .ToArray();
         // No lane means the snapshot named no provider, which the workflow refuses before a run
@@ -137,13 +153,13 @@ internal sealed partial class ConversionRun
             return _committedChunks.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToArray();
     }
 
-    private async Task WorkerAsync(LaneCursor cursor)
+    private async Task WorkerAsync(Func<int> next)
     {
         while (true)
         {
             if (StopRequested)
                 return;
-            int index = cursor.Next();
+            int index = next();
             if (index < 0)
                 return;
             if (!IdentityHolds(_chunks[index]))

@@ -33,9 +33,6 @@ internal sealed record PartPlan(
     int NamingWidth)
 {
     public int TotalParts => Parts.Count;
-
-    public PlannedPart? PartByFileName(string fileName) =>
-        Parts.FirstOrDefault(part => string.Equals(part.FileName, fileName, StringComparison.Ordinal));
 }
 
 /// <summary>
