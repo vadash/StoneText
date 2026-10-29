@@ -312,4 +312,5 @@ New-SmokeScenario -Name 'BundleRelocation' -TimeoutSeconds 600 `
     Close-AppWindow $window
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'window-closed' })
 } `
-    -Verdict 'BundleRelocation'
+    -Verdict 'Invoke-BundleRelocationVerdict' -Sample 'BundleRelocation.json' `
+    -Mutation @{ Step = 'app-tree'; Field = 'addedFileCount'; Value = 1; Criterion = 'app-tree.addedFileCount' }

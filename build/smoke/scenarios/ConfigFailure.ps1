@@ -51,4 +51,5 @@ New-SmokeScenario -Name 'ConfigFailure' -TimeoutSeconds 60 -WorkerFields @() `
     Invoke-OkButton $window
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'ok-clicked' })
 } `
-    -Verdict 'ConfigFailure'
+    -Verdict 'Invoke-ConfigFailureVerdict' -Sample 'ConfigFailure.json' `
+    -Mutation @{ Step = 'app-exit'; Field = 'exitCode'; Value = 0; Criterion = 'app-exit.exitCode' }

@@ -147,4 +147,4 @@ New-SmokeScenario -Name 'AnalysisAssets' -TimeoutSeconds 600 `
     Close-AppWindow $window
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'window-closed' })
 } `
-    -Verdict 'AnalysisAssets'
+    -Verdict 'Invoke-AnalysisAssetsVerdict'

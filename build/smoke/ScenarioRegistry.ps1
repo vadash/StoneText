@@ -9,14 +9,20 @@
     scenario name list is duplicated there.
 
     Scenario records have exactly these keys, in this order: Name, Description, OptIn,
-    TimeoutSeconds, Prepare, ParentFlow, WorkerFlow, WorkerFields, Verdict. Prepare and
-    ParentFlow are required scriptblocks; WorkerFlow is optional; TimeoutSeconds is a positive
-    worker-job timeout when WorkerFlow is present and 0 otherwise; WorkerFields lists the
-    scenario-specific job fields beyond Scenario, ProcessId, TimeoutSeconds, and ResultFile;
-    Verdict defaults to Name and must be registered in build/core/Verdicts.ps1.
+    TimeoutSeconds, Prepare, ParentFlow, WorkerFlow, WorkerFields, Verdict, Sample, Mutation.
+    Prepare and ParentFlow are required scriptblocks; WorkerFlow is optional; TimeoutSeconds is
+    a positive worker-job timeout when WorkerFlow is present and 0 otherwise; WorkerFields lists
+    the scenario-specific job fields beyond Scenario, ProcessId, TimeoutSeconds, and ResultFile;
+    Verdict is the verdict function name (required, no default) that Assert-VerdictScenarioRecord
+    requires to exist; Sample is the committed evidence file name relative to
+    build/smoke/samples, or null; Mutation is the @{ Step; Field; Value; Criterion } corruption
+    of that sample, or null. A Sample and a Mutation come together: both present means proven,
+    both null means unproven.
 
-    The loader executes each listed scenarios/*.ps1 once and requires exactly one record whose
-    Name equals the file base name. Every *.ps1 under scenarios must be listed explicitly.
+    The loader executes each listed scenarios/*.ps1 once, validates its shape, refuses a record
+    whose verdict function, sample, or mutation is not real (Assert-VerdictScenarioRecord names
+    each defect), and requires exactly one record whose Name equals the file base name. Every
+    *.ps1 under scenarios must be listed explicitly.
 
     Loading resolves no desktop-only type: the file is safe on a headless build agent.
 #>
@@ -87,7 +93,13 @@ function Get-SmokeRecordKeyNames {
     Scenario-specific job fields beyond the reserved common fields.
 
 .PARAMETER Verdict
-    Registered verdict scenario name; defaults to Name.
+    Verdict function name; required, with no default.
+
+.PARAMETER Sample
+    Committed evidence file name relative to build/smoke/samples, or null when unproven.
+
+.PARAMETER Mutation
+    @{ Step; Field; Value; Criterion } corruption of that sample, or null when unproven.
 #>
 function New-SmokeScenario {
     param(
@@ -99,12 +111,14 @@ function New-SmokeScenario {
         [scriptblock]$ParentFlow,
         [scriptblock]$WorkerFlow,
         [string[]]$WorkerFields = @(),
-        [string]$Verdict
+        [Parameter(Mandatory)] [string]$Verdict,
+        [AllowNull()] $Sample,
+        [AllowNull()] $Mutation
     )
 
-    if (-not $Verdict) { $Verdict = $Name }
-    # The loader validates the returned record (and its registered verdict) in the registry's
-    # own scope; validating here would resolve verdict state from the scenario file's scope.
+    # The loader validates the returned record (and its verdict, sample, and mutation) in the
+    # registry's own scope; validating here would resolve verdict state from the scenario file's
+    # scope.
     return [ordered]@{
         Name           = $Name
         Description    = $Description
@@ -115,6 +129,8 @@ function New-SmokeScenario {
         WorkerFlow     = $WorkerFlow
         WorkerFields   = [string[]]@($WorkerFields)
         Verdict        = $Verdict
+        Sample         = $Sample
+        Mutation       = $Mutation
     }
 }
 
@@ -125,21 +141,17 @@ function New-SmokeScenario {
 .PARAMETER Record
     The candidate record.
 
-.PARAMETER VerdictScenarios
-    Registered verdict scenario names; defaults to Get-VerdictScenarioNames.
-
 .OUTPUT
     $true when valid; throws a named violation otherwise.
 #>
 function Test-SmokeScenarioShape {
     param(
-        [Parameter(Mandatory)] $Record,
-        [string[]]$VerdictScenarios
+        [Parameter(Mandatory)] $Record
     )
 
     $keys = @(Get-SmokeRecordKeyNames -Record $Record)
     $expected = @('Name', 'Description', 'OptIn', 'TimeoutSeconds', 'Prepare', 'ParentFlow',
-        'WorkerFlow', 'WorkerFields', 'Verdict')
+        'WorkerFlow', 'WorkerFields', 'Verdict', 'Sample', 'Mutation')
     if (($keys -join ',') -ne ($expected -join ',')) {
         throw ("Smoke scenario record must have exactly the keys {0} in that order; got '{1}'." -f
             ($expected -join ', '), ($keys -join ', '))
@@ -194,10 +206,39 @@ function Test-SmokeScenarioShape {
     }
 
     $verdict = [string](Get-SmokeRecordValue -Record $Record -Name 'Verdict')
-    if (-not $VerdictScenarios) { $VerdictScenarios = @(Get-VerdictScenarioNames) }
-    if ($VerdictScenarios -notcontains $verdict) {
-        throw ("Smoke scenario '$name' verdict '{0}' is not registered. Registered verdict scenarios: {1}." -f
-            $verdict, (@($VerdictScenarios) -join ', '))
+    if ([string]::IsNullOrWhiteSpace($verdict)) {
+        throw "Smoke scenario '$name' Verdict must be a non-empty verdict function name."
+    }
+
+    $sample = Get-SmokeRecordValue -Record $Record -Name 'Sample'
+    if ($null -ne $sample -and $sample -isnot [string]) {
+        throw "Smoke scenario '$name' Sample must be a sample file name or null."
+    }
+    if ($null -ne $sample -and [string]::IsNullOrWhiteSpace([string]$sample)) {
+        throw "Smoke scenario '$name' Sample must be a non-empty sample file name or null."
+    }
+
+    $mutation = Get-SmokeRecordValue -Record $Record -Name 'Mutation'
+    if ($null -ne $mutation) {
+        if ($mutation -isnot [System.Collections.IDictionary]) {
+            throw "Smoke scenario '$name' Mutation must be a hashtable or null."
+        }
+        $mutationKeys = @('Step', 'Field', 'Value', 'Criterion')
+        $actualKeys = @($mutation.Keys | ForEach-Object { [string]$_ })
+        if ($actualKeys.Count -ne $mutationKeys.Count -or @($mutationKeys | Where-Object { $actualKeys -notcontains $_ })) {
+            throw ("Smoke scenario '$name' Mutation must have exactly the keys {0}; got '{1}'." -f
+                ($mutationKeys -join ', '), ($actualKeys -join ', '))
+        }
+        foreach ($key in @('Step', 'Field', 'Criterion')) {
+            if ([string]::IsNullOrWhiteSpace([string]$mutation[$key])) {
+                throw "Smoke scenario '$name' Mutation $key must be a non-empty string."
+            }
+        }
+    }
+
+    if (($null -ne $sample) -ne ($null -ne $mutation)) {
+        $present = if ($null -ne $sample) { 'Sample' } else { 'Mutation' }
+        throw "Smoke scenario '$name' declares a $present without its pair; Sample and Mutation come together."
     }
 
     return $true
@@ -238,8 +279,12 @@ foreach ($file in $script:ScenarioFiles) {
     }
     $record = $produced[0]
     Test-SmokeScenarioShape -Record $record | Out-Null
-    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($file)
     $recordName = [string](Get-SmokeRecordValue -Record $record -Name 'Name')
+    Assert-VerdictScenarioRecord -Name $recordName `
+        -Verdict ([string](Get-SmokeRecordValue -Record $record -Name 'Verdict')) `
+        -Sample (Get-SmokeRecordValue -Record $record -Name 'Sample') `
+        -Mutation (Get-SmokeRecordValue -Record $record -Name 'Mutation')
+    $baseName = [System.IO.Path]::GetFileNameWithoutExtension($file)
     if (-not [string]::Equals($recordName, $baseName, [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "Smoke scenario file '$file' declares Name '$recordName'; the record Name must equal the file base name '$baseName'."
     }

@@ -68,4 +68,5 @@ New-SmokeScenario -Name 'SecondCopy' -TimeoutSeconds 60 -WorkerFields @() `
     Invoke-OkButton $window
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'ok-clicked' })
 } `
-    -Verdict 'SecondCopy'
+    -Verdict 'Invoke-SecondCopyVerdict' -Sample 'SecondCopy.json' `
+    -Mutation @{ Step = 'second-exit'; Field = 'exitCode'; Value = 0; Criterion = 'second-exit.exitCode' }

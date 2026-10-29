@@ -40,4 +40,5 @@ New-SmokeScenario -Name 'ConversionRecovery' -OptIn -TimeoutSeconds 540 `
     . (Join-Path $PSScriptRoot '../flows/ConversionRecovery/WorkerFlow.ps1')
     Invoke-ConversionRecoveryWorkerFlow -Worker $worker
 } `
-    -Verdict 'ConversionRecovery'
+    -Verdict 'Invoke-ConversionRecoveryVerdict' -Sample 'ConversionRecovery.json' `
+    -Mutation @{ Step = 'work-tree'; Field = 'abandonedTreePresent'; Value = $true; Criterion = 'work-tree.abandonedTreePresent' }

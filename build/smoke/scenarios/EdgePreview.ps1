@@ -34,7 +34,7 @@ New-SmokeScenario -Name 'EdgePreview' -OptIn -TimeoutSeconds 600 `
     . (Join-Path $PSScriptRoot '../flows/EdgePreview/WorkerFlow.ps1')
     Invoke-EdgePreviewWorkerFlow $worker
 } `
-    -Verdict 'EdgePreview'
+    -Verdict 'Invoke-EdgePreviewVerdict'
 
 # Prepare.ps1     fixture staging: the app copy, the data root, the fixture tome
 # ParentFlow.ps1  app launch, worker job, and the evidence report

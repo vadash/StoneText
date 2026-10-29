@@ -27,8 +27,12 @@
 
     Committed samples live under build/smoke/samples and are loaded by
     Invoke-VerdictSuite / Invoke-VerdictsSelfTest. A sample is only ever the report of a live
-    run; a scenario with no live recording is declared unproven and reported by name, never
-    passed, and nothing hand-written stands in for one. Provenance is deliberately explicit:
+    run; a record with no live recording is unproven and reported by name, never passed, and
+    nothing hand-written stands in for one. Provenance is deliberately explicit, and it lives
+    on the scenario record: `Sample` names the committed file under that directory, and
+    `Mutation` names the one-field corruption whose application must make the verdict emit its
+    `Criterion`. A record carrying the pair is proven; a record carrying neither is unproven;
+    the loader refuses half a pair. Provenance of each sample:
       - ConfigFailure, SecondCopy, CrashRelease, ImportInteraction: captured from live
         smoke runs in this environment after the verdict migration; each file is the exact
         scenario-<Name>.json document that run wrote. The ImportInteraction capture is a
@@ -79,13 +83,12 @@
         side is the fixture worker (the live Edge service was not exercised); its analysis is
         real.
 
-    The remaining four registered scenarios carry no sample because no live recording exists
+    The remaining four records carry no Sample or Mutation because no live recording exists
     here: BookAnalysis, AnalysisAssets and AnalysisInterrupt each need a publish tree plus a
     minutes-scale real BookNLP analysis, and EdgePreview additionally needs a reachable live
-    Edge TTS service and an audio render device. They are
-    named in $script:UnprovenScenarios and still run live when those prerequisites exist.
-    Recording one means running the scenario for real, committing the report that run wrote,
-    and deleting the name from that list.
+    Edge TTS service and an audio render device. They still run live when those prerequisites
+    exist. Recording one means running the scenario for real, committing the report that run
+    wrote, and adding its Sample and Mutation to the record.
 
     Verdict functions live under build/verdicts, one family per file; this loader
     dot-sources every *.ps1 there (sorted by name), so a desktop-free machine can load
@@ -97,53 +100,40 @@ $verdictFamilies = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot '../ver
         Sort-Object -Property Name)
 foreach ($family in $verdictFamilies) { . $family.FullName }
 
-# Ordered registry: scenario name -> verdict function name.
-$script:VerdictRegistry = [ordered]@{
-    ConfigFailure      = 'Invoke-ConfigFailureVerdict'
-    SecondCopy         = 'Invoke-SecondCopyVerdict'
-    CrashRelease       = 'Invoke-CrashReleaseVerdict'
-    ImportInteraction  = 'Invoke-ImportInteractionVerdict'
-    BookAnalysis       = 'Invoke-BookAnalysisVerdict'
-    BundleRelocation   = 'Invoke-BundleRelocationVerdict'
-    AnalysisAssets     = 'Invoke-AnalysisAssetsVerdict'
-    AnalysisInterrupt  = 'Invoke-AnalysisInterruptVerdict'
-    EdgePreview        = 'Invoke-EdgePreviewVerdict'
-    CastingManual      = 'Invoke-CastingManualVerdict'
-    CastingAutomatic   = 'Invoke-CastingAutomaticVerdict'
-    ConversionRecovery = 'Invoke-ConversionRecoveryVerdict'
-    MixedProviders     = 'Invoke-MixedProvidersVerdict'
-}
-
-# Registered scenarios with no live recording in this environment. They carry no committed
-# sample, so the suite reports them as unproven instead of passing or failing them; recording
-# one for real means committing that run's report and removing the name here.
-$script:UnprovenScenarios = @(
-    'BookAnalysis'
-    'AnalysisAssets'
-    'AnalysisInterrupt'
-    'EdgePreview'
-)
+# Committed samples, owned here: every scenario record's Sample names a file in this directory.
+$script:VerdictSampleDirectory = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot '../smoke/samples'))
 
 <#
 .SYNOPSIS
-    Scenario names in registration order.
+    The committed-sample directory every scenario record's Sample is relative to.
+
+.OUTPUT
+    string; a normalized full path.
+#>
+function Get-VerdictSampleDirectory {
+    return $script:VerdictSampleDirectory
+}
+
+<#
+.SYNOPSIS
+    Scenario names from the smoke catalog, in catalog order.
 
 .OUTPUT
     string[].
 #>
 function Get-VerdictScenarioNames {
-    return [string[]]@($script:VerdictRegistry.Keys)
+    return [string[]]@(Get-SmokeScenarioCatalog | ForEach-Object { [string]$_.Name })
 }
 
 <#
 .SYNOPSIS
-    Registered scenario names with no live sample, in registration order.
+    Catalog scenario names whose record carries no committed sample, in catalog order.
 
 .OUTPUT
     string[].
 #>
 function Get-VerdictUnprovenNames {
-    return [string[]]@($script:UnprovenScenarios)
+    return [string[]]@(Get-SmokeScenarioCatalog | Where-Object { $null -eq $_.Record.Sample } | ForEach-Object { [string]$_.Name })
 }
 
 <#
@@ -204,6 +194,105 @@ function Test-VerdictEvidence {
 
 <#
 .SYNOPSIS
+    Invokes one verdict function against an evidence document, collecting failed criteria.
+
+.PARAMETER Verdict
+    Verdict function name, exactly as a scenario record declares it.
+
+.PARAMETER Evidence
+    The evidence document (or a malformed value).
+
+.OUTPUT
+    string[] failed criteria; a verdict-function exception becomes `evidence.<message>`.
+#>
+function Invoke-VerdictFunction {
+    param(
+        [Parameter(Mandatory)] [string]$Verdict,
+        $Evidence
+    )
+
+    $failed = New-Object System.Collections.Generic.List[string]
+    try {
+        if (-not (Test-VerdictEvidence -Evidence $Evidence)) {
+            $failed.Add('evidence.steps')
+        } else {
+            & $Verdict -Evidence $Evidence -Failed $failed
+        }
+    } catch {
+        $message = [string]$_.Exception.Message
+        if ([string]::IsNullOrWhiteSpace($message)) { $message = 'unreadable evidence' }
+        $failed.Add("evidence.$message")
+    }
+    return [string[]]$failed.ToArray()
+}
+
+<#
+.SYNOPSIS
+    Refuses a scenario record whose verdict, sample, or mutation is not real.
+
+.PARAMETER Name
+    Scenario name, for the failure message.
+
+.PARAMETER Verdict
+    Verdict function name the record declares.
+
+.PARAMETER Sample
+    Sample file name relative to Get-VerdictSampleDirectory, or $null for an unproven record.
+
+.PARAMETER Mutation
+    The record's @{ Step; Field; Value; Criterion } corruption, or $null.
+
+.NOTES
+    The registry passes the values explicitly, so this never reads record internals. Each
+    refusal names the scenario and the offending value: a verdict function that does not
+    exist, a sample that does not exist, a mutation naming a step the sample lacks, a
+    mutation naming a field the step lacks, and a mutation whose criterion the mutated
+    evidence never fails.
+#>
+function Assert-VerdictScenarioRecord {
+    param(
+        [Parameter(Mandatory)] [string]$Name,
+        [Parameter(Mandatory)] [string]$Verdict,
+        [AllowNull()] $Sample,
+        [AllowNull()] $Mutation
+    )
+
+    if ($null -eq (Get-Command -Name $Verdict -CommandType Function -ErrorAction SilentlyContinue)) {
+        throw "Smoke scenario '$Name' declares verdict function '$Verdict', which does not exist."
+    }
+    if ($null -eq $Sample) { return }
+
+    $directory = Get-VerdictSampleDirectory
+    $path = Join-Path $directory ([string]$Sample)
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+        throw "Smoke scenario '$Name' declares sample '$Sample', which does not exist under $directory."
+    }
+    $evidence = $null
+    try {
+        $evidence = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
+    } catch {
+        $reason = [string]$_.Exception.Message
+        if ([string]::IsNullOrWhiteSpace($reason)) { $reason = 'unreadable evidence' }
+        throw "Smoke scenario '$Name' sample '$Sample' is not readable evidence: $reason"
+    }
+
+    $step = Get-VerdictStep -Steps $evidence.steps -Name ([string]$Mutation.Step)
+    if ($null -eq $step) {
+        throw "Smoke scenario '$Name' mutation names step '$($Mutation.Step)', which sample '$Sample' lacks."
+    }
+    $property = $step.PSObject.Properties[[string]$Mutation.Field]
+    if ($null -eq $property) {
+        throw "Smoke scenario '$Name' mutation names field '$($Mutation.Field)', which step '$($Mutation.Step)' of sample '$Sample' lacks."
+    }
+    $property.Value = $Mutation.Value
+    $failed = @(Invoke-VerdictFunction -Verdict $Verdict -Evidence $evidence)
+    if ($failed -notcontains [string]$Mutation.Criterion) {
+        throw "Smoke scenario '$Name' mutation criterion '$($Mutation.Criterion)' is not failed by verdict '$Verdict' on sample '$Sample'."
+    }
+}
+
+<#
+.SYNOPSIS
     Decides one scenario from its evidence document.
 
 .PARAMETER Scenario
@@ -225,77 +314,57 @@ function Invoke-ScenarioVerdict {
         $Evidence
     )
 
-    $registered = @(Get-VerdictScenarioNames)
-    if (-not $script:VerdictRegistry.Contains($Scenario)) {
+    $entry = @(Get-SmokeScenarioCatalog | Where-Object {
+            [string]::Equals([string]$_.Name, $Scenario, [System.StringComparison]::OrdinalIgnoreCase)
+        }) | Select-Object -First 1
+    if ($null -eq $entry) {
+        $registered = @(Get-VerdictScenarioNames)
         throw "Unknown verdict scenario '$Scenario'. Registered scenarios: $($registered -join ', ')."
     }
 
-    $failed = New-Object System.Collections.Generic.List[string]
-    try {
-        if (-not (Test-VerdictEvidence -Evidence $Evidence)) {
-            $failed.Add('evidence.steps')
-        } else {
-            $functionName = [string]$script:VerdictRegistry[$Scenario]
-            & $functionName -Evidence $Evidence -Failed $failed
-        }
-    } catch {
-        $message = [string]$_.Exception.Message
-        if ([string]::IsNullOrWhiteSpace($message)) { $message = 'unreadable evidence' }
-        $failed.Add("evidence.$message")
-    }
-
+    $failed = @(Invoke-VerdictFunction -Verdict ([string]$entry.Record.Verdict) -Evidence $Evidence)
     return [pscustomobject]@{
-        Scenario       = $Scenario
+        Scenario       = [string]$entry.Name
         Passed         = ($failed.Count -eq 0)
-        FailedCriteria = [string[]]$failed.ToArray()
+        FailedCriteria = [string[]]$failed
     }
 }
 
 <#
 .SYNOPSIS
-    Runs every registered verdict against its committed sample; seconds, no app or desktop.
-
-.PARAMETER SamplesDir
-    Directory holding `<Scenario>.json` for every proven scenario.
+    Runs every catalog verdict against its record's committed sample; seconds, no app or desktop.
 
 .NOTES
-    Each registered scenario lands in exactly one tier: PROVEN when its committed sample
-    passes its verdict, UNPROVEN when it is listed in Get-VerdictUnprovenNames (and therefore
-    carries no sample), or FAIL when its sample is missing, malformed, or fails a criterion.
-    A sample file with no registered scenario also fails. A missing sample for a scenario that
-    is not declared unproven is still a loud failure: a live recording is never silently
-    dropped. Prints one line per scenario plus a summary naming the unproven scenarios, then
-    throws on any failure.
+    Each catalog scenario lands in exactly one tier: PROVEN when its record's Sample passes
+    its verdict, UNPROVEN when the record carries no Sample, or FAIL when its declared sample
+    is missing, malformed, or fails a criterion. A sample file no record declares also fails:
+    a live recording is never silently dropped. Prints one line per scenario plus a summary
+    naming the unproven scenarios, then throws on any failure.
 #>
 function Invoke-VerdictSuite {
-    param([Parameter(Mandatory)] [string]$SamplesDir)
-
-    if (-not (Test-Path -LiteralPath $SamplesDir -PathType Container)) {
-        throw "Verdict samples directory not found: $SamplesDir"
+    $samplesDir = Get-VerdictSampleDirectory
+    if (-not (Test-Path -LiteralPath $samplesDir -PathType Container)) {
+        throw "Verdict samples directory not found: $samplesDir"
     }
 
-    $names = @(Get-VerdictScenarioNames)
-    $unproven = @(Get-VerdictUnprovenNames)
+    $catalog = @(Get-SmokeScenarioCatalog)
+    $declared = @($catalog | ForEach-Object { [string]$_.Record.Sample } | Where-Object { $_ })
     $failures = New-Object System.Collections.Generic.List[string]
     $passed = 0
     $unprovenSeen = New-Object System.Collections.Generic.List[string]
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 
-    foreach ($name in $names) {
-        $path = Join-Path $SamplesDir "$name.json"
-        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-            if ($unproven -contains $name) {
-                $unprovenSeen.Add($name)
-                Write-Host "Scenario ${name}: UNPROVEN: no live sample"
-                continue
-            }
-            $failures.Add("$name (missing sample $path)")
-            Write-Host "Scenario ${name}: FAIL: missing sample $path"
+    foreach ($entry in $catalog) {
+        $name = [string]$entry.Name
+        if ($null -eq $entry.Record.Sample) {
+            $unprovenSeen.Add($name)
+            Write-Host "Scenario ${name}: UNPROVEN: no live sample"
             continue
         }
-        if ($unproven -contains $name) {
-            $failures.Add("$name (sample exists but the scenario is declared unproven)")
-            Write-Host "Scenario ${name}: FAIL: sample $path exists but the scenario is declared unproven"
+        $path = Join-Path $samplesDir ([string]$entry.Record.Sample)
+        if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
+            $failures.Add("$name (missing sample $path)")
+            Write-Host "Scenario ${name}: FAIL: missing sample $path"
             continue
         }
         $evidence = $null
@@ -316,11 +385,10 @@ function Invoke-VerdictSuite {
         }
     }
 
-    foreach ($file in @(Get-ChildItem -LiteralPath $SamplesDir -Filter '*.json' -File)) {
-        $base = [System.IO.Path]::GetFileNameWithoutExtension($file.Name)
-        if ($names -notcontains $base) {
+    foreach ($file in @(Get-ChildItem -LiteralPath $samplesDir -Filter '*.json' -File)) {
+        if ($declared -notcontains $file.Name) {
             $failures.Add("unknown sample $($file.Name)")
-            Write-Host "Sample $($file.Name): FAIL: unknown scenario"
+            Write-Host "Sample $($file.Name): FAIL: no scenario record declares it"
         }
     }
 
@@ -338,56 +406,29 @@ function Invoke-VerdictSuite {
     }
 }
 
-# One-field mutation per proven scenario: step name, field, replacement value, expected
-# criterion. A scenario with no committed sample has no entry: a mutation is only meaningful
-# against the recording it breaks, so recording one means adding its entry here.
-$script:VerdictMutations = [ordered]@{
-    ConfigFailure      = @{ Step = 'app-exit'; Field = 'exitCode'; Value = 0; Criterion = 'app-exit.exitCode' }
-    SecondCopy         = @{ Step = 'second-exit'; Field = 'exitCode'; Value = 0; Criterion = 'second-exit.exitCode' }
-    CrashRelease       = @{ Step = 'lock-after-crash'; Field = 'free'; Value = $false; Criterion = 'lock-after-crash.free' }
-    ImportInteraction  = @{ Step = 'app-exit'; Field = 'exitCode'; Value = $null; Criterion = 'app-exit.exitCode' }
-    BundleRelocation   = @{ Step = 'app-tree'; Field = 'addedFileCount'; Value = 1; Criterion = 'app-tree.addedFileCount' }
-    ConversionRecovery = @{ Step = 'work-tree'; Field = 'abandonedTreePresent'; Value = $true; Criterion = 'work-tree.abandonedTreePresent' }
-    # The honesty field: a document that claims the network was exercised cannot pass, because
-    # this scenario's whole offline claim rests on that statement.
-    MixedProviders     = @{ Step = 'network'; Field = 'exercised'; Value = $true; Criterion = 'network.exercised' }
-    # Both casting scenarios rest on the staged fixture worker standing in for the live Edge
-    # service; a recording that claims the staging did not happen cannot pass.
-    CastingManual      = @{ Step = 'catalog-staging'; Field = 'modeFilePresent'; Value = $false; Criterion = 'catalog-staging.modeFilePresent' }
-    CastingAutomatic   = @{ Step = 'catalog-staging'; Field = 'fixtureWorkerPresent'; Value = $false; Criterion = 'catalog-staging.fixtureWorkerPresent' }
-}
-
 <#
 .SYNOPSIS
-    Proves the verdict refuses corrupted evidence, an unproven name that is no longer
-    registered, and a mutation entry the sample no longer matches.
-
-.PARAMETER SamplesDir
-    Directory holding `<Scenario>.json` for every proven scenario.
+    Proves the verdict refuses corrupted evidence and a record's mutation that fails nothing.
 
 .NOTES
-    Covers the proven scenarios only: an unproven scenario carries no sample, so it has
-    nothing to mutate. No app, publish directory, file picker, or desktop is touched.
+    Covers the proven records only: an unproven record carries no sample, so it has nothing
+    to mutate. No app, publish directory, file picker, or desktop is touched.
 #>
 function Invoke-VerdictsSelfTest {
-    param([Parameter(Mandatory)] [string]$SamplesDir)
-
     # Corrupted evidence is a failed verdict naming the evidence, never a crash.
     $corrupt = Invoke-ScenarioVerdict -Scenario 'ConfigFailure' -Evidence '{"ok":true,"steps":['
     if ($corrupt.Passed -or @($corrupt.FailedCriteria) -notcontains 'evidence.steps') { throw 'Verdict self-test: corrupted evidence did not fail as evidence.steps.' }
-    # An unproven name that is no longer registered would excuse a scenario that no longer
-    # exists: the suite never reaches it, so this is the only place the stale entry surfaces.
-    $names = @(Get-VerdictScenarioNames)
-    $unproven = @(Get-VerdictUnprovenNames)
-    $stale = @($unproven | Where-Object { $names -notcontains $_ })
-    if ($stale) { throw "Verdict self-test: unproven scenario $(@($stale) -join ', ') is not registered." }
-    foreach ($name in $names | Where-Object { $unproven -notcontains $_ }) {
-        $mutation = $script:VerdictMutations[$name]
-        $sample = Get-Content -LiteralPath (Join-Path $SamplesDir "$name.json") -Raw -Encoding UTF8 | ConvertFrom-Json
-        if ($null -eq $mutation -or -not (Invoke-ScenarioVerdict -Scenario $name -Evidence $sample).Passed) { throw "Verdict self-test: '$name' has no mutation, or its pristine sample does not pass." }
-        $step = Get-VerdictStep -Steps $sample.steps -Name $mutation.Step
-        $property = if ($step) { $step.PSObject.Properties[$mutation.Field] } else { $null }
-        if ($null -eq $property) { throw "Verdict self-test: '$name' has no $($mutation.Step).$($mutation.Field); the entry is stale." }
+
+    $samplesDir = Get-VerdictSampleDirectory
+    foreach ($entry in @(Get-SmokeScenarioCatalog)) {
+        if ($null -eq $entry.Record.Sample) { continue }
+        $name = [string]$entry.Name
+        $mutation = $entry.Record.Mutation
+        $sample = Get-Content -LiteralPath (Join-Path $samplesDir ([string]$entry.Record.Sample)) -Raw -Encoding UTF8 | ConvertFrom-Json
+        if (-not (Invoke-ScenarioVerdict -Scenario $name -Evidence $sample).Passed) { throw "Verdict self-test: '$name' pristine sample does not pass." }
+        $step = Get-VerdictStep -Steps $sample.steps -Name ([string]$mutation.Step)
+        $property = if ($step) { $step.PSObject.Properties[[string]$mutation.Field] } else { $null }
+        if ($null -eq $property) { throw "Verdict self-test: '$name' has no $($mutation.Step).$($mutation.Field); the record is stale." }
         $property.Value = $mutation.Value
         $verdict = Invoke-ScenarioVerdict -Scenario $name -Evidence $sample
         if ($verdict.Passed -or @($verdict.FailedCriteria) -notcontains $mutation.Criterion) {
@@ -395,5 +436,5 @@ function Invoke-VerdictsSelfTest {
         }
     }
 
-    Write-Host 'Verdict self-test passed: corrupted evidence, a stale unproven name and a stale mutation entry are refused.'
+    Write-Host 'Verdict self-test passed: corrupted evidence and a mutation that fails nothing are refused.'
 }

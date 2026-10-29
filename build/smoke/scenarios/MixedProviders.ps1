@@ -37,4 +37,5 @@ New-SmokeScenario -Name 'MixedProviders' -OptIn -TimeoutSeconds 540 `
     . (Join-Path $PSScriptRoot '../flows/MixedProviders/WorkerFlow.ps1')
     Invoke-MixedProvidersWorkerFlow -Worker $worker
 } `
-    -Verdict 'MixedProviders'
+    -Verdict 'Invoke-MixedProvidersVerdict' -Sample 'MixedProviders.json' `
+    -Mutation @{ Step = 'network'; Field = 'exercised'; Value = $true; Criterion = 'network.exercised' }

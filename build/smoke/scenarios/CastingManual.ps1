@@ -33,7 +33,8 @@ New-SmokeScenario -Name 'CastingManual' -OptIn -TimeoutSeconds 540 `
     . (Join-Path $PSScriptRoot '../flows/CastingManual/WorkerFlow.ps1')
     Invoke-CastingManualWorkerFlow $worker
 } `
-    -Verdict 'CastingManual'
+    -Verdict 'Invoke-CastingManualVerdict' -Sample 'CastingManual.json' `
+    -Mutation @{ Step = 'catalog-staging'; Field = 'modeFilePresent'; Value = $false; Criterion = 'catalog-staging.modeFilePresent' }
 
 # Prepare.ps1     fixture staging: the app copy, the fixture edge worker, the data root
 # ParentFlow.ps1  app launch, worker job, and the evidence report

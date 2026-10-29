@@ -264,4 +264,4 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
     Close-AppWindow $window
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'window-closed' })
 } `
-    -Verdict 'BookAnalysis'
+    -Verdict 'Invoke-BookAnalysisVerdict'

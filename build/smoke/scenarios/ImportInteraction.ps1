@@ -193,4 +193,5 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 90 -WorkerFields @('
     Close-AppWindow $window
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'window-closed' })
 } `
-    -Verdict 'ImportInteraction'
+    -Verdict 'Invoke-ImportInteractionVerdict' -Sample 'ImportInteraction.json' `
+    -Mutation @{ Step = 'app-exit'; Field = 'exitCode'; Value = $null; Criterion = 'app-exit.exitCode' }

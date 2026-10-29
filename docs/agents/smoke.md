@@ -4,7 +4,7 @@
 
 ## Picking a scenario
 
-`-ListScenarios` is the current list and the only source of truth for names, descriptions, and opt-in status — the registry (`build/smoke/ScenarioRegistry.ps1`) owns them, and its loader refuses an unlisted scenario file, a record whose name differs from its file, a duplicated name, and an unregistered verdict.
+`-ListScenarios` is the current list and the only source of truth for names, descriptions, and opt-in status — the registry (`build/smoke/ScenarioRegistry.ps1`) owns them, and its loader refuses an unlisted scenario file, a record whose name differs from its file, a duplicated name, and a record whose verdict function, sample, or mutation is not real: a missing verdict function, a missing sample, a mutation naming a step or field the sample lacks, and a mutation whose criterion the verdict never emits.
 
 A scenario file is the record and nothing else: `-Prepare`, `-ParentFlow`, and `-WorkerFlow` each dot-source the one part holding their body from `build/smoke/flows/<Name>/` and call it. The parts cannot live beside the record because the scenarios directory must hold exactly one listed file per record, and each phase loads its own part because the registry invokes a record with `&`, so the scope it was created in is gone by the time a phase runs. The shared desktop helpers live in `build/smoke/desktop/` behind `build/smoke/WorkerDesktop.ps1`, and the fixtures behind `build/smoke/SmokeHelpers.ps1` in `build/smoke/fixtures/`.
 
@@ -14,11 +14,11 @@ Choose the narrowest scenario that exercises your change, then confirm the exit 
 
 ## What a run produces
 
-Evidence lands under `.work/scratch/smoke/evidence/` as JSON, screenshots, and logs, with a run summary in `.work/scratch/smoke/smoke-report.json`. A committed sample under `build/smoke/samples/<Name>.json` is the recorded report of a passing run; the verdict suite replays those samples in `-Mode Verify`, so a sample is executable truth, not decoration.
+Evidence lands under `.work/scratch/smoke/evidence/` as JSON, screenshots, and logs, with a run summary in `.work/scratch/smoke/smoke-report.json`. A committed sample under `build/smoke/samples/` is the recorded report of a passing run, and the scenario's record declares it by file name (`-Sample 'ConfigFailure.json'`); the verdict suite replays those samples in `-Mode Verify`, so a sample is executable truth, not decoration.
 
-Regenerating a sample means running the scenario for real. Hand-editing recorded evidence is forbidden — if the app's behaviour legitimately changed, the scenario and its verdict change first, then a run produces the new sample.
+Regenerating a sample means running the scenario for real and committing the report under the file name its record declares. Hand-editing recorded evidence is forbidden — if the app's behaviour legitimately changed, the scenario and its verdict change first, then a run produces the new sample.
 
-A sample exists only if a live run produced it. `BookAnalysis`, `AnalysisAssets`, `AnalysisInterrupt`, and `EdgePreview` have never been recorded on this machine's prerequisites, so they carry no sample and the suite prints `unproven: 4 scenarios have no live sample: <names>`. Unproven is neither a pass nor a failure: those scenarios still run live when their prerequisites are present, and recording one means committing that run's report and deleting the name from `$script:UnprovenScenarios` in `build/core/Verdicts.ps1`. The other nine scenarios are proven by their committed recordings, and a missing sample for one of those still fails the suite loudly.
+A sample exists only if a live run produced it, and a scenario is proven exactly when its record declares one. `BookAnalysis`, `AnalysisAssets`, `AnalysisInterrupt`, and `EdgePreview` have never been recorded on this machine's prerequisites, so their records carry no `-Sample`/`-Mutation` pair and the suite prints `unproven: 4 scenarios have no live sample: <names>`. Unproven is neither a pass nor a failure: those scenarios still run live when their prerequisites are present, and recording one means committing that run's report and adding its `-Sample` and `-Mutation` to the record in `build/smoke/scenarios/`. The other nine scenarios are proven by their committed recordings, and a record whose declared sample is missing still fails the suite loudly.
 
 ## Isolation, and what it does not cover
 
@@ -36,8 +36,10 @@ Never round a substitution up to a proof. A deterministic fixture worker proves 
 
 ## Adding a scenario
 
-Declare it with `New-SmokeScenario` in `build/smoke/scenarios/`, giving it a description, an opt-in choice, a positive timeout when it has a worker flow, and the worker fields it needs. Write its parent flow to record named steps with the shared evidence recorder and the shared UIA driver rather than a private helper. Write its pure verdict in `build/verdicts/` so the pass/fail decision is a function of the recorded observations, then run it once and commit the sample.
+Adding a scenario is one record file under `build/smoke/scenarios/` — declared with `New-SmokeScenario` with a description, an opt-in choice, a positive timeout when it has a worker flow, the worker fields it needs, and its verdict function name — plus, when the scenario has a recording, exactly one sample file under `build/smoke/samples/` that the record declares by name. List the record file in `$script:ScenarioFiles` in catalog order. Write its parent flow to record named steps with the shared evidence recorder and the shared UIA driver rather than a private helper. Write its pure verdict in `build/verdicts/` so the pass/fail decision is a function of the recorded observations.
 
-A scenario whose prerequisites this machine lacks ships with no sample and its name in `$script:UnprovenScenarios`; that is a recorded gap, not a licence to hand-write evidence.
+To prove it, run the scenario for real, commit the report the run wrote as that sample file, and declare the pair on the record: `-Sample '<file>.json'` and `-Mutation @{ Step = '<step>'; Field = '<field>'; Value = <value>; Criterion = '<step>.<field>' }`. The mutation is the one-field corruption the verdict must fail, so its criterion must appear among the verdict's failures once the corruption is applied.
 
-The registry loader rejects a scenario file that is not listed in its manifest, a record whose name differs from its file, a duplicated scenario name, and a record whose shape or verdict registration is wrong; the harness rejects a worker job carrying an undeclared field at dispatch. The registry self-test keeps one rejection proof for a malformed record and one for a duplicated name.
+A scenario whose prerequisites this machine lacks ships with no sample: its record carries no `-Sample`/`-Mutation`, which is what makes it unproven. That is a recorded gap, not a licence to hand-write evidence.
+
+The registry loader rejects a scenario file that is not listed in its manifest, a record whose name differs from its file, a duplicated scenario name, and a record whose shape is wrong or whose verdict function, sample, or mutation is not real — a missing verdict function, a missing sample, a mutation naming a step or field the sample lacks, or a mutation whose criterion the verdict never emits. The harness rejects a worker job carrying an undeclared field at dispatch.

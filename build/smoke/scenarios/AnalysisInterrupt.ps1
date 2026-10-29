@@ -188,4 +188,4 @@ New-SmokeScenario -Name 'AnalysisInterrupt' -TimeoutSeconds 900 `
         }
     }
 } `
-    -Verdict 'AnalysisInterrupt'
+    -Verdict 'Invoke-AnalysisInterruptVerdict'

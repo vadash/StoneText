@@ -342,7 +342,7 @@ foreach ($scenario in $scenarios) {
         $fixture = $null
         if ($null -ne $prepare) { $fixture = & $prepare $smoke }
         $result = & $parentFlow $smoke $fixture
-        $verdict = Invoke-ScenarioVerdict -Scenario $entry.Record.Verdict `
+        $verdict = Invoke-ScenarioVerdict -Scenario $entry.Name `
             -Evidence (Write-ScenarioEvidence -Name $entry.Name -Steps $result.Steps)
         $script:scenarioVerdicts[$entry.Name] = $verdict
         $reportData = $result.Report

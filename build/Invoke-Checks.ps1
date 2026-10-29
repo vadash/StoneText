@@ -68,8 +68,8 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'build-clear-selftest' { Invoke-BuildClearSelfTest }
     Invoke-Step 'build-harness-selftest' { Invoke-BuildHarnessSelfTest -TempDir $paths.Temp }
     Invoke-Step 'evidence-recorder-selftest' { Invoke-EvidenceRecorderSelfTest -TempDir $paths.Temp }
-    Invoke-Step 'verdict-suite' { Invoke-VerdictSuite -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }
-    Invoke-Step 'verdicts-selftest' { Invoke-VerdictsSelfTest -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }
+    Invoke-Step 'verdict-suite' { Invoke-VerdictSuite }
+    Invoke-Step 'verdicts-selftest' { Invoke-VerdictsSelfTest }
     Invoke-Step 'bundle-manifest-selftest' { Invoke-BundleManifestSelfTest -TempDir $paths.Temp }
     Invoke-Step 'worker-manifest-spacy-pin-selftest' {
         $workerManifest = Get-Content (Join-Path $PSScriptRoot 'worker-manifest.json') -Raw | ConvertFrom-Json

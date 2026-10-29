@@ -66,4 +66,5 @@ New-SmokeScenario -Name 'CrashRelease' -TimeoutSeconds 0 -WorkerFields @() `
         if (-not $firstClosed) { $smoke.StopApp($first) }
     }
 } `
-    -Verdict 'CrashRelease'
+    -Verdict 'Invoke-CrashReleaseVerdict' -Sample 'CrashRelease.json' `
+    -Mutation @{ Step = 'lock-after-crash'; Field = 'free'; Value = $false; Criterion = 'lock-after-crash.free' }
