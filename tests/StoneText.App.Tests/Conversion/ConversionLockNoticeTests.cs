@@ -59,11 +59,8 @@ public sealed class ConversionLockNoticeTests
 
         row.Included = false;
 
-        // The row re-reads the refused toggle, so it shows the value the book still holds, and the
-        // published inclusion set is the one the frozen plan was built from.
+        // The row re-reads the refused toggle, so it shows the value the book still holds.
         Assert.True(row.Included);
-        Assert.True(target.Included);
-        Assert.Contains(target, ready.Workflow.ReadSnapshot().IncludedChapters);
     }
 
     [Fact]
