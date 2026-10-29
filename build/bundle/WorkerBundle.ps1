@@ -66,8 +66,9 @@ function Assert-WorkerBundleLayout {
 
 # A shipped bundle must be bytecode-free: .pyc files are interpreter-version-specific machine
 # state that no user's install can meaningfully validate, they are written beside a source by
-# any accidental compile, and a stale one silently shadows the source it was built from. Naming
-# the leak at its source keeps a 3 GB staging copy from happening first.
+# any accidental compile, and a stale one silently shadows the source it was built from. This is
+# the staging-source scan: it runs on the bundle source before the copy, so a leak is named in
+# seconds; the release-level machine-state rule owns the copied tree.
 function Assert-WorkerBundleBytecodeFree {
     param([Parameter(Mandatory)] [string]$Root)
 
@@ -299,9 +300,10 @@ function Publish-WorkerBundleStage {
         }
     }
 
-    # Scan the source before the copy: a leak named here costs seconds, the same leak named
-    # after staging costs the full 3 GB copy. The release scan after it proves the copy and the
-    # worker-source step did not introduce what the source did not have.
+    # The staging scan names a leak in the source before the copy, so it costs seconds instead of
+    # the full 3 GB copy. The release-level machine-state rule (Assert-BundlePurity, in the manifest
+    # verification that runs later in the same Publish) owns what the copy and the worker-source
+    # step introduce, including __pycache__ and *.pyc.
     Assert-WorkerBundleBytecodeFree -Root $BundleRoot
 
     Invoke-BuildRobocopy -Name 'stage-worker-bundle' -ArgumentList @(
@@ -324,7 +326,6 @@ function Publish-WorkerBundleStage {
     Copy-Item -LiteralPath $ManifestPath -Destination (Join-Path $Release 'worker-manifest.json') -Force
 
     $manifest = Get-Content -LiteralPath (Join-Path $Release 'worker-manifest.json') -Raw | ConvertFrom-Json
-    Assert-WorkerBundleBytecodeFree -Root $Release
     Assert-WorkerBundleLayout -Release $Release -Manifest $manifest -Specs $specs
     Write-Host "worker bundle staged: $Release"
     return $manifest
