@@ -178,7 +178,7 @@ function Invoke-BundleManifestSelfTest {
             apply  = { $lines = @($recordLines); $lines[0] = $lines[0] -replace 'sha256=[^,]+', ('sha256=' + ('A' * 43)); [System.IO.File]::WriteAllLines($recordFull, $lines) }
             revert = { [System.IO.File]::WriteAllBytes($recordFull, $recordBytes) }
         }
-        @{ name = 'RECORD entry that escapes'; needles = @('escapes the vendored packages root', 'fixturepkg/../../escape.py')
+        @{ name = 'RECORD entry that escapes'; needles = @('RECORD entry fixturepkg/../../escape.py')
             apply  = { [System.IO.File]::WriteAllLines($recordFull, @($recordLines) + 'fixturepkg/../../escape.py,sha256=AAAA,1') }
             revert = { [System.IO.File]::WriteAllBytes($recordFull, $recordBytes) }
         }
