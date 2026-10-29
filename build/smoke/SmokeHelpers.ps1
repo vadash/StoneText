@@ -13,6 +13,7 @@ if (-not (Get-Command Get-BuildPartPath -ErrorAction SilentlyContinue)) {
 foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'fixtures') -Name @(
             'AppLifecycle.ps1',
             'Books.ps1',
+            'ConversionTree.ps1',
             'Probes.ps1',
             'WorkerFixtures.ps1',
             'TreeState.ps1',
@@ -22,6 +23,7 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'fixtur
 # AppLifecycle.ps1     Read-Log, Test-LockHeld, Get-RuntimeIsolationEnvironment, Write-AppConfig,
 #                      Start-StoneText, Stop-App, Wait-Exit
 # Books.ps1            Get-FixtureBookDirectory, Get-FixtureBookCatalog, Install-FixtureBook
+# ConversionTree.ps1   Get-ConversionTree, Read-ConversionStatus
 # Probes.ps1           Get-VersionsProbeSource, Get-PolicyProbeSource, Invoke-RuntimeProbe
 # WorkerFixtures.ps1   Install-FixtureEdgeWorker, Get-WorkerPythonPids
 # TreeState.ps1        $script:RelocationPinnedFiles, Get-AppTreeState, Compare-AppTreeState,

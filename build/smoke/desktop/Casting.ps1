@@ -24,25 +24,41 @@ function Get-CastingRowIds {
     return , $ids
 }
 
-# The fallback rows reserve the offline provider's voices, so the voice a fallback row may hold
-# comes from the staged Phonon catalogue the app itself reads: the first English row of the
-# wanted gender, in catalogue order. Reading the asset is what keeps the scenario from naming a
-# voice id of its own, and the assignment the app then reports proves the row's gender rule held.
+# The offline provider's voice ids come from the staged Phonon catalogue the app itself
+# reads: the first English row of the wanted gender and, when the caller names one, the wanted
+# locale, in catalogue order, whose tensor is on disk. Reading the asset is what keeps a
+# scenario from naming a voice id of its own, and the assignment the app then reports proves the
+# row's gender rule held.
 function Get-PhononFallbackVoiceId {
-    param([string]$AppDir, [ValidateSet('female', 'male')] [string]$Gender)
+    param(
+        [Parameter(Mandatory)] [string]$AppDir,
+        [Parameter(Mandatory)] [ValidateSet('female', 'male')] [string]$Gender,
+        # The staging locale to match; unnamed, every English locale qualifies except the
+        # character rows the app never offers a role.
+        [string]$Locale = '',
+        # Voice ids the caller has already spent on another row.
+        [string[]]$Exclude = @()
+    )
     $catalogPath = Join-Path $AppDir 'runtime/phonon/voices.jsonl'
-    if (-not (Test-Path $catalogPath)) { throw "the staged Phonon catalogue is missing: $catalogPath" }
+    if (-not (Test-Path -LiteralPath $catalogPath)) { throw "the staged Phonon catalogue is missing: $catalogPath" }
     foreach ($line in [System.IO.File]::ReadAllLines($catalogPath, [System.Text.Encoding]::UTF8)) {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
         $row = $line | ConvertFrom-Json
         if ([string]$row.language -ne 'en') { continue }
         if ([string]$row.gender -ne $Gender) { continue }
-        if ([string]$row.locale -eq 'characters') { continue }
+        if ($Locale) {
+            if ([string]$row.locale -ne $Locale) { continue }
+        } elseif ([string]$row.locale -eq 'characters') { continue }
         # The app's own reader drops a row with no id or no asset file, so it never offers one.
-        if ([string]::IsNullOrEmpty([string]$row.voice_id) -or [string]::IsNullOrEmpty([string]$row.filename)) { continue }
-        return [string]$row.voice_id
+        $voiceId = [string]$row.voice_id
+        if ([string]::IsNullOrEmpty($voiceId) -or [string]::IsNullOrEmpty([string]$row.filename)) { continue }
+        if (@($Exclude) -contains $voiceId) { continue }
+        $tensor = Join-Path (Join-Path $AppDir 'runtime/phonon') ([string]$row.filename)
+        if (-not (Test-Path -LiteralPath $tensor -PathType Leaf)) { continue }
+        return $voiceId
     }
-    throw "the staged Phonon catalogue holds no English $Gender voice."
+    $forLocale = if ($Locale) { " for locale '$Locale'" } else { '' }
+    throw "the staged Phonon catalogue holds no usable English $Gender voice$forLocale."
 }
 
 # Settles when the sorted row set is identical across two reads and satisfies the

@@ -2,11 +2,6 @@
 .SYNOPSIS
     MixedProviders parent phase: launch the app and the worker job on the scenario's ghost
     desktop, then turn the worker's evidence steps into the run report.
-#>
-
-<#
-.SYNOPSIS
-    Runs the MixedProviders parent flow and returns @{ Steps; Report }.
 
 .PARAMETER smoke
     The scenario parent context.
@@ -20,6 +15,10 @@ function Invoke-MixedProvidersParentFlow {
     $dataRoot = $fixture.DataRoot
     $modeFile = $fixture.ModeFile
     $edgeWorkerDir = Join-Path $appDir 'workers/edge'
+    # One statement each of the substitution and of the network mechanism, used by both the
+    # evidence step and the report, so the two records of one run cannot describe it differently.
+    $catalogMechanism = 'deterministic fixture worker staged over workers/edge/worker.py in this scenario''s app copy; the live Edge service and a real service catalog were NOT exercised'
+    $networkMechanism = 'the bundled BookNLP worker runs its production offline path (HF_HUB_OFFLINE=1) and the Edge side is the deterministic fixture worker; kernel network denial was not attempted, so this run proves no service was reached, not that the network was blocked'
 
     $app = $smoke.StartApp(@{
             AppDir = $appDir; DataRoot = $dataRoot; Tag = 'mixed-providers'
@@ -50,7 +49,7 @@ function Invoke-MixedProvidersParentFlow {
                 mode                 = $(if ($modeFilePresent) { (Get-Content -LiteralPath $modeFile -Raw).Trim() } else { '' })
                 synthMode            = $(if (Test-Path -LiteralPath $synthModeFile) { (Get-Content -LiteralPath $synthModeFile -Raw).Trim() } else { '' })
                 liveServiceExercised = $false
-                mechanism            = 'deterministic fixture worker staged over workers/edge/worker.py in this scenario''s app copy; the live Edge service and a real service catalog were NOT exercised'
+                mechanism            = $catalogMechanism
             })
         # The analysis runs the production offline path; kernel-enforced denial needs an
         # AppContainer launch this machine cannot perform, so no scenario attempts it and the
@@ -58,7 +57,7 @@ function Invoke-MixedProvidersParentFlow {
         Add-EvidenceStep -Steps $steps -Step ([ordered]@{
                 step      = 'network'
                 exercised = $false
-                mechanism = 'the bundled BookNLP worker runs its production offline path (HF_HUB_OFFLINE=1) and the Edge side is the deterministic fixture worker; kernel network denial was not attempted, so this run proves no service was reached, not that the network was blocked'
+                mechanism = $networkMechanism
             })
 
         $reportData = [ordered]@{
@@ -68,7 +67,7 @@ function Invoke-MixedProvidersParentFlow {
                 stoneTextDllLastWriteUtc = (Get-Item (Join-Path $smoke.PublishDir 'StoneText.dll')).LastWriteTimeUtc.ToString('o')
             }
             catalog          = [ordered]@{
-                mechanism            = 'deterministic fixture worker staged over workers/edge/worker.py in this scenario''s app copy; the live Edge service was NOT exercised'
+                mechanism            = $catalogMechanism
                 fixtureWorker        = 'tests/fixtures/workers/edge_fixture_worker.py'
                 fixtureWorkerPresent = $fixtureWorkerPresent
                 modeFilePresent      = $modeFilePresent
@@ -76,7 +75,7 @@ function Invoke-MixedProvidersParentFlow {
             }
             network          = [ordered]@{
                 exercised = $false
-                mechanism = 'production offline analysis path plus the deterministic fixture Edge worker; kernel network denial was not attempted on this machine'
+                mechanism = $networkMechanism
             }
             worker           = $job
             exitCode         = $exitCode

@@ -12,8 +12,8 @@
 
 # The application plans local synthesis children from the machine's physical-core topology: one
 # child per core, core zero left to the UI, and each child pinned to the sibling mask of its core.
-# This type reads the same processor relation the application reads, so the smoke compares an
-# observed mask with the plan the application derives instead of with a restatement of the rule.
+# This type reads the same processor relation the application reads, so Get-SmokeSynthesisPlanMasks
+# derives the expected masks from this machine's live cores under that same core-0-free rule.
 if (-not ('StoneTextSmoke.TopologyNative' -as [type])) {
     Add-Type -TypeDefinition @'
 using System;
@@ -131,34 +131,6 @@ function Invoke-SmokeBoundedTool {
     return $result
 }
 
-function Get-SmokeStagedPhononVoiceId {
-    # The first English row of the staged catalogue that matches the wanted locale and gender and
-    # already has its tensor on disk, in catalogue order. Reading the staged asset keeps the
-    # scenario from naming a voice id of its own.
-    param(
-        [Parameter(Mandatory)] [string]$AppDir,
-        [Parameter(Mandatory)] [string]$Locale,
-        [Parameter(Mandatory)] [ValidateSet('female', 'male')] [string]$Gender,
-        [string[]]$Exclude = @()
-    )
-    $catalogPath = Join-Path $AppDir 'runtime/phonon/voices.jsonl'
-    if (-not (Test-Path -LiteralPath $catalogPath)) { throw "the staged Phonon catalogue is missing: $catalogPath" }
-    foreach ($line in [System.IO.File]::ReadAllLines($catalogPath, [System.Text.Encoding]::UTF8)) {
-        if ([string]::IsNullOrWhiteSpace($line)) { continue }
-        $row = $line | ConvertFrom-Json
-        if ([string]$row.language -ne 'en') { continue }
-        if ([string]$row.locale -ne $Locale) { continue }
-        if ([string]$row.gender -ne $Gender) { continue }
-        $voiceId = [string]$row.voice_id
-        if ([string]::IsNullOrEmpty($voiceId) -or [string]::IsNullOrEmpty([string]$row.filename)) { continue }
-        if (@($Exclude) -contains $voiceId) { continue }
-        $tensor = Join-Path (Join-Path $AppDir 'runtime/phonon') ([string]$row.filename)
-        if (-not (Test-Path -LiteralPath $tensor -PathType Leaf)) { continue }
-        return $voiceId
-    }
-    throw "the staged Phonon catalogue holds no usable English $Gender voice for locale '$Locale'."
-}
-
 function Invoke-SmokePttsVersionProbe {
     # The staged runtime proves itself: the executable line it prints is compared with the line
     # the pin records, and every catalogue row's tensor is checked for presence.
@@ -220,7 +192,8 @@ function Get-SmokeChildObservation {
         $executable = ''
         try { $executable = [string]$process.Path } catch { continue }
         if ([string]::IsNullOrEmpty($executable)) { continue }
-        if (-not $executable.ToLowerInvariant().StartsWith($prefix)) { continue }
+        $lowerExecutable = $executable.ToLowerInvariant()
+        if (-not $lowerExecutable.StartsWith($prefix)) { continue }
         $observation = [ordered]@{
             pid           = $pidValue
             name          = [string]$process.ProcessName
@@ -230,8 +203,10 @@ function Get-SmokeChildObservation {
             affinityMask  = [long]0
         }
         if ($observation.role -eq 'python') {
-            # The analysis worker keeps the normal class and no pin; only the Edge speech worker is
-            # a TTS child, and its command line is what names it.
+            # The path names the runtime the app launched: only the Edge runtime's python is a
+            # speech child, and the analysis worker runs the BookNLP runtime's. The command line
+            # is read as evidence and decides only when the path names neither runtime, because a
+            # one-shot child can die before CIM answers.
             $commandLine = ''
             try {
                 $cim = Get-CimInstance Win32_Process -Filter "ProcessId = $pidValue" -ErrorAction Stop
@@ -240,9 +215,19 @@ function Get-SmokeChildObservation {
                 $commandLine = ''
             }
             $observation['commandLine'] = $commandLine
-            $observation.role = if ($commandLine.ToLowerInvariant().Contains('workers\edge')) { 'edge-worker' } else { 'python' }
+            if ($lowerExecutable.Contains('\runtime\edge\')) {
+                $observation.role = 'edge-worker'
+            } elseif ($lowerExecutable.Contains('\runtime\booknlp\')) {
+                $observation.role = 'python'
+            } else {
+                $observation.role = if ($commandLine.ToLowerInvariant().Contains('\workers\edge\')) { 'edge-worker' } else { 'python' }
+            }
         }
         try { $observation.priorityClass = [string]$process.PriorityClass } catch { $observation.priorityClass = '' }
+        # A read that throws or comes back empty is a handle to a process that already exited,
+        # not a class the child ran at, so the sample is dropped; a later poll records the child
+        # if it still lives, and the verdict's per-role presence criteria keep coverage honest.
+        if ([string]::IsNullOrWhiteSpace([string]$observation.priorityClass)) { continue }
         if ($observation.role -eq 'ptts') {
             try { $observation.affinityMask = $process.ProcessorAffinity.ToInt64() } catch { $observation.affinityMask = [long]0 }
         }

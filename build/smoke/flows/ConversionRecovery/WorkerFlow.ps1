@@ -19,20 +19,6 @@ function Invoke-ConversionRecoveryWorkerFlow {
     $edgeWorkerDir = Join-Path $job.AppDir 'workers/edge'
     $workParent = Join-Path $job.DataRoot 'work'
 
-    function Get-RecoveryTree {
-        param([string]$Parent)
-        if (-not (Test-Path -LiteralPath $Parent)) { return @() }
-        return @(Get-ChildItem -LiteralPath $Parent -Directory | Where-Object {
-                (Test-Path -LiteralPath (Join-Path $_.FullName 'snapshot.json')) -and
-                (Test-Path -LiteralPath (Join-Path $_.FullName 'recovery.json'))
-            })
-    }
-    function Read-ConversionStatus {
-        param([IntPtr]$MainHwnd)
-        $element = Find-ElementById $MainHwnd 'ConversionStatus'
-        if ($null -eq $element) { return '' }
-        return [string]$element.Current.Name
-    }
     function Get-FileFacts {
         param([string]$Path)
         if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
@@ -147,7 +133,7 @@ function Invoke-ConversionRecoveryWorkerFlow {
         $mid = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 400 -TimeoutSeconds 120 `
             -Description 'two committed chunks with the status line synthesizing' `
             -Probe {
-            $trees = @(Get-RecoveryTree $workParent)
+            $trees = @(Get-ConversionTree $workParent)
             if ($trees.Count -ne 1) { return $null }
             $recoveryPath = Join-Path $trees[0].FullName 'recovery.json'
             $ids = @()
@@ -193,7 +179,7 @@ function Invoke-ConversionRecoveryWorkerFlow {
     $noticeText = [string]$notice.Current.Name
     $resumePresent = $null -ne (Find-ElementById $mainHwnd 'ResumeConversionButton')
     $discardPresent = $null -ne (Find-ElementById $mainHwnd 'DiscardConversionButton')
-    $treesBeforeResume = @(Get-RecoveryTree $workParent)
+    $treesBeforeResume = @(Get-ConversionTree $workParent)
     if ($treesBeforeResume.Count -ne 1) {
         throw "Expected exactly one unfinished conversion work tree at launch; found $($treesBeforeResume.Count): $(@($treesBeforeResume | ForEach-Object Name) -join ', ')."
     }
@@ -402,7 +388,7 @@ function Invoke-ConversionRecoveryWorkerFlow {
             $facts = Get-FileFacts (Join-Path $job.DataRoot $relative)
             [ordered]@{ relative = $relative; exists = $facts.exists; bytes = $facts.bytes }
         })
-    $treesAfterDiscard = @(Get-RecoveryTree $workParent)
+    $treesAfterDiscard = @(Get-ConversionTree $workParent)
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
             step               = 'discard'
             workTreeGone       = [bool]$discarded.workTreeGone

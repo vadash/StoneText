@@ -23,17 +23,6 @@ function Invoke-ConversionRecoveryParentFlow {
     $workParent = Join-Path $dataRoot 'work'
     $protectedList = (@($fixture.Protected | ForEach-Object { [string]$_.relative }) -join ',')
 
-    # The conversion work tree is the one folder under the work parent carrying a valid
-    # snapshot/recovery pair; the seeded work/keep-out folder never matches.
-    function Get-RecoveryTree {
-        param([string]$Parent)
-        if (-not (Test-Path -LiteralPath $Parent)) { return @() }
-        return @(Get-ChildItem -LiteralPath $Parent -Directory | Where-Object {
-                (Test-Path -LiteralPath (Join-Path $_.FullName 'snapshot.json')) -and
-                (Test-Path -LiteralPath (Join-Path $_.FullName 'recovery.json'))
-            })
-    }
-
     # ---- First app: import, real analysis, manual cast, start, then a mid-synthesis kill. ----
     $app = $smoke.StartApp(@{
             AppDir = $appDir; DataRoot = $dataRoot; Tag = 'recovery-start'
@@ -72,7 +61,7 @@ function Invoke-ConversionRecoveryParentFlow {
     $stragglerWatch.Stop()
 
     # ---- Parent damage: choose the intact/damaged/missing sets the resume must tell apart. ----
-    $trees = @(Get-RecoveryTree $workParent)
+    $trees = @(Get-ConversionTree $workParent)
     if ($trees.Count -ne 1) {
         throw "Expected exactly one conversion work tree after the kill; found $($trees.Count): $(@($trees | ForEach-Object Name) -join ', ')."
     }
@@ -134,7 +123,7 @@ function Invoke-ConversionRecoveryParentFlow {
                 sha256 = $sha; matchesSeed = ($exists -and $sha -eq $entry.sha256)
             }
         })
-    $remainingTrees = @(Get-RecoveryTree $workParent)
+    $remainingTrees = @(Get-ConversionTree $workParent)
     $fixtureWorkerPresent = Test-Path (Join-Path $edgeWorkerDir 'edge_fixture_worker.py')
     $modeFilePresent = Test-Path $modeFile
     $synthModeFilePresent = Test-Path $fixture.SynthModeFile

@@ -19,15 +19,6 @@ function Invoke-MixedProvidersWorkerFlow {
     $dataRoot = [string]$job.DataRoot
     $workParent = Join-Path $dataRoot 'work'
 
-    function Get-ConversionTree {
-        param([string]$Parent)
-        if (-not (Test-Path -LiteralPath $Parent)) { return @() }
-        return @(Get-ChildItem -LiteralPath $Parent -Directory | Where-Object {
-                (Test-Path -LiteralPath (Join-Path $_.FullName 'snapshot.json')) -and
-                (Test-Path -LiteralPath (Join-Path $_.FullName 'recovery.json'))
-            })
-    }
-
     function Read-ConversionRecord {
         # Merges one read of the tree's two records into the run's state. A file caught mid-write
         # is skipped: the next poll reads it again, and a chunk or part is only ever added.
@@ -76,13 +67,6 @@ function Invoke-MixedProvidersWorkerFlow {
                 memberChunkIds  = @($part.inputs | ForEach-Object { [string]$_.chunk_id })
             }
         }
-    }
-
-    function Read-ConversionStatus {
-        param([IntPtr]$MainHwnd)
-        $element = Find-ElementById $MainHwnd 'ConversionStatus'
-        if ($null -eq $element) { return '' }
-        return [string]$element.Current.Name
     }
 
     $window = Get-MainWindow
@@ -169,9 +153,9 @@ function Invoke-MixedProvidersWorkerFlow {
     $characterEdgeVoiceId = 'en-GB-RyanNeural'
     $fallbackFemaleVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -Gender 'female'
     $fallbackMaleVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -Gender 'male'
-    $unknownVoiceId = Get-SmokeStagedPhononVoiceId -AppDir $appDir -Locale 'en-gb' -Gender 'female' `
+    $unknownVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -Gender 'female' -Locale 'en-gb' `
         -Exclude @($fallbackFemaleVoiceId, $fallbackMaleVoiceId)
-    $characterPhononVoiceId = Get-SmokeStagedPhononVoiceId -AppDir $appDir -Locale 'en-gb' -Gender 'male' `
+    $characterPhononVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -Gender 'male' -Locale 'en-gb' `
         -Exclude @($fallbackFemaleVoiceId, $fallbackMaleVoiceId)
 
     Select-RoleRow $mainHwnd $narratorId
