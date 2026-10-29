@@ -120,6 +120,10 @@ function Invoke-CastingAutomaticWorkerFlow {
     $narratorId = 'CastingRoleRow:narrator'
     $unknownId = 'CastingRoleRow:unknown-speaker'
     $specialIds = @($narratorId, $unknownId)
+    # The screen draws the two reserved fallback rows beside the specials; they are not
+    # characters, so the pairing below counts only the ranked character rows.
+    $reservedIds = @('CastingRoleRow:fallback-female', 'CastingRoleRow:fallback-male')
+    $nonCharacterIds = @($specialIds + $reservedIds)
     $roleLast = @{ ids = @() }
     $roleIds = Wait-UiaCondition -Driver $driver -PollMilliseconds 400 `
         -Description 'at least three cast role rows' `
@@ -131,7 +135,7 @@ function Invoke-CastingAutomaticWorkerFlow {
         param($value)
         "role rows: $(@($roleLast.ids) -join ', ')"
     }
-    $characterIds = @($roleIds | Where-Object { $_ -notin $specialIds })
+    $characterIds = @($roleIds | Where-Object { $_ -notin $nonCharacterIds })
     if ($characterIds.Count -ne $reviewNames.Count -or @($reviewNames | Where-Object { -not $_ }).Count -gt 0) {
         throw "character role rows ($($characterIds.Count)) do not pair with ranked clusters [$($reviewNames -join '|')]."
     }
@@ -187,15 +191,23 @@ function Invoke-CastingAutomaticWorkerFlow {
 
     # Blocked pass: the Other-only pool holds no Male voice, so the engine must
     # block exactly that character and name all three remedies. The picker keeps
-    # the active role's own choice visible out of filter, so the narrowing read
-    # needs a role with no assignment: the narrator (automatic holdings never
-    # reserve, so no other row is held either).
+    # every voice another role holds visible out of filter, so the narrowed read
+    # expects the whole other pool plus exactly the UK voices the automatic pass
+    # already handed to a character.
+    $automaticHeldIds = @($firstPass.roles |
+            Where-Object { ($_.roleId -in $characterIds) -and ([string]$_.assignment) -notmatch '^not chosen' } |
+            ForEach-Object { ([string]$_.assignment) -replace '\s+\([^)]+\)$', '' })
     Select-RoleRow $mainHwnd $narratorId
     [void](Wait-PickerTitle $mainHwnd 'Narrator')
     Set-FilterToggle $mainHwnd 'CastingFilterUsAccent' $false
     Set-FilterToggle $mainHwnd 'CastingFilterUkAccent' $false
     Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $true
-    $otherOnlyIds = Wait-CastingRows $mainHwnd { param($ids) @($ids | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural', 'xx-XX-NoGenderNeural' }).Count -eq 3 -and @($ids | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural' }).Count -eq 0 }
+    $otherOnlyIds = Wait-CastingRows $mainHwnd {
+        param($ids)
+        $otherPool = @($ids | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural', 'xx-XX-NoGenderNeural' })
+        $offFilterUnheld = @($ids | Where-Object { @('en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural') -contains $_ -and $automaticHeldIds -notcontains $_ })
+        ($otherPool.Count -eq 3) -and ($offFilterUnheld.Count -eq 0)
+    }
     $blockedRoleId = $characterIds[0]
     Set-RolePreference $mainHwnd $blockedRoleId 'Male'
     Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'blocked preference commit settle'

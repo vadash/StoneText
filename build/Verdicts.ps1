@@ -58,11 +58,31 @@
         directory, so the check suite loads the capture and never reruns the scenario. Its Edge
         side is the fixture worker (the live Edge service was not exercised); its analysis and
         its Phonon synthesis are real.
+      - CastingManual: LIVE recording, captured from a passing run in this environment
+        (`-Scenario CastingManual`, 2026-10-29). The file is the exact
+        scenario-CastingManual.json that run wrote: the real bundled BookNLP worker analyzed
+        casting-automatic.epub offline, the manual casting screen took Edge voices served by
+        the deterministic fixture worker staged over the bundled Edge worker, both reserved
+        fallback rows took the pinned runtime's Phonon voices, and the accent-filter sweeps and
+        outage/recovery refreshes held every assignment. It needs a publish directory, so the
+        check suite loads the capture and never reruns the scenario. Its Edge side is the
+        fixture worker (the live Edge service was not exercised); its analysis and its Phonon
+        voices are real.
+      - CastingAutomatic: LIVE recording, captured from a passing run in this environment
+        (`-Scenario CastingAutomatic`, 2026-10-29). The file is the exact
+        scenario-CastingAutomatic.json that run wrote: the real bundled BookNLP worker analyzed
+        the same book offline, the automatic pass filled both character rows with fixture-served
+        Edge voices while the narrator and unknown speaker stayed unassigned, the Other-only
+        pool blocked the narrowed character naming all three remedies, the narrator took an
+        automatically held voice, and a recast repeated identically. It needs a publish
+        directory, so the check suite loads the capture and never reruns the scenario. Its Edge
+        side is the fixture worker (the live Edge service was not exercised); its analysis is
+        real.
 
-    The remaining six registered scenarios carry no sample because no live recording exists
-    here: BookAnalysis, AnalysisAssets, AnalysisInterrupt, CastingManual and CastingAutomatic
-    each need a publish tree plus a minutes-scale real BookNLP analysis, and EdgePreview
-    additionally needs a reachable live Edge TTS service and an audio render device. They are
+    The remaining four registered scenarios carry no sample because no live recording exists
+    here: BookAnalysis, AnalysisAssets and AnalysisInterrupt each need a publish tree plus a
+    minutes-scale real BookNLP analysis, and EdgePreview additionally needs a reachable live
+    Edge TTS service and an audio render device. They are
     named in $script:UnprovenScenarios and still run live when those prerequisites exist.
     Recording one means running the scenario for real, committing the report that run wrote,
     and deleting the name from that list.
@@ -102,8 +122,6 @@ $script:UnprovenScenarios = @(
     'AnalysisAssets'
     'AnalysisInterrupt'
     'EdgePreview'
-    'CastingManual'
-    'CastingAutomatic'
 )
 
 <#
@@ -333,6 +351,10 @@ $script:VerdictMutations = [ordered]@{
     # The honesty field: a document that claims the network was exercised cannot pass, because
     # this scenario's whole offline claim rests on that statement.
     MixedProviders     = @{ Step = 'network'; Field = 'exercised'; Value = $true; Criterion = 'network.exercised' }
+    # Both casting scenarios rest on the staged fixture worker standing in for the live Edge
+    # service; a recording that claims the staging did not happen cannot pass.
+    CastingManual      = @{ Step = 'catalog-staging'; Field = 'modeFilePresent'; Value = $false; Criterion = 'catalog-staging.modeFilePresent' }
+    CastingAutomatic   = @{ Step = 'catalog-staging'; Field = 'fixtureWorkerPresent'; Value = $false; Criterion = 'catalog-staging.fixtureWorkerPresent' }
 }
 
 <#
