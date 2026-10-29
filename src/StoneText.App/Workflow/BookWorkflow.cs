@@ -279,7 +279,7 @@ public sealed partial class BookWorkflow
         _workspace.IsAnalysisInFlight);
 
     /// <summary>Starts the single-flight analysis run owned by the workspace.</summary>
-    internal ConversionWorkspace.AnalysisRunScope BeginAnalysisRun() => _workspace.BeginAnalysisRun();
+    internal ConversionWorkspace.RunScope BeginAnalysisRun() => _workspace.BeginAnalysisRun();
 
     /// <summary>Graceful-first cancellation of the running analysis; a no-op when idle.</summary>
     public void CancelAnalysis() => _workspace.CancelAnalysis();

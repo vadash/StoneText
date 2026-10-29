@@ -63,7 +63,7 @@ public sealed partial class BookWorkflow
         if (_providers.Providers.Count == 0)
             throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
 
-        ConversionWorkspace.ConversionRunScope scope = _workspace.BeginConversionRun();
+        ConversionWorkspace.RunScope scope = _workspace.BeginConversionRun();
         try
         {
             // A token cancelled before the checkpoint leaves no durable state at all, so the
@@ -207,7 +207,7 @@ public sealed partial class BookWorkflow
         if (_providers.Providers.Count == 0)
             throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
 
-        ConversionWorkspace.ConversionRunScope scope = _workspace.BeginConversionRun();
+        ConversionWorkspace.RunScope scope = _workspace.BeginConversionRun();
         try
         {
             cancellation.ThrowIfCancellationRequested();
@@ -338,7 +338,7 @@ public sealed partial class BookWorkflow
         UnfinishedConversion work, CancellationToken cancellation, IProgress<ConversionProgress>? progress)
     {
         cancellation.ThrowIfCancellationRequested();
-        ConversionWorkspace.ConversionRunScope scope = _workspace.BeginConversionRun();
+        ConversionWorkspace.RunScope scope = _workspace.BeginConversionRun();
         try
         {
             lock (_bookGate)

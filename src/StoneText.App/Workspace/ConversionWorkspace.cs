@@ -13,8 +13,8 @@ internal sealed class ConversionWorkspace
 {
     private readonly string _dataRoot;
     private bool _attempted;
-    private AnalysisRunScope? _activeRun;
-    private ConversionRunScope? _activeConversionRun;
+    private RunScope? _activeRun;
+    private RunScope? _activeConversionRun;
 
     public ConversionWorkspace(string dataRoot)
     {
@@ -89,11 +89,11 @@ internal sealed class ConversionWorkspace
     /// Starts the single-flight analysis run. Exactly one run may be active at a time; a second
     /// Begin while one is in flight is a caller bug and throws.
     /// </summary>
-    public AnalysisRunScope BeginAnalysisRun()
+    public RunScope BeginAnalysisRun()
     {
         if (_activeRun is not null)
             throw new InvalidOperationException("An analysis run is already active; one analysis may run at a time.");
-        var run = new AnalysisRunScope(this);
+        var run = new RunScope(EndRun);
         _activeRun = run;
         return run;
     }
@@ -104,7 +104,7 @@ internal sealed class ConversionWorkspace
     /// <summary>Graceful-first cancellation of the active run; a no-op when idle.</summary>
     public void CancelAnalysis() => _activeRun?.Cancel();
 
-    private void EndRun(AnalysisRunScope run)
+    private void EndRun()
     {
         _activeRun = null;
         AnalysisSettled?.Invoke();
@@ -117,11 +117,11 @@ internal sealed class ConversionWorkspace
     /// Starts the single-flight conversion run. Exactly one run may be active at a time; a second
     /// Begin while one is in flight is a caller bug and throws.
     /// </summary>
-    public ConversionRunScope BeginConversionRun()
+    public RunScope BeginConversionRun()
     {
         if (_activeConversionRun is not null)
             throw new InvalidOperationException("A conversion run is already active; one conversion may run at a time.");
-        var run = new ConversionRunScope(this);
+        var run = new RunScope(EndConversionRun);
         _activeConversionRun = run;
         return run;
     }
@@ -132,25 +132,25 @@ internal sealed class ConversionWorkspace
     /// <summary>Graceful-first cancellation of the active conversion run; a no-op when idle.</summary>
     public void CancelConversion() => _activeConversionRun?.Cancel();
 
-    private void EndConversionRun(ConversionRunScope run)
+    private void EndConversionRun()
     {
         _activeConversionRun = null;
         ConversionSettled?.Invoke();
     }
 
     /// <summary>
-    /// One active analysis run: a scope-owned cancellation source plus the exactly-once settle
-    /// handshake. Dispose ends the run once, deactivates it, and raises AnalysisSettled.
+    /// One active run: a scope-owned cancellation source plus the exactly-once settle handshake.
+    /// Dispose ends the run once, deactivates it, and raises the owning run's settled event.
     /// </summary>
-    public sealed class AnalysisRunScope : IDisposable
+    public sealed class RunScope : IDisposable
     {
-        private readonly ConversionWorkspace _workspace;
+        private readonly Action _onSettled;
         private readonly CancellationTokenSource _cancellation = new();
         private bool _disposed;
 
-        internal AnalysisRunScope(ConversionWorkspace workspace)
+        internal RunScope(Action onSettled)
         {
-            _workspace = workspace;
+            _onSettled = onSettled;
         }
 
         public CancellationToken Token => _cancellation.Token;
@@ -164,38 +164,7 @@ internal sealed class ConversionWorkspace
             if (_disposed)
                 return;
             _disposed = true;
-            _workspace.EndRun(this);
-            _cancellation.Dispose();
-        }
-    }
-
-    /// <summary>
-    /// One active conversion run: a scope-owned cancellation source plus the exactly-once settle
-    /// handshake. Dispose ends the run once, deactivates it, and raises ConversionSettled.
-    /// </summary>
-    public sealed class ConversionRunScope : IDisposable
-    {
-        private readonly ConversionWorkspace _workspace;
-        private readonly CancellationTokenSource _cancellation = new();
-        private bool _disposed;
-
-        internal ConversionRunScope(ConversionWorkspace workspace)
-        {
-            _workspace = workspace;
-        }
-
-        public CancellationToken Token => _cancellation.Token;
-
-        public bool IsCancellationRequested => _cancellation.IsCancellationRequested;
-
-        public void Cancel() => _cancellation.Cancel();
-
-        public void Dispose()
-        {
-            if (_disposed)
-                return;
-            _disposed = true;
-            _workspace.EndConversionRun(this);
+            _onSettled();
             _cancellation.Dispose();
         }
     }

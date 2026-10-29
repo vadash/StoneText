@@ -21,7 +21,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private readonly BookWorkflow _workflow;
     private readonly Action<Action> _marshal;
     private bool _importing;
-    private ConversionWorkspace.AnalysisRunScope? _analysisRun;
+    private ConversionWorkspace.RunScope? _analysisRun;
 
     public MainWindowViewModel(BookWorkflow workflow, TtsProviderRegistry providers, Action<Action> marshal)
     {

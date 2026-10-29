@@ -71,7 +71,7 @@ public sealed class ConversionWorkspaceGateTests
         var workspace = NewWorkspace();
 
         Assert.False(workspace.IsAnalysisInFlight);
-        using ConversionWorkspace.AnalysisRunScope run = workspace.BeginAnalysisRun();
+        using ConversionWorkspace.RunScope run = workspace.BeginAnalysisRun();
         Assert.True(workspace.IsAnalysisInFlight);
         Assert.Throws<InvalidOperationException>(() => workspace.BeginAnalysisRun());
         Assert.True(workspace.IsAnalysisInFlight);
@@ -81,7 +81,7 @@ public sealed class ConversionWorkspaceGateTests
     public void Cancel_sets_the_scope_token_and_IsCancellationRequested()
     {
         var workspace = NewWorkspace();
-        using ConversionWorkspace.AnalysisRunScope run = workspace.BeginAnalysisRun();
+        using ConversionWorkspace.RunScope run = workspace.BeginAnalysisRun();
 
         Assert.False(run.IsCancellationRequested);
         run.Cancel();
@@ -119,7 +119,7 @@ public sealed class ConversionWorkspaceGateTests
     public void CancelAnalysis_cancels_the_active_run()
     {
         var workspace = NewWorkspace();
-        using ConversionWorkspace.AnalysisRunScope run = workspace.BeginAnalysisRun();
+        using ConversionWorkspace.RunScope run = workspace.BeginAnalysisRun();
 
         workspace.CancelAnalysis();
 
