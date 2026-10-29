@@ -165,19 +165,6 @@ function Get-BundleInterpreterSection {
 
 # --- packages, patches ----------------------------------------------------------------
 
-# The prefix a RECORD's relative entries resolve against, mirroring the vendoring rule: for
-# --target installs a leading "../../" denotes the packages root itself, and any remaining
-# parent segment escapes and is refused.
-function Resolve-BundleRecordTarget {
-    param([Parameter(Mandatory)] [string]$PackagesRoot, [Parameter(Mandatory)] [string]$Relative)
-
-    $stripped = $Relative -replace '^(?:[.][.][/\\])+', ''
-    if (($stripped -split '[\\/]') -contains '..') {
-        throw "RECORD entry $Relative escapes the vendored packages root: $PackagesRoot"
-    }
-    return [System.IO.Path]::GetFullPath((Join-Path ([System.IO.Path]::GetFullPath($PackagesRoot)) $stripped))
-}
-
 # Re-parses one dist-info RECORD from disk into entry count, byte count and hash, so the
 # manifest records what the shipped metadata says, not what the build believed it wrote.
 function Get-BundleRecordDigest {

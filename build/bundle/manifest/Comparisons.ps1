@@ -11,8 +11,8 @@
 #>
 
 # Every vendored distribution: the recorded RECORD hash and size must equal the file on disk,
-# and the RECORD must still describe the tree it ships with. Recorded sets are compared both
-# ways, so a package that vanished or appeared is named.
+# and the whole packages root is verified against its RECORDs in one pass. Recorded sets are
+# compared both ways, so a package that vanished or appeared is named.
 function Assert-BundlePackages {
     param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] $Manifest)
 
@@ -27,7 +27,6 @@ function Assert-BundlePackages {
             throw "the $runtime vendored packages root is missing: runtime/$runtime/packages"
         }
         foreach ($package in $packages) {
-            $distInfo = [string]$package.path
             $recordFull = Get-BundleFullPath -Release $Release -Relative ([string]$package.record_path)
             if (-not (Test-Path -LiteralPath $recordFull -PathType Leaf)) {
                 throw "vendored distribution $($package.name) $($package.version) is missing its RECORD: $($package.record_path)"
@@ -40,9 +39,14 @@ function Assert-BundlePackages {
             if ($actual -ne [string]$package.record_sha256) {
                 throw "vendored distribution $($package.name) $($package.version) RECORD $($package.record_path) has sha256 $actual, the bundle manifest records $($package.record_sha256)."
             }
-            Test-BundleRecordTree -Release $Release -PackagesRoot $packagesRoot -DistInfo (Get-BundlePathLeaf $distInfo) `
-                -PatchedTargets @($Manifest.patches | ForEach-Object { $_.targets } | ForEach-Object { [string]$_.path })
         }
+
+        # Verified before the set compare so a corrupt tree is named by path first.
+        $prefix = "runtime/$runtime/packages/"
+        $patchedRelative = @($Manifest.patches | ForEach-Object { $_.targets } | ForEach-Object { [string]$_.path } |
+                Where-Object { $_.StartsWith($prefix, [System.StringComparison]::OrdinalIgnoreCase) } |
+                ForEach-Object { $_.Substring($prefix.Length) })
+        Test-PackageRecordTree -PackagesRoot $packagesRoot -PatchedRelative $patchedRelative
 
         # One predicate for both directions: every dist-info on disk is recorded, accounted for
         # by a recorded distribution or by a recorded patch target's own package.
@@ -50,54 +54,6 @@ function Assert-BundlePackages {
         $onDiskDirs = @(Get-ChildItem -LiteralPath $packagesRoot -Directory -Force -Filter '*.dist-info' |
                 ForEach-Object { $_.Name } | Sort-Object)
         Assert-BundleSet -Label "$runtime vendored distributions" -Recorded @($recordedDirs | Sort-Object -Unique) -OnDisk $onDiskDirs
-    }
-}
-
-# Every RECORD entry of one distribution must still hold on disk, except the owned patch
-# targets, which are pinned individually with their after-patch hashes.
-function Test-BundleRecordTree {
-    param(
-        [Parameter(Mandatory)] [string]$Release,
-        [Parameter(Mandatory)] [string]$PackagesRoot,
-        [Parameter(Mandatory)] [string]$DistInfo,
-        [string[]]$PatchedTargets = @()
-    )
-
-    $recordPath = Join-Path (Join-Path $PackagesRoot $DistInfo) 'RECORD'
-    if (-not (Test-Path -LiteralPath $recordPath -PathType Leaf)) {
-        throw "vendored distribution $DistInfo ships no RECORD at $recordPath"
-    }
-    $distInfoName = Get-BundlePathLeaf $DistInfo
-    $rootFull = [System.IO.Path]::GetFullPath($PackagesRoot)
-    foreach ($line in @(Get-Content -LiteralPath $recordPath)) {
-        if (-not $line.Trim()) { continue }
-        $fields = @(ConvertFrom-Csv -InputObject $line -Header 'relativePath', 'hash', 'size')
-        $relative = $fields[0].relativePath
-        $hashField = $fields[0].hash
-        $sizeField = $fields[0].size
-        if (-not $hashField) { continue }
-        $candidate = Resolve-BundleRecordTarget -PackagesRoot $rootFull -Relative $relative
-        $candidateRelative = Get-BundleRelativePath -Release $Release -Full $candidate
-        if ($PatchedTargets -contains $candidateRelative) { continue }
-        if (-not (Test-Path -LiteralPath $candidate -PathType Leaf)) {
-            throw "vendored distribution $distInfoName is missing a recorded file: $relative ($candidate)"
-        }
-        if ($sizeField -and [long](Get-Item -LiteralPath $candidate).Length -ne [int64]$sizeField) {
-            throw "vendored distribution $distInfoName file $relative is $((Get-Item -LiteralPath $candidate).Length) bytes, RECORD records $sizeField."
-        }
-        if (-not $hashField.StartsWith('sha256=')) {
-            throw "vendored distribution $distInfoName file $relative carries an unsupported RECORD hash: $hashField."
-        }
-        $base64 = $hashField.Substring(7).Replace('-', '+').Replace('_', '/')
-        switch ($base64.Length % 4) {
-            2 { $base64 += '==' }
-            3 { $base64 += '=' }
-        }
-        $expected = [System.BitConverter]::ToString([System.Convert]::FromBase64String($base64)).Replace('-', '').ToLowerInvariant()
-        $actual = Get-BuildSha256 $candidate
-        if ($actual -ne $expected) {
-            throw "vendored distribution $distInfoName file $relative has sha256 $actual, RECORD records $expected; the shipped package tree is corrupt."
-        }
     }
 }
 

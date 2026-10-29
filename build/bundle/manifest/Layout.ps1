@@ -98,27 +98,29 @@ function Resolve-BundleLayoutElement {
 
 # How a shipped .pth is accounted for: a path under runtime/<name>/packages is covered when one
 # of that packages tree's RECORDs lists it (setuptools ships distutils-precedence.pth that way).
-# A path outside such a tree is covered by nothing. Assert-BundlePurity throws on the uncovered
-# ones; the layout record stores the observed coverage as explicit evidence.
+# A path outside such a tree is covered by nothing. Each RECORD entry resolves through the one
+# --target rule, so an entry that escapes the packages root throws instead of quietly failing to
+# cover. Assert-BundlePurity throws on the uncovered ones; the layout record stores the observed
+# coverage as explicit evidence.
 function Get-BundlePthCoverage {
     param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] [string]$Relative)
 
     $result = [ordered]@{ relative = $Relative; packages_root = ''; covered = $false }
-    $match = [regex]::Match($Relative, '^runtime/([^/]+)/packages/(?<inner>.+)$')
+    $match = [regex]::Match($Relative, '^runtime/([^/]+)/packages/.+$')
     if (-not $match.Success) { return $result }
-    $inner = $match.Groups['inner'].Value
     $packagesRelative = "runtime/$($match.Groups[1].Value)/packages"
     $result.packages_root = $packagesRelative
     $packagesRoot = Get-BundleFullPath -Release $Release -Relative $packagesRelative
     if (-not (Test-Path -LiteralPath $packagesRoot -PathType Container)) { return $result }
+    $pthFull = [System.IO.Path]::GetFullPath((Get-BundleFullPath -Release $Release -Relative $Relative))
     foreach ($record in @(Get-ChildItem -LiteralPath $packagesRoot -Directory -Force -Filter '*.dist-info' -ErrorAction Stop)) {
         $recordPath = Join-Path $record.FullName 'RECORD'
         if (-not (Test-Path -LiteralPath $recordPath -PathType Leaf)) { continue }
         foreach ($line in @(Get-Content -LiteralPath $recordPath)) {
             if (-not $line.Trim()) { continue }
             $fields = @(ConvertFrom-Csv -InputObject $line -Header 'relativePath', 'hash', 'size')
-            $recorded = ($fields[0].relativePath -replace '^(?:[.][.][/\\])+', '') -replace '\\', '/'
-            if ($recorded -eq $inner) {
+            $target = Resolve-BundleRecordTarget -PackagesRoot $packagesRoot -Relative $fields[0].relativePath
+            if ($target -eq $pthFull) {
                 $result.covered = $true
                 return $result
             }

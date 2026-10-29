@@ -19,53 +19,7 @@
 #>
 
 . (Join-Path $PSScriptRoot 'WorkerRuntimes.ps1')
-
-# Deep-verifies one vendored package against its RECORD: every listed file must be present at
-# its recorded size and urlsafe-base64 SHA-256. Patched files are excluded here; they are pinned
-# individually with their after-patch hashes.
-function Test-PackageRecord {
-    param([string]$PackagesRoot, [string]$DistInfoName, [string[]]$PatchedRelative)
-    $recordPath = Join-Path (Join-Path $PackagesRoot $DistInfoName) 'RECORD'
-    foreach ($line in @(Get-Content $recordPath)) {
-        if (-not $line.Trim()) { continue }
-        $fields = @(ConvertFrom-Csv -InputObject $line -Header 'relativePath', 'hash', 'size')
-        $relative = $fields[0].relativePath
-        $hashField = $fields[0].hash
-        $sizeField = $fields[0].size
-        if (-not $hashField) { continue }
-        if ($PatchedRelative -contains $relative) { continue }
-        # RECORD entries are relative to the installation root (the packages directory). For
-        # Windows --target console scripts pip records a venv-style relative path
-        # ("../../bin/normalizer.exe": two levels up to the prefix, then bin); with --target
-        # the prefix IS the root, so the leading parent segments denote the root itself.
-        # Strip exactly those segments; any remaining parent segment escapes and is refused.
-        $rootFull = [System.IO.Path]::GetFullPath($PackagesRoot)
-        $stripped = $relative -replace '^(?:[.][.][/\\])+', ''
-        if (($stripped -split '[\\/]') -contains '..') {
-            throw "vendored package $DistInfoName RECORD entry $relative escapes the vendored packages root."
-        }
-        $target = [System.IO.Path]::GetFullPath((Join-Path $rootFull $stripped))
-        if (-not (Test-Path $target)) {
-            throw "vendored package $DistInfoName is missing a recorded file: $relative."
-        }
-        if ($sizeField -and (Get-Item $target).Length -ne [int64]$sizeField) {
-            throw "vendored package $DistInfoName file $relative has size $((Get-Item $target).Length), RECORD records $sizeField."
-        }
-        if (-not $hashField.StartsWith('sha256=')) {
-            throw "vendored package $DistInfoName file $relative carries an unsupported RECORD hash: $hashField."
-        }
-        $base64 = $hashField.Substring(7).Replace('-', '+').Replace('_', '/')
-        switch ($base64.Length % 4) {
-            2 { $base64 += '==' }
-            3 { $base64 += '=' }
-        }
-        $expected = [System.BitConverter]::ToString([System.Convert]::FromBase64String($base64)).Replace('-', '').ToLowerInvariant()
-        $actual = Get-BuildSha256 $target
-        if ($actual -ne $expected) {
-            throw "vendored package $DistInfoName file $relative has sha256 $actual, RECORD records $expected; the shipped package tree is corrupt."
-        }
-    }
-}
+. (Join-Path $PSScriptRoot 'PackageRecord.ps1')
 
 # The complete asset list a staged release must carry, as full paths under $Release and derived
 # from the spec records and the manifest: never a second hand-written list that can fall out of
@@ -164,9 +118,10 @@ function Assert-WorkerBundlePins {
     }
 }
 
-# Per-runtime deep verification: each vendored package's files must match its dist-info RECORD,
-# and the runtime ._pth must never re-enable ambient site resolution. The packages map, the
-# RECORD skips, the ._pth location and the patch targets all come from the spec record.
+# Per-runtime deep verification: one walk of the vendored packages root, where every
+# distribution's files must match its dist-info RECORD, and the runtime ._pth must never
+# re-enable ambient site resolution. The packages map, the RECORD skips, the ._pth location and
+# the patch targets all come from the spec record.
 function Assert-WorkerBundlePackages {
     param(
         [Parameter(Mandatory)] [string]$Release,
@@ -181,15 +136,14 @@ function Assert-WorkerBundlePackages {
             throw "worker manifest has no '$($spec.Manifest.PackagesKey)' package map for the $($spec.Name) runtime."
         }
         $skip = @($spec.Manifest.Labels.RecordSkip)
-        $patchedRelative = @($spec.Patch.Targets)
         foreach ($property in $map.PSObject.Properties) {
             $distInfoName = Split-Path -Leaf $property.Value.path
             if ($skip -contains $distInfoName) { continue }
             if (-not (Test-Path -LiteralPath (Join-Path $packages $distInfoName))) {
                 throw "pinned package $($property.Value.distribution) $($property.Value.version) is not vendored at $($property.Value.path)."
             }
-            Test-PackageRecord -PackagesRoot $packages -DistInfoName $distInfoName -PatchedRelative $patchedRelative
         }
+        Test-PackageRecordTree -PackagesRoot $packages -PatchedRelative @($spec.Patch.Targets)
 
         $pthPath = $Manifest.($spec.Manifest.SectionName).pthPath
         $pth = Get-Content -LiteralPath (Join-Path $Release ($pthPath -replace '/', '\')) -Raw

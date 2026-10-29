@@ -39,6 +39,12 @@ if (-not (Get-Command Get-BuildPartPath -ErrorAction SilentlyContinue)) {
     . (Join-Path $PSScriptRoot '../core/BuildParts.ps1')
 }
 
+# The one RECORD rule is shared with the staged worker bundle, and a bare load check has not
+# loaded that module.
+if (-not (Get-Command Test-PackageRecordTree -ErrorAction SilentlyContinue)) {
+    . (Join-Path $PSScriptRoot 'PackageRecord.ps1')
+}
+
 foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'manifest') -Name @(
             'Index.ps1',
             'Sections.ps1',
