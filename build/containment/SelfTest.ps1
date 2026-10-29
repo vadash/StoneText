@@ -3,7 +3,7 @@
     The containment probe's self-test: synthetic captures and the comparator proof.
 
 .DESCRIPTION
-    Loaded last by build/ContainmentProbe.ps1, after the comparator it exercises. Synthetic only: no
+    Loaded last by build/tools/ContainmentProbe.ps1, after the comparator it exercises. Synthetic only: no
     real machine state is read beyond the pure SHA-256 helper, no child process runs, no network is
     touched, and nothing is written.
 #>

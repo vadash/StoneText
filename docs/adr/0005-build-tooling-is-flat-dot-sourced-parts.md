@@ -3,9 +3,9 @@ status: accepted
 date: 2026-10-27
 ---
 
-# Build tooling is flat dot-sourced parts, not modules
+# Build tooling is dot-sourced parts grouped by role, not modules
 
-A build unit that grows past the 500-line PowerShell limit becomes a parent script that lists its parts and a directory of part files: `build/manifest/`, `build/containment/`, `build/uia/`, `build/rail/`, `build/harness/`, `build/smoke/desktop/`, `build/smoke/fixtures/`, and one directory per split scenario under `build/smoke/flows/`. `build/BuildParts.ps1` is the only loader: `Get-BuildPartPath` validates that every listed part exists and that the directory holds nothing the list omits, then returns the paths for the parent to dot-source. The list is the authority, never a glob.
+A build unit that grows past the 500-line PowerShell limit becomes a parent script that lists its parts and a directory of part files: `build/bundle/manifest/`, `build/containment/`, `build/core/uia/`, `build/bundle/rail/`, `build/core/harness/`, `build/smoke/desktop/`, `build/smoke/fixtures/`, and one directory per split scenario under `build/smoke/flows/`. The loader scripts themselves sit in `build/core/`, `build/bundle/`, `build/checks/`, and `build/tools/`, so `build/` root holds only the entry points: `BuildHarness.ps1`, `Invoke-Build.ps1`, `Invoke-Checks.ps1`, and `Clear-Work.ps1`. `build/core/BuildParts.ps1` is the only loader: `Get-BuildPartPath` validates that every listed part exists and that the directory holds nothing the list omits, then returns the paths for the parent to dot-source. The list is the authority, never a glob.
 
 Modules were the better design in isolation and lost on cost. `.psm1` plus `Export-ModuleMember` would give real encapsulation, but it changes every call site, every self-test, the pre-commit hook's staged-blob staging, and the PSSA gate in one move, and it would have been bundled into the port that had nothing to do with encapsulation. The flat convention is what all 45 files already followed, so a split stays a readability change.
 

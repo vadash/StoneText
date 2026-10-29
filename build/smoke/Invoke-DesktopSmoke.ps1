@@ -77,7 +77,7 @@
     written by the OS dialog component, not an application or tooling registry change.
 
     The UI Automation primitives (waits, deadline arithmetic, pattern invocation, window and
-    process close waits, element screenshots) live in build/UiaDriver.ps1.
+    process close waits, element screenshots) live in build/core/UiaDriver.ps1.
     The parent-side interop lives in build/smoke/SmokeInterop.ps1, the shared helpers and
     fixtures in build/smoke/SmokeHelpers.ps1, and the worker-side UIA helpers in
     build/smoke/WorkerDesktop.ps1; this script keeps only the shared lifecycle and

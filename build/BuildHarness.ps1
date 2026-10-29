@@ -1,13 +1,14 @@
 <#
 .SYNOPSIS
-    One build harness shared by the three build entry points: build/Invoke-Checks.ps1,
-    build/Invoke-WorkerBundle.ps1, and build/smoke/Invoke-DesktopSmoke.ps1.
+    One build harness shared by every build entry point: build/Invoke-Build.ps1,
+    build/Invoke-Checks.ps1, build/Clear-Work.ps1, build/smoke/Invoke-DesktopSmoke.ps1,
+    and the pre-commit gate in build/checks/HookPreCommit.ps1.
 
 .DESCRIPTION
     Exactly one implementation owns the work root, the tool environment, the SHA-256 helper and the
     robocopy exit-code rule. The shared runners dot-source here in order: ProcessRunner,
     EvidenceRecorder, Verdicts, UiaDriver, BuildParts, BuildHarnessSelfTest. The harness bodies live
-    in build/harness and load through that same loader, so this file stays the unit callers dot-source.
+    in build/core/harness and load through that same loader, so this file stays the unit callers dot-source.
 
     .work/cache survives scratch clears (downloads, pip, hf, nuget, nuget-http, dotnet-home,
     python, vendor, vendor-edge); .work/scratch is deleted on demand (checks, release, worker-bundle,
@@ -75,22 +76,28 @@ function Get-PowerShellHostPath {
 
 Assert-PowerShellHost
 
+# The build directory itself: every part below lives in a subdirectory of it, so one anchor here
+# spares each part from re-deriving the build root out of its own depth.
+$script:BuildRoot = $PSScriptRoot
+
 # Add-Type in the runner compiles in memory on 7, but TEMP/TMP is redirected first anyway so a
 # tool's scratch file still lands inside the work root.
 $script:BuildHarnessBootstrapTemp = Join-Path (Split-Path -Parent $PSScriptRoot) '.work/scratch/tmp/harness'
 New-Item -ItemType Directory -Force -Path $script:BuildHarnessBootstrapTemp | Out-Null
 $env:TEMP = $script:BuildHarnessBootstrapTemp
 $env:TMP = $script:BuildHarnessBootstrapTemp
-. (Join-Path $PSScriptRoot 'ProcessRunner.ps1')
-. (Join-Path $PSScriptRoot 'EvidenceRecorder.ps1')
-. (Join-Path $PSScriptRoot 'Verdicts.ps1')
-. (Join-Path $PSScriptRoot 'UiaDriver.ps1')
-. (Join-Path $PSScriptRoot 'BuildParts.ps1')
-. (Join-Path $PSScriptRoot 'BuildHarnessSelfTest.ps1')
+. (Join-Path $PSScriptRoot 'core/ProcessRunner.ps1')
+. (Join-Path $PSScriptRoot 'core/Download.ps1')
+. (Join-Path $PSScriptRoot 'core/Step.ps1')
+. (Join-Path $PSScriptRoot 'core/EvidenceRecorder.ps1')
+. (Join-Path $PSScriptRoot 'core/Verdicts.ps1')
+. (Join-Path $PSScriptRoot 'core/UiaDriver.ps1')
+. (Join-Path $PSScriptRoot 'core/BuildParts.ps1')
+. (Join-Path $PSScriptRoot 'core/BuildHarnessSelfTest.ps1')
 
 # The harness bodies, in load order: the layout every part reads, the guarded clears over it, the
 # initializer that assigns $script:BuildHarness, the clear self-test, then the helpers that read it.
-foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'harness') -Name @(
+foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'core/harness') -Name @(
             'Layout.ps1',
             'Clear.ps1',
             'Environment.ps1',

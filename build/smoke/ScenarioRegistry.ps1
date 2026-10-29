@@ -13,7 +13,7 @@
     ParentFlow are required scriptblocks; WorkerFlow is optional; TimeoutSeconds is a positive
     worker-job timeout when WorkerFlow is present and 0 otherwise; WorkerFields lists the
     scenario-specific job fields beyond Scenario, ProcessId, TimeoutSeconds, and ResultFile;
-    Verdict defaults to Name and must be registered in build/Verdicts.ps1.
+    Verdict defaults to Name and must be registered in build/core/Verdicts.ps1.
 
     The loader executes each listed scenarios/*.ps1 once and requires exactly one record whose
     Name equals the file base name. Every *.ps1 under scenarios must be listed explicitly.
@@ -420,50 +420,4 @@ function Assert-SmokeWorkerJob {
     }
 
     return $true
-}
-
-function Assert-SmokeSelfTestFailure {
-    param([string]$Label, [scriptblock]$Action, [string[]]$Contains)
-    $threw = $false
-    $message = ''
-    try { & $Action } catch {
-        $threw = $true
-        $message = [string]$_.Exception.Message
-    }
-    if (-not $threw) {
-        throw "Registry self-test: expected $Label to be rejected, but it was accepted."
-    }
-    foreach ($needle in @($Contains)) {
-        if ($message.IndexOf([string]$needle, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
-            throw "Registry self-test: the $Label rejection did not name '$needle'. Message: $message"
-        }
-    }
-}
-
-<#
-.SYNOPSIS
-    Proves the registry rejects a bad record, without a desktop or an application launch.
-
-.DESCRIPTION
-    Loads no desktop type and starts no process. The catalog itself comes from the loader,
-    which already refuses an unlisted file, a record whose name differs from its file, a
-    duplicate name, an unregistered verdict, and a timeout that contradicts its worker flow.
-    This self-test keeps the one rejection pair that costs nothing to state: a malformed record
-    and a duplicated name. Acceptance of the shipped catalog is proven by the smoke's own runs.
-
-.OUTPUT
-    Writes one 'Scenario registry self-test passed: ...' line.
-#>
-function Invoke-SmokeScenarioRegistrySelfTest {
-    Assert-SmokeSelfTestFailure -Label 'malformed record' -Contains @('keys') -Action {
-        Test-SmokeScenarioShape -Record ([ordered]@{ Name = 'Broken'; Description = 'x' })
-    }
-    Assert-SmokeSelfTestFailure -Label 'duplicated name' -Contains @('more than once') -Action {
-        Assert-SmokeScenarioDistinctName -Name @('SecondCopy', 'SecondCopy')
-    }
-
-    $catalog = @(Get-SmokeScenarioCatalog)
-    $optIns = @($catalog | Where-Object { $_.OptIn } | ForEach-Object { [string]$_.Name })
-    Write-Host ("Scenario registry self-test passed: $($catalog.Count) scenarios, $($optIns.Count) opt-in " +
-        '([opt-in] in -ListScenarios), a malformed record and a duplicated name rejected.')
 }

@@ -3,7 +3,7 @@
     The containment probe's fixed configuration, its record hash, and its read-only registry access.
 
 .DESCRIPTION
-    Loaded first by build/ContainmentProbe.ps1. The literals below are the closed sample the capture
+    Loaded first by build/tools/ContainmentProbe.ps1. The literals below are the closed sample the capture
     and the comparator both agree on, so neither of them spells an area, a variable, or a key twice.
     Every registry read goes through a helper here, and each one opens its key with the read-only
     overload: a probe that could write would have to be audited like a build.

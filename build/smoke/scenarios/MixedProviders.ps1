@@ -14,7 +14,7 @@
 # The one build loader is loaded on demand because this file is dot-sourced ahead of
 # build/BuildHarness.ps1, which loads it in the smoke harness.
 if (-not (Get-Command Get-BuildPartPath -ErrorAction SilentlyContinue)) {
-    . (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'BuildParts.ps1')
+    . (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'core/BuildParts.ps1')
 }
 $null = Get-BuildPartPath -Directory (Join-Path (Split-Path -Parent $PSScriptRoot) 'flows/MixedProviders') `
     -Name @('Prepare.ps1', 'ParentFlow.ps1', 'WorkerFlow.ps1')

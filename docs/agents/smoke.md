@@ -18,7 +18,7 @@ Evidence lands under `.work/scratch/smoke/evidence/` as JSON, screenshots, and l
 
 Regenerating a sample means running the scenario for real. Hand-editing recorded evidence is forbidden — if the app's behaviour legitimately changed, the scenario and its verdict change first, then a run produces the new sample.
 
-A sample exists only if a live run produced it. `BookAnalysis`, `AnalysisAssets`, `AnalysisInterrupt`, and `EdgePreview` have never been recorded on this machine's prerequisites, so they carry no sample and the suite prints `unproven: 4 scenarios have no live sample: <names>`. Unproven is neither a pass nor a failure: those scenarios still run live when their prerequisites are present, and recording one means committing that run's report and deleting the name from `$script:UnprovenScenarios` in `build/Verdicts.ps1`. The other nine scenarios are proven by their committed recordings, and a missing sample for one of those still fails the suite loudly.
+A sample exists only if a live run produced it. `BookAnalysis`, `AnalysisAssets`, `AnalysisInterrupt`, and `EdgePreview` have never been recorded on this machine's prerequisites, so they carry no sample and the suite prints `unproven: 4 scenarios have no live sample: <names>`. Unproven is neither a pass nor a failure: those scenarios still run live when their prerequisites are present, and recording one means committing that run's report and deleting the name from `$script:UnprovenScenarios` in `build/core/Verdicts.ps1`. The other nine scenarios are proven by their committed recordings, and a missing sample for one of those still fails the suite loudly.
 
 ## Isolation, and what it does not cover
 

@@ -8,19 +8,33 @@ Run every one from the repository root, under `pwsh` (PowerShell 7.4 or later). 
 
 | Command | Does | Wall time |
 | --- | --- | --- |
-| `build/Invoke-Checks.ps1 -Mode Verify` | self-tests, then restore, build, `dotnet format --verify-no-changes`, PowerShell format and lint, the source-size gate, the fast test tier, and the line-count report | ~2 min (measured 106 s) |
+| `build/Invoke-Checks.ps1 -Mode Verify` | self-tests, then `Invoke-Build -AppOnly`, `dotnet format --verify-no-changes`, PowerShell format and lint, the source-size gate, the fast test tier, and the line-count report | ~2 min |
 | `build/Invoke-Checks.ps1 -Mode Verify -Slow` | the same, then the slow tier | +8 test files |
 | `build/Invoke-Checks.ps1 -Mode Publish` | self-contained `win-x64` publish, worker runtimes, FFmpeg, Phonon, bundle manifest, then re-verify every number | 124–203 s |
-| `build/Invoke-WorkerBundle.ps1` | re-derive `build/worker-manifest.json` from its pins | ~90 s |
+| `build/Invoke-Build.ps1` | download every pinned tool into `.work/cache`, then restore and build | ~3 min cold cache |
+| `build/Invoke-Build.ps1 -AppOnly` | FFmpeg and PSScriptAnalyzer only, then restore and build | seconds warm |
+| `build/Invoke-Build.ps1 -WorkerManifest` | re-derive `build/worker-manifest.json` from its pins | ~90 s |
 | `build/smoke/Invoke-DesktopSmoke.ps1 -ListScenarios` | list smoke scenarios | instant |
 | `build/smoke/Invoke-DesktopSmoke.ps1 -Scenario <Name\|All>` | run smoke scenarios; see [smoke.md](smoke.md) | per scenario |
-| `build/Clear-WorkScratch.ps1` | delete `.work/scratch`, keep the cache | seconds |
-| `build/Clear-WorkCache.ps1 -Force` | delete `.work/cache` after printing the re-download cost | seconds |
-| `build/Invoke-ContainmentProbe.ps1 -Phase Before\|After\|Compare` | capture machine state, then diff the captures | seconds |
-| `build/Format-PowerShell.ps1` | rewrite every tracked PowerShell file to the settings layout; `-Check` reports instead | ~25 s |
-| `build/Set-GitHooks.ps1` | point `core.hooksPath` at the generated `build/git-hooks` pre-commit gate | instant |
+| `build/Clear-Work.ps1` | delete `.work/scratch`, keep the cache | seconds |
+| `build/Clear-Work.ps1 -Force` | delete `.work/cache` after printing the re-download cost | seconds |
+| `build/tools/Invoke-ContainmentProbe.ps1 -Phase Before\|After\|Compare` | capture machine state, then diff the captures | seconds |
+| `build/checks/Format-PowerShell.ps1` | rewrite every tracked PowerShell file to the settings layout; `-Check` reports instead | ~25 s |
+| `build/tools/Set-GitHooks.ps1` | point `core.hooksPath` at the generated `build/git-hooks` pre-commit gate | instant |
 
 Only `-Mode Publish` produces a release. Verify and Publish both refuse a machine whose SDK is not the pinned one.
+
+`Invoke-Checks -Mode Verify` calls `Invoke-Build.ps1 -AppOnly` for its build step, so one script owns every download and the gate never re-implements one. The first run on a cold `.work/cache` downloads the pinned Python, model, wheel and toolset assets; later runs stage only what changed, and an already staged worker bundle is reused until `-ForceResolve` asks otherwise.
+
+## Where the files live
+
+`build/` root holds the entry points and the pinned records. Everything else is grouped by role, and each group's loader is the only file its callers dot-source.
+
+- `build/core/`: the substrate every entry point loads — the process runner, the one downloader (`Download.ps1`), the step helpers (`Step.ps1`), evidence, verdicts, UIA, the part loader, and `core/harness/` for the work-root layout, the guarded clears and the environment redirection.
+- `build/bundle/`: the pinned artifacts and the release bundle — worker runtimes and their rail, FFmpeg, Phonon, and the bundle manifest.
+- `build/checks/`: the gates — PowerShell format and lint, the pre-commit hook, the source-size limit, and the line-count report.
+- `build/tools/`: one-shot tools — the containment probe and the git-hook installer.
+- `build/smoke/`, `build/verdicts/`, `build/containment/`, `build/patches/`: unchanged locations.
 
 ## The work root
 
@@ -31,23 +45,23 @@ Two roots, both driven by `Get-BuildLayout` in `build/BuildHarness.ps1`. Everyth
 
 `Initialize-BuildHarness` creates those directories, migrates any legacy single-root path, and points `TEMP`, `TMP`, `DOTNET_CLI_HOME`, `DOTNET_BUNDLE_EXTRACT_BASE_DIR`, `NUGET_PACKAGES`, `NUGET_HTTP_CACHE_PATH`, `PIP_CACHE_DIR`, `HF_HOME`, `HF_HUB_CACHE`, `PYTHONDONTWRITEBYTECODE`, and the pip and dotnet no-prompt variables into them. Each entry point gets its own `tmp` child, so two runs cannot share a temp directory.
 
-Both clear scripts delete with one `robocopy /MIR` pass from `.work/.clear` — seconds for several GB, where Explorer or `Remove-Item` can take minutes — and refuse any target that is not the absolute layout root, a strict child of `.work`, inside this repository, and not a reparse point. Leftover entries after a clear are a named failure listing them.
+The clear script deletes with one `robocopy /MIR` pass from `.work/.clear` — seconds for several GB, where Explorer or `Remove-Item` can take minutes — and refuse any target that is not the absolute layout root, a strict child of `.work`, inside this repository, and not a reparse point. Leftover entries after a clear are a named failure listing them.
 
 ## Deadlines
 
-Every child starts through `build/ProcessRunner.ps1` with a finite positive wall-clock deadline and kill-on-close job ownership. Expiry terminates the whole process tree and is a **named failure** — never a success, a report, or a partial result. When adding a step, pass a `-DeadlineSeconds`; there is no unbounded form.
+Every child starts through `build/core/ProcessRunner.ps1` with a finite positive wall-clock deadline and kill-on-close job ownership. Expiry terminates the whole process tree and is a **named failure** — never a success, a report, or a partial result. When adding a step, pass a `-DeadlineSeconds`; there is no unbounded form.
 
 ## Adding a self-test
 
-`Invoke-Checks.ps1 -Mode Verify` runs seventeen named self-tests before restore: the process-tree runner, build clear, build harness, build parts loader, evidence recorder, UIA driver, the verdict suite and its self-test, the scenario registry, the worker-runtime rail, the worker bundle, the FFmpeg bundle, the Phonon bundle, the bundle manifest, the containment probe, the line-count report, and the source-size thresholds.
+`Invoke-Checks.ps1 -Mode Verify` runs eight named checks before the build: the process-tree runner, build clear, build harness, evidence recorder, the verdict suite and its self-test, the bundle manifest, and the containment probe.
 
-An eighteenth runs after the PSSA import rather than with the others, because the formatter and the linter both resolve their rules from the pin: `Invoke-HookSelfTest` proves the pre-commit gate's rejections — an unformatted file, a stray byte-order mark, a lint finding, an oversized staged blob, and a partially staged file whose unstaged half must survive.
+An eighth runs after the PSSA import rather than with the others, because the formatter and the linter both resolve their rules from the pin: `Invoke-HookSelfTest` proves the pre-commit gate's rejections — an unformatted file, a stray byte-order mark, a lint finding, an oversized staged blob, and a partially staged file whose unstaged half must survive.
 
-A new guard belongs in that block: write `Invoke-<Thing>SelfTest` in its module, call it beside the others, and prove the rejection that guard exists to make, one per defect class.
+A new guard belongs in that block: write `Invoke-<Thing>SelfTest` in its module, call it beside the others, and prove the rejection that guard exists to make, one per defect class. A guard that only re-states what the production path already refuses on every run is not a self-test; delete it.
 
 ## Pinned facts
 
-Doctrine, not discovery: versions, hashes, pins, and thresholds live in the build records and the manifest — `build/publish.json`, `build/worker-manifest.json`, `build/ffmpeg-manifest.json`, `build/phonon-manifest.json`, `build/WorkerRuntimes.ps1`, `build/pip-booknlp-constraints.txt`. Read the record; never restate the number in prose. Every number in `bundle-manifest.json` is computed by hashing the release's own bytes at write time, and `build/BundleManifest.ps1` re-verifies every section in the same run, so a record that disagrees with the release fails the publish instead of shipping.
+Doctrine, not discovery: versions, hashes, pins, and thresholds live in the build records and the manifest — `build/publish.json`, `build/worker-manifest.json`, `build/ffmpeg-manifest.json`, `build/phonon-manifest.json`, `build/bundle/WorkerRuntimes.ps1`, `build/pip-booknlp-constraints.txt`. Read the record; never restate the number in prose. Every number in `bundle-manifest.json` is computed by hashing the release's own bytes at write time, and `build/bundle/BundleManifest.ps1` re-verifies every section in the same run, so a record that disagrees with the release fails the publish instead of shipping.
 
 Two record formats matter when you touch them: the layout table (`Get-BundleRequiredLayoutElements`) feeds both the writer and `Assert-BundleLayout`, so the record and the verifier cannot describe two layouts; and a manifest written before a section existed is a named failure telling you to re-publish, never a crash.
 

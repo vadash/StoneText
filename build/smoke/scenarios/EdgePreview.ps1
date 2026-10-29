@@ -8,7 +8,7 @@
 # in a scope that ends before any phase runs, so each phase dot-sources the one part that
 # holds its body; the list below is the single authority on which parts exist.
 if (-not (Get-Command Get-BuildPartPath -ErrorAction SilentlyContinue)) {
-    . (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'BuildParts.ps1')
+    . (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'core/BuildParts.ps1')
 }
 $null = Get-BuildPartPath -Directory (Join-Path $PSScriptRoot '../flows/EdgePreview') -Name @(
     'Prepare.ps1',

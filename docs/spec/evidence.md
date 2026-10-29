@@ -10,7 +10,7 @@ Host: Windows 11 IoT Enterprise LTSC, build 26100, 17,098,334,208 bytes RAM, non
 
 - Release: `.work/scratch/release/StoneText-win-x64`, published under pinned SDK 10.0.303 and runtime 10.0.13, self-contained `win-x64`.
 - Totals from `bundle-manifest.json`: 23,002 files, 3,958,626,086 bytes recorded. A recursive walk counts 23,003 files / 3,958,730,608 bytes including the manifest itself. Areas: runtime 22,555 files / 1,888,726,695 B, models 38 / 1,922,747,445 B, app 402 / 147,107,735 B, workers 7 / 44,211 B. Three independent publishes agreed.
-- Publish wall time 167–203 s; `build/Invoke-WorkerBundle.ps1` alone ~90 s and re-derives 125 pins.
+- Publish wall time 167–203 s; `build/Invoke-Build.ps1 -WorkerManifest` alone ~90 s and re-derives 125 pins.
 - Runtime versions reported by the bundle probe: python 3.12.10, torch 2.14.1, transformers 5.20.2, spacy 3.8.16, booknlp 1.0.8.
 - Purity: zero `__pycache__` directories and zero `.pyc` files in the release.
 - Containment: a publish (167 s) followed by the `BundleRelocation` smoke (97 s) left machine state identical across seven sampled areas — zero differences. The probe is a **bounded sample** of plausible write locations, not a syscall audit; it cannot see a write to an unprobed path or registry key, and it samples the contained `%TEMP%`, not the real one.

@@ -3,7 +3,7 @@
     The seven read-only capture sections and the snapshot that assembles them.
 
 .DESCRIPTION
-    Loaded second by build/ContainmentProbe.ps1, after build/containment/Config.ps1 supplies the keys,
+    Loaded second by build/tools/ContainmentProbe.ps1, after build/containment/Config.ps1 supplies the keys,
     the variable list, and the read-only registry helpers these sections read through. Nothing here
     writes and no child process starts: keys are opened read-only and disposed in a finally, and
     every directory probe is one immediate-child listing.

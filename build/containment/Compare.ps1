@@ -3,7 +3,7 @@
     Record-shape helpers and the first four difference areas.
 
 .DESCRIPTION
-    Loaded third by build/ContainmentProbe.ps1, after the capture part defines the record shape they
+    Loaded third by build/tools/ContainmentProbe.ps1, after the capture part defines the record shape they
     read. A capture is compared through Get-ContainmentField so a live ordered dictionary and a
     reloaded PSCustomObject compare identically; the helpers below are the only place that shape is
     interpreted, and no comparison here ever reports a value, only the area and the field that moved.

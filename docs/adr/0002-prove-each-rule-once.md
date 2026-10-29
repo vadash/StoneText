@@ -9,7 +9,7 @@ StoneText proves a rule in exactly one of three layers: a seam test, which owns 
 
 ## Consequences
 
-- The contract budgets verification lines at or below the product's line count, and the deletion test is what holds that budget. The ratio is reported on every `-Mode Verify` run by `build/LineCount.ps1` against `build/line-count-baseline.json` — four layer counts, the ratio, and the baseline it replaced — and never gated, because a gate on a ratio buys tests written to pass a gate ([#54](https://github.com/vadash/StoneText/issues/54)).
+- The contract budgets verification lines at or below the product's line count, and the deletion test is what holds that budget. The ratio is reported on every `-Mode Verify` run by `build/checks/LineCount.ps1` against `build/line-count-baseline.json` — four layer counts, the ratio, and the baseline it replaced — and never gated, because a gate on a ratio buys tests written to pass a gate ([#54](https://github.com/vadash/StoneText/issues/54)).
 - Delete a proof when you cannot name a plausible consumer-visible bug it alone catches.
 - A rule belongs in the glossary or the acceptance table, a measurement in the evidence file, and the story in the commit.
 - Proof of byte identity lives at the finalization seam, where both metadata copies are written and compared.

@@ -1,4 +1,4 @@
-# Mirrors the publish self-containment proof (build/WorkerBundle.ps1): the loader may resolve
+# Mirrors the publish self-containment proof (build/bundle/WorkerBundle.ps1): the loader may resolve
 # native dependencies only from the application directory plus explicit user directories, then
 # the real production import stack must still load and tokenize. The audit hook COUNTS network
 # events (it never blocks them): no event means nothing in this stack tried to reach out.

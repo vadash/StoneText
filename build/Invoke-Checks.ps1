@@ -6,7 +6,7 @@
     Loads build/BuildHarness.ps1, which redirects every tool cache, temp, and home variable
     into the repository's two work roots BEFORE any tool runs: .work/cache survives scratch
     clears and .work/scratch holds this run's output. Every child starts through
-    build/ProcessRunner.ps1 with a finite positive wall-clock deadline and kill-on-close job
+    build/core/ProcessRunner.ps1 with a finite positive wall-clock deadline and kill-on-close job
     ownership: expiry terminates the whole process tree and is a named failure — never a
     success, a report, or a partial result. Run this script from a background or hidden CLI so
     nothing ever steals focus from the user's active window.
@@ -16,12 +16,11 @@
               - pass -Slow to also run the slow tier (Tier=Slow) after the fast tier
       Publish - self-contained win-x64 folder publish into .work/scratch/release/StoneText-win-x64,
                 then staging and exact-path verification of the pinned worker bundle. Both stages
-                live in build/WorkerBundle.ps1. A missing worker bundle is rebuilt from the cached
-                artifacts first.
+                live in build/bundle/WorkerBundle.ps1. A missing worker bundle is rebuilt from the
+                cached artifacts first.
 
-    Clear this run's scratch output with build/Clear-WorkScratch.ps1 (fast robocopy pass;
-    build/Clear-WorkRoot.ps1 does the same). The cache root survives; build/Clear-WorkCache.ps1
-    -Force clears it too, which re-downloads everything on the next run.
+    Clear this run's scratch output with build/Clear-Work.ps1 (fast robocopy pass). The cache
+    root survives; build/Clear-Work.ps1 -Force clears it too after printing the re-download cost.
 
 .EXAMPLE
     pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Checks.ps1 -Mode Verify
@@ -39,16 +38,16 @@ $ErrorActionPreference = 'Stop'
 # one bounded process runner.
 . (Join-Path $PSScriptRoot 'BuildHarness.ps1')
 . (Join-Path $PSScriptRoot 'smoke/ScenarioRegistry.ps1')
-. (Join-Path $PSScriptRoot 'WorkerRuntimeRail.ps1')
-. (Join-Path $PSScriptRoot 'WorkerBundle.ps1')
-. (Join-Path $PSScriptRoot 'FfmpegBundle.ps1')
-. (Join-Path $PSScriptRoot 'PhononBundle.ps1')
-. (Join-Path $PSScriptRoot 'BundleManifest.ps1')
-. (Join-Path $PSScriptRoot 'ContainmentProbe.ps1')
-. (Join-Path $PSScriptRoot 'LineCount.ps1')
-. (Join-Path $PSScriptRoot 'SourceSize.ps1')
-. (Join-Path $PSScriptRoot 'Pssa.ps1')
-. (Join-Path $PSScriptRoot 'Hook.ps1')
+. (Join-Path $PSScriptRoot 'bundle/WorkerRuntimeRail.ps1')
+. (Join-Path $PSScriptRoot 'bundle/WorkerBundle.ps1')
+. (Join-Path $PSScriptRoot 'bundle/FfmpegBundle.ps1')
+. (Join-Path $PSScriptRoot 'bundle/PhononBundle.ps1')
+. (Join-Path $PSScriptRoot 'bundle/BundleManifest.ps1')
+. (Join-Path $PSScriptRoot 'tools/ContainmentProbe.ps1')
+. (Join-Path $PSScriptRoot 'checks/LineCount.ps1')
+. (Join-Path $PSScriptRoot 'checks/SourceSize.ps1')
+. (Join-Path $PSScriptRoot 'checks/Pssa.ps1')
+. (Join-Path $PSScriptRoot 'checks/Hook.ps1')
 $paths = Initialize-BuildHarness -EntryPoint 'checks'
 $repo = $paths.Repo
 $work = $paths.Work
@@ -57,40 +56,6 @@ $temp = $paths.Temp
 
 $manifest = Get-Content (Join-Path $PSScriptRoot 'publish.json') -Raw | ConvertFrom-Json
 $solution = Join-Path $repo 'StoneText.slnx'
-
-function Invoke-Step {
-    param([string]$Name, [scriptblock]$Action)
-    Write-Host "==> $Name"
-    & $Action
-}
-
-# Runs one bounded child and fails the step on a nonzero exit. Deadline expiry throws the
-# runner's named deadline failure, which fails the step before any success path can run.
-# Stream capture is never optional here: a failing child must leave its real stdout/stderr on
-# disk under .work/scratch/checks and echoed into the failure message, or the console lies by
-# silence.
-function Invoke-ToolStep {
-    param(
-        [string]$Name,
-        [string]$FilePath,
-        [string[]]$ArgumentList,
-        [int]$DeadlineSeconds,
-        [string]$WorkingDirectory,
-        [string]$StdoutFile,
-        [string]$StderrFile
-    )
-    if (-not $StdoutFile) { $StdoutFile = Join-Path $checks "$Name.out" }
-    if (-not $StderrFile) { $StderrFile = Join-Path $checks "$Name.err" }
-    Write-Host "==> $Name"
-    $result = Invoke-TreeProcess -FilePath $FilePath -ArgumentList $ArgumentList `
-        -WorkingDirectory $WorkingDirectory -DeadlineSeconds $DeadlineSeconds `
-        -StdoutFile:$StdoutFile -StderrFile:$StderrFile
-    if ($result.ExitCode -ne 0) {
-        $diagnostics = (Format-RunnerDiagnostics 'stdout' $result.StdOut) + (Format-RunnerDiagnostics 'stderr' $result.StdErr)
-        throw "Step '$Name' failed with exit code $($result.ExitCode).$diagnostics`nCaptured output: $StdoutFile and $StderrFile"
-    }
-    return $result
-}
 
 Invoke-ToolStep -Name 'dotnet-version' -FilePath 'dotnet' -ArgumentList '--version' -DeadlineSeconds 120 -StdoutFile (Join-Path $temp 'dotnet-version.out') | Out-Null
 $sdkActual = (Get-Content (Join-Path $temp 'dotnet-version.out') -Raw).Trim()
@@ -101,20 +66,11 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'process-tree-runner-selftest' { Invoke-TreeRunnerSelfTest }
     Invoke-Step 'build-clear-selftest' { Invoke-BuildClearSelfTest }
     Invoke-Step 'build-harness-selftest' { Invoke-BuildHarnessSelfTest -TempDir $paths.Temp }
-    Invoke-Step 'build-parts-selftest' { Invoke-BuildPartsSelfTest -TempDir $paths.Temp }
     Invoke-Step 'evidence-recorder-selftest' { Invoke-EvidenceRecorderSelfTest -TempDir $paths.Temp }
-    Invoke-Step 'uia-driver-selftest' { Invoke-UiaDriverSelfTest }
     Invoke-Step 'verdict-suite' { Invoke-VerdictSuite -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }
     Invoke-Step 'verdicts-selftest' { Invoke-VerdictsSelfTest -SamplesDir (Join-Path $PSScriptRoot 'smoke/samples') }
-    Invoke-Step 'scenario-registry-selftest' { Invoke-SmokeScenarioRegistrySelfTest }
-    Invoke-Step 'worker-runtime-rail-selftest' { Invoke-WorkerRuntimeRailSelfTest -TempDir $paths.Temp }
-    Invoke-Step 'worker-bundle-selftest' { Invoke-WorkerBundleSelfTest -TempDir $paths.Temp }
-    Invoke-Step 'ffmpeg-bundle-selftest' { Invoke-FfmpegBundleSelfTest -TempDir $paths.Temp }
-    Invoke-Step 'phonon-bundle-selftest' { Invoke-PhononBundleSelfTest -TempDir $paths.Temp }
     Invoke-Step 'bundle-manifest-selftest' { Invoke-BundleManifestSelfTest -TempDir $paths.Temp }
     Invoke-Step 'containment-probe-selftest' { Invoke-ContainmentProbeSelfTest -TempDir $paths.Temp }
-    Invoke-Step 'line-count-selftest' { Invoke-LineCountSelfTest -TempDir $paths.Temp }
-    Invoke-Step 'source-size-selftest' { Invoke-SourceSizeSelfTest -TempDir $paths.Temp }
 }
 
 if ($Mode -eq 'Publish') {
@@ -200,21 +156,20 @@ if ($Mode -eq 'Publish') {
     exit 0
 }
 
-# The real-audio tests run against the pinned tools from the cache path; the release stage is
-# the same pinned pair, so the environment points at one verified copy.
-$ffmpegBin = Invoke-Step 'install-ffmpeg-tools' {
-    Install-FfmpegTools -ManifestPath (Join-Path $PSScriptRoot 'ffmpeg-manifest.json') `
-        -Downloads $paths.CacheDownloads -Vendor $paths.CacheVendor
-}
-$env:STONETEXT_FFMPEG_DIR = $ffmpegBin
+# The downloader and the application build live in one script; this gate calls it with -AppOnly
+# so it fetches only what the build and its tests need. The pinned tools then come from the same
+# cache path the release stage uses, so the environment points at one verified copy.
+Invoke-ToolStep -Name 'invoke-build' -FilePath (Get-PowerShellHostPath) -ArgumentList @(
+    '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+    '-File', (Join-Path $PSScriptRoot 'Invoke-Build.ps1'), '-AppOnly') `
+    -DeadlineSeconds 2400 -WorkingDirectory $repo | Out-Null
+$env:STONETEXT_FFMPEG_DIR = Join-Path $paths.CacheVendor 'ffmpeg/bin'
 
-Invoke-ToolStep -Name 'restore' -FilePath 'dotnet' -ArgumentList @('restore', $solution) -DeadlineSeconds 1800 -WorkingDirectory $repo
-Invoke-ToolStep -Name 'build' -FilePath 'dotnet' -ArgumentList @('build', $solution, '-c', 'Debug', '--no-restore') -DeadlineSeconds 1800 -WorkingDirectory $repo
 Invoke-ToolStep -Name 'format' -FilePath 'dotnet' -ArgumentList @('format', $solution, '--verify-no-changes', '--no-restore') -DeadlineSeconds 1800 -WorkingDirectory $repo
 
 # One formatter, one linter for the PowerShell half. The pinned PSScriptAnalyzer is installed
 # once beside the FFmpeg pin; the two steps never write, so a run that reports is a run that
-# would pass after `build/Format-PowerShell.ps1`.
+# would pass after `build/checks/Format-PowerShell.ps1`.
 $pssaModule = Invoke-Step 'install-pssa' {
     Install-PssaModule -ManifestPath (Join-Path $PSScriptRoot 'pssa-manifest.json') `
         -Downloads $paths.CacheDownloads -Vendor $paths.CacheVendor
@@ -223,7 +178,7 @@ Import-PssaModule -ModulePath $pssaModule | Out-Null
 # The gate's own rejections, proven here rather than earlier: both the formatter and the linter
 # resolve their rules from the pin, so a self-test before the install would need the network.
 Invoke-Step 'hook-selftest' { Invoke-HookSelfTest -TempDir $paths.Temp }
-$pssaSettings = Join-Path $PSScriptRoot 'PSScriptAnalyzerSettings.psd1'
+$pssaSettings = Join-Path $PSScriptRoot 'checks/PSScriptAnalyzerSettings.psd1'
 Invoke-Step 'powershell-format' { Assert-PowerShellFormat -Repo $repo -Settings $pssaSettings }
 Invoke-Step 'powershell-lint' { Assert-PowerShellLint -Repo $repo -Settings $pssaSettings }
 

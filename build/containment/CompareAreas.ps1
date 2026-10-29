@@ -3,7 +3,7 @@
     The remaining difference areas and the comparator entry point that runs all seven.
 
 .DESCRIPTION
-    Loaded fourth by build/ContainmentProbe.ps1, after the record helpers and the first four areas.
+    Loaded fourth by build/tools/ContainmentProbe.ps1, after the record helpers and the first four areas.
     Compare-ContainmentState is the public verdict: it runs every area in the fixed order the capture
     records, and it accepts a live capture or a reloaded JSON one.
 #>

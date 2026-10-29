@@ -5,7 +5,7 @@ namespace StoneText.App.Tests.Infrastructure;
 
 /// <summary>
 /// Stages the Edge worker's embeddable interpreter plus the vendored, patched edge-tts package
-/// tree produced by build/Invoke-WorkerBundle.ps1. The vendored tree is the production bundle
+/// tree produced by build/Invoke-Build.ps1. The vendored tree is the production bundle
 /// output; the pinned interpreter is the same artifact the bundle build downloads. If the
 /// bundle is absent the prerequisite is named, nothing is fetched.
 /// </summary>
@@ -26,7 +26,7 @@ internal static class EdgeRuntimeFixture
             {
                 throw new InvalidOperationException(
                     $"The vendored Edge worker runtime is not staged: {bundlePackages} is missing. "
-                    + "Run build/Invoke-WorkerBundle.ps1 once to acquire the pinned Edge assets into .work/scratch.");
+                    + "Run build/Invoke-Build.ps1 once to acquire the pinned Edge assets into .work/scratch.");
             }
 
             string runtime = Path.Combine(WorkPaths.TestRunRoot, "edge-runtime");
@@ -38,7 +38,7 @@ internal static class EdgeRuntimeFixture
                 {
                     throw new InvalidOperationException(
                         $"The pinned worker interpreter is not staged: {zipPath} is missing. "
-                        + "Run build/Invoke-WorkerBundle.ps1 once to acquire the pinned build-time assets into .work/cache.");
+                        + "Run build/Invoke-Build.ps1 once to acquire the pinned build-time assets into .work/cache.");
                 }
                 byte[] hash = SHA256.HashData(File.ReadAllBytes(zipPath));
                 string actual = Convert.ToHexStringLower(hash);
