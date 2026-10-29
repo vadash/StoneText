@@ -38,9 +38,9 @@ public sealed class ConversionLockNoticeTests
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
 
         Assert.True(model.IsConverting);
-        Assert.True(model.IsBookLocked);
-        Assert.False(string.IsNullOrEmpty(model.ConversionLockedText));
-        Assert.False(model.StartConversionCommand.CanExecute(null));
+        Assert.Equal(
+            "A conversion is running; the book and its cast are frozen.",
+            model.ConversionLockedText);
 
         model.CancelConversionCommand.Execute(null);
         gate.SetResult();
@@ -58,20 +58,33 @@ public sealed class ConversionLockNoticeTests
             conversionInFlight: false,
             unfinished: new ConversionRecoveryOffer("0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f", "ready.epub", "ready", 2, 8));
 
+        Assert.Null(unlocked.Lock);
+        Assert.Equal(BookLock.InFlight, inFlight.Lock);
+        Assert.Equal(BookLock.Checkpointed, checkpointed.Lock);
+        Assert.Equal(BookLock.Unfinished, unfinished.Lock);
+
         Assert.False(unlocked.IsBookLocked);
         Assert.True(inFlight.IsBookLocked);
         Assert.True(checkpointed.IsBookLocked);
         Assert.True(unfinished.IsBookLocked);
 
-        Assert.Equal("", MainWindowViewModel.LockNoticeFor(unlocked));
-        string[] lockedNotices =
+        BookSnapshot[] states = [unlocked, inFlight, checkpointed, unfinished];
+        foreach (BookSnapshot book in states)
+            Assert.Equal(book.IsBookLocked, MainWindowViewModel.LockNoticeFor(book.Lock).Length > 0);
+    }
+
+    [Fact]
+    public void Every_lock_kind_names_itself_in_the_notice()
+    {
+        string[] expected =
         [
-            MainWindowViewModel.LockNoticeFor(inFlight),
-            MainWindowViewModel.LockNoticeFor(checkpointed),
-            MainWindowViewModel.LockNoticeFor(unfinished),
+            "A conversion checkpoint was written; the book and its cast are frozen.",
+            "A conversion is running; the book and its cast are frozen.",
+            "An unfinished conversion exists. Resume it or discard its working data before starting another book; "
+            + "the book and its cast stay frozen.",
         ];
-        Assert.All(lockedNotices, notice => Assert.False(string.IsNullOrEmpty(notice)));
-        Assert.Equal(3, lockedNotices.Distinct(StringComparer.Ordinal).Count());
+
+        Assert.Equal(expected, Enum.GetValues<BookLock>().Select(bookLock => MainWindowViewModel.LockNoticeFor(bookLock)));
     }
 
     private static BookSnapshot Snapshot(

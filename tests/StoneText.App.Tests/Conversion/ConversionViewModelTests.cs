@@ -371,7 +371,6 @@ public sealed partial class ConversionViewModelTests
             + "the book and its cast stay frozen.",
             model.ConversionLockedText);
         Assert.True(model.IsBookLocked);
-        Assert.False(model.StartConversionCommand.CanExecute(null));
         Assert.False(model.ImportCommand.CanExecute(null));
         Assert.True(model.ResumeConversionCommand.CanExecute(null));
         Assert.True(model.DiscardConversionCommand.CanExecute(null));

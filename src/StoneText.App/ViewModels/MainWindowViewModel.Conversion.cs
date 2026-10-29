@@ -99,15 +99,16 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     }
 
     /// <summary>
-    /// The notice that names which fact holds the lock, and is empty exactly when the snapshot is
-    /// unlocked.
+    /// The notice that names the fact that froze the book: empty for an unlocked book, and a loud
+    /// failure for a lock kind that has no notice, so a new kind can never render empty text.
     /// </summary>
-    internal static string LockNoticeFor(BookSnapshot book) => book.Lock switch
+    internal static string LockNoticeFor(BookLock? bookLock) => bookLock switch
     {
         BookLock.InFlight => "A conversion is running; the book and its cast are frozen.",
         BookLock.Unfinished => "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen.",
         BookLock.Checkpointed => "A conversion checkpoint was written; the book and its cast are frozen.",
-        _ => "",
+        null => "",
+        _ => throw new InvalidOperationException($"No lock notice is defined for {bookLock}."),
     };
 
     /// <summary>

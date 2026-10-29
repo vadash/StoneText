@@ -77,7 +77,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// The frozen-book line, empty exactly while the snapshot is unlocked, naming which fact
     /// holds the lock: a run in flight, an unfinished conversion offered, or a written checkpoint.
     /// </summary>
-    public string ConversionLockedText => LockNoticeFor(_workflow.ReadSnapshot());
+    public string ConversionLockedText => LockNoticeFor(_workflow.ReadSnapshot().Lock);
 
     /// <summary>Resume and discard share one gate: something is offered and no run owns it.</summary>
     private bool CanSettleRecovery => _workflow.ReadSnapshot() is { Unfinished: not null, ConversionInFlight: false };
