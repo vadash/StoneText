@@ -45,6 +45,12 @@ if (-not (Get-Command Test-PackageRecordTree -ErrorAction SilentlyContinue)) {
     . (Join-Path $PSScriptRoot 'PackageRecord.ps1')
 }
 
+# The staging bytecode scan is proven by the self-test below, and a bare load check has not
+# loaded the module that defines it.
+if (-not (Get-Command Assert-WorkerBundleBytecodeFree -ErrorAction SilentlyContinue)) {
+    . (Join-Path $PSScriptRoot 'WorkerBundle.ps1')
+}
+
 foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'manifest') -Name @(
             'Index.ps1',
             'Sections.ps1',

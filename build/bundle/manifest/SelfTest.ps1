@@ -7,11 +7,12 @@
 .DESCRIPTION
     Loaded last by build/bundle/BundleManifest.ps1, after every function it exercises. It writes the smallest
     release the layout table, the purity scan and every section accept, records it, re-verifies it, and
-    then proves one named rejection per defect class: a flipped byte, a deleted pin, a stray
-    __pycache__, a wrong layout kind and a deleted Phonon voice tensor. The RECORD rule adds four more:
-    a wrong recorded size, a wrong recorded hash, an entry that escapes the packages root and an
-    unsupported hash prefix. Those four are proven against Test-PackageRecordTree directly, because a
-    mutated RECORD fails the manifest's own RECORD digest rule first.
+    then proves one named rejection per defect class: a flipped byte, a deleted pin, a wrong layout
+    kind and a deleted Phonon voice tensor. The RECORD rule adds four more: a wrong recorded size, a
+    wrong recorded hash, an entry that escapes the packages root and an unsupported hash prefix. Those
+    four are proven against Test-PackageRecordTree directly, because a mutated RECORD fails the
+    manifest's own RECORD digest rule first. The bytecode-free rule's one proof is the staging scan,
+    proven against Assert-WorkerBundleBytecodeFree directly for the same reason.
 #>
 
 # Writes a RECORD line for one file, the way pip does for a --target install.
@@ -25,10 +26,10 @@ function New-BundleSelfTestRecordLine {
 
 <#
 .SYNOPSIS
-    Synthetic proof of the manifest and the RECORD rule: acceptance, then one named rejection per
-    defect class, namely a flipped byte, a deleted pin, a stray __pycache__, a wrong layout kind, a
-    deleted Phonon voice tensor, a wrong RECORD size, a wrong RECORD hash, a RECORD entry that
-    escapes the packages root and an unsupported RECORD hash.
+    Synthetic proof of the manifest, the RECORD rule and the staging bytecode scan: acceptance, then
+    one named rejection per defect class, namely a flipped byte, a deleted pin, a wrong layout kind,
+    a deleted Phonon voice tensor, a wrong RECORD size, a wrong RECORD hash, a RECORD entry that
+    escapes the packages root, an unsupported RECORD hash and a planted __pycache__/x.pyc.
 #>
 function Invoke-BundleManifestSelfTest {
     param([Parameter(Mandatory)] [string]$TempDir)
@@ -54,7 +55,9 @@ function Invoke-BundleManifestSelfTest {
             catch { $message = [string]$_.Exception.Message }
             & $mutation.revert
             if (-not $message) { throw "${Label}: '$($mutation.name)' was accepted; the verifier does not catch it." }
-            if (@($mutation.needles | Where-Object { $message -notmatch [regex]::Escape($_) }).Count -gt 0) {
+            # Offender paths come back with the platform separator, while needles stay manifest-relative.
+            $normalized = $message -replace '\\', '/'
+            if (@($mutation.needles | Where-Object { $normalized -notmatch [regex]::Escape($_) }).Count -gt 0) {
                 throw "${Label}: '$($mutation.name)' failed for the wrong reason: $message"
             }
         }
@@ -134,6 +137,7 @@ function Invoke-BundleManifestSelfTest {
     $checkpointFull = Join-Path $release ($checkpoint -replace '/', '\')
     $checkpointBytes = [System.IO.File]::ReadAllBytes($checkpointFull)
     $pycache = Join-Path $release 'runtime/edge/packages/fixturepkg/__pycache__'
+    $pycacheFile = Join-Path $pycache 'x.pyc'
     $depsFull = Join-Path $release 'StoneText.deps.json'
     $voiceFull = Join-Path $release 'runtime/phonon/voices/fixture_a.safetensors'
     $voiceBytes = [System.IO.File]::ReadAllBytes($voiceFull)
@@ -146,10 +150,6 @@ function Invoke-BundleManifestSelfTest {
             apply  = { Remove-Item -LiteralPath $checkpointFull -Force }
             revert = { [System.IO.File]::WriteAllBytes($checkpointFull, $checkpointBytes) } 
         }
-        @{ name = 'stray __pycache__'; needles = @('__pycache__', 'runtime/edge/packages/fixturepkg/__pycache__')
-            apply  = { New-Item -ItemType Directory -Force -Path $pycache | Out-Null }
-            revert = { Remove-Item -LiteralPath $pycache -Recurse -Force } 
-        }
         @{ name = 'wrong layout kind'; needles = @('holds a directory there', 'StoneText.deps.json')
             apply  = { Remove-Item -LiteralPath $depsFull -Force; New-Item -ItemType Directory -Force -Path $depsFull | Out-Null }
             revert = { Remove-Item -LiteralPath $depsFull -Recurse -Force; [System.IO.File]::WriteAllText($depsFull, 'fixture', $utf8) } 
@@ -161,6 +161,19 @@ function Invoke-BundleManifestSelfTest {
     )
     Assert-FixtureRefusals -Label 'bundle manifest self-test' -Mutations $mutations `
         -Verify { Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null }
+
+    # The bytecode-free rule's one proof is the staging scan, exercised directly against
+    # Assert-WorkerBundleBytecodeFree for the same reason the RECORD refusals are direct.
+    $bytecodeMutations = @(
+        @{ name = 'planted __pycache__/x.pyc'; needles = @('bytecode', 'runtime/edge/packages/fixturepkg/__pycache__/x.pyc')
+            apply  = { New-Item -ItemType Directory -Force -Path $pycache | Out-Null
+                [System.IO.File]::WriteAllBytes($pycacheFile, [byte[]](0x42, 0x43, 0x0D, 0x0A, 0x00, 0x00, 0x00, 0x00))
+            }
+            revert = { Remove-Item -LiteralPath $pycache -Recurse -Force }
+        }
+    )
+    Assert-FixtureRefusals -Label 'worker bundle staging scan self-test' -Mutations $bytecodeMutations `
+        -Verify { Assert-WorkerBundleBytecodeFree -Root $release }
 
     # A mutated RECORD fails the manifest's own RECORD digest rule first, so the four RECORD refusals
     # are proven against the shared verifier directly. Both the staged worker bundle and the release
@@ -194,6 +207,7 @@ function Invoke-BundleManifestSelfTest {
     Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null
     Write-Host ("Bundle manifest self-test passed: acceptance + {0} manifest mutations rejected by name ({1})" -f $mutations.Count, (($mutations | ForEach-Object { $_.name }) -join ', '))
     Write-Host ("RECORD self-test passed: {0} RECORD mutations rejected by name ({1})." -f $recordMutations.Count, (($recordMutations | ForEach-Object { $_.name }) -join ', '))
+    Write-Host ("worker bundle staging scan self-test passed: {0} bytecode mutation rejected by name ({1})." -f $bytecodeMutations.Count, (($bytecodeMutations | ForEach-Object { $_.name }) -join ', '))
 }
 
 <#
