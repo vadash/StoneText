@@ -15,10 +15,10 @@
 
 # EdgePreview: live Edge catalog, real synthesis cancellation, the close-before-delete file
 # release, the production player decoding the committed fixture through the bundled FFmpeg and
-# playing it on the wave-output device, and the non-zero frame count that walk reports for the
-# committed MP3. The MP3 profile constants belong to EdgeNativeAudioContractTests. The live
-# service and an audio render device are prerequisites: their absence is a failing criterion,
-# never a silent pass.
+# playing it on the wave-output device, and the non-zero frame count the worker's MP3 walk
+# reports for the preview it synthesized. The MP3 profile constants belong to
+# EdgeNativeAudioContractTests. The live service and an audio render device are prerequisites:
+# their absence is a failing criterion, never a silent pass.
 function Invoke-EdgePreviewVerdict {
     param($Evidence, $Failed)
     $steps = $Evidence.steps
@@ -82,8 +82,8 @@ function Invoke-EdgePreviewVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'pcm-playback.copyReleasedAfterClose' `
         -Condition ($null -ne $pcm -and [bool]$pcm.copyReleasedAfterClose)
 
-    # The decoded frame count observes the committed MP3 through the bundled FFmpeg in the live
-    # run, which no seam sees. Its profile constants are EdgeNativeAudioContractTests' contract.
+    # The frame count the worker's own MP3 walk reports for the preview it synthesized in this
+    # live run is what no seam sees. Its profile constants are EdgeNativeAudioContractTests'.
     Add-VerdictFailure -Failed $Failed -Name 'format-probe.frames' `
         -Condition ($null -ne $format -and [int]$format.frames -gt 0)
 
