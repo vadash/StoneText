@@ -446,9 +446,9 @@ function Assert-VerdictSelfTestRefusal {
     proven here once each, by name, against Assert-VerdictScenarioRecord: a verdict function
     that does not exist, a sample that does not exist, a mutation naming a step the sample
     lacks, a mutation naming a field the step lacks, and a mutation whose criterion the
-    mutated evidence never fails. Every proof starts from the real ConfigFailure record and
-    its committed sample, so the assertion meets real files and only the one argument under
-    test is synthetic. No app, publish directory, file picker, or desktop is touched.
+    mutated evidence never fails. Each record proof starts from real files, so only one
+    argument under test is synthetic. The CastingAutomatic sample proves a renamed step or
+    field fails as count-before.fillCount. No app, publish directory, or desktop is touched.
 #>
 function Invoke-VerdictsSelfTest {
     # Corrupted evidence is a failed verdict naming the evidence, never a crash.
@@ -481,5 +481,20 @@ function Invoke-VerdictsSelfTest {
         -Pattern "Smoke scenario 'ConfigFailure' mutation criterion 'app-exit\.no-such-criterion' is not failed by verdict 'Invoke-ConfigFailureVerdict' on sample 'ConfigFailure\.json'" `
         -Action { Assert-VerdictScenarioRecord -Name 'ConfigFailure' -Verdict $real.Verdict -Sample $real.Sample -Mutation $badCriterion }
 
-    Write-Host 'Verdict self-test passed: corrupted evidence plus 5 record refusals rejected by name (verdict function, sample, step, field, criterion).'
+    # A step or field renamed in the recorded evidence fails the scenario by the criterion that
+    # reads it; the parent report carries the steps as recorded, so nothing hides the rename.
+    $renameSample = Join-Path (Get-VerdictSampleDirectory) 'CastingAutomatic.json'
+    foreach ($defect in @('step', 'field')) {
+        $evidence = Get-Content -LiteralPath $renameSample -Raw -Encoding UTF8 | ConvertFrom-Json
+        $worker = Get-VerdictStep -Steps $evidence.steps -Name 'worker'
+        $count = Get-VerdictStep -Steps $worker.steps -Name 'count-before'
+        $count.step = if ($defect -eq 'step') { 'count-before-renamed' } else { $count.step }
+        if ($defect -eq 'field') { [void]$count.PSObject.Properties.Remove('fillCount') }
+        $renamed = Invoke-ScenarioVerdict -Scenario 'CastingAutomatic' -Evidence $evidence
+        if ($renamed.Passed -or @($renamed.FailedCriteria) -notcontains 'count-before.fillCount') {
+            throw "Verdict self-test: a renamed $defect did not fail as count-before.fillCount."
+        }
+    }
+
+    Write-Host 'Verdict self-test passed: corrupted evidence, 5 record refusals, and a renamed step and field rejected by name (verdict function, sample, step, field, criterion).'
 }
