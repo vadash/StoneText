@@ -198,21 +198,54 @@ $report = [ordered]@{
 }
 $workerScript = $PSCommandPath
 
-# PS 5.1's ConvertFrom-Json builds a case-insensitive PSCustomObject and rejects
-# case-differing duplicate keys; the analysis result's raw pronoun counts keep
-# their surface casing and legitimately hold both 'ME' and 'me'. The in-box
-# JavaScriptSerializer is case-sensitive and throws on malformed JSON; exact
-# duplicate keys take the last value, which the app's Dictionary-backed writer
-# cannot emit.
+# ConvertFrom-Json builds a case-insensitive object and rejects case-differing
+# duplicate keys; the analysis result's raw pronoun counts keep their surface
+# casing and legitimately hold both 'ME' and 'me'. JsonDocument is case-sensitive
+# (it holds every property, so a duplicate of an exact key takes the last value,
+# which the app's Dictionary-backed writer cannot emit) and throws on malformed
+# JSON. The old System.Web JavaScriptSerializer is gone: this host's System.Web
+# facade cannot load WebResourceAttribute, so the type never resolves. Objects
+# become Dictionary[string, object] with the ordinal comparer, the shape that
+# serializer returned: a plain @{} is case-insensitive and would collapse 'ME'
+# onto 'me' -- the exact collision this reader exists to avoid.
 function ConvertFrom-JsonCaseSensitive {
     param([Parameter(Mandatory = $true, ValueFromPipeline = $true)] [string]$Json)
     process {
-        if (-not ('System.Web.Script.Serialization.JavaScriptSerializer' -as [type])) {
-            Add-Type -AssemblyName System.Web.Extensions
+        function ConvertFrom-JsonElement {
+            param([System.Text.Json.JsonElement]$Element)
+            switch ($Element.ValueKind) {
+                'Object' {
+                    $map = [System.Collections.Generic.Dictionary[string, object]]::new([System.StringComparer]::Ordinal)
+                    foreach ($property in $Element.EnumerateObject()) {
+                        $map[$property.Name] = ConvertFrom-JsonElement -Element $property.Value
+                    }
+                    return $map
+                }
+                'Array' {
+                    $items = [System.Collections.Generic.List[object]]::new()
+                    foreach ($item in $Element.EnumerateArray()) {
+                        $items.Add((ConvertFrom-JsonElement -Element $item))
+                    }
+                    # The comma keeps an empty or one-item array an array through the pipeline.
+                    return , $items.ToArray()
+                }
+                'String' { return $Element.GetString() }
+                'Number' {
+                    $integral = [long]0
+                    if ($Element.TryGetInt64([ref]$integral)) { return $integral }
+                    return $Element.GetDouble()
+                }
+                'True' { return $true }
+                'False' { return $false }
+                default { return $null }
+            }
         }
-        $serializer = New-Object System.Web.Script.Serialization.JavaScriptSerializer
-        $serializer.MaxJsonLength = [int]::MaxValue
-        return $serializer.DeserializeObject($Json)
+        $document = [System.Text.Json.JsonDocument]::Parse($Json)
+        try {
+            return ConvertFrom-JsonElement -Element $document.RootElement
+        } finally {
+            $document.Dispose()
+        }
     }
 }
 
