@@ -25,14 +25,15 @@
     `review-edits.merge.countSumPreserved`). All failures are collected; nothing is
     short-circuited.
 
-    Committed samples live under build/smoke/samples and are loaded by
-    Invoke-VerdictSuite / Invoke-VerdictsSelfTest. A sample is only ever the report of a live
-    run; a record with no live recording is unproven and reported by name, never passed, and
-    nothing hand-written stands in for one. Provenance is deliberately explicit, and it lives
-    on the scenario record: `Sample` names the committed file under that directory, and
-    `Mutation` names the one-field corruption whose application must make the verdict emit its
-    `Criterion`. A record carrying the pair is proven; a record carrying neither is unproven;
-    the loader refuses half a pair. Provenance of each sample:
+    Committed samples live under build/smoke/samples: Invoke-VerdictSuite replays them, the
+    registry loader asserts every record's sample and mutation against them, and
+    Invoke-VerdictsSelfTest proves each of those record refusals. A sample is only ever the
+    report of a live run; a record with no live recording is unproven and reported by name,
+    never passed, and nothing hand-written stands in for one. Provenance is deliberately
+    explicit, and it lives on the scenario record: `Sample` names the committed file under
+    that directory, and `Mutation` names the one-field corruption whose application must
+    make the verdict emit its `Criterion`. A record carrying the pair is proven; a record
+    carrying neither is unproven; the loader refuses half a pair. Provenance of each sample:
       - ConfigFailure, SecondCopy, CrashRelease, ImportInteraction: captured from live
         smoke runs in this environment after the verdict migration; each file is the exact
         scenario-<Name>.json document that run wrote. The ImportInteraction capture is a
@@ -408,33 +409,77 @@ function Invoke-VerdictSuite {
 
 <#
 .SYNOPSIS
-    Proves the verdict refuses corrupted evidence and a record's mutation that fails nothing.
+    Proves a refusal is thrown, and that its message names the scenario and the offending value.
+
+.PARAMETER Action
+    The call expected to throw.
+
+.PARAMETER Pattern
+    Regular expression the thrown message must match.
+
+.PARAMETER Description
+    What the call should have refused, used in the failure messages.
+#>
+function Assert-VerdictSelfTestRefusal {
+    param(
+        [Parameter(Mandatory)] [scriptblock]$Action,
+        [Parameter(Mandatory)] [string]$Pattern,
+        [Parameter(Mandatory)] [string]$Description
+    )
+
+    $message = ''
+    try { & $Action } catch { $message = [string]$_.Exception.Message }
+    if ([string]::IsNullOrWhiteSpace($message)) {
+        throw "Verdict self-test: $Description was accepted; the assertion does not refuse it."
+    }
+    if ($message -notmatch $Pattern) {
+        throw "Verdict self-test: $Description was refused for the wrong reason: $message"
+    }
+}
+
+<#
+.SYNOPSIS
+    Proves the verdict refuses corrupted evidence and each scenario-record load refusal, once.
 
 .NOTES
-    Covers the proven records only: an unproven record carries no sample, so it has nothing
-    to mutate. No app, publish directory, file picker, or desktop is touched.
+    The registry loader asserts every record on every load, so its five record refusals are
+    proven here once each, by name, against Assert-VerdictScenarioRecord: a verdict function
+    that does not exist, a sample that does not exist, a mutation naming a step the sample
+    lacks, a mutation naming a field the step lacks, and a mutation whose criterion the
+    mutated evidence never fails. Every proof starts from the real ConfigFailure record and
+    its committed sample, so the assertion meets real files and only the one argument under
+    test is synthetic. No app, publish directory, file picker, or desktop is touched.
 #>
 function Invoke-VerdictsSelfTest {
     # Corrupted evidence is a failed verdict naming the evidence, never a crash.
     $corrupt = Invoke-ScenarioVerdict -Scenario 'ConfigFailure' -Evidence '{"ok":true,"steps":['
     if ($corrupt.Passed -or @($corrupt.FailedCriteria) -notcontains 'evidence.steps') { throw 'Verdict self-test: corrupted evidence did not fail as evidence.steps.' }
 
-    $samplesDir = Get-VerdictSampleDirectory
-    foreach ($entry in @(Get-SmokeScenarioCatalog)) {
-        if ($null -eq $entry.Record.Sample) { continue }
-        $name = [string]$entry.Name
-        $mutation = $entry.Record.Mutation
-        $sample = Get-Content -LiteralPath (Join-Path $samplesDir ([string]$entry.Record.Sample)) -Raw -Encoding UTF8 | ConvertFrom-Json
-        if (-not (Invoke-ScenarioVerdict -Scenario $name -Evidence $sample).Passed) { throw "Verdict self-test: '$name' pristine sample does not pass." }
-        $step = Get-VerdictStep -Steps $sample.steps -Name ([string]$mutation.Step)
-        $property = if ($step) { $step.PSObject.Properties[[string]$mutation.Field] } else { $null }
-        if ($null -eq $property) { throw "Verdict self-test: '$name' has no $($mutation.Step).$($mutation.Field); the record is stale." }
-        $property.Value = $mutation.Value
-        $verdict = Invoke-ScenarioVerdict -Scenario $name -Evidence $sample
-        if ($verdict.Passed -or @($verdict.FailedCriteria) -notcontains $mutation.Criterion) {
-            throw "Verdict self-test: mutating $($mutation.Step).$($mutation.Field) in '$name' did not fail '$($mutation.Criterion)'."
-        }
-    }
+    # One synthetic refusal per class, each built from the real ConfigFailure record and its
+    # sample: only the argument under test is synthetic, so every proof meets real files.
+    $record = (Get-SmokeScenario -Name 'ConfigFailure').Record
+    $real = @{ Verdict = [string]$record.Verdict; Sample = $record.Sample; Mutation = $record.Mutation }
+    $badStep = @{ Step = 'no-such-step'; Field = 'exitCode'; Value = 0; Criterion = 'no-such-step.exitCode' }
+    $badField = @{ Step = 'app-exit'; Field = 'no-such-field'; Value = 0; Criterion = 'app-exit.no-such-field' }
+    $badCriterion = @{ Step = 'app-exit'; Field = 'exitCode'; Value = 0; Criterion = 'app-exit.no-such-criterion' }
 
-    Write-Host 'Verdict self-test passed: corrupted evidence and a mutation that fails nothing are refused.'
+    Assert-VerdictSelfTestRefusal -Description 'missing verdict function' `
+        -Pattern "Smoke scenario 'ConfigFailure' declares verdict function 'Invoke-NoSuchVerdict', which does not exist" `
+        -Action { Assert-VerdictScenarioRecord -Name 'ConfigFailure' -Verdict 'Invoke-NoSuchVerdict' -Sample $real.Sample -Mutation $real.Mutation }
+    Assert-VerdictSelfTestRefusal -Description 'missing sample' `
+        -Pattern "Smoke scenario 'ConfigFailure' declares sample 'NoSuchSample\.json', which does not exist under" `
+        -Action { Assert-VerdictScenarioRecord -Name 'ConfigFailure' -Verdict $real.Verdict -Sample 'NoSuchSample.json' -Mutation $real.Mutation }
+    Assert-VerdictSelfTestRefusal -Description 'missing mutation step' `
+        -Pattern "Smoke scenario 'ConfigFailure' mutation names step 'no-such-step', which sample 'ConfigFailure\.json' lacks" `
+        -Action { Assert-VerdictScenarioRecord -Name 'ConfigFailure' -Verdict $real.Verdict -Sample $real.Sample -Mutation $badStep }
+    Assert-VerdictSelfTestRefusal -Description 'missing mutation field' `
+        -Pattern "Smoke scenario 'ConfigFailure' mutation names field 'no-such-field', which step 'app-exit' of sample 'ConfigFailure\.json' lacks" `
+        -Action { Assert-VerdictScenarioRecord -Name 'ConfigFailure' -Verdict $real.Verdict -Sample $real.Sample -Mutation $badField }
+    # The mutation is applied and the verdict runs, so this refusal IS the "mutation must fail
+    # its criterion" rule: the mutated evidence fails app-exit.exitCode, never this criterion.
+    Assert-VerdictSelfTestRefusal -Description 'criterion the mutation never fails' `
+        -Pattern "Smoke scenario 'ConfigFailure' mutation criterion 'app-exit\.no-such-criterion' is not failed by verdict 'Invoke-ConfigFailureVerdict' on sample 'ConfigFailure\.json'" `
+        -Action { Assert-VerdictScenarioRecord -Name 'ConfigFailure' -Verdict $real.Verdict -Sample $real.Sample -Mutation $badCriterion }
+
+    Write-Host 'Verdict self-test passed: corrupted evidence plus 5 record refusals rejected by name (verdict function, sample, step, field, criterion).'
 }
