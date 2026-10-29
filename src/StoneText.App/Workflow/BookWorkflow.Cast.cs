@@ -70,13 +70,10 @@ public sealed partial class BookWorkflow
         RequireConversionUnlocked("Assigning a voice");
         lock (_bookGate)
         {
-            IReadOnlyList<CastRole> roles = CastRolesCore(_analysis);
-            CastRoleState[] states = roles
-                .Select(candidate => new CastRoleState(candidate, AssignmentOrNull(candidate), null))
-                .ToArray();
-            if (VoiceAssignability.Refusal(role, voice, states, _catalog, _providers) is { } refusal)
+            CastSnapshot snapshot = ReadCastCore();
+            if (VoiceAssignability.Refusal(role, voice, snapshot, _providers) is { } refusal)
                 throw new ArgumentException(refusal.Reason, refusal.ParameterName);
-            CastRole? holder = HolderOfCore(voice, roles);
+            CastRole? holder = HolderOfCore(voice, snapshot.Roles);
 
             // A manual holder loses the voice rather than being moved: taking a voice is a user
             // decision about this role, and relocating another user's choice would rewrite it. An
@@ -393,8 +390,8 @@ public sealed partial class BookWorkflow
     }
 
     private CastRole RequireRole(CastRole role, IReadOnlyList<CastRole>? roles = null) =>
-        (roles ?? CastRolesCore(_analysis)).SingleOrDefault(candidate => candidate.RoleKey == role.RoleKey)
-        ?? throw new ArgumentException($"Not a current cast role: {role.DisplayName}.");
+        VoiceAssignability.CurrentRole(role, roles ?? CastRolesCore(_analysis))
+        ?? throw new ArgumentException(VoiceAssignability.RoleGone(role));
 
     private CharacterReview RequireCharacter(string characterId)
     {

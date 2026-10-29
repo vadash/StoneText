@@ -137,12 +137,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             return;
         }
         row.IsHeldByOther = snapshot.HeldByOther(row.Reference, activeRole);
-        row.RefusalReason = VoiceAssignability.Refusal(
-            activeRole,
-            row.Reference,
-            snapshot.RoleStates,
-            snapshot.Catalog,
-            _providers)?.Reason;
+        row.RefusalReason = VoiceAssignability.Refusal(activeRole, row.Reference, snapshot, _providers)?.Reason;
     }
 
     /// <summary>The column a voice of this provider and gender belongs to, or null when none does.</summary>

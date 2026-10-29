@@ -106,10 +106,11 @@ public sealed partial class CastRolePickerTests
 
         casting.SelectedRow = stale;
 
-        Assert.Contains(
-            "reserved as the Edge fallback female fallback",
-            casting.AssignmentProblemText,
-            StringComparison.Ordinal);
+        // The take is refused with the shared reason exactly: the stale row reports the sentence a
+        // rebuilt row would, never the guard exception's parameter-name suffix.
+        Assert.Equal(
+            $"The voice phonon/{ScriptedProviderDescriptions.FemaleFallbackVoice} is reserved as the Edge fallback female fallback.",
+            casting.AssignmentProblemText);
         Assert.Null(workflow.ReadSnapshot().Cast.StateOf(character.Role)?.Assignment);
         Assert.Equal(
             new VoiceReference("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice),

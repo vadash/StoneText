@@ -284,7 +284,12 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         }
         catch (ArgumentException refusal)
         {
-            AssignmentProblemText = refusal.Message;
+            // The guard's exception carries the framework's parameter-name suffix, so the reason
+            // is read back from the state that refused: the same shared answer the rows show.
+            // A refusal the fresh snapshot cannot reproduce keeps the exception's own message.
+            CastSnapshot snapshot = _workflow.ReadSnapshot().Cast;
+            AssignmentProblemText = VoiceAssignability.Refusal(role, voice, snapshot, _providers)?.Reason
+                ?? refusal.Message;
             return false;
         }
     }

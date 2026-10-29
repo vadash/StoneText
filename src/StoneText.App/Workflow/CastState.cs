@@ -148,29 +148,40 @@ internal sealed record VoiceRefusal(string Reason, string? ParameterName);
 /// </summary>
 internal static class VoiceAssignability
 {
+    /// <summary>The user-visible reason a role is no longer part of the cast, worded once.</summary>
+    internal static string RoleGone(CastRole role) => $"Not a current cast role: {role.DisplayName}.";
+
     /// <summary>
-    /// The refusal for this voice and role, or null when the voice may be assigned. The checks
-    /// run in this order: the role must be a current cast role, a voice a fallback row holds is
-    /// reserved to that row, and a fallback row holds only its own gender's offline voice. This
-    /// is the one owner of the decision: the assignment guard throws the answer's reason, and
-    /// the picker row's selectability is the answer's absence.
+    /// The role in this list with the given identity, or null when the list does not hold it.
+    /// Role identity is the kind plus the character id, so this lookup is the one owner of
+    /// matching a caller's role against a role list.
+    /// </summary>
+    internal static CastRole? CurrentRole(CastRole role, IReadOnlyList<CastRole> roles) =>
+        roles.SingleOrDefault(candidate => candidate.RoleKey == role.RoleKey);
+
+    /// <summary>
+    /// The refusal for this voice and role, or null when the voice may be assigned, judged from
+    /// one cast snapshot so the guard and the picker rule on the same facts. The checks run in
+    /// this order: the role must be a current cast role, a voice a fallback row holds is reserved
+    /// to that row, and a fallback row holds only its own gender's offline voice. This is the one
+    /// owner of the decision: the assignment guard throws the answer's reason, and the picker
+    /// row's selectability is the answer's absence.
     /// </summary>
     internal static VoiceRefusal? Refusal(
         CastRole forRole,
         VoiceReference voice,
-        IReadOnlyList<CastRoleState> roleStates,
-        TtsCatalogResult? catalog,
+        CastSnapshot snapshot,
         TtsProviderRegistry providers)
     {
-        if (!roleStates.Any(state => state.Role.RoleKey == forRole.RoleKey))
-            return new VoiceRefusal($"Not a current cast role: {forRole.DisplayName}.", ParameterName: null);
-        if (FallbackOwnerOf(roleStates, voice, forRole) is { } fallbackOwner)
+        if (snapshot.StateOf(forRole) is null)
+            return new VoiceRefusal(RoleGone(forRole), ParameterName: null);
+        if (FallbackOwnerOf(snapshot.RoleStates, voice, forRole) is { } fallbackOwner)
         {
             return new VoiceRefusal(
                 $"The voice {voice.Provider}/{voice.VoiceId} is reserved as the {fallbackOwner.DisplayName} fallback.",
                 nameof(voice));
         }
-        if (IsFallbackRole(forRole) && !IsFallbackVoice(forRole.Kind, voice, catalog, providers))
+        if (IsFallbackRole(forRole) && !IsFallbackVoice(forRole.Kind, voice, snapshot.Catalog, providers))
         {
             return new VoiceRefusal(
                 $"The {forRole.DisplayName} fallback only holds a Phonon {GenderName(forRole.Kind)} voice.",
