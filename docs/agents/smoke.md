@@ -14,7 +14,7 @@ Choose the narrowest scenario that exercises your change, then confirm the exit 
 
 ## What a run produces
 
-Evidence lands under `.work/scratch/smoke/evidence/` as JSON, screenshots, and logs, with a run summary in `.work/scratch/smoke/smoke-report.json`. A committed sample under `build/smoke/samples/` is the recorded report of a passing run, and the scenario's record declares it by file name (`-Sample 'ConfigFailure.json'`); the verdict suite replays those samples in `-Mode Verify`, so a sample is executable truth, not decoration.
+Evidence lands under `.work/scratch/smoke/evidence/` as JSON, screenshots, and logs, with a run summary in `.work/scratch/smoke/smoke-report.json`. The casting and EdgePreview flows report the run facts their parent observed — book, app path, release identity, catalog mechanism and fixture presence, the worker job as recorded, exit code, and orphan pids — and no field projected from the worker's steps, so a renamed step fails by the criterion that names it instead of leaving a null report entry. A committed sample under `build/smoke/samples/` is the recorded report of a passing run, and the scenario's record declares it by file name (`-Sample 'ConfigFailure.json'`); the verdict suite replays those samples in `-Mode Verify`, so a sample is executable truth, not decoration.
 
 Regenerating a sample means running the scenario for real and committing the report under the file name its record declares. Hand-editing recorded evidence is forbidden — if the app's behaviour legitimately changed, the scenario and its verdict change first, then a run produces the new sample.
 

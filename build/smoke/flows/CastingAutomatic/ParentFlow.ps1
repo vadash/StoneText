@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
     CastingAutomatic parent phase: launch the app and the worker job on the scenario's
-    ghost desktop, then turn the worker's evidence steps into the run report.
+    ghost desktop, then report the run facts this phase observed and the worker's steps
+    as recorded.
 #>
 
 function Invoke-CastingAutomaticParentFlow {
@@ -24,18 +25,6 @@ function Invoke-CastingAutomaticParentFlow {
                 WorkerModeFile = $modeFile
             })
         $exitCode = $smoke.WaitExit($app, 30)
-
-        $freshStep = Get-VerdictStep -Steps $job.steps -Name 'catalog-fresh'
-        $rolesStep = Get-VerdictStep -Steps $job.steps -Name 'cast-roles'
-        $reviewStep = Get-VerdictStep -Steps $job.steps -Name 'review-rows'
-        $workerGoneStep = Get-VerdictStep -Steps $job.steps -Name 'worker-exited-before-casting'
-        $countStep = Get-VerdictStep -Steps $job.steps -Name 'count-before'
-        $firstPassStep = Get-VerdictStep -Steps $job.steps -Name 'first-pass'
-        $blockedStep = Get-VerdictStep -Steps $job.steps -Name 'blocked-rows'
-        $poolStep = Get-VerdictStep -Steps $job.steps -Name 'wide-pool'
-        $takeoverStep = Get-VerdictStep -Steps $job.steps -Name 'takeover'
-        $recast1Step = Get-VerdictStep -Steps $job.steps -Name 'recast-first'
-        $recast2Step = Get-VerdictStep -Steps $job.steps -Name 'recast-repeat'
 
         $fixtureWorkerPresent = Test-Path (Join-Path $edgeWorkerDir 'edge_fixture_worker.py')
         $modeFilePresent = Test-Path $modeFile
@@ -62,63 +51,6 @@ function Invoke-CastingAutomaticParentFlow {
                 fixtureWorkerPresent = $fixtureWorkerPresent
                 modeFilePresent      = $modeFilePresent
                 sourceRevision       = 'fixture-edge-tts 1.0'
-                uiVoiceIdsFresh      = $freshStep.uiVoiceIds
-            }
-            analysis         = [ordered]@{
-                reviewRowNames   = $reviewStep.names
-                characterRoleIds = $rolesStep.characterRoleIds
-                characterNames   = $rolesStep.characterNames
-                workerGone       = [bool]$workerGoneStep.workerGone
-            }
-            countBefore      = [ordered]@{
-                text      = [string]$countStep.text
-                fillCount = [int]$countStep.fillCount
-            }
-            firstPass        = [ordered]@{
-                roles                   = $firstPassStep.roles
-                blockedText             = [string]$firstPassStep.blockedText
-                countText               = [string]$firstPassStep.countText
-                filledCount             = [int]$firstPassStep.filledCount
-                everyCharacterAutomatic = [bool]$firstPassStep.everyCharacterAutomatic
-                specialRolesNotChosen   = [bool]$firstPassStep.specialRolesNotChosen
-                countConsistent         = [bool]$firstPassStep.countConsistent
-            }
-            blocked          = [ordered]@{
-                text                 = [string]$blockedStep.blockedText
-                blockedRoleId        = [string]$blockedStep.blockedRoleId
-                blockedCharacterName = [string]$blockedStep.blockedCharacterName
-                nonEmpty             = [bool]$blockedStep.nonEmpty
-                namesCharacter       = [bool]$blockedStep.namesCharacter
-                remediesComplete     = [bool]$blockedStep.remediesComplete
-                rowNotChosen         = [bool]$blockedStep.rowNotChosen
-                rowHasProblem        = [bool]$blockedStep.rowHasProblem
-            }
-            widePool         = [ordered]@{
-                uiVoiceIds  = $poolStep.uiVoiceIds
-                roles       = $poolStep.roles
-                blockedText = [string]$poolStep.blockedText
-            }
-            takeover         = [ordered]@{
-                voiceId              = [string]$takeoverStep.voiceId
-                narratorBefore       = [string]$takeoverStep.narratorBefore
-                narratorAssignment   = [string]$takeoverStep.narratorAssignment
-                holderRoleId         = [string]$takeoverStep.holderRoleId
-                holderBefore         = [string]$takeoverStep.holderBefore
-                holderAfter          = [string]$takeoverStep.holderAfter
-                holderChanged        = [bool]$takeoverStep.holderChanged
-                holderStillAutomatic = [bool]$takeoverStep.holderStillAutomatic
-                othersKept           = [bool]$takeoverStep.othersKept
-                pickerRowSelectable  = [bool]$takeoverStep.pickerRowSelectable
-                rolesBefore          = $takeoverStep.rolesBefore
-                rolesAfter           = $takeoverStep.rolesAfter
-            }
-            recast           = [ordered]@{
-                narratorAssignment = [string]$recast1Step.narratorAssignment
-                manualKept         = [bool]$recast1Step.manualKept
-                allAutomatic       = [bool]$recast1Step.allAutomatic
-                vector1            = [string]$recast1Step.vector
-                vector2            = [string]$recast2Step.vector
-                repeatIdentical    = [bool]$recast2Step.repeatIdentical
             }
             worker           = $job
             exitCode         = $exitCode
