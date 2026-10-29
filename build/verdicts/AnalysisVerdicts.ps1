@@ -115,7 +115,7 @@ function Invoke-BookAnalysisEditVerdicts {
     ($mergedRowsAfter.Count -eq 1) -and ($mergedIdsAfter.Count -eq 1)
 
     Add-VerdictFailure -Failed $Failed -Name 'review-edits.rename.applied' -Condition $renameApplied
-    Add-VerdictFailure -Failed $Failed -Name 'review-edits.rename.rowCount' -Condition $renameRowCount
+    Add-VerdictFailure -Failed $Failed -Name 'review-edits.rename.rowCountUnchanged' -Condition $renameRowCount
     Add-VerdictFailure -Failed $Failed -Name 'review-edits.merge.rowCountReduced' -Condition $rowCountReduced
     Add-VerdictFailure -Failed $Failed -Name 'review-edits.merge.mergedRowsGone' -Condition $mergedRowsGone
 
