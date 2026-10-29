@@ -64,6 +64,24 @@ public sealed class ConversionLockNoticeTests
     }
 
     [Fact]
+    public async Task A_row_that_outlived_its_book_shows_no_change()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("row-outlived-book");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        Chapter target = ready.Workflow.ReadSnapshot().Import!.Chapters[1];
+        var row = new ChapterRowViewModel(target, ready.Workflow);
+
+        ready.Workflow.DiscardUnfinishedConversion();
+        Assert.Null(ready.Workflow.ReadSnapshot().Import);
+
+        // The book cleared before the screen rebuilt its rows; the toggle is refused rather than
+        // thrown into the binding, and the row keeps the value it was built with.
+        row.Included = false;
+
+        Assert.True(row.Included);
+    }
+
+    [Fact]
     public void The_lock_notice_is_present_exactly_when_the_book_is_locked()
     {
         BookSnapshot unlocked = Snapshot(conversionCheckpointed: false, conversionInFlight: false, unfinished: null);
