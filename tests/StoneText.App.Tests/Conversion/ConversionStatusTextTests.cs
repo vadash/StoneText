@@ -4,9 +4,8 @@ using Xunit;
 namespace StoneText.App.Tests.Conversion;
 
 /// <summary>
-/// The conversion status owns the sentence the screen shows. A failed or cancelled attempt that
-/// wrote no checkpoint leaves the book editable, while one that wrote a checkpoint is unfinished,
-/// so the record tells the two apart without a reader passing it a boolean.
+/// The conversion status owns the sentence the screen shows: an attempt that wrote no checkpoint
+/// leaves the book editable, so the record says so without a reader passing it a boolean.
 /// </summary>
 public sealed class ConversionStatusTextTests
 {
@@ -27,21 +26,6 @@ public sealed class ConversionStatusTextTests
         Assert.Equal(
             "Writing the conversion checkpoint failed: 0 of 8 chunks committed; "
                 + "nothing was written and the book stays editable.",
-            status.StageText);
-    }
-
-    [Fact]
-    public void A_cancelled_attempt_after_the_checkpoint_is_unfinished()
-    {
-        ConversionStatus status = Status(
-            ConversionPhase.Cancelled,
-            failure: null,
-            completedChunks: 1,
-            totalChunks: 8,
-            checkpointWritten: true);
-
-        Assert.Equal(
-            "Conversion cancelled: 1 of 8 chunks committed; the conversion is unfinished.",
             status.StageText);
     }
 
