@@ -17,6 +17,27 @@ public enum ConversionStage
     Cleanup,
 }
 
+/// <summary>The kind of line a failure shows. A typed conversion failure names its stage, an
+/// unexpected stop names the operation whose exception escaped the workflow, and a typed discard
+/// reports the cleanup message alone, because the offer stays and no stage has failed.</summary>
+public enum ConversionFailureKind
+{
+    /// <summary>A typed conversion failure: the stage, the chunk or part, and the reason.</summary>
+    Typed,
+
+    /// <summary>A start attempt threw an exception the workflow did not type.</summary>
+    StartStopped,
+
+    /// <summary>A resume attempt threw an exception the workflow did not type.</summary>
+    ResumeStopped,
+
+    /// <summary>A discard threw an exception the workflow did not type.</summary>
+    DiscardStopped,
+
+    /// <summary>A discard threw its typed cleanup exception, whose message is the whole line.</summary>
+    DiscardReported,
+}
+
 /// <summary>The lifecycle phase of a book conversion. The snapshot and recovery files are the
 /// durable truth; this phase is the live view over it.</summary>
 public enum ConversionPhase
@@ -93,14 +114,19 @@ public sealed record ConversionFailure(
 
     /// <summary>The stage as a sentence opens with it: its first letter capitalized.</summary>
     public string StageName => ConversionProse.Capitalize(StageLabel);
+
+    /// <summary>Which kind of line this failure shows. Typed for every failure that carries a
+    /// stage, and the operation name for an exception the workflow did not type.</summary>
+    public ConversionFailureKind Kind { get; init; }
 }
 
 /// <summary>The current conversion state the UI renders: the phase, chunk progress, the
-/// concurrency the run requested and actually used, and the failure when the attempt failed. The
-/// fallback share is the number of chunks a role's reserved fallback voice actually voiced, plus
-/// the roles those chunks belong to, so the substitution a run made stays visible after the work
-/// tree is gone. The record also carries the sentence the screen shows, so the words about the
-/// phase live with the phase and no reader composes them.</summary>
+/// concurrency the run requested and actually used, the failure when the attempt failed, and the
+/// last discard failure. The fallback share is the number of chunks a role's reserved fallback
+/// voice actually voiced, plus the roles those chunks belong to, so the substitution a run made
+/// stays visible after the work tree is gone. The record also carries the sentences the screen
+/// shows for the stage and for a failure, so the words live with their facts and no reader
+/// composes them.</summary>
 public sealed record ConversionStatus(
     ConversionPhase Phase,
     ConversionStage? Stage,
@@ -120,11 +146,37 @@ public sealed record ConversionStatus(
     public bool CheckpointWritten { get; init; }
 
     /// <summary>
+    /// The failure of the last discard attempt. A discard leaves the unfinished conversion
+    /// offered and its phase unchanged, so this line is kept apart from <see cref="Failure"/>,
+    /// which the failed phase's stage line names. Null once a discard succeeds or an attempt
+    /// starts.
+    /// </summary>
+    public ConversionFailure? DiscardFailure { get; init; }
+
+    /// <summary>
     /// The line the screen shows for this status. A run that reached its fallback voices appends
     /// how many chunks they voiced and which roles, because the substitution changes what the
     /// listener hears; the suffix is empty for a run that needed none.
     /// </summary>
     public string StageText => CoreText + FallbackText;
+
+    /// <summary>
+    /// The line the screen shows for a failed or stopped attempt, and the text the
+    /// ConversionFailed event carries: empty when the record holds no failure. A discard failure
+    /// takes precedence because it is the latest attempt. A typed failure names its stage, part
+    /// or chunk, and reason; an unexpected stop names the operation whose exception escaped the
+    /// workflow; a typed discard reports its cleanup message alone.
+    /// </summary>
+    public string FailureText => (DiscardFailure ?? Failure) switch
+    {
+        null => "",
+        { Kind: ConversionFailureKind.StartStopped } failure => $"The conversion failed: {failure.Reason}",
+        { Kind: ConversionFailureKind.ResumeStopped } failure => $"The resumed conversion failed: {failure.Reason}",
+        { Kind: ConversionFailureKind.DiscardStopped } failure =>
+            $"The unfinished conversion could not be discarded: {failure.Reason}",
+        { Kind: ConversionFailureKind.DiscardReported } failure => failure.Reason ?? "",
+        ConversionFailure failure => ConversionProse.FailureLineFor(failure),
+    };
 
     private string CoreText => Phase switch
     {
@@ -218,6 +270,36 @@ file static class ConversionProse
 
     public static string Capitalize(string value) =>
         value.Length == 0 ? value : char.ToUpperInvariant(value[0]) + value[1..];
+
+    /// <summary>
+    /// The line a typed failure shows: its stage, the part file or chunk id when one is known,
+    /// the chapter, index, and role in parentheses beside it, and the reason. A failure with no
+    /// reason still names why the screen cannot be more specific.
+    /// </summary>
+    public static string FailureLineFor(ConversionFailure failure)
+    {
+        string stage = failure.StageName;
+        var details = new List<string>();
+        if (failure.PartFileName is not null)
+            details.Add(failure.PartFileName);
+        else if (failure.ChunkId is not null)
+            details.Add(failure.ChunkId);
+        var inside = new List<string>();
+        if (failure.ChapterSpineIndex is not null)
+            inside.Add($"chapter {failure.ChapterSpineIndex}");
+        if (failure.ChunkIndex is not null)
+            inside.Add($"index {failure.ChunkIndex}");
+        if (failure.Role is not null)
+            inside.Add($"role {failure.Role}");
+        if (details.Count > 0 && inside.Count > 0)
+            details.Add("(" + string.Join(", ", inside) + ")");
+        else if (details.Count == 0)
+            details.AddRange(inside);
+        string reason = failure.Reason ?? "the conversion stopped without a reason";
+        return details.Count > 0
+            ? $"{stage} failed — {string.Join(" ", details)}: {reason}"
+            : $"{stage} failed — {reason}";
+    }
 }
 
 /// <summary>A typed visible conversion failure at the workflow seam. The reason names what went

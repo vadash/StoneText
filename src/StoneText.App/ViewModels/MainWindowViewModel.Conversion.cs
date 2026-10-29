@@ -59,13 +59,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     private string _conversionFailureText = "";
 
-    // Carries a failure that never reached the workflow's typed status, so the visible line
-    // survives the settle sync instead of being blanked.
-    private string _conversionFailureOverride = "";
-
     /// <summary>
-    /// The visible failure of the settled attempt: its stage, the failing chunk when one is known,
-    /// and the reason. Empty when the attempt did not fail, and it stays visible after settling.
+    /// The visible failure line of the settled attempt, as the conversion status composes it.
+    /// Empty when the attempt did not fail, and it stays visible after settling.
     /// </summary>
     public string ConversionFailureText
     {
@@ -119,16 +115,15 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     /// <summary>
     /// Freezes the book and runs the bounded synthesis off the workflow. The attempt starts
-    /// without a confirmation prompt; a typed failure becomes the visible failure line and one
-    /// ConversionFailed event, cancellation keeps its committed chunks and raises nothing, and
-    /// the status is re-read once the attempt settles.
+    /// without a confirmation prompt; a failure the status records becomes the visible failure
+    /// line and one ConversionFailed event, cancellation keeps its committed chunks and raises
+    /// nothing, and the status is re-read once the attempt settles.
     /// </summary>
     public async Task StartConversionAsync()
     {
         if (!CanStartConversion)
             return;
         Casting.StopPreview();
-        _conversionFailureOverride = "";
         try
         {
             // Progress<T> captures the dispatcher's context at construction: workflow progress
@@ -157,11 +152,10 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         {
             // Cancellation is its own outcome: the settle sync renders its committed count.
         }
-        catch (Exception unexpected)
+        catch (Exception)
         {
             _marshal(() =>
             {
-                _conversionFailureOverride = $"The conversion failed: {unexpected.Message}";
                 SyncConversionStatus();
                 if (!SuppressConversionFailures)
                     ConversionFailed?.Invoke(ConversionFailureText);
@@ -182,15 +176,14 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <summary>
     /// Continues the offered unfinished conversion and fills the chapter and cast surfaces once
     /// the workflow has restored them from the snapshot. The progress, failure, cancellation, and
-    /// marshalling behavior mirrors Start: a typed failure becomes the visible line and one
-    /// ConversionFailed event, and cancellation is its own outcome.
+    /// marshalling behavior mirrors Start: a failure the status records becomes the visible line
+    /// and one ConversionFailed event, and cancellation is its own outcome.
     /// </summary>
     public async Task ResumeConversionAsync()
     {
         if (!CanSettleRecovery)
             return;
         Casting.StopPreview();
-        _conversionFailureOverride = "";
         try
         {
             var progress = new System.Progress<ConversionProgress>(_ => SyncConversionStatus());
@@ -215,11 +208,10 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         {
             // Cancellation is its own outcome: the settle sync renders its committed count.
         }
-        catch (Exception unexpected)
+        catch (Exception)
         {
             _marshal(() =>
             {
-                _conversionFailureOverride = $"The resumed conversion failed: {unexpected.Message}";
                 SyncConversionStatus();
                 if (!SuppressConversionFailures)
                     ConversionFailed?.Invoke(ConversionFailureText);
@@ -247,7 +239,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         if (!CanSettleRecovery)
             return;
         Casting.StopPreview();
-        _conversionFailureOverride = "";
         try
         {
             await Task.Run(() => _workflow.DiscardUnfinishedConversion()).ConfigureAwait(true);
@@ -261,23 +252,12 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 CommandManager.InvalidateRequerySuggested();
             });
         }
-        catch (ConversionCleanupException failure)
-        {
-            _marshal(() =>
-            {
-                _conversionFailureOverride = failure.Message;
-                SyncConversionStatus();
-                SyncRecoveryOffer();
-                CommandManager.InvalidateRequerySuggested();
-            });
-        }
-        catch (Exception unexpected)
+        catch (Exception)
         {
             // The discard command runs as a fire-and-forget task; an unhandled exception would
-            // vanish. Keep the offer and surface the reason on the same failure line.
+            // vanish. Keep the offer and let the status's failure line surface the reason.
             _marshal(() =>
             {
-                _conversionFailureOverride = $"The unfinished conversion could not be discarded: {unexpected.Message}";
                 SyncConversionStatus();
                 SyncRecoveryOffer();
                 CommandManager.InvalidateRequerySuggested();
@@ -355,9 +335,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             Casting.ResetForNewImport();
         }
         ConversionStageText = status.StageText;
-        ConversionFailureText = status.Failure is { } failure
-            ? FailureTextFor(failure)
-            : _conversionFailureOverride;
+        ConversionFailureText = status.FailureText;
         int totalWork = status.TotalChunks + status.TotalParts;
         ConversionProgressPercent = totalWork == 0
             ? 0
@@ -367,30 +345,4 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditInclusion)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
     }
-
-    private static string FailureTextFor(ConversionFailure failure)
-    {
-        string stage = failure.StageName;
-        var details = new List<string>();
-        if (failure.PartFileName is not null)
-            details.Add(failure.PartFileName);
-        else if (failure.ChunkId is not null)
-            details.Add(failure.ChunkId);
-        var inside = new List<string>();
-        if (failure.ChapterSpineIndex is not null)
-            inside.Add($"chapter {failure.ChapterSpineIndex}");
-        if (failure.ChunkIndex is not null)
-            inside.Add($"index {failure.ChunkIndex}");
-        if (failure.Role is not null)
-            inside.Add($"role {failure.Role}");
-        if (details.Count > 0 && inside.Count > 0)
-            details.Add("(" + string.Join(", ", inside) + ")");
-        else if (details.Count == 0)
-            details.AddRange(inside);
-        string reason = failure.Reason ?? "the conversion stopped without a reason";
-        return details.Count > 0
-            ? $"{stage} failed — {string.Join(" ", details)}: {reason}"
-            : $"{stage} failed — {reason}";
-    }
-
 }

@@ -154,6 +154,11 @@ public sealed partial class BookWorkflow
             SetConversionPhase(ConversionPhase.Cancelled, _conversionStatus.Stage, failure: null);
             throw;
         }
+        catch (Exception unexpected)
+        {
+            SetUnexpectedConversionFailure(ConversionFailureKind.StartStopped, unexpected);
+            throw;
+        }
         finally
         {
             // Refresh before Dispose so ConversionSettled observers read the settled disk state.
@@ -310,6 +315,11 @@ public sealed partial class BookWorkflow
             SetConversionPhase(ConversionPhase.Cancelled, _conversionStatus.Stage, failure: null);
             throw;
         }
+        catch (Exception unexpected)
+        {
+            SetUnexpectedConversionFailure(ConversionFailureKind.ResumeStopped, unexpected);
+            throw;
+        }
         finally
         {
             RefreshRecoveryOffers();
@@ -373,6 +383,11 @@ public sealed partial class BookWorkflow
         catch (OperationCanceledException)
         {
             // Nothing was deleted: keep the phase exactly as it was and leave the offer in place.
+            throw;
+        }
+        catch (Exception unexpected)
+        {
+            SetUnexpectedConversionFailure(ConversionFailureKind.ResumeStopped, unexpected);
             throw;
         }
         finally

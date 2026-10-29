@@ -1,6 +1,7 @@
 using System.Text.Json.Nodes;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
@@ -120,6 +121,42 @@ public sealed class ConversionDiscardTests
     }
 
     [Fact]
+    public async Task A_failed_discard_keeps_the_failed_stage_line_and_records_its_own_line()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-discard-failed-stage");
+        int calls = 0;
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            (request, settings, cancellation) =>
+            {
+                if (Interlocked.Increment(ref calls) == 3)
+                    throw new TtsFailedException(
+                        "The service rejected the request.", TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
+                return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, cancellation);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, requestedConcurrency: 1);
+        await Assert.ThrowsAsync<ConversionFailedException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None));
+        ConversionStatus failed = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Failed, failed.Phase);
+        Assert.NotNull(failed.Failure);
+        string stageLine = failed.StageText;
+        string lockedPath = ready.Tree.NativeAudio("chunk-000000", "mp3");
+
+        using (FileStream locked = new(lockedPath, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            ConversionCleanupException failure = Assert.Throws<ConversionCleanupException>(
+                () => ready.Workflow.DiscardUnfinishedConversion());
+
+            ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+            Assert.Equal(stageLine, status.StageText);
+            Assert.Equal(failed.Failure, status.Failure);
+            Assert.Equal(failure.Message, status.FailureText);
+        }
+    }
+
+    [Fact]
     public async Task A_locked_file_makes_discard_fail_visibly_and_the_retry_succeeds()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("recovery-discard-locked");
@@ -141,6 +178,7 @@ public sealed class ConversionDiscardTests
         reopened.DiscardUnfinishedConversion();
         Assert.False(reopened.ReadSnapshot().Unfinished is not null);
         Assert.False(Directory.Exists(ready.Tree.Root));
+        Assert.Equal("", reopened.ReadSnapshot().Conversion.FailureText);
         Assert.NotNull(reopened.Import(ready.EpubPath));
     }
 }

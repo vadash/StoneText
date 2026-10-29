@@ -16,8 +16,10 @@ public sealed partial class BookWorkflow
     /// Discards the offered unfinished conversion's owned work tree. It removes only the remaining
     /// owned working data — never the committed final audio, the two metadata copies, the source
     /// EPUB, custom voices, or other books — and never follows a reparse point. The in-session book
-    /// state resets to an unimported idle state, and a failed delete propagates a
-    /// <see cref="ConversionCleanupException"/> that leaves the offer and its import block in place.
+    /// state resets to an unimported idle state on success, which clears any earlier failure. A
+    /// failed delete records its line in the status without changing the phase, so the offer and
+    /// its import block stay in place, and propagates a
+    /// <see cref="ConversionCleanupException"/> when the cleanup itself reported one.
     /// </summary>
     public void DiscardUnfinishedConversion()
     {
@@ -28,11 +30,24 @@ public sealed partial class BookWorkflow
         }
         UnfinishedConversion work = _unfinishedWork
             ?? throw new InvalidOperationException("There is no unfinished conversion to discard.");
-        ConversionCleanup.Run(work.Tree, _workspace.WorkParent);
-        lock (_bookGate)
+        try
         {
-            ResetBookStateCore();
-            PublishRecoveryCore(RecoveryDiscovery.Discover(_workspace.WorkParent));
+            ConversionCleanup.Run(work.Tree, _workspace.WorkParent);
+            lock (_bookGate)
+            {
+                ResetBookStateCore();
+                PublishRecoveryCore(RecoveryDiscovery.Discover(_workspace.WorkParent));
+            }
+        }
+        catch (ConversionCleanupException failure)
+        {
+            RecordDiscardFailure(ConversionFailureKind.DiscardReported, failure.Message);
+            throw;
+        }
+        catch (Exception unexpected)
+        {
+            RecordDiscardFailure(ConversionFailureKind.DiscardStopped, unexpected.Message);
+            throw;
         }
     }
 

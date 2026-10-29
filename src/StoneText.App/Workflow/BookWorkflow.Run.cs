@@ -225,6 +225,7 @@ public sealed partial class BookWorkflow
                 Phase = ConversionPhase.Completed,
                 Stage = null,
                 Failure = null,
+                DiscardFailure = null,
             };
             ResetBookStateCore();
             _conversionStatus = completed;
@@ -324,6 +325,7 @@ public sealed partial class BookWorkflow
             CompletedChunks = completed,
             TotalChunks = total,
             Failure = null,
+            DiscardFailure = null,
         });
 
     private void SetConversionPhase(
@@ -333,7 +335,53 @@ public sealed partial class BookWorkflow
             Phase = phase,
             Stage = stage,
             Failure = failure,
+            DiscardFailure = null,
         });
+
+    /// <summary>
+    /// Records an exception the workflow did not type, so the status owns its line and the
+    /// settle sync shows the same text the screen receives. The caller rethrows into the settle
+    /// path. The failure names the phase's stage, and synthesis when no stage was reached.
+    /// </summary>
+    private void SetUnexpectedConversionFailure(ConversionFailureKind kind, Exception unexpected) =>
+        UpdateConversion(status => status with
+        {
+            Phase = ConversionPhase.Failed,
+            DiscardFailure = null,
+            Failure = new ConversionFailure(
+                status.Stage ?? ConversionStage.Synthesis,
+                ChunkIndex: null,
+                ChunkId: null,
+                Role: null,
+                Reason: unexpected.Message)
+            {
+                Kind = kind,
+            },
+        });
+
+    /// <summary>
+    /// Records a discard failure in its own slot, without changing the phase: the unfinished
+    /// conversion is still offered and the failed phase's stage line is unchanged, so only the
+    /// failure line reports the stop.
+    /// </summary>
+    private void RecordDiscardFailure(ConversionFailureKind kind, string reason)
+    {
+        lock (_bookGate)
+        {
+            _conversionStatus = _conversionStatus with
+            {
+                DiscardFailure = new ConversionFailure(
+                    ConversionStage.Cleanup,
+                    ChunkIndex: null,
+                    ChunkId: null,
+                    Role: null,
+                    Reason: reason)
+                {
+                    Kind = kind,
+                },
+            };
+        }
+    }
 
     /// <summary>
     /// The one write of the live conversion state: a whole-record replacement under the book gate,
