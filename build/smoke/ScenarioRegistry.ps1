@@ -28,9 +28,6 @@
 #>
 
 $script:SmokeScenarioDirectory = Join-Path $PSScriptRoot 'scenarios'
-# Unqualified because a record runs as its own script scope; these still resolve from there.
-$SmokeFlowDirectory = Join-Path $PSScriptRoot 'flows'
-$SmokeBuildPartsPath = Join-Path (Split-Path -Parent $PSScriptRoot) 'core/BuildParts.ps1'
 # Explicit manifest, one file per line, in catalog order. A new scenario is added here.
 $script:ScenarioFiles = @(
     'ConfigFailure.ps1'
@@ -263,31 +260,9 @@ function Assert-SmokeScenarioDistinctName {
     }
 }
 
-<#
-.SYNOPSIS
-    Validates a scenario's conventional flow parts at registry load; emits nothing.
-#>
-function Assert-SmokeFlowParts {
-    param([Parameter(Mandatory)] [string]$Name)
-    if (-not (Get-Command Get-BuildPartPath -ErrorAction SilentlyContinue)) { . $SmokeBuildPartsPath }
-    $null = Get-BuildPartPath -Directory (Join-Path $SmokeFlowDirectory $Name) -Name @('Prepare.ps1', 'ParentFlow.ps1', 'WorkerFlow.ps1')
-}
-
-<#
-.SYNOPSIS
-    Dot-sources the part per call because the record's scope is gone by phase time, runs the
-    phase against it, and returns the phase's output.
-#>
-function Invoke-SmokeFlowPhase {
-    param([Parameter(Mandatory)] [string]$Name,
-        [Parameter(Mandatory)] [ValidateSet('Prepare', 'ParentFlow', 'WorkerFlow')] [string]$Phase,
-        $Smoke, $Fixture, $Worker)
-    . (Join-Path (Join-Path $SmokeFlowDirectory $Name) "$Phase.ps1")
-    $entry = "Invoke-$Name$Phase"
-    if ($Phase -eq 'Prepare') { return (& $entry $Smoke) }
-    if ($Phase -eq 'ParentFlow') { return (& $entry $Smoke $Fixture) }
-    return (& $entry $Worker)
-}
+# A record is invoked with `&`, so its scriptblocks cannot see functions defined in its own
+# scope; the flow helpers live in their own part, loaded here before any record runs.
+. (Join-Path $PSScriptRoot 'ScenarioFlow.ps1')
 
 # Load every listed scenario file, in manifest order, immediately at dot-source time.
 $scenarioDirectory = $script:SmokeScenarioDirectory
