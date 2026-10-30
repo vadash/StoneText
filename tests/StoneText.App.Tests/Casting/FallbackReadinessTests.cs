@@ -155,6 +155,21 @@ public sealed class FallbackReadinessTests
     }
 
     [Fact]
+    public void A_voice_absent_from_the_catalog_takes_the_female_reservation()
+    {
+        BookWorkflow workflow = EdgeBook(WorkPaths.NewCaseDirectory("fallback-resolution-missing")).Workflow;
+        var vanished = new VoiceReference("edge", "en-US-VanishedNeural");
+        workflow.AssignVoice(Role(workflow, CastRoleKind.Narrator), vanished);
+        AssignFallbackRows(workflow);
+
+        // A saved choice outlives its catalog record, so the voice has no gender to read. It takes
+        // the female reservation rather than the male one or none at all.
+        Assert.Equal(
+            FemaleFallback,
+            workflow.ReadSnapshot().Cast.StateOf(Role(workflow, CastRoleKind.Narrator))?.Fallback);
+    }
+
+    [Fact]
     public void A_phonon_role_has_no_fallback_because_its_provider_needs_no_network()
     {
         BookWorkflow workflow = EdgeBook(WorkPaths.NewCaseDirectory("fallback-resolution-phonon")).Workflow;

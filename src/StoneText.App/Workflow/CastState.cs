@@ -215,8 +215,16 @@ internal static class VoiceAssignability
     internal static bool IsFallbackRole(CastRole role) =>
         role.Kind is CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale;
 
-    /// <summary>The fallback row the assignment's voice needs, or null when no fallback applies:
-    /// no assignment, or a provider that needs no network.</summary>
+    /// <summary>
+    /// The fallback row this one assignment needs, or null when this answer does not apply to it.
+    /// Null comes back for no assignment, for a provider whose description says it needs no
+    /// network, and for a provider id the registry does not describe, because no network
+    /// requirement is known then. The answer is per assignment, so a fallback row's own
+    /// assignment still answers; the callers exclude fallback rows with the role guard, because a
+    /// reservation owns no chunks. A catalog record naming the voice male picks the male row. A
+    /// female record, an unknown gender, a missing record, and a catalog not read yet all pick the
+    /// female row, the default, so an ungendered voice still gets a reservation.
+    /// </summary>
     internal static CastRoleKind? FallbackKindFor(
         CastAssignment? assignment,
         TtsCatalogResult? catalog,
