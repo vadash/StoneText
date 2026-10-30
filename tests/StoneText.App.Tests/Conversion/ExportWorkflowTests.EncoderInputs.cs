@@ -42,6 +42,32 @@ public sealed partial class ExportWorkflowTests
     }
 
     [Fact]
+    public async Task A_part_that_overshoots_its_member_sum_past_the_tolerance_fails_and_leaves_no_file()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("export-duration-over-tolerance");
+        var encoder = new ScriptedOpusEncoder
+        {
+            Handler = (request, _) => ScriptedOpusEncoder.WritePart(
+                request,
+                request.SourceAudioPaths.Sum(ConversionTestSupport.MeasuredDurationOf) + 0.06),
+        };
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted(), encoder: encoder);
+        foreach (var chapter in ready.Workflow.ReadSnapshot().Import!.Chapters)
+            ready.Workflow.SetChapterIncluded(chapter, chapter.SpineIndex == 0);
+
+        ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None));
+
+        Assert.Equal(ConversionStage.Export, failure.Stage);
+        Assert.Equal("000100.opus", failure.PartFileName);
+        Assert.Contains("measures", failure.Reason, StringComparison.Ordinal);
+        Assert.Contains("member chunk(s) total", failure.Reason, StringComparison.Ordinal);
+        Assert.Contains("was not preserved", failure.Reason, StringComparison.Ordinal);
+        Assert.Empty(ConversionTestSupport.PartFiles(ready));
+        Assert.Empty(Directory.GetFiles(BookDirectory(ready), "*.tmp"));
+    }
+
+    [Fact]
     public async Task A_mixed_container_part_reaches_the_encoder_as_one_source_per_member_in_frozen_order()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("export-mixed-containers");

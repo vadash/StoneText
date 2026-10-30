@@ -124,7 +124,7 @@ internal sealed partial class ConversionExportRun
             && string.Equals(inspected.Container, "ogg", StringComparison.OrdinalIgnoreCase)
             && inspected.SampleRateHz == recorded.Format.SampleRateHz
             && inspected.Channels == recorded.Format.Channels
-            && Math.Abs(inspected.DurationSeconds - recorded.DurationSeconds) <= 0.1;
+            && Math.Abs(inspected.DurationSeconds - recorded.DurationSeconds) <= CommittedAudio.DurationToleranceSeconds;
     }
 
     /// <summary>

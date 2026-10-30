@@ -303,7 +303,8 @@ public sealed class FinalizationRecoveryTests
         {
             Handler = (request, cancellation) => ScriptedOpusEncoder.WritePart(
                 request,
-                request.SourceAudioPaths.Sum(path => ConversionTestSupport.MeasuredDurationOf(path)) + 0.05),
+                request.SourceAudioPaths.Sum(path => ConversionTestSupport.MeasuredDurationOf(path))
+                    + CommittedAudio.DurationToleranceSeconds),
         };
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: encoder);
         using var finalized = new WorkTreeCapture(
@@ -319,7 +320,7 @@ public sealed class FinalizationRecoveryTests
             ConversionWorkTree.Open(finalized.CopyRoot).Recovery)["finalization"]!;
         Assert.True(finalization["finalize_complete"]!.GetValue<bool>());
         Assert.Equal(ConversionTestSupport.Sha256Of(audioCopy), finalization["content_sha256"]!.GetValue<string>());
-        Assert.Equal(durationBefore + 0.05, PartDuration(audioCopy, "000100.opus"), 9);
+        Assert.Equal(durationBefore + CommittedAudio.DurationToleranceSeconds, PartDuration(audioCopy, "000100.opus"), 9);
         Assert.False(Directory.Exists(ready.Tree.Root));
     }
 
@@ -343,15 +344,17 @@ public sealed class FinalizationRecoveryTests
         double secondPartBefore = PartDuration(first, "000200.opus");
         string folder = Path.Combine(BooksParent(ready), Folder);
 
-        // First re-encode generation: part A measures 0.05 s longer, so the rebuilt metadata
-        // differs from the copy the start attempt committed while the parent copy stays blocked.
+        // First re-encode generation: part A measures exactly the tolerance longer than its
+        // members, so it is accepted at the inclusive boundary and the rebuilt metadata differs
+        // from the copy the start attempt committed while the parent copy stays blocked.
         File.WriteAllBytes(Path.Combine(folder, "000100.opus"), Encoding.UTF8.GetBytes("corrupt part A"));
         Directory.CreateDirectory(ParentCopy(ready));
         var firstEncoder = new ScriptedOpusEncoder
         {
             Handler = (request, cancellation) => ScriptedOpusEncoder.WritePart(
                 request,
-                request.SourceAudioPaths.Sum(path => ConversionTestSupport.MeasuredDurationOf(path)) + 0.05),
+                request.SourceAudioPaths.Sum(path => ConversionTestSupport.MeasuredDurationOf(path))
+                    + CommittedAudio.DurationToleranceSeconds),
         };
         BookWorkflow firstResume = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: firstEncoder);
         ConversionFailedException stillBlocked = await Assert.ThrowsAsync<ConversionFailedException>(
@@ -371,17 +374,19 @@ public sealed class FinalizationRecoveryTests
         Assert.Equal(
             ConversionTestSupport.Sha256Of(first),
             intermediate["content_sha256"]!.GetValue<string>());
-        Assert.Equal(firstPartBefore + 0.05, PartDuration(second, "000100.opus"), 9);
+        Assert.Equal(firstPartBefore + CommittedAudio.DurationToleranceSeconds, PartDuration(second, "000100.opus"), 9);
 
-        // Second re-encode generation: part B measures 0.10 s longer, and the unblocked resume
-        // must replace the H2 inner copy because its parsed document names this conversion.
+        // Second re-encode generation: part B again measures exactly the tolerance longer, and the
+        // unblocked resume must replace the H2 inner copy because its parsed document names this
+        // conversion. Part A stays as recorded at the boundary, so reuse never re-encodes it.
         File.WriteAllBytes(Path.Combine(folder, "000200.opus"), Encoding.UTF8.GetBytes("corrupt part B"));
         Directory.Delete(ParentCopy(ready));
         var secondEncoder = new ScriptedOpusEncoder
         {
             Handler = (request, cancellation) => ScriptedOpusEncoder.WritePart(
                 request,
-                request.SourceAudioPaths.Sum(path => ConversionTestSupport.MeasuredDurationOf(path)) + 0.10),
+                request.SourceAudioPaths.Sum(path => ConversionTestSupport.MeasuredDurationOf(path))
+                    + CommittedAudio.DurationToleranceSeconds),
         };
         BookWorkflow secondResume = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: secondEncoder);
         using var finalized = new WorkTreeCapture(
@@ -407,8 +412,8 @@ public sealed class FinalizationRecoveryTests
         JsonNode finalization = recovery["finalization"]!;
         Assert.True(finalization["finalize_complete"]!.GetValue<bool>());
         Assert.Equal(ConversionTestSupport.Sha256Of(audioCopy), finalization["content_sha256"]!.GetValue<string>());
-        Assert.Equal(firstPartBefore + 0.05, PartDuration(audioCopy, "000100.opus"), 9);
-        Assert.Equal(secondPartBefore + 0.10, PartDuration(audioCopy, "000200.opus"), 9);
+        Assert.Equal(firstPartBefore + CommittedAudio.DurationToleranceSeconds, PartDuration(audioCopy, "000100.opus"), 9);
+        Assert.Equal(secondPartBefore + CommittedAudio.DurationToleranceSeconds, PartDuration(audioCopy, "000200.opus"), 9);
         Assert.Null(recovery["failure"]);
         Assert.False(Directory.Exists(ready.Tree.Root));
     }

@@ -193,8 +193,8 @@ internal sealed partial class ConversionExportRun
     private static void AssertDurationConsistent(PlannedPart part, List<CommittedChunk> inputs, EncodedPart encoded)
     {
         double expected = inputs.Sum(input => input.DurationSeconds);
-        double tolerance = Math.Max(0.25, expected * 0.01);
-        if (encoded.DurationSeconds <= 0 || Math.Abs(encoded.DurationSeconds - expected) > tolerance)
+        if (encoded.DurationSeconds <= 0
+            || Math.Abs(encoded.DurationSeconds - expected) > CommittedAudio.DurationToleranceSeconds)
         {
             throw new OpusEncodingException(
                 $"Part {part.FileName} measures {encoded.DurationSeconds:0.###} s but its {inputs.Count} member "

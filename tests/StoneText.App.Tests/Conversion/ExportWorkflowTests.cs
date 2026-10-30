@@ -356,6 +356,44 @@ public sealed partial class ExportWorkflowTests
     }
 
     [Fact]
+    public async Task Resume_regenerates_a_part_whose_recorded_duration_is_past_the_tolerance()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("export-reuse-duration");
+        // A blocked parent metadata copy stops the run at finalization, so every part is committed
+        // and recorded while the work tree stays offered for a real resume.
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted());
+        string blocker = Path.Combine(ready.DataRoot, "books", $"ready--{ReadyWorkflow.ConversionId}.json");
+        Directory.CreateDirectory(blocker);
+        await Assert.ThrowsAsync<ConversionFailedException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None));
+        string partPath = Path.Combine(BookDirectory(ready), "000100.opus");
+        string partHash = ConversionTestSupport.Sha256OfFile(partPath);
+
+        // The part bytes stay intact; its record claims a duration 0.06 s longer than the file
+        // measures. That is past the conversion's one tolerance, so the part cannot be reused.
+        string recoveryPath = ready.Tree.Recovery;
+        JsonNode recovery = ConversionTestSupport.ReadNode(recoveryPath);
+        JsonNode recorded = recovery["parts"]!.AsArray()
+            .Single(entry => entry!["file_name"]!.GetValue<string>() == "000100.opus")!;
+        double recordedDuration = recorded["duration_seconds"]!.GetValue<double>();
+        recorded["duration_seconds"] = recordedDuration + 0.06;
+        ConversionTestSupport.WriteJson(recoveryPath, recovery);
+        Assert.Equal(partHash, ConversionTestSupport.Sha256OfFile(partPath));
+
+        Directory.Delete(blocker);
+        var encoder = new ScriptedOpusEncoder();
+        BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: encoder);
+        await reopened.ResumeConversionAsync(CancellationToken.None);
+
+        Assert.Equal(ConversionPhase.Completed, reopened.ReadSnapshot().Conversion.Phase);
+        Assert.Equal("000100", Assert.Single(encoder.Requests).Title);
+        Assert.Equal(["000100.opus", "000200.opus"], ConversionTestSupport.PartFiles(ready));
+        ExportedPart regenerated = ConversionTestSupport.ExportedParts(ready)
+            .Single(part => part.FileName == "000100.opus");
+        Assert.Equal(recordedDuration, regenerated.DurationSeconds, 9);
+    }
+
+    [Fact]
     public async Task An_invalid_frozen_output_policy_fails_visibly_and_is_never_re_encoded_with_defaults()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("export-policy");

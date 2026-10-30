@@ -87,7 +87,10 @@ public sealed class ExportRealAudioWorkflowTests
             Assert.DoesNotContain(probed.Tags.Keys, key => key.Contains("chapter", StringComparison.OrdinalIgnoreCase));
 
             double expected = part.Inputs.Sum(input => chunkDurations[input.ChunkId]);
-            Assert.InRange(probed.Duration, expected - 0.25, expected + 0.25);
+            Assert.InRange(
+                probed.Duration,
+                expected - CommittedAudio.DurationToleranceSeconds,
+                expected + CommittedAudio.DurationToleranceSeconds);
             AssertDecodes(path);
             Assert.Equal(part.DurationSeconds, probed.Duration, 2);
             Assert.Equal(expectedTrack, part.TrackNumber);
@@ -208,7 +211,7 @@ public sealed class ExportRealAudioWorkflowTests
             Assert.All(probed.Tags.Keys, key => Assert.Contains(key, PartTags));
 
             double expected = part.Inputs.Sum(input => chunkDurations[input.ChunkId]);
-            double tolerance = Math.Max(0.25, expected * 0.01);
+            double tolerance = CommittedAudio.DurationToleranceSeconds;
             Assert.True(
                 Math.Abs(probed.Duration - expected) <= tolerance,
                 $"{part.FileName} measures {probed.Duration:0.###} s but its {part.Inputs.Count} member chunk(s) "

@@ -13,8 +13,10 @@ namespace StoneText.App.Conversion;
 internal static class CommittedAudio
 {
     /// <summary>
-    /// How far a provider's declared duration may sit from the measured one. The measured file is
-    /// the truth, so this is the widest claim a commit or a resume still accepts.
+    /// The conversion's one duration tolerance. The measured file is the truth: a provider's
+    /// declared duration, a recorded part against its own file, and a freshly encoded part against
+    /// its member sum all stay acceptable up to this distance. Beyond it the chunk is repaired or
+    /// the export fails, so no second duration comparison can disagree with this one.
     /// </summary>
     internal const double DurationToleranceSeconds = 0.05;
 
