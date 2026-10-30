@@ -38,7 +38,7 @@ function New-BundleManifest {
         app            = Get-BundleAppSection -Release $Release -PublishPin $publishPin
         sdk            = Get-BundleSdkSection -PublishPin $publishPin -SdkVersion $SdkVersion
         runtime_pin    = Get-BundleRuntimePinSection -Release $Release -PublishPin $publishPin
-        layout         = Get-BundleLayoutSection -Release $Release -Interpreters $interpreters
+        layout         = Get-BundleLayoutSection -Release $Release -Interpreters $interpreters -PhononComponents @($phononPin.components)
         interpreters   = $interpreters
         packages       = Get-BundlePackageSection -Release $Release -WorkerManifest $workerManifest
         patches        = @(Get-BundlePatchSection -Release $Release -WorkerManifest $workerManifest)

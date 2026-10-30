@@ -1,12 +1,12 @@
 <#
 .SYNOPSIS
-    The whole-release sections: the FFmpeg pair, the Phonon stage and the tree totals.
+    The whole-release sections: the FFmpeg pair, the Phonon components and the tree totals.
 
 .DESCRIPTION
     Loaded by build/bundle/BundleManifest.ps1 after Models.ps1. These records describe the release as a
     whole rather than one subtree: the FFmpeg tools the export path shells out to (and the absence of
-    ffplay), the staged Phonon runtime the speech path shells out to with the model directory and
-    voice catalog it loads, and the size of the tree in the four areas the spec sizes by.
+    ffplay), each staged Phonon component the speech path shells out to with its tools, model
+    directory and voice catalog, and the size of the tree in the four areas the spec sizes by.
 #>
 
 # The FFmpeg pair the export path shells out to, hashed where it ships, plus the absence of
@@ -42,68 +42,87 @@ function Get-BundleFfmpegSection {
     }
 }
 
-# The staged Phonon runtime the speech path shells out to: one pinned tool, the model
-# directory it loads, and the catalog with the voice tensors it names. Every record is read
-# from the release's own bytes, so a stage that landed the wrong file is recorded as the
-# wrong file rather than as a pin the release never met.
+# The staged Phonon components the speech path shells out to: one section per pinned component,
+# each with its own tools, the model directory it loads and the catalog with the voice tensors
+# it names. Every record is read from the release's own bytes, so a stage that landed the wrong
+# file is recorded as the wrong file rather than as a pin the release never met.
 function Get-BundlePhononSection {
     param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] $PhononPin)
 
-    $directory = [string]$PhononPin.staged_path
-    if (-not $directory) { throw 'phonon-manifest.json records no staged_path.' }
-    if (-not (Test-Path -LiteralPath (Get-BundleFullPath -Release $Release -Relative $directory) -PathType Container)) {
-        throw "the release carries no Phonon stage at $directory; run build/Invoke-Checks.ps1 -Mode Publish to stage it."
-    }
-    $tools = @($PhononPin.tools)
-    if ($tools.Count -ne 1) {
-        throw "phonon-manifest.json pins $($tools.Count) tools; the bundle carries exactly one (ptts.exe)."
-    }
-    $tool = $tools[0]
-    $executable = Get-BundleFileRecord -Release $Release -Relative "$directory/$([string]$tool.name)"
+    $components = @($PhononPin.components)
+    if ($components.Count -lt 1) { throw 'phonon-manifest.json pins no components.' }
+    $ids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $directories = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $records = [System.Collections.Generic.List[object]]::new()
+    foreach ($component in $components) {
+        $id = [string]$component.id
+        if (-not $id) { throw 'phonon-manifest.json pins a component with no id.' }
+        $directory = [string]$component.staged_path
+        if (-not $directory) { throw "phonon-manifest.json pins component '$id' with no staged_path." }
+        if (-not $ids.Add($id)) { throw "phonon-manifest.json pins component '$id' twice." }
+        if (-not $directories.Add($directory)) {
+            throw "phonon-manifest.json pins component '$id' at the staged_path $directory, which another component already uses."
+        }
+        if (-not (Test-Path -LiteralPath (Get-BundleFullPath -Release $Release -Relative $directory) -PathType Container)) {
+            throw "the release carries no Phonon stage for component '$id' at $directory; run build/Invoke-Checks.ps1 -Mode Publish to stage it."
+        }
+        $tools = @($component.tools)
+        if ($tools.Count -lt 1) { throw "phonon-manifest.json pins no tools for component '$id'." }
 
-    $modelDirectory = "$directory/$([string]$PhononPin.model.directory)"
-    $modelFiles = [System.Collections.Generic.List[object]]::new()
-    foreach ($file in @($PhononPin.model.files)) {
-        $modelFiles.Add((Get-BundleFileRecord -Release $Release -Relative "$modelDirectory/$([string]$file.name)"))
-    }
-    if ($modelFiles.Count -lt 1) { throw 'phonon-manifest.json pins no model files.' }
+        $toolRecords = [System.Collections.Generic.List[object]]::new()
+        foreach ($tool in $tools) {
+            $name = [string]$tool.name
+            $record = Get-BundleFileRecord -Release $Release -Relative "$directory/$name"
+            $toolRecords.Add([ordered]@{
+                    name   = $name
+                    path   = $record.path
+                    bytes  = $record.bytes
+                    sha256 = $record.sha256
+                })
+        }
 
-    $catalog = Get-BundleFileRecord -Release $Release -Relative "$directory/$([string]$PhononPin.catalog.name)"
-    $voicesDirectory = "$directory/$([string]$PhononPin.catalog.directory)"
-    $voices = [System.Collections.Generic.List[object]]::new()
-    foreach ($voice in @($PhononPin.catalog.voices)) {
-        $record = Get-BundleFileRecord -Release $Release -Relative "$directory/$([string]$voice.filename)"
-        $voices.Add([ordered]@{
-                voice_id = [string]$voice.voice_id
-                path     = $record.path
-                bytes    = $record.bytes
-                sha256   = $record.sha256
+        $modelDirectory = "$directory/$([string]$component.model.directory)"
+        $modelFiles = [System.Collections.Generic.List[object]]::new()
+        foreach ($file in @($component.model.files)) {
+            $modelFiles.Add((Get-BundleFileRecord -Release $Release -Relative "$modelDirectory/$([string]$file.name)"))
+        }
+        if ($modelFiles.Count -lt 1) { throw "phonon-manifest.json pins no model files for component '$id'." }
+
+        $catalog = Get-BundleFileRecord -Release $Release -Relative "$directory/$([string]$component.catalog.name)"
+        $voicesDirectory = "$directory/$([string]$component.catalog.directory)"
+        $voices = [System.Collections.Generic.List[object]]::new()
+        foreach ($voice in @($component.catalog.voices)) {
+            $record = Get-BundleFileRecord -Release $Release -Relative "$directory/$([string]$voice.filename)"
+            $voices.Add([ordered]@{
+                    voice_id = [string]$voice.voice_id
+                    path     = $record.path
+                    bytes    = $record.bytes
+                    sha256   = $record.sha256
+                })
+        }
+        if ($voices.Count -lt 1) { throw "phonon-manifest.json pins no voices for component '$id'." }
+
+        $records.Add([ordered]@{
+                id               = $id
+                version          = [string]$component.version
+                reported_version = [string]$component.reported_version
+                directory        = $directory
+                tools            = @($toolRecords | Sort-Object -Property path)
+                model            = [ordered]@{
+                    directory = $modelDirectory
+                    files     = @($modelFiles | Sort-Object -Property path)
+                }
+                catalog          = [ordered]@{
+                    path      = $catalog.path
+                    directory = $voicesDirectory
+                    bytes     = $catalog.bytes
+                    sha256    = $catalog.sha256
+                    voices    = @($voices | Sort-Object -Property path)
+                }
             })
     }
-    if ($voices.Count -lt 1) { throw 'phonon-manifest.json pins no voices.' }
 
-    return [ordered]@{
-        version          = [string]$PhononPin.version
-        reported_version = [string]$PhononPin.reported_version
-        directory        = $directory
-        executable       = [ordered]@{
-            name   = [string]$tool.name
-            path   = $executable.path
-            bytes  = $executable.bytes
-            sha256 = $executable.sha256
-        }
-        model            = [ordered]@{
-            directory = $modelDirectory
-            files     = @($modelFiles | Sort-Object -Property path)
-        }
-        catalog          = [ordered]@{
-            path      = $catalog.path
-            directory = $voicesDirectory
-            bytes     = $catalog.bytes
-            sha256    = $catalog.sha256
-            voices    = @($voices | Sort-Object -Property path)
-        }
-    }
+    return [ordered]@{ components = @($records) }
 }
 
 # --- bundle totals -------------------------------------------------------------------

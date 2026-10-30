@@ -127,8 +127,14 @@ function Assert-BundleLayout {
     }
 
     # 1. Required elements: the code table is the authority, so the record must cover exactly it
-    #    and every entry must be on disk with the kind the table requires.
-    $table = @(Get-BundleRequiredLayoutElements)
+    #    and every entry must be on disk with the kind the table requires. The Phonon rows come
+    #    from the recorded components, so the verifier needs the manifest to name them.
+    $phonon = $Manifest.phonon
+    if ($null -eq $phonon -or @($phonon.components).Count -lt 1) {
+        throw ('this bundle manifest records no Phonon components, so the layout table cannot be ' +
+            'derived; this manifest predates component recording - re-publish.')
+    }
+    $table = @(Get-BundleRequiredLayoutElements -PhononComponents @($phonon.components))
     $recordedElements = @($layout.required)
     $tableKeys = @($table | ForEach-Object { "$([string]$_.path)|$([string]$_.kind)" } | Sort-Object)
     $recordedKeys = @($recordedElements | ForEach-Object { "$([string]$_.path)|$([string]$_.kind)" } | Sort-Object)
@@ -320,8 +326,8 @@ function Assert-BundleLayout {
     Every hash, byte count and set the manifest records is re-derived from the release: the app
     files, the .NET host files, both interpreters, the native DLLs, every vendored RECORD and the
     package trees they describe, the owned patch targets, the model checkpoints, the tokenizer
-    snapshots, the spaCy pipeline and config, the FFmpeg pair, and the Phonon stage with its model
-    and voice catalog. The tree is additionally proven free of machine state (no pyvenv.cfg, no
+    snapshots, the spaCy pipeline and config, the FFmpeg pair, and every Phonon component with its
+    tools, model and voice catalog. The tree is additionally proven free of machine state (no pyvenv.cfg, no
     site-packages, no __pycache__, no compiled bytecode, no undeclared .pth), free of ffplay.exe, and
     equal in size to a fresh walk.
 

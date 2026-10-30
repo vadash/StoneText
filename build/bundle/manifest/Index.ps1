@@ -9,7 +9,7 @@
     release once into an index, and compare a recorded set against the files on disk.
 #>
 
-$script:BundleManifestSchemaVersion = 1
+$script:BundleManifestSchemaVersion = 2
 $script:BundleManifestFileName = 'bundle-manifest.json'
 
 # --- paths and hashes ----------------------------------------------------------------

@@ -171,62 +171,99 @@ function Assert-BundleFfmpeg {
     Assert-BundleSet -Label "FFmpeg directory $directory" -Recorded @($tools | ForEach-Object { [string]$_.name }) -OnDisk @($onDisk | Sort-Object)
 }
 
-# The staged Phonon runtime re-hashed where it ships: the executable, every model file, the
-# catalog and each voice tensor it names, plus the directory sets and the path the executable
-# is recorded at. A stage that lost a tensor or gained one fails here by name.
+# Every staged Phonon component re-hashed where it ships: each tool, every model file, the
+# catalog and each voice tensor it names, plus the directory sets and the exact path each tool
+# is recorded at. A component that lost a tool, a tensor, or gained a file fails here by name.
 function Assert-BundlePhonon {
     param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] $Manifest)
 
     $phonon = $Manifest.phonon
-    if ($null -eq $phonon) { throw 'the bundle manifest records no Phonon stage.' }
-    if ([string]::IsNullOrWhiteSpace([string]$phonon.version)) {
-        throw 'the bundle manifest records no Phonon version.'
+    if ($null -eq $phonon) {
+        throw 'the bundle manifest records no Phonon components; re-publish the bundle manifest.'
     }
-    if ([string]::IsNullOrWhiteSpace([string]$phonon.reported_version)) {
-        throw 'the bundle manifest records no Phonon reported_version.'
+    $components = @($phonon.components)
+    if ($components.Count -lt 1) {
+        throw 'the bundle manifest records no Phonon components; re-publish the bundle manifest.'
     }
-    $directory = [string]$phonon.directory
-    $executable = $phonon.executable
-    if ($null -eq $executable) { throw 'the bundle manifest records no Phonon executable.' }
-    $expectedExecutable = "$directory/$([string]$executable.name)"
-    if ([string]$executable.path -ne $expectedExecutable) {
-        throw "the bundle manifest records the Phonon executable at $($executable.path); the stage puts it at $expectedExecutable."
-    }
-    Assert-BundleFileRecord -Release $Release -Record $executable -Label 'Phonon executable' | Out-Null
-
-    $model = $phonon.model
-    if ($null -eq $model) { throw 'the bundle manifest records no Phonon model.' }
-    $modelDirectory = [string]$model.directory
-    $modelFiles = @($model.files)
-    if ($modelFiles.Count -lt 1) { throw 'the bundle manifest records no Phonon model files.' }
-    foreach ($file in $modelFiles) {
-        Assert-BundleFileRecord -Release $Release -Record $file -Label 'Phonon model file' | Out-Null
-    }
-    $onDiskModel = @(Get-ChildItem -LiteralPath (Get-BundleFullPath -Release $Release -Relative $modelDirectory) -File -Force |
-            ForEach-Object { $_.Name })
-    $recordedModel = @($modelFiles | ForEach-Object { [System.IO.Path]::GetFileName([string]$_.path) })
-    Assert-BundleSet -Label "Phonon model directory $modelDirectory" -Recorded $recordedModel -OnDisk @($onDiskModel | Sort-Object)
-
-    $catalog = $phonon.catalog
-    if ($null -eq $catalog) { throw 'the bundle manifest records no Phonon catalog.' }
-    Assert-BundleFileRecord -Release $Release -Record $catalog -Label 'Phonon catalog' | Out-Null
-    $voices = @($catalog.voices)
-    if ($voices.Count -lt 1) { throw 'the bundle manifest records no Phonon voices.' }
-    $voiceNames = [System.Collections.Generic.List[string]]::new()
-    foreach ($voice in $voices) {
-        if ([string]::IsNullOrWhiteSpace([string]$voice.voice_id)) {
-            throw "the bundle manifest records a Phonon voice at $($voice.path) with no voice_id."
+    $ids = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $directories = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($component in $components) {
+        $id = [string]$component.id
+        if ([string]::IsNullOrWhiteSpace($id)) {
+            throw 'the bundle manifest records a Phonon component with no id; re-publish the bundle manifest.'
         }
-        Assert-BundleFileRecord -Release $Release -Record $voice -Label "Phonon voice '$($voice.voice_id)'" | Out-Null
-        $voiceNames.Add([System.IO.Path]::GetFileName([string]$voice.path))
+        $label = "Phonon component '$id'"
+        if (-not $ids.Add($id)) { throw "the bundle manifest records the Phonon component '$id' twice." }
+        if ([string]::IsNullOrWhiteSpace([string]$component.version)) {
+            throw "$label records no version."
+        }
+        if ([string]::IsNullOrWhiteSpace([string]$component.reported_version)) {
+            throw "$label records no reported_version."
+        }
+        $directory = [string]$component.directory
+        if ([string]::IsNullOrWhiteSpace($directory)) { throw "$label records no directory." }
+        if (-not $directories.Add($directory)) {
+            throw "the bundle manifest records the Phonon staged directory $directory for more than one component."
+        }
+
+        $tools = @($component.tools)
+        if ($tools.Count -lt 1) { throw "$label records no tools." }
+        $toolNames = [System.Collections.Generic.List[string]]::new()
+        foreach ($tool in $tools) {
+            $name = [string]$tool.name
+            if ([string]::IsNullOrWhiteSpace($name)) { throw "$label records a tool with no name." }
+            $expectedPath = "$directory/$name"
+            if ([string]$tool.path -ne $expectedPath) {
+                throw "$label records the tool $name at $($tool.path); the stage puts it at $expectedPath."
+            }
+            Assert-BundleFileRecord -Release $Release -Record $tool -Label "$label tool '$name'" | Out-Null
+            $toolNames.Add($name)
+        }
+
+        $model = $component.model
+        if ($null -eq $model) { throw "$label records no model." }
+        $modelDirectory = [string]$model.directory
+        if ([string]::IsNullOrWhiteSpace($modelDirectory)) { throw "$label records no model directory." }
+        $modelFiles = @($model.files)
+        if ($modelFiles.Count -lt 1) { throw "$label records no model files." }
+        foreach ($file in $modelFiles) {
+            Assert-BundleFileRecord -Release $Release -Record $file -Label "$label model file" | Out-Null
+        }
+        $onDiskModel = @(Get-ChildItem -LiteralPath (Get-BundleFullPath -Release $Release -Relative $modelDirectory) -File -Force |
+                ForEach-Object { $_.Name })
+        $recordedModel = @($modelFiles | ForEach-Object { [System.IO.Path]::GetFileName([string]$_.path) })
+        Assert-BundleSet -Label "$label model directory $modelDirectory" -Recorded $recordedModel -OnDisk @($onDiskModel | Sort-Object)
+
+        $catalog = $component.catalog
+        if ($null -eq $catalog) { throw "$label records no catalog." }
+        Assert-BundleFileRecord -Release $Release -Record $catalog -Label "$label catalog" | Out-Null
+        $voices = @($catalog.voices)
+        if ($voices.Count -lt 1) { throw "$label records no voices." }
+        $voiceNames = [System.Collections.Generic.List[string]]::new()
+        foreach ($voice in $voices) {
+            if ([string]::IsNullOrWhiteSpace([string]$voice.voice_id)) {
+                throw "$label records a voice at $($voice.path) with no voice_id."
+            }
+            Assert-BundleFileRecord -Release $Release -Record $voice -Label "$label voice '$($voice.voice_id)'" | Out-Null
+            $voiceNames.Add([System.IO.Path]::GetFileName([string]$voice.path))
+        }
+        $voicesDirectory = [string]$catalog.directory
+        if ([string]::IsNullOrWhiteSpace($voicesDirectory)) {
+            throw "$label records no voices directory."
+        }
+        $onDiskVoices = @(Get-ChildItem -LiteralPath (Get-BundleFullPath -Release $Release -Relative $voicesDirectory) -File -Force |
+                ForEach-Object { $_.Name })
+        Assert-BundleSet -Label "$label voices directory $voicesDirectory" -Recorded @($voiceNames) -OnDisk @($onDiskVoices | Sort-Object)
+
+        # The component directory itself carries only the tools and the catalog file: anything
+        # else is a file no pin lists, and a second tool that vanished is named here too.
+        $directFiles = [System.Collections.Generic.List[string]]::new()
+        foreach ($name in $toolNames) { $directFiles.Add($name) }
+        $directFiles.Add([System.IO.Path]::GetFileName([string]$catalog.path))
+        $onDiskDirect = @(Get-ChildItem -LiteralPath (Get-BundleFullPath -Release $Release -Relative $directory) -File -Force |
+                ForEach-Object { $_.Name })
+        Assert-BundleSet -Label "$label directory $directory" -Recorded @($directFiles) -OnDisk @($onDiskDirect | Sort-Object)
     }
-    $voicesDirectory = [string]$catalog.directory
-    if ([string]::IsNullOrWhiteSpace($voicesDirectory)) {
-        throw 'the bundle manifest records no Phonon voices directory.'
-    }
-    $onDiskVoices = @(Get-ChildItem -LiteralPath (Get-BundleFullPath -Release $Release -Relative $voicesDirectory) -File -Force |
-            ForEach-Object { $_.Name })
-    Assert-BundleSet -Label "Phonon voices directory $voicesDirectory" -Recorded @($voiceNames) -OnDisk @($onDiskVoices | Sort-Object)
 }
 
 # The recorded tree totals must equal a fresh walk: this is the one check that catches drift

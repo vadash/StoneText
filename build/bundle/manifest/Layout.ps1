@@ -13,37 +13,65 @@
 # The spec's 15.2 bundle table in one place: the release section walks it to record what each
 # element actually is, and Assert-BundleLayout walks the same table to re-check it, so the record
 # and the verifier can never describe two different layouts. Each entry is a release-relative
-# path and the kind the table requires there.
+# path and the kind the table requires there. The Phonon rows come from the pinned components:
+# one directory per staged component and one file per tool it carries.
 function Get-BundleRequiredLayoutElements {
-    return @(
-        @{ path = 'StoneText.exe'; kind = 'file' }
-        @{ path = 'StoneText.dll'; kind = 'file' }
-        @{ path = 'StoneText.runtimeconfig.json'; kind = 'file' }
-        @{ path = 'StoneText.deps.json'; kind = 'file' }
-        @{ path = 'config.json'; kind = 'file' }
-        @{ path = 'worker-manifest.json'; kind = 'file' }
-        @{ path = 'workers/booknlp'; kind = 'dir' }
-        @{ path = 'workers/edge'; kind = 'dir' }
-        @{ path = 'workers/booknlp/worker.py'; kind = 'file' }
-        @{ path = 'workers/edge/worker.py'; kind = 'file' }
-        @{ path = 'workers/booknlp/protocol.py'; kind = 'file' }
-        @{ path = 'workers/edge/protocol.py'; kind = 'file' }
-        @{ path = 'workers/shared/protocol.py'; kind = 'file' }
-        @{ path = 'runtime/booknlp'; kind = 'dir' }
-        @{ path = 'runtime/edge'; kind = 'dir' }
-        @{ path = 'runtime/ffmpeg'; kind = 'dir' }
-        @{ path = 'runtime/phonon'; kind = 'dir' }
-        @{ path = 'runtime/booknlp/python.exe'; kind = 'file' }
-        @{ path = 'runtime/edge/python.exe'; kind = 'file' }
-        @{ path = 'runtime/booknlp/python312._pth'; kind = 'file' }
-        @{ path = 'runtime/edge/python312._pth'; kind = 'file' }
-        @{ path = 'runtime/ffmpeg/ffmpeg.exe'; kind = 'file' }
-        @{ path = 'runtime/ffmpeg/ffprobe.exe'; kind = 'file' }
-        @{ path = 'runtime/phonon/ptts.exe'; kind = 'file' }
-        @{ path = 'models/booknlp/big'; kind = 'dir' }
-        @{ path = 'models/huggingface'; kind = 'dir' }
-        @{ path = 'models/spacy'; kind = 'dir' }
+    param(
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]]$PhononComponents
     )
+
+    $components = @($PhononComponents)
+    if ($components.Count -lt 1) {
+        throw 'the Phonon pin lists no components, so the bundle layout has no Phonon rows; pin at least one component.'
+    }
+    $elements = [System.Collections.Generic.List[object]]::new()
+    foreach ($element in @(
+            @{ path = 'StoneText.exe'; kind = 'file' }
+            @{ path = 'StoneText.dll'; kind = 'file' }
+            @{ path = 'StoneText.runtimeconfig.json'; kind = 'file' }
+            @{ path = 'StoneText.deps.json'; kind = 'file' }
+            @{ path = 'config.json'; kind = 'file' }
+            @{ path = 'worker-manifest.json'; kind = 'file' }
+            @{ path = 'workers/booknlp'; kind = 'dir' }
+            @{ path = 'workers/edge'; kind = 'dir' }
+            @{ path = 'workers/booknlp/worker.py'; kind = 'file' }
+            @{ path = 'workers/edge/worker.py'; kind = 'file' }
+            @{ path = 'workers/booknlp/protocol.py'; kind = 'file' }
+            @{ path = 'workers/edge/protocol.py'; kind = 'file' }
+            @{ path = 'workers/shared/protocol.py'; kind = 'file' }
+            @{ path = 'runtime/booknlp'; kind = 'dir' }
+            @{ path = 'runtime/edge'; kind = 'dir' }
+            @{ path = 'runtime/ffmpeg'; kind = 'dir' }
+            @{ path = 'runtime/booknlp/python.exe'; kind = 'file' }
+            @{ path = 'runtime/edge/python.exe'; kind = 'file' }
+            @{ path = 'runtime/booknlp/python312._pth'; kind = 'file' }
+            @{ path = 'runtime/edge/python312._pth'; kind = 'file' }
+            @{ path = 'runtime/ffmpeg/ffmpeg.exe'; kind = 'file' }
+            @{ path = 'runtime/ffmpeg/ffprobe.exe'; kind = 'file' }
+            @{ path = 'models/booknlp/big'; kind = 'dir' }
+            @{ path = 'models/huggingface'; kind = 'dir' }
+            @{ path = 'models/spacy'; kind = 'dir' }
+        )) {
+        $elements.Add($element)
+    }
+    foreach ($component in $components) {
+        $id = [string]$component.id
+        # A pin component carries staged_path; a recorded manifest component carries the same
+        # value as directory. Both feed this one table.
+        $staged = [string]$component.staged_path
+        if (-not $staged) { $staged = [string]$component.directory }
+        $directory = ($staged -replace '\\', '/').TrimEnd('/')
+        if (-not $directory) { throw "the Phonon component '$id' records no staged path." }
+        $tools = @($component.tools)
+        if ($tools.Count -lt 1) { throw "the Phonon pin lists no tools for component '$id'." }
+        $elements.Add(@{ path = $directory; kind = 'dir' })
+        foreach ($tool in $tools) {
+            $name = [string]$tool.name
+            if (-not $name) { throw "the Phonon pin lists a tool with no name for component '$id'." }
+            $elements.Add(@{ path = "$directory/$name"; kind = 'file' })
+        }
+    }
+    return @($elements)
 }
 
 # The four lines a shipped ._pth must express, in order: the stdlib zip, the runtime directory
@@ -266,11 +294,12 @@ function Get-BundleConfigLayout {
 function Get-BundleLayoutSection {
     param(
         [Parameter(Mandatory)] [string]$Release,
-        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]]$Interpreters
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]]$Interpreters,
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]]$PhononComponents
     )
 
     $required = [System.Collections.Generic.List[object]]::new()
-    foreach ($element in @(Get-BundleRequiredLayoutElements)) {
+    foreach ($element in @(Get-BundleRequiredLayoutElements -PhononComponents $PhononComponents)) {
         $required.Add((Resolve-BundleLayoutElement -Release $Release -Element $element))
     }
     $scan = Get-BundleLayoutScan -Release $Release

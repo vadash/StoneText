@@ -8,11 +8,12 @@
     Loaded last by build/bundle/BundleManifest.ps1, after every function it exercises. It writes the smallest
     release the layout table, the purity scan and every section accept, records it, re-verifies it, and
     then proves one named rejection per defect class: a flipped byte, a deleted pin, a wrong layout
-    kind and a deleted Phonon voice tensor. The RECORD rule adds four more: a wrong recorded size, a
-    wrong recorded hash, an entry that escapes the packages root and an unsupported hash prefix. Those
-    four are proven against Test-PackageRecordTree directly, because a mutated RECORD fails the
-    manifest's own RECORD digest rule first. The bytecode-free rule's one proof is the staging scan,
-    proven against Assert-WorkerBundleBytecodeFree directly for the same reason.
+    kind, a deleted Phonon voice tensor and a deleted second-component tool. The RECORD rule adds
+    four more: a wrong recorded size, a wrong recorded hash, an entry that escapes the packages root
+    and an unsupported hash prefix. Those four are proven against Test-PackageRecordTree directly,
+    because a mutated RECORD fails the manifest's own RECORD digest rule first. The bytecode-free
+    rule's one proof is the staging scan, proven against Assert-WorkerBundleBytecodeFree directly
+    for the same reason.
 #>
 
 # Writes a RECORD line for one file, the way pip does for a --target install.
@@ -26,10 +27,11 @@ function New-BundleSelfTestRecordLine {
 
 <#
 .SYNOPSIS
-    Synthetic proof of the manifest, the RECORD rule and the staging bytecode scan: acceptance, then
-    one named rejection per defect class, namely a flipped byte, a deleted pin, a wrong layout kind,
-    a deleted Phonon voice tensor, a wrong RECORD size, a wrong RECORD hash, a RECORD entry that
-    escapes the packages root, an unsupported RECORD hash and a planted __pycache__/x.pyc.
+    Synthetic proof of the manifest, the RECORD rule and the staging bytecode scan: acceptance of a
+    two-component Phonon stage, then one named rejection per defect class, namely a flipped byte, a
+    deleted pin, a wrong layout kind, a deleted Phonon voice tensor, a deleted second-component tool,
+    a wrong RECORD size, a wrong RECORD hash, a RECORD entry that escapes the packages root, an
+    unsupported RECORD hash and a planted __pycache__/x.pyc.
 #>
 function Invoke-BundleManifestSelfTest {
     param([Parameter(Mandatory)] [string]$TempDir)
@@ -74,14 +76,21 @@ function Invoke-BundleManifestSelfTest {
     New-FixtureFile 'StoneText.runtimeconfig.json' ('{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.13"}]}}')
     New-FixtureFile 'config.json' '{ "schema_version": 2, "data_root": "" }'
     New-FixtureFile 'models/huggingface/hub/models--fixture--bert/refs/main' 'abc123'
-    # The staged Phonon runtime: one tool, one model file, and a catalog naming its two tensors.
+    # The staged Phonon runtime: two components, each with its own tool, model file and a
+    # catalog naming its two tensors, so dropping any one of them is a visible failure.
     foreach ($path in @('runtime/phonon/ptts.exe', 'runtime/phonon/model/model.q8.gguf',
-            'runtime/phonon/voices/fixture_a.safetensors', 'runtime/phonon/voices/fixture_b.safetensors')) {
+            'runtime/phonon/voices/fixture_a.safetensors', 'runtime/phonon/voices/fixture_b.safetensors',
+            'runtime/phonon-cuda/ptts-cuda.exe', 'runtime/phonon-cuda/model/model.f32.gguf',
+            'runtime/phonon-cuda/voices/fixture_c.safetensors', 'runtime/phonon-cuda/voices/fixture_d.safetensors')) {
         New-FixtureFile $path
     }
     New-FixtureFile 'runtime/phonon/voices.jsonl' (@(
             '{"voice_id":"fixture_a","filename":"voices/fixture_a.safetensors"}'
             '{"voice_id":"fixture_b","filename":"voices/fixture_b.safetensors"}'
+        ) -join "`n")
+    New-FixtureFile 'runtime/phonon-cuda/voices.jsonl' (@(
+            '{"voice_id":"fixture_c","filename":"voices/fixture_c.safetensors"}'
+            '{"voice_id":"fixture_d","filename":"voices/fixture_d.safetensors"}'
         ) -join "`n")
     $packageMaps = @{}
     foreach ($name in @('booknlp', 'edge')) {
@@ -104,15 +113,29 @@ function Invoke-BundleManifestSelfTest {
         'ffmpeg-manifest.json' = @{ version = 'fixture'; staged_path = 'runtime/ffmpeg'; required_encoder = 'libopus'
             tools = @(@{ name = 'ffmpeg.exe' }, @{ name = 'ffprobe.exe' })
         }
-        'phonon-manifest.json' = @{ version = 'fixture-0.0.0'; reported_version = 'ptts 0.0.0'; staged_path = 'runtime/phonon'
-            tools   = @(@{ name = 'ptts.exe' })
-            model   = @{ directory = 'model'; files = @(@{ name = 'model.q8.gguf' }) }
-            catalog = @{ name = 'voices.jsonl'; directory = 'voices'
-                voices = @(
-                    @{ voice_id = 'fixture_a'; filename = 'voices/fixture_a.safetensors' }
-                    @{ voice_id = 'fixture_b'; filename = 'voices/fixture_b.safetensors' }
-                )
-            }
+        'phonon-manifest.json' = @{ schema_version = 2
+            components                             = @(
+                @{ id = 'cpu'; version = 'fixture-0.0.0'; reported_version = 'ptts 0.0.0'; staged_path = 'runtime/phonon'
+                    tools   = @(@{ name = 'ptts.exe' })
+                    model   = @{ directory = 'model'; files = @(@{ name = 'model.q8.gguf' }) }
+                    catalog = @{ name = 'voices.jsonl'; directory = 'voices'
+                        voices = @(
+                            @{ voice_id = 'fixture_a'; filename = 'voices/fixture_a.safetensors' }
+                            @{ voice_id = 'fixture_b'; filename = 'voices/fixture_b.safetensors' }
+                        )
+                    }
+                }
+                @{ id = 'cuda'; version = 'fixture-0.0.0'; reported_version = 'ptts-cuda 0.0.0'; staged_path = 'runtime/phonon-cuda'
+                    tools   = @(@{ name = 'ptts-cuda.exe' })
+                    model   = @{ directory = 'model'; files = @(@{ name = 'model.f32.gguf' }) }
+                    catalog = @{ name = 'voices.jsonl'; directory = 'voices'
+                        voices = @(
+                            @{ voice_id = 'fixture_c'; filename = 'voices/fixture_c.safetensors' }
+                            @{ voice_id = 'fixture_d'; filename = 'voices/fixture_d.safetensors' }
+                        )
+                    }
+                }
+            )
         }
         'worker-manifest.json' = [ordered]@{
             interpreter = @{ pythonExePath = 'runtime/booknlp/python.exe'; pthPath = 'runtime/booknlp/python312._pth' }
@@ -166,6 +189,8 @@ function Invoke-BundleManifestSelfTest {
     $depsFull = Join-Path $release 'StoneText.deps.json'
     $voiceFull = Join-Path $release 'runtime/phonon/voices/fixture_a.safetensors'
     $voiceBytes = [System.IO.File]::ReadAllBytes($voiceFull)
+    $cudaToolFull = Join-Path $release 'runtime/phonon-cuda/ptts-cuda.exe'
+    $cudaToolBytes = [System.IO.File]::ReadAllBytes($cudaToolFull)
     $mutations = @(
         @{ name = 'flipped byte in a pinned file'; needles = @('sha256', $checkpoint)
             apply  = { $copy = [byte[]]$checkpointBytes.Clone(); $copy[0] = $copy[0] -bxor 0xFF; [System.IO.File]::WriteAllBytes($checkpointFull, $copy) }
@@ -182,6 +207,10 @@ function Invoke-BundleManifestSelfTest {
         @{ name = 'deleted Phonon voice tensor'; needles = @('missing', 'fixture_a.safetensors')
             apply  = { Remove-Item -LiteralPath $voiceFull -Force }
             revert = { [System.IO.File]::WriteAllBytes($voiceFull, $voiceBytes) } 
+        }
+        @{ name = 'deleted second component tool'; needles = @('missing', 'ptts-cuda.exe')
+            apply  = { Remove-Item -LiteralPath $cudaToolFull -Force }
+            revert = { [System.IO.File]::WriteAllBytes($cudaToolFull, $cudaToolBytes) } 
         }
         @{ name = 'SDK below the accepted floor'; needles = @('9.0.100', '10.0.303')
             apply  = { $document = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
@@ -236,9 +265,15 @@ function Invoke-BundleManifestSelfTest {
         -Verify { Test-PackageRecordTree -PackagesRoot $packagesRoot -PatchedRelative @('fixturepkg/patched.py') }
 
     # A verifier that only ever fails would pass the loops above.
-    Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null
+    $accepted = Assert-BundleManifest -Release $release -ManifestPath $manifestPath
     Assert-WorkerBundleBytecodeFree -Root $release
-    Write-Host ("Bundle manifest self-test passed: acceptance + {0} manifest mutations rejected by name ({1})" -f $mutations.Count, (($mutations | ForEach-Object { $_.name }) -join ', '))
+    $acceptedComponents = @($accepted.phonon.components)
+    if ($acceptedComponents.Count -ne 2) {
+        throw "bundle manifest self-test: acceptance recorded $($acceptedComponents.Count) Phonon components, expected 2."
+    }
+    Write-Host ("Bundle manifest self-test passed: acceptance of {0} Phonon components ({1}) + {2} manifest mutations rejected by name ({3})" -f `
+            $acceptedComponents.Count, (($acceptedComponents | ForEach-Object { [string]$_.id }) -join ', '),
+        $mutations.Count, (($mutations | ForEach-Object { $_.name }) -join ', '))
     Write-Host ("RECORD self-test passed: {0} RECORD mutations rejected by name ({1})." -f $recordMutations.Count, (($recordMutations | ForEach-Object { $_.name }) -join ', '))
     Write-Host ("worker bundle staging scan self-test passed: {0} bytecode mutation rejected by name ({1})." -f $bytecodeMutations.Count, (($bytecodeMutations | ForEach-Object { $_.name }) -join ', '))
 }

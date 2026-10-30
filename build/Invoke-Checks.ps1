@@ -134,7 +134,7 @@ if ($Mode -eq 'Publish') {
     Invoke-Step 'stage-phonon' {
         $record = Publish-PhononStage -ManifestPath $phononManifest -Downloads $paths.CacheDownloads `
             -Vendor $paths.CacheVendor -Release $release -TempDir $temp
-        $record | ConvertTo-Json -Depth 6 | Set-Content -Path (Join-Path $checks 'phonon-staging.json') -Encoding UTF8
+        $record | ConvertTo-Json -Depth 8 | Set-Content -Path (Join-Path $checks 'phonon-staging.json') -Encoding UTF8
     }
     Invoke-Step 'verify-phonon' {
         Assert-PhononStage -ManifestPath $phononManifest -Release $release | Out-Null
@@ -156,9 +156,13 @@ if ($Mode -eq 'Publish') {
     }
     Invoke-Step 'verify-bundle-manifest' {
         $record = Assert-BundleManifest -Release $release -ManifestPath $bundleManifestPath
-        Write-Host ('bundle manifest verified: {0} files, {1} bytes; runtime {2}; FFmpeg {3}; Phonon {4} ({5} voices); {6} pinned paths' -f `
+        $phononComponents = @($record.phonon.components)
+        $phononVoices = 0
+        foreach ($component in $phononComponents) { $phononVoices += @($component.catalog.voices).Count }
+        $phononIds = ($phononComponents | ForEach-Object { [string]$_.id }) -join ', '
+        Write-Host ('bundle manifest verified: {0} files, {1} bytes; runtime {2}; FFmpeg {3}; Phonon components {4} ({5}) with {6} voices; {7} pinned paths' -f `
                 $record.bundle.total_files, $record.bundle.total_bytes, $record.sdk.runtime_version_pinned,
-            $record.ffmpeg.version, $record.phonon.version, @($record.phonon.catalog.voices).Count, $record.pins.count)
+            $record.ffmpeg.version, $phononComponents.Count, $phononIds, $phononVoices, $record.pins.count)
     }
 
     Invoke-Step 'assert-no-reparse-points' { Assert-BuildNoReparsePoints -Root $release }
