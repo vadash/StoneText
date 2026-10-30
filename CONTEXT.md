@@ -103,7 +103,7 @@ The speech file a provider writes for one synthesis chunk, in that provider's ow
 A section of the source book. A chapter may produce more than one output audio file.
 
 **Chapter inclusion**:
-Whether the book includes a chapter in its analysis and its audio. The included set is what analysis reads and what a conversion plans its chunks from, so a toggle is a real book mutation and the checkpoint's freeze covers it. A screen binds the value the book snapshot publishes (spine position, source href, included) rather than a live chapter, because a row that outlives a cleared book must show the cleared state.
+Whether the book includes a chapter in its analysis and its audio. The included set is what analysis reads and what a conversion plans its chunks from, so a toggle is a real book mutation and the checkpoint's freeze covers it. A screen binds the value the book snapshot publishes (the import's conversion identity, spine position, source href, included) rather than a live chapter, because a row that outlives a cleared book must show the cleared state. The conversion identity names the chapter together with the spine position, so a row from a replaced book can neither read nor move a chapter of the new one.
 
 **Chapter part**:
 A contiguous group of a chapter's synthesis chunks exported as one audio file. A part boundary never cuts inside a synthesis chunk, and its player-visible name and title are numeric rather than the source chapter's.

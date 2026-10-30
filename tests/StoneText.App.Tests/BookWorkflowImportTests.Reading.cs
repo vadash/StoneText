@@ -174,4 +174,24 @@ public sealed partial class BookWorkflowImportTests
         model.Rows[1].Included = true;
         Assert.Equal(12, workflow.ReadSnapshot().Chapters.Count(chapter => chapter.Included));
     }
+
+    [Fact]
+    public async Task A_row_from_a_replaced_book_cannot_move_the_new_books_chapter()
+    {
+        (BookWorkflow workflow, MainWindowViewModel model, ImportResult first) = await ImportAsync(2, "stale-row-reimport");
+        ChapterRowViewModel stale = model.Rows[0];
+
+        await model.ImportAsync();
+
+        ChapterRowViewModel current = model.Rows[0];
+        Assert.NotSame(stale, current);
+        Assert.NotEqual(first.ConversionId, workflow.ReadSnapshot().Import!.ConversionId);
+        Assert.True(current.Included);
+
+        stale.Included = true;
+
+        Assert.False(stale.Included);
+        Assert.True(current.Included);
+        Assert.True(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1).Included);
+    }
 }

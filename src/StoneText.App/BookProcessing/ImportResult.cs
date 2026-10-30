@@ -42,6 +42,12 @@ public sealed class ImportResult
     public IReadOnlyList<Chapter> Chapters { get; }
 
     /// <summary>
+    /// The included chapters in spine order. Analysis and speech both take this list, so the text
+    /// that is analyzed and the chunks that are planned cannot disagree about the included set.
+    /// </summary>
+    public IReadOnlyList<Chapter> IncludedChapters => Chapters.Where(chapter => chapter.Included).ToArray();
+
+    /// <summary>
     /// Lowercase hex SHA-256 of the source EPUB bytes, computed during import. It is provenance
     /// for the checkpoint; the EPUB itself is not needed after the import.
     /// </summary>

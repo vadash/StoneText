@@ -18,11 +18,22 @@ internal enum BookLock
 }
 
 /// <summary>
-/// The value a chapter row binds: the one-based spine position, the source href, and whether the
-/// chapter is included. The snapshot publishes these values instead of the live chapter, so a row
-/// can never keep a chapter the book no longer holds.
+/// The value a chapter row binds: the identity of the conversion that holds the chapter, the
+/// one-based spine position, the source href, and whether the chapter is included. The conversion
+/// identity and the spine position name the chapter; the href is display text, which a re-import
+/// of the same book reuses. The snapshot publishes these values instead of the live chapter, so a
+/// row can never act on a chapter the book no longer holds.
 /// </summary>
-internal sealed record ChapterInclusion(int SpinePosition, string SourceHref, bool Included);
+internal sealed record ChapterInclusion(string ConversionId, int SpinePosition, string SourceHref, bool Included)
+{
+    /// <summary>
+    /// Whether this value names the chapter at <paramref name="spinePosition"/> of the import with
+    /// <paramref name="conversionId"/>. A re-import takes a fresh conversion identity, so a value
+    /// from the replaced book names no chapter of the new one even when position and href match.
+    /// </summary>
+    internal bool Names(string conversionId, int spinePosition) =>
+        ConversionId == conversionId && SpinePosition == spinePosition;
+}
 
 /// <summary>
 /// One consistent read of everything the screens show about the live book: its import, its
@@ -80,14 +91,17 @@ internal sealed record BookSnapshot(
 
     /// <summary>
     /// Every chapter of the live import in spine order, as the value its row binds; empty without an
-    /// import. A cleared book publishes an empty list, so a row read afterwards shows the cleared
-    /// state instead of a chapter the book dropped.
+    /// import. Each value names the conversion that published it, so a row cannot act on a chapter
+    /// of a replaced book. A cleared book publishes an empty list, so a row read afterwards shows
+    /// the cleared state instead of a chapter the book dropped.
     /// </summary>
     public IReadOnlyList<ChapterInclusion> Chapters =>
-        Import?.Chapters
-            .Select(chapter => new ChapterInclusion(chapter.SpinePosition, chapter.SourceHref, chapter.Included))
-            .ToArray()
-        ?? [];
+        Import is { } import
+            ? import.Chapters
+                .Select(chapter => new ChapterInclusion(
+                    import.ConversionId, chapter.SpinePosition, chapter.SourceHref, chapter.Included))
+                .ToArray()
+            : [];
 
     /// <summary>
     /// The preview file for one generation of one voice, inside this import's owned work tree. The

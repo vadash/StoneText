@@ -76,10 +76,8 @@ public sealed class ConversionLockNoticeTests
         ready.Workflow.DiscardUnfinishedConversion();
         Assert.Null(ready.Workflow.ReadSnapshot().Import);
 
-        // The book cleared before the screen rebuilt its rows, and the row binds the values the
-        // write published, so it shows the cleared state instead of a chapter the book dropped.
-        row.Included = false;
-
+        // The book cleared before the screen rebuilt its rows, and the row reads inclusion from
+        // the live snapshot, so it shows the cleared state instead of a chapter the book dropped.
         Assert.False(row.Included);
     }
 

@@ -196,14 +196,17 @@ public sealed partial class BookWorkflow
     /// Sets one chapter's inclusion and returns the snapshot published with the toggle. Inclusion
     /// is a book mutation because a conversion plans its chunks from the included set, so the
     /// checkpoint's freeze covers it. Two refusals take nothing and still return a snapshot: a
-    /// frozen book, and a value the live book no longer holds. Neither throws, because the row
-    /// that wrote shows the returned snapshot, which is the truth either way.
+    /// frozen book, and a value that names no chapter of the live import, which is the case for a
+    /// value from a book the state no longer holds. Neither throws, because the row that wrote
+    /// shows the returned snapshot, which is the truth either way.
     /// </summary>
     internal BookSnapshot SetChapterIncluded(ChapterInclusion chapter, bool included) =>
         _state.UpdateIfUnlocked(facts =>
         {
-            Chapter? live = facts.Import?.Chapters.FirstOrDefault(candidate =>
-                candidate.SpinePosition == chapter.SpinePosition && candidate.SourceHref == chapter.SourceHref);
+            if (facts.Import is not { } import)
+                return;
+            Chapter? live = import.Chapters.FirstOrDefault(candidate =>
+                chapter.Names(import.ConversionId, candidate.SpinePosition));
             live?.SetIncluded(included);
         });
 

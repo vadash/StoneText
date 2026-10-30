@@ -142,8 +142,8 @@ public sealed partial class BookWorkflow
         ImportResult import = book.Import
             ?? throw new AnalysisFailedException("Nothing to analyze: import an EPUB first.", AnalysisFailureKind.WorkerReported);
         _state.ClaimAnalysisAttempt(import.ConversionId, book.Analysis is not null);
-        Chapter[] included = import.Chapters.Where(chapter => chapter.Included).ToArray();
-        if (included.Length == 0)
+        IReadOnlyList<Chapter> included = import.IncludedChapters;
+        if (included.Count == 0)
             throw new AnalysisFailedException("Nothing to analyze: no chapter is included.", AnalysisFailureKind.WorkerReported);
 
         AnalysisJob job = WorkerAssets.CreateJob(import, included);
