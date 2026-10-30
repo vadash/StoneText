@@ -15,7 +15,7 @@
     Ordered map with AppDir, DataRoot, BookStem, ModeFile, the synth control files, LaunchDir,
     Book, and Protected.
 #>
-function New-ConversionRecoveryFixture {
+function Invoke-ConversionRecoveryPrepare {
     param($smoke)
     # Slow synthesis so the first run is still mid-synthesis when the worker kills it. An
     # existing log file is what makes the fixture append the chunk ids it synthesized.

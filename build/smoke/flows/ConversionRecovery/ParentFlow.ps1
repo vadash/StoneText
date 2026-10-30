@@ -12,7 +12,7 @@
     The scenario parent context.
 
 .PARAMETER fixture
-    The hashtable New-ConversionRecoveryFixture returned.
+    The hashtable Invoke-ConversionRecoveryPrepare returned.
 #>
 function Invoke-ConversionRecoveryParentFlow {
     param($smoke, $fixture)
