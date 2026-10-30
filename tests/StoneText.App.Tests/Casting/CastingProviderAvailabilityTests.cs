@@ -10,9 +10,9 @@ namespace StoneText.App.Tests.Casting;
 
 /// <summary>
 /// The casting screen at the ViewModel seam consumes the provider's availability declaration:
-/// a provider that cannot run offers no voice, its columns and its held voice name its own
-/// reason, a partial catalog read stays visible as one notice while the other providers' fresh
-/// rows land, and a held voice of such a provider is neither selectable nor previewable.
+/// a provider that cannot run contributes no column and offers no voice, its reason reaches the
+/// user through the catalog notice, a partial catalog read stays visible as one notice while the
+/// other providers' fresh rows land, and a held voice of such a provider is not offered at all.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class CastingProviderAvailabilityTests
@@ -33,13 +33,18 @@ public sealed class CastingProviderAvailabilityTests
         return workflow;
     }
 
-    private static CastRoleRowViewModel RoleRow(CastingViewModel casting, CastRoleKind kind) =>
-        casting.RoleRows.Single(row => row.Kind == kind);
-
-    private static CastingRowViewModel Row(CastingViewModel casting, string voiceId) =>
-        casting.Rows.Single(row => row.VoiceId == voiceId);
-
     private static void MarshalInline(Action action) => action();
+
+    /// <summary>The columns the registry's captured descriptions imply: female then male, in
+    /// registry order, for available providers only.</summary>
+    private static (string Provider, VoiceGender Gender)[] DerivedColumns(TtsProviderRegistry providers) =>
+        [.. providers.Descriptions
+            .Where(description => description.Available)
+            .SelectMany(description => new (string, VoiceGender)[]
+            {
+                (description.ProviderId, VoiceGender.Female),
+                (description.ProviderId, VoiceGender.Male),
+            })];
 
     private static TtsCatalogResult EdgeCatalog(params string[] voiceIds) => new(
         [.. voiceIds.Select(voiceId => new VoiceCatalogRecord(
@@ -73,24 +78,16 @@ public sealed class CastingProviderAvailabilityTests
 
         await casting.RefreshAsync();
 
-        // The unavailable provider is never asked for a catalog, and its columns show its own
-        // declared reason above an empty row list.
+        // The unavailable provider is never asked for a catalog and contributes no column; only
+        // the provider that can run has columns, and they carry its rows.
         Assert.Equal(0, edge.CatalogCalls);
-        CastingPickColumnViewModel edgeFemale = casting.PickerColumns[0];
-        CastingPickColumnViewModel edgeMale = casting.PickerColumns[1];
-        Assert.Empty(edgeFemale.Rows);
-        Assert.Empty(edgeMale.Rows);
-        Assert.Equal(reason, edgeFemale.UnavailableReason);
-        Assert.Equal(reason, edgeMale.UnavailableReason);
-        // The provider that can run still contributes its rows and carries no reason.
-        CastingPickColumnViewModel phononFemale = casting.PickerColumns[2];
-        CastingPickColumnViewModel phononMale = casting.PickerColumns[3];
-        Assert.NotEmpty(phononFemale.Rows);
-        Assert.NotEmpty(phononMale.Rows);
-        Assert.Null(phononFemale.UnavailableReason);
-        Assert.Null(phononMale.UnavailableReason);
-        // The provider that contributed nothing is named in the screen's notice, and a catalog
-        // still exists, so no dialog is raised.
+        Assert.DoesNotContain(casting.PickerColumns, column => column.Provider == EdgeProvider.ProviderId);
+        Assert.Equal(
+            DerivedColumns(registry),
+            casting.PickerColumns.Select(column => (column.Provider, column.Gender)));
+        Assert.All(casting.PickerColumns, column => Assert.NotEmpty(column.Rows));
+        // The provider that contributed nothing is named in the screen's notice with its own
+        // reason, and a catalog still exists, so no dialog is raised.
         Assert.Contains(EdgeProvider.ProviderId, casting.CatalogProblemText, StringComparison.Ordinal);
         Assert.Contains(reason, casting.CatalogProblemText, StringComparison.Ordinal);
         Assert.Empty(failures);
@@ -132,7 +129,7 @@ public sealed class CastingProviderAvailabilityTests
     }
 
     [Fact]
-    public async Task A_held_voice_of_a_provider_that_cannot_run_is_neither_selectable_nor_previewable()
+    public async Task A_held_voice_of_a_provider_that_cannot_run_is_not_offered_and_its_reason_still_reaches_the_screen()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-unavailable-held");
         const string reason = "The Edge worker interpreter is missing: worker/edge/python.exe";
@@ -145,28 +142,18 @@ public sealed class CastingProviderAvailabilityTests
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, registry);
         CastRole narrator = workflow.ReadSnapshot().Cast.Roles[0];
         // A recovered cast can hold a voice whose provider this run cannot run. The provider's
-        // declaration is the one availability answer, so the row cannot look assignable.
+        // declaration is the one availability answer, so the voice is not offered at all.
         workflow.ForceAssignment(narrator, Aria);
-        var player = new ScriptedPreviewPlayer();
-        var casting = new CastingViewModel(workflow, registry, MarshalInline, player);
+        var casting = new CastingViewModel(workflow, registry, MarshalInline, new ScriptedPreviewPlayer());
 
         await casting.RefreshAsync();
 
-        CastingRowViewModel aria = Row(casting, Aria.VoiceId);
-        Assert.False(aria.IsAvailable);
-        Assert.Equal(reason, aria.ProblemText);
-        Assert.False(aria.IsSelectable);
-        Assert.False(aria.PlayCommand.CanExecute(null));
-        await casting.PreviewAsync(aria);
-        Assert.Empty(player.OpenedPaths);
-
-        // The retained row is the narrator's current picker selection, so the take is observed
-        // from another role; the shared answer still refuses it with the provider's reason.
-        casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.UnknownSpeaker);
-        aria = Row(casting, Aria.VoiceId);
-        casting.SelectedRow = aria;
-
-        Assert.Equal(reason, casting.AssignmentProblemText);
+        // The voice's provider has no column, so no row anywhere offers the voice.
+        Assert.DoesNotContain(casting.Rows, row => row.Reference == Aria);
+        Assert.DoesNotContain(casting.PickerColumns, column => column.Provider == EdgeProvider.ProviderId);
+        // Its reason still reaches the user through the catalog notice, and the forced assignment
+        // is untouched by the screen.
+        Assert.Contains(reason, casting.CatalogProblemText, StringComparison.Ordinal);
         Assert.Equal(
             new CastAssignment(Aria, VoiceProvenance.Manual),
             workflow.ReadSnapshot().Cast.StateOf(narrator)?.Assignment);

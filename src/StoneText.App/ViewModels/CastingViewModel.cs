@@ -12,28 +12,28 @@ namespace StoneText.App.ViewModels;
 /// <summary>
 /// The role-centric casting screen over the workflow's cast state. Role rows read the
 /// workflow's roles, assignments, and readiness gate; every row carries the same assign action,
-/// which retargets the screen's one voice picker to that role. The picker is four fixed columns,
-/// Edge female, Edge male, Phonon female, and Phonon male, on their provider's ground, narrowed by
-/// the accent filter (US + UK on by default, unknown accents off until broadened). A voice another
-/// role holds reads crossed out; selecting it takes the voice from that role, which the workflow
-/// performs by moving an automatic holder and leaving a manual holder visibly unassigned. A voice
-/// a fallback row holds is struck through and refused, because the two fallback rows reserve
-/// their voices. The assignment modal lists the characters in the order frozen when analysis
-/// finished and opens this same picker for one of them. The filter governs offered rows only —
-/// the role's own choice and every held voice stay visible, and a choice the catalog dropped or
-/// marked unusable stays shown with its reason, never erased. A refresh that fails keeps the
-/// catalog the workflow already holds and the picker simply shows it again, because the cast is
-/// judged by what the catalog says about a voice, never by how recently it said it. Readiness is a
-/// status read from the workflow, never a button. Preview is strictly one at a time: starting a
-/// new preview cancels the previous synthesis request and stops its playback, and a late reply
-/// from a cancelled preview neither plays nor commits anything. Preview never alters casting
-/// state. Auto cast and recast fill every character role that lacks a manual assignment through
-/// the workflow's plan, gated on the analysis being present; the standing count text shows how
-/// many characters the next pass would fill before it runs, and the blocked text lists the roles
-/// a pass could not fill with the remedies to fix them. Once a conversion exists or is starting
-/// the checkpoint froze the cast, so the screen is not editable: selection, preference, preview,
-/// refresh, casting passes, and the assignment modal change nothing while Stop still releases a
-/// running preview.
+/// which retargets the screen's one voice picker to that role. The picker carries one female and
+/// one male column per available provider, in registry order, each on the provider's ground,
+/// narrowed by the accent filter (US + UK on by default, unknown accents off until broadened). A
+/// voice another role holds reads crossed out; selecting it takes the voice from that role, which
+/// the workflow performs by moving an automatic holder and leaving a manual holder visibly
+/// unassigned. A voice a fallback row holds is struck through and refused, because the two
+/// fallback rows reserve their voices. The assignment modal lists the characters in the order
+/// frozen when analysis finished and opens this same picker for one of them. The filter governs
+/// offered rows only: the role's own choice and every held voice stay visible, and a choice the
+/// catalog dropped or marked unusable stays shown with its reason, never erased. A refresh that
+/// fails keeps the catalog the workflow already holds and the picker simply shows it again,
+/// because the cast is judged by what the catalog says about a voice, never by how recently it
+/// said it. Readiness is a status read from the workflow, never a button. Preview is strictly
+/// one at a time: starting a new preview cancels the previous synthesis request and stops its
+/// playback, and a late reply from a cancelled preview neither plays nor commits anything.
+/// Preview never alters casting state. Auto cast and recast fill every character role that lacks
+/// a manual assignment through the workflow's plan, gated on the analysis being present; the
+/// standing count text shows how many characters the next pass would fill before it runs, and
+/// the blocked text lists the roles a pass could not fill with the remedies to fix them. Once a
+/// conversion exists or is starting the checkpoint froze the cast, so the screen is not editable:
+/// selection, preference, preview, refresh, casting passes, and the assignment modal change
+/// nothing while Stop still releases a running preview.
 /// </summary>
 internal sealed partial class CastingViewModel : INotifyPropertyChanged
 {
@@ -123,8 +123,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     public ObservableCollection<CastRoleRowViewModel> RoleRows { get; } = [];
 
     /// <summary>
-    /// The four voice columns in their fixed order: Edge female, Edge male, Phonon female, Phonon
-    /// male. Every column carries the voices of its provider and gender, the accent filter applied
+    /// The voice columns: one female and one male column per available provider, in registry
+    /// order. Every column carries the voices of its provider and gender, the accent filter applied
     /// to all of them.
     /// </summary>
     public IReadOnlyList<CastingPickColumnViewModel> PickerColumns
@@ -229,8 +229,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     public ObservableCollection<CastingModalRowViewModel> ModalRows { get; } = [];
 
     /// <summary>
-    /// Retargets the picker to this role. The four columns are the whole picker, so the action
-    /// only decides which role the next voice goes to.
+    /// Retargets the picker to this role. The columns are the whole picker, so the action only
+    /// decides which role the next voice goes to.
     /// </summary>
     public void AssignFromRole(CastRoleRowViewModel row)
     {

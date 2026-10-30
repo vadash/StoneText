@@ -37,6 +37,17 @@ public sealed class CastingWorkflowTests
     private static CastingRowViewModel Row(CastingViewModel casting, string voiceId) =>
         casting.Rows.Single(row => row.VoiceId == voiceId);
 
+    /// <summary>The columns the registry's captured descriptions imply: female then male, in
+    /// registry order, for available providers only.</summary>
+    private static (string Provider, VoiceGender Gender)[] DerivedColumns(TtsProviderRegistry providers) =>
+        [.. providers.Descriptions
+            .Where(description => description.Available)
+            .SelectMany(description => new (string, VoiceGender)[]
+            {
+                (description.ProviderId, VoiceGender.Female),
+                (description.ProviderId, VoiceGender.Male),
+            })];
+
     /// <summary>Waits for the real cancellable worker's partial output: an external process's
     /// progress has no in-process signal, so the deterministic observation is the file-system
     /// event itself, not a delay poll.</summary>
@@ -243,9 +254,10 @@ public sealed class CastingWorkflowTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-groups");
         var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"));
+        var providers = new TtsProviderRegistry(provider);
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         var player = new ScriptedPreviewPlayer();
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, player);
+        var casting = new CastingViewModel(workflow, providers, MarshalInline, player);
 
         await casting.RefreshAsync();
         // The unknown-accent voices are behind the explicit broadening; the columns cover every
@@ -255,6 +267,9 @@ public sealed class CastingWorkflowTests
         // The columns are the provider-then-gender split of the flat rows: each voice lands
         // exactly once, in the column of its own provider and gender, and accents never move
         // a voice out of that column.
+        Assert.Equal(
+            DerivedColumns(providers),
+            casting.PickerColumns.Select(column => (column.Provider, column.Gender)));
         CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
         CastingRowViewModel ryan = Row(casting, "en-GB-RyanNeural");
         CastingRowViewModel unknown = Row(casting, "xx-XX-NoGenderNeural");
@@ -268,8 +283,6 @@ public sealed class CastingWorkflowTests
         // A voice with no truthful gender column follows the female voices of its provider.
         Assert.Same(unknown, edgeFemale.Rows[^1]);
         Assert.Contains(ryan, edgeMale.Rows);
-        Assert.Empty(casting.PickerColumns[2].Rows);
-        Assert.Empty(casting.PickerColumns[3].Rows);
         Assert.Equal(
             casting.PickerColumns.SelectMany(column => column.Rows).Count(),
             casting.Rows.Count);

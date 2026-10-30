@@ -190,7 +190,7 @@
                 <TextBlock Text="{Binding Casting.PickerTitle}" FontWeight="SemiBold" Margin="2,8,2,4"
                            AutomationProperties.AutomationId="CastingPickerTitle" />
                 <!-- The picker is the shared template so the assignment window shows the identical
-                     four columns over the same view model. -->
+                     provider columns over the same view model. -->
                 <ContentControl Content="{Binding Casting}" ContentTemplate="{StaticResource VoicePicker}" />
             </StackPanel>
         </ScrollViewer>

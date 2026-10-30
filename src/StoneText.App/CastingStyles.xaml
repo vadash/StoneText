@@ -79,22 +79,21 @@
             <DockPanel>
                 <Label DockPanel.Dock="Top" Content="{Binding Title}" FontWeight="SemiBold"
                        AutomationProperties.AutomationId="{Binding Title, StringFormat='CastingPickColumn:{0}'}" />
-                <TextBlock DockPanel.Dock="Top" Text="{Binding UnavailableReason}" TextWrapping="Wrap"
-                           FontSize="11" Margin="2,0,2,2" />
                 <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource VoicePickerRow}" />
             </DockPanel>
         </Border>
     </DataTemplate>
 
-    <!-- The four-column picker, bound to the CastingViewModel as its DataContext. The accent
-         filter governs the offered rows only, which is the view model's concern. -->
+    <!-- The picker, bound to the CastingViewModel as its DataContext: one row holding however
+         many provider columns the registry's available providers contribute. The accent filter
+         governs the offered rows only, which is the view model's concern. -->
     <DataTemplate x:Key="VoicePicker">
         <StackPanel>
             <ItemsControl ItemsSource="{Binding PickerColumns}" IsEnabled="{Binding IsEditable}"
                           ItemTemplate="{StaticResource VoicePickerColumn}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
-                        <UniformGrid Columns="4" />
+                        <UniformGrid Rows="1" />
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
             </ItemsControl>

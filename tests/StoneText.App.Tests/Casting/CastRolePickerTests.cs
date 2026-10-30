@@ -52,6 +52,17 @@ public sealed partial class CastRolePickerTests
 
     private static void MarshalInline(Action action) => action();
 
+    /// <summary>The columns the registry's captured descriptions imply: female then male, in
+    /// registry order, for available providers only.</summary>
+    private static (string Provider, VoiceGender Gender)[] DerivedColumns(TtsProviderRegistry providers) =>
+        [.. providers.Descriptions
+            .Where(description => description.Available)
+            .SelectMany(description => new (string, VoiceGender)[]
+            {
+                (description.ProviderId, VoiceGender.Female),
+                (description.ProviderId, VoiceGender.Male),
+            })];
+
     [Fact]
     public void Role_rows_lead_with_the_four_fixed_rows_then_separated_characters()
     {
@@ -96,17 +107,19 @@ public sealed partial class CastRolePickerTests
     public async Task The_picker_offers_US_and_UK_voices_by_default_and_broadening_enables_unknown_accents()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-accent-filter");
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
+        var providers = new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
+        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer());
 
         await casting.RefreshAsync();
 
-        // Default filter is US + UK: the German voice, the Australian voice, and the
-        // no-locale voice are not offered. Rows are flattened column then row order, so the
-        // Edge female column comes first and the Edge male column after it.
+        // The registry holds one available provider, so it contributes the two columns the
+        // registry describes, female then male. Default filter is US + UK: the German voice, the
+        // Australian voice, and the no-locale voice are not offered. Rows are flattened column
+        // then row order, so the Edge female column comes first and the Edge male column after it.
         Assert.Equal(
-            ["Edge female", "Edge male", "Phonon female", "Phonon male"],
-            casting.PickerColumns.Select(column => column.Title).ToArray());
+            DerivedColumns(providers),
+            casting.PickerColumns.Select(column => (column.Provider, column.Gender)));
         Assert.Equal(
             ["en-US-AriaNeural", "en-GB-SoniaNeural", "en-GB-RyanNeural"],
             casting.Rows.Select(row => row.VoiceId).ToArray());

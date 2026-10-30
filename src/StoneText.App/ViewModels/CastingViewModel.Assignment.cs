@@ -1,34 +1,40 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using StoneText.App.Analysis;
-using StoneText.App.Edge;
-using StoneText.App.Phonon;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
 
-/// <summary>The four-column voice picker, its accent filter, and the character assignment modal.</summary>
+/// <summary>The derived voice picker, its accent filter, and the character assignment modal.</summary>
 internal sealed partial class CastingViewModel : INotifyPropertyChanged
 {
-    // The four columns in their fixed order. The provider id plus the gender names the column,
-    // and nothing else does: a voice whose provider is neither is not offered.
-    private static readonly (string Title, string Provider, VoiceGender Gender)[] ColumnSpecs =
-    [
-        ("Edge female", EdgeProvider.ProviderId, VoiceGender.Female),
-        ("Edge male", EdgeProvider.ProviderId, VoiceGender.Male),
-        ("Phonon female", PhononProvider.ProviderId, VoiceGender.Female),
-        ("Phonon male", PhononProvider.ProviderId, VoiceGender.Male),
-    ];
+    private (string Provider, VoiceGender Gender)[]? _columnKeys;
+
+    // The columns come from the registry's captured descriptions: one female and one male column
+    // per available provider, in registry order. They are captured on the first rebuild, which
+    // the constructor runs, so a later availability change cannot reorder or add a column under
+    // the pointer. A voice whose provider has no key is not offered.
+    private (string Provider, VoiceGender Gender)[] ColumnKeys =>
+        _columnKeys ??=
+        [
+            .. _providers.Descriptions
+                .Where(description => description.Available)
+                .SelectMany(description => new (string, VoiceGender)[]
+                {
+                    (description.ProviderId, VoiceGender.Female),
+                    (description.ProviderId, VoiceGender.Male),
+                }),
+        ];
 
     /// <summary>
     /// Rebuilds the picker columns for the active role from one cast snapshot's catalog and roles.
-    /// The four columns are fixed in provider-then-gender order; the filter narrows every column,
-    /// while the active role's own choice and every voice another role holds stay visible even out
-    /// of filter. A needed voice the catalog no longer lists stays as a retained row with its
-    /// reason, never erased. The active role's current choice is the selection. The snapshot's
-    /// roles are matched by identity, so a role the snapshot does not hold is simply never
-    /// rendered.
+    /// The columns are derived from the registry's captured descriptions: one female and one male
+    /// column per available provider, in registry order. The filter narrows every column, while
+    /// the active role's own choice and every voice another role holds stay visible even out of
+    /// filter. A needed voice the catalog no longer lists stays as a retained row with its reason,
+    /// never erased. The active role's current choice is the selection. The snapshot's roles are
+    /// matched by identity, so a role the snapshot does not hold is simply never rendered.
     /// </summary>
     private void RebuildPickerColumns() => RebuildPickerColumns(_workflow.ReadSnapshot().Cast);
 
@@ -49,10 +55,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         TtsCatalogResult? catalog = snapshot.Catalog;
         CastRole? activeRole = _selectedRoleRow?.Role;
         CastRoleState? activeState = activeRole is null ? null : snapshot.StateOf(activeRole);
-        var columns = ColumnSpecs.Select(_ => new List<CastingRowViewModel>()).ToArray();
+        (string Provider, VoiceGender Gender)[] keys = ColumnKeys;
+        var columns = keys.Select(_ => new List<CastingRowViewModel>()).ToArray();
         // Unknown-gender voices follow the known ones of their provider's female column, because
         // a gender column can only hold a voice whose catalog gender is that gender truthfully.
-        var unknownGender = ColumnSpecs.Select(_ => new List<CastingRowViewModel>()).ToArray();
+        var unknownGender = keys.Select(_ => new List<CastingRowViewModel>()).ToArray();
         if (catalog is not null && activeRole is not null && activeState is not null)
         {
             AccentSelection accentFilter = AccentFilter;
@@ -77,18 +84,15 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 VoiceReference? voice = holder.Assignment?.Voice;
                 if (voice is null || listed.Contains(voice))
                     continue;
+                // A voice whose provider has no column is not offered at all: the provider's
+                // declaration outranks the catalog wording, and its reason reaches the user
+                // through the catalog notice and cast readiness.
                 if (ColumnOf(voice.Provider, VoiceGender.Unknown) is not { } index)
                     continue;
                 bool own = holder.Role.RoleKey == activeRole.RoleKey;
-                string dropped = own
+                string reason = own
                     ? "The saved voice is no longer in the service catalog."
                     : $"{voice.VoiceId} is held by {holder.Role.DisplayName} and is no longer in the service catalog.";
-                // The provider's declaration outranks the catalog wording: a voice the provider
-                // cannot run is unavailable because of the provider, not because the catalog
-                // dropped it.
-                string reason = _providers.Description(voice.Provider) is { Available: false } description
-                    ? description.AvailabilityReason ?? dropped
-                    : dropped;
                 CastingRowViewModel retained = CreateRetainedRow(voice, reason);
                 retained.IsCurrentChoice = own;
                 SyncHoldFlags(retained, snapshot, activeRole);
@@ -96,18 +100,14 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             }
         }
 
-        var built = new List<CastingPickColumnViewModel>(ColumnSpecs.Length);
-        for (int index = 0; index < ColumnSpecs.Length; index++)
+        var built = new List<CastingPickColumnViewModel>(keys.Length);
+        for (int index = 0; index < keys.Length; index++)
         {
-            (string title, string provider, _) = ColumnSpecs[index];
-            string? unavailableReason = _providers.Description(provider) is { Available: false } description
-                ? description.AvailabilityReason
-                : null;
+            (string provider, VoiceGender gender) = keys[index];
             built.Add(new CastingPickColumnViewModel(
-                title,
-                provider == EdgeProvider.ProviderId,
-                [.. columns[index], .. unknownGender[index]],
-                unavailableReason));
+                provider,
+                gender,
+                [.. columns[index], .. unknownGender[index]]));
         }
         PickerColumns = built;
         Rows.Clear();
@@ -152,11 +152,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>The column a voice of this provider and gender belongs to, or null when none does.</summary>
-    private static int? ColumnOf(string provider, VoiceGender gender)
+    private int? ColumnOf(string provider, VoiceGender gender)
     {
-        for (int index = 0; index < ColumnSpecs.Length; index++)
+        for (int index = 0; index < ColumnKeys.Length; index++)
         {
-            (_, string columnProvider, VoiceGender columnGender) = ColumnSpecs[index];
+            (string columnProvider, VoiceGender columnGender) = ColumnKeys[index];
             if (columnProvider != provider)
                 continue;
             // An unknown catalog gender has no truthful gender column, so it goes to the
