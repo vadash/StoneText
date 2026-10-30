@@ -99,7 +99,7 @@ public sealed class CleanupWorkflowTests
         BookWorkflow cleaner = ReadyWorkflow.Open(
             first.DataRoot, provider, analyzeRan: () => analyzed = true, encoder: encoder);
 
-        ConversionRecoveryOffer? offer = cleaner.ReadSnapshot().Unfinished;
+        UnfinishedConversion? offer = cleaner.ReadSnapshot().Unfinished;
         Assert.NotNull(offer);
         Assert.Equal(ReadyWorkflow.ConversionId, offer.ConversionId);
         // The marker kept the conversion identity only: the snapshot that held the book's names
@@ -171,7 +171,7 @@ public sealed class CleanupWorkflowTests
             Assert.Equal(failure.Reason, status.Failure!.Reason);
 
             // The offer stays, naming the recorded problem, and the book stays locked.
-            ConversionRecoveryOffer offer = Assert.IsType<ConversionRecoveryOffer>(workflow.ReadSnapshot().Unfinished);
+            UnfinishedConversion offer = Assert.IsType<UnfinishedConversion>(workflow.ReadSnapshot().Unfinished);
             Assert.Equal(ConversionFinalizeState.Finalized, offer.FinalizeState);
             Assert.False(string.IsNullOrWhiteSpace(offer.CleanupProblem));
             Assert.Contains("could not be deleted", offer.CleanupProblem!, StringComparison.Ordinal);

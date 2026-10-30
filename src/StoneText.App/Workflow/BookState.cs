@@ -75,13 +75,6 @@ internal sealed class BookState
             return new Dictionary<string, string>(_facts.CatalogRevisions, StringComparer.Ordinal);
     }
 
-    /// <summary>The unfinished conversion currently offered, read under the gate.</summary>
-    internal UnfinishedConversion? ReadUnfinishedWork()
-    {
-        lock (_gate)
-            return _facts.UnfinishedWork;
-    }
-
     /// <summary>The live conversion status, read under the gate.</summary>
     internal ConversionStatus ReadStatus()
     {
@@ -101,7 +94,7 @@ internal sealed class BookState
         lock (_gate)
         {
             BookLock? locked = BookSnapshot.LockOf(
-                _facts.ConversionStarted, _facts.ConversionRun is not null, _facts.UnfinishedOffer);
+                _facts.ConversionStarted, _facts.ConversionRun is not null, _facts.UnfinishedWork);
             if (_facts.ConversionStarted || locked is BookLock.InFlight)
             {
                 throw new InvalidOperationException(
@@ -210,7 +203,7 @@ internal sealed class BookState
         _facts.ConversionStatus,
         _facts.ConversionStarted,
         _facts.ConversionRun is not null,
-        _facts.UnfinishedOffer,
+        _facts.UnfinishedWork,
         _facts.AnalysisAttempted,
         _facts.AnalysisRun is not null);
 
@@ -296,10 +289,9 @@ internal sealed class BookFacts
     internal BookState.RunScope? AnalysisRun;
     internal BookState.RunScope? ConversionRun;
 
-    // The unfinished conversion currently offered, and the durable record behind it, which the
-    // resume path needs for its work tree and snapshot pair. Discovery runs at construction and
-    // again whenever a start, resume, or discard settles; the published pair is guarded by the
-    // gate.
+    // The unfinished conversion currently offered: the durable record the launch notice is
+    // projected from and the resume path reads for its work tree and snapshot pair. Discovery runs
+    // at construction and again whenever a start, resume, or discard settles; the record is
+    // guarded by the gate.
     internal UnfinishedConversion? UnfinishedWork;
-    internal ConversionRecoveryOffer? UnfinishedOffer;
 }

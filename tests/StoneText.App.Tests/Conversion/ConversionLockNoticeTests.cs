@@ -1,9 +1,11 @@
 using StoneText.App.BookProcessing;
+using StoneText.App.Conversion;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
+using StoneText.App.Workspace;
 using Xunit;
 
 namespace StoneText.App.Tests.Conversion;
@@ -90,7 +92,17 @@ public sealed class ConversionLockNoticeTests
         BookSnapshot unfinished = Snapshot(
             conversionCheckpointed: true,
             conversionInFlight: false,
-            unfinished: new ConversionRecoveryOffer("0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f", "ready.epub", "ready", 2, 8));
+            unfinished: new UnfinishedConversion(
+                ConversionWorkTree.Open(Path.Combine(Path.GetTempPath(), "stone-text-lock-notice")),
+                "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f",
+                "ready",
+                "ready.epub",
+                2,
+                8,
+                ConversionFinalizeState.None,
+                null,
+                Pair: null,
+                DateTime.UnixEpoch));
 
         Assert.Null(unlocked.Lock);
         Assert.Equal(BookLock.InFlight, inFlight.Lock);
@@ -124,7 +136,7 @@ public sealed class ConversionLockNoticeTests
     private static BookSnapshot Snapshot(
         bool conversionCheckpointed,
         bool conversionInFlight,
-        ConversionRecoveryOffer? unfinished) =>
+        UnfinishedConversion? unfinished) =>
         new(
             Import: null,
             Analysis: null,

@@ -286,8 +286,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private void SyncRecoveryOffer()
     {
         BookSnapshot book = _workflow.ReadSnapshot();
-        ConversionRecoveryOffer? offer = book.Unfinished;
-        RecoveryNoticeText = offer?.Notice ?? "";
+        RecoveryNoticeText = book.Unfinished?.Offer.Notice ?? "";
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsRecoveryOffered)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditInclusion)));

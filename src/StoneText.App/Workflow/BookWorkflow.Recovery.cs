@@ -23,12 +23,13 @@ public sealed partial class BookWorkflow
     /// </summary>
     public void DiscardUnfinishedConversion()
     {
-        if (ReadSnapshot().ConversionInFlight)
+        BookSnapshot book = ReadSnapshot();
+        if (book.ConversionInFlight)
         {
             throw new InvalidOperationException(
                 "A conversion run is already active; one conversion may run at a time.");
         }
-        UnfinishedConversion work = _state.ReadUnfinishedWork()
+        UnfinishedConversion work = book.Unfinished
             ?? throw new InvalidOperationException("There is no unfinished conversion to discard.");
         try
         {
@@ -66,20 +67,8 @@ public sealed partial class BookWorkflow
     }
 
     /// <summary>The offer publication itself, called with the book state's gate held.</summary>
-    private static void PublishRecoveryCore(BookFacts facts, IReadOnlyList<UnfinishedConversion> candidates)
-    {
+    private static void PublishRecoveryCore(BookFacts facts, IReadOnlyList<UnfinishedConversion> candidates) =>
         facts.UnfinishedWork = candidates.Count == 0 ? null : candidates[0];
-        facts.UnfinishedOffer = facts.UnfinishedWork is null
-            ? null
-            : new ConversionRecoveryOffer(
-                facts.UnfinishedWork.ConversionId,
-                facts.UnfinishedWork.BookFileName,
-                facts.UnfinishedWork.BookStem,
-                facts.UnfinishedWork.CommittedChunks,
-                facts.UnfinishedWork.TotalChunks,
-                facts.UnfinishedWork.FinalizeState,
-                facts.UnfinishedWork.CleanupProblem);
-    }
 
     private void RestoreFromSnapshot(ConversionRecoveryRecord record)
     {
@@ -134,7 +123,6 @@ public sealed partial class BookWorkflow
         facts.ConversionStarted = false;
         facts.ConversionStatus = IdleStatus();
         facts.UnfinishedWork = null;
-        facts.UnfinishedOffer = null;
     }
 
     private void RequireUsableVoices(IReadOnlyList<SynthesisChunk> remaining)

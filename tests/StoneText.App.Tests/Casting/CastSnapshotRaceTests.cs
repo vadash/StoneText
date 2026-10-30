@@ -141,7 +141,22 @@ public sealed class CastSnapshotRaceTests
 
         try
         {
-            await model.StartConversionAsync();
+            // The model publishes progress through a Progress<T>, which captures the context current
+            // when the run constructs it. Production has a dispatcher there; a test thread has none,
+            // so a report would land on the pool after the run's task completed and race the screen
+            // reads below instead of being observed by them. Running posted continuations inline
+            // makes every report part of the reporting thread's own work, as a drained dispatcher
+            // queue is before the app's next screen read.
+            SynchronizationContext? ambient = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(new InlineSynchronizationContext());
+            try
+            {
+                await model.StartConversionAsync();
+            }
+            finally
+            {
+                SynchronizationContext.SetSynchronizationContext(ambient);
+            }
         }
         finally
         {
@@ -199,5 +214,17 @@ public sealed class CastSnapshotRaceTests
             Assert.True(seen.Contains(problem.Role.RoleKey),
                 $"The readiness problem for {problem.Role.RoleKey} is not a role the snapshot holds.");
         }
+    }
+
+    /// <summary>
+    /// A context that runs every posted continuation on the posting thread. Installing it around
+    /// one run gives the screen's progress reports the same ordering a dispatcher's queue gives
+    /// them in the app, without a message loop.
+    /// </summary>
+    private sealed class InlineSynchronizationContext : SynchronizationContext
+    {
+        public override void Post(SendOrPostCallback completion, object? state) => completion(state);
+
+        public override void Send(SendOrPostCallback completion, object? state) => completion(state);
     }
 }

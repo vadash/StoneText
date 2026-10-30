@@ -187,12 +187,13 @@ public sealed partial class BookWorkflow
     public async Task ResumeConversionAsync(
         CancellationToken cancellation, IProgress<ConversionProgress>? progress = null)
     {
-        if (ReadSnapshot().ConversionInFlight)
+        BookSnapshot book = ReadSnapshot();
+        if (book.ConversionInFlight)
         {
             throw new InvalidOperationException(
                 "A conversion run is already active; one conversion may run at a time.");
         }
-        UnfinishedConversion offered = _state.ReadUnfinishedWork()
+        UnfinishedConversion offered = book.Unfinished
             ?? throw new InvalidOperationException("No unfinished conversion is available to resume.");
         // A finalized conversion has every output and both metadata copies committed: only its
         // working data can still be removed. This covers a full pair and a marker-only survivor

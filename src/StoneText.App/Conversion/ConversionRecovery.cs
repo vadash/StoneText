@@ -38,7 +38,21 @@ internal sealed record UnfinishedConversion(
     ConversionFinalizeState FinalizeState,
     string? CleanupProblem,
     ConversionRecoveryRecord? Pair,
-    DateTime LastWriteUtc);
+    DateTime LastWriteUtc)
+{
+    /// <summary>
+    /// The launch-screen projection of this record: the offer names what the screen shows, while
+    /// the record itself keeps the work tree and snapshot pair the resume path needs.
+    /// </summary>
+    internal ConversionRecoveryOffer Offer => new(
+        ConversionId,
+        BookFileName,
+        BookStem,
+        CommittedChunks,
+        TotalChunks,
+        FinalizeState,
+        CleanupProblem);
+}
 
 /// <summary>
 /// A finalization marker read without its snapshot: recovery.json alone, validated as this

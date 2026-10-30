@@ -29,7 +29,7 @@ public sealed class ConversionRecoveryTests
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         BookWorkflow reopened = ReadyWorkflow.Open(dataRoot, provider);
 
-        ConversionRecoveryOffer? offer = reopened.ReadSnapshot().Unfinished;
+        UnfinishedConversion? offer = reopened.ReadSnapshot().Unfinished;
         Assert.NotNull(offer);
         Assert.Equal(ReadyWorkflow.ConversionId, offer.ConversionId);
         Assert.Equal("ready.epub", offer.BookFileName);
@@ -48,7 +48,7 @@ public sealed class ConversionRecoveryTests
         Assert.Contains("discard", refused.Message, StringComparison.OrdinalIgnoreCase);
 
         BookWorkflow restarted = ReadyWorkflow.Open(dataRoot, provider);
-        Assert.Equal(offer, restarted.ReadSnapshot().Unfinished);
+        Assert.Equal(offer.Offer, restarted.ReadSnapshot().Unfinished!.Offer);
         Assert.Equal(snapshotBefore, File.ReadAllBytes(ready.Tree.Snapshot));
         Assert.Empty(provider.Requests);
     }

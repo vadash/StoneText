@@ -1,5 +1,6 @@
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
+using StoneText.App.Conversion;
 using StoneText.App.Speech;
 
 namespace StoneText.App.Workflow;
@@ -20,10 +21,10 @@ internal enum BookLock
 /// One consistent read of everything the screens show about the live book: its import, its
 /// analysis, the voice catalog, the cast with its readiness gate and accent selection, the
 /// conversion status, whether the checkpoint froze the book, whether a conversion run is in
-/// flight, and the unfinished conversion offered on disk. Every reader of the workflow takes one
-/// of these, so it can never pair a fact from one state of the book with a fact from another —
-/// a conversion completes and clears the whole book on a background thread while the screens
-/// read it.
+/// flight, and the unfinished conversion record the launch notice is projected from. Every reader
+/// of the workflow takes one of these, so it can never pair a fact from one state of the book with
+/// a fact from another — a conversion completes and clears the whole book on a background thread
+/// while the screens read it.
 /// </summary>
 internal sealed record BookSnapshot(
     ImportResult? Import,
@@ -33,7 +34,7 @@ internal sealed record BookSnapshot(
     ConversionStatus Conversion,
     bool ConversionCheckpointed,
     bool ConversionInFlight,
-    ConversionRecoveryOffer? Unfinished,
+    UnfinishedConversion? Unfinished,
     bool AnalysisAttempted,
     bool AnalysisInFlight)
 {
@@ -51,7 +52,7 @@ internal sealed record BookSnapshot(
     /// The lock precedence itself, shared with the freeze guard: a caller that has the three facts
     /// without a whole snapshot names the same lock the notice does.
     /// </summary>
-    internal static BookLock? LockOf(bool checkpointed, bool inFlight, ConversionRecoveryOffer? unfinished) =>
+    internal static BookLock? LockOf(bool checkpointed, bool inFlight, UnfinishedConversion? unfinished) =>
         inFlight
             ? BookLock.InFlight
             : unfinished is not null
