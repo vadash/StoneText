@@ -67,11 +67,16 @@ function New-BuildHardLink {
 
 .PARAMETER Destination
     The destination root; created when absent.
+
+.PARAMETER ExcludeDirs
+    Directory leaf names to skip at any depth, case-insensitive. Every file below a matched
+    directory is left out of the destination tree.
 #>
 function New-BuildHardLinkTree {
     param(
         [Parameter(Mandatory)] [string]$Source,
-        [Parameter(Mandatory)] [string]$Destination
+        [Parameter(Mandatory)] [string]$Destination,
+        [string[]]$ExcludeDirs = @()
     )
 
     $sourceRoot = [System.IO.Path]::GetFullPath($Source)
@@ -81,9 +86,74 @@ function New-BuildHardLinkTree {
     }
     Assert-BuildNoReparsePoints -Root $sourceRoot
     New-Item -ItemType Directory -Force -Path $destinationRoot | Out-Null
+    $excludedNames = @($ExcludeDirs | Where-Object { $_ })
     foreach ($file in @(Get-ChildItem -LiteralPath $sourceRoot -Recurse -File -Force)) {
         $relative = [System.IO.Path]::GetRelativePath($sourceRoot, $file.FullName)
+        $skip = $false
+        $relativeDirectory = [System.IO.Path]::GetDirectoryName($relative)
+        if ($relativeDirectory) {
+            foreach ($segment in ($relativeDirectory -split '[\\/]')) {
+                if ($excludedNames -contains $segment) {
+                    $skip = $true
+                    break
+                }
+            }
+        }
+        if ($skip) { continue }
         New-BuildHardLink -Source $file.FullName -Destination (Join-Path $destinationRoot $relative)
+    }
+}
+
+<#
+.SYNOPSIS
+    Replaces a cache vendor tree whole from a scratch tree and drops its staged consumers.
+
+.DESCRIPTION
+    ADR-0009 permits links only from a tree that is immutable or replaced whole. This replaces the
+    cache vendor tree with one directory move, so no file under it is ever rewritten in place.
+    Both roots sit under one work root on one volume, so the move is a rename that holds no copy.
+
+.PARAMETER Source
+    The fresh scratch tree. It must be an existing directory, and it no longer exists afterwards.
+
+.PARAMETER Destination
+    The cache vendor tree to replace. An existing directory there is removed first.
+
+.PARAMETER Invalidate
+    Directories to remove before the move, such as the staged worker bundle runtime, so a crash
+    cannot leave a consumer of the old tree reusable. An absent path is ignored.
+
+.NOTES
+    A missing source and a failed move each throw a named error naming both paths.
+#>
+function Move-BuildVendorTree {
+    param(
+        [Parameter(Mandatory)] [string]$Source,
+        [Parameter(Mandatory)] [string]$Destination,
+        [string[]]$Invalidate = @()
+    )
+
+    $sourcePath = [System.IO.Path]::GetFullPath($Source)
+    $destinationPath = [System.IO.Path]::GetFullPath($Destination)
+    if (-not (Test-Path -LiteralPath $sourcePath -PathType Container)) {
+        throw "Vendor-tree move refused from '$sourcePath' to '$destinationPath': the source is not an existing directory."
+    }
+    foreach ($path in @($Invalidate)) {
+        $fullPath = [System.IO.Path]::GetFullPath($path)
+        if (Test-Path -LiteralPath $fullPath) {
+            Remove-Item -LiteralPath $fullPath -Recurse -Force
+        }
+    }
+    if (Test-Path -LiteralPath $destinationPath) {
+        Remove-Item -LiteralPath $destinationPath -Recurse -Force
+    }
+    try {
+        Move-Item -LiteralPath $sourcePath -Destination $destinationPath -ErrorAction Stop
+    } catch {
+        throw "Vendor-tree move failed from '$sourcePath' to '$destinationPath': $($_.Exception.Message)"
+    }
+    if ((Test-Path -LiteralPath $sourcePath) -or -not (Test-Path -LiteralPath $destinationPath -PathType Container)) {
+        throw "Vendor-tree move failed from '$sourcePath' to '$destinationPath': the source is still present or the destination is not a directory."
     }
 }
 
@@ -162,7 +232,102 @@ function Invoke-HardLinkSelfTest {
             throw "Hard-link self-test: a missing source was not refused naming both paths. Got: '$failed'"
         }
 
-        Write-Host 'Hard-link self-test passed: a link reports HardLink and outlives its source name; a junction and a missing source are refused by name.'
+        # A worker-bundle link set shares the vendor tree's bytes and skips the excluded
+        # directories, so clearing the scratch bundle leaves the cache bytes intact.
+        $vendorRoot = Join-Path $tree 'cache/vendor/python'
+        $excludedDistInfo = 'en_core_web_sm-3.8.0.dist-info'
+        $normalDistInfo = 'pkg/other-1.0.dist-info'
+        $pycacheDir = 'pkg/__pycache__'
+        $weightsRelative = 'pkg/data/weights.bin'
+        foreach ($directory in @('pkg/data', $normalDistInfo, $pycacheDir, $excludedDistInfo)) {
+            New-Item -ItemType Directory -Force -Path (Join-Path $vendorRoot $directory) | Out-Null
+        }
+        [System.IO.File]::WriteAllText((Join-Path $vendorRoot 'pkg/module.py'), 'print(1)', $utf8)
+        [System.IO.File]::WriteAllText((Join-Path $vendorRoot $weightsRelative), $content, $utf8)
+        [System.IO.File]::WriteAllText((Join-Path $vendorRoot "$normalDistInfo/METADATA"), 'name: other', $utf8)
+        [System.IO.File]::WriteAllText((Join-Path $vendorRoot "$pycacheDir/stale.pyc"), 'stale', $utf8)
+        [System.IO.File]::WriteAllText((Join-Path $vendorRoot "$excludedDistInfo/METADATA"), 'name: en_core_web_sm', $utf8)
+
+        $bundleRoot = Join-Path $tree 'bundle/runtime/packages'
+        New-BuildHardLinkTree -Source $vendorRoot -Destination $bundleRoot -ExcludeDirs @('__pycache__', $excludedDistInfo)
+        $linkedFiles = @(Get-ChildItem -LiteralPath $bundleRoot -Recurse -File -Force)
+        if ($linkedFiles.Count -ne 3) {
+            throw "Hard-link self-test: the worker bundle linked $($linkedFiles.Count) files, expected 3."
+        }
+        foreach ($file in $linkedFiles) {
+            if ($file.LinkType -ne 'HardLink') {
+                throw "Hard-link self-test: bundle file '$($file.FullName)' reports LinkType '$($file.LinkType)', not 'HardLink'."
+            }
+        }
+        foreach ($excludedRelative in @($pycacheDir, $excludedDistInfo)) {
+            $excludedPath = Join-Path $bundleRoot $excludedRelative
+            if (Test-Path -LiteralPath $excludedPath) {
+                throw "Hard-link self-test: the excluded directory '$excludedPath' was created in the bundle."
+            }
+        }
+        $linkedBytes = [System.IO.File]::ReadAllBytes((Join-Path $bundleRoot $weightsRelative))
+        Remove-Item -LiteralPath $bundleRoot -Recurse -Force
+        if ([System.Convert]::ToBase64String([System.IO.File]::ReadAllBytes((Join-Path $vendorRoot $weightsRelative))) -ne [System.Convert]::ToBase64String($linkedBytes)) {
+            throw 'Hard-link self-test: clearing the scratch bundle changed the cache vendor bytes.'
+        }
+
+        # A rebuild replaces the cache vendor tree whole and drops the staged bundle runtime,
+        # so a crash cannot leave a consumer of the old tree reusable.
+        $cacheVendor = $vendorRoot
+        [System.IO.File]::WriteAllText((Join-Path $cacheVendor 'old-only.txt'), 'old', $utf8)
+        $scratchVendor = Join-Path $tree 'scratch-vendor/python'
+        New-Item -ItemType Directory -Force -Path $scratchVendor | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $scratchVendor 'new-only.txt'), 'new', $utf8)
+        $staleBundle = Join-Path $tree 'worker-bundle/runtime'
+        New-Item -ItemType Directory -Force -Path $staleBundle | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $staleBundle 'python.exe'), 'stale', $utf8)
+        $absentInvalidate = Join-Path $tree 'worker-bundle/absent'
+        Move-BuildVendorTree -Source $scratchVendor -Destination $cacheVendor -Invalidate @($staleBundle, $absentInvalidate)
+        if (-not (Test-Path -LiteralPath (Join-Path $cacheVendor 'new-only.txt'))) {
+            throw 'Hard-link self-test: the moved vendor tree is missing its new file.'
+        }
+        foreach ($oldRelative in @('old-only.txt', 'pkg/module.py')) {
+            if (Test-Path -LiteralPath (Join-Path $cacheVendor $oldRelative)) {
+                throw "Hard-link self-test: the replaced vendor tree still holds '$oldRelative'."
+            }
+        }
+        if (Test-Path -LiteralPath $staleBundle) {
+            throw "Hard-link self-test: the invalidated bundle path '$staleBundle' still exists."
+        }
+        if (Test-Path -LiteralPath $scratchVendor) {
+            throw "Hard-link self-test: the moved scratch tree '$scratchVendor' still exists."
+        }
+
+        # A missing destination is created by the move itself.
+        $freshScratch = Join-Path $tree 'scratch-vendor/ffmpeg'
+        $freshDestination = Join-Path $tree 'cache/vendor/ffmpeg'
+        New-Item -ItemType Directory -Force -Path $freshScratch | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $freshScratch 'ffmpeg.exe'), 'ffmpeg', $utf8)
+        Move-BuildVendorTree -Source $freshScratch -Destination $freshDestination -Invalidate @()
+        if (-not (Test-Path -LiteralPath (Join-Path $freshDestination 'ffmpeg.exe'))) {
+            throw 'Hard-link self-test: the move did not create the absent destination tree.'
+        }
+
+        # A missing source and a failed move are named failures carrying both paths.
+        $absentVendor = Join-Path $tree 'absent-vendor'
+        $failed = ''
+        try { Move-BuildVendorTree -Source $absentVendor -Destination $cacheVendor -Invalidate @() } catch { $failed = [string]$_.Exception.Message }
+        if ($failed -notlike "*$absentVendor*" -or $failed -notlike "*$cacheVendor*") {
+            throw "Hard-link self-test: a missing vendor source was not refused naming both paths. Got: '$failed'"
+        }
+        $blocker = Join-Path $tree 'blocker'
+        [System.IO.File]::WriteAllText($blocker, 'blocker', $utf8)
+        $unmovedScratch = Join-Path $tree 'unmoved-vendor'
+        $blockedDestination = Join-Path $blocker 'vendor'
+        New-Item -ItemType Directory -Force -Path $unmovedScratch | Out-Null
+        [System.IO.File]::WriteAllText((Join-Path $unmovedScratch 'file.txt'), 'unmoved', $utf8)
+        $failed = ''
+        try { Move-BuildVendorTree -Source $unmovedScratch -Destination $blockedDestination -Invalidate @() } catch { $failed = [string]$_.Exception.Message }
+        if ($failed -notlike "*$unmovedScratch*" -or $failed -notlike "*$blockedDestination*") {
+            throw "Hard-link self-test: a failed vendor move was not refused naming both paths. Got: '$failed'"
+        }
+
+        Write-Host 'Hard-link self-test passed: a link reports HardLink and outlives its source name; a junction and a missing source are refused by name; the worker bundle links from the vendor tree with excluded directories skipped and survives a scratch clear; a vendor rebuild replaces the cache tree whole and drops the stale bundle.'
     } finally {
         if (Test-Path -LiteralPath $junction) { [System.IO.Directory]::Delete($junction) }
         Remove-Item -LiteralPath $tree -Recurse -Force -ErrorAction SilentlyContinue
