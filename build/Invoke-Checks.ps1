@@ -74,6 +74,7 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'verdicts-selftest' { Invoke-VerdictsSelfTest }
     Invoke-Step 'smoke-flow-parts-selftest' { Invoke-SmokeFlowPartsSelfTest -TempDir $paths.Temp }
     Invoke-Step 'bundle-manifest-selftest' { Invoke-BundleManifestSelfTest -TempDir $paths.Temp }
+    Invoke-Step 'phonon-bundle-selftest' { Invoke-PhononBundleSelfTest -TempDir $paths.Temp }
     Invoke-Step 'worker-manifest-spacy-pin-selftest' {
         $workerManifest = Get-Content (Join-Path $PSScriptRoot 'worker-manifest.json') -Raw | ConvertFrom-Json
         $pins = Get-WorkerPins

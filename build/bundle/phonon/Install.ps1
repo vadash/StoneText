@@ -11,6 +11,10 @@
 
     Nothing here downloads at product run time. The vendor tree exists so a publish re-verifies
     without network, and the downloads cache exists so a second publish avoids the wire.
+
+    The pin is a list of components, each a whole staged folder with its own cache root under
+    $Vendor/<component id>; every tool, model file, catalog and voice tensor is walked per
+    component, so a component added to the pin is installed rather than silently skipped.
 #>
 
 <#
@@ -116,8 +120,8 @@ function Get-PhononAsset {
     subset only. Lines are kept in source order and joined with LF, because the staged byte
     count and hash are pinned and depend on that exact framing.
 
-.PARAMETER Pin
-    The manifest pin.
+.PARAMETER Component
+    The component whose catalog is written.
 
 .PARAMETER SourcePath
     The cached upstream catalog.
@@ -127,15 +131,16 @@ function Get-PhononAsset {
 #>
 function Write-PhononCatalog {
     param(
-        [Parameter(Mandatory)] $Pin,
+        [Parameter(Mandatory)] $Component,
         [Parameter(Mandatory)] [string]$SourcePath,
         [Parameter(Mandatory)] [string]$Destination
     )
 
-    Assert-PinnedPhononFile -Path $SourcePath -Bytes ([long]$Pin.catalog.source_bytes) `
-        -Sha256 ([string]$Pin.catalog.source_sha256) -Label 'Upstream Phonon catalog'
+    $label = "component '$([string]$Component.id)'"
+    Assert-PinnedPhononFile -Path $SourcePath -Bytes ([long]$Component.catalog.source_bytes) `
+        -Sha256 ([string]$Component.catalog.source_sha256) -Label "Upstream Phonon catalog for $label"
     $voiceIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
-    foreach ($voice in @($Pin.catalog.voices)) { $voiceIds.Add([string]$voice.voice_id) | Out-Null }
+    foreach ($voice in @($Component.catalog.voices)) { $voiceIds.Add([string]$voice.voice_id) | Out-Null }
     $lines = [System.Collections.Generic.List[string]]::new()
     foreach ($line in ((Get-Content -LiteralPath $SourcePath -Raw) -split "`n")) {
         $text = $line.TrimEnd("`r")
@@ -149,16 +154,16 @@ function Write-PhononCatalog {
     $text = ($lines -join "`n") + "`n"
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Destination) | Out-Null
     [System.IO.File]::WriteAllText($Destination, $text, [System.Text.UTF8Encoding]::new($false))
-    Assert-PinnedPhononFile -Path $Destination -Bytes ([long]$Pin.catalog.staged_bytes) `
-        -Sha256 ([string]$Pin.catalog.staged_sha256) -Label 'Staged Phonon catalog'
+    Assert-PinnedPhononFile -Path $Destination -Bytes ([long]$Component.catalog.staged_bytes) `
+        -Sha256 ([string]$Component.catalog.staged_sha256) -Label "Staged Phonon catalog for $label"
     $written = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($line in ((Get-Content -LiteralPath $Destination -Raw) -split "`n")) {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
         $written.Add([string](($line | ConvertFrom-Json).voice_id)) | Out-Null
     }
-    foreach ($voice in @($Pin.catalog.voices)) {
+    foreach ($voice in @($Component.catalog.voices)) {
         if (-not $written.Contains([string]$voice.voice_id)) {
-            throw "Staged Phonon catalog is missing the pinned voice '$($voice.voice_id)'."
+            throw "Staged Phonon catalog for $label is missing the pinned voice '$($voice.voice_id)'."
         }
     }
 }
@@ -177,7 +182,8 @@ function Write-PhononCatalog {
     .work/cache/vendor.
 
 .OUTPUT
-    The vendor staged root, $Vendor/phonon, holding ptts.exe, model/, voices.jsonl and voices/.
+    An ordered record per component, in pin order: { id, root }, where root is $Vendor/<id> holding
+    every tool, model/, the catalog, and voices/.
 #>
 function Install-PhononBundle {
     param(
@@ -188,62 +194,84 @@ function Install-PhononBundle {
 
     $pin = Get-PhononPin -ManifestPath $ManifestPath
     New-Item -ItemType Directory -Force -Path $Downloads, $Vendor | Out-Null
-    $root = Join-Path $Vendor 'phonon'
-
-    $archiveName = [System.IO.Path]::GetFileName(([uri]$pin.url).AbsolutePath)
-    if ([string]::IsNullOrWhiteSpace($archiveName)) {
-        throw "Phonon manifest URL does not name an archive: $($pin.url)"
-    }
-    $archive = Join-Path $Downloads $archiveName
-    Get-PhononAsset -Uri ([string]$pin.url) -Path $archive -Bytes ([long]$pin.bytes) `
-        -Sha256 ([string]$pin.sha256) -Label "Phonon release archive $archiveName"
-
-    $tool = @($pin.tools)[0]
-    $toolPath = Join-Path $root $tool.name
-    $toolPresent = (Test-Path -LiteralPath $toolPath -PathType Leaf) -and
-    [long](Get-Item -LiteralPath $toolPath).Length -eq [long]$tool.bytes -and
-    (Get-BuildSha256 $toolPath) -eq [string]$tool.sha256
-    if (-not $toolPresent) {
-        $extract = Join-Path $root 'extract'
-        if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
-        New-Item -ItemType Directory -Force -Path $extract | Out-Null
-        Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
-        # The release publishes ptts.exe at the archive root; a nested layout is a named failure
-        # rather than a silent skip, so a changed archive shape cannot ship an empty stage.
-        $source = Join-Path (Join-Path $extract ([string]$pin.archive_root)) $tool.name
-        if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
-            throw "Pinned Phonon archive layout is unexpected: $source is missing after extraction."
-        }
+    $records = @()
+    foreach ($component in @($pin.components)) {
+        $id = [string]$component.id
+        $label = "component '$id'"
+        # A component cache is its own folder, so the CPU stage can never inherit another
+        # component's runtime DLLs.
+        $root = Join-Path $Vendor $id
         New-Item -ItemType Directory -Force -Path $root | Out-Null
-        Copy-Item -LiteralPath $source -Destination $toolPath -Force
-        Assert-PinnedPhononFile -Path $toolPath -Bytes ([long]$tool.bytes) `
-            -Sha256 ([string]$tool.sha256) -Label "Staged Phonon tool $($tool.name)"
-    }
 
-    $modelDir = Join-Path $root ([string]$pin.model.directory)
-    New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
-    foreach ($file in @($pin.model.files)) {
-        Get-PhononAsset -Uri (Get-PhononAssetUrl -Repository ([string]$pin.model.repository) `
-                -Revision ([string]$pin.model.revision) -Name ([string]$file.name)) `
-            -Path (Join-Path $modelDir ([string]$file.name)) -Bytes ([long]$file.bytes) `
-            -Sha256 ([string]$file.sha256) -Label "Phonon model file $($file.name)"
-    }
+        $archiveName = [System.IO.Path]::GetFileName(([uri]$component.url).AbsolutePath)
+        if ([string]::IsNullOrWhiteSpace($archiveName)) {
+            throw "Phonon manifest URL does not name an archive for $label`: $($component.url)"
+        }
+        $archive = Join-Path $Downloads $archiveName
+        Get-PhononAsset -Uri ([string]$component.url) -Path $archive -Bytes ([long]$component.bytes) `
+            -Sha256 ([string]$component.sha256) -Label "Phonon $label release archive $archiveName"
 
-    $catalogSource = Join-Path $Downloads ([string]$pin.catalog.name)
-    Get-PhononAsset -Uri (Get-PhononAssetUrl -Repository ([string]$pin.catalog.repository) `
-            -Revision ([string]$pin.catalog.revision) -Name ([string]$pin.catalog.name)) `
-        -Path $catalogSource -Bytes ([long]$pin.catalog.source_bytes) `
-        -Sha256 ([string]$pin.catalog.source_sha256) -Label "Upstream Phonon catalog $($pin.catalog.name)"
-    Write-PhononCatalog -Pin $pin -SourcePath $catalogSource -Destination (Join-Path $root ([string]$pin.catalog.name))
+        $tools = @($component.tools)
+        $toolsPresent = $true
+        foreach ($tool in $tools) {
+            $toolPath = Join-Path $root ([string]$tool.name)
+            if (-not ((Test-Path -LiteralPath $toolPath -PathType Leaf) -and
+                    [long](Get-Item -LiteralPath $toolPath).Length -eq [long]$tool.bytes -and
+                    (Get-BuildSha256 $toolPath) -eq [string]$tool.sha256)) {
+                $toolsPresent = $false
+            }
+        }
+        if (-not $toolsPresent) {
+            # One bad tool means the component's archive is extracted once, then every tool is
+            # copied and asserted, so a partially populated cache heals in one pass.
+            $extract = Join-Path $root 'extract'
+            if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path $extract | Out-Null
+            Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
+            foreach ($tool in $tools) {
+                # The release publishes its tools at the archive root; a nested layout is a named
+                # failure rather than a silent skip, so a changed archive shape cannot ship an
+                # empty stage.
+                $source = Join-Path (Join-Path $extract ([string]$component.archive_root)) ([string]$tool.name)
+                if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+                    throw "Pinned Phonon archive layout is unexpected for $label`: $source is missing after extraction."
+                }
+                $toolPath = Join-Path $root ([string]$tool.name)
+                Copy-Item -LiteralPath $source -Destination $toolPath -Force
+                Assert-PinnedPhononFile -Path $toolPath -Bytes ([long]$tool.bytes) `
+                    -Sha256 ([string]$tool.sha256) -Label "Staged Phonon $label tool $($tool.name)"
+            }
+            Remove-Item -LiteralPath $extract -Recurse -Force
+        }
 
-    $voiceDir = Join-Path $root ([string]$pin.catalog.directory)
-    New-Item -ItemType Directory -Force -Path $voiceDir | Out-Null
-    foreach ($voice in @($pin.catalog.voices)) {
-        $fileName = [System.IO.Path]::GetFileName(([string]$voice.filename))
-        Get-PhononAsset -Uri (Get-PhononAssetUrl -Repository ([string]$pin.catalog.repository) `
-                -Revision ([string]$pin.catalog.revision) -Name ([string]$voice.filename)) `
-            -Path (Join-Path $voiceDir $fileName) -Bytes ([long]$voice.bytes) `
-            -Sha256 ([string]$voice.sha256) -Label "Phonon voice $($voice.voice_id)"
+        $modelDir = Join-Path $root ([string]$component.model.directory)
+        New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
+        foreach ($file in @($component.model.files)) {
+            Get-PhononAsset -Uri (Get-PhononAssetUrl -Repository ([string]$component.model.repository) `
+                    -Revision ([string]$component.model.revision) -Name ([string]$file.name)) `
+                -Path (Join-Path $modelDir ([string]$file.name)) -Bytes ([long]$file.bytes) `
+                -Sha256 ([string]$file.sha256) -Label "Phonon $label model file $($file.name)"
+        }
+
+        $catalogSource = Join-Path $Downloads ([string]$component.catalog.name)
+        Get-PhononAsset -Uri (Get-PhononAssetUrl -Repository ([string]$component.catalog.repository) `
+                -Revision ([string]$component.catalog.revision) -Name ([string]$component.catalog.name)) `
+            -Path $catalogSource -Bytes ([long]$component.catalog.source_bytes) `
+            -Sha256 ([string]$component.catalog.source_sha256) -Label "Upstream Phonon $label catalog $($component.catalog.name)"
+        Write-PhononCatalog -Component $component -SourcePath $catalogSource `
+            -Destination (Join-Path $root ([string]$component.catalog.name))
+
+        $voiceDir = Join-Path $root ([string]$component.catalog.directory)
+        New-Item -ItemType Directory -Force -Path $voiceDir | Out-Null
+        foreach ($voice in @($component.catalog.voices)) {
+            $fileName = [System.IO.Path]::GetFileName(([string]$voice.filename))
+            Get-PhononAsset -Uri (Get-PhononAssetUrl -Repository ([string]$component.catalog.repository) `
+                    -Revision ([string]$component.catalog.revision) -Name ([string]$voice.filename)) `
+                -Path (Join-Path $voiceDir $fileName) -Bytes ([long]$voice.bytes) `
+                -Sha256 ([string]$voice.sha256) -Label "Phonon $label voice $($voice.voice_id)"
+        }
+
+        $records += [ordered]@{ id = $id; root = $root }
     }
-    return $root
+    return $records
 }

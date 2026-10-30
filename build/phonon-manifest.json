@@ -1,221 +1,226 @@
 {
-  "schema_version": 1,
-  "version": "0.5.0",
-  "url": "https://github.com/gradium-ai/xn-ptts/releases/download/v0.5.0/ptts-0.5.0-x86_64-pc-windows-msvc.zip",
-  "sha256": "6118d42bdf60dacabb909ddef4232648ea2927678b07e206ce11f80e732294fe",
-  "bytes": 7759298,
-  "archive_root": "ptts-0.5.0-x86_64-pc-windows-msvc",
-  "staged_path": "runtime/phonon",
-  "tools": [
+  "schema_version": 2,
+  "components": [
     {
-      "name": "ptts.exe",
-      "sha256": "bfdba41c71aee5ef893d1c3a53d8ae8ef2dc7da0b5f006d550b00377fe127499",
-      "bytes": 21335552
+      "id": "cpu",
+      "version": "0.5.0",
+      "url": "https://github.com/gradium-ai/xn-ptts/releases/download/v0.5.0/ptts-0.5.0-x86_64-pc-windows-msvc.zip",
+      "sha256": "6118d42bdf60dacabb909ddef4232648ea2927678b07e206ce11f80e732294fe",
+      "bytes": 7759298,
+      "archive_root": "ptts-0.5.0-x86_64-pc-windows-msvc",
+      "staged_path": "runtime/phonon",
+      "tools": [
+        {
+          "name": "ptts.exe",
+          "sha256": "bfdba41c71aee5ef893d1c3a53d8ae8ef2dc7da0b5f006d550b00377fe127499",
+          "bytes": 21335552
+        }
+      ],
+      "reported_version": "ptts 0.5.0",
+      "model": {
+        "repository": "gradium/phonon-31m-en",
+        "revision": "92741c5b07d085ff840e26fea8ce43110b87852f",
+        "directory": "model",
+        "files": [
+          {
+            "name": "model.q8.gguf",
+            "bytes": 64512352,
+            "sha256": "a7d9aad2cd6dc66473f24a08bc6d2939030ef4d751ef82349361fbef3272dbae"
+          },
+          {
+            "name": "config.json",
+            "bytes": 4634,
+            "sha256": "b5d0f88353638370d94035b7d73d7d6577c0554d78f8d7ecfd40490aae39ae85"
+          },
+          {
+            "name": "tokenizer.json",
+            "bytes": 277967,
+            "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936"
+          },
+          {
+            "name": "tokenizer.model",
+            "bytes": 65045,
+            "sha256": "82e4572006d64d483317074c22c368e87779640b6f3a9dcd07b7caae32b030ce"
+          },
+          {
+            "name": "generation_config.json",
+            "bytes": 220,
+            "sha256": "ffb086e8f531b10a43bfd17a56069f90b649171a55aae98b5e9a28c8411cffc0"
+          },
+          {
+            "name": "processor_config.json",
+            "bytes": 747,
+            "sha256": "1ba08d75f0aba95fb494e8264e65e6b3e6b0b50981e1d49f183cb70eed58cfee"
+          },
+          {
+            "name": "default-voice.safetensors",
+            "bytes": 256136,
+            "sha256": "dc537478eaadc1a5257fcda2e3501ab81e14c111a5d95a5838f350db2afd0f1a"
+          }
+        ]
+      },
+      "catalog": {
+        "repository": "gradium/phonon-voices",
+        "revision": "da6c9ec0d47be8df5c87c730a3aa97187f3229c3",
+        "name": "voices.jsonl",
+        "directory": "voices",
+        "source_bytes": 33407,
+        "source_sha256": "874f34998ce581b94f2b8912aa015639f52b5fd62eba3ba11e1b64dcaed7d802",
+        "staged_bytes": 7806,
+        "staged_sha256": "7a146500496e9959c009bf2f5c06a381b5b3e2cf82a5b53226d7b36e7f93a173",
+        "voices": [
+          {
+            "voice_id": "NbpkqMVS3CJeq2j8",
+            "filename": "voices/NbpkqMVS3CJeq2j8.safetensors",
+            "bytes": 256136,
+            "sha256": "97c7f8c253413574406ab80dd23f49c3ebb2517163b00a9bf86b9c4cf43e7e23"
+          },
+          {
+            "voice_id": "NIWIOv5vTi5eRMj8",
+            "filename": "voices/NIWIOv5vTi5eRMj8.safetensors",
+            "bytes": 256136,
+            "sha256": "444378eb06b7c492b86e8fc7d13e4db1a3c0cf3e68891a960bf6f0a41a13ef35"
+          },
+          {
+            "voice_id": "vjFyp2BcCyTlUmYb",
+            "filename": "voices/vjFyp2BcCyTlUmYb.safetensors",
+            "bytes": 256136,
+            "sha256": "958ea94da14f46dd48c7f64adac11ed2ad2aa45f7ccd165dfebab5272664402e"
+          },
+          {
+            "voice_id": "4SZHfMpw-p46Ywgs",
+            "filename": "voices/4SZHfMpw-p46Ywgs.safetensors",
+            "bytes": 256136,
+            "sha256": "6b3da6e2d796a20c51af892c482bd6509fb88267a221aff83c870843dee2a123"
+          },
+          {
+            "voice_id": "bXwrkHhURL1VFJdG",
+            "filename": "voices/bXwrkHhURL1VFJdG.safetensors",
+            "bytes": 256136,
+            "sha256": "a879938aa9a2df0a8220bdadef88137929f71e887bd91e7db205bd5fa11661d2"
+          },
+          {
+            "voice_id": "nGzMHMPAWGaJFHOo",
+            "filename": "voices/nGzMHMPAWGaJFHOo.safetensors",
+            "bytes": 256136,
+            "sha256": "a0c3dcb91b2247eca56536be9ae8e8becc1c807b1136c5fe101552d6a155b24a"
+          },
+          {
+            "voice_id": "LMDIYE0Oa377Qh6Z",
+            "filename": "voices/LMDIYE0Oa377Qh6Z.safetensors",
+            "bytes": 256136,
+            "sha256": "45c582673cb20edb04ddcca2b5a8865ddfb0a82599efadb269021e87d20fbdd4"
+          },
+          {
+            "voice_id": "40QrMVgAxFiUnP9f",
+            "filename": "voices/40QrMVgAxFiUnP9f.safetensors",
+            "bytes": 256136,
+            "sha256": "0de1098d1051686a138d068e83ff09deb5053328bc74ec9541a1fdb90bfc24da"
+          },
+          {
+            "voice_id": "0zLApsZfVLLNaEGl",
+            "filename": "voices/0zLApsZfVLLNaEGl.safetensors",
+            "bytes": 256136,
+            "sha256": "dc1341c8937af5534e6bbcc5c0fc5e7c10312229b59061228074f93683fe2261"
+          },
+          {
+            "voice_id": "_6Aslh2DxfmnRLmP",
+            "filename": "voices/_6Aslh2DxfmnRLmP.safetensors",
+            "bytes": 256136,
+            "sha256": "beae9e4030efce0a935fcb0f807dc0784d598bcaa87ad4aacb047436b1eaa411"
+          },
+          {
+            "voice_id": "qIxlZ7Ei8KvWlyQH",
+            "filename": "voices/qIxlZ7Ei8KvWlyQH.safetensors",
+            "bytes": 256136,
+            "sha256": "6e04b84d3ae8751b22bca0a4f63936f9cb648f4f2182b2d0788071ea1c0b68a1"
+          },
+          {
+            "voice_id": "d9XCyhjo4JhkHF1d",
+            "filename": "voices/d9XCyhjo4JhkHF1d.safetensors",
+            "bytes": 256136,
+            "sha256": "eab20e4f159b48cfbc01b1885804e24f681f80e7a64f909182763a4e3361bee8"
+          },
+          {
+            "voice_id": "6PWnV0Nq4wu7RVBT",
+            "filename": "voices/6PWnV0Nq4wu7RVBT.safetensors",
+            "bytes": 256136,
+            "sha256": "56494ee67d533ad227ff0dfd0b1c13ff5aa91f1ad6e596e66c2986ba3005e844"
+          },
+          {
+            "voice_id": "GgfEkEJtxZR7gnpy",
+            "filename": "voices/GgfEkEJtxZR7gnpy.safetensors",
+            "bytes": 256136,
+            "sha256": "eb3cd47418349e618408c16bea7153988b3ad04b41a6033039dd474a9a4dcd23"
+          },
+          {
+            "voice_id": "uem82D50GRv2Dwma",
+            "filename": "voices/uem82D50GRv2Dwma.safetensors",
+            "bytes": 256136,
+            "sha256": "d41a8f01d6e33450f1ce062d332914da10beee99e585dab531750706f187c48a"
+          },
+          {
+            "voice_id": "y9bQqIDnyxwqK01t",
+            "filename": "voices/y9bQqIDnyxwqK01t.safetensors",
+            "bytes": 256136,
+            "sha256": "21eade9d83b2e66b9364e1b6cd999a3a6704c000a71f27f34e05ace5cdfd58bb"
+          },
+          {
+            "voice_id": "gDT1nz7Ie36ZhL-C",
+            "filename": "voices/gDT1nz7Ie36ZhL-C.safetensors",
+            "bytes": 256136,
+            "sha256": "1980ab3c35fa98a25b5f3b5e643fd852e14ca8a12a4a26b06aaf1abf2a8c68b1"
+          },
+          {
+            "voice_id": "m9MxpY6IUGXtWp76",
+            "filename": "voices/m9MxpY6IUGXtWp76.safetensors",
+            "bytes": 256136,
+            "sha256": "a906ebf17e43fded12b3d6bd077abb2df33bc86eff51c1beeb82e5d416527db3"
+          },
+          {
+            "voice_id": "X6NceqF285Gr04gb",
+            "filename": "voices/X6NceqF285Gr04gb.safetensors",
+            "bytes": 256136,
+            "sha256": "4de75497fff3030168e8aa6dca23ffeb332b1bc8c25d0bf3507ceadac953ae9c"
+          },
+          {
+            "voice_id": "YyKcxPG7iIgS3jsK",
+            "filename": "voices/YyKcxPG7iIgS3jsK.safetensors",
+            "bytes": 256136,
+            "sha256": "3169d74b47a54d1eb15e4c243f56393abe9fe90c7e1c308ecf96ee67618b152a"
+          },
+          {
+            "voice_id": "zUCxzrOrugTSis03",
+            "filename": "voices/zUCxzrOrugTSis03.safetensors",
+            "bytes": 256136,
+            "sha256": "ff1d0735b8b45710462b1d1f846da040f970c6eb62c7c2f36dbfb8e5bde74f1e"
+          },
+          {
+            "voice_id": "JOW0vchyswkQUMDS",
+            "filename": "voices/JOW0vchyswkQUMDS.safetensors",
+            "bytes": 256136,
+            "sha256": "cc9ac1107b0ffce282374a19beb7bfa95847724e6b7afbac991b4ae4277d5e6d"
+          },
+          {
+            "voice_id": "dME3IWyZBvmh1n1q",
+            "filename": "voices/dME3IWyZBvmh1n1q.safetensors",
+            "bytes": 256136,
+            "sha256": "09ab315c7f4b72b4d71e66cb756184cedfb1f14d222d096e115bf95bfe7b29dc"
+          },
+          {
+            "voice_id": "Zn7g6NxLqXlJb7Qi",
+            "filename": "voices/Zn7g6NxLqXlJb7Qi.safetensors",
+            "bytes": 256136,
+            "sha256": "baea0ea9506f3237a5ebfc61afb7c72dbd189c5603b199ef42fbb00dbda379e0"
+          },
+          {
+            "voice_id": "gfP44RlHwr2kEwk7",
+            "filename": "voices/gfP44RlHwr2kEwk7.safetensors",
+            "bytes": 256136,
+            "sha256": "bcc207a73b7885e45b49ab633d3377a10158292e3a7cef9cd6764ad107f1cb9b"
+          }
+        ]
+      }
     }
-  ],
-  "reported_version": "ptts 0.5.0",
-  "model": {
-    "repository": "gradium/phonon-31m-en",
-    "revision": "92741c5b07d085ff840e26fea8ce43110b87852f",
-    "directory": "model",
-    "files": [
-      {
-        "name": "model.q8.gguf",
-        "bytes": 64512352,
-        "sha256": "a7d9aad2cd6dc66473f24a08bc6d2939030ef4d751ef82349361fbef3272dbae"
-      },
-      {
-        "name": "config.json",
-        "bytes": 4634,
-        "sha256": "b5d0f88353638370d94035b7d73d7d6577c0554d78f8d7ecfd40490aae39ae85"
-      },
-      {
-        "name": "tokenizer.json",
-        "bytes": 277967,
-        "sha256": "691a00068fa7b989f2f3e5ae5daa2d1a5bb319f2d5360deafcfb19a8bb6e7936"
-      },
-      {
-        "name": "tokenizer.model",
-        "bytes": 65045,
-        "sha256": "82e4572006d64d483317074c22c368e87779640b6f3a9dcd07b7caae32b030ce"
-      },
-      {
-        "name": "generation_config.json",
-        "bytes": 220,
-        "sha256": "ffb086e8f531b10a43bfd17a56069f90b649171a55aae98b5e9a28c8411cffc0"
-      },
-      {
-        "name": "processor_config.json",
-        "bytes": 747,
-        "sha256": "1ba08d75f0aba95fb494e8264e65e6b3e6b0b50981e1d49f183cb70eed58cfee"
-      },
-      {
-        "name": "default-voice.safetensors",
-        "bytes": 256136,
-        "sha256": "dc537478eaadc1a5257fcda2e3501ab81e14c111a5d95a5838f350db2afd0f1a"
-      }
-    ]
-  },
-  "catalog": {
-    "repository": "gradium/phonon-voices",
-    "revision": "da6c9ec0d47be8df5c87c730a3aa97187f3229c3",
-    "name": "voices.jsonl",
-    "directory": "voices",
-    "source_bytes": 33407,
-    "source_sha256": "874f34998ce581b94f2b8912aa015639f52b5fd62eba3ba11e1b64dcaed7d802",
-    "staged_bytes": 7806,
-    "staged_sha256": "7a146500496e9959c009bf2f5c06a381b5b3e2cf82a5b53226d7b36e7f93a173",
-    "voices": [
-      {
-        "voice_id": "NbpkqMVS3CJeq2j8",
-        "filename": "voices/NbpkqMVS3CJeq2j8.safetensors",
-        "bytes": 256136,
-        "sha256": "97c7f8c253413574406ab80dd23f49c3ebb2517163b00a9bf86b9c4cf43e7e23"
-      },
-      {
-        "voice_id": "NIWIOv5vTi5eRMj8",
-        "filename": "voices/NIWIOv5vTi5eRMj8.safetensors",
-        "bytes": 256136,
-        "sha256": "444378eb06b7c492b86e8fc7d13e4db1a3c0cf3e68891a960bf6f0a41a13ef35"
-      },
-      {
-        "voice_id": "vjFyp2BcCyTlUmYb",
-        "filename": "voices/vjFyp2BcCyTlUmYb.safetensors",
-        "bytes": 256136,
-        "sha256": "958ea94da14f46dd48c7f64adac11ed2ad2aa45f7ccd165dfebab5272664402e"
-      },
-      {
-        "voice_id": "4SZHfMpw-p46Ywgs",
-        "filename": "voices/4SZHfMpw-p46Ywgs.safetensors",
-        "bytes": 256136,
-        "sha256": "6b3da6e2d796a20c51af892c482bd6509fb88267a221aff83c870843dee2a123"
-      },
-      {
-        "voice_id": "bXwrkHhURL1VFJdG",
-        "filename": "voices/bXwrkHhURL1VFJdG.safetensors",
-        "bytes": 256136,
-        "sha256": "a879938aa9a2df0a8220bdadef88137929f71e887bd91e7db205bd5fa11661d2"
-      },
-      {
-        "voice_id": "nGzMHMPAWGaJFHOo",
-        "filename": "voices/nGzMHMPAWGaJFHOo.safetensors",
-        "bytes": 256136,
-        "sha256": "a0c3dcb91b2247eca56536be9ae8e8becc1c807b1136c5fe101552d6a155b24a"
-      },
-      {
-        "voice_id": "LMDIYE0Oa377Qh6Z",
-        "filename": "voices/LMDIYE0Oa377Qh6Z.safetensors",
-        "bytes": 256136,
-        "sha256": "45c582673cb20edb04ddcca2b5a8865ddfb0a82599efadb269021e87d20fbdd4"
-      },
-      {
-        "voice_id": "40QrMVgAxFiUnP9f",
-        "filename": "voices/40QrMVgAxFiUnP9f.safetensors",
-        "bytes": 256136,
-        "sha256": "0de1098d1051686a138d068e83ff09deb5053328bc74ec9541a1fdb90bfc24da"
-      },
-      {
-        "voice_id": "0zLApsZfVLLNaEGl",
-        "filename": "voices/0zLApsZfVLLNaEGl.safetensors",
-        "bytes": 256136,
-        "sha256": "dc1341c8937af5534e6bbcc5c0fc5e7c10312229b59061228074f93683fe2261"
-      },
-      {
-        "voice_id": "_6Aslh2DxfmnRLmP",
-        "filename": "voices/_6Aslh2DxfmnRLmP.safetensors",
-        "bytes": 256136,
-        "sha256": "beae9e4030efce0a935fcb0f807dc0784d598bcaa87ad4aacb047436b1eaa411"
-      },
-      {
-        "voice_id": "qIxlZ7Ei8KvWlyQH",
-        "filename": "voices/qIxlZ7Ei8KvWlyQH.safetensors",
-        "bytes": 256136,
-        "sha256": "6e04b84d3ae8751b22bca0a4f63936f9cb648f4f2182b2d0788071ea1c0b68a1"
-      },
-      {
-        "voice_id": "d9XCyhjo4JhkHF1d",
-        "filename": "voices/d9XCyhjo4JhkHF1d.safetensors",
-        "bytes": 256136,
-        "sha256": "eab20e4f159b48cfbc01b1885804e24f681f80e7a64f909182763a4e3361bee8"
-      },
-      {
-        "voice_id": "6PWnV0Nq4wu7RVBT",
-        "filename": "voices/6PWnV0Nq4wu7RVBT.safetensors",
-        "bytes": 256136,
-        "sha256": "56494ee67d533ad227ff0dfd0b1c13ff5aa91f1ad6e596e66c2986ba3005e844"
-      },
-      {
-        "voice_id": "GgfEkEJtxZR7gnpy",
-        "filename": "voices/GgfEkEJtxZR7gnpy.safetensors",
-        "bytes": 256136,
-        "sha256": "eb3cd47418349e618408c16bea7153988b3ad04b41a6033039dd474a9a4dcd23"
-      },
-      {
-        "voice_id": "uem82D50GRv2Dwma",
-        "filename": "voices/uem82D50GRv2Dwma.safetensors",
-        "bytes": 256136,
-        "sha256": "d41a8f01d6e33450f1ce062d332914da10beee99e585dab531750706f187c48a"
-      },
-      {
-        "voice_id": "y9bQqIDnyxwqK01t",
-        "filename": "voices/y9bQqIDnyxwqK01t.safetensors",
-        "bytes": 256136,
-        "sha256": "21eade9d83b2e66b9364e1b6cd999a3a6704c000a71f27f34e05ace5cdfd58bb"
-      },
-      {
-        "voice_id": "gDT1nz7Ie36ZhL-C",
-        "filename": "voices/gDT1nz7Ie36ZhL-C.safetensors",
-        "bytes": 256136,
-        "sha256": "1980ab3c35fa98a25b5f3b5e643fd852e14ca8a12a4a26b06aaf1abf2a8c68b1"
-      },
-      {
-        "voice_id": "m9MxpY6IUGXtWp76",
-        "filename": "voices/m9MxpY6IUGXtWp76.safetensors",
-        "bytes": 256136,
-        "sha256": "a906ebf17e43fded12b3d6bd077abb2df33bc86eff51c1beeb82e5d416527db3"
-      },
-      {
-        "voice_id": "X6NceqF285Gr04gb",
-        "filename": "voices/X6NceqF285Gr04gb.safetensors",
-        "bytes": 256136,
-        "sha256": "4de75497fff3030168e8aa6dca23ffeb332b1bc8c25d0bf3507ceadac953ae9c"
-      },
-      {
-        "voice_id": "YyKcxPG7iIgS3jsK",
-        "filename": "voices/YyKcxPG7iIgS3jsK.safetensors",
-        "bytes": 256136,
-        "sha256": "3169d74b47a54d1eb15e4c243f56393abe9fe90c7e1c308ecf96ee67618b152a"
-      },
-      {
-        "voice_id": "zUCxzrOrugTSis03",
-        "filename": "voices/zUCxzrOrugTSis03.safetensors",
-        "bytes": 256136,
-        "sha256": "ff1d0735b8b45710462b1d1f846da040f970c6eb62c7c2f36dbfb8e5bde74f1e"
-      },
-      {
-        "voice_id": "JOW0vchyswkQUMDS",
-        "filename": "voices/JOW0vchyswkQUMDS.safetensors",
-        "bytes": 256136,
-        "sha256": "cc9ac1107b0ffce282374a19beb7bfa95847724e6b7afbac991b4ae4277d5e6d"
-      },
-      {
-        "voice_id": "dME3IWyZBvmh1n1q",
-        "filename": "voices/dME3IWyZBvmh1n1q.safetensors",
-        "bytes": 256136,
-        "sha256": "09ab315c7f4b72b4d71e66cb756184cedfb1f14d222d096e115bf95bfe7b29dc"
-      },
-      {
-        "voice_id": "Zn7g6NxLqXlJb7Qi",
-        "filename": "voices/Zn7g6NxLqXlJb7Qi.safetensors",
-        "bytes": 256136,
-        "sha256": "baea0ea9506f3237a5ebfc61afb7c72dbd189c5603b199ef42fbb00dbda379e0"
-      },
-      {
-        "voice_id": "gfP44RlHwr2kEwk7",
-        "filename": "voices/gfP44RlHwr2kEwk7.safetensors",
-        "bytes": 256136,
-        "sha256": "bcc207a73b7885e45b49ab633d3377a10158292e3a7cef9cd6764ad107f1cb9b"
-      }
-    ]
-  }
+  ]
 }

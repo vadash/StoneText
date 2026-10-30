@@ -1,11 +1,16 @@
 <#
 .SYNOPSIS
-    Loads and validates the one Phonon pin.
+    Loads and validates the Phonon component pin.
 
 .DESCRIPTION
-    Loaded first by build/bundle/PhononBundle.ps1. Every check names the offending value, because a
-    pin whose shape changed must fail the run with the field and the value in the message, not
-    as a cast error three steps later inside a download.
+    Loaded first by build/bundle/PhononBundle.ps1. Every check names the offending value and the
+    component it belongs to, because a pin whose shape changed must fail the run with the field
+    and the value in the message, not as a cast error three steps later inside a download.
+
+    The pin is a list of components. Each component owns its archive, its staged path, its tools,
+    its model set and its voice catalog, and a component is a whole staged folder. Staged paths
+    therefore may not nest: the staged tree walk in Assert-PhononStage judges one component's
+    folder against that component's names only.
 
     A relative pin path is judged in both directions: an absolute path and any '..' segment are
     refusals, because every one of these values later joins a staging path.
@@ -59,19 +64,24 @@ function Assert-PhononRelativePath {
 
 .PARAMETER Prefix
     The dotted section the record came from ('model'), so the failure names the manifest path.
+
+.PARAMETER Label
+    The component the record belongs to, so a missing field names it too.
 #>
 function Assert-PhononField {
     param(
         [Parameter(Mandatory)] [string]$ManifestPath,
         [Parameter(Mandatory)] $Record,
         [Parameter(Mandatory)] [string]$Field,
-        [string]$Prefix
+        [string]$Prefix,
+        [string]$Label
     )
 
     $property = $Record.PSObject.Properties[$Field]
     if ($null -eq $property -or $null -eq $property.Value) {
         $path = if ($Prefix) { "$Prefix.$Field" } else { $Field }
-        throw "Phonon manifest $ManifestPath is missing the required field '$path'."
+        $where = if ($Label) { " on $Label" } else { '' }
+        throw "Phonon manifest $ManifestPath is missing the required field '$path'$where."
     }
 }
 
@@ -156,14 +166,131 @@ function Assert-PhononRepository {
 
 <#
 .SYNOPSIS
-    Loads and validates the one Phonon pin.
+    Validates one component's archive, staged path, tools, model and catalog.
+
+.PARAMETER ManifestPath
+    The pin file, for the failure text.
+
+.PARAMETER Component
+    The component record.
+
+.PARAMETER Label
+    The component label, "component '<id>'", prefixed to every failure.
+#>
+function Assert-PhononComponent {
+    param(
+        [Parameter(Mandatory)] [string]$ManifestPath,
+        [Parameter(Mandatory)] $Component,
+        [Parameter(Mandatory)] [string]$Label
+    )
+
+    foreach ($field in @('version', 'url', 'sha256', 'bytes', 'archive_root', 'staged_path', 'tools',
+            'reported_version', 'model', 'catalog')) {
+        Assert-PhononField -ManifestPath $ManifestPath -Record $Component -Field $field -Label $Label
+    }
+    Assert-PhononSha256 -ManifestPath $ManifestPath -Label "$Label release archive" -Value ([string]$Component.sha256)
+    Assert-PhononByteCount -ManifestPath $ManifestPath -Label "$Label release archive" -Value $Component.bytes
+    Assert-PhononRelativePath -ManifestPath $ManifestPath -Field "$Label staged_path" -Value ([string]$Component.staged_path)
+    # archive_root is not a staging path, but it is joined to locate each tool after extraction.
+    Assert-PhononRelativePath -ManifestPath $ManifestPath -Field "$Label archive_root" -Value ([string]$Component.archive_root)
+
+    $tools = @($Component.tools)
+    if ($tools.Count -eq 0) {
+        throw "Phonon manifest $ManifestPath lists no tools for $Label."
+    }
+    $toolNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($tool in $tools) {
+        $name = [string]$tool.name
+        if ($name -notmatch '^[A-Za-z0-9._-]+$') {
+            throw "Phonon manifest $ManifestPath carries an invalid tool name '$name' for $Label."
+        }
+        if (-not $toolNames.Add($name)) {
+            throw "Phonon manifest $ManifestPath pins the tool '$name' twice for $Label."
+        }
+        Assert-PhononSha256 -ManifestPath $ManifestPath -Label "$Label tool '$name'" -Value ([string]$tool.sha256)
+        Assert-PhononByteCount -ManifestPath $ManifestPath -Label "$Label tool '$name'" -Value $tool.bytes
+    }
+    if ([string]::IsNullOrWhiteSpace([string]$Component.reported_version)) {
+        throw "Phonon manifest $ManifestPath carries an empty reported_version for $Label."
+    }
+
+    foreach ($field in @('repository', 'revision', 'directory', 'files')) {
+        Assert-PhononField -ManifestPath $ManifestPath -Record $Component.model -Field $field `
+            -Prefix 'model' -Label $Label
+    }
+    Assert-PhononRepository -ManifestPath $ManifestPath -Label "$Label model" -Record $Component.model
+    Assert-PhononRelativePath -ManifestPath $ManifestPath -Field "$Label model.directory" `
+        -Value ([string]$Component.model.directory)
+    $modelFiles = @($Component.model.files)
+    if ($modelFiles.Count -eq 0) {
+        throw "Phonon manifest $ManifestPath lists no model files for $Label."
+    }
+    $modelNames = [System.Collections.Generic.List[string]]::new()
+    foreach ($file in $modelFiles) {
+        if ([string]$file.name -notmatch '^[A-Za-z0-9._-]+$') {
+            throw "Phonon manifest $ManifestPath carries an invalid model file name '$($file.name)' for $Label."
+        }
+        if ($modelNames.Contains([string]$file.name)) {
+            throw "Phonon manifest $ManifestPath pins the model file '$($file.name)' twice for $Label."
+        }
+        $modelNames.Add([string]$file.name)
+        Assert-PhononByteCount -ManifestPath $ManifestPath -Label "$Label model file '$($file.name)'" -Value $file.bytes
+        Assert-PhononSha256 -ManifestPath $ManifestPath -Label "$Label model file '$($file.name)'" -Value ([string]$file.sha256)
+    }
+    # Only the quantized weights ship, so a second gguf means the pin names a different model.
+    if (@($modelNames | Where-Object { $_ -like '*.gguf' }).Count -ne 1) {
+        throw "Phonon manifest $ManifestPath must pin exactly one '*.gguf' model file for $Label."
+    }
+
+    foreach ($field in @('repository', 'revision', 'name', 'directory', 'source_bytes', 'source_sha256',
+            'staged_bytes', 'staged_sha256', 'voices')) {
+        Assert-PhononField -ManifestPath $ManifestPath -Record $Component.catalog -Field $field `
+            -Prefix 'catalog' -Label $Label
+    }
+    Assert-PhononRepository -ManifestPath $ManifestPath -Label "$Label catalog" -Record $Component.catalog
+    Assert-PhononRelativePath -ManifestPath $ManifestPath -Field "$Label catalog.name" `
+        -Value ([string]$Component.catalog.name)
+    Assert-PhononRelativePath -ManifestPath $ManifestPath -Field "$Label catalog.directory" `
+        -Value ([string]$Component.catalog.directory)
+    Assert-PhononByteCount -ManifestPath $ManifestPath -Label "$Label upstream catalog" -Value $Component.catalog.source_bytes
+    Assert-PhononSha256 -ManifestPath $ManifestPath -Label "$Label upstream catalog" -Value ([string]$Component.catalog.source_sha256)
+    Assert-PhononByteCount -ManifestPath $ManifestPath -Label "$Label staged catalog" -Value $Component.catalog.staged_bytes
+    Assert-PhononSha256 -ManifestPath $ManifestPath -Label "$Label staged catalog" -Value ([string]$Component.catalog.staged_sha256)
+    $voices = @($Component.catalog.voices)
+    if ($voices.Count -eq 0) {
+        throw "Phonon manifest $ManifestPath lists no voices for $Label."
+    }
+    $voiceIds = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($voice in $voices) {
+        $voiceId = [string]$voice.voice_id
+        if ($voiceId -notmatch '^[A-Za-z0-9_-]+$') {
+            throw "Phonon manifest $ManifestPath carries an invalid voice id '$voiceId' for $Label."
+        }
+        if (-not $voiceIds.Add($voiceId)) {
+            throw "Phonon manifest $ManifestPath pins the voice '$voiceId' twice for $Label."
+        }
+        # The catalog line ships the upstream relative path, so the directory prefix is part of
+        # the contract every consumer resolves against the catalog's own directory.
+        $expected = [string]$Component.catalog.directory + '/' + $voiceId + '.safetensors'
+        if ([string]$voice.filename -ne $expected) {
+            throw "Phonon manifest $ManifestPath pins the voice '$voiceId' as '$($voice.filename)' for $Label; expected '$expected'."
+        }
+        Assert-PhononByteCount -ManifestPath $ManifestPath -Label "$Label voice $voiceId" -Value $voice.bytes
+        Assert-PhononSha256 -ManifestPath $ManifestPath -Label "$Label voice $voiceId" -Value ([string]$voice.sha256)
+    }
+}
+
+<#
+.SYNOPSIS
+    Loads and validates the Phonon component pin.
 
 .PARAMETER ManifestPath
     Path to build/phonon-manifest.json.
 
 .OUTPUT
-    The pin record with version, url, sha256, bytes, archive_root, staged_path, tools,
-    reported_version, model, and catalog.
+    The root pin record. Its .components array carries one validated component per staged folder,
+    each with id, version, url, sha256, bytes, archive_root, staged_path, tools, reported_version,
+    model, and catalog.
 #>
 function Get-PhononPin {
     param([Parameter(Mandatory)] [string]$ManifestPath)
@@ -172,98 +299,42 @@ function Get-PhononPin {
         throw "Phonon manifest is missing: $ManifestPath."
     }
     $pin = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
-    foreach ($field in @('version', 'url', 'sha256', 'bytes', 'archive_root', 'staged_path', 'tools',
-            'reported_version', 'model', 'catalog')) {
+    foreach ($field in @('schema_version', 'components')) {
         Assert-PhononField -ManifestPath $ManifestPath -Record $pin -Field $field
     }
-    if ($pin.schema_version -ne 1) {
-        throw "Phonon manifest $ManifestPath has schema_version '$($pin.schema_version)'; expected 1."
+    if ($pin.schema_version -ne 2) {
+        throw "Phonon manifest $ManifestPath has schema_version '$($pin.schema_version)'; expected 2."
     }
-    Assert-PhononSha256 -ManifestPath $ManifestPath -Label 'the release archive' -Value ([string]$pin.sha256)
-    Assert-PhononByteCount -ManifestPath $ManifestPath -Label 'the release archive' -Value $pin.bytes
-    Assert-PhononRelativePath -ManifestPath $ManifestPath -Field 'staged_path' -Value ([string]$pin.staged_path)
-    # archive_root is not a staging path, but it is joined to locate ptts.exe after extraction.
-    Assert-PhononRelativePath -ManifestPath $ManifestPath -Field 'archive_root' -Value ([string]$pin.archive_root)
-
-    $tools = @($pin.tools)
-    if ($tools.Count -eq 0) {
-        throw "Phonon manifest $ManifestPath lists no tools."
-    }
-    foreach ($tool in $tools) {
-        if ([string]$tool.name -notmatch '^[A-Za-z0-9._-]+$') {
-            throw "Phonon manifest $ManifestPath carries an invalid tool name '$($tool.name)'."
-        }
-        Assert-PhononSha256 -ManifestPath $ManifestPath -Label $tool.name -Value ([string]$tool.sha256)
-        Assert-PhononByteCount -ManifestPath $ManifestPath -Label $tool.name -Value $tool.bytes
-    }
-    # The release publishes one executable. The installer, the verifier and the version probe all
-    # read that single entry, so a pin carrying a second tool is refused here instead of being
-    # validated now and dropped three steps later.
-    if ($tools.Count -ne 1 -or [string]$tools[0].name -ne 'ptts.exe') {
-        throw "Phonon manifest $ManifestPath must pin exactly one 'ptts.exe'."
-    }
-    if ([string]::IsNullOrWhiteSpace([string]$pin.reported_version)) {
-        throw "Phonon manifest $ManifestPath carries an empty reported_version."
+    $components = @($pin.components)
+    if ($components.Count -eq 0) {
+        throw "Phonon manifest $ManifestPath lists no components."
     }
 
-    foreach ($field in @('repository', 'revision', 'directory', 'files')) {
-        Assert-PhononField -ManifestPath $ManifestPath -Record $pin.model -Field $field -Prefix 'model'
-    }
-    Assert-PhononRepository -ManifestPath $ManifestPath -Label 'model' -Record $pin.model
-    Assert-PhononRelativePath -ManifestPath $ManifestPath -Field 'model.directory' -Value ([string]$pin.model.directory)
-    $modelFiles = @($pin.model.files)
-    if ($modelFiles.Count -eq 0) {
-        throw "Phonon manifest $ManifestPath lists no model files."
-    }
-    $modelNames = [System.Collections.Generic.List[string]]::new()
-    foreach ($file in $modelFiles) {
-        if ([string]$file.name -notmatch '^[A-Za-z0-9._-]+$') {
-            throw "Phonon manifest $ManifestPath carries an invalid model file name '$($file.name)'."
+    $componentIds = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
+    $stagedPaths = [System.Collections.Generic.List[object]]::new()
+    foreach ($component in $components) {
+        $id = [string]$component.id
+        if ($id -notmatch '^[a-z0-9][a-z0-9-]*$') {
+            throw "Phonon manifest $ManifestPath carries an invalid component id '$id'."
         }
-        if ($modelNames.Contains([string]$file.name)) {
-            throw "Phonon manifest $ManifestPath pins the model file '$($file.name)' twice."
+        if (-not $componentIds.Add($id)) {
+            throw "Phonon manifest $ManifestPath pins the component '$id' twice."
         }
-        $modelNames.Add([string]$file.name)
-        Assert-PhononByteCount -ManifestPath $ManifestPath -Label $file.name -Value $file.bytes
-        Assert-PhononSha256 -ManifestPath $ManifestPath -Label $file.name -Value ([string]$file.sha256)
-    }
-    # Only the quantized weights ship, so a second gguf means the pin names a different model.
-    if (@($modelNames | Where-Object { $_ -like '*.gguf' }).Count -ne 1) {
-        throw "Phonon manifest $ManifestPath must pin exactly one '*.gguf' model file."
-    }
+        $label = "component '$id'"
+        Assert-PhononComponent -ManifestPath $ManifestPath -Component $component -Label $label
 
-    foreach ($field in @('repository', 'revision', 'name', 'directory', 'source_bytes', 'source_sha256',
-            'staged_bytes', 'staged_sha256', 'voices')) {
-        Assert-PhononField -ManifestPath $ManifestPath -Record $pin.catalog -Field $field -Prefix 'catalog'
-    }
-    Assert-PhononRepository -ManifestPath $ManifestPath -Label 'catalog' -Record $pin.catalog
-    Assert-PhononRelativePath -ManifestPath $ManifestPath -Field 'catalog.name' -Value ([string]$pin.catalog.name)
-    Assert-PhononRelativePath -ManifestPath $ManifestPath -Field 'catalog.directory' -Value ([string]$pin.catalog.directory)
-    Assert-PhononByteCount -ManifestPath $ManifestPath -Label 'the upstream catalog' -Value $pin.catalog.source_bytes
-    Assert-PhononSha256 -ManifestPath $ManifestPath -Label 'the upstream catalog' -Value ([string]$pin.catalog.source_sha256)
-    Assert-PhononByteCount -ManifestPath $ManifestPath -Label 'the staged catalog' -Value $pin.catalog.staged_bytes
-    Assert-PhononSha256 -ManifestPath $ManifestPath -Label 'the staged catalog' -Value ([string]$pin.catalog.staged_sha256)
-    $voices = @($pin.catalog.voices)
-    if ($voices.Count -eq 0) {
-        throw "Phonon manifest $ManifestPath lists no voices."
-    }
-    $voiceIds = [System.Collections.Generic.HashSet[string]]::new()
-    foreach ($voice in $voices) {
-        $voiceId = [string]$voice.voice_id
-        if ($voiceId -notmatch '^[A-Za-z0-9_-]+$') {
-            throw "Phonon manifest $ManifestPath carries an invalid voice id '$voiceId'."
+        $staged = (([string]$component.staged_path) -replace '\\', '/').TrimEnd('/')
+        foreach ($entry in $stagedPaths) {
+            if ([string]::Equals($entry.path, $staged, [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw "Phonon manifest $ManifestPath pins the staged_path '$staged' for both component '$($entry.id)' and component '$id'."
+            }
+            # A nested staged path would put one component's files inside another's tree walk.
+            if ($staged.StartsWith($entry.path + '/', [System.StringComparison]::OrdinalIgnoreCase) -or
+                $entry.path.StartsWith($staged + '/', [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw "Phonon manifest $ManifestPath nests component '$id' staged_path '$staged' with component '$($entry.id)' staged_path '$($entry.path)'."
+            }
         }
-        if (-not $voiceIds.Add($voiceId)) {
-            throw "Phonon manifest $ManifestPath pins the voice '$voiceId' twice."
-        }
-        # The catalog line ships the upstream relative path, so the directory prefix is part of
-        # the contract every consumer resolves against the catalog's own directory.
-        $expected = [string]$pin.catalog.directory + '/' + $voiceId + '.safetensors'
-        if ([string]$voice.filename -ne $expected) {
-            throw "Phonon manifest $ManifestPath pins the voice '$voiceId' as '$($voice.filename)'; expected '$expected'."
-        }
-        Assert-PhononByteCount -ManifestPath $ManifestPath -Label "voice $voiceId" -Value $voice.bytes
-        Assert-PhononSha256 -ManifestPath $ManifestPath -Label "voice $voiceId" -Value ([string]$voice.sha256)
+        $stagedPaths.Add([pscustomobject]@{ id = $id; path = $staged })
     }
     return $pin
 }
