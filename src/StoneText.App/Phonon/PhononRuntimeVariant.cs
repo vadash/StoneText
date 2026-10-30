@@ -1,0 +1,102 @@
+using System.Text;
+using StoneText.App.Conversion;
+using StoneText.App.Persistence;
+
+namespace StoneText.App.Phonon;
+
+/// <summary>
+/// The one staged Phonon runtime a conversion runs on: the device ptts is told to use and the
+/// weights and quantization that device needs. Construction goes through <see cref="ForDevice"/>,
+/// so a caller can never pair a device with another device's weights or quantization.
+/// </summary>
+internal sealed record PhononRuntimeVariant
+{
+    /// <summary>The CUDA runtime's folder name inside the phonon root.</summary>
+    private const string CudaDirectory = "cuda";
+
+    /// <summary>The ptts executable name, pinned by the bundle manifest.</summary>
+    private const string ExecutableFileName = "ptts.exe";
+
+    /// <summary>The checkpoint folder name inside the runtime, pinned by the bundle manifest.</summary>
+    private const string ModelFolderName = "model";
+
+    private PhononRuntimeVariant(
+        PhononDevice kind, string device, string runtimeDirectory, string weightsFile, string? quantization)
+    {
+        Kind = kind;
+        Device = device;
+        RuntimeDirectory = runtimeDirectory;
+        WeightsFile = weightsFile;
+        Quantization = quantization;
+    }
+
+    /// <summary>The configured device mode that matches <see cref="Device"/>.</summary>
+    public PhononDevice Kind { get; }
+
+    /// <summary>The value ptts takes for <c>--device</c>.</summary>
+    public string Device { get; }
+
+    /// <summary>The staged runtime folder, which is also the child's working directory.</summary>
+    public string RuntimeDirectory { get; }
+
+    /// <summary>The ptts executable name, pinned by the bundle manifest.</summary>
+    public string ExecutableName { get; } = ExecutableFileName;
+
+    /// <summary>The checkpoint folder name inside the runtime, pinned by the bundle manifest.</summary>
+    public string ModelDirectory { get; } = ModelFolderName;
+
+    /// <summary>The checkpoint file name this device mode loads, pinned by the bundle manifest.</summary>
+    public string WeightsFile { get; }
+
+    /// <summary>
+    /// The value ptts takes for <c>--quant</c>, or null when the weights are not quantized. ptts
+    /// documents <c>--quant</c> for the CPU backend only, so the CUDA variant leaves it out.
+    /// </summary>
+    public string? Quantization { get; }
+
+    /// <summary>The executable path the child launcher starts.</summary>
+    public string ExecutablePath => Path.Combine(RuntimeDirectory, ExecutableName);
+
+    /// <summary>The checkpoint folder the <c>-m</c> flag names.</summary>
+    public string ModelPath => Path.Combine(RuntimeDirectory, ModelDirectory);
+
+    /// <summary>The checkpoint file the <c>--weights</c> flag names.</summary>
+    public string WeightsPath => Path.Combine(ModelPath, WeightsFile);
+
+    /// <summary>
+    /// The runtime identity a conversion records: a hash over the device, executable name, weights
+    /// file, and quantization when the executable exists, and "unpublished" otherwise. The staged
+    /// folder is deliberately absent from the hash, so moving the install keeps the identity, while
+    /// two device modes or two weight sets hash differently.
+    /// </summary>
+    public string Revision
+    {
+        get
+        {
+            if (!File.Exists(ExecutablePath))
+                return SynthesisIdentity.UnpublishedRevision;
+            string facts = string.Join(
+                '\n', "phonon-runtime-v1", Device, ExecutableName, WeightsFile, Quantization ?? "");
+            return "sha256:" + AtomicFile.Sha256Hex(Encoding.UTF8.GetBytes(facts));
+        }
+    }
+
+    /// <summary>
+    /// The variant for one configured device mode. The CPU runtime lives at the phonon root with
+    /// quantized weights; the CUDA runtime lives in its own subfolder with float weights. Every
+    /// other mode is rejected, because the config validator already refuses it.
+    /// </summary>
+    public static PhononRuntimeVariant ForDevice(PhononDevice device, string phononDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(phononDirectory);
+        return device switch
+        {
+            PhononDevice.Cpu => new PhononRuntimeVariant(
+                device, "cpu", phononDirectory, "model.q8.gguf", "q8_0"),
+            PhononDevice.Cuda => new PhononRuntimeVariant(
+                device, "cuda", Path.Combine(phononDirectory, CudaDirectory), "model.f32.gguf", quantization: null),
+            _ => throw new ArgumentOutOfRangeException(
+                nameof(device), device, "The configuration validator rejects any other Phonon device."),
+        };
+    }
+}

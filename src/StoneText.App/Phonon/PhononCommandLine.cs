@@ -26,18 +26,26 @@ internal static class PhononCommandLine
         // --threads 0 as no threads at all, so the fallback is one thread. Every plan the app
         // builds names a count, so this only protects a hand-built slot.
         int threads = slot.ThreadCount > 0 ? slot.ThreadCount : 1;
-        return string.Join(' ', new[]
+        var arguments = new List<string>
         {
             ToolProcess.QuoteArgument(text),
-            "-m", ToolProcess.QuoteArgument(options.ModelPath),
+            "-m", ToolProcess.QuoteArgument(options.Variant.ModelPath),
             "--voice-catalog", ToolProcess.QuoteArgument(options.VoiceCatalogArgument),
             "--lang", options.Language,
-            "--device", options.Device,
+            "--device", options.Variant.Device,
             "-v", ToolProcess.QuoteArgument(voiceId),
-            "--quant", options.Quantization,
-            "--weights", ToolProcess.QuoteArgument(options.ModelWeights),
-            "--threads", threads.ToString(System.Globalization.CultureInfo.InvariantCulture),
-            "-o", ToolProcess.QuoteArgument(destinationPath),
-        });
+        };
+        if (options.Variant.Quantization is { } quantization)
+        {
+            arguments.Add("--quant");
+            arguments.Add(quantization);
+        }
+        arguments.Add("--weights");
+        arguments.Add(ToolProcess.QuoteArgument(options.Variant.WeightsFile));
+        arguments.Add("--threads");
+        arguments.Add(threads.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        arguments.Add("-o");
+        arguments.Add(ToolProcess.QuoteArgument(destinationPath));
+        return string.Join(' ', arguments);
     }
 }

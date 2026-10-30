@@ -46,6 +46,8 @@ internal sealed class PhononProvider : ITtsProvider
             OnlineRequired: false,
             ChunkLimitCharacters,
             NativeFormat,
+            Device: _options.Variant.Device,
+            RuntimeRevision: _options.Variant.Revision,
             UsableConcurrency: _options.LaunchPlan.ChildCount,
             SupportedControls: NoControls,
             Available: missing is null,
@@ -151,10 +153,12 @@ internal sealed class PhononProvider : ITtsProvider
     /// </summary>
     private string? MissingAsset()
     {
-        if (!File.Exists(_options.ExecutablePath))
-            return $"The Phonon runtime is missing {_options.ExecutableName}: {_options.ExecutablePath}.";
-        if (!File.Exists(_options.WeightsPath))
-            return $"The Phonon checkpoint is missing {_options.ModelWeights}: {_options.WeightsPath}.";
+        string executable = _options.Variant.ExecutablePath;
+        if (!File.Exists(executable))
+            return $"The Phonon runtime is missing {_options.Variant.ExecutableName}: {executable}.";
+        string weights = _options.Variant.WeightsPath;
+        if (!File.Exists(weights))
+            return $"The Phonon checkpoint is missing {_options.Variant.WeightsFile}: {weights}.";
         if (!File.Exists(_options.CatalogPath))
             return $"The Phonon voice catalogue is missing: {_options.CatalogPath}.";
         return null;

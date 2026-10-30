@@ -1,4 +1,5 @@
 using System.Text.Json;
+using StoneText.App.Analysis;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
 using StoneText.App.Text;
@@ -78,6 +79,8 @@ public sealed class EdgeProvider : ITtsProvider
             OnlineRequired: true,
             ChunkLimitCharacters,
             NativeFormat,
+            Device: null,
+            RuntimeRevision: WorkerAssets.RuntimeRevision(AppContext.BaseDirectory),
             UsableConcurrency: Math.Min(_options.ConfiguredConcurrency, MaxUsableConcurrency),
             SupportedControls: [],
             Available: reason is null,

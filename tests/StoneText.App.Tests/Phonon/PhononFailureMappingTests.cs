@@ -1,3 +1,4 @@
+using StoneText.App.Persistence;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
@@ -61,7 +62,7 @@ public sealed class PhononFailureMappingTests
     {
         var options = new PhononProviderOptions
         {
-            RuntimeDirectory = @"C:\runtime\phonon",
+            Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cpu, @"C:\runtime\phonon"),
             LaunchPlan = ChildLaunchPlan.ForSynthesis(ProcessorTopology.Read(), 2),
             Deadline = TimeSpan.FromMinutes(10),
         };

@@ -47,9 +47,9 @@ internal sealed class PhononChild
         try
         {
             child = WinProcess.StartSuspended(
-                Options.ExecutablePath,
+                Options.Variant.ExecutablePath,
                 commandLine,
-                Options.RuntimeDirectory,
+                Options.Variant.RuntimeDirectory,
                 WinProcess.MergedEnvironment(new Dictionary<string, string>(StringComparer.Ordinal)),
                 Options.LaunchPlan.Attributes,
                 slot,
@@ -58,7 +58,7 @@ internal sealed class PhononChild
         catch (Exception ex) when (ex is Win32Exception or ChildLaunchException)
         {
             throw new TtsFailedException(
-                $"Could not start {Options.ExecutableName}: {ex.Message}",
+                $"Could not start {Options.Variant.ExecutableName}: {ex.Message}",
                 TtsFailureKind.SpawnFailed, TtsFailureCategory.ProviderUnavailable);
         }
 
@@ -75,7 +75,7 @@ internal sealed class PhononChild
                 child.Kill();
                 child.WaitForExit((int)KillReapLimit.TotalMilliseconds);
                 throw new TtsFailedException(
-                    $"Could not place {Options.ExecutableName} in its job object: {ex.Message}",
+                    $"Could not place {Options.Variant.ExecutableName} in its job object: {ex.Message}",
                     TtsFailureKind.JobAssignmentFailed, TtsFailureCategory.Synthesis);
             }
             resume.Resume();
@@ -92,8 +92,8 @@ internal sealed class PhononChild
             TryDelete(destinationPath);
             throw new TtsFailedException(
                 category == TtsFailureCategory.LocalOutput
-                    ? $"{Options.ExecutableName} exited cleanly but wrote no audio to {destinationPath}."
-                    : PhononFailure.ExitMessage(Options.ExecutableName, exitCode, standardError),
+                    ? $"{Options.Variant.ExecutableName} exited cleanly but wrote no audio to {destinationPath}."
+                    : PhononFailure.ExitMessage(Options.Variant.ExecutableName, exitCode, standardError),
                 TtsFailureKind.WorkerReported, category);
         }
         finally

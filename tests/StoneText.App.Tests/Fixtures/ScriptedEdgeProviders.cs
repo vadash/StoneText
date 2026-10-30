@@ -21,11 +21,22 @@ namespace StoneText.App.Tests.Fixtures;
 /// assertions keep the real chunk limit and concurrency.</summary>
 internal static class ScriptedProviderDescriptions
 {
+    /// <summary>The Edge runtime revision every scripted Edge description reports.</summary>
+    public const string EdgeRuntimeRevision = "fixture-runtime-edge";
+
+    /// <summary>The offline WAV runtime revision every scripted offline description reports.</summary>
+    public const string OfflineRuntimeRevision = "fixture-runtime-cpu";
+
+    /// <summary>The device the offline WAV provider reports.</summary>
+    public const string OfflineDevice = "cpu";
+
     public static TtsProviderDescription Edge => new(
         EdgeProvider.ProviderId,
         OnlineRequired: true,
         EdgeProvider.ChunkLimitCharacters,
         EdgeProvider.NativeFormat,
+        Device: null,
+        RuntimeRevision: EdgeRuntimeRevision,
         UsableConcurrency: EdgeProvider.MaxUsableConcurrency,
         SupportedControls: [],
         Available: true,
@@ -43,6 +54,8 @@ internal static class ScriptedProviderDescriptions
         OnlineRequired: false,
         ChunkLimitCharacters: 1200,
         NativeFormat: WavFormat,
+        Device: OfflineDevice,
+        RuntimeRevision: OfflineRuntimeRevision,
         UsableConcurrency: 1,
         SupportedControls: [],
         Available: true,

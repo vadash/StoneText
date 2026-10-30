@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using StoneText.App.Persistence;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
@@ -110,11 +111,13 @@ public sealed class PhononProductionWorkerTests
     [Fact]
     public void A_missing_model_directory_is_provider_unavailable()
     {
-        // Only the model name changes: the executable is the real pinned one, so the missing
-        // checkpoint is the single explanation.
+        // The runtime folder holds only the real pinned executable, so the absent checkpoint is the
+        // single explanation for the rejection.
+        string scratch = WorkPaths.NewCaseDirectory("phonon-model-missing-runtime");
+        File.Copy(PhononRuntimeFixture.ExecutablePath, Path.Combine(scratch, "ptts.exe"));
         PhononProviderOptions options = Options(PhononRuntimeFixture.RuntimeDirectory) with
         {
-            ModelDirectory = "model-absent",
+            Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cpu, scratch),
         };
         var provider = new PhononProvider(options);
         string destination = Destination("phonon-model-missing", "chunk.wav");
@@ -125,6 +128,7 @@ public sealed class PhononProductionWorkerTests
             CancellationToken.None));
 
         Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
+        Assert.Contains("model.q8.gguf", failure.Message, StringComparison.Ordinal);
         Assert.False(File.Exists(destination));
     }
 
@@ -208,7 +212,7 @@ public sealed class PhononProductionWorkerTests
 
     private static PhononProviderOptions Options(string runtimeDirectory) => new()
     {
-        RuntimeDirectory = runtimeDirectory,
+        Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cpu, runtimeDirectory),
         LaunchPlan = ChildLaunchPlan.ForSynthesis(ProcessorTopology.Read(), 2),
         Deadline = TimeSpan.FromMinutes(3),
     };

@@ -170,14 +170,17 @@ public sealed record TtsAudioFormat
 }
 
 /// <summary>The TTS provider description: stable id, online requirement, the application chunk
-/// limit, the native audio format the provider writes, usable concurrency (configured capacity
-/// capped at the policy maximum), the supported synthesis controls (none in v1), and availability
-/// with a reason.</summary>
+/// limit, the native audio format the provider writes, the device the provider runs on (null when
+/// it has none), the runtime revision its synthesis identity records, usable concurrency
+/// (configured capacity capped at the policy maximum), the supported synthesis controls (none in
+/// v1), and availability with a reason.</summary>
 public sealed record TtsProviderDescription(
     string ProviderId,
     bool OnlineRequired,
     int ChunkLimitCharacters,
     TtsAudioFormat NativeFormat,
+    string? Device,
+    string RuntimeRevision,
     int UsableConcurrency,
     IReadOnlyList<string> SupportedControls,
     bool Available,

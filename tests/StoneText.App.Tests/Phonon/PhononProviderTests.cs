@@ -1,4 +1,5 @@
 using System.Text;
+using StoneText.App.Persistence;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
@@ -31,6 +32,8 @@ public sealed class PhononProviderTests
         Assert.Equal(1, description.NativeFormat.Channels);
         Assert.Equal(16, description.NativeFormat.BitsPerSample);
         Assert.Null(description.NativeFormat.TargetBitrateBps);
+        Assert.Equal("cpu", description.Device);
+        Assert.Equal(options.Variant.Revision, description.RuntimeRevision);
         Assert.Empty(description.SupportedControls);
         Assert.Equal(options.LaunchPlan.ChildCount, description.UsableConcurrency);
         Assert.True(description.Available);
@@ -59,6 +62,27 @@ public sealed class PhononProviderTests
 
         Assert.False(description.Available);
         Assert.Contains("model.q8.gguf", description.AvailabilityReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Two_device_modes_over_one_runtime_report_different_runtime_revisions()
+    {
+        // Both executables exist, so the difference can only come from the device and weight facts
+        // the variant hashes, which is what keeps a CUDA install from being accepted as a CPU one.
+        string runtime = Runtime();
+        Directory.CreateDirectory(Path.Combine(runtime, "cuda"));
+        File.WriteAllBytes(Path.Combine(runtime, "cuda", "ptts.exe"), [0x4D, 0x5A]);
+
+        TtsProviderDescription cpu = new PhononProvider(Options(runtime)).Describe();
+        TtsProviderDescription cuda = new PhononProvider(Options(runtime) with
+        {
+            Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cuda, runtime),
+        }).Describe();
+
+        Assert.Equal("cpu", cpu.Device);
+        Assert.Equal("cuda", cuda.Device);
+        Assert.StartsWith("sha256:", cpu.RuntimeRevision, StringComparison.Ordinal);
+        Assert.NotEqual(cpu.RuntimeRevision, cuda.RuntimeRevision);
     }
 
     [Fact]
@@ -287,7 +311,7 @@ public sealed class PhononProviderTests
 
     private static PhononProviderOptions Options(string runtime) => new()
     {
-        RuntimeDirectory = runtime,
+        Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cpu, runtime),
         LaunchPlan = ChildLaunchPlan.ForSynthesis(ProcessorTopology.Read(), 2),
         Deadline = TimeSpan.FromMinutes(1),
     };

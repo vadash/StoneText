@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using StoneText.App.BookProcessing;
+using StoneText.App.Persistence;
 using StoneText.App.Workspace;
 
 namespace StoneText.App.Analysis;
@@ -57,6 +58,20 @@ public static class WorkerAssets
             Checkpoints: CheckpointNames.Select(name => Path.Combine(checkpointDirectory, name)).ToArray(),
             HuggingFaceCache: Path.Combine(appDirectory, "models", "huggingface"),
             SpacyModel: Path.Combine(appDirectory, "models", "spacy", "en_core_web_sm"));
+    }
+
+    /// <summary>
+    /// The worker bundle's runtime identity: "sha256:&lt;hex&gt;" over the manifest when it sits in
+    /// <paramref name="appDirectory"/>, otherwise "unpublished". A swapped bundle changes this
+    /// value, and a build that stages no manifest reports that it published no revision.
+    /// </summary>
+    public static string RuntimeRevision(string appDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(appDirectory);
+        string manifest = Path.Combine(appDirectory, ManifestFileName);
+        return File.Exists(manifest)
+            ? "sha256:" + AtomicFile.Sha256HexOfFile(manifest)
+            : "unpublished";
     }
 
     /// <summary>

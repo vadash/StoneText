@@ -42,9 +42,12 @@ public partial class App : Application
         // so the workflow and the casting previews resolve the same providers by their ids.
         // Phonon is local, so its plan is pinned from the startup topology: the children it may run
         // are the cores the plan leaves free, and each child is pinned to one of them.
+        PhononRuntimeVariant variant = PhononRuntimeVariant.ForDevice(
+            _bootstrap.Config.PhononDevice,
+            Path.Combine(AppContext.BaseDirectory, "runtime", "phonon"));
         var providers = new TtsProviderRegistry(edgeProvider, new PhononProvider(new PhononProviderOptions
         {
-            RuntimeDirectory = Path.Combine(AppContext.BaseDirectory, "runtime", "phonon"),
+            Variant = variant,
             LaunchPlan = ChildLaunchPlan.ForSynthesis(_bootstrap.Topology, _bootstrap.Config.PhononConcurrency),
             Deadline = TimeSpan.FromMinutes(10),
         }));

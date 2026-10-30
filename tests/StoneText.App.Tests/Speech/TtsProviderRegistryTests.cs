@@ -78,6 +78,8 @@ public sealed class TtsProviderRegistryTests
                 OnlineRequired: true,
                 ChunkLimitCharacters: 2000,
                 EdgeProvider.NativeFormat,
+                Device: null,
+                RuntimeRevision: "fixture-runtime",
                 UsableConcurrency: usableConcurrency,
                 SupportedControls: [],
                 Available: true,

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text.Json;
 using StoneText.App.Audio;
 using StoneText.App.Conversion;
+using StoneText.App.Persistence;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
@@ -131,7 +132,7 @@ public sealed class PhononProductionWorkflowTests
 
     private static PhononProviderOptions Options() => new()
     {
-        RuntimeDirectory = PhononRuntimeFixture.RuntimeDirectory,
+        Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cpu, PhononRuntimeFixture.RuntimeDirectory),
         LaunchPlan = ChildLaunchPlan.ForSynthesis(ProcessorTopology.Read(), 2),
         Deadline = TimeSpan.FromMinutes(3),
     };

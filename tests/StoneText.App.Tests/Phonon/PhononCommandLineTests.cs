@@ -1,3 +1,4 @@
+using StoneText.App.Persistence;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
 using Xunit;
@@ -60,30 +61,28 @@ public sealed class PhononCommandLineTests
     }
 
     [Fact]
-    public void The_configured_model_and_runtime_names_come_from_the_options()
+    public void The_cuda_variant_takes_the_cuda_folder_and_omits_the_cpu_only_quantization()
     {
         PhononProviderOptions options = Options(@"C:\runtime\phonon") with
         {
-            ModelDirectory = "weights",
-            ModelWeights = "model.f32.gguf",
-            Quantization = "q4k",
+            Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cuda, @"C:\runtime\phonon"),
             Language = "fr",
-            Device = "vulkan",
         };
 
         string line = PhononCommandLine.Arguments(
             options, new ChildLaunchSlot(0xCL, 2), "abc123", @"C:\tmp\chunk.wav", "Bonjour.");
 
-        Assert.Contains("-m C:\\runtime\\phonon\\weights", line, StringComparison.Ordinal);
+        Assert.Contains("-m C:\\runtime\\phonon\\cuda\\model", line, StringComparison.Ordinal);
+        Assert.Contains("--voice-catalog C:\\runtime\\phonon\\cuda", line, StringComparison.Ordinal);
+        Assert.Contains("--device cuda", line, StringComparison.Ordinal);
         Assert.Contains("--weights model.f32.gguf", line, StringComparison.Ordinal);
-        Assert.Contains("--quant q4k", line, StringComparison.Ordinal);
+        Assert.DoesNotContain("--quant", line, StringComparison.Ordinal);
         Assert.Contains("--lang fr", line, StringComparison.Ordinal);
-        Assert.Contains("--device vulkan", line, StringComparison.Ordinal);
     }
 
     private static PhononProviderOptions Options(string runtimeDirectory) => new()
     {
-        RuntimeDirectory = runtimeDirectory,
+        Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cpu, runtimeDirectory),
         LaunchPlan = ChildLaunchPlan.ForSynthesis(ProcessorTopology.Read(), 2),
         Deadline = TimeSpan.FromMinutes(1),
     };
