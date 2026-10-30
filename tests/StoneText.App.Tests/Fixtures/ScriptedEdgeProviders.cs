@@ -30,6 +30,14 @@ internal static class ScriptedProviderDescriptions
     /// <summary>The device the offline WAV provider reports.</summary>
     public const string OfflineDevice = "cpu";
 
+    /// <summary>The retry and fallback facts the real Edge provider declares.</summary>
+    public static TtsProviderPolicy EdgePolicy { get; } = new(
+        FailureMayBeRetried: true, MayServeAsFallback: false, RequiresFallbackVoices: true);
+
+    /// <summary>The retry and fallback facts the real Phonon provider declares.</summary>
+    public static TtsProviderPolicy OfflinePolicy { get; } = new(
+        FailureMayBeRetried: false, MayServeAsFallback: true, RequiresFallbackVoices: false);
+
     public static TtsProviderDescription Edge => new(
         EdgeProvider.ProviderId,
         OnlineRequired: true,
@@ -40,7 +48,8 @@ internal static class ScriptedProviderDescriptions
         UsableConcurrency: EdgeProvider.MaxUsableConcurrency,
         SupportedControls: [],
         Available: true,
-        AvailabilityReason: null);
+        AvailabilityReason: null,
+        Policy: EdgePolicy);
 
     /// <summary>The Edge description with the given usable concurrency, so a test can pin the lane
     /// width its scenario depends on instead of the provider's own maximum.</summary>
@@ -59,7 +68,8 @@ internal static class ScriptedProviderDescriptions
         UsableConcurrency: 1,
         SupportedControls: [],
         Available: true,
-        AvailabilityReason: null);
+        AvailabilityReason: null,
+        Policy: OfflinePolicy);
 
     public const string WavProviderId = "phonon";
 

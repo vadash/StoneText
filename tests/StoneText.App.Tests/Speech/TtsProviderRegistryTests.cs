@@ -83,7 +83,8 @@ public sealed class TtsProviderRegistryTests
                 UsableConcurrency: usableConcurrency,
                 SupportedControls: [],
                 Available: true,
-                AvailabilityReason: null);
+                AvailabilityReason: null,
+                Policy: TtsProviderPolicy.None);
         }
 
         public TtsCatalogResult Catalog(CancellationToken cancellation) =>

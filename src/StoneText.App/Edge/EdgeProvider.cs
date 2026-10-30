@@ -62,7 +62,9 @@ public sealed class EdgeProvider : ITtsProvider
 
     /// <summary>
     /// Static provider description. Availability reflects the local worker assets only: Edge is
-    /// online-required, and no local check can certify the online service.
+    /// online-required, and no local check can certify the online service. The provider itself
+    /// declares that its failures may be retried, that its voices may not serve as a fallback
+    /// voice, and that a cast using it requires fallback voices.
     /// </summary>
     public TtsProviderDescription Describe()
     {
@@ -84,7 +86,9 @@ public sealed class EdgeProvider : ITtsProvider
             UsableConcurrency: Math.Min(_options.ConfiguredConcurrency, MaxUsableConcurrency),
             SupportedControls: [],
             Available: reason is null,
-            AvailabilityReason: reason);
+            AvailabilityReason: reason,
+            Policy: new TtsProviderPolicy(
+                FailureMayBeRetried: true, MayServeAsFallback: false, RequiresFallbackVoices: true));
     }
 
     /// <summary>

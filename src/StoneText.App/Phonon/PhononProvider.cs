@@ -38,6 +38,11 @@ internal sealed class PhononProvider : ITtsProvider
         _child = new PhononChild(options);
     }
 
+    /// <summary>
+    /// Static provider description. The provider declares that its failures may not be retried,
+    /// that its voices may serve as a fallback voice, and that a cast using it requires no
+    /// fallback voices.
+    /// </summary>
     public TtsProviderDescription Describe()
     {
         string? missing = MissingAsset();
@@ -51,7 +56,9 @@ internal sealed class PhononProvider : ITtsProvider
             UsableConcurrency: _options.LaunchPlan.ChildCount,
             SupportedControls: NoControls,
             Available: missing is null,
-            AvailabilityReason: missing);
+            AvailabilityReason: missing,
+            Policy: new TtsProviderPolicy(
+                FailureMayBeRetried: false, MayServeAsFallback: true, RequiresFallbackVoices: false));
     }
 
     /// <summary>

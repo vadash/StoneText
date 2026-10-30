@@ -237,10 +237,10 @@ public sealed partial class BookWorkflow
     /// considered role holds an assignment from a provider that can run, which the catalog lists
     /// as available, and that no two roles hold the same voice, with the fallback reservations
     /// demanded exactly when the cast can need them. A cast containing any role on a provider
-    /// that needs the network demands both reserved offline voices, because an Edge failure in
-    /// that cast has to fall back to one of them; a cast entirely on an offline provider demands
-    /// none, because nothing in it can fail on the network, and the two fallback rows are then
-    /// not considered at all. Problems name exactly the deficient roles, one each, in cast order.
+    /// that declares a cast using it requires fallback voices demands both reserved offline
+    /// voices, because a failure in that cast has to fall back to one of them; a cast whose
+    /// providers declare no such requirement demands none, and the two fallback rows are then not
+    /// considered at all. Problems name exactly the deficient roles, one each, in cast order.
     /// The checks run in this order: an unassigned role, then a conflict, then the role's
     /// provider availability with the reason that provider declared, then catalog membership and
     /// the record's own availability. A conflict outranks an availability problem, because either
@@ -256,7 +256,10 @@ public sealed partial class BookWorkflow
     private CastReadiness ReadinessCore(BookFacts facts, IReadOnlyList<CastRole> roles, TtsCatalogResult? catalog)
     {
         bool fallbackRequired = roles.Any(role => !VoiceAssignability.IsFallbackRole(role)
-            && VoiceAssignability.FallbackKindFor(AssignmentOrNull(facts, role), catalog, _providers) is not null);
+            && ProviderPolicy.RequiresFallbackVoices(
+                AssignmentOrNull(facts, role) is { } assignment
+                    ? _providers.Description(assignment.Voice.Provider)
+                    : null));
         var problemByRole = new Dictionary<string, CastRoleProblem>();
         var assigned = new List<(CastRole Role, VoiceReference Voice)>();
         foreach (CastRole role in roles)
@@ -377,9 +380,9 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// The reserved voice this role's chunks switch to when its own provider fails, or null when
-    /// no fallback can apply. Only a role whose provider needs the network has one: an offline
-    /// provider cannot fail on the network, so its roles never fall back. A fallback row has none
-    /// either, because it is the reservation, not a role that owns chunks. The gender of the
+    /// no fallback can apply. Only a role whose provider declares that a cast using it requires
+    /// fallback voices has one. A fallback row has none either, because it is the reservation,
+    /// not a role that owns chunks. The gender of the
     /// role's assigned voice picks the reservation, and a voice whose catalog record is unknown or
     /// absent takes the female one, so a role never ends up with a male fallback it cannot match.
     /// A reservation that is not chosen yet resolves to null here; the readiness gate, not this

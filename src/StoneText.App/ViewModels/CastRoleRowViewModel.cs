@@ -135,7 +135,8 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     /// <summary>
     /// The reserved voice this role's chunks switch to when its assigned provider fails, written
     /// as its identity and provider, or empty when the role has no fallback: the reserved rows
-    /// themselves, and every role whose provider needs no network.
+    /// themselves, and every role whose provider does not declare that a cast using it requires
+    /// fallback voices.
     /// </summary>
     public string FallbackText
     {

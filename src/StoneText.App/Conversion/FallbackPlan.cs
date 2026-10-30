@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using StoneText.App.Speech;
-using StoneText.App.Workflow;
 
 namespace StoneText.App.Conversion;
 
@@ -35,18 +34,4 @@ internal sealed class FallbackPlan
         _reserved.TryGetValue(role, out VoiceReference? reserved)
             ? _switched.GetOrAdd(role, reserved)
             : null;
-
-    /// <summary>
-    /// Whether a failure is one the role's fallback voice can cover. Only an online provider is
-    /// retried or replaced, and only for a failure the service might not repeat: a rejected
-    /// request, an unusable voice, and a local write failure are the same on any voice, and a
-    /// conversion failure is a fact about the audio rather than a provider that went away.
-    /// </summary>
-    public static bool IsRetryable(TtsProviderDescription? provider, Exception failure) =>
-        provider is { OnlineRequired: true }
-        && failure is not ConversionFailedException
-        && (failure is not TtsFailedException typed
-            || typed.Category is not (TtsFailureCategory.InvalidRequest
-                or TtsFailureCategory.VoiceUnusable
-                or TtsFailureCategory.LocalOutput));
 }

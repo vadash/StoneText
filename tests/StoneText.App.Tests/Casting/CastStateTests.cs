@@ -205,6 +205,30 @@ public sealed class CastStateTests
     }
 
     [Fact]
+    public void A_fallback_row_refuses_an_offline_voice_whose_provider_does_not_declare_fallback_service()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("cast-fallback-undeclared");
+        var offline = new ScriptedProvider(
+            ScriptedProviderDescriptions.FallbackVoices(),
+            (TtsSynthesisRequest _, TtsSynthesisSettings _, CancellationToken _) =>
+                throw new NotSupportedException("A casting test never synthesizes."),
+            ScriptedProviderDescriptions.Wav with { Policy = TtsProviderPolicy.None });
+        BookWorkflow workflow = AnalyzedWorkflow(
+            caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge",
+            new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")), offline));
+        workflow.RefreshCatalog(CancellationToken.None);
+        CastRole female = FixedRole(workflow, CastRoleKind.FallbackFemale);
+
+        // The provider is offline and the catalog records the row's gender, so only the missing
+        // declaration can refuse the voice.
+        ArgumentException refusal = Assert.Throws<ArgumentException>(
+            () => workflow.AssignVoice(female, FemaleFallback));
+
+        Assert.Contains("only holds a Phonon female voice", refusal.Message, StringComparison.Ordinal);
+        Assert.Null(workflow.ReadSnapshot().Cast.StateOf(female)?.Assignment);
+    }
+
+    [Fact]
     public void A_character_cannot_take_a_fallback_voice_and_readiness_names_the_reservation()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-fallback-reserved");

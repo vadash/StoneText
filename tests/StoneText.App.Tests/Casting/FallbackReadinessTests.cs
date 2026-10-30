@@ -10,9 +10,9 @@ namespace StoneText.App.Tests.Casting;
 
 /// <summary>
 /// The fallback reservation at the cast seam: when the readiness gate demands the two reserved
-/// offline voices at all. A cast that speaks through Edge needs both reserved voices, because any
-/// of its chunks may have to fall back; a cast entirely on Phonon needs neither, because an
-/// offline provider has no Edge failure to fall back from.
+/// offline voices at all. A cast containing a provider that declares fallback rows are required
+/// needs both reserved voices, because any of its chunks may have to fall back; a cast whose
+/// providers declare no such requirement needs neither.
 /// </summary>
 public sealed class FallbackReadinessTests
 {
@@ -129,6 +129,61 @@ public sealed class FallbackReadinessTests
         workflow.AssignVoice(
             Character(workflow),
             new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.TomVoice));
+
+        CastReadiness readiness = workflow.ReadSnapshot().Cast.Readiness;
+
+        Assert.True(readiness.Complete);
+        Assert.Empty(readiness.Problems);
+    }
+
+    [Fact]
+    public void An_offline_provider_that_declares_required_fallback_rows_demands_both()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("fallback-declared-offline");
+        var declaring = new ScriptedProvider(
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Male),
+                (ReadyBook.UnknownVoice, VoiceGender.Unknown),
+                (ReadyBook.TomVoice, VoiceGender.Male),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
+            (TtsSynthesisRequest _, TtsSynthesisSettings _, CancellationToken _) =>
+                throw new NotSupportedException("A casting test never synthesizes."),
+            ScriptedProviderDescriptions.Wav with
+            {
+                Policy = new TtsProviderPolicy(
+                    FailureMayBeRetried: false, MayServeAsFallback: true, RequiresFallbackVoices: true),
+            });
+        BookWorkflow workflow = ReadyWorkflow.Create(caseDirectory, declaring, assignVoices: false).Workflow;
+        workflow.AssignVoice(
+            Role(workflow, CastRoleKind.Narrator),
+            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.NarratorVoice));
+        workflow.AssignVoice(
+            Role(workflow, CastRoleKind.UnknownSpeaker),
+            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.UnknownVoice));
+        workflow.AssignVoice(
+            Character(workflow),
+            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.TomVoice));
+
+        CastReadiness readiness = workflow.ReadSnapshot().Cast.Readiness;
+
+        // The declaring provider is offline, so only its declaration can demand the rows.
+        Assert.False(readiness.Complete);
+        Assert.Equal(
+            [CastRoleKind.FallbackFemale, CastRoleKind.FallbackMale],
+            readiness.Problems.Select(problem => problem.Role.Kind).ToArray());
+    }
+
+    [Fact]
+    public void An_online_provider_that_declares_no_required_fallback_rows_demands_none()
+    {
+        var edge = new ScriptedProvider(
+            EdgeCatalog(),
+            (_, _, _) => throw new NotSupportedException("A casting test never synthesizes."),
+            ScriptedProviderDescriptions.Edge with { Policy = TtsProviderPolicy.None });
+        BookWorkflow workflow = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("fallback-declared-online"), edge, assignVoices: false).Workflow;
+        AssignSpeakingCast(workflow, Aria, Jenny);
 
         CastReadiness readiness = workflow.ReadSnapshot().Cast.Readiness;
 

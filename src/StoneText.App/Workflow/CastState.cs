@@ -96,8 +96,8 @@ public sealed record CastReadiness(bool Complete, IReadOnlyList<CastRoleProblem>
 /// One role's whole cast state as one read of the workflow saw it: the role, its assignment, its
 /// user-visible problem (the automatic-casting note first, then the readiness problem), and the
 /// reserved voice this role's chunks switch to when its own provider fails. The fallback is null
-/// when the role is one of the fallback rows itself, and when its provider needs no network,
-/// because the fallback exists only for the failure of a provider that talks to a service.
+/// when the role is one of the fallback rows itself, and when its provider does not declare that
+/// a cast using it requires fallback voices.
 /// </summary>
 internal sealed record CastRoleState(
     CastRole Role,
@@ -231,9 +231,9 @@ internal static class VoiceAssignability
 
     /// <summary>
     /// The fallback row this one assignment needs, or null when this answer does not apply to it.
-    /// Null comes back for no assignment, for a provider whose description says it needs no
-    /// network, and for a provider id the registry does not describe, because no network
-    /// requirement is known then. The answer is per assignment, so a fallback row's own
+    /// Null comes back for no assignment, for a provider that does not declare that a cast using
+    /// it requires fallback voices, and for a provider id the registry does not describe, because
+    /// no requirement is known then. The answer is per assignment, so a fallback row's own
     /// assignment still answers; the callers exclude fallback rows with the role guard, because a
     /// reservation owns no chunks. A catalog record naming the voice male picks the male row. A
     /// female record, an unknown gender, a missing record, and a catalog not read yet all pick the
@@ -244,7 +244,8 @@ internal static class VoiceAssignability
         TtsCatalogResult? catalog,
         TtsProviderRegistry providers)
     {
-        if (assignment is null || providers.Description(assignment.Voice.Provider) is not { OnlineRequired: true })
+        if (assignment is null
+            || !ProviderPolicy.RequiresFallbackVoices(providers.Description(assignment.Voice.Provider)))
             return null;
         VoiceGender gender = catalog?.Records
             .FirstOrDefault(record => record.Reference == assignment.Voice)?.Gender ?? VoiceGender.Unknown;
@@ -255,11 +256,11 @@ internal static class VoiceAssignability
         kind == CastRoleKind.FallbackFemale ? "female" : "male";
 
     /// <summary>
-    /// Whether a fallback role of this kind may hold the voice: an offline voice whose catalog
-    /// record names the same gender. The offline provider is the one that needs no network, so
-    /// the fallback works exactly when the online provider cannot be reached. A voice with no
-    /// catalog record, a network provider's voice, and a record whose gender is unknown all
-    /// fail, because none of them can voice the chunks this row exists for.
+    /// Whether a fallback role of this kind may hold the voice: a voice from a provider that
+    /// declares its voices may serve as a fallback voice, whose catalog record names the same
+    /// gender. A voice with no catalog record, a provider that does not declare fallback service,
+    /// and a record whose gender is unknown all fail, because none of them can voice the chunks
+    /// this row exists for.
     /// </summary>
     private static bool IsFallbackVoice(
         CastRoleKind kind,
@@ -271,6 +272,6 @@ internal static class VoiceAssignability
         if (catalog?.Records.FirstOrDefault(record => record.Reference == voice) is not { } record)
             return false;
         return record.Gender == gender
-            && providers.Description(voice.Provider) is { OnlineRequired: false };
+            && ProviderPolicy.MayServeAsFallback(providers.Description(voice.Provider));
     }
 }

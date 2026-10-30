@@ -6,10 +6,10 @@ using StoneText.App.Workspace;
 namespace StoneText.App.Conversion;
 
 /// <summary>
-/// The retry and fallback half of the synthesis run. One chunk is retried once when its online
-/// provider fails, and a role whose retry failed as well speaks with its reserved offline voice
-/// for the rest of the run, this failing chunk included. The retry and the switch sit here so the
-/// dispatch loop stays small enough to read in one screen.
+/// The retry and fallback half of the synthesis run. One chunk is retried once when its provider
+/// declares that its failures may be retried, and a role whose retry failed as well speaks with
+/// its reserved offline voice for the rest of the run, this failing chunk included. The retry and
+/// the switch sit here so the dispatch loop stays small enough to read in one screen.
 /// </summary>
 internal sealed partial class ConversionRun
 {
@@ -21,12 +21,13 @@ internal sealed partial class ConversionRun
         TtsSynthesisResult Result);
 
     /// <summary>
-    /// Synthesizes one chunk, retrying once when an online provider fails in a way it might not
-    /// repeat. A retry that fails as well switches the chunk's role to its reserved offline voice,
-    /// which the switch records for every later chunk of that role, and the failing chunk is
-    /// voiced by the fallback immediately so no planned text is lost. An offline provider, a
-    /// cancellation, and a refusal the provider would repeat are never retried and never fall
-    /// back: those keep the single attempt and the recorded failure.
+    /// Synthesizes one chunk, retrying once when the provider declares its failures may be
+    /// retried and the failure is one a retry might not repeat. A retry that fails as well
+    /// switches the chunk's role to its reserved offline voice, which the switch records for
+    /// every later chunk of that role, and the failing chunk is voiced by the fallback
+    /// immediately so no planned text is lost. A provider that declares no retry, a cancellation,
+    /// and a refusal the provider would repeat are never retried and never fall back: those keep
+    /// the single attempt and the recorded failure.
     /// </summary>
     private async Task<SynthesisAttempt> SynthesizeWithFallbackAsync(SynthesisChunk chunk)
     {
@@ -99,13 +100,14 @@ internal sealed partial class ConversionRun
     }
 
     /// <summary>
-    /// Whether this chunk's failure may be retried and replaced. The assigned voice decides: only
-    /// an online provider is covered, and only for a failure the service might not repeat.
+    /// Whether this chunk's failure may be retried and replaced. The assigned voice's provider
+    /// declares whether its failures may be retried, and the failure must be one a retry might
+    /// not repeat.
     /// </summary>
     private bool CanFallBack(VoiceReference voice, Exception failure) =>
         !_cancellation.IsCancellationRequested
         && failure is not OperationCanceledException
-        && FallbackPlan.IsRetryable(_providers.Description(voice.Provider), failure);
+        && ProviderPolicy.FailureMayBeRetried(_providers.Description(voice.Provider), failure);
 
     /// <summary>
     /// Runs one provider request off the calling worker, so a provider's own blocking work never

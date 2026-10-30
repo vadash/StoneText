@@ -123,7 +123,8 @@ public sealed class NativeContainerConversionTests
             NativeFormat: new TtsAudioFormat("flac", 24000, 1, bitsPerSample: 16),
             Device: null,
             RuntimeRevision: "fixture-runtime",
-            UsableConcurrency: 1, SupportedControls: [], Available: true, AvailabilityReason: null);
+            UsableConcurrency: 1, SupportedControls: [], Available: true, AvailabilityReason: null,
+            Policy: TtsProviderPolicy.None);
         var provider = new ScriptedProvider(
             ConversionTestSupport.CatalogForProvider("odd", ReadyBook.NarratorVoice, ReadyBook.UnknownVoice, ReadyBook.TomVoice),
             (request, _, _) =>

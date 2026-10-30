@@ -169,11 +169,31 @@ public sealed record TtsAudioFormat
         char.IsAsciiLetterLower(value) || char.IsAsciiDigit(value) || value == '_';
 }
 
+/// <summary>
+/// The policy facts a provider declares about retry and fallback: whether its failures may be
+/// retried, whether its voices may serve as a fallback voice, and whether a cast that uses it
+/// requires fallback voices. <see cref="None"/> is the policy of a provider that declares
+/// nothing: its failures are never retried, its voices are never a fallback voice, and a cast
+/// using it never requires fallback rows. Nothing infers these facts from network access.
+/// </summary>
+public sealed record TtsProviderPolicy(
+    bool FailureMayBeRetried,
+    bool MayServeAsFallback,
+    bool RequiresFallbackVoices)
+{
+    /// <summary>The policy of a provider that declares nothing.</summary>
+    public static TtsProviderPolicy None { get; } = new(false, false, false);
+}
+
 /// <summary>The TTS provider description: stable id, online requirement, the application chunk
 /// limit, the native audio format the provider writes, the device the provider runs on (null when
 /// it has none), the runtime revision its synthesis identity records, usable concurrency
 /// (configured capacity capped at the policy maximum), the supported synthesis controls (none in
-/// v1), and availability with a reason. <see cref="Available"/> and
+/// v1), availability with a reason, and the retry and fallback facts the provider declares.
+/// <see cref="OnlineRequired"/> is a fact about network access only. <see cref="Policy"/> is the
+/// provider's own declaration of whether its failures may be retried, whether its voices may
+/// serve as a fallback voice, and whether a cast using it requires fallback voices; nothing
+/// infers policy from <see cref="OnlineRequired"/>. <see cref="Available"/> and
 /// <see cref="AvailabilityReason"/> are the provider's own startup declaration that every staged
 /// asset its synthesis needs is present, with one user-visible reason when one is missing. This is
 /// an asset check, never a hardware probe. The catalog refresh, cast readiness, and the casting
@@ -188,7 +208,8 @@ public sealed record TtsProviderDescription(
     int UsableConcurrency,
     IReadOnlyList<string> SupportedControls,
     bool Available,
-    string? AvailabilityReason);
+    string? AvailabilityReason,
+    TtsProviderPolicy Policy);
 
 /// <summary>
 /// Synthesis settings. v1 supports provider defaults only; any non-default value is rejected as
