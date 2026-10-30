@@ -11,7 +11,8 @@ namespace StoneText.App.ViewModels;
 internal sealed class CastingPickColumnViewModel(
     string title,
     bool isEdge,
-    IReadOnlyList<CastingRowViewModel> rows)
+    IReadOnlyList<CastingRowViewModel> rows,
+    string? unavailableReason)
 {
     // Light blue for Edge and light green for Phonon; both frozen, because one column instance is
     // published to the view from whichever thread rebuilt the picker and a frozen brush is safe
@@ -28,6 +29,13 @@ internal sealed class CastingPickColumnViewModel(
     public Brush Ground { get; } = isEdge ? EdgeGround : PhononGround;
 
     public IReadOnlyList<CastingRowViewModel> Rows { get; } = rows;
+
+    /// <summary>
+    /// The provider's own declared reason it cannot run, or null when it can. The column shows
+    /// this above its empty row list, so the provider's declaration is the one availability
+    /// answer and the screen never computes a rule of its own.
+    /// </summary>
+    public string? UnavailableReason { get; } = unavailableReason;
 
     private static SolidColorBrush FrozenGround(byte red, byte green, byte blue)
     {

@@ -1,0 +1,189 @@
+using StoneText.App.Edge;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Casting;
+
+/// <summary>
+/// The casting screen at the ViewModel seam consumes the provider's availability declaration:
+/// a provider that cannot run offers no voice, its columns and its held voice name its own
+/// reason, a partial catalog read stays visible as one notice while the other providers' fresh
+/// rows land, and a held voice of such a provider is neither selectable nor previewable.
+/// </summary>
+[Collection("WorkerProcesses")]
+public sealed class CastingProviderAvailabilityTests
+{
+    private static readonly VoiceReference Aria = new(EdgeProvider.ProviderId, "en-US-AriaNeural");
+
+    private static BookWorkflow ImportedWorkflow(string caseDirectory, TtsProviderRegistry providers)
+    {
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = new BookWorkflow(dataRoot, () => "55555555-5555-5555-5555-555555555555",
+            (_, _, _) => throw new InvalidOperationException("the casting slice never runs the analysis"),
+            providers);
+        string epub = EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
+            .Build(caseDirectory, "availability.epub");
+        workflow.Import(epub);
+        return workflow;
+    }
+
+    private static CastRoleRowViewModel RoleRow(CastingViewModel casting, CastRoleKind kind) =>
+        casting.RoleRows.Single(row => row.Kind == kind);
+
+    private static CastingRowViewModel Row(CastingViewModel casting, string voiceId) =>
+        casting.Rows.Single(row => row.VoiceId == voiceId);
+
+    private static void MarshalInline(Action action) => action();
+
+    private static TtsCatalogResult EdgeCatalog(params string[] voiceIds) => new(
+        [.. voiceIds.Select(voiceId => new VoiceCatalogRecord(
+            new VoiceReference(EdgeProvider.ProviderId, voiceId),
+            BuiltIn: true,
+            voiceId,
+            Description: null,
+            VoiceGender.Female,
+            VoiceAccent.Us,
+            SourceRevision: "fixture-catalog-1",
+            Available: true,
+            ProblemReason: null))],
+        "fixture-catalog-1",
+        DateTimeOffset.UnixEpoch);
+
+    [Fact]
+    public async Task A_provider_that_cannot_run_offers_no_voice_and_names_its_reason()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("casting-unavailable-offer");
+        const string reason = "The Edge worker interpreter is missing: worker/edge/python.exe";
+        var edge = new ScriptedProvider(
+            EdgeCatalog("en-US-AriaNeural"),
+            (TtsSynthesisRequest _, TtsSynthesisSettings _, CancellationToken _) =>
+                throw new NotSupportedException("A casting test never synthesizes."),
+            ScriptedProviderDescriptions.Edge with { Available = false, AvailabilityReason = reason });
+        TtsProviderRegistry registry = new(edge, ScriptedProviderDescriptions.OfflineCastingProvider());
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, registry);
+        var casting = new CastingViewModel(workflow, registry, MarshalInline, new ScriptedPreviewPlayer());
+        List<string> failures = [];
+        casting.RefreshFailed += failures.Add;
+
+        await casting.RefreshAsync();
+
+        // The unavailable provider is never asked for a catalog, and its columns show its own
+        // declared reason above an empty row list.
+        Assert.Equal(0, edge.CatalogCalls);
+        CastingPickColumnViewModel edgeFemale = casting.PickerColumns[0];
+        CastingPickColumnViewModel edgeMale = casting.PickerColumns[1];
+        Assert.Empty(edgeFemale.Rows);
+        Assert.Empty(edgeMale.Rows);
+        Assert.Equal(reason, edgeFemale.UnavailableReason);
+        Assert.Equal(reason, edgeMale.UnavailableReason);
+        // The provider that can run still contributes its rows and carries no reason.
+        CastingPickColumnViewModel phononFemale = casting.PickerColumns[2];
+        CastingPickColumnViewModel phononMale = casting.PickerColumns[3];
+        Assert.NotEmpty(phononFemale.Rows);
+        Assert.NotEmpty(phononMale.Rows);
+        Assert.Null(phononFemale.UnavailableReason);
+        Assert.Null(phononMale.UnavailableReason);
+        // The provider that contributed nothing is named in the screen's notice, and a catalog
+        // still exists, so no dialog is raised.
+        Assert.Contains(EdgeProvider.ProviderId, casting.CatalogProblemText, StringComparison.Ordinal);
+        Assert.Contains(reason, casting.CatalogProblemText, StringComparison.Ordinal);
+        Assert.Empty(failures);
+    }
+
+    [Fact]
+    public async Task A_partial_catalog_failure_is_visible_and_the_other_providers_fresh_rows_land()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("casting-partial-catalog");
+        const string failureMessage = "The voice catalog is unavailable.";
+        var edge = new StepCatalogProvider(
+            ScriptedProviderDescriptions.Edge,
+            () => EdgeCatalog("edge-voice"),
+            () => throw new TtsFailedException(failureMessage, TtsFailureKind.WorkerReported),
+            () => EdgeCatalog("edge-voice"));
+        var offline = new StepCatalogProvider(
+            ScriptedProviderDescriptions.Wav,
+            () => ScriptedProviderDescriptions.OfflineVoices(("phonon-first", VoiceGender.Female)),
+            () => ScriptedProviderDescriptions.OfflineVoices(("phonon-new", VoiceGender.Male)),
+            () => ScriptedProviderDescriptions.OfflineVoices(("phonon-new", VoiceGender.Male)));
+        TtsProviderRegistry registry = new(edge, offline);
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, registry);
+        var casting = new CastingViewModel(workflow, registry, MarshalInline, new ScriptedPreviewPlayer());
+
+        await casting.RefreshAsync();
+        Assert.Equal("", casting.CatalogProblemText);
+
+        await casting.RefreshAsync();
+
+        // The failed Edge read is the notice and the offline provider's fresh rows still land.
+        Assert.Contains(EdgeProvider.ProviderId, casting.CatalogProblemText, StringComparison.Ordinal);
+        Assert.Contains(failureMessage, casting.CatalogProblemText, StringComparison.Ordinal);
+        Assert.Contains(casting.Rows, row => row.VoiceId == "phonon-new");
+
+        await casting.RefreshAsync();
+
+        // Every provider contributed, so the notice clears.
+        Assert.Equal("", casting.CatalogProblemText);
+    }
+
+    [Fact]
+    public async Task A_held_voice_of_a_provider_that_cannot_run_is_neither_selectable_nor_previewable()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("casting-unavailable-held");
+        const string reason = "The Edge worker interpreter is missing: worker/edge/python.exe";
+        var edge = new ScriptedProvider(
+            EdgeCatalog("en-US-AriaNeural"),
+            (TtsSynthesisRequest _, TtsSynthesisSettings _, CancellationToken _) =>
+                throw new NotSupportedException("A casting test never synthesizes."),
+            ScriptedProviderDescriptions.Edge with { Available = false, AvailabilityReason = reason });
+        TtsProviderRegistry registry = new(edge, ScriptedProviderDescriptions.OfflineCastingProvider());
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, registry);
+        CastRole narrator = workflow.ReadSnapshot().Cast.Roles[0];
+        // A recovered cast can hold a voice whose provider this run cannot run. The provider's
+        // declaration is the one availability answer, so the row cannot look assignable.
+        workflow.ForceAssignment(narrator, Aria);
+        var player = new ScriptedPreviewPlayer();
+        var casting = new CastingViewModel(workflow, registry, MarshalInline, player);
+
+        await casting.RefreshAsync();
+
+        CastingRowViewModel aria = Row(casting, Aria.VoiceId);
+        Assert.False(aria.IsAvailable);
+        Assert.Equal(reason, aria.ProblemText);
+        Assert.False(aria.IsSelectable);
+        Assert.False(aria.PlayCommand.CanExecute(null));
+        await casting.PreviewAsync(aria);
+        Assert.Empty(player.OpenedPaths);
+
+        // The retained row is the narrator's current picker selection, so the take is observed
+        // from another role; the shared answer still refuses it with the provider's reason.
+        casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.UnknownSpeaker);
+        aria = Row(casting, Aria.VoiceId);
+        casting.SelectedRow = aria;
+
+        Assert.Equal(reason, casting.AssignmentProblemText);
+        Assert.Equal(
+            new CastAssignment(Aria, VoiceProvenance.Manual),
+            workflow.ReadSnapshot().Cast.StateOf(narrator)?.Assignment);
+    }
+
+    /// <summary>Returns each step's catalog in order and keeps repeating the last one, so a test
+    /// scripts failure and recovery without polling call counts.</summary>
+    private sealed class StepCatalogProvider(TtsProviderDescription description, params Func<TtsCatalogResult>[] steps) : ITtsProvider
+    {
+        private int _step;
+
+        public TtsProviderDescription Describe() => description;
+
+        public TtsCatalogResult Catalog(CancellationToken cancellation) => steps[Math.Min(_step++, steps.Length - 1)]();
+
+        public TtsSynthesisResult Synthesize(
+            TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation) =>
+            throw new NotSupportedException("A casting test never synthesizes.");
+    }
+}

@@ -65,7 +65,8 @@ function Invoke-EdgePreviewVerdict {
 
 # CastingManual: the fixture-staged manual casting flow. It observes only what a seam cannot see:
 # the fixture staging, the real process tree and app exit, the modal the real WPF surface closed,
-# the UIA-disabled reserved row, the rendered readiness verdict, and the fixture worker's own
+# the UIA-disabled reserved row, the rendered readiness verdict, the screen's catalog problem
+# line that names a provider a partial refresh could not reach, and the fixture worker's own
 # catalog log across an outage and a recovery. The seams own the rest: CastRolePickerTests owns
 # the default US+UK pool, the accent filter, and the struck reserved row; CastStateTests owns
 # partial readiness, manual provenance, the reservation, and the held catalog across a failed
@@ -123,10 +124,14 @@ function Invoke-CastingManualVerdict {
         -Condition ($null -ne $outage -and [bool]$outage.refreshRan)
     Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.catalogOutcome' `
         -Condition ($null -ne $outage -and [string]$outage.catalogOutcome -eq 'error=provider_unavailable')
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.catalogProblemNamesProvider' `
+        -Condition ($null -ne $outage -and [string]$outage.catalogProblem -match 'edge')
     Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.refreshRan' `
         -Condition ($null -ne $restored -and [bool]$restored.refreshRan)
     Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.catalogOutcome' `
         -Condition ($null -ne $restored -and [string]$restored.catalogOutcome -match '^voices=[1-9][0-9]*$')
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.catalogProblemCleared' `
+        -Condition ($null -ne $restored -and [string]::IsNullOrWhiteSpace([string]$restored.catalogProblem))
 }
 
 # CastingAutomatic: the engine's automatic pass over the fixture catalog. The verdict observes the

@@ -68,12 +68,12 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Refresh is the same Catalog operation every time, run by the workflow: it returns the
-    /// catalog the workflow now holds, plus the failure message when this read failed. A read that
-    /// fails while a catalog is already held leaves that catalog in place and the picker simply
-    /// shows it again; only a failure with nothing to show surfaces as a failure. The picker always
-    /// rebuilds from the workflow-held result, so it can never show rows from a catalog the
-    /// workflow does not have.
+    /// Refresh reads every held provider's catalog, each provider on its own, through the
+    /// workflow. A provider that cannot contribute is reported in <see cref="CatalogProblemText"/>
+    /// while the other providers' rows still land, so a partial read stays visible without a
+    /// dialog. Only a read with no catalog at all is a dialog, because there is nothing to keep.
+    /// The picker always rebuilds from the workflow-held result, so it can never show rows from a
+    /// catalog the workflow does not have.
     /// </summary>
     public async Task RefreshAsync()
     {
@@ -86,6 +86,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 () => _workflow.RefreshCatalog(CancellationToken.None)).ConfigureAwait(true);
             _marshal(() =>
             {
+                CatalogProblemText = string.Join(Environment.NewLine, read.ProviderProblems);
                 if (read.Catalog is null)
                 {
                     RefreshFailed?.Invoke(
@@ -104,7 +105,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// Plays the constant preview sentence with one voice through the real Synthesize operation
-    /// into the conversion's preview area, then plays the finalized file. The generation counter
+    /// into the conversion's preview area, then plays the finalized file. A voice whose provider
+    /// cannot run is never previewed: the registry's captured provider description is the one
+    /// availability answer, so the screen computes no rule of its own. The generation counter
     /// is the correlated guard: every replacement and every stop advances it, so a late reply
     /// from a cancelled preview can neither play nor commit anything.
     /// </summary>
@@ -112,6 +115,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     {
         BookSnapshot book = _workflow.ReadSnapshot();
         if (!book.IsCastEditable || !row.IsAvailable || !book.HasImport)
+            return;
+        if (_providers.Description(row.Reference.Provider) is { Available: false })
             return;
         ITtsProvider? provider = _providers.Resolve(row.Reference.Provider);
         if (provider is null)
@@ -202,6 +207,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             _isOtherAccentsEnabled = false;
             _selectedRow = null;
             AutoCastBlockedText = "";
+            CatalogProblemText = "";
             // Re-entrant by design: the role rebuild takes the same gate and must land as part
             // of this one publication, not as a second, separately ordered one.
             RefreshRoles();

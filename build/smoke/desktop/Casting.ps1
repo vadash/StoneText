@@ -324,6 +324,33 @@ function Wait-ReadinessText {
     }
 }
 
+# The screen's own report of the providers that contributed nothing on the last refresh.
+function Read-CastingCatalogProblem {
+    param([IntPtr]$MainHwnd)
+    $element = Find-ElementById $MainHwnd 'CastingCatalogProblem'
+    if ($null -eq $element) { return '' }
+    return [string]$element.Current.Name
+}
+
+# A partial refresh names its failed provider here instead of raising a dialog, so the notice
+# is observed as UIA text; a dialog while waiting is still a failure.
+function Wait-CastingCatalogProblem {
+    param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
+    $last = @{ text = '' }
+    return Wait-UiaCondition -Driver $driver -PollMilliseconds 200 `
+        -Description 'the casting catalog problem notice to reach the expected state' `
+        -Probe {
+        $last.text = Read-CastingCatalogProblem $MainHwnd
+        if (& $Predicate $last.text) { $last.text } else { $null }
+    } -StateOf {
+        param($value)
+        "catalog problem '$($last.text)'"
+    } -EachPoll {
+        $failureLines = Read-AppDialogLines
+        if ($null -ne $failureLines) { throw ('unexpected failure dialog while waiting on the catalog problem: ' + ($failureLines -join ' | ')) }
+    }
+}
+
 # The character's preference editor: expand the row's combo, pick by name,
 # collapse. The popup realizes its items only while expanded.
 function Set-RolePreference {

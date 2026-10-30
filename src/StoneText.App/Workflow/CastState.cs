@@ -176,10 +176,13 @@ internal static class VoiceAssignability
     /// <summary>
     /// The refusal for this voice and role, or null when the voice may be assigned, judged from
     /// one cast snapshot so the guard and the picker rule on the same facts. The checks run in
-    /// this order: the role must be a current cast role, a voice a fallback row holds is reserved
-    /// to that row, and a fallback row holds only its own gender's offline voice. This is the one
-    /// owner of the decision: the assignment guard throws the answer's reason, and the picker
-    /// row's selectability is the answer's absence.
+    /// this order: the role must be a current cast role, the voice's provider must be available,
+    /// a voice a fallback row holds is reserved to that row, and a fallback row holds only its
+    /// own gender's offline voice. The provider check keeps a recovered row the provider cannot
+    /// run from looking assignable and reverting after the click; the assignment guard refuses
+    /// that voice too, because both read this one answer. This is the one owner of the decision:
+    /// the assignment guard throws the answer's reason, and the picker row's selectability is the
+    /// answer's absence.
     /// </summary>
     internal static VoiceRefusal? Refusal(
         CastRole forRole,
@@ -189,6 +192,13 @@ internal static class VoiceAssignability
     {
         if (snapshot.StateOf(forRole) is null)
             return new VoiceRefusal(RoleGone(forRole), ParameterName: null);
+        if (providers.Description(voice.Provider) is { Available: false } description)
+        {
+            return new VoiceRefusal(
+                description.AvailabilityReason
+                    ?? $"The voice {voice.Provider}/{voice.VoiceId} cannot be used because its provider cannot run.",
+                nameof(voice));
+        }
         if (FallbackOwnerOf(snapshot.RoleStates, voice, forRole) is { } fallbackOwner)
         {
             return new VoiceRefusal(

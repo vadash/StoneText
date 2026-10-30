@@ -80,10 +80,16 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 if (ColumnOf(voice.Provider, VoiceGender.Unknown) is not { } index)
                     continue;
                 bool own = holder.Role.RoleKey == activeRole.RoleKey;
-                CastingRowViewModel retained = CreateRetainedRow(voice,
-                    own
-                        ? "The saved voice is no longer in the service catalog."
-                        : $"{voice.VoiceId} is held by {holder.Role.DisplayName} and is no longer in the service catalog.");
+                string dropped = own
+                    ? "The saved voice is no longer in the service catalog."
+                    : $"{voice.VoiceId} is held by {holder.Role.DisplayName} and is no longer in the service catalog.";
+                // The provider's declaration outranks the catalog wording: a voice the provider
+                // cannot run is unavailable because of the provider, not because the catalog
+                // dropped it.
+                string reason = _providers.Description(voice.Provider) is { Available: false } description
+                    ? description.AvailabilityReason ?? dropped
+                    : dropped;
+                CastingRowViewModel retained = CreateRetainedRow(voice, reason);
                 retained.IsCurrentChoice = own;
                 SyncHoldFlags(retained, snapshot, activeRole);
                 unknownGender[index].Add(retained);
@@ -94,10 +100,14 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         for (int index = 0; index < ColumnSpecs.Length; index++)
         {
             (string title, string provider, _) = ColumnSpecs[index];
+            string? unavailableReason = _providers.Description(provider) is { Available: false } description
+                ? description.AvailabilityReason
+                : null;
             built.Add(new CastingPickColumnViewModel(
                 title,
                 provider == EdgeProvider.ProviderId,
-                [.. columns[index], .. unknownGender[index]]));
+                [.. columns[index], .. unknownGender[index]],
+                unavailableReason));
         }
         PickerColumns = built;
         Rows.Clear();

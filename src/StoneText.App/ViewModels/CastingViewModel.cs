@@ -64,6 +64,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private string _readinessText = "";
     private string _autoCastCountText = "";
     private string _autoCastBlockedText = "";
+    private string _catalogProblemText = "";
     private string _assignmentProblemText = "";
     private string _pickerTitle = "";
     private IReadOnlyList<CastingPickColumnViewModel> _pickerColumns = [];
@@ -449,10 +450,30 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>
+    /// The providers that contributed nothing to the last completed catalog read, one line each
+    /// already naming its provider; empty when every held provider's catalog arrived. A partial
+    /// read keeps the other providers' rows and reports here, so the failure stays visible
+    /// without a dialog.
+    /// </summary>
+    public string CatalogProblemText
+    {
+        get => _catalogProblemText;
+        private set
+        {
+            if (_catalogProblemText == value) return;
+            _catalogProblemText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CatalogProblemText)));
+        }
+    }
+
     /// <summary>Raised on the marshal context with a user-visible preview failure (synthesis or playback).</summary>
     public event Action<string>? PreviewFailed;
 
-    /// <summary>Raised on the marshal context when the first catalog retrieval fails, so no catalog exists to keep.</summary>
+    /// <summary>
+    /// Raised on the marshal context when a catalog read returns no catalog at all, so there is
+    /// nothing to keep. A partial read is not raised here: it is the catalog problem notice.
+    /// </summary>
     public event Action<string>? RefreshFailed;
 
     public event PropertyChangedEventHandler? PropertyChanged;

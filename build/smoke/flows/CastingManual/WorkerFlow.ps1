@@ -274,16 +274,17 @@ function Invoke-CastingManualWorkerFlow {
         })
     Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-filter-other-off'
 
-    # Outage with a catalog already held: the failed read changes nothing. The held catalog
-    # stays, every assignment stays, and readiness stays complete because readiness is judged
-    # by what the catalog lists, never by how recently it was read. No notice is raised and no
-    # dialog appears (the refresh wait treats one as a failure). The screen alone cannot show
-    # the read happened, so the fixture worker's catalog log is the proof, and the step
-    # records which refusal it named.
+    # Outage with a catalog already held: the failed read changes nothing to the held catalog,
+    # every assignment stays, and readiness stays complete because readiness is judged by what
+    # the catalog lists, never by how recently it was read. The screen names the failed provider
+    # in its catalog problem notice and no dialog appears (the refresh wait treats one as a
+    # failure); the fixture worker's catalog log is the proof the read happened, and the notice
+    # is the screen surface that reports it.
     Set-FixtureMode 'catalog-outage' -StepName 'fixture-mode-set-outage'
     $outageLog = Reset-FixtureCatalogLog
     Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
     $outageObserved = Wait-CastingRefreshObserved $mainHwnd -ExpectedMode 'catalog-outage'
+    $catalogProblem = Wait-CastingCatalogProblem $mainHwnd { param($text) $text -match 'edge' }
     $outageAssignments = [ordered]@{
         narrator  = [string](Get-RoleRowState $mainHwnd $narratorId).assignment
         unknown   = [string](Get-RoleRowState $mainHwnd $unknownId).assignment
@@ -296,6 +297,7 @@ function Invoke-CastingManualWorkerFlow {
             catalogOutcome = [string]$outageObserved.outcome
             catalogLog     = [string]$outageLog
             catalogLines   = @($outageObserved.requests)
+            catalogProblem = [string]$catalogProblem
             readinessText  = (Read-ReadinessText $mainHwnd)
             assignments    = $outageAssignments
             uiVoiceIds     = $outageRows
@@ -309,6 +311,7 @@ function Invoke-CastingManualWorkerFlow {
     $restoredLog = Reset-FixtureCatalogLog
     Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
     $restoredObserved = Wait-CastingRefreshObserved $mainHwnd -ExpectedMode 'catalog-ok'
+    $catalogProblem = Wait-CastingCatalogProblem $mainHwnd { param($text) [string]::IsNullOrWhiteSpace($text) }
     $restoredAssignments = [ordered]@{
         narrator  = [string](Get-RoleRowState $mainHwnd $narratorId).assignment
         unknown   = [string](Get-RoleRowState $mainHwnd $unknownId).assignment
@@ -322,6 +325,7 @@ function Invoke-CastingManualWorkerFlow {
             catalogOutcome     = [string]$restoredObserved.outcome
             catalogLog         = [string]$restoredLog
             catalogLines       = @($restoredObserved.requests)
+            catalogProblem     = [string]$catalogProblem
             readinessText      = (Read-ReadinessText $mainHwnd)
             assignments        = $restoredAssignments
             uiVoiceIds         = $restoredIds
