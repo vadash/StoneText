@@ -250,17 +250,20 @@ internal static class ConversionRecovery
                 claimed,
                 entry.Profile,
                 entry.RuntimeRevision,
-                entry.InputFingerprint,
-                entry.RelativeNativePath,
-                entry.ContentSha256,
-                entry.DurationSeconds);
+                entry.DurationSeconds,
+                Recorded: true,
+                RecordedFormat: entry.Format,
+                InputFingerprint: entry.InputFingerprint,
+                RelativeNativePath: entry.RelativeNativePath,
+                ContentSha256: entry.ContentSha256);
             // The claimed voice decides which frozen container its file must sit in, so a chunk the
-            // role voiced with its fallback is looked for at the path that section describes.
-            SynthesisProviderIdentity voiceSection = fallback is not null && claimed == fallback
-                ? fallbackSection!
-                : assignedSection;
+            // role voiced with its fallback is looked for at the path that section describes. An
+            // unresolved voice is a conflict that Verify returns before it reads the file, so the
+            // assigned section supplies the harmless candidate path.
+            SynthesisProviderIdentity? voiceSection =
+                CommittedAudio.ResolveSection(expectation, claimed);
             string audioPath = record.Tree.NativeAudio(
-                snapshotChunk.ChunkId, voiceSection.NativeFormat.Container);
+                snapshotChunk.ChunkId, (voiceSection ?? assignedSection).NativeFormat.Container);
 
             CommittedAudioVerdict verdict = CommittedAudio.Verify(audioPath, expectation, claim);
             if (verdict is CommittedAudioVerdict.Conflict conflict)

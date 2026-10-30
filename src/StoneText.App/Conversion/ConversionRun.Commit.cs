@@ -38,10 +38,12 @@ internal sealed partial class ConversionRun
             voice,
             result.Format.Profile,
             section.RuntimeRevision,
+            result.DurationSeconds,
+            Recorded: false,
+            RecordedFormat: null,
             InputFingerprint: null,
             RelativeNativePath: null,
-            ContentSha256: null,
-            result.DurationSeconds);
+            ContentSha256: null);
         CommittedAudioVerdict verdict = CommittedAudio.Verify(destination, expectation, claim);
         if (verdict is not CommittedAudioVerdict.Accepted accepted)
             throw CommitFailure(verdict, chunk);

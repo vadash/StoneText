@@ -17,7 +17,7 @@ namespace StoneText.App.Tests.Conversion;
 /// changed scheduling is honored while audio identity is not, and cancellation keeps committed
 /// chunks.
 /// </summary>
-public sealed class ConversionResumeTests
+public sealed partial class ConversionResumeTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
 

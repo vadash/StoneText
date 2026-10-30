@@ -31,33 +31,39 @@ internal static class CommittedAudio
             "\n", providerId, voiceId, profile, runtimeRevision, textSha256)));
 
     /// <summary>
+    /// The section the claimed voice uses: the assigned section for the assigned voice, otherwise
+    /// the frozen fallback section when the claim names that voice. Null when the claim names
+    /// neither voice, or names the fallback one the frozen identity has no section for.
+    /// </summary>
+    internal static SynthesisProviderIdentity? ResolveSection(
+        CommittedAudioExpectation expectation, VoiceReference voice)
+    {
+        if (voice == expectation.AssignedVoice)
+            return expectation.AssignedSection;
+        if (expectation.FallbackVoice is { } fallback && voice == fallback)
+            return expectation.FallbackSection;
+        return null;
+    }
+
+    /// <summary>
     /// Decides one native audio file against the frozen expectation. The voice and section resolve
     /// first, because they decide which format the file must be; any disagreement there is a
-    /// conflict that stops the conversion. The file itself then has to exist, measure as the frozen
-    /// format with a positive duration, and still carry the derived fingerprint, the derived
-    /// relative path, the claimed content hash, and a duration within tolerance of the declared one.
-    /// Anything else is repairable.
+    /// conflict that stops the conversion. A recorded claim must then carry every fact its record
+    /// holds, because a missing fact would otherwise be compared to nothing and the record reused
+    /// without evidence. The file itself has to exist, measure as the frozen format with a positive
+    /// duration, and still carry the derived fingerprint, the derived relative path, the claimed
+    /// content hash, and a duration within tolerance of the declared one. A recorded format must
+    /// equal the measured one. Comparing the record with the measured file is the same as comparing
+    /// it with the frozen section, because the file has already had to match that section. Anything
+    /// else is repairable.
     /// </summary>
     internal static CommittedAudioVerdict Verify(
         string audioPath,
         CommittedAudioExpectation expectation,
         CommittedAudioClaim claim)
     {
-        SynthesisProviderIdentity section;
-        if (claim.Voice == expectation.AssignedVoice)
-        {
-            section = expectation.AssignedSection;
-        }
-        else if (expectation.FallbackVoice is { } fallback
-            && claim.Voice == fallback
-            && expectation.FallbackSection is { } fallbackSection)
-        {
-            section = fallbackSection;
-        }
-        else
-        {
+        if (ResolveSection(expectation, claim.Voice) is not { } section)
             return Conflict(expectation.ChunkId, "voice_id", expectation.AssignedVoice.VoiceId, claim.Voice.VoiceId);
-        }
 
         if (!string.Equals(claim.Voice.Provider, section.ProviderId, StringComparison.Ordinal))
             return Conflict(expectation.ChunkId, "provider_id", section.ProviderId, claim.Voice.Provider);
@@ -65,6 +71,12 @@ internal static class CommittedAudio
             return Conflict(expectation.ChunkId, "output_profile", section.NativeFormat.Profile, claim.Profile);
         if (!string.Equals(claim.RuntimeRevision, section.RuntimeRevision, StringComparison.Ordinal))
             return Conflict(expectation.ChunkId, "runtime_revision", section.RuntimeRevision, claim.RuntimeRevision);
+
+        if (claim.Recorded && MissingRecordedEvidence(claim) is { } missing)
+        {
+            return new CommittedAudioVerdict.Repair(
+                $"The committed audio for {expectation.ChunkId} records no {missing}.");
+        }
 
         if (!File.Exists(audioPath))
             return new CommittedAudioVerdict.Repair($"The native audio for {expectation.ChunkId} is missing.");
@@ -78,6 +90,24 @@ internal static class CommittedAudio
             return new CommittedAudioVerdict.Repair($"The audio for {expectation.ChunkId} measures no duration.");
         if (!NativeAudio.MatchesFormat(section.NativeFormat, measured))
             return new CommittedAudioVerdict.Repair(NativeAudio.DescribeFormatMismatch(section.NativeFormat, measured));
+        if (claim.RecordedFormat is { } recordedFormat
+            && (!string.Equals(recordedFormat.Container, measured.Container, StringComparison.Ordinal)
+                || recordedFormat.SampleRateHz != measured.SampleRateHz
+                || recordedFormat.Channels != measured.Channels
+                || recordedFormat.TargetBitrateBps != measured.TargetBitrateBps))
+        {
+            return new CommittedAudioVerdict.Repair(
+                $"The audio for {expectation.ChunkId} is recorded as "
+                + DescribeFormat(
+                    recordedFormat.Container,
+                    recordedFormat.SampleRateHz,
+                    recordedFormat.Channels,
+                    recordedFormat.TargetBitrateBps)
+                + ", but measures "
+                + DescribeFormat(
+                    measured.Container, measured.SampleRateHz, measured.Channels, measured.TargetBitrateBps)
+                + ".");
+        }
 
         string fingerprint = InputFingerprint(
             section.ProviderId,
@@ -122,6 +152,20 @@ internal static class CommittedAudio
             new CommittedAudioFacts(measured, relativePath, contentSha256, fingerprint));
     }
 
+    private static string? MissingRecordedEvidence(CommittedAudioClaim claim) =>
+        claim.InputFingerprint is null ? "input_fingerprint"
+        : claim.RelativeNativePath is null ? "relative_native_path"
+        : claim.ContentSha256 is null ? "content_sha256"
+        : claim.DurationSeconds is null ? "duration_seconds"
+        : claim.RecordedFormat is null ? "format"
+        : null;
+
+    private static string DescribeFormat(
+        string container, int sampleRateHz, int channels, int? targetBitrateBps) =>
+        $"{sampleRateHz} Hz, {channels} channel(s), "
+        + (targetBitrateBps is { } bitrate ? $"{bitrate} bps" : "no bitrate")
+        + $" in the {container} container";
+
     private static CommittedAudioVerdict.Conflict Conflict(
         string chunkId, string field, string expected, string actual) =>
         new CommittedAudioVerdict.Conflict(
@@ -145,17 +189,20 @@ internal sealed record CommittedAudioExpectation(
 
 /// <summary>
 /// What a committed chunk claims about its own audio. A commit names only the voice, profile,
-/// runtime revision, and declared duration it just synthesized with, so the fields that describe an
-/// already written record stay null and are derived instead of compared.
+/// runtime revision, and declared duration it just synthesized with, so it is not recorded and the
+/// recorded-evidence fields stay null and are derived instead of compared. A recovery names every
+/// fact its record holds, and being recorded makes each of those facts required evidence.
 /// </summary>
 internal sealed record CommittedAudioClaim(
     VoiceReference Voice,
     string Profile,
     string RuntimeRevision,
+    double? DurationSeconds,
+    bool Recorded,
+    RecoveryFormat? RecordedFormat,
     string? InputFingerprint,
     string? RelativeNativePath,
-    string? ContentSha256,
-    double? DurationSeconds);
+    string? ContentSha256);
 
 /// <summary>The measured audio and the derived record values an accepted chunk commits with.</summary>
 internal sealed record CommittedAudioFacts(
