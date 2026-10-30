@@ -252,8 +252,7 @@ public sealed partial class BookWorkflow
     private CastReadiness ReadinessCore(BookFacts facts, IReadOnlyList<CastRole> roles, TtsCatalogResult? catalog)
     {
         bool fallbackRequired = roles.Any(role => !VoiceAssignability.IsFallbackRole(role)
-            && AssignmentOrNull(facts, role) is { } held
-            && _providers.Description(held.Voice.Provider) is { OnlineRequired: true });
+            && VoiceAssignability.FallbackKindFor(AssignmentOrNull(facts, role), catalog, _providers) is not null);
         var problemByRole = new Dictionary<string, CastRoleProblem>();
         var assigned = new List<(CastRole Role, VoiceReference Voice)>();
         foreach (CastRole role in roles)
@@ -377,15 +376,9 @@ public sealed partial class BookWorkflow
     private VoiceReference? FallbackForCore(
         BookFacts facts, CastRole role, IReadOnlyList<CastRole> roles, CastAssignment? assignment)
     {
-        if (VoiceAssignability.IsFallbackRole(role) || assignment is null)
+        if (VoiceAssignability.IsFallbackRole(role)
+            || VoiceAssignability.FallbackKindFor(assignment, facts.Catalog, _providers) is not { } reservation)
             return null;
-        if (_providers.Description(assignment.Voice.Provider) is not { OnlineRequired: true })
-            return null;
-        VoiceGender gender = facts.Catalog?.Records
-            .FirstOrDefault(record => record.Reference == assignment.Voice)?.Gender ?? VoiceGender.Unknown;
-        CastRoleKind reservation = gender == VoiceGender.Male
-            ? CastRoleKind.FallbackMale
-            : CastRoleKind.FallbackFemale;
         CastRole? row = roles.FirstOrDefault(candidate => candidate.Kind == reservation);
         return row is null ? null : AssignmentOrNull(facts, row)?.Voice;
     }

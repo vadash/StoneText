@@ -215,6 +215,20 @@ internal static class VoiceAssignability
     internal static bool IsFallbackRole(CastRole role) =>
         role.Kind is CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale;
 
+    /// <summary>The fallback row the assignment's voice needs, or null when no fallback applies:
+    /// no assignment, or a provider that needs no network.</summary>
+    internal static CastRoleKind? FallbackKindFor(
+        CastAssignment? assignment,
+        TtsCatalogResult? catalog,
+        TtsProviderRegistry providers)
+    {
+        if (assignment is null || providers.Description(assignment.Voice.Provider) is not { OnlineRequired: true })
+            return null;
+        VoiceGender gender = catalog?.Records
+            .FirstOrDefault(record => record.Reference == assignment.Voice)?.Gender ?? VoiceGender.Unknown;
+        return gender == VoiceGender.Male ? CastRoleKind.FallbackMale : CastRoleKind.FallbackFemale;
+    }
+
     private static string GenderName(CastRoleKind kind) =>
         kind == CastRoleKind.FallbackFemale ? "female" : "male";
 
