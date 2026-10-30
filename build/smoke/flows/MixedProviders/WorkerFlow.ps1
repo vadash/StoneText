@@ -19,6 +19,13 @@ function Invoke-MixedProvidersWorkerFlow {
     $appDir = [string]$job.AppDir
     $dataRoot = [string]$job.DataRoot
     $workParent = Join-Path $dataRoot 'work'
+    $phononManifestPath = Join-Path $worker.Repo 'build/phonon-manifest.json'
+    $phononPin = Get-Content -LiteralPath $phononManifestPath -Raw | ConvertFrom-Json
+    $phononToolNames = @(foreach ($component in @($phononPin.components)) {
+            foreach ($tool in @($component.tools)) {
+                [System.IO.Path]::GetFileNameWithoutExtension([string]$tool.name)
+            }
+        })
 
     function Read-ConversionRecord {
         # Merges one read of the tree's two records into the run's state. A file caught mid-write
@@ -76,7 +83,7 @@ function Invoke-MixedProvidersWorkerFlow {
 
     # The staged runtime states its own version line and holds the pinned assets. This is read
     # before the app does any work, so a runtime the pin does not describe fails the run early.
-    $version = Invoke-SmokePttsVersionProbe -AppDir $appDir -ManifestPath (Join-Path $worker.Repo 'build/phonon-manifest.json')
+    $version = Invoke-SmokePttsVersionProbe -AppDir $appDir -ManifestPath $phononManifestPath
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
             step               = 'phonon-version'
             executablePresent  = [bool]$version.executablePresent
@@ -152,11 +159,11 @@ function Invoke-MixedProvidersWorkerFlow {
     # reserved fallback rows take Phonon voices because a cast holding an Edge role needs them.
     $narratorVoiceId = 'en-US-AriaNeural'
     $characterEdgeVoiceId = 'en-GB-RyanNeural'
-    $fallbackFemaleVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -Gender 'female'
-    $fallbackMaleVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -Gender 'male'
-    $unknownVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -Gender 'female' -Locale 'en-gb' `
+    $fallbackFemaleVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -ManifestPath $phononManifestPath -Gender 'female'
+    $fallbackMaleVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -ManifestPath $phononManifestPath -Gender 'male'
+    $unknownVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -ManifestPath $phononManifestPath -Gender 'female' -Locale 'en-gb' `
         -Exclude @($fallbackFemaleVoiceId, $fallbackMaleVoiceId)
-    $characterPhononVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -Gender 'male' -Locale 'en-gb' `
+    $characterPhononVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -ManifestPath $phononManifestPath -Gender 'male' -Locale 'en-gb' `
         -Exclude @($fallbackFemaleVoiceId, $fallbackMaleVoiceId)
 
     Select-RoleRow $mainHwnd $narratorId
@@ -200,6 +207,8 @@ function Invoke-MixedProvidersWorkerFlow {
         chunks = @{}; parts = @{}
         conversionId = ''; bookStem = ''; snapshotChunkCount = 0; reads = 0
     }
+    # The staged runtime's pinned tool names drive the sampling, so a component that ships its
+    # tool under another name is still observed as the verdict's ptts role.
     $childSeen = @{}
     $poll = @{ status = ''; samples = 0 }
 
@@ -212,7 +221,7 @@ function Invoke-MixedProvidersWorkerFlow {
             foreach ($tree in @(Get-ConversionTree $workParent)) {
                 Read-ConversionRecord -TreePath $tree.FullName -State $state
             }
-            $null = Get-SmokeChildObservation -AppDir $appDir -Seen $childSeen
+            $null = Get-SmokeChildObservation -AppDir $appDir -Seen $childSeen -PhononToolNames $phononToolNames
             if ($poll.status -like 'Exporting chapter parts:*' -or $poll.status -like 'Finalizing the book:*' -or
                 $poll.status -like 'Book finalized:*') {
                 # One FFmpeg encode of a tiny part is short-lived; a short burst is how the export
@@ -221,7 +230,7 @@ function Invoke-MixedProvidersWorkerFlow {
                 # removes the work tree before the run reports the book complete.
                 for ($sample = 0; $sample -lt 8; $sample++) {
                     Start-Sleep -Milliseconds 50
-                    $null = Get-SmokeChildObservation -AppDir $appDir -Seen $childSeen
+                    $null = Get-SmokeChildObservation -AppDir $appDir -Seen $childSeen -PhononToolNames $phononToolNames
                     foreach ($tree in @(Get-ConversionTree $workParent)) {
                         Read-ConversionRecord -TreePath $tree.FullName -State $state
                     }

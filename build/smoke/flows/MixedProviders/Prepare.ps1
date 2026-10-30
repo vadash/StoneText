@@ -19,16 +19,22 @@
 function Invoke-MixedProvidersPrepare {
     param($smoke)
     # The run needs both provider runtimes and the analysis worker: the Edge side is the fixture,
-    # the Phonon side is the pinned local bundle, and the export needs the bundled FFprobe.
+    # the Phonon side is every component the pin stages, and the export needs the bundled FFprobe.
+    # Each component is checked as a whole staged folder, so a missing tool or catalogue fails
+    # preparation by name rather than mid-run.
     # 'mixed' serves the fixture catalog and reads its synthesize mode per one-shot spawn, so the
     # live Edge service is never exercised.
     #
     # The fixture writes an MP3 for each Edge chunk, so the committed chunk set holds one
     # container per provider. No delay: the run only has to outlast the sampling interval.
+    $phononPin = Get-Content -LiteralPath (Join-Path $smoke.Repo 'build/phonon-manifest.json') -Raw | ConvertFrom-Json
+    $bundle = [System.Collections.Generic.List[string]]::new()
+    foreach ($component in @($phononPin.components)) { $bundle.Add([string]$component.staged_path) }
+    $bundle.Add('runtime/booknlp/python.exe')
+    $bundle.Add('runtime/ffmpeg/ffprobe.exe')
     return (New-SmokeStage -Smoke $smoke -Tag 'mixed-providers' -Book 'casting-automatic.epub' `
             -WorkerMode 'mixed' `
-            -Bundle @('runtime/booknlp/python.exe', 'runtime/phonon/ptts.exe', 'runtime/phonon/voices.jsonl',
-            'runtime/phonon/model', 'runtime/ffmpeg/ffprobe.exe') `
+            -Bundle @($bundle) `
             -ExtraFiles @{
             SynthModeFile  = @{ Path = 'workers/edge/smoke-synth-mode.txt'; Value = 'synthesize-mp3' }
             SynthDelayFile = @{ Path = 'workers/edge/smoke-synth-delay-ms.txt'; Value = '0' }

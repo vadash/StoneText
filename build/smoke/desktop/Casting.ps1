@@ -32,6 +32,7 @@ function Get-CastingRowIds {
 function Get-PhononFallbackVoiceId {
     param(
         [Parameter(Mandatory)] [string]$AppDir,
+        [Parameter(Mandatory)] [string]$ManifestPath,
         [Parameter(Mandatory)] [ValidateSet('female', 'male')] [string]$Gender,
         # The staging locale to match; unnamed, every English locale qualifies except the
         # character rows the app never offers a role.
@@ -39,7 +40,18 @@ function Get-PhononFallbackVoiceId {
         # Voice ids the caller has already spent on another row.
         [string[]]$Exclude = @()
     )
-    $catalogPath = Join-Path $AppDir 'runtime/phonon/voices.jsonl'
+    $pin = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+    $components = @($pin.components)
+    if ($components.Count -eq 0) { throw "the Phonon pin records no component: $ManifestPath" }
+    $component = $components[0]
+    foreach ($candidate in $components) {
+        if (Test-Path -LiteralPath (Join-Path $AppDir ([string]$candidate.staged_path)) -PathType Container) {
+            $component = $candidate
+            break
+        }
+    }
+    $runtimeDir = Join-Path $AppDir ([string]$component.staged_path)
+    $catalogPath = Join-Path $runtimeDir ([string]$component.catalog.name)
     if (-not (Test-Path -LiteralPath $catalogPath)) { throw "the staged Phonon catalogue is missing: $catalogPath" }
     foreach ($line in [System.IO.File]::ReadAllLines($catalogPath, [System.Text.Encoding]::UTF8)) {
         if ([string]::IsNullOrWhiteSpace($line)) { continue }
@@ -53,7 +65,7 @@ function Get-PhononFallbackVoiceId {
         $voiceId = [string]$row.voice_id
         if ([string]::IsNullOrEmpty($voiceId) -or [string]::IsNullOrEmpty([string]$row.filename)) { continue }
         if (@($Exclude) -contains $voiceId) { continue }
-        $tensor = Join-Path (Join-Path $AppDir 'runtime/phonon') ([string]$row.filename)
+        $tensor = Join-Path $runtimeDir ([string]$row.filename)
         if (-not (Test-Path -LiteralPath $tensor -PathType Leaf)) { continue }
         return $voiceId
     }

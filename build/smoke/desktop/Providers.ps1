@@ -53,13 +53,13 @@ function Invoke-SmokeBoundedTool {
 }
 
 function Invoke-SmokePttsVersionProbe {
-    # The staged runtime proves itself: the executable line it prints is compared with the line
-    # the pin records, and every catalogue row's tensor is checked for presence.
+    # Each pinned component proves itself: every listed tool's first stdout line is compared
+    # with the line the pin records, and every catalogue row's tensor is checked for presence in
+    # the component's own staged folder. The top-level keys describe the first staged component
+    # in pin order; the components array carries one evidence record per staged component.
     param([Parameter(Mandatory)] [string]$AppDir, [Parameter(Mandatory)] [string]$ManifestPath)
-    $runtimeDir = Join-Path $AppDir 'runtime/phonon'
-    $executable = Join-Path $runtimeDir 'ptts.exe'
     $result = [ordered]@{
-        executablePresent  = (Test-Path -LiteralPath $executable -PathType Leaf)
+        executablePresent  = $false
         modelFileCount     = 0
         catalogRowCount    = 0
         missingTensorCount = 0
@@ -67,35 +67,88 @@ function Invoke-SmokePttsVersionProbe {
         exitCode           = -1
         reportedLine       = ''
         error              = ''
+        components         = @()
     }
-    $modelDir = Join-Path $runtimeDir 'model'
-    if (Test-Path -LiteralPath $modelDir) {
-        $result.modelFileCount = @(Get-ChildItem -LiteralPath $modelDir -File -Recurse).Count
-    }
-    $catalogPath = Join-Path $runtimeDir 'voices.jsonl'
-    if (Test-Path -LiteralPath $catalogPath) {
-        foreach ($line in [System.IO.File]::ReadAllLines($catalogPath, [System.Text.Encoding]::UTF8)) {
-            if ([string]::IsNullOrWhiteSpace($line)) { continue }
-            $row = $line | ConvertFrom-Json
-            if ([string]::IsNullOrEmpty([string]$row.voice_id)) { continue }
-            $result.catalogRowCount++
-            $tensor = Join-Path $runtimeDir ([string]$row.filename)
-            if (-not (Test-Path -LiteralPath $tensor -PathType Leaf)) { $result.missingTensorCount++ }
-        }
-    }
-    if (Test-Path -LiteralPath $ManifestPath) {
-        $pin = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
-        $result.pinnedLine = ([string]$pin.reported_version).Trim()
-    }
-    if (-not $result.executablePresent) {
-        $result.error = 'the staged runtime holds no ptts.exe'
+    if (-not (Test-Path -LiteralPath $ManifestPath)) {
+        $result.error = "the Phonon pin is missing: $ManifestPath"
         return $result
     }
-    $probe = Invoke-SmokeBoundedTool -FilePath $executable -ArgumentList @('--version') -WorkingDirectory $runtimeDir -DeadlineSeconds 30
-    $result.exitCode = [int]$probe.exitCode
-    if ($probe.error) { $result.error = [string]$probe.error }
-    $lines = @(([string]$probe.stdout) -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
-    if ($lines.Count -gt 0) { $result.reportedLine = ([string]$lines[0]).Trim() }
+    $pin = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+    $pinComponents = @($pin.components)
+    $evidence = [System.Collections.Generic.List[object]]::new()
+    $exitCaptured = $false
+    foreach ($component in $pinComponents) {
+        $runtimeDir = Join-Path $AppDir ([string]$component.staged_path)
+        if (-not (Test-Path -LiteralPath $runtimeDir -PathType Container)) { continue }
+        $record = [ordered]@{
+            id                 = [string]$component.id
+            directory          = $runtimeDir
+            executablePresent  = $true
+            toolNames          = @($component.tools | ForEach-Object { [string]$_.name })
+            modelFileCount     = 0
+            catalogRowCount    = 0
+            missingTensorCount = 0
+            pinnedLine         = ([string]$component.reported_version).Trim()
+            reportedLine       = ''
+            error              = ''
+        }
+        foreach ($tool in @($component.tools)) {
+            if (-not (Test-Path -LiteralPath (Join-Path $runtimeDir ([string]$tool.name)) -PathType Leaf)) {
+                $record.executablePresent = $false
+            }
+        }
+        $modelDir = Join-Path $runtimeDir ([string]$component.model.directory)
+        if (Test-Path -LiteralPath $modelDir) {
+            $record.modelFileCount = @(Get-ChildItem -LiteralPath $modelDir -File -Recurse).Count
+        }
+        $catalogPath = Join-Path $runtimeDir ([string]$component.catalog.name)
+        if (Test-Path -LiteralPath $catalogPath) {
+            foreach ($line in [System.IO.File]::ReadAllLines($catalogPath, [System.Text.Encoding]::UTF8)) {
+                if ([string]::IsNullOrWhiteSpace($line)) { continue }
+                $row = $line | ConvertFrom-Json
+                if ([string]::IsNullOrEmpty([string]$row.voice_id)) { continue }
+                $record.catalogRowCount++
+                $tensor = Join-Path $runtimeDir ([string]$row.filename)
+                if (-not (Test-Path -LiteralPath $tensor -PathType Leaf)) { $record.missingTensorCount++ }
+            }
+        }
+        if (-not $record.executablePresent) {
+            $record.error = "the staged component '$($record.id)' does not hold every pinned tool"
+        } else {
+            foreach ($tool in @($component.tools)) {
+                $toolPath = Join-Path $runtimeDir ([string]$tool.name)
+                $probe = Invoke-SmokeBoundedTool -FilePath $toolPath -ArgumentList @('--version') `
+                    -WorkingDirectory $runtimeDir -DeadlineSeconds 30
+                if (-not $exitCaptured) {
+                    $result.exitCode = [int]$probe.exitCode
+                    $exitCaptured = $true
+                }
+                $lines = @(([string]$probe.stdout) -split "`r?`n" | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+                $toolLine = if ($lines.Count -gt 0) { ([string]$lines[0]).Trim() } else { '' }
+                if (-not $record.reportedLine) { $record.reportedLine = $toolLine }
+                if ($probe.error) {
+                    $record.error = [string]$probe.error
+                } elseif (-not $record.error -and $toolLine -ne $record.pinnedLine) {
+                    $record.error = "the staged $($tool.name) reported '$toolLine', the pin records '$($record.pinnedLine)'"
+                }
+            }
+        }
+        $evidence.Add($record)
+    }
+    if ($evidence.Count -eq 0) {
+        $firstStagedPath = if ($pinComponents.Count -gt 0) { [string]$pinComponents[0].staged_path } else { '(none)' }
+        $result.error = "no pinned Phonon component is staged under $AppDir; the pin's first staged path is '$firstStagedPath'"
+        return $result
+    }
+    $primary = $evidence[0]
+    $result.executablePresent = [bool]$primary.executablePresent
+    $result.modelFileCount = [int]$primary.modelFileCount
+    $result.catalogRowCount = [int]$primary.catalogRowCount
+    $result.missingTensorCount = [int]$primary.missingTensorCount
+    $result.pinnedLine = [string]$primary.pinnedLine
+    $result.reportedLine = [string]$primary.reportedLine
+    $result.error = [string]$primary.error
+    $result.components = @($evidence)
     return $result
 }
 
@@ -103,10 +156,16 @@ function Get-SmokeChildObservation {
     # One sample of the children an application copy owns right now. A sampled pid is recorded
     # once per run, because a short-lived child would otherwise be lost between two samples. The
     # scheduling class and the affinity are read through this process's own handles, not the
-    # child's, so an inherited class cannot pass for an applied one.
-    param([Parameter(Mandatory)] [string]$AppDir, [Parameter(Mandatory)] [hashtable]$Seen)
+    # child's, so an inherited class cannot pass for an applied one. The caller supplies the
+    # pinned tool names, so every staged runtime tool is sampled as the verdict's ptts role.
+    param(
+        [Parameter(Mandatory)] [string]$AppDir,
+        [Parameter(Mandatory)] [hashtable]$Seen,
+        [Parameter(Mandatory)] [string[]]$PhononToolNames
+    )
     $prefix = $AppDir.TrimEnd('\').ToLowerInvariant()
-    foreach ($process in @(Get-Process -Name 'ptts', 'ffmpeg', 'python' -ErrorAction SilentlyContinue)) {
+    $processNames = @($PhononToolNames) + @('ffmpeg', 'python')
+    foreach ($process in @(Get-Process -Name $processNames -ErrorAction SilentlyContinue)) {
         $pidValue = 0
         try { $pidValue = [int]$process.Id } catch { continue }
         if ($pidValue -le 0 -or $Seen.ContainsKey($pidValue)) { continue }
@@ -115,11 +174,13 @@ function Get-SmokeChildObservation {
         if ([string]::IsNullOrEmpty($executable)) { continue }
         $lowerExecutable = $executable.ToLowerInvariant()
         if (-not $lowerExecutable.StartsWith($prefix)) { continue }
+        $role = [string]$process.ProcessName
+        if ($PhononToolNames -contains $role) { $role = 'ptts' }
         $observation = [ordered]@{
             pid           = $pidValue
             name          = [string]$process.ProcessName
             executable    = $executable
-            role          = [string]$process.ProcessName
+            role          = $role
             priorityClass = ''
             affinityMask  = [long]0
         }

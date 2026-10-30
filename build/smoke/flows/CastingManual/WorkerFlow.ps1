@@ -152,8 +152,10 @@ function Invoke-CastingManualWorkerFlow {
     # other role, so the cast cannot read ready until they hold theirs.
     $fallbackFemaleId = 'CastingRoleRow:fallback-female'
     $fallbackMaleId = 'CastingRoleRow:fallback-male'
-    $fallbackFemaleVoiceId = Get-PhononFallbackVoiceId -AppDir $job.AppDir -Gender 'female'
-    $fallbackMaleVoiceId = Get-PhononFallbackVoiceId -AppDir $job.AppDir -Gender 'male'
+    $fallbackFemaleVoiceId = Get-PhononFallbackVoiceId -AppDir $job.AppDir `
+        -ManifestPath (Join-Path $worker.Repo 'build/phonon-manifest.json') -Gender 'female'
+    $fallbackMaleVoiceId = Get-PhononFallbackVoiceId -AppDir $job.AppDir `
+        -ManifestPath (Join-Path $worker.Repo 'build/phonon-manifest.json') -Gender 'male'
     Select-RoleRow $mainHwnd $fallbackFemaleId
     Wait-PickerTitle $mainHwnd 'Edge fallback female' | Out-Null
     Invoke-CastingRowSelect $mainHwnd $fallbackFemaleVoiceId

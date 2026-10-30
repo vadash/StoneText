@@ -331,6 +331,7 @@ foreach ($scenario in $scenarios) {
         PublishDir        = $PublishDir
         EvidenceDirectory = $evidenceDir
         SmokeTemp         = $smokeTemp
+        Repo              = $repo
         Driver            = $driver
     }
     foreach ($methodName in $script:smokeMethodTable.Keys) {
