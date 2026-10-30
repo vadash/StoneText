@@ -5,6 +5,7 @@ public sealed record AppConfig(
     string DataRoot,
     int EdgeConcurrency,
     int PhononConcurrency,
+    PhononDevice PhononDevice,
     int ExportConcurrency,
     int ExportBitrateBps,
     int ExportCompressionLevel);

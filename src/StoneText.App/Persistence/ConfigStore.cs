@@ -51,11 +51,12 @@ public static class ConfigStore
             string dataRoot = RequireDataRoot(root, path);
             int edgeConcurrency = RequireInteger(root, path, "edge", "concurrency", 1, int.MaxValue);
             int phononConcurrency = RequireInteger(root, path, "phonon", "concurrency", 1, int.MaxValue);
+            PhononDevice phononDevice = RequirePhononDevice(root, path);
             int exportConcurrency = RequireInteger(root, path, "export", "concurrency", 1, int.MaxValue);
             int bitrate = RequireInteger(root, path, "export", "bitrate_bps", 500, 256_000);
             int compression = RequireInteger(root, path, "export", "compression_level", 0, 10);
 
-            return new AppConfig(dataRoot, edgeConcurrency, phononConcurrency, exportConcurrency, bitrate, compression);
+            return new AppConfig(dataRoot, edgeConcurrency, phononConcurrency, phononDevice, exportConcurrency, bitrate, compression);
         }
     }
 
@@ -63,8 +64,8 @@ public static class ConfigStore
     {
         if (!root.TryGetProperty("schema_version", out JsonElement value))
             throw new BootstrapFailedException($"{path}: schema_version is required.");
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int version) || version != 2)
-            throw new BootstrapFailedException($"{path}: schema_version must be 2.");
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int version) || version != 3)
+            throw new BootstrapFailedException($"{path}: schema_version must be 3.");
     }
 
     private static string RequireDataRoot(JsonElement root, string path)
@@ -83,6 +84,25 @@ public static class ConfigStore
 
         static BootstrapFailedException FailDataRoot(string path) =>
             new($"{path}: data_root is not set. Set data_root to an existing folder and restart.");
+    }
+
+    private static PhononDevice RequirePhononDevice(JsonElement root, string path)
+    {
+        // Load reads phonon.concurrency first, so the section exists and is an object here.
+        JsonElement section = root.GetProperty("phonon");
+        string? raw = section.TryGetProperty("device", out JsonElement value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
+        if (raw is null)
+            throw new BootstrapFailedException(
+                $"{path}: phonon.device is not set. Set phonon.device to 'cpu' or 'cuda' and restart.");
+
+        return raw switch
+        {
+            "cpu" => PhononDevice.Cpu,
+            "cuda" => PhononDevice.Cuda,
+            _ => throw new BootstrapFailedException($"{path}: phonon.device must be 'cpu' or 'cuda', not '{raw}'."),
+        };
     }
 
     private static int RequireInteger(JsonElement root, string path, string section, string field, int minimum, int maximum)

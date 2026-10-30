@@ -64,12 +64,36 @@ public sealed class BootstrapProcessTests : IDisposable
     [Fact]
     public async Task Wrong_schema_version_is_rejected_by_field()
     {
-        BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(CreateDataRoot("schema")).Replace("\"schema_version\": 2", "\"schema_version\": 1", StringComparison.Ordinal));
+        BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(CreateDataRoot("schema")).Replace("\"schema_version\": 3", "\"schema_version\": 1", StringComparison.Ordinal));
 
         await AssertBootstrapFailsAsync(
             null,
             message => Assert.Contains("schema_version", message, StringComparison.Ordinal),
             message => Assert.Contains(AppContext.BaseDirectory, message, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Missing_phonon_device_is_rejected_by_field()
+    {
+        BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(CreateDataRoot("phonon-device-missing"))
+            .Replace(", \"device\": \"cpu\"", "", StringComparison.Ordinal));
+
+        await AssertBootstrapFailsAsync(
+            null,
+            message => Assert.Contains("phonon.device", message, StringComparison.Ordinal),
+            message => Assert.Contains(AppContext.BaseDirectory, message, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Unknown_phonon_device_is_rejected_by_field()
+    {
+        BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(CreateDataRoot("phonon-device-unknown"))
+            .Replace("\"device\": \"cpu\"", "\"device\": \"vulkan\"", StringComparison.Ordinal));
+
+        await AssertBootstrapFailsAsync(
+            null,
+            message => Assert.Contains("phonon.device", message, StringComparison.Ordinal),
+            message => Assert.Contains("vulkan", message, StringComparison.Ordinal));
     }
 
     [Fact]

@@ -35,10 +35,10 @@ function Write-AppConfig {
     param([string]$AppDir, [string]$DataRoot)
     @"
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "data_root": "$($DataRoot.Replace('\', '/'))",
   "edge": { "concurrency": 2 },
-  "phonon": { "concurrency": 4 },
+  "phonon": { "concurrency": 4, "device": "cpu" },
   "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }
 }
 "@ | Set-Content -Path (Join-Path $AppDir 'config.json') -Encoding UTF8
