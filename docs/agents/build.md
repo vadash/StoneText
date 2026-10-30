@@ -24,7 +24,7 @@ Run every one from the repository root, under `pwsh` (PowerShell 7.4 or later). 
 
 Only `-Mode Publish` produces a release, and its last line prints the exe path. Both modes require a .NET 10 SDK at or above 10.0.303, and `global.json` selects it. Publish refuses a version outside that range by name.
 
-Release staging hard-links the immutable worker assets and copies the rest, as [ADR-0009](../adr/0009-hardlink-staging.md) decides.
+Release staging hard-links the immutable worker assets and copies the rest, as [ADR-0009](../adr/0009-hardlink-staging.md) decides. Each worker runtime's packages link from its `.work/cache/vendor/<runtime>` tree, which a rebuild replaces whole by one move from `.work/scratch`; the release links from the staged bundle.
 
 `Invoke-Checks -Mode Verify` calls `Invoke-Build.ps1 -AppOnly` for its build step, so one script owns every download and the gate never re-implements one. The first run on a cold `.work/cache` downloads the pinned Python, model, wheel and toolset assets; later runs stage only what changed, and an already staged worker bundle is reused until `-ForceResolve` asks otherwise.
 
@@ -55,9 +55,11 @@ Every child starts through `build/core/ProcessRunner.ps1` with a finite positive
 
 ## Adding a self-test
 
-`Invoke-Checks.ps1 -Mode Verify` runs ten named checks before the build: the process-tree runner, build clear, build harness, evidence recorder, the verdict suite and its self-test, the smoke flow parts self-test, the bundle manifest, the worker manifest's spaCy pin, and the containment probe.
+`Invoke-Checks.ps1 -Mode Verify` runs twelve named checks before the build: the process-tree runner, build clear, build harness, evidence recorder, the verdict suite and its self-test, the smoke flow parts self-test, the bundle manifest, the Phonon bundle, the worker manifest's spaCy pin, the containment probe, and the hard-link self-test.
 
-An eleventh runs after the PSSA import rather than with the others, because the formatter and the linter both resolve their rules from the pin: `Invoke-HookSelfTest` proves the pre-commit gate's rejections — an unformatted file, a stray byte-order mark, a lint finding, an oversized staged blob, and a partially staged file whose unstaged half must survive.
+One more runs after the PSSA import rather than with the others, because the formatter and the linter both resolve their rules from the pin: `Invoke-HookSelfTest` proves the pre-commit gate's rejections — an unformatted file, a stray byte-order mark, a lint finding, an oversized staged blob, and a partially staged file whose unstaged half must survive.
+
+`-Mode Publish` runs the hard-link self-test before the first staging step, so the mode that links the worker assets into the release proves the rule each link depends on; Verify runs the same `Invoke-HardLinkSelfTest` with the named checks before the build.
 
 A new guard belongs in that block: write `Invoke-<Thing>SelfTest` in its module, call it beside the others, and prove the rejection that guard exists to make, one per defect class. A guard that only re-states what the production path already refuses on every run is not a self-test; delete it.
 

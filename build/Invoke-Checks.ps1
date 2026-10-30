@@ -86,6 +86,8 @@ if ($Mode -ne 'Publish') {
 }
 
 if ($Mode -eq 'Publish') {
+    # The rule every staged link depends on, proven before the first link into the release.
+    Invoke-Step 'hardlink-selftest' { Invoke-HardLinkSelfTest -TempDir $paths.Temp }
     $release = Join-Path $repo $manifest.output
     Invoke-ToolStep -Name 'publish' -FilePath 'dotnet' -ArgumentList @(
         'publish', (Join-Path $repo 'src/StoneText.App'),
