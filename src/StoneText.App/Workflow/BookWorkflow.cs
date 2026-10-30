@@ -163,7 +163,7 @@ public sealed partial class BookWorkflow
             ?? (() => new BundledOpusPartEncoder(FfmpegTools.Resolve(AppContext.BaseDirectory)));
         _identitySource = identitySource
             ?? (participating => SynthesisIdentity.Capture(CatalogRevisions(), _providers, participating));
-        _state = new BookState(_workspace, IdleStatus(), ReadCastCore);
+        _state = new BookState(IdleStatus(), ReadCastCore);
         RefreshRecoveryOffers();
     }
 
@@ -200,7 +200,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     internal BookSnapshot SetChapterIncluded(Chapter chapter, bool included)
     {
-        RequireConversionUnlocked("Changing chapter inclusion");
+        _state.RequireUnlocked("Changing chapter inclusion");
         return _state.Update(facts =>
         {
             Chapter live = RequireChapter(facts, chapter);
@@ -213,48 +213,28 @@ public sealed partial class BookWorkflow
         facts.Import?.Chapters.FirstOrDefault(candidate => ReferenceEquals(candidate, chapter))
         ?? throw new ArgumentException($"Not a chapter of the imported book: {chapter.SourceHref}.", nameof(chapter));
 
-    /// <summary>Starts the single-flight analysis run owned by the workspace.</summary>
-    internal ConversionWorkspace.RunScope BeginAnalysisRun() => _workspace.BeginAnalysisRun();
+    /// <summary>Starts the single-flight analysis run owned by the book state.</summary>
+    internal BookState.RunScope BeginAnalysisRun() => _state.BeginAnalysisRun();
 
     /// <summary>Graceful-first cancellation of the running analysis; a no-op when idle.</summary>
-    public void CancelAnalysis() => _workspace.CancelAnalysis();
+    public void CancelAnalysis() => _state.CancelAnalysis();
 
     /// <summary>Raised on the run-settling thread once a started analysis has fully settled.</summary>
     public event Action? AnalysisSettled
     {
-        add => _workspace.AnalysisSettled += value;
-        remove => _workspace.AnalysisSettled -= value;
+        add => _state.AnalysisSettled += value;
+        remove => _state.AnalysisSettled -= value;
     }
 
     /// <summary>Raised on the settling thread once a started conversion has fully settled.</summary>
     public event Action? ConversionSettled
     {
-        add => _workspace.ConversionSettled += value;
-        remove => _workspace.ConversionSettled -= value;
+        add => _state.ConversionSettled += value;
+        remove => _state.ConversionSettled -= value;
     }
 
     /// <summary>Graceful-first cancellation of the running conversion; a no-op when idle.</summary>
-    public void CancelConversion() => _workspace.CancelConversion();
-
-    /// <summary>
-    /// The checkpoint freezes the book: from the moment a conversion attempt starts, no import,
-    /// analysis, review, casting, or catalog change may alter what the attempt plans and
-    /// synthesizes. A checkpoint that never lands leaves the state untouched and unlocked.
-    /// </summary>
-    private void RequireConversionUnlocked(string operation)
-    {
-        (BookLock? locked, bool checkpointed) = _state.ReadLock();
-        if (checkpointed || locked is BookLock.InFlight)
-        {
-            throw new InvalidOperationException(
-                $"{operation} is not available while a conversion exists or is starting; the book and its cast are frozen.");
-        }
-        if (locked is BookLock.Unfinished)
-        {
-            throw new InvalidOperationException(
-                $"{operation} is not available while an unfinished conversion exists; resume it or discard its working data first.");
-        }
-    }
+    public void CancelConversion() => _state.CancelConversion();
 }
 
 /// <summary>The analysis seam the workflow drives; the production run targets the bundled worker.</summary>

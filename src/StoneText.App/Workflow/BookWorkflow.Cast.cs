@@ -67,7 +67,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     public void AssignVoice(CastRole role, VoiceReference voice)
     {
-        RequireConversionUnlocked("Assigning a voice");
+        _state.RequireUnlocked("Assigning a voice");
         _state.Update(facts =>
         {
             CastSnapshot snapshot = ReadCastCore(facts);
@@ -102,7 +102,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     public AutoCastResult AutoCast(AccentSelection accents)
     {
-        RequireConversionUnlocked("Running automatic casting");
+        _state.RequireUnlocked("Running automatic casting");
         return _state.Update(facts =>
         {
             AnalysisResult analysis = RequireAnalysisForCasting(facts, nameof(accents));
@@ -122,7 +122,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     public AutoCastResult RecastAutomatic(AccentSelection accents)
     {
-        RequireConversionUnlocked("Re-running automatic casting");
+        _state.RequireUnlocked("Re-running automatic casting");
         return _state.Update(facts =>
         {
             AnalysisResult analysis = RequireAnalysisForCasting(facts, nameof(accents));
@@ -224,7 +224,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     internal void ForceAssignment(CastRole role, VoiceReference voice)
     {
-        RequireConversionUnlocked("Forcing an assignment");
+        _state.RequireUnlocked("Forcing an assignment");
         _state.Update(facts =>
         {
             RequireRole(facts, role);

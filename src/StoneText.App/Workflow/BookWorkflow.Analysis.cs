@@ -90,7 +90,7 @@ public sealed partial class BookWorkflow
 
     public ImportResult Import(string epubPath)
     {
-        RequireConversionUnlocked("Import");
+        _state.RequireUnlocked("Import");
         if (!File.Exists(epubPath))
             throw new ImportFailedException($"EPUB file not found: {epubPath}");
 
@@ -104,8 +104,8 @@ public sealed partial class BookWorkflow
         IReadOnlyList<Chapter> chapters = EpubImporter.Import(epubPath, tree.Extraction);
         string sourceSha256 = AtomicFile.Sha256HexOfFile(epubPath);
         var result = new ImportResult(conversionId, originalFileName, stem, tree, chapters, sourceSha256);
-        // Analysis belongs to one conversion: a fresh import drops the previous result; the
-        // workspace resets the attempt gate when the fresh work tree is created.
+        // Analysis belongs to one conversion: a fresh import drops the previous result and reopens
+        // the single analysis attempt in the same write.
         // The cast belongs to one conversion too: choices, roles, the held catalog, and the
         // automatic-casting notes reset with the analysis state they were built from. One write
         // under the book state's gate, so a screen never renders the old roles against a cleared
@@ -114,6 +114,7 @@ public sealed partial class BookWorkflow
         {
             facts.Import = result;
             facts.Analysis = null;
+            facts.AnalysisAttempted = false;
             facts.Catalog = null;
             facts.CatalogRevisions.Clear();
             facts.Assignments.Clear();
@@ -136,19 +137,15 @@ public sealed partial class BookWorkflow
         IProgress<WorkerProtocol.AnalysisProgress>? progress = null,
         CancellationToken cancellationToken = default)
     {
-        RequireConversionUnlocked("Analysis");
+        _state.RequireUnlocked("Analysis");
         BookSnapshot book = ReadSnapshot();
         ImportResult import = book.Import
             ?? throw new AnalysisFailedException("Nothing to analyze: import an EPUB first.", AnalysisFailureKind.WorkerReported);
-        _workspace.EnsureAttemptAllowed(import.ConversionId, book.Analysis is not null);
+        _state.ClaimAnalysisAttempt(import.ConversionId, book.Analysis is not null);
         IReadOnlyList<Chapter> included = book.IncludedChapters;
         if (included.Count == 0)
-        {
-            _workspace.MarkAttempted();
             throw new AnalysisFailedException("Nothing to analyze: no chapter is included.", AnalysisFailureKind.WorkerReported);
-        }
 
-        _workspace.MarkAttempted();
         AnalysisJob job = WorkerAssets.CreateJob(import, included);
         AnalysisResult result = _analyzeRun(job, cancellationToken, progress);
         // The roles and the assignments they are keyed against publish together: the analysis's
@@ -168,7 +165,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     public AnalysisResult RenameCharacter(string characterId, string displayName)
     {
-        RequireConversionUnlocked("Renaming a character");
+        _state.RequireUnlocked("Renaming a character");
         return _state.Update(facts =>
         {
             CharacterReview character = RequireCharacter(facts, characterId);
@@ -193,7 +190,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     public AnalysisResult MergeCharacters(params string[]? characterIds)
     {
-        RequireConversionUnlocked("Merging characters");
+        _state.RequireUnlocked("Merging characters");
         return _state.Update(facts => MergeCharactersCore(facts, characterIds));
     }
 
@@ -258,7 +255,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     public AnalysisResult SetCastingPreference(string characterId, CastingPreference? preference)
     {
-        RequireConversionUnlocked("Changing a casting preference");
+        _state.RequireUnlocked("Changing a casting preference");
         return _state.Update(facts =>
         {
             CharacterReview character = RequireCharacter(facts, characterId);
@@ -281,7 +278,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     public CatalogRead RefreshCatalog(CancellationToken cancellation)
     {
-        RequireConversionUnlocked("Refreshing the voice catalog");
+        _state.RequireUnlocked("Refreshing the voice catalog");
         return RefreshCatalogCore(cancellation);
     }
 }

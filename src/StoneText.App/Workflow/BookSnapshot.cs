@@ -48,8 +48,8 @@ internal sealed record BookSnapshot(
     public BookLock? Lock => LockOf(ConversionCheckpointed, ConversionInFlight, Unfinished);
 
     /// <summary>
-    /// The lock precedence itself, shared with the gate's cheap read: a caller that has the three
-    /// facts without a whole snapshot still names the same lock.
+    /// The lock precedence itself: a caller that has the three facts without a whole snapshot still
+    /// names the same lock.
     /// </summary>
     internal static BookLock? LockOf(bool checkpointed, bool inFlight, ConversionRecoveryOffer? unfinished) =>
         inFlight

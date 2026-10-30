@@ -43,7 +43,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     public async Task StartConversionAsync(CancellationToken cancellation, IProgress<ConversionProgress>? progress = null)
     {
-        RequireConversionUnlocked("Starting a conversion");
+        _state.RequireUnlocked("Starting a conversion");
         // One read gives the attempt its whole starting state: the import it plans from, the
         // analysis its roles come from, and the cast it freezes, so the checkpoint can never pair
         // a role list with an assignment or readiness answer from another state of the book.
@@ -63,7 +63,7 @@ public sealed partial class BookWorkflow
         if (_providers.Providers.Count == 0)
             throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
 
-        ConversionWorkspace.RunScope scope = _workspace.BeginConversionRun();
+        BookState.RunScope scope = _state.BeginConversionRun();
         try
         {
             // A token cancelled before the checkpoint leaves no durable state at all, so the
@@ -187,7 +187,7 @@ public sealed partial class BookWorkflow
     public async Task ResumeConversionAsync(
         CancellationToken cancellation, IProgress<ConversionProgress>? progress = null)
     {
-        if (_workspace.IsConversionInFlight)
+        if (ReadSnapshot().ConversionInFlight)
         {
             throw new InvalidOperationException(
                 "A conversion run is already active; one conversion may run at a time.");
@@ -207,7 +207,7 @@ public sealed partial class BookWorkflow
         if (_providers.Providers.Count == 0)
             throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
 
-        ConversionWorkspace.RunScope scope = _workspace.BeginConversionRun();
+        BookState.RunScope scope = _state.BeginConversionRun();
         try
         {
             cancellation.ThrowIfCancellationRequested();
@@ -338,7 +338,7 @@ public sealed partial class BookWorkflow
         UnfinishedConversion work, CancellationToken cancellation, IProgress<ConversionProgress>? progress)
     {
         cancellation.ThrowIfCancellationRequested();
-        ConversionWorkspace.RunScope scope = _workspace.BeginConversionRun();
+        BookState.RunScope scope = _state.BeginConversionRun();
         try
         {
             _state.Update(facts =>

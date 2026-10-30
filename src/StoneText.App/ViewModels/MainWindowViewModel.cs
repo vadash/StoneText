@@ -5,7 +5,6 @@ using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
-using StoneText.App.Workspace;
 
 namespace StoneText.App.ViewModels;
 
@@ -21,7 +20,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private readonly BookWorkflow _workflow;
     private readonly Action<Action> _marshal;
     private bool _importing;
-    private ConversionWorkspace.RunScope? _analysisRun;
+    private BookState.RunScope? _analysisRun;
 
     public MainWindowViewModel(BookWorkflow workflow, TtsProviderRegistry providers, Action<Action> marshal)
     {

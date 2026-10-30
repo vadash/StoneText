@@ -2,7 +2,6 @@ using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Speech;
-using StoneText.App.Workspace;
 
 namespace StoneText.App.Workflow;
 
@@ -10,28 +9,36 @@ namespace StoneText.App.Workflow;
 /// Owns the live book's mutable facts and the one gate over them. One gate covers the whole live
 /// book: the import, the analysis (or the restored snapshot characters), the assignments, the
 /// casting notes, the accent selection, the catalog the readiness gate reads, the conversion status
-/// with its checkpoint flag, and the unfinished conversion offered on disk. Writers hold it across
-/// a whole clear, restore, or plan application, so a concurrent reader never observes a
-/// half-cleared book: a role list that no longer matches the assignments and readiness that come
-/// with it. Readers take one <see cref="BookSnapshot"/> under this gate instead of re-reading per
-/// fact, so it can never pair a fact from one state of the book with a fact from another. A
-/// conversion settles on whichever thread completed it and clears the book from there, so this
-/// gate is the only thing that makes a screen's view of the book coherent.
+/// with its checkpoint flag, the unfinished conversion offered on disk, the single analysis
+/// attempt, and the two single-flight run scopes. Writers hold it across a whole clear, restore, or
+/// plan application, so a concurrent reader never observes a half-cleared book: a role list that no
+/// longer matches the assignments and readiness that come with it. Readers take one
+/// <see cref="BookSnapshot"/> under this gate instead of re-reading per fact, so it can never pair a
+/// fact from one state of the book with a fact from another. A conversion settles on whichever
+/// thread completed it and clears the book from there, so this gate is the only thing that makes a
+/// screen's view of the book coherent.
+/// The freeze is one predicate: a written checkpoint, a conversion run in flight, or an unfinished
+/// offer on disk refuses every book mutation, while the run's own status writes and the offer
+/// publication stay writable so the run can settle. <see cref="RequireUnlocked"/> is that
+/// predicate's guard.
 /// </summary>
 internal sealed class BookState
 {
     private readonly object _gate = new();
-    private readonly ConversionWorkspace _workspace;
     private readonly Func<BookFacts, CastSnapshot> _readCast;
     private readonly BookFacts _facts;
 
-    internal BookState(
-        ConversionWorkspace workspace, ConversionStatus initialStatus, Func<BookFacts, CastSnapshot> readCast)
+    internal BookState(ConversionStatus initialStatus, Func<BookFacts, CastSnapshot> readCast)
     {
-        _workspace = workspace;
         _readCast = readCast;
         _facts = new BookFacts { ConversionStatus = initialStatus };
     }
+
+    /// <summary>Raised on the disposing thread once a started analysis run has fully settled.</summary>
+    internal event Action? AnalysisSettled;
+
+    /// <summary>Raised on the disposing thread once a started conversion run has fully settled.</summary>
+    internal event Action? ConversionSettled;
 
     /// <summary>
     /// One consistent read of the whole live book, taken under the gate: every screen takes one of
@@ -75,27 +82,121 @@ internal sealed class BookState
             return _facts.UnfinishedWork;
     }
 
-    /// <summary>
-    /// The freeze facts, read under the gate without deriving the cast. The freeze guard runs before
-    /// every mutation, so it must not pay the catalog scans and allocations a whole snapshot costs.
-    /// The lock alone cannot decide the refusal: an offered unfinished conversion outranks the
-    /// checkpoint in the snapshot's precedence, yet a written checkpoint still freezes the book, so
-    /// the guard needs that fact beside it.
-    /// </summary>
-    internal (BookLock? Lock, bool Checkpointed) ReadLock()
-    {
-        lock (_gate)
-            return (
-                BookSnapshot.LockOf(
-                    _facts.ConversionStarted, _workspace.IsConversionInFlight, _facts.UnfinishedOffer),
-                _facts.ConversionStarted);
-    }
-
     /// <summary>The live conversion status, read under the gate.</summary>
     internal ConversionStatus ReadStatus()
     {
         lock (_gate)
             return _facts.ConversionStatus;
+    }
+
+    /// <summary>
+    /// The freeze guard every book mutation calls: a written checkpoint or a conversion run in
+    /// flight refuses the operation as frozen, and an offered unfinished conversion refuses it until
+    /// that offer is resumed or discarded. The run's own status writes and the offer publication do
+    /// not pass through here, because a frozen run must still settle.
+    /// </summary>
+    internal void RequireUnlocked(string operation)
+    {
+        lock (_gate)
+        {
+            if (_facts.ConversionStarted || _facts.ConversionRun is not null)
+            {
+                throw new InvalidOperationException(
+                    $"{operation} is not available while a conversion exists or is starting; the book and its cast are frozen.");
+            }
+            if (_facts.UnfinishedOffer is not null)
+            {
+                throw new InvalidOperationException(
+                    $"{operation} is not available while an unfinished conversion exists; resume it or discard its working data first.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Claims this conversion's single analysis attempt under the gate. A second claim throws, and
+    /// the message branches on whether the attempt left a committed result, so the backstop behind
+    /// the disabled Analyze command never calls a completed analysis unclean.
+    /// </summary>
+    internal void ClaimAnalysisAttempt(string conversionId, bool hasCommittedResult)
+    {
+        lock (_gate)
+        {
+            if (!_facts.AnalysisAttempted)
+            {
+                _facts.AnalysisAttempted = true;
+                return;
+            }
+            string outcome = hasCommittedResult
+                ? "completed; its review stays until a fresh import"
+                : "did not complete cleanly";
+            throw new AnalysisFailedException(
+                $"Analysis already ran for conversion {conversionId} and {outcome}; import again for a fresh conversion identity.",
+                AnalysisFailureKind.WorkerReported);
+        }
+    }
+
+    /// <summary>
+    /// Starts the single-flight analysis run. Exactly one run may be active at a time; a second
+    /// begin while one is in flight is a caller bug and throws.
+    /// </summary>
+    internal RunScope BeginAnalysisRun()
+    {
+        lock (_gate)
+        {
+            if (_facts.AnalysisRun is not null)
+                throw new InvalidOperationException("An analysis run is already active; one analysis may run at a time.");
+            var run = new RunScope(EndAnalysisRun);
+            _facts.AnalysisRun = run;
+            return run;
+        }
+    }
+
+    /// <summary>Graceful-first cancellation of the active analysis run; a no-op when idle.</summary>
+    internal void CancelAnalysis()
+    {
+        RunScope? run;
+        lock (_gate)
+            run = _facts.AnalysisRun;
+        run?.Cancel();
+    }
+
+    /// <summary>
+    /// Starts the single-flight conversion run. Exactly one run may be active at a time; a second
+    /// begin while one is in flight is a caller bug and throws.
+    /// </summary>
+    internal RunScope BeginConversionRun()
+    {
+        lock (_gate)
+        {
+            if (_facts.ConversionRun is not null)
+                throw new InvalidOperationException("A conversion run is already active; one conversion may run at a time.");
+            var run = new RunScope(EndConversionRun);
+            _facts.ConversionRun = run;
+            return run;
+        }
+    }
+
+    /// <summary>Graceful-first cancellation of the active conversion run; a no-op when idle.</summary>
+    internal void CancelConversion()
+    {
+        RunScope? run;
+        lock (_gate)
+            run = _facts.ConversionRun;
+        run?.Cancel();
+    }
+
+    private void EndAnalysisRun()
+    {
+        lock (_gate)
+            _facts.AnalysisRun = null;
+        AnalysisSettled?.Invoke();
+    }
+
+    private void EndConversionRun()
+    {
+        lock (_gate)
+            _facts.ConversionRun = null;
+        ConversionSettled?.Invoke();
     }
 
     private BookSnapshot SnapshotCore() => new(
@@ -105,16 +206,48 @@ internal sealed class BookState
         _readCast(_facts),
         _facts.ConversionStatus,
         _facts.ConversionStarted,
-        _workspace.IsConversionInFlight,
+        _facts.ConversionRun is not null,
         _facts.UnfinishedOffer,
-        _workspace.AnalysisAttempted,
-        _workspace.IsAnalysisInFlight);
+        _facts.AnalysisAttempted,
+        _facts.AnalysisRun is not null);
+
+    /// <summary>
+    /// One active run: a scope-owned cancellation source plus the exactly-once settle handshake.
+    /// Dispose ends the run once, clears its fact under the gate, raises the owning settled event
+    /// on this thread, and disposes the cancellation source.
+    /// </summary>
+    internal sealed class RunScope : IDisposable
+    {
+        private readonly Action _onSettled;
+        private readonly CancellationTokenSource _cancellation = new();
+        private bool _disposed;
+
+        internal RunScope(Action onSettled)
+        {
+            _onSettled = onSettled;
+        }
+
+        public CancellationToken Token => _cancellation.Token;
+
+        public bool IsCancellationRequested => _cancellation.IsCancellationRequested;
+
+        public void Cancel() => _cancellation.Cancel();
+
+        public void Dispose()
+        {
+            if (_disposed)
+                return;
+            _disposed = true;
+            _onSettled();
+            _cancellation.Dispose();
+        }
+    }
 }
 
 /// <summary>
 /// The mutable facts the one book gate guards. Only the import, the analysis, the catalog, the
-/// cast, the conversion status, and the unfinished conversion live here; the injected services stay
-/// on the workflow.
+/// cast, the conversion status, the unfinished conversion, the single analysis attempt, and the two
+/// run scopes live here; the injected services stay on the workflow.
 /// </summary>
 internal sealed class BookFacts
 {
@@ -149,6 +282,16 @@ internal sealed class BookFacts
     // True once the run's synthesis task has settled, whichever way it settled; export reports
     // read it to tell a still-synthesizing export from a draining one. Written by the run alone.
     internal bool ConversionSynthesisSettled;
+
+    // True once this conversion's single analysis attempt has started. Success, failure, and
+    // cancellation all keep it true until a fresh import resets it, so the UI gates the Analyze
+    // command on the same truth the workflow enforces.
+    internal bool AnalysisAttempted;
+
+    // The two single-flight run scopes, present strictly between a Begin call and the scope's
+    // Dispose. Guarded by the gate; the snapshot publishes their presence.
+    internal BookState.RunScope? AnalysisRun;
+    internal BookState.RunScope? ConversionRun;
 
     // The unfinished conversion currently offered, and the durable record behind it, which the
     // resume path needs for its work tree and snapshot pair. Discovery runs at construction and

@@ -251,4 +251,35 @@ public sealed partial class AnalysisWorkflowTests
         Assert.Contains("cancelled", visible ?? "", StringComparison.OrdinalIgnoreCase);
         Assert.Empty(model.ReviewRows);
     }
+
+    [Fact]
+    public void A_completed_analysis_refuses_a_second_attempt_until_a_fresh_import_reopens_it()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-single-attempt");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        // Two imports need two conversion identities: the work tree of a spent identity is never
+        // adopted by the next import.
+        string[] conversionIds = ["00000000-0000-0000-0000-0000000000a1", "00000000-0000-0000-0000-0000000000a2"];
+        int imports = 0;
+        var workflow = new BookWorkflow(
+            dataRoot,
+            () => conversionIds[imports++],
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
+        workflow.Import(epub);
+        workflow.SetChapterIncluded(workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        workflow.Analyze();
+        Assert.True(workflow.ReadSnapshot().AnalysisAttempted);
+
+        AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
+
+        Assert.Contains(
+            "completed; its review stays until a fresh import", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("import again for a fresh conversion identity.", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
+
+        workflow.Import(epub);
+        Assert.False(workflow.ReadSnapshot().AnalysisAttempted);
+    }
 }
