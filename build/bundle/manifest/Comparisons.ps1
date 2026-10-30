@@ -294,9 +294,12 @@ function Assert-BundleApp {
 
     $sdk = $Manifest.sdk
     if ($null -eq $sdk) { throw 'the bundle manifest records no SDK identity.' }
-    if ([string]$sdk.pinned -ne [string]$sdk.observed) {
-        throw "the bundle was produced with SDK $($sdk.observed), build/publish.json pins $($sdk.pinned)."
+    $sdkMinimum = [string]$sdk.minimum
+    $sdkObserved = [string]$sdk.observed
+    if (-not $sdkMinimum -or -not $sdkObserved) {
+        throw "the bundle manifest records an incomplete SDK identity: minimum '$sdkMinimum', observed '$sdkObserved'."
     }
+    Assert-BuildSdkVersion -Version $sdkObserved -Minimum $sdkMinimum -Context 'the bundle manifest'
     if ([string]$sdk.runtime_version_pinned -ne $pinned) {
         throw "the bundle manifest records runtime_version_pinned $($sdk.runtime_version_pinned) but a runtime pin of $pinned."
     }

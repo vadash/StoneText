@@ -60,7 +60,9 @@ $solution = Join-Path $repo 'StoneText.slnx'
 
 Invoke-ToolStep -Name 'dotnet-version' -FilePath 'dotnet' -ArgumentList '--version' -DeadlineSeconds 120 -StdoutFile (Join-Path $temp 'dotnet-version.out') | Out-Null
 $sdkActual = (Get-Content (Join-Path $temp 'dotnet-version.out') -Raw).Trim()
-Write-Host "dotnet SDK: $sdkActual (pinned $($manifest.sdkVersion))"
+$sdkMinimum = [string]$manifest.sdkMinVersion
+Write-Host "dotnet SDK: $sdkActual (accepted 10.x at or above $sdkMinimum)"
+Assert-BuildSdkVersion -Version $sdkActual -Minimum $sdkMinimum -Context "Invoke-Checks -Mode $Mode"
 
 if ($Mode -ne 'Publish') {
     # Permanent deadline proof: a fixture child/grandchild must die with the runner's deadline.
@@ -82,9 +84,6 @@ if ($Mode -ne 'Publish') {
 }
 
 if ($Mode -eq 'Publish') {
-    if ($sdkActual -ne $manifest.sdkVersion) {
-        throw "Pinned SDK $($manifest.sdkVersion) is required for Publish; found $sdkActual."
-    }
     $release = Join-Path $repo $manifest.output
     Invoke-ToolStep -Name 'publish' -FilePath 'dotnet' -ArgumentList @(
         'publish', (Join-Path $repo 'src/StoneText.App'),

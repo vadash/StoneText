@@ -51,6 +51,11 @@ if (-not (Get-Command Assert-WorkerBundleBytecodeFree -ErrorAction SilentlyConti
     . (Join-Path $PSScriptRoot 'WorkerBundle.ps1')
 }
 
+# The SDK range rule is shared with the checks gate, and a bare load check has not loaded it.
+if (-not (Get-Command Test-BuildSdkVersion -ErrorAction SilentlyContinue)) {
+    . (Join-Path $PSScriptRoot '../core/SdkPolicy.ps1')
+}
+
 foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'manifest') -Name @(
             'Index.ps1',
             'Sections.ps1',

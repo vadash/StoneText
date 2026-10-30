@@ -100,7 +100,7 @@ function Invoke-BundleManifestSelfTest {
     }
     # The three manifests the writer consumes, written beside the fixture release.
     $documents = @{
-        'publish.json'         = @{ sdkVersion = '10.0.303'; runtimeVersion = '10.0.13'; runtimeIdentifier = 'win-x64'; configuration = 'Release' }
+        'publish.json'         = @{ sdkMinVersion = '10.0.303'; runtimeVersion = '10.0.13'; runtimeIdentifier = 'win-x64'; configuration = 'Release' }
         'ffmpeg-manifest.json' = @{ version = 'fixture'; staged_path = 'runtime/ffmpeg'; required_encoder = 'libopus'
             tools = @(@{ name = 'ffmpeg.exe' }, @{ name = 'ffprobe.exe' })
         }
@@ -127,12 +127,37 @@ function Invoke-BundleManifestSelfTest {
         }
     }
     $documents.Keys | ForEach-Object { $documents[$_] | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $root $_) -Encoding UTF8 }
+    # The one SDK rule, proven at the seam both the gate and the manifest verifier call.
+    $sdkCases = @(
+        @{ version = '10.0.303'; accepted = $true }
+        @{ version = '10.0.400'; accepted = $true }
+        @{ version = '10.1.0'; accepted = $true }
+        @{ version = '10.0.100'; accepted = $false }
+        @{ version = '9.0.100'; accepted = $false }
+        @{ version = '11.0.100'; accepted = $false }
+    )
+    foreach ($case in $sdkCases) {
+        $accepted = Test-BuildSdkVersion -Version ([string]$case.version) -Minimum '10.0.303'
+        if ($accepted -ne [bool]$case.accepted) {
+            throw "SDK policy self-test: Test-BuildSdkVersion judged $($case.version) against 10.0.303 as $accepted, expected $($case.accepted)."
+        }
+    }
     $manifestPath = Join-Path $release 'bundle-manifest.json'
     $null = Write-BundleManifest -Release $release -PublishManifestPath (Join-Path $root 'publish.json') `
         -WorkerManifestPath (Join-Path $root 'worker-manifest.json') -FfmpegManifestPath (Join-Path $root 'ffmpeg-manifest.json') `
         -PhononManifestPath (Join-Path $root 'phonon-manifest.json') `
         -OutputPath $manifestPath -SdkVersion '10.0.303'
     Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null
+
+    # A newer SDK inside the accepted range must verify, and the manifest must record it.
+    $newerSdkManifestPath = Join-Path $root 'bundle-manifest-10.0.400.json'
+    $null = Write-BundleManifest -Release $release -PublishManifestPath (Join-Path $root 'publish.json') `
+        -WorkerManifestPath (Join-Path $root 'worker-manifest.json') -FfmpegManifestPath (Join-Path $root 'ffmpeg-manifest.json') `
+        -PhononManifestPath (Join-Path $root 'phonon-manifest.json') `
+        -OutputPath $newerSdkManifestPath -SdkVersion '10.0.400'
+    Assert-BundleManifest -Release $release -ManifestPath $newerSdkManifestPath | Out-Null
+
+    $manifestBytes = [System.IO.File]::ReadAllBytes($manifestPath)
 
     $checkpointFull = Join-Path $release ($checkpoint -replace '/', '\')
     $checkpointBytes = [System.IO.File]::ReadAllBytes($checkpointFull)
@@ -157,6 +182,13 @@ function Invoke-BundleManifestSelfTest {
         @{ name = 'deleted Phonon voice tensor'; needles = @('missing', 'fixture_a.safetensors')
             apply  = { Remove-Item -LiteralPath $voiceFull -Force }
             revert = { [System.IO.File]::WriteAllBytes($voiceFull, $voiceBytes) } 
+        }
+        @{ name = 'SDK below the accepted floor'; needles = @('9.0.100', '10.0.303')
+            apply  = { $document = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+                $document.sdk.observed = '9.0.100'
+                $document | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+            }
+            revert = { [System.IO.File]::WriteAllBytes($manifestPath, $manifestBytes) } 
         }
     )
     Assert-FixtureRefusals -Label 'bundle manifest self-test' -Mutations $mutations `

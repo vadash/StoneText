@@ -69,7 +69,7 @@ function Get-BundleSdkSection {
 
     if (-not $SdkVersion) { throw 'the observed SDK version is required to record the bundle.' }
     return [ordered]@{
-        pinned                 = [string]$PublishPin.sdkVersion
+        minimum                = [string]$PublishPin.sdkMinVersion
         observed               = [string]$SdkVersion
         runtime_version_pinned = [string]$PublishPin.runtimeVersion
         runtime_identifier     = [string]$PublishPin.runtimeIdentifier

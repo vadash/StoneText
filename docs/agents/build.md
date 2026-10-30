@@ -22,7 +22,7 @@ Run every one from the repository root, under `pwsh` (PowerShell 7.4 or later). 
 | `build/checks/Format-PowerShell.ps1` | rewrite every tracked PowerShell file to the settings layout; `-Check` reports instead | ~25 s |
 | `build/tools/Set-GitHooks.ps1` | point `core.hooksPath` at the generated `build/git-hooks` pre-commit gate | instant |
 
-Only `-Mode Publish` produces a release. Verify and Publish both refuse a machine whose SDK is not the pinned one.
+Only `-Mode Publish` produces a release. Both modes require a .NET 10 SDK at or above 10.0.303, and `global.json` selects it. Publish refuses a version outside that range by name.
 
 `Invoke-Checks -Mode Verify` calls `Invoke-Build.ps1 -AppOnly` for its build step, so one script owns every download and the gate never re-implements one. The first run on a cold `.work/cache` downloads the pinned Python, model, wheel and toolset assets; later runs stage only what changed, and an already staged worker bundle is reused until `-ForceResolve` asks otherwise.
 

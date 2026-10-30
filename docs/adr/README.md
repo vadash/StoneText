@@ -13,6 +13,7 @@ One file per decision, numbered from 0001, never renumbered and never deleted wh
 | [0007](0007-native-format-is-provider-data.md) | A provider's native format is provider data, not conversion configuration | accepted |
 | [0008](0008-preview-decodes-through-ffmpeg-and-plays-through-the-wave-device.md) | Preview decodes through the bundled FFmpeg and plays through the wave-output device | accepted |
 | [0009](0009-hardlink-staging.md) | Stage immutable bundle assets as hard links, not copies, junctions, or symlinks | accepted |
+| [0010](0010-sdk-floor.md) | Require any .NET 10 SDK at or above the tested floor | accepted |
 
 When a decision is replaced, set `status: superseded by ADR-NNNN` in its frontmatter. If the successor restates it in full, retire the old file and add its number and title to the table below.
 
