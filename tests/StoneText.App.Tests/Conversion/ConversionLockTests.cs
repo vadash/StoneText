@@ -63,7 +63,7 @@ public sealed class ConversionLockTests
         BookWorkflow workflow = ready.Workflow;
         BookSnapshot before = workflow.ReadSnapshot();
         Chapter target = before.Import!.Chapters[1];
-        Chapter[] includedBefore = [.. before.IncludedChapters];
+        Chapter[] includedBefore = [.. before.Import!.Chapters.Where(chapter => chapter.Included)];
 
         InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
             () => workflow.SetChapterIncluded(target, false));
@@ -73,7 +73,7 @@ public sealed class ConversionLockTests
         // The refusal changes neither the chapter nor the published inclusion set. The captured
         // array pins reference identity and spine order, because Chapter has reference equality.
         Assert.True(target.Included);
-        Assert.Equal<Chapter>(includedBefore, workflow.ReadSnapshot().IncludedChapters);
+        Assert.Equal<Chapter>(includedBefore, workflow.ReadSnapshot().Import!.Chapters.Where(chapter => chapter.Included));
     }
 
     [Fact]

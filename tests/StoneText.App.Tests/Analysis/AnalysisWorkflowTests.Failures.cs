@@ -91,7 +91,7 @@ public sealed partial class AnalysisWorkflowTests
         AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
 
         Assert.Equal("Nothing to analyze: no chapter is included.", failure.Message);
-        Assert.Empty(workflow.ReadSnapshot().IncludedChapters);
+        Assert.DoesNotContain(workflow.ReadSnapshot().Chapters, chapter => chapter.Included);
     }
 
     [Fact]

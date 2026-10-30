@@ -259,7 +259,7 @@ public sealed partial class AutomaticCastingTests
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
 
         SourceSpan unknown = Assert.Single(workflow.ReadSnapshot().Analysis!.UnknownSpans);
-        Assert.Equal(workflow.ReadSnapshot().IncludedChapters[1].SpineIndex, unknown.SpineIndex);
+        Assert.Equal(workflow.ReadSnapshot().Import!.Chapters.Where(chapter => chapter.Included).ElementAt(1).SpineIndex, unknown.SpineIndex);
         Assert.True(unknown.CharStart > 0);
         Assert.True(unknown.CharEnd > unknown.CharStart);
     }

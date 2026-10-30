@@ -18,6 +18,13 @@ internal enum BookLock
 }
 
 /// <summary>
+/// The value a chapter row binds: the one-based spine position, the source href, and whether the
+/// chapter is included. The snapshot publishes these values instead of the live chapter, so a row
+/// can never keep a chapter the book no longer holds.
+/// </summary>
+internal sealed record ChapterInclusion(int SpinePosition, string SourceHref, bool Included);
+
+/// <summary>
 /// One consistent read of everything the screens show about the live book: its import, its
 /// analysis, the voice catalog, the cast with its readiness gate and accent selection, the
 /// conversion status, whether the checkpoint froze the book, whether a conversion run is in
@@ -71,9 +78,16 @@ internal sealed record BookSnapshot(
     /// </summary>
     public bool IsCastEditable => !ConversionCheckpointed && !ConversionInFlight;
 
-    /// <summary>The included chapters in spine order, with their exact text; empty without an import.</summary>
-    public IReadOnlyList<Chapter> IncludedChapters =>
-        Import?.Chapters.Where(chapter => chapter.Included).ToArray() ?? [];
+    /// <summary>
+    /// Every chapter of the live import in spine order, as the value its row binds; empty without an
+    /// import. A cleared book publishes an empty list, so a row read afterwards shows the cleared
+    /// state instead of a chapter the book dropped.
+    /// </summary>
+    public IReadOnlyList<ChapterInclusion> Chapters =>
+        Import?.Chapters
+            .Select(chapter => new ChapterInclusion(chapter.SpinePosition, chapter.SourceHref, chapter.Included))
+            .ToArray()
+        ?? [];
 
     /// <summary>
     /// The preview file for one generation of one voice, inside this import's owned work tree. The

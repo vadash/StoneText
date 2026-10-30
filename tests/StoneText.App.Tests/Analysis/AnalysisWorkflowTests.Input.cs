@@ -33,7 +33,7 @@ public sealed partial class AnalysisWorkflowTests
         workflow.SetChapterIncluded(import.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
         Chapter excluded = import.Chapters.Single(chapter => chapter.SpineIndex == 2);
         BookSnapshot published = workflow.SetChapterIncluded(excluded, false);
-        Assert.DoesNotContain(excluded, published.IncludedChapters);
+        Assert.False(published.Chapters.Single(chapter => chapter.SpinePosition == excluded.SpinePosition).Included);
         workflow.Analyze();
 
         using JsonDocument input = JsonDocument.Parse(File.ReadAllText(seen!.InputFile));

@@ -80,7 +80,7 @@ public sealed partial class BookWorkflowImportTests
         var workflow = new BookWorkflow(dataRoot);
         workflow.Import(epub);
 
-        Chapter[] included = workflow.ReadSnapshot().IncludedChapters.ToArray();
+        Chapter[] included = workflow.ReadSnapshot().Import!.Chapters.Where(chapter => chapter.Included).ToArray();
         Assert.Equal(2, included.Length);
         // Body text nodes are concatenated exactly as they appear: the inter-element newlines
         // stay, no separator is invented between adjacent blocks, the entity keeps its decoded
@@ -123,7 +123,9 @@ public sealed partial class BookWorkflowImportTests
         Assert.Equal(2, empty.SpinePosition);
         Assert.Equal(string.Empty, empty.Text);
         Assert.True(empty.Included);
-        Assert.Equal(["Text/normal.xhtml", "Text/empty.xhtml"], workflow.ReadSnapshot().IncludedChapters.Select(chapter => chapter.SourceHref).ToArray());
+        Assert.Equal(
+            ["Text/normal.xhtml", "Text/empty.xhtml"],
+            workflow.ReadSnapshot().Chapters.Where(chapter => chapter.Included).Select(chapter => chapter.SourceHref).ToArray());
     }
 
     [Fact]
@@ -160,7 +162,7 @@ public sealed partial class BookWorkflowImportTests
 
         Assert.True(model.CanEditInclusion);
         model.Rows[1].Included = false;
-        Chapter[] included = workflow.ReadSnapshot().IncludedChapters.ToArray();
+        Chapter[] included = workflow.ReadSnapshot().Import!.Chapters.Where(chapter => chapter.Included).ToArray();
         Assert.Equal(11, included.Length);
         Assert.DoesNotContain(included, chapter => chapter.SourceHref == "Text/ch11.xhtml");
         Assert.Equal(
@@ -170,6 +172,6 @@ public sealed partial class BookWorkflowImportTests
         Assert.DoesNotContain("Chapter 11 body", string.Concat(included.Select(chapter => chapter.Text)), StringComparison.Ordinal);
 
         model.Rows[1].Included = true;
-        Assert.Equal(12, workflow.ReadSnapshot().IncludedChapters.Count);
+        Assert.Equal(12, workflow.ReadSnapshot().Chapters.Count(chapter => chapter.Included));
     }
 }

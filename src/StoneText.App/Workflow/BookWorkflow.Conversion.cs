@@ -78,8 +78,9 @@ public sealed partial class BookWorkflow
             SynthesisIdentity identity = _identitySource(ParticipatingProviders(cast));
             if (identity.Providers.Count == 0)
                 throw new InvalidOperationException("Nothing to convert: the cast holds no voice to synthesize with.");
+            Chapter[] included = import.Chapters.Where(chapter => chapter.Included).ToArray();
             IReadOnlyList<SynthesisChunk> chunks = SynthesisChunkPlanner.Plan(
-                book.IncludedChapters, analysis, identity.Providers.Min(section => section.ChunkLimitCharacters));
+                included, analysis, identity.Providers.Min(section => section.ChunkLimitCharacters));
             cancellation.ThrowIfCancellationRequested();
 
             int effectiveConcurrency = identity.Width;

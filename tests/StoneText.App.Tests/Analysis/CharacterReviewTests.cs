@@ -153,7 +153,7 @@ public sealed class CharacterReviewTests
         // Both included chapters still contribute to the merged review row.
         Assert.Equal(
             [2, 1],
-            workflow.ReadSnapshot().IncludedChapters.Select(chapter =>
+            workflow.ReadSnapshot().Import!.Chapters.Where(chapter => chapter.Included).Select(chapter =>
                 merged.Spans.Count(span => span.SpineIndex == chapter.SpineIndex)).ToArray());
     }
 
@@ -354,7 +354,8 @@ public sealed class CharacterReviewTests
         workflow.ReadSnapshot().Analysis!.Characters.Single(character => character.CharacterId == characterId);
 
     private static string SpanText(BookWorkflow workflow, SourceSpan span) =>
-        workflow.ReadSnapshot().IncludedChapters.Single(chapter => chapter.SpineIndex == span.SpineIndex)
+        workflow.ReadSnapshot().Import!.Chapters.Where(chapter => chapter.Included)
+            .Single(chapter => chapter.SpineIndex == span.SpineIndex)
             .Text[span.CharStart..span.CharEnd];
 
     private static CharacterReview EvidenceRow(string characterId, params (string Surface, int Count)[] pronouns) =>
