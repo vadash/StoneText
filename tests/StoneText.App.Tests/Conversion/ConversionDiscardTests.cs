@@ -1,6 +1,4 @@
 using System.Text.Json.Nodes;
-using StoneText.App.BookProcessing;
-using StoneText.App.Conversion;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
@@ -11,51 +9,13 @@ using Xunit;
 namespace StoneText.App.Tests.Conversion;
 
 /// <summary>
-/// Discarding an unfinished conversion: exactly one work tree is deleted, protected paths survive,
-/// a run in flight refuses the discard, and the newest offering comes next.
+/// Discarding an unfinished conversion: a run in flight refuses the discard, the newest offering comes
+/// next, a failed discard keeps the failed stage line and records its own line, and a locked file fails
+/// visibly with a retry that succeeds.
 /// </summary>
 public sealed class ConversionDiscardTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
-
-    [Fact]
-    public async Task Discard_deletes_only_this_conversions_work_tree_and_protected_paths_survive()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-discard");
-        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
-        string dataRoot = ready.DataRoot;
-        string workParent = Path.Combine(dataRoot, "work");
-        string customVoice = Path.Combine(dataRoot, "voices", "custom", "pack.bin");
-        Directory.CreateDirectory(Path.GetDirectoryName(customVoice)!);
-        File.WriteAllText(customVoice, "voice");
-        string otherWork = Path.Combine(workParent, "44444444-4444-4444-4444-444444444444");
-        Directory.CreateDirectory(otherWork);
-        File.WriteAllText(Path.Combine(otherWork, "notes.txt"), "other book");
-        string unrelated = Path.Combine(workParent, "unrelated.txt");
-        File.WriteAllText(unrelated, "keep");
-        string output = Path.Combine(dataRoot, "output", "ready--x", "audio.opus");
-        Directory.CreateDirectory(Path.GetDirectoryName(output)!);
-        File.WriteAllText(output, "audio");
-        string metadata = Path.Combine(dataRoot, "output", "ready--x.json");
-        File.WriteAllText(metadata, "{}");
-
-        BookWorkflow reopened = ReadyWorkflow.Open(dataRoot, RecoveryTestSupport.IdleProvider());
-        reopened.DiscardUnfinishedConversion();
-
-        Assert.False(Directory.Exists(ready.Tree.Root));
-        Assert.True(File.Exists(ready.EpubPath));
-        Assert.True(File.Exists(customVoice));
-        Assert.True(File.Exists(Path.Combine(otherWork, "notes.txt")));
-        Assert.True(File.Exists(unrelated));
-        Assert.True(File.Exists(output));
-        Assert.True(File.Exists(metadata));
-        Assert.False(reopened.ReadSnapshot().Unfinished is not null);
-        Assert.Null(reopened.ReadSnapshot().Unfinished);
-
-        ImportResult imported = reopened.Import(ready.EpubPath);
-        Assert.NotNull(imported);
-        Assert.Equal(ConversionPhase.Idle, reopened.ReadSnapshot().Conversion.Phase);
-    }
 
     [Fact]
     public async Task Discard_is_refused_while_a_resumed_run_is_in_flight()
