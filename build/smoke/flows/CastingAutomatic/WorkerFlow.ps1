@@ -347,14 +347,15 @@ function Invoke-CastingAutomaticWorkerFlow {
     # No orphan worker may survive casting.
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'workers-gone'; workerGone = (Wait-WorkerPythonGone 90) })
 
-    # Close through the raw message and verify, with the analysis gate's truth
-    # recorded: the UIA WindowPattern layer proved lossy on this ghost desktop
-    # (earlier run evidence: Close() returned while the window stayed). A disabled
-    # Analyze button at close time would mean the app drains a running analysis
-    # and cancels the close; an enabled one means the window must close outright.
+    # Close through the shared close request (a raw WM_CLOSE, because the UIA
+    # WindowPattern layer proved lossy on this ghost desktop: Close() returned while
+    # the window stayed) and verify, with the analysis gate's truth recorded. A
+    # disabled Analyze button at close time would mean the app drains a running
+    # analysis and cancels the close; an enabled one means the window must close
+    # outright.
     $analyzeReadback = Find-ElementById $mainHwnd 'AnalyzeButton'
     $analyzeEnabledAtClose = ($null -ne $analyzeReadback) -and $analyzeReadback.Current.IsEnabled
-    [void][StoneTextSmoke.DialogNative]::PostMessageW($mainHwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    Request-AppClose $window
     $appExited = $null -ne (Wait-UiaCondition -Driver $driver -TimeoutSeconds 15 -Optional -PollMilliseconds 400 `
             -Description 'the application process to exit after WM_CLOSE' `
             -Probe { -not (Get-Process -Id $job.ProcessId -ErrorAction SilentlyContinue) } `

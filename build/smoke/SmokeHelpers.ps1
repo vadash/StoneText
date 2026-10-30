@@ -17,6 +17,7 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'fixtur
             'Probes.ps1',
             'WorkerFixtures.ps1',
             'Staging.ps1',
+            'Report.ps1',
             'TreeState.ps1',
             'RelocationProbes.ps1'
         ))) { . $part }
@@ -28,6 +29,7 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'fixtur
 # Probes.ps1           Get-VersionsProbeSource, Get-PolicyProbeSource, Invoke-RuntimeProbe
 # WorkerFixtures.ps1   Install-FixtureEdgeWorker, Get-WorkerPythonPids
 # Staging.ps1          New-SmokeStage
+# Report.ps1           Invoke-SmokeReport
 # TreeState.ps1        $script:RelocationPinnedFiles, Get-AppTreeState, Compare-AppTreeState,
 #                      Get-AppBytecodePaths, Get-TempExecutableState, Compare-TempExecutableState
 # RelocationProbes.ps1 $relocationProbeSource, Invoke-RelocationRuntimeProbe,

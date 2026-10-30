@@ -18,29 +18,26 @@ function Invoke-ConversionRecoveryParentFlow {
     param($smoke, $fixture)
     $appDir = $fixture.AppDir
     $dataRoot = $fixture.DataRoot
-    $modeFile = $fixture.ModeFile
-    $edgeWorkerDir = Join-Path $appDir 'workers/edge'
     $workParent = Join-Path $dataRoot 'work'
     $protectedList = (@($fixture.Protected | ForEach-Object { [string]$_.relative }) -join ',')
+    # One step list for both app runs, each with its own step names.
+    $steps = New-EvidenceStepList
 
     # ---- First app: import, real analysis, manual cast, start, then a mid-synthesis kill. ----
-    $app = $smoke.StartApp(@{
-            AppDir = $appDir; DataRoot = $dataRoot; Tag = 'recovery-start'
-            WorkingDirectory = $fixture.LaunchDir
-        })
-    try {
-        $startJob = $smoke.InvokeWorker(@{
-                Scenario = 'ConversionRecovery'; ProcessId = $app.Pid; TimeoutSeconds = 540
-                AppDir = $appDir; DataRoot = $dataRoot; BookStem = $fixture.BookStem
-                WorkerModeFile = $modeFile; Phase = 'start'
-                IntactChunkIds = ''; DamagedChunkIds = ''; MissingChunkIds = ''
-                ProtectedPaths = $protectedList
-            })
-        # The worker kills the running app; the exit is not a clean one by design.
-        $killedExit = $smoke.WaitExit($app, 120)
-    } finally {
-        $smoke.StopApp($app)
+    $startFields = @{
+        WorkerModeFile  = $fixture.ModeFile
+        Phase           = 'start'
+        IntactChunkIds  = ''
+        DamagedChunkIds = ''
+        MissingChunkIds = ''
+        ProtectedPaths  = $protectedList
     }
+    $startRun = Invoke-SmokeReport -Smoke $smoke -Fixture $fixture -Name 'ConversionRecovery' `
+        -Tag 'recovery-start' -WaitSeconds 120 -NoReport -KeepAppDir -Steps $steps `
+        -ExitStepName 'killed-app-exit' -ExitStepFields @{ killed = $true } `
+        -WorkerStepName 'worker-start' -WorkerFields $startFields
+    # The worker kills the running app; the exit is not a clean one by design.
+    $killedExit = $startRun.ExitCode
 
     # A hard kill orphans the one-shot fixture workers that were mid-synthesis. They finish
     # their sleep and exit on their own, but until they do they can still write their
@@ -92,27 +89,20 @@ function Invoke-ConversionRecoveryParentFlow {
     Set-Content -Path $fixture.SynthDelayFile -Value '0' -Encoding Ascii
 
     # ---- Second app: the offer, Resume, Discard, and a brand-new import. ----
-    $app = $smoke.StartApp(@{
-            AppDir = $appDir; DataRoot = $dataRoot; Tag = 'recovery-resume'
-            WorkingDirectory = $fixture.LaunchDir
-        })
-    try {
-        $recoverJob = $smoke.InvokeWorker(@{
-                Scenario = 'ConversionRecovery'; ProcessId = $app.Pid; TimeoutSeconds = 540
-                AppDir = $appDir; DataRoot = $dataRoot; BookStem = $fixture.BookStem
-                WorkerModeFile = $modeFile; Phase = 'recover'
-                IntactChunkIds  = ($intact -join ',')
-                DamagedChunkIds = ($damaged -join ',')
-                MissingChunkIds = ($missingIds -join ',')
-                ProtectedPaths  = $protectedList
-            })
-        $exitCode = $smoke.WaitExit($app, 60)
-    } finally {
-        $smoke.StopApp($app)
+    $resumeFields = @{
+        WorkerModeFile  = $fixture.ModeFile
+        Phase           = 'recover'
+        IntactChunkIds  = ($intact -join ',')
+        DamagedChunkIds = ($damaged -join ',')
+        MissingChunkIds = ($missingIds -join ',')
+        ProtectedPaths  = $protectedList
     }
+    $resumeRun = Invoke-SmokeReport -Smoke $smoke -Fixture $fixture -Name 'ConversionRecovery' `
+        -Tag 'recovery-resume' -WaitSeconds 60 -KeepAppDir -Steps $steps `
+        -WorkerStepName 'worker-recover' -WorkerFields $resumeFields
 
     # ---- Parent observations after the run. ----
-    $orphanPids = @(Get-WorkerPythonPids -AppDir $appDir)
+    $edgeWorkerDir = Join-Path $appDir 'workers/edge'
     $protectedAfter = @(foreach ($entry in @($fixture.Protected)) {
             $path = Join-Path $dataRoot $entry.relative
             $exists = Test-Path -LiteralPath $path
@@ -125,18 +115,15 @@ function Invoke-ConversionRecoveryParentFlow {
         })
     $remainingTrees = @(Get-ConversionTree $workParent)
     $fixtureWorkerPresent = Test-Path (Join-Path $edgeWorkerDir 'edge_fixture_worker.py')
-    $modeFilePresent = Test-Path $modeFile
+    $modeFilePresent = Test-Path $fixture.ModeFile
     $synthModeFilePresent = Test-Path $fixture.SynthModeFile
 
     # Observations only; the pure verdict decides the scenario.
-    $steps = New-EvidenceStepList
-    Add-EvidenceStep -Steps $steps -Step @{ step = 'killed-app-exit'; exitCode = $killedExit; killed = $true }
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
             step           = 'straggler-workers'
             pidsAfterKill  = @($stragglersAfterKill)
             settledSeconds = [math]::Round($stragglerWatch.Elapsed.TotalSeconds, 2)
         })
-    Add-EvidenceStep -Steps $steps -Step @{ step = 'worker-start'; ok = [bool]$startJob.ok; error = $startJob.error; steps = $startJob.steps }
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
             step            = 'damage'
             conversionId    = [string]$snapshot.conversion_id
@@ -146,16 +133,14 @@ function Invoke-ConversionRecoveryParentFlow {
             damagedIds      = $damaged
             missingIds      = $missingIds
         })
-    Add-EvidenceStep -Steps $steps -Step @{ step = 'worker-recover'; ok = [bool]$recoverJob.ok; error = $recoverJob.error; steps = $recoverJob.steps }
-    Add-EvidenceStep -Steps $steps -Step @{ step = 'app-exit'; exitCode = $exitCode }
     Add-EvidenceStep -Steps $steps -Step @{ step = 'protected-after'; paths = $protectedAfter }
-    Add-EvidenceStep -Steps $steps -Step @{ step = 'orphan-workers'; pids = @($orphanPids) }
+    Add-EvidenceStep -Steps $steps -Step @{ step = 'orphan-workers'; pids = @($resumeRun.OrphanPids) }
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
             step                 = 'catalog-staging'
             fixtureWorkerPresent = $fixtureWorkerPresent
             modeFilePresent      = $modeFilePresent
             synthModeFilePresent = $synthModeFilePresent
-            mode                 = (Get-Content $modeFile -Raw).Trim()
+            mode                 = (Get-Content $fixture.ModeFile -Raw).Trim()
             synthModeFile        = (Get-Content $fixture.SynthModeFile -Raw).Trim()
             synthDelayMs         = (Get-Content $fixture.SynthDelayFile -Raw).Trim()
         })
@@ -165,40 +150,29 @@ function Invoke-ConversionRecoveryParentFlow {
             remainingWorkTrees   = @($remainingTrees | ForEach-Object { [string]$_.Name })
         })
 
-    $reportData = [ordered]@{
-        book             = $fixture.Book
-        appPath          = $appDir
-        release          = [ordered]@{
-            stoneTextDllLastWriteUtc = (Get-Item (Join-Path $smoke.PublishDir 'StoneText.dll')).LastWriteTimeUtc.ToString('o')
-        }
-        catalog          = [ordered]@{
-            mechanism            = 'deterministic fixture worker staged over workers/edge/worker.py in this scenario''s app copy; the live Edge service and a real service catalog were NOT exercised'
-            fixtureWorker        = 'tests/fixtures/workers/edge_fixture_worker.py'
-            modeControl          = 'workers/edge/smoke-mode.txt (mixed) read per one-shot worker spawn; synthesize mode and delay from workers/edge/smoke-synth-mode.txt and smoke-synth-delay-ms.txt'
-            fixtureWorkerPresent = $fixtureWorkerPresent
-            modeFilePresent      = $modeFilePresent
-            sourceRevision       = 'fixture-edge-tts 1.0'
-        }
-        conversion       = [ordered]@{
-            conversionId        = [string]$snapshot.conversion_id
-            workTree            = [string]$trees[0].Name
-            totalChunks         = $snapshotIds.Count
-            committedAtKill     = $committedIds.Count
-            damaged             = $damaged
-            intact              = $intact
-            missing             = $missingIds
-            killedExitCode      = $killedExit
-            stragglerWorkerPids = @($stragglersAfterKill)
-        }
-        resume           = [ordered]@{ exitCode = $exitCode }
-        protected        = $protectedAfter
-        orphanWorkerPids = @($orphanPids)
-        isolation        = [ordered]@{
-            ghostDesktop = $smoke.DesktopName
-            mechanism    = 'both applications and every UIA driver start on the scenario''s per-run win32 desktop (CreateProcessW lpDesktop), so user focus, input, and alt-tab cannot reach the run and the run cannot steal focus'
-            screenshots  = 'captured by the driver from inside the ghost desktop; a headless desktop can yield black frames, so the JSON steps are the evidence of record'
-        }
+    $reportData = $resumeRun.Report
+    $reportData['isolation']['mechanism'] = 'both applications and every UIA driver start on the scenario''s per-run win32 desktop (CreateProcessW lpDesktop), so user focus, input, and alt-tab cannot reach the run and the run cannot steal focus'
+    $reportData['catalog'] = [ordered]@{
+        mechanism            = 'deterministic fixture worker staged over workers/edge/worker.py in this scenario''s app copy; the live Edge service and a real service catalog were NOT exercised'
+        fixtureWorker        = 'tests/fixtures/workers/edge_fixture_worker.py'
+        modeControl          = 'workers/edge/smoke-mode.txt (mixed) read per one-shot worker spawn; synthesize mode and delay from workers/edge/smoke-synth-mode.txt and smoke-synth-delay-ms.txt'
+        fixtureWorkerPresent = $fixtureWorkerPresent
+        modeFilePresent      = $modeFilePresent
+        sourceRevision       = 'fixture-edge-tts 1.0'
     }
+    $reportData['conversion'] = [ordered]@{
+        conversionId        = [string]$snapshot.conversion_id
+        workTree            = [string]$trees[0].Name
+        totalChunks         = $snapshotIds.Count
+        committedAtKill     = $committedIds.Count
+        damaged             = $damaged
+        intact              = $intact
+        missing             = $missingIds
+        killedExitCode      = $killedExit
+        stragglerWorkerPids = @($stragglersAfterKill)
+    }
+    $reportData['resume'] = [ordered]@{ exitCode = $resumeRun.ExitCode }
+    $reportData['protected'] = $protectedAfter
 
     return @{ Steps = $steps; Report = $reportData }
 }
