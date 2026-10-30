@@ -245,7 +245,7 @@ function Install-WorkerBundle {
     Remove-Item $models -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force -Path (Join-Path $models 'booknlp/big') | Out-Null
     foreach ($name in @('entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model', 'coref_google_bert_uncased_L-12_H-768_A-12-v1.0.model', 'speaker_google_bert_uncased_L-12_H-768_A-12-v1.0.1.model')) {
-        Copy-Item (Join-Path $downloads $name) (Join-Path $models "booknlp/big/$name")
+        New-BuildHardLink -Source (Join-Path $downloads $name) -Destination (Join-Path $models "booknlp/big/$name")
     }
 
     # HF cache layout: refs/main names the pinned commit; the snapshot carries the pinned files.
@@ -260,7 +260,7 @@ function Install-WorkerBundle {
         $snapshot = Join-Path $repoDir ("snapshots/" + $spec.commit)
         New-Item -ItemType Directory -Force -Path $snapshot | Out-Null
         foreach ($fileName in @($spec.files.Keys | Sort-Object)) {
-            Copy-Item (Join-Path $downloads $spec.files[$fileName]) (Join-Path $snapshot $fileName)
+            New-BuildHardLink -Source (Join-Path $downloads $spec.files[$fileName]) -Destination (Join-Path $snapshot $fileName)
         }
     }
 

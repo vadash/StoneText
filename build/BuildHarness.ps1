@@ -90,6 +90,7 @@ $env:TMP = $script:BuildHarnessBootstrapTemp
 . (Join-Path $PSScriptRoot 'core/Download.ps1')
 . (Join-Path $PSScriptRoot 'core/Step.ps1')
 . (Join-Path $PSScriptRoot 'core/SdkPolicy.ps1')
+. (Join-Path $PSScriptRoot 'core/HardLinks.ps1')
 . (Join-Path $PSScriptRoot 'core/EvidenceRecorder.ps1')
 . (Join-Path $PSScriptRoot 'core/Verdicts.ps1')
 . (Join-Path $PSScriptRoot 'core/UiaDriver.ps1')

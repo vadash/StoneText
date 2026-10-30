@@ -81,6 +81,7 @@ if ($Mode -ne 'Publish') {
         Invoke-WorkerManifestSpacyPinSelfTest -WorkerManifest $workerManifest -Pins $pins
     }
     Invoke-Step 'containment-probe-selftest' { Invoke-ContainmentProbeSelfTest -TempDir $paths.Temp }
+    Invoke-Step 'hardlink-selftest' { Invoke-HardLinkSelfTest -TempDir $paths.Temp }
 }
 
 if ($Mode -eq 'Publish') {
