@@ -12,7 +12,7 @@ namespace StoneText.App.Tests.Casting;
 
 /// <summary>
 /// The cast state at the public BookWorkflow seam over the real fixture workers: the ordered
-/// cast roles (narrator, the two Edge fallback rows, the unknown speaker, then the ranked
+/// cast roles (narrator, the two fallback rows, the unknown speaker, then the ranked
 /// characters), manual voice assignments as provider-qualified references with manual
 /// provenance, the fallback reservation and its gendered offline voice rule, the readiness gate
 /// over the current catalog, retention when a refresh fails or a voice disappears, the manual
@@ -85,8 +85,8 @@ public sealed class CastStateTests
         Assert.Equal(
             [
                 (CastRoleKind.Narrator, null, "Narrator", 0),
-                (CastRoleKind.FallbackFemale, null, "Edge fallback female", 0),
-                (CastRoleKind.FallbackMale, null, "Edge fallback male", 0),
+                (CastRoleKind.FallbackFemale, null, "Fallback female", 0),
+                (CastRoleKind.FallbackMale, null, "Fallback male", 0),
                 (CastRoleKind.UnknownSpeaker, null, "Unknown speaker", 0),
                 (CastRoleKind.Character, "5", "Zoë", 4),
                 (CastRoleKind.Character, "8", "Annamary", 2),
@@ -193,10 +193,14 @@ public sealed class CastStateTests
 
         // A voice from the online provider is not the fallback's to hold, however usable it is.
         ArgumentException online = Assert.Throws<ArgumentException>(() => workflow.AssignVoice(female, Aria));
-        Assert.Contains("only holds a Phonon female voice", online.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            "The Fallback female role only holds a female fallback voice.",
+            online.Message,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("Edge fallback", online.Message, StringComparison.Ordinal);
         // The offline provider's male voice is the wrong gender for this row.
         ArgumentException wrongGender = Assert.Throws<ArgumentException>(() => workflow.AssignVoice(female, MaleFallback));
-        Assert.Contains("only holds a Phonon female voice", wrongGender.Message, StringComparison.Ordinal);
+        Assert.Contains("The Fallback female role only holds a female fallback voice.", wrongGender.Message, StringComparison.Ordinal);
         // Its own gender's offline voice is exactly what the row exists for.
         workflow.AssignVoice(female, FemaleFallback);
         Assert.Equal(
@@ -224,7 +228,7 @@ public sealed class CastStateTests
         ArgumentException refusal = Assert.Throws<ArgumentException>(
             () => workflow.AssignVoice(female, FemaleFallback));
 
-        Assert.Contains("only holds a Phonon female voice", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("The Fallback female role only holds a female fallback voice.", refusal.Message, StringComparison.Ordinal);
         Assert.Null(workflow.ReadSnapshot().Cast.StateOf(female)?.Assignment);
     }
 
@@ -241,7 +245,11 @@ public sealed class CastStateTests
         ArgumentException refusal = Assert.Throws<ArgumentException>(
             () => workflow.AssignVoice(Role(workflow, "3"), FemaleFallback));
 
-        Assert.Contains("is reserved as the Edge fallback female fallback", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains(
+            $"The voice {FemaleFallback.Provider}/{FemaleFallback.VoiceId} is reserved for the Fallback female role.",
+            refusal.Message,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain("Edge fallback", refusal.Message, StringComparison.Ordinal);
         // The refusal changed nothing: the fallback row keeps its voice, the character stays empty.
         Assert.Equal(
             new CastAssignment(FemaleFallback, VoiceProvenance.Manual),

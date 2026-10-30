@@ -176,8 +176,8 @@ function Invoke-MixedProvidersWorkerFlow {
     $unknownAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId $unknownId -RoleTitle 'Unknown speaker' -VoiceId $unknownVoiceId)
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'unknown-assigned'; voiceId = $unknownVoiceId; assignment = $unknownAssignment })
 
-    $fallbackFemaleAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId $fallbackFemaleId -RoleTitle 'Edge fallback female' -VoiceId $fallbackFemaleVoiceId)
-    $fallbackMaleAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId $fallbackMaleId -RoleTitle 'Edge fallback male' -VoiceId $fallbackMaleVoiceId)
+    $fallbackFemaleAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId $fallbackFemaleId -RoleTitle 'Fallback female' -VoiceId $fallbackFemaleVoiceId)
+    $fallbackMaleAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId $fallbackMaleId -RoleTitle 'Fallback male' -VoiceId $fallbackMaleVoiceId)
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
             step             = 'fallback-assigned'
             femaleVoiceId    = $fallbackFemaleVoiceId

@@ -157,11 +157,11 @@ function Invoke-CastingManualWorkerFlow {
     $fallbackMaleVoiceId = Get-PhononFallbackVoiceId -AppDir $job.AppDir `
         -ManifestPath (Join-Path $worker.Repo 'build/phonon-manifest.json') -Gender 'male'
     Select-RoleRow $mainHwnd $fallbackFemaleId
-    Wait-PickerTitle $mainHwnd 'Edge fallback female' | Out-Null
+    Wait-PickerTitle $mainHwnd 'Fallback female' | Out-Null
     Invoke-CastingRowSelect $mainHwnd $fallbackFemaleVoiceId
     $fallbackFemaleAssignment = Wait-RoleAssignment $mainHwnd $fallbackFemaleId "$fallbackFemaleVoiceId (phonon)"
     Select-RoleRow $mainHwnd $fallbackMaleId
-    Wait-PickerTitle $mainHwnd 'Edge fallback male' | Out-Null
+    Wait-PickerTitle $mainHwnd 'Fallback male' | Out-Null
     Invoke-CastingRowSelect $mainHwnd $fallbackMaleVoiceId
     $fallbackMaleAssignment = Wait-RoleAssignment $mainHwnd $fallbackMaleId "$fallbackMaleVoiceId (phonon)"
     Add-EvidenceStep -Steps $steps -Step (@{
@@ -198,7 +198,7 @@ function Invoke-CastingManualWorkerFlow {
     Wait-PickerTitle $mainHwnd 'Unknown speaker' | Out-Null
     $attemptedClean = Get-CastingRowState $mainHwnd $fallbackFemaleVoiceId
     Select-RoleRow $mainHwnd $fallbackFemaleId
-    Wait-PickerTitle $mainHwnd 'Edge fallback female' | Out-Null
+    Wait-PickerTitle $mainHwnd 'Fallback female' | Out-Null
     $ownerClean = Get-CastingRowState $mainHwnd $fallbackFemaleVoiceId
     $reservation.attemptedUncheckedAfterRoleRoundTrip = -not [bool]$attemptedClean.checked
     $reservation.ownerCheckedAfterRoleRoundTrip = [bool]$ownerClean.checked

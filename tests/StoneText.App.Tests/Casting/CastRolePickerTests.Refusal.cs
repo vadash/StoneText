@@ -33,9 +33,10 @@ public sealed partial class CastRolePickerTests
         CastingRowViewModel reserved = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
         Assert.True(reserved.IsHeldByOther);
         Assert.Contains(
-            "reserved as the Edge fallback female fallback",
+            $"The voice phonon/{ScriptedProviderDescriptions.FemaleFallbackVoice} is reserved for the Fallback female role.",
             reserved.RefusalReason,
             StringComparison.Ordinal);
+        Assert.DoesNotContain("Edge fallback", reserved.RefusalReason, StringComparison.Ordinal);
         Assert.False(reserved.IsSelectable);
         Assert.False(reserved.SelectCommand.CanExecute(null));
 
@@ -45,7 +46,7 @@ public sealed partial class CastRolePickerTests
         // character stays empty, the fallback row keeps its voice, and the selection falls back
         // to the character's own (absent) choice.
         Assert.Contains(
-            "reserved as the Edge fallback female fallback",
+            $"The voice phonon/{ScriptedProviderDescriptions.FemaleFallbackVoice} is reserved for the Fallback female role.",
             casting.AssignmentProblemText,
             StringComparison.Ordinal);
         Assert.Null(workflow.ReadSnapshot().Cast.StateOf(RoleRow(casting, CastRoleKind.Character, "3").Role)?.Assignment);
@@ -109,7 +110,7 @@ public sealed partial class CastRolePickerTests
         // The take is refused with the shared reason exactly: the stale row reports the sentence a
         // rebuilt row would, never the guard exception's parameter-name suffix.
         Assert.Equal(
-            $"The voice phonon/{ScriptedProviderDescriptions.FemaleFallbackVoice} is reserved as the Edge fallback female fallback.",
+            $"The voice phonon/{ScriptedProviderDescriptions.FemaleFallbackVoice} is reserved for the Fallback female role.",
             casting.AssignmentProblemText);
         Assert.Null(workflow.ReadSnapshot().Cast.StateOf(character.Role)?.Assignment);
         Assert.Equal(

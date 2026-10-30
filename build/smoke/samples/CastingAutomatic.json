@@ -2,11 +2,13 @@
   "ok": true,
   "steps": [
     {
-      "exitCode": 0,
-      "step": "app-exit"
+      "step": "app-exit",
+      "exitCode": 0
     },
     {
+      "ok": true,
       "step": "worker",
+      "error": null,
       "steps": [
         {
           "step": "import-button-invoked"
@@ -23,25 +25,28 @@
         },
         {
           "step": "worker-python-running",
-          "workers": "18196: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\workers\\booknlp\\worker.py\""
+          "workers": "13500: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\workers\\booknlp\\worker.py\""
         },
         {
-          "step": "review-rows",
+          "names": [
+            "Marcus",
+            "Ella"
+          ],
           "summaries": [
             "1. Marcus — 7 dialogue passages",
             "2. Ella — 6 dialogue passages"
           ],
-          "names": [
+          "step": "review-rows"
+        },
+        {
+          "step": "worker-exited-before-casting",
+          "workerGone": true
+        },
+        {
+          "characterNames": [
             "Marcus",
             "Ella"
-          ]
-        },
-        {
-          "workerGone": true,
-          "step": "worker-exited-before-casting"
-        },
-        {
-          "step": "cast-roles",
+          ],
           "roleRowIds": [
             "CastingRoleRow:narrator",
             "CastingRoleRow:fallback-female",
@@ -50,20 +55,18 @@
             "CastingRoleRow:0",
             "CastingRoleRow:1"
           ],
-          "characterNames": [
-            "Marcus",
-            "Ella"
-          ],
           "characterRoleIds": [
             "CastingRoleRow:0",
             "CastingRoleRow:1"
-          ]
+          ],
+          "step": "cast-roles"
         },
         {
           "step": "fixture-mode-set-initial",
           "mode": "catalog-ok"
         },
         {
+          "readiness": "Not ready: Narrator, Unknown speaker, Marcus, Ella",
           "uiVoiceIds": [
             "en-US-AriaNeural",
             "en-GB-SoniaNeural",
@@ -94,21 +97,17 @@
             "dME3IWyZBvmh1n1q",
             "Zn7g6NxLqXlJb7Qi"
           ],
-          "step": "catalog-fresh",
-          "readiness": "Not ready: Narrator, Unknown speaker, Marcus, Ella"
+          "step": "catalog-fresh"
         },
         {
-          "step": "count-before",
+          "fillCount": 2,
           "text": "Auto cast will fill 2 characters.",
-          "fillCount": 2
+          "step": "count-before"
         },
         {
           "countConsistent": true,
-          "blockedText": "",
-          "everyCharacterAutomatic": true,
           "step": "first-pass",
-          "filledCount": 2,
-          "countText": "Auto cast will fill 2 characters.",
+          "everyCharacterAutomatic": true,
           "roles": [
             {
               "roleId": "CastingRoleRow:narrator",
@@ -119,13 +118,13 @@
             {
               "roleId": "CastingRoleRow:fallback-female",
               "assignment": "not chosen",
-              "problem": "Edge fallback female has no fallback voice chosen yet.",
+              "problem": "Fallback female has no fallback voice chosen yet.",
               "provenance": ""
             },
             {
               "roleId": "CastingRoleRow:fallback-male",
               "assignment": "not chosen",
-              "problem": "Edge fallback male has no fallback voice chosen yet.",
+              "problem": "Fallback male has no fallback voice chosen yet.",
               "provenance": ""
             },
             {
@@ -147,17 +146,16 @@
               "provenance": "automatic"
             }
           ],
-          "specialRolesNotChosen": true
+          "blockedText": "",
+          "countText": "Auto cast will fill 2 characters.",
+          "specialRolesNotChosen": true,
+          "filledCount": 2
         },
         {
-          "rowNotChosen": true,
-          "namesCharacter": true,
-          "nonEmpty": true,
           "preference": "Male",
-          "blockedRoleId": "CastingRoleRow:0",
-          "remediesComplete": true,
           "blockedCharacterName": "Marcus",
-          "rowHasProblem": true,
+          "blockedText": "Marcus: No unused voice for Marcus: the accent filter, the Male casting preference, and the voices already in the cast leave no voice. Remedies: Broaden the accent filter. Change the casting preference. Change a manual voice reservation.",
+          "step": "blocked-rows",
           "uiVoiceIds": [
             "en-AU-NatashaNeural",
             "de-DE-KatjaNeural",
@@ -175,13 +173,13 @@
             {
               "roleId": "CastingRoleRow:fallback-female",
               "assignment": "not chosen",
-              "problem": "Edge fallback female has no fallback voice chosen yet.",
+              "problem": "Fallback female has no fallback voice chosen yet.",
               "provenance": ""
             },
             {
               "roleId": "CastingRoleRow:fallback-male",
               "assignment": "not chosen",
-              "problem": "Edge fallback male has no fallback voice chosen yet.",
+              "problem": "Fallback male has no fallback voice chosen yet.",
               "provenance": ""
             },
             {
@@ -203,10 +201,53 @@
               "provenance": "automatic"
             }
           ],
-          "step": "blocked-rows",
-          "blockedText": "Marcus: No unused voice for Marcus: the accent filter, the Male casting preference, and the voices already in the cast leave no voice. Remedies: Broaden the accent filter. Change the casting preference. Change a manual voice reservation."
+          "rowHasProblem": true,
+          "namesCharacter": true,
+          "rowNotChosen": true,
+          "nonEmpty": true,
+          "blockedRoleId": "CastingRoleRow:0",
+          "remediesComplete": true
         },
         {
+          "roles": [
+            {
+              "roleId": "CastingRoleRow:narrator",
+              "assignment": "not chosen",
+              "problem": "Narrator has no voice chosen yet.",
+              "provenance": ""
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-female",
+              "assignment": "not chosen",
+              "problem": "Fallback female has no fallback voice chosen yet.",
+              "provenance": ""
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-male",
+              "assignment": "not chosen",
+              "problem": "Fallback male has no fallback voice chosen yet.",
+              "provenance": ""
+            },
+            {
+              "roleId": "CastingRoleRow:unknown-speaker",
+              "assignment": "not chosen",
+              "problem": "Unknown speaker has no voice chosen yet.",
+              "provenance": ""
+            },
+            {
+              "roleId": "CastingRoleRow:0",
+              "assignment": "en-AU-NatashaNeural (edge)",
+              "problem": "",
+              "provenance": "automatic"
+            },
+            {
+              "roleId": "CastingRoleRow:1",
+              "assignment": "de-DE-KatjaNeural (edge)",
+              "problem": "",
+              "provenance": "automatic"
+            }
+          ],
+          "blockedText": "",
           "uiVoiceIds": [
             "en-US-AriaNeural",
             "en-AU-NatashaNeural",
@@ -240,55 +281,10 @@
             "dME3IWyZBvmh1n1q",
             "Zn7g6NxLqXlJb7Qi"
           ],
-          "step": "wide-pool",
-          "blockedText": "",
-          "roles": [
-            {
-              "roleId": "CastingRoleRow:narrator",
-              "assignment": "not chosen",
-              "problem": "Narrator has no voice chosen yet.",
-              "provenance": ""
-            },
-            {
-              "roleId": "CastingRoleRow:fallback-female",
-              "assignment": "not chosen",
-              "problem": "Edge fallback female has no fallback voice chosen yet.",
-              "provenance": ""
-            },
-            {
-              "roleId": "CastingRoleRow:fallback-male",
-              "assignment": "not chosen",
-              "problem": "Edge fallback male has no fallback voice chosen yet.",
-              "provenance": ""
-            },
-            {
-              "roleId": "CastingRoleRow:unknown-speaker",
-              "assignment": "not chosen",
-              "problem": "Unknown speaker has no voice chosen yet.",
-              "provenance": ""
-            },
-            {
-              "roleId": "CastingRoleRow:0",
-              "assignment": "en-AU-NatashaNeural (edge)",
-              "problem": "",
-              "provenance": "automatic"
-            },
-            {
-              "roleId": "CastingRoleRow:1",
-              "assignment": "de-DE-KatjaNeural (edge)",
-              "problem": "",
-              "provenance": "automatic"
-            }
-          ]
+          "step": "wide-pool"
         },
         {
-          "holderChanged": true,
-          "pickerRowSelectable": true,
           "step": "takeover",
-          "narratorAssignment": "en-AU-NatashaNeural (edge)",
-          "holderRoleId": "CastingRoleRow:0",
-          "holderAfter": "en-GB-RyanNeural (edge)",
-          "othersKept": true,
           "rolesBefore": [
             {
               "roleId": "CastingRoleRow:narrator",
@@ -299,13 +295,13 @@
             {
               "roleId": "CastingRoleRow:fallback-female",
               "assignment": "not chosen",
-              "problem": "Edge fallback female has no fallback voice chosen yet.",
+              "problem": "Fallback female has no fallback voice chosen yet.",
               "provenance": ""
             },
             {
               "roleId": "CastingRoleRow:fallback-male",
               "assignment": "not chosen",
-              "problem": "Edge fallback male has no fallback voice chosen yet.",
+              "problem": "Fallback male has no fallback voice chosen yet.",
               "provenance": ""
             },
             {
@@ -327,8 +323,7 @@
               "provenance": "automatic"
             }
           ],
-          "holderStillAutomatic": true,
-          "holderBefore": "en-AU-NatashaNeural (edge)",
+          "narratorAssignment": "en-AU-NatashaNeural (edge)",
           "rolesAfter": [
             {
               "roleId": "CastingRoleRow:narrator",
@@ -339,13 +334,13 @@
             {
               "roleId": "CastingRoleRow:fallback-female",
               "assignment": "not chosen",
-              "problem": "Edge fallback female has no fallback voice chosen yet.",
+              "problem": "Fallback female has no fallback voice chosen yet.",
               "provenance": ""
             },
             {
               "roleId": "CastingRoleRow:fallback-male",
               "assignment": "not chosen",
-              "problem": "Edge fallback male has no fallback voice chosen yet.",
+              "problem": "Fallback male has no fallback voice chosen yet.",
               "provenance": ""
             },
             {
@@ -367,14 +362,20 @@
               "provenance": "automatic"
             }
           ],
+          "holderRoleId": "CastingRoleRow:0",
+          "holderChanged": true,
+          "holderBefore": "en-AU-NatashaNeural (edge)",
           "narratorBefore": "not chosen",
+          "holderStillAutomatic": true,
+          "holderAfter": "en-GB-RyanNeural (edge)",
+          "pickerRowSelectable": true,
+          "othersKept": true,
           "voiceId": "en-AU-NatashaNeural"
         },
         {
-          "manualKept": true,
-          "narratorAssignment": "en-AU-NatashaNeural (edge)",
           "vector": "CastingRoleRow:0=en-GB-RyanNeural (edge)|automatic\nCastingRoleRow:1=de-DE-KatjaNeural (edge)|automatic\nCastingRoleRow:fallback-female=not chosen|\nCastingRoleRow:fallback-male=not chosen|\nCastingRoleRow:narrator=en-AU-NatashaNeural (edge)|manual\nCastingRoleRow:unknown-speaker=not chosen|",
-          "allAutomatic": true,
+          "step": "recast-first",
+          "manualKept": true,
           "roles": [
             {
               "roleId": "CastingRoleRow:narrator",
@@ -385,13 +386,13 @@
             {
               "roleId": "CastingRoleRow:fallback-female",
               "assignment": "not chosen",
-              "problem": "Edge fallback female has no fallback voice chosen yet.",
+              "problem": "Fallback female has no fallback voice chosen yet.",
               "provenance": ""
             },
             {
               "roleId": "CastingRoleRow:fallback-male",
               "assignment": "not chosen",
-              "problem": "Edge fallback male has no fallback voice chosen yet.",
+              "problem": "Fallback male has no fallback voice chosen yet.",
               "provenance": ""
             },
             {
@@ -414,12 +415,12 @@
             }
           ],
           "blockedText": "",
-          "step": "recast-first"
+          "allAutomatic": true,
+          "narratorAssignment": "en-AU-NatashaNeural (edge)"
         },
         {
-          "step": "recast-repeat",
-          "vector": "CastingRoleRow:0=en-GB-RyanNeural (edge)|automatic\nCastingRoleRow:1=de-DE-KatjaNeural (edge)|automatic\nCastingRoleRow:fallback-female=not chosen|\nCastingRoleRow:fallback-male=not chosen|\nCastingRoleRow:narrator=en-AU-NatashaNeural (edge)|manual\nCastingRoleRow:unknown-speaker=not chosen|",
           "repeatIdentical": true,
+          "vector": "CastingRoleRow:0=en-GB-RyanNeural (edge)|automatic\nCastingRoleRow:1=de-DE-KatjaNeural (edge)|automatic\nCastingRoleRow:fallback-female=not chosen|\nCastingRoleRow:fallback-male=not chosen|\nCastingRoleRow:narrator=en-AU-NatashaNeural (edge)|manual\nCastingRoleRow:unknown-speaker=not chosen|",
           "roles": [
             {
               "roleId": "CastingRoleRow:narrator",
@@ -430,13 +431,13 @@
             {
               "roleId": "CastingRoleRow:fallback-female",
               "assignment": "not chosen",
-              "problem": "Edge fallback female has no fallback voice chosen yet.",
+              "problem": "Fallback female has no fallback voice chosen yet.",
               "provenance": ""
             },
             {
               "roleId": "CastingRoleRow:fallback-male",
               "assignment": "not chosen",
-              "problem": "Edge fallback male has no fallback voice chosen yet.",
+              "problem": "Fallback male has no fallback voice chosen yet.",
               "provenance": ""
             },
             {
@@ -457,31 +458,30 @@
               "problem": "",
               "provenance": "automatic"
             }
-          ]
+          ],
+          "step": "recast-repeat"
         },
         {
-          "workerGone": true,
-          "step": "workers-gone"
+          "step": "workers-gone",
+          "workerGone": true
         },
         {
-          "step": "window-closed",
+          "appExitedWithin15s": true,
+          "windowClosedBeforeExit": false,
           "analyzeEnabledAtClose": false,
           "remainingWindows": [],
-          "windowClosedBeforeExit": false,
-          "appExitedWithin15s": true
+          "step": "window-closed"
         }
-      ],
-      "ok": true,
-      "error": null
+      ]
     },
     {
-      "pids": [],
-      "step": "orphan-workers"
+      "step": "orphan-workers",
+      "pids": []
     },
     {
+      "fixtureWorkerPresent": true,
       "modeFilePresent": true,
-      "step": "catalog-staging",
-      "fixtureWorkerPresent": true
+      "step": "catalog-staging"
     }
   ]
 }

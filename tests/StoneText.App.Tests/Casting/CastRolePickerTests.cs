@@ -202,7 +202,7 @@ public sealed partial class CastRolePickerTests
         // character still read as missing, and readiness names them.
         Assert.False(casting.IsReady);
         string partial = casting.ReadinessText;
-        Assert.StartsWith("Not ready: Edge fallback female, Edge fallback male", partial, StringComparison.Ordinal);
+        Assert.StartsWith("Not ready: Fallback female, Fallback male", partial, StringComparison.Ordinal);
         foreach (CastRoleRowViewModel character in casting.RoleRows.Skip(4))
             Assert.Contains(character.DisplayName, partial, StringComparison.Ordinal);
         Assert.DoesNotContain("Narrator", partial, StringComparison.Ordinal);

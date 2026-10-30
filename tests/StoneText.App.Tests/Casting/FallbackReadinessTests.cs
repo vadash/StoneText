@@ -89,8 +89,8 @@ public sealed class FallbackReadinessTests
         Assert.False(readiness.Complete);
         Assert.Equal(
             [
-                (CastRoleKind.FallbackFemale, "Edge fallback female has no fallback voice chosen yet."),
-                (CastRoleKind.FallbackMale, "Edge fallback male has no fallback voice chosen yet."),
+                (CastRoleKind.FallbackFemale, "Fallback female has no fallback voice chosen yet."),
+                (CastRoleKind.FallbackMale, "Fallback male has no fallback voice chosen yet."),
             ],
             readiness.Problems.Select(problem => (problem.Role.Kind, problem.Reason)).ToArray());
     }

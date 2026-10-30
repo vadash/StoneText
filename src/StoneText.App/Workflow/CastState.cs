@@ -202,13 +202,13 @@ internal static class VoiceAssignability
         if (FallbackOwnerOf(snapshot.RoleStates, voice, forRole) is { } fallbackOwner)
         {
             return new VoiceRefusal(
-                $"The voice {voice.Provider}/{voice.VoiceId} is reserved as the {fallbackOwner.DisplayName} fallback.",
+                $"The voice {voice.Provider}/{voice.VoiceId} is reserved for the {fallbackOwner.DisplayName} role.",
                 nameof(voice));
         }
         if (IsFallbackRole(forRole) && !IsFallbackVoice(forRole.Kind, voice, snapshot.Catalog, providers))
         {
             return new VoiceRefusal(
-                $"The {forRole.DisplayName} fallback only holds a Phonon {GenderName(forRole.Kind)} voice.",
+                $"The {forRole.DisplayName} role only holds a {GenderName(forRole.Kind)} fallback voice.",
                 nameof(voice));
         }
         return null;

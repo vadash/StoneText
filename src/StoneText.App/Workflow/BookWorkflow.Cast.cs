@@ -342,8 +342,8 @@ public sealed partial class BookWorkflow
         var roles = new List<CastRole>
         {
             new(CastRoleKind.Narrator, null, "Narrator", 0, null),
-            new(CastRoleKind.FallbackFemale, null, "Edge fallback female", 0, null),
-            new(CastRoleKind.FallbackMale, null, "Edge fallback male", 0, null),
+            new(CastRoleKind.FallbackFemale, null, "Fallback female", 0, null),
+            new(CastRoleKind.FallbackMale, null, "Fallback male", 0, null),
             new(CastRoleKind.UnknownSpeaker, null, "Unknown speaker", 0, null),
         };
         if (analysis is not null)
