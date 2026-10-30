@@ -51,17 +51,17 @@ public sealed partial class BookWorkflow
         // synthesizes nothing still reports the fallback chunks it inherited.
         foreach (CommittedChunk seeded in seededChunks)
             tally.Note(seeded);
-        lock (_bookGate)
+        _state.Update(facts =>
         {
-            _conversionStatus = _conversionStatus with
+            facts.ConversionStatus = facts.ConversionStatus with
             {
                 TotalParts = plan.TotalParts,
                 CompletedParts = 0,
                 FallbackChunks = tally.Chunks,
                 FallbackRoles = tally.Roles,
             };
-            _conversionSynthesisSettled = !synthesize;
-        }
+            facts.ConversionSynthesisSettled = !synthesize;
+        });
         var recovery = new ConversionRecoveryLedger(
             tree.Recovery,
             snapshot.ConversionId,
@@ -144,7 +144,7 @@ public sealed partial class BookWorkflow
                 {
                     synthesisError = ex;
                 }
-                _conversionSynthesisSettled = true;
+                _state.Update(facts => { facts.ConversionSynthesisSettled = true; });
                 export.SettleSynthesis();
                 if (synthesisError is null)
                 {
@@ -218,18 +218,18 @@ public sealed partial class BookWorkflow
     /// </summary>
     private void CompleteBook()
     {
-        lock (_bookGate)
+        _state.Update(facts =>
         {
-            ConversionStatus completed = _conversionStatus with
+            ConversionStatus completed = facts.ConversionStatus with
             {
                 Phase = ConversionPhase.Completed,
                 Stage = null,
                 Failure = null,
                 DiscardFailure = null,
             };
-            ResetBookStateCore();
-            _conversionStatus = completed;
-        }
+            ResetBookStateCore(facts);
+            facts.ConversionStatus = completed;
+        });
     }
 
     private void OnChunkCommitted(
@@ -241,26 +241,26 @@ public sealed partial class BookWorkflow
         int totalChunks,
         IProgress<ConversionProgress>? progress)
     {
-        ConversionStatus status;
-        lock (_bookGate)
+        ConversionStatus status = _state.Update(facts =>
         {
             // The note and the status it lands in are one step under the gate, so a reader never
             // sees a fallback count from a different commit than the chunk counter beside it.
             tally.Note(committed);
-            status = _conversionStatus with
+            ConversionStatus next = facts.ConversionStatus with
             {
                 Phase = ConversionPhase.Synthesizing,
                 Stage = ConversionStage.Synthesis,
                 EffectiveConcurrency = effectiveConcurrency,
                 ConcurrencyCapped = concurrencyCapped,
-                CompletedChunks = _conversionStatus.CompletedChunks + 1,
+                CompletedChunks = facts.ConversionStatus.CompletedChunks + 1,
                 TotalChunks = totalChunks,
                 Failure = null,
                 FallbackChunks = tally.Chunks,
                 FallbackRoles = tally.Roles,
             };
-            _conversionStatus = status;
-        }
+            facts.ConversionStatus = next;
+            return next;
+        });
         export.ChunkCommitted(committed);
         progress?.Report(new ConversionProgress(
             "synthesizing", status.CompletedChunks, totalChunks, status.CompletedParts, status.TotalParts));
@@ -268,23 +268,22 @@ public sealed partial class BookWorkflow
 
     private void OnPartsCommitted(int completed, int totalChunks, IProgress<ConversionProgress>? progress)
     {
-        bool synthesisSettled;
-        ConversionStatus status;
-        lock (_bookGate)
+        var (synthesisSettled, status) = _state.Update(facts =>
         {
-            synthesisSettled = _conversionSynthesisSettled;
-            status = _conversionStatus with
+            bool settled = facts.ConversionSynthesisSettled;
+            ConversionStatus next = facts.ConversionStatus with
             {
                 CompletedParts = completed,
-                Phase = synthesisSettled && completed < _conversionStatus.TotalParts
+                Phase = settled && completed < facts.ConversionStatus.TotalParts
                     ? ConversionPhase.Exporting
-                    : _conversionStatus.Phase,
-                Stage = synthesisSettled && completed < _conversionStatus.TotalParts
+                    : facts.ConversionStatus.Phase,
+                Stage = settled && completed < facts.ConversionStatus.TotalParts
                     ? ConversionStage.Export
-                    : _conversionStatus.Stage,
+                    : facts.ConversionStatus.Stage,
             };
-            _conversionStatus = status;
-        }
+            facts.ConversionStatus = next;
+            return (settled, next);
+        });
         progress?.Report(new ConversionProgress(
             synthesisSettled ? "exporting" : "synthesizing", status.CompletedChunks, totalChunks, completed, status.TotalParts));
     }
@@ -366,9 +365,9 @@ public sealed partial class BookWorkflow
     /// </summary>
     private void RecordDiscardFailure(ConversionFailureKind kind, string reason)
     {
-        lock (_bookGate)
+        _state.Update(facts =>
         {
-            _conversionStatus = _conversionStatus with
+            facts.ConversionStatus = facts.ConversionStatus with
             {
                 DiscardFailure = new ConversionFailure(
                     ConversionStage.Cleanup,
@@ -380,7 +379,7 @@ public sealed partial class BookWorkflow
                     Kind = kind,
                 },
             };
-        }
+        });
     }
 
     /// <summary>
@@ -390,8 +389,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     private void UpdateConversion(Func<ConversionStatus, ConversionStatus> change)
     {
-        lock (_bookGate)
-            _conversionStatus = change(_conversionStatus);
+        _state.Update(facts => { facts.ConversionStatus = change(facts.ConversionStatus); });
     }
 
     /// <summary>

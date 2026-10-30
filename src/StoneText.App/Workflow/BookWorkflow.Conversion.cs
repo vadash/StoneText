@@ -92,7 +92,7 @@ public sealed partial class BookWorkflow
                 import, analysis, chunks, readiness, cast.Roles,
                 role => cast.StateOf(role)?.Assignment,
                 role => cast.StateOf(role)?.Fallback,
-                _castingAccents,
+                cast.Accents,
                 identity,
                 _requestedConcurrency, effectiveConcurrency, concurrencyCapped, _outputPolicy);
             byte[] snapshotBytes = snapshot.Serialize();
@@ -107,11 +107,11 @@ public sealed partial class BookWorkflow
             }
 
             string snapshotSha256 = AtomicFile.Sha256Hex(snapshotBytes);
-            lock (_bookGate)
+            _state.Update(facts =>
             {
-                _conversionStarted = true;
-                _conversionStatus = _conversionStatus with { CheckpointWritten = true };
-            }
+                facts.ConversionStarted = true;
+                facts.ConversionStatus = facts.ConversionStatus with { CheckpointWritten = true };
+            });
             try
             {
                 ConversionRecoveryLedger.WriteInitial(
@@ -151,7 +151,7 @@ public sealed partial class BookWorkflow
         }
         catch (OperationCanceledException)
         {
-            SetConversionPhase(ConversionPhase.Cancelled, _conversionStatus.Stage, failure: null);
+            SetConversionPhase(ConversionPhase.Cancelled, ReadSnapshot().Conversion.Stage, failure: null);
             throw;
         }
         catch (Exception unexpected)
@@ -192,7 +192,7 @@ public sealed partial class BookWorkflow
             throw new InvalidOperationException(
                 "A conversion run is already active; one conversion may run at a time.");
         }
-        UnfinishedConversion offered = _unfinishedWork
+        UnfinishedConversion offered = _state.ReadUnfinishedWork()
             ?? throw new InvalidOperationException("No unfinished conversion is available to resume.");
         // A finalized conversion has every output and both metadata copies committed: only its
         // working data can still be removed. This covers a full pair and a marker-only survivor
@@ -312,7 +312,7 @@ public sealed partial class BookWorkflow
         }
         catch (OperationCanceledException)
         {
-            SetConversionPhase(ConversionPhase.Cancelled, _conversionStatus.Stage, failure: null);
+            SetConversionPhase(ConversionPhase.Cancelled, ReadSnapshot().Conversion.Stage, failure: null);
             throw;
         }
         catch (Exception unexpected)
@@ -341,11 +341,11 @@ public sealed partial class BookWorkflow
         ConversionWorkspace.RunScope scope = _workspace.BeginConversionRun();
         try
         {
-            lock (_bookGate)
+            _state.Update(facts =>
             {
-                _conversionStarted = true;
-                _conversionStatus = _conversionStatus with { CheckpointWritten = true };
-            }
+                facts.ConversionStarted = true;
+                facts.ConversionStatus = facts.ConversionStatus with { CheckpointWritten = true };
+            });
             // Finalization committed every planned part, so the recorded parts are both the
             // completed and the total count the settled line reports. A marker-only survivor kept
             // that record even though its snapshot is gone.
@@ -366,12 +366,13 @@ public sealed partial class BookWorkflow
             await Task.Run(() => ConversionCleanup.Run(work.Tree, _workspace.WorkParent), CancellationToken.None)
                 .ConfigureAwait(false);
             CompleteBook();
+            BookSnapshot settled = ReadSnapshot();
             progress?.Report(new ConversionProgress(
                 "completed",
-                _conversionStatus.CompletedChunks,
-                _conversionStatus.TotalChunks,
-                _conversionStatus.CompletedParts,
-                _conversionStatus.TotalParts));
+                settled.Conversion.CompletedChunks,
+                settled.Conversion.TotalChunks,
+                settled.Conversion.CompletedParts,
+                settled.Conversion.TotalParts));
         }
         catch (ConversionCleanupException ex)
         {

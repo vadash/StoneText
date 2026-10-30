@@ -28,16 +28,16 @@ public sealed partial class BookWorkflow
             throw new InvalidOperationException(
                 "A conversion run is already active; one conversion may run at a time.");
         }
-        UnfinishedConversion work = _unfinishedWork
+        UnfinishedConversion work = _state.ReadUnfinishedWork()
             ?? throw new InvalidOperationException("There is no unfinished conversion to discard.");
         try
         {
             ConversionCleanup.Run(work.Tree, _workspace.WorkParent);
-            lock (_bookGate)
+            _state.Update(facts =>
             {
-                ResetBookStateCore();
-                PublishRecoveryCore(RecoveryDiscovery.Discover(_workspace.WorkParent));
-            }
+                ResetBookStateCore(facts);
+                PublishRecoveryCore(facts, RecoveryDiscovery.Discover(_workspace.WorkParent));
+            });
         }
         catch (ConversionCleanupException failure)
         {
@@ -59,101 +59,96 @@ public sealed partial class BookWorkflow
     private void RefreshRecoveryOffers()
     {
         IReadOnlyList<UnfinishedConversion> candidates = RecoveryDiscovery.Discover(_workspace.WorkParent);
-        lock (_bookGate)
-            PublishRecoveryCore(candidates);
+        _state.Update(facts => { PublishRecoveryCore(facts, candidates); });
     }
 
-    /// <summary>The offer publication itself, called with <see cref="_bookGate"/> held.</summary>
-    private void PublishRecoveryCore(IReadOnlyList<UnfinishedConversion> candidates)
+    /// <summary>The offer publication itself, called with the book state's gate held.</summary>
+    private static void PublishRecoveryCore(BookFacts facts, IReadOnlyList<UnfinishedConversion> candidates)
     {
-        _unfinishedWork = candidates.Count == 0 ? null : candidates[0];
-        _unfinishedOffer = _unfinishedWork is null
+        facts.UnfinishedWork = candidates.Count == 0 ? null : candidates[0];
+        facts.UnfinishedOffer = facts.UnfinishedWork is null
             ? null
             : new ConversionRecoveryOffer(
-                _unfinishedWork.ConversionId,
-                _unfinishedWork.BookFileName,
-                _unfinishedWork.BookStem,
-                _unfinishedWork.CommittedChunks,
-                _unfinishedWork.TotalChunks,
-                _unfinishedWork.FinalizeState,
-                _unfinishedWork.CleanupProblem);
+                facts.UnfinishedWork.ConversionId,
+                facts.UnfinishedWork.BookFileName,
+                facts.UnfinishedWork.BookStem,
+                facts.UnfinishedWork.CommittedChunks,
+                facts.UnfinishedWork.TotalChunks,
+                facts.UnfinishedWork.FinalizeState,
+                facts.UnfinishedWork.CleanupProblem);
     }
 
     private void RestoreFromSnapshot(ConversionRecoveryRecord record)
     {
         ConversionSnapshot snapshot = record.Snapshot;
-        lock (_bookGate)
+        _state.Update(facts =>
         {
-            _conversionStarted = true;
-            _import = ConversionRecovery.RestoreImport(record);
-            _analysis = null;
-            _catalog = null;
-            _restoredCharacters = snapshot.Characters;
-            _assignments.Clear();
+            facts.ConversionStarted = true;
+            facts.Import = ConversionRecovery.RestoreImport(record);
+            facts.Analysis = null;
+            facts.Catalog = null;
+            facts.RestoredCharacters = snapshot.Characters;
+            facts.Assignments.Clear();
             foreach (SnapshotAssignment assignment in snapshot.Assignments)
             {
-                _assignments[assignment.Role] = new CastAssignment(
+                facts.Assignments[assignment.Role] = new CastAssignment(
                     new VoiceReference(assignment.Provider, assignment.VoiceId),
                     string.Equals(assignment.Provenance, "manual", StringComparison.Ordinal)
                         ? VoiceProvenance.Manual
                         : VoiceProvenance.Automatic);
             }
-            _castingNotes.Clear();
-            _castingAccents = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);
-            _conversionSynthesisSettled = false;
-            _conversionStatus = IdleStatus() with
+            facts.CastingNotes.Clear();
+            facts.CastingAccents = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);
+            facts.ConversionSynthesisSettled = false;
+            facts.ConversionStatus = IdleStatus() with
             {
                 TotalChunks = snapshot.Chunks.Count,
                 CheckpointWritten = true,
             };
-        }
+        });
     }
 
     /// <summary>
     /// Clears the whole live book to an unimported idle state: the import, the analysis, the
     /// catalog, the restored characters, the cast, and the conversion state. One write under the
-    /// book gate, so a screen that is reading the book sees the state before the clear or the
-    /// state after it, never a resource that has been cleared and a cast that has not.
+    /// book state's gate, so a screen that is reading the book sees the state before the clear or
+    /// the state after it, never a resource that has been cleared and a cast that has not.
     /// </summary>
-    private void ResetBookState()
-    {
-        lock (_bookGate)
-            ResetBookStateCore();
-    }
+    private void ResetBookState() => _state.Update(ResetBookStateCore);
 
-    /// <summary>The clear itself, called with <see cref="_bookGate"/> held.</summary>
-    private void ResetBookStateCore()
+    /// <summary>The clear itself, called with the book state's gate held.</summary>
+    private void ResetBookStateCore(BookFacts facts)
     {
-        _import = null;
-        _analysis = null;
-        _catalog = null;
-        _catalogRevisions.Clear();
-        _assignments.Clear();
-        _castingNotes.Clear();
-        _restoredCharacters = [];
-        _castingAccents = new AccentSelection(Us: true, Uk: true, Other: false);
-        _conversionSynthesisSettled = false;
-        _conversionStarted = false;
-        _conversionStatus = IdleStatus();
-        _unfinishedWork = null;
-        _unfinishedOffer = null;
+        facts.Import = null;
+        facts.Analysis = null;
+        facts.Catalog = null;
+        facts.CatalogRevisions.Clear();
+        facts.Assignments.Clear();
+        facts.CastingNotes.Clear();
+        facts.RestoredCharacters = [];
+        facts.CastingAccents = new AccentSelection(Us: true, Uk: true, Other: false);
+        facts.ConversionSynthesisSettled = false;
+        facts.ConversionStarted = false;
+        facts.ConversionStatus = IdleStatus();
+        facts.UnfinishedWork = null;
+        facts.UnfinishedOffer = null;
     }
 
     private void RequireUsableVoices(IReadOnlyList<SynthesisChunk> remaining)
     {
-        lock (_bookGate)
+        _state.Update(facts =>
         {
             foreach (SynthesisChunk chunk in remaining)
             {
-                _assignments.TryGetValue(chunk.Role, out CastAssignment? assignment);
+                facts.Assignments.TryGetValue(chunk.Role, out CastAssignment? assignment);
                 VoiceReference? voice = assignment?.Voice;
                 VoiceCatalogRecord? record = voice is null
                     ? null
-                    : _catalog?.Records.FirstOrDefault(candidate => candidate.Reference == voice);
+                    : facts.Catalog?.Records.FirstOrDefault(candidate => candidate.Reference == voice);
                 if (voice is not null && record is { Available: true })
                     continue;
 
-                string roleName = CastRolesCore(_analysis)
+                string roleName = CastRolesCore(facts, facts.Analysis)
                     .FirstOrDefault(role => role.RoleKey == chunk.Role)?.DisplayName ?? chunk.Role;
                 string reason = voice is null
                     ? $"{roleName} has no saved voice for synthesis."
@@ -168,6 +163,6 @@ public sealed partial class BookWorkflow
                     chunk.Role,
                     TtsFailureCategory.VoiceUnusable);
             }
-        }
+        });
     }
 }

@@ -44,19 +44,18 @@ public sealed partial class BookWorkflow
                     byProvider[providerId] = catalog.SourceRevision;
             }
             var fresh = new TtsCatalogResult(records, string.Join("+", revisions), retrievedAt);
-            lock (_bookGate)
+            _state.Update(facts =>
             {
-                _catalog = fresh;
-                _catalogRevisions.Clear();
+                facts.Catalog = fresh;
+                facts.CatalogRevisions.Clear();
                 foreach ((string providerId, string revision) in byProvider)
-                    _catalogRevisions[providerId] = revision;
-            }
+                    facts.CatalogRevisions[providerId] = revision;
+            });
             return new CatalogRead(fresh, null);
         }
         catch (TtsFailedException failure)
         {
-            lock (_bookGate)
-                return new CatalogRead(_catalog, failure.Message);
+            return _state.Update(facts => new CatalogRead(facts.Catalog, failure.Message));
         }
     }
 
@@ -65,11 +64,7 @@ public sealed partial class BookWorkflow
     /// provider id. A provider whose catalog is unknown is simply absent, so the identity capture
     /// records it as unpublished rather than borrowing another provider's revision.
     /// </summary>
-    private Dictionary<string, string> CatalogRevisions()
-    {
-        lock (_bookGate)
-            return new Dictionary<string, string>(_catalogRevisions, StringComparer.Ordinal);
-    }
+    private Dictionary<string, string> CatalogRevisions() => _state.ReadCatalogRevisions();
 
     /// <summary>
     /// The synthesis identity a resumed run must hold, rebuilt from the frozen snapshot. Each
@@ -113,19 +108,20 @@ public sealed partial class BookWorkflow
         // workspace resets the attempt gate when the fresh work tree is created.
         // The cast belongs to one conversion too: choices, roles, the held catalog, and the
         // automatic-casting notes reset with the analysis state they were built from. One write
-        // under the cast gate, so a screen never renders the old roles against a cleared cast.
-        lock (_bookGate)
+        // under the book state's gate, so a screen never renders the old roles against a cleared
+        // cast, and the idle status lands in the same write.
+        _state.Update(facts =>
         {
-            _import = result;
-            _analysis = null;
-            _catalog = null;
-            _catalogRevisions.Clear();
-            _assignments.Clear();
-            _castingNotes.Clear();
-            _restoredCharacters = [];
-            _castingAccents = new AccentSelection(true, true, false);
-        }
-        _conversionStatus = IdleStatus();
+            facts.Import = result;
+            facts.Analysis = null;
+            facts.Catalog = null;
+            facts.CatalogRevisions.Clear();
+            facts.Assignments.Clear();
+            facts.CastingNotes.Clear();
+            facts.RestoredCharacters = [];
+            facts.CastingAccents = new AccentSelection(true, true, false);
+            facts.ConversionStatus = IdleStatus();
+        });
         return result;
     }
 
@@ -141,10 +137,11 @@ public sealed partial class BookWorkflow
         CancellationToken cancellationToken = default)
     {
         RequireConversionUnlocked("Analysis");
-        ImportResult import = _import
+        BookSnapshot book = ReadSnapshot();
+        ImportResult import = book.Import
             ?? throw new AnalysisFailedException("Nothing to analyze: import an EPUB first.", AnalysisFailureKind.WorkerReported);
-        _workspace.EnsureAttemptAllowed(import.ConversionId, _analysis is not null);
-        IReadOnlyList<Chapter> included = ReadSnapshot().IncludedChapters;
+        _workspace.EnsureAttemptAllowed(import.ConversionId, book.Analysis is not null);
+        IReadOnlyList<Chapter> included = book.IncludedChapters;
         if (included.Count == 0)
         {
             _workspace.MarkAttempted();
@@ -156,8 +153,7 @@ public sealed partial class BookWorkflow
         AnalysisResult result = _analyzeRun(job, cancellationToken, progress);
         // The roles and the assignments they are keyed against publish together: the analysis's
         // back and the previous book's voices are never visible at the same time.
-        lock (_bookGate)
-            _analysis = result;
+        _state.Update(facts => { facts.Analysis = result; });
         return result;
     }
 
@@ -170,14 +166,15 @@ public sealed partial class BookWorkflow
     public AnalysisResult RenameCharacter(string characterId, string displayName)
     {
         RequireConversionUnlocked("Renaming a character");
-        lock (_bookGate)
+        return _state.Update(facts =>
         {
-            CharacterReview character = RequireCharacter(characterId);
-            _analysis = _analysis!.WithCharacters(
-                _analysis.Characters.Select(row =>
+            CharacterReview character = RequireCharacter(facts, characterId);
+            AnalysisResult updated = facts.Analysis!.WithCharacters(
+                facts.Analysis.Characters.Select(row =>
                     row.CharacterId == characterId ? character with { DisplayName = displayName } : row));
-            return _analysis;
-        }
+            facts.Analysis = updated;
+            return updated;
+        });
     }
 
     /// <summary>
@@ -194,13 +191,12 @@ public sealed partial class BookWorkflow
     public AnalysisResult MergeCharacters(params string[]? characterIds)
     {
         RequireConversionUnlocked("Merging characters");
-        lock (_bookGate)
-            return MergeCharactersCore(characterIds);
+        return _state.Update(facts => MergeCharactersCore(facts, characterIds));
     }
 
-    private AnalysisResult MergeCharactersCore(string[]? characterIds)
+    private static AnalysisResult MergeCharactersCore(BookFacts facts, string[]? characterIds)
     {
-        AnalysisResult analysis = _analysis
+        AnalysisResult analysis = facts.Analysis
             ?? throw new ArgumentException("Nothing to merge: analysis has not run for this conversion.", nameof(characterIds));
         var ids = new HashSet<string>(characterIds ?? []);
         Dictionary<string, CharacterReview> rowsById = analysis.Characters.ToDictionary(row => row.CharacterId);
@@ -244,9 +240,10 @@ public sealed partial class BookWorkflow
             DistinctInOrder(originalIds),
             pronouns,
             overrides);
-        _analysis = analysis.WithCharacters(
+        AnalysisResult updated = analysis.WithCharacters(
             analysis.Characters.Where(row => !ids.Contains(row.CharacterId)).Append(merged));
-        return _analysis;
+        facts.Analysis = updated;
+        return updated;
     }
 
     /// <summary>
@@ -259,17 +256,18 @@ public sealed partial class BookWorkflow
     public AnalysisResult SetCastingPreference(string characterId, CastingPreference? preference)
     {
         RequireConversionUnlocked("Changing a casting preference");
-        lock (_bookGate)
+        return _state.Update(facts =>
         {
-            CharacterReview character = RequireCharacter(characterId);
+            CharacterReview character = RequireCharacter(facts, characterId);
             var overrides = new Dictionary<string, CastingPreference>();
             if (preference is not null)
                 overrides[characterId] = preference.Value;
-            _analysis = _analysis!.WithCharacters(
-                _analysis.Characters.Select(row =>
+            AnalysisResult updated = facts.Analysis!.WithCharacters(
+                facts.Analysis.Characters.Select(row =>
                     row.CharacterId == characterId ? character with { Overrides = overrides } : row));
-            return _analysis;
-        }
+            facts.Analysis = updated;
+            return updated;
+        });
     }
 
     /// <summary>

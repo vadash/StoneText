@@ -24,33 +24,33 @@ public sealed partial class BookWorkflow
     /// clear observable as one step. Each role state also carries the fallback the role would
     /// switch to, because the conversion freezes it from this same read and the screen shows it.
     /// </summary>
-    private CastSnapshot ReadCastCore()
+    private CastSnapshot ReadCastCore(BookFacts facts)
     {
-        IReadOnlyList<CastRole> roles = CastRolesCore(_analysis);
-        CastReadiness readiness = ReadinessCore(roles, _catalog);
+        IReadOnlyList<CastRole> roles = CastRolesCore(facts, facts.Analysis);
+        CastReadiness readiness = ReadinessCore(facts, roles, facts.Catalog);
         var reasonByRole = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (CastRoleProblem problem in readiness.Problems)
             reasonByRole[problem.Role.RoleKey] = problem.Reason;
         CastRoleState[] states = roles
             .Select(role =>
             {
-                CastAssignment? assignment = AssignmentOrNull(role);
+                CastAssignment? assignment = AssignmentOrNull(facts, role);
                 return new CastRoleState(
                     role,
                     assignment,
-                    _castingNotes.TryGetValue(role.RoleKey, out string? note)
+                    facts.CastingNotes.TryGetValue(role.RoleKey, out string? note)
                         ? note
                         : reasonByRole.TryGetValue(role.RoleKey, out string? reason) ? reason : null,
-                    FallbackForCore(role, roles, assignment));
+                    FallbackForCore(facts, role, roles, assignment));
             })
             .ToArray();
         return new CastSnapshot(
             roles,
             states,
             readiness,
-            PendingAutoCastCountCore(_analysis, roles),
-            _catalog,
-            _castingAccents);
+            PendingAutoCastCountCore(facts, facts.Analysis, roles),
+            facts.Catalog,
+            facts.CastingAccents);
     }
 
     /// <summary>
@@ -68,12 +68,12 @@ public sealed partial class BookWorkflow
     public void AssignVoice(CastRole role, VoiceReference voice)
     {
         RequireConversionUnlocked("Assigning a voice");
-        lock (_bookGate)
+        _state.Update(facts =>
         {
-            CastSnapshot snapshot = ReadCastCore();
+            CastSnapshot snapshot = ReadCastCore(facts);
             if (VoiceAssignability.Refusal(role, voice, snapshot, _providers) is { } refusal)
                 throw new ArgumentException(refusal.Reason, refusal.ParameterName);
-            CastRole? holder = HolderOfCore(voice, snapshot.Roles);
+            CastRole? holder = HolderOfCore(facts, voice, snapshot.Roles);
 
             // A manual holder loses the voice rather than being moved: taking a voice is a user
             // decision about this role, and relocating another user's choice would rewrite it. An
@@ -81,16 +81,16 @@ public sealed partial class BookWorkflow
             // can move it somewhere else; removing it here would strand it silently.
             bool manualHolder = holder is not null
                 && holder.RoleKey != role.RoleKey
-                && AssignmentOrNull(holder) is { Provenance: VoiceProvenance.Manual };
+                && AssignmentOrNull(facts, holder) is { Provenance: VoiceProvenance.Manual };
             if (manualHolder)
             {
-                _assignments.Remove(holder!.RoleKey);
-                _castingNotes.Remove(holder.RoleKey);
+                facts.Assignments.Remove(holder!.RoleKey);
+                facts.CastingNotes.Remove(holder.RoleKey);
             }
-            _assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
-            _castingNotes.Remove(role.RoleKey);
-            RepairAutomaticHoldersOf(voice);
-        }
+            facts.Assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
+            facts.CastingNotes.Remove(role.RoleKey);
+            RepairAutomaticHoldersOf(facts, voice);
+        });
     }
 
     /// <summary>
@@ -103,15 +103,15 @@ public sealed partial class BookWorkflow
     public AutoCastResult AutoCast(AccentSelection accents)
     {
         RequireConversionUnlocked("Running automatic casting");
-        lock (_bookGate)
+        return _state.Update(facts =>
         {
-            AnalysisResult analysis = RequireAnalysisForCasting();
-            _castingAccents = accents;
-            Dictionary<string, VoiceReference> seeds = AutomaticChoices();
+            AnalysisResult analysis = RequireAnalysisForCasting(facts, nameof(accents));
+            facts.CastingAccents = accents;
+            Dictionary<string, VoiceReference> seeds = AutomaticChoices(facts);
             AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
-                analysis, CandidateRolesCore(analysis), assignmentsSnapshot(), _catalog, accents, seeds);
-            return Apply(plan);
-        }
+                analysis, CandidateRolesCore(facts, analysis), assignmentsSnapshot(facts), facts.Catalog, accents, seeds);
+            return Apply(facts, plan);
+        });
     }
 
     /// <summary>
@@ -123,38 +123,38 @@ public sealed partial class BookWorkflow
     public AutoCastResult RecastAutomatic(AccentSelection accents)
     {
         RequireConversionUnlocked("Re-running automatic casting");
-        lock (_bookGate)
+        return _state.Update(facts =>
         {
-            AnalysisResult analysis = RequireAnalysisForCasting();
-            _castingAccents = accents;
-            Dictionary<string, VoiceReference> seeds = AutomaticChoices();
+            AnalysisResult analysis = RequireAnalysisForCasting(facts, nameof(accents));
+            facts.CastingAccents = accents;
+            Dictionary<string, VoiceReference> seeds = AutomaticChoices(facts);
             foreach (string roleKey in seeds.Keys)
-                _assignments.Remove(roleKey);
+                facts.Assignments.Remove(roleKey);
             AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
-                analysis, CandidateRolesCore(analysis), assignmentsSnapshot(), _catalog, accents, seeds);
-            return Apply(plan);
-        }
+                analysis, CandidateRolesCore(facts, analysis), assignmentsSnapshot(facts), facts.Catalog, accents, seeds);
+            return Apply(facts, plan);
+        });
     }
 
-    private AnalysisResult RequireAnalysisForCasting() =>
-        _analysis
-        ?? throw new ArgumentException("Nothing to cast: analysis has not run for this conversion.", "accents");
+    private static AnalysisResult RequireAnalysisForCasting(BookFacts facts, string parameterName) =>
+        facts.Analysis
+        ?? throw new ArgumentException("Nothing to cast: analysis has not run for this conversion.", parameterName);
 
-    private Dictionary<string, CastAssignment> assignmentsSnapshot() =>
-        new(_assignments, StringComparer.Ordinal);
+    private static Dictionary<string, CastAssignment> assignmentsSnapshot(BookFacts facts) =>
+        new(facts.Assignments, StringComparer.Ordinal);
 
-    private Dictionary<string, VoiceReference> AutomaticChoices() => _assignments
+    private static Dictionary<string, VoiceReference> AutomaticChoices(BookFacts facts) => facts.Assignments
         .Where(pair => pair.Value.Provenance == VoiceProvenance.Automatic)
         .ToDictionary(pair => pair.Key, pair => pair.Value.Voice, StringComparer.Ordinal);
 
-    private List<CastRole> CandidateRolesCore(AnalysisResult analysis)
+    private static List<CastRole> CandidateRolesCore(BookFacts facts, AnalysisResult analysis)
     {
         var candidates = new List<CastRole>();
-        foreach (CastRole role in CastRolesCore(analysis))
+        foreach (CastRole role in CastRolesCore(facts, analysis))
         {
             if (role.Kind != CastRoleKind.Character)
                 continue;
-            if (AssignmentOrNull(role) is { Provenance: VoiceProvenance.Manual })
+            if (AssignmentOrNull(facts, role) is { Provenance: VoiceProvenance.Manual })
                 continue;
             candidates.Add(role);
         }
@@ -164,19 +164,19 @@ public sealed partial class BookWorkflow
     /// <summary>Applies a plan: filled roles take their voice with automatic provenance (their
     /// note clears), blocked roles become visibly unassigned carrying the reason and remedies.
     /// Manual assignments are never touched — the plan's candidates exclude them.</summary>
-    private AutoCastResult Apply(AutomaticCasting.CastingPlan plan)
+    private static AutoCastResult Apply(BookFacts facts, AutomaticCasting.CastingPlan plan)
     {
         foreach ((CastRole role, VoiceReference voice) in plan.Filled)
         {
-            _assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Automatic);
-            _castingNotes.Remove(role.RoleKey);
+            facts.Assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Automatic);
+            facts.CastingNotes.Remove(role.RoleKey);
         }
         foreach (AutoCastBlock block in plan.Blocked)
         {
             // A blocked role reads visibly unassigned: only a manual assignment survives a
             // pass, and blocked candidates never hold one.
-            _assignments.Remove(block.Role.RoleKey);
-            _castingNotes[block.Role.RoleKey] = Note(block.Reason, block.Remedies);
+            facts.Assignments.Remove(block.Role.RoleKey);
+            facts.CastingNotes[block.Role.RoleKey] = Note(block.Reason, block.Remedies);
         }
         return new AutoCastResult(
             plan.Filled.Count,
@@ -194,19 +194,19 @@ public sealed partial class BookWorkflow
     /// assignments with the taken voice reserved. A holder with no eligible voice becomes
     /// visibly unassigned with its reason and remedies. Unaffected roles are never touched.
     /// </summary>
-    private void RepairAutomaticHoldersOf(VoiceReference takenVoice)
+    private static void RepairAutomaticHoldersOf(BookFacts facts, VoiceReference takenVoice)
     {
-        if (_analysis is not { } analysis)
+        if (facts.Analysis is not { } analysis)
             return;
-        List<CastRole> affected = CandidateRolesCore(analysis)
-            .Where(role => AssignmentOrNull(role) is { Provenance: VoiceProvenance.Automatic } assignment
+        List<CastRole> affected = CandidateRolesCore(facts, analysis)
+            .Where(role => AssignmentOrNull(facts, role) is { Provenance: VoiceProvenance.Automatic } assignment
                 && assignment.Voice == takenVoice)
             .ToList();
         if (affected.Count == 0)
             return;
 
-        Dictionary<string, VoiceReference> seeds = AutomaticChoices();
-        Dictionary<string, CastAssignment> snapshot = assignmentsSnapshot();
+        Dictionary<string, VoiceReference> seeds = AutomaticChoices(facts);
+        Dictionary<string, CastAssignment> snapshot = assignmentsSnapshot(facts);
         foreach (CastRole role in affected)
             snapshot.Remove(role.RoleKey);
         // The taken voice is now a manual reservation and leaves every pool on its own; the
@@ -214,8 +214,8 @@ public sealed partial class BookWorkflow
         // accent selection of the last casting pass governs the repair pools, defaulting to
         // the screen's US + UK start before any pass ran.
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
-            analysis, affected, snapshot, _catalog, _castingAccents, seeds);
-        Apply(plan);
+            analysis, affected, snapshot, facts.Catalog, facts.CastingAccents, seeds);
+        Apply(facts, plan);
     }
 
     /// <summary>
@@ -225,11 +225,11 @@ public sealed partial class BookWorkflow
     internal void ForceAssignment(CastRole role, VoiceReference voice)
     {
         RequireConversionUnlocked("Forcing an assignment");
-        lock (_bookGate)
+        _state.Update(facts =>
         {
-            RequireRole(role);
-            _assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
-        }
+            RequireRole(facts, role);
+            facts.Assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
+        });
     }
 
     /// <summary>
@@ -249,10 +249,10 @@ public sealed partial class BookWorkflow
     /// duplicate can never read as ready. Called with the book gate held, over the very role list
     /// the snapshot returns.
     /// </summary>
-    private CastReadiness ReadinessCore(IReadOnlyList<CastRole> roles, TtsCatalogResult? catalog)
+    private CastReadiness ReadinessCore(BookFacts facts, IReadOnlyList<CastRole> roles, TtsCatalogResult? catalog)
     {
         bool fallbackRequired = roles.Any(role => !VoiceAssignability.IsFallbackRole(role)
-            && AssignmentOrNull(role) is { } held
+            && AssignmentOrNull(facts, role) is { } held
             && _providers.Description(held.Voice.Provider) is { OnlineRequired: true });
         var problemByRole = new Dictionary<string, CastRoleProblem>();
         var assigned = new List<(CastRole Role, VoiceReference Voice)>();
@@ -261,7 +261,7 @@ public sealed partial class BookWorkflow
             bool fallbackRow = VoiceAssignability.IsFallbackRole(role);
             if (fallbackRow && !fallbackRequired)
                 continue;
-            CastAssignment? assignment = AssignmentOrNull(role);
+            CastAssignment? assignment = AssignmentOrNull(facts, role);
             if (assignment is null)
             {
                 problemByRole[role.RoleKey] = new CastRoleProblem(
@@ -323,7 +323,7 @@ public sealed partial class BookWorkflow
         return new CastReadiness(problems.Length == 0, problems);
     }
 
-    private List<CastRole> CastRolesCore(AnalysisResult? analysis)
+    private static List<CastRole> CastRolesCore(BookFacts facts, AnalysisResult? analysis)
     {
         var roles = new List<CastRole>
         {
@@ -340,29 +340,29 @@ public sealed partial class BookWorkflow
         }
         else
         {
-            roles.AddRange(_restoredCharacters.Select(character => new CastRole(
+            roles.AddRange(facts.RestoredCharacters.Select(character => new CastRole(
                 CastRoleKind.Character, character.CharacterId, character.DisplayName,
                 character.PassageCount, character.Preference)));
         }
         return roles;
     }
 
-    private int PendingAutoCastCountCore(AnalysisResult? analysis, IReadOnlyList<CastRole> roles) =>
+    private static int PendingAutoCastCountCore(BookFacts facts, AnalysisResult? analysis, IReadOnlyList<CastRole> roles) =>
         analysis is null
             ? 0
             : roles.Count(role => role.Kind == CastRoleKind.Character
-                && AssignmentOrNull(role) is not { Provenance: VoiceProvenance.Manual });
+                && AssignmentOrNull(facts, role) is not { Provenance: VoiceProvenance.Manual });
 
     /// <summary>
     /// The role that currently holds the voice, or null when no role does. The assignment guard
     /// and the screen's struck-through rows read holding from the same cast snapshot, so no two
     /// parts of the cast can disagree about who owns a voice.
     /// </summary>
-    private CastRole? HolderOfCore(VoiceReference voice, IReadOnlyList<CastRole> roles) =>
-        roles.FirstOrDefault(role => AssignmentOrNull(role)?.Voice == voice);
+    private static CastRole? HolderOfCore(BookFacts facts, VoiceReference voice, IReadOnlyList<CastRole> roles) =>
+        roles.FirstOrDefault(role => AssignmentOrNull(facts, role)?.Voice == voice);
 
-    private CastAssignment? AssignmentOrNull(CastRole role) =>
-        _assignments.TryGetValue(role.RoleKey, out CastAssignment? assignment) ? assignment : null;
+    private static CastAssignment? AssignmentOrNull(BookFacts facts, CastRole role) =>
+        facts.Assignments.TryGetValue(role.RoleKey, out CastAssignment? assignment) ? assignment : null;
 
     /// <summary>
     /// The reserved voice this role's chunks switch to when its own provider fails, or null when
@@ -374,28 +374,29 @@ public sealed partial class BookWorkflow
     /// A reservation that is not chosen yet resolves to null here; the readiness gate, not this
     /// resolver, is what demands it.
     /// </summary>
-    private VoiceReference? FallbackForCore(CastRole role, IReadOnlyList<CastRole> roles, CastAssignment? assignment)
+    private VoiceReference? FallbackForCore(
+        BookFacts facts, CastRole role, IReadOnlyList<CastRole> roles, CastAssignment? assignment)
     {
         if (VoiceAssignability.IsFallbackRole(role) || assignment is null)
             return null;
         if (_providers.Description(assignment.Voice.Provider) is not { OnlineRequired: true })
             return null;
-        VoiceGender gender = _catalog?.Records
+        VoiceGender gender = facts.Catalog?.Records
             .FirstOrDefault(record => record.Reference == assignment.Voice)?.Gender ?? VoiceGender.Unknown;
         CastRoleKind reservation = gender == VoiceGender.Male
             ? CastRoleKind.FallbackMale
             : CastRoleKind.FallbackFemale;
         CastRole? row = roles.FirstOrDefault(candidate => candidate.Kind == reservation);
-        return row is null ? null : AssignmentOrNull(row)?.Voice;
+        return row is null ? null : AssignmentOrNull(facts, row)?.Voice;
     }
 
-    private CastRole RequireRole(CastRole role, IReadOnlyList<CastRole>? roles = null) =>
-        VoiceAssignability.CurrentRole(role, roles ?? CastRolesCore(_analysis))
+    private static CastRole RequireRole(BookFacts facts, CastRole role, IReadOnlyList<CastRole>? roles = null) =>
+        VoiceAssignability.CurrentRole(role, roles ?? CastRolesCore(facts, facts.Analysis))
         ?? throw new ArgumentException(VoiceAssignability.RoleGone(role));
 
-    private CharacterReview RequireCharacter(string characterId)
+    private static CharacterReview RequireCharacter(BookFacts facts, string characterId)
     {
-        AnalysisResult analysis = _analysis
+        AnalysisResult analysis = facts.Analysis
             ?? throw new ArgumentException("No review characters: analysis has not run for this conversion.", nameof(characterId));
         return analysis.Characters.SingleOrDefault(row => row.CharacterId == characterId)
             ?? throw new ArgumentException($"Not a current review character: {characterId}.");
