@@ -86,31 +86,14 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// </summary>
     public bool SuppressConversionFailures { get; set; }
 
-    private bool CanStartConversion
-    {
-        get
-        {
-            BookSnapshot book = _workflow.ReadSnapshot();
-            return !_importing && !book.AnalysisInFlight
-                && !book.IsBookLocked
-                && book.HasImport
-                && book.Analysis is not null
-                && book.Cast.Readiness.Complete;
-        }
-    }
+    /// <summary>The start gate's verdict; the command never re-derives what an attempt needs.</summary>
+    private bool CanStartConversion => _workflow.StartGate(_importing).Allowed;
 
     /// <summary>
-    /// The notice that names the fact that froze the book: empty for an unlocked book, and a loud
-    /// failure for a lock kind that has no notice, so a new kind can never render empty text.
+    /// The notice that names the fact that froze the book; the mapping lives on the snapshot, which
+    /// also feeds the start gate, so the lock line and the gate cannot disagree.
     /// </summary>
-    internal static string LockNoticeFor(BookLock? bookLock) => bookLock switch
-    {
-        BookLock.InFlight => "A conversion is running; the book and its cast are frozen.",
-        BookLock.Unfinished => "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen.",
-        BookLock.Checkpointed => "A conversion checkpoint was written; the book and its cast are frozen.",
-        null => "",
-        _ => throw new InvalidOperationException($"No lock notice is defined for {bookLock}."),
-    };
+    internal static string LockNoticeFor(BookLock? bookLock) => BookSnapshot.LockNoticeFor(bookLock);
 
     /// <summary>
     /// Freezes the book and runs the bounded synthesis off the workflow. The attempt starts

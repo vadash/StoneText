@@ -9,6 +9,17 @@ using StoneText.App.Workspace;
 
 namespace StoneText.App.Workflow;
 
+/// <summary>
+/// The verdict of the one conversion start gate: allowed only when no problem remains, and the
+/// joined problems are the refusal message a refused start throws. The workflow's start and the
+/// viewmodel's Start command read this same answer, so the enabled button and the run agree.
+/// </summary>
+internal sealed record ConversionStart(bool Allowed, IReadOnlyList<string> Problems)
+{
+    /// <summary>Every refusal reason in gate order, space separated; empty when the start is allowed.</summary>
+    public string Message => string.Join(" ", Problems);
+}
+
 /// <summary>Starting and resuming a conversion attempt: the checkpoint, the resume path, and the cleanup-only path.</summary>
 public sealed partial class BookWorkflow
 {
@@ -29,6 +40,40 @@ public sealed partial class BookWorkflow
             .OrderBy(providerId => providerId, StringComparer.Ordinal)];
 
     /// <summary>
+    /// The one decision that a conversion attempt may start, read by the workflow's start and the
+    /// viewmodel's Start command, so the enabled button and the refused run cannot disagree. One
+    /// snapshot supplies every book fact and the registry supplies the provider count. Problems are
+    /// ordered as the user can clear them: the caller's own import or the book's freeze first, then
+    /// the missing import, the analysis, the cast's readiness, and finally the provider. The
+    /// readiness reason keeps its wording and its own problem order.
+    /// </summary>
+    internal ConversionStart StartGate(bool importing)
+    {
+        BookSnapshot book = ReadSnapshot();
+        var problems = new List<string>();
+        if (importing)
+            problems.Add("An import is running; wait for it before starting a conversion.");
+        if (BookSnapshot.LockNoticeFor(book.Lock) is { Length: > 0 } lockNotice)
+            problems.Add(lockNotice);
+        if (book.Import is null)
+            problems.Add("Nothing to convert: import an EPUB first.");
+        if (book.AnalysisInFlight)
+            problems.Add("An analysis is running; wait for it before starting a conversion.");
+        else if (book.Analysis is null)
+            problems.Add("Nothing to convert: analyze the included chapters first.");
+        CastReadiness readiness = book.Cast.Readiness;
+        if (!readiness.Complete)
+        {
+            problems.Add(
+                "The cast is not ready to convert: "
+                + string.Join(" ", readiness.Problems.Select(problem => problem.Reason)));
+        }
+        if (_providers.Providers.Count == 0)
+            problems.Add("No speech provider is wired into the workflow for synthesis.");
+        return new ConversionStart(problems.Count == 0, problems);
+    }
+
+    /// <summary>
     /// Freezes the book, synthesizes the committed speech, exports the ready chapters' Opus
     /// parts, writes both exported metadata copies, and finally removes the conversion's owned
     /// work tree so the book is complete. The attempt plans the chunk stream, writes the
@@ -44,24 +89,19 @@ public sealed partial class BookWorkflow
     public async Task StartConversionAsync(CancellationToken cancellation, IProgress<ConversionProgress>? progress = null)
     {
         _state.RequireUnlocked("Starting a conversion");
-        // One read gives the attempt its whole starting state: the import it plans from, the
-        // analysis its roles come from, and the cast it freezes, so the checkpoint can never pair
-        // a role list with an assignment or readiness answer from another state of the book.
+        ConversionStart start = StartGate(importing: false);
+        if (!start.Allowed)
+            throw new InvalidOperationException(start.Message);
+
+        // The gate admitted this book; this read is the attempt's own starting state: the import
+        // it plans from, the analysis its roles come from, and the cast it freezes, so the
+        // checkpoint can never pair a role list with an assignment or readiness answer from
+        // another state of the book.
         BookSnapshot book = ReadSnapshot();
-        ImportResult import = book.Import
-            ?? throw new InvalidOperationException("Nothing to convert: import an EPUB first.");
-        AnalysisResult analysis = book.Analysis
-            ?? throw new InvalidOperationException("Nothing to convert: analyze the included chapters first.");
+        if (book.Import is not { } import || book.Analysis is not { } analysis)
+            throw new InvalidOperationException("The book changed while the conversion was starting.");
         CastSnapshot cast = book.Cast;
         CastReadiness readiness = cast.Readiness;
-        if (!readiness.Complete)
-        {
-            throw new InvalidOperationException(
-                "The cast is not ready to convert: "
-                + string.Join(" ", readiness.Problems.Select(problem => problem.Reason)));
-        }
-        if (_providers.Providers.Count == 0)
-            throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
 
         BookState.RunScope scope = _state.BeginConversionRun();
         try

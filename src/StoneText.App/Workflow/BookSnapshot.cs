@@ -84,6 +84,20 @@ internal sealed record BookSnapshot(
     public bool IsBookLocked => Lock is not null;
 
     /// <summary>
+    /// The visible notice for the fact that froze the book: empty when it is unlocked, and a
+    /// failure for a lock kind that has no notice, so a new kind can never render empty text. The
+    /// lock line and the conversion start gate read this one mapping.
+    /// </summary>
+    internal static string LockNoticeFor(BookLock? bookLock) => bookLock switch
+    {
+        BookLock.InFlight => "A conversion is running; the book and its cast are frozen.",
+        BookLock.Unfinished => "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen.",
+        BookLock.Checkpointed => "A conversion checkpoint was written; the book and its cast are frozen.",
+        null => "",
+        _ => throw new InvalidOperationException($"No lock notice is defined for {bookLock}."),
+    };
+
+    /// <summary>
     /// Whether the cast may still be edited: false once the checkpoint is written, because it froze
     /// the cast. An unfinished conversion alone does not freeze a cast the user has not started.
     /// </summary>
