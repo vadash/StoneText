@@ -153,7 +153,10 @@ public sealed partial class BookWorkflow
         AnalysisResult result = _analyzeRun(job, cancellationToken, progress);
         // The roles and the assignments they are keyed against publish together: the analysis's
         // back and the previous book's voices are never visible at the same time.
-        _state.Update(facts => { facts.Analysis = result; });
+        _state.Update(facts =>
+        {
+            facts.Analysis = result;
+        });
         return result;
     }
 

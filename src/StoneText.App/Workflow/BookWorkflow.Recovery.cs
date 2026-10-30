@@ -59,7 +59,10 @@ public sealed partial class BookWorkflow
     private void RefreshRecoveryOffers()
     {
         IReadOnlyList<UnfinishedConversion> candidates = RecoveryDiscovery.Discover(_workspace.WorkParent);
-        _state.Update(facts => { PublishRecoveryCore(facts, candidates); });
+        _state.Update(facts =>
+        {
+            PublishRecoveryCore(facts, candidates);
+        });
     }
 
     /// <summary>The offer publication itself, called with the book state's gate held.</summary>

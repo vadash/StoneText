@@ -151,7 +151,7 @@ public sealed partial class BookWorkflow
         }
         catch (OperationCanceledException)
         {
-            SetConversionPhase(ConversionPhase.Cancelled, ReadSnapshot().Conversion.Stage, failure: null);
+            SetConversionPhase(ConversionPhase.Cancelled, _state.ReadStatus().Stage, failure: null);
             throw;
         }
         catch (Exception unexpected)
@@ -312,7 +312,7 @@ public sealed partial class BookWorkflow
         }
         catch (OperationCanceledException)
         {
-            SetConversionPhase(ConversionPhase.Cancelled, ReadSnapshot().Conversion.Stage, failure: null);
+            SetConversionPhase(ConversionPhase.Cancelled, _state.ReadStatus().Stage, failure: null);
             throw;
         }
         catch (Exception unexpected)
@@ -366,13 +366,13 @@ public sealed partial class BookWorkflow
             await Task.Run(() => ConversionCleanup.Run(work.Tree, _workspace.WorkParent), CancellationToken.None)
                 .ConfigureAwait(false);
             CompleteBook();
-            BookSnapshot settled = ReadSnapshot();
+            ConversionStatus settled = _state.ReadStatus();
             progress?.Report(new ConversionProgress(
                 "completed",
-                settled.Conversion.CompletedChunks,
-                settled.Conversion.TotalChunks,
-                settled.Conversion.CompletedParts,
-                settled.Conversion.TotalParts));
+                settled.CompletedChunks,
+                settled.TotalChunks,
+                settled.CompletedParts,
+                settled.TotalParts));
         }
         catch (ConversionCleanupException ex)
         {

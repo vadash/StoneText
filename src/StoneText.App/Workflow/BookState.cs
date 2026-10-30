@@ -75,6 +75,29 @@ internal sealed class BookState
             return _facts.UnfinishedWork;
     }
 
+    /// <summary>
+    /// The freeze facts, read under the gate without deriving the cast. The freeze guard runs before
+    /// every mutation, so it must not pay the catalog scans and allocations a whole snapshot costs.
+    /// The lock alone cannot decide the refusal: an offered unfinished conversion outranks the
+    /// checkpoint in the snapshot's precedence, yet a written checkpoint still freezes the book, so
+    /// the guard needs that fact beside it.
+    /// </summary>
+    internal (BookLock? Lock, bool Checkpointed) ReadLock()
+    {
+        lock (_gate)
+            return (
+                BookSnapshot.LockOf(
+                    _facts.ConversionStarted, _workspace.IsConversionInFlight, _facts.UnfinishedOffer),
+                _facts.ConversionStarted);
+    }
+
+    /// <summary>The live conversion status, read under the gate.</summary>
+    internal ConversionStatus ReadStatus()
+    {
+        lock (_gate)
+            return _facts.ConversionStatus;
+    }
+
     private BookSnapshot SnapshotCore() => new(
         _facts.Import,
         _facts.Analysis,

@@ -144,7 +144,10 @@ public sealed partial class BookWorkflow
                 {
                     synthesisError = ex;
                 }
-                _state.Update(facts => { facts.ConversionSynthesisSettled = true; });
+                _state.Update(facts =>
+                {
+                    facts.ConversionSynthesisSettled = true;
+                });
                 export.SettleSynthesis();
                 if (synthesisError is null)
                 {
@@ -389,7 +392,10 @@ public sealed partial class BookWorkflow
     /// </summary>
     private void UpdateConversion(Func<ConversionStatus, ConversionStatus> change)
     {
-        _state.Update(facts => { facts.ConversionStatus = change(facts.ConversionStatus); });
+        _state.Update(facts =>
+        {
+            facts.ConversionStatus = change(facts.ConversionStatus);
+        });
     }
 
     /// <summary>

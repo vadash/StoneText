@@ -45,11 +45,18 @@ internal sealed record BookSnapshot(
     /// the offer it is resuming, and the offer outranks a bare checkpoint because only it names
     /// the way out.
     /// </summary>
-    public BookLock? Lock => ConversionInFlight
-        ? BookLock.InFlight
-        : Unfinished is not null
-            ? BookLock.Unfinished
-            : ConversionCheckpointed ? BookLock.Checkpointed : null;
+    public BookLock? Lock => LockOf(ConversionCheckpointed, ConversionInFlight, Unfinished);
+
+    /// <summary>
+    /// The lock precedence itself, shared with the gate's cheap read: a caller that has the three
+    /// facts without a whole snapshot still names the same lock.
+    /// </summary>
+    internal static BookLock? LockOf(bool checkpointed, bool inFlight, ConversionRecoveryOffer? unfinished) =>
+        inFlight
+            ? BookLock.InFlight
+            : unfinished is not null
+                ? BookLock.Unfinished
+                : checkpointed ? BookLock.Checkpointed : null;
 
     /// <summary>
     /// Whether the book is frozen: the snapshot names the fact that holds the lock, and this is

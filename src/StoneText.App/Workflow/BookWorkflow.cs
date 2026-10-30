@@ -243,13 +243,13 @@ public sealed partial class BookWorkflow
     /// </summary>
     private void RequireConversionUnlocked(string operation)
     {
-        BookSnapshot book = _state.Read();
-        if (book.ConversionCheckpointed || book.ConversionInFlight)
+        (BookLock? locked, bool checkpointed) = _state.ReadLock();
+        if (checkpointed || locked is BookLock.InFlight)
         {
             throw new InvalidOperationException(
                 $"{operation} is not available while a conversion exists or is starting; the book and its cast are frozen.");
         }
-        if (book.Unfinished is not null)
+        if (locked is BookLock.Unfinished)
         {
             throw new InvalidOperationException(
                 $"{operation} is not available while an unfinished conversion exists; resume it or discard its working data first.");
