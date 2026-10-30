@@ -17,9 +17,6 @@ public sealed class ConversionGateTests
     private const string ImportReason = "Nothing to convert: import an EPUB first.";
     private const string AnalysisReason = "Nothing to convert: analyze the included chapters first.";
     private const string ProviderReason = "No speech provider is wired into the workflow for synthesis.";
-    private const string UnfinishedNotice =
-        "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen.";
-
     private static void MarshalInline(Action action) => action();
 
     private static ScriptedProvider Provider() => new(
@@ -135,7 +132,7 @@ public sealed class ConversionGateTests
         ConversionStart gate = ready.Workflow.StartGate(importing: false);
 
         Assert.False(gate.Allowed);
-        Assert.Equal([UnfinishedNotice], gate.Problems);
+        Assert.Equal([model.ConversionLockedText], gate.Problems);
         Assert.False(model.StartConversionCommand.CanExecute(null));
         InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
