@@ -87,8 +87,8 @@ public sealed record CastRoleProblem(CastRole Role, CastProblemKind Kind, string
 
 /// <summary>
 /// The readiness gate over the whole cast: complete only when every role holds an assignment
-/// that the catalog lists as available and that no other role holds. Problems name exactly the
-/// deficient roles.
+/// whose provider can run, that the catalog lists as available, and that no other role holds.
+/// Problems name exactly the deficient roles.
 /// </summary>
 public sealed record CastReadiness(bool Complete, IReadOnlyList<CastRoleProblem> Problems);
 

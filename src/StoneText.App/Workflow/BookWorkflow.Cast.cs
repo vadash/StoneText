@@ -234,20 +234,24 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// The readiness gate over an already-taken role list and catalog: complete only when every
-    /// considered role holds an assignment the catalog lists as available and no two roles hold
-    /// the same voice, with the fallback reservations demanded exactly when the cast can need
-    /// them. A cast containing any role on a provider that needs the network demands both
-    /// reserved offline voices, because an Edge failure in that cast has to fall back to one of
-    /// them; a cast entirely on an offline provider demands none, because nothing in it can fail
-    /// on the network, and the two fallback rows are then not considered at all. Problems name
-    /// exactly the deficient roles, one each, in cast order; a conflict outranks an availability
-    /// problem, because either way the role needs a new voice. The two fallback rows are left out
-    /// of the duplicate check because both may share one reserved voice by design. The catalog's
-    /// age is never consulted: a role whose voice the catalog still lists is ready whether that
-    /// catalog arrived a minute or a month ago, and only a voice the catalog no longer carries
-    /// blocks. Distinctness is re-checked here independently of the assignment guard, so a stored
-    /// duplicate can never read as ready. Called with the book gate held, over the very role list
-    /// the snapshot returns.
+    /// considered role holds an assignment from a provider that can run, which the catalog lists
+    /// as available, and that no two roles hold the same voice, with the fallback reservations
+    /// demanded exactly when the cast can need them. A cast containing any role on a provider
+    /// that needs the network demands both reserved offline voices, because an Edge failure in
+    /// that cast has to fall back to one of them; a cast entirely on an offline provider demands
+    /// none, because nothing in it can fail on the network, and the two fallback rows are then
+    /// not considered at all. Problems name exactly the deficient roles, one each, in cast order.
+    /// The checks run in this order: an unassigned role, then a conflict, then the role's
+    /// provider availability with the reason that provider declared, then catalog membership and
+    /// the record's own availability. A conflict outranks an availability problem, because either
+    /// way the role needs a new voice, and provider availability outranks the catalog, because a
+    /// voice whose provider cannot run is not ready even when the catalog still lists it. The two
+    /// fallback rows are left out of the duplicate check because both may share one reserved
+    /// voice by design. The catalog's age is never consulted: a role whose voice the catalog
+    /// still lists is ready whether that catalog arrived a minute or a month ago, and only a
+    /// voice the catalog no longer carries blocks. Distinctness is re-checked here independently
+    /// of the assignment guard, so a stored duplicate can never read as ready. Called with the
+    /// book gate held, over the very role list the snapshot returns.
     /// </summary>
     private CastReadiness ReadinessCore(BookFacts facts, IReadOnlyList<CastRole> roles, TtsCatalogResult? catalog)
     {
@@ -296,6 +300,14 @@ public sealed partial class BookWorkflow
         {
             if (problemByRole.ContainsKey(role.RoleKey))
                 continue;
+            if (_providers.Description(voice.Provider) is { Available: false } provider)
+            {
+                problemByRole[role.RoleKey] = new CastRoleProblem(
+                    role, CastProblemKind.VoiceUnavailable,
+                    provider.AvailabilityReason
+                        ?? $"{voice.VoiceId} cannot be used because its provider {voice.Provider} is unavailable.");
+                continue;
+            }
             VoiceCatalogRecord? record = catalog?.Records
                 .FirstOrDefault(candidate => candidate.Reference == voice);
             if (record is null)

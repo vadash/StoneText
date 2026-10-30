@@ -350,6 +350,33 @@ public sealed class CastStateTests
     }
 
     [Fact]
+    public void A_role_holding_a_voice_from_an_unavailable_provider_is_not_ready_with_that_providers_own_reason()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("cast-provider-unavailable");
+        const string reason = "The Edge worker interpreter is missing: worker/edge/python.exe";
+        var edge = new ScriptedProvider(
+            new TtsCatalogResult([], "edge-rev-1", DateTimeOffset.UnixEpoch),
+            (TtsSynthesisRequest _, TtsSynthesisSettings _, CancellationToken _) =>
+                throw new NotSupportedException("A casting test never synthesizes."),
+            ScriptedProviderDescriptions.Edge with { Available = false, AvailabilityReason = reason });
+        BookWorkflow workflow = AnalyzedWorkflow(
+            caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge",
+            new TtsProviderRegistry(edge, ScriptedProviderDescriptions.OfflineCastingProvider()));
+        workflow.RefreshCatalog(CancellationToken.None);
+        // A recovered cast can hold a voice whose provider this run cannot run. The manual
+        // assignment guard will refuse that voice, so the recovered state is forced here to prove
+        // the readiness gate reports the provider's own reason instead of a catalog mismatch.
+        workflow.ForceAssignment(FixedRole(workflow, CastRoleKind.Narrator), Aria);
+
+        CastReadiness readiness = workflow.ReadSnapshot().Cast.Readiness;
+
+        Assert.False(readiness.Complete);
+        CastRoleProblem narrator = readiness.Problems.Single(problem => problem.Role.Kind == CastRoleKind.Narrator);
+        Assert.Equal(CastProblemKind.VoiceUnavailable, narrator.Kind);
+        Assert.Equal(reason, narrator.Reason);
+    }
+
+    [Fact]
     public void Casting_preference_is_the_evidence_suggestion_until_edited_and_edits_never_touch_assignments()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-preference");
