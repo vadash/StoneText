@@ -154,8 +154,16 @@ internal sealed partial class ConversionExportRun
             // The encode can outlive the cancellation that stopped the conversion, so its late
             // result must not be moved or recorded.
             _cancellation.ThrowIfCancellationRequested();
-            AssertDurationConsistent(part, inputs, encoded);
             string hash = AtomicFile.Sha256HexOfFile(temporary);
+            double memberDuration = inputs.Sum(input => input.DurationSeconds);
+            if (CommittedAudio.VerifyPart(
+                    encoded,
+                    hash,
+                    new CommittedPartExpectation(part.FileName, memberDuration, inputs.Count),
+                    recorded: null) is CommittedPartVerdict.Repair repair)
+            {
+                throw new OpusEncodingException(repair.Reason);
+            }
 
             AtomicFile.MoveNew(temporary, destination);
             var entry = new RecoveryPart(
@@ -187,18 +195,6 @@ internal sealed partial class ConversionExportRun
         finally
         {
             AtomicFile.DeleteQuietly(temporary);
-        }
-    }
-
-    private static void AssertDurationConsistent(PlannedPart part, List<CommittedChunk> inputs, EncodedPart encoded)
-    {
-        double expected = inputs.Sum(input => input.DurationSeconds);
-        if (encoded.DurationSeconds <= 0
-            || Math.Abs(encoded.DurationSeconds - expected) > CommittedAudio.DurationToleranceSeconds)
-        {
-            throw new OpusEncodingException(
-                $"Part {part.FileName} measures {encoded.DurationSeconds:0.###} s but its {inputs.Count} member "
-                + $"chunk(s) total {expected:0.###} s; the ordered chunk audio was not preserved.");
         }
     }
 

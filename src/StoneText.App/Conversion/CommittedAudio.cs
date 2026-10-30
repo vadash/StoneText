@@ -1,3 +1,4 @@
+using StoneText.App.Audio;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Workspace;
@@ -152,6 +153,60 @@ internal static class CommittedAudio
             new CommittedAudioFacts(measured, relativePath, contentSha256, fingerprint));
     }
 
+    /// <summary>
+    /// Decides one exported part against what it claims. A recorded part must still carry the
+    /// recorded content and measure the recorded codec, sample rate, channels, and duration within
+    /// the one tolerance. The recorded container is the output policy's name for the format, not
+    /// what the encoder probes, so it is never compared. A freshly encoded part claims nothing
+    /// recorded, so it is judged only against its members' total duration: a positive duration
+    /// within tolerance of that total proves the encode kept the ordered chunk audio. Anything
+    /// else is repairable.
+    /// </summary>
+    internal static CommittedPartVerdict VerifyPart(
+        EncodedPart measured,
+        string contentSha256,
+        CommittedPartExpectation expectation,
+        CommittedPartClaim? recorded)
+    {
+        if (recorded is { } claim)
+        {
+            if (!string.Equals(contentSha256, claim.ContentSha256, StringComparison.OrdinalIgnoreCase))
+            {
+                return new CommittedPartVerdict.Repair(
+                    $"The exported part {expectation.FileName} no longer has the recorded content.");
+            }
+            if (!string.Equals(measured.Codec, claim.Format.Codec, StringComparison.Ordinal)
+                || measured.SampleRateHz != claim.Format.SampleRateHz
+                || measured.Channels != claim.Format.Channels)
+            {
+                return new CommittedPartVerdict.Repair(
+                    $"The exported part {expectation.FileName} is recorded as codec '{claim.Format.Codec}', "
+                    + $"{claim.Format.SampleRateHz} Hz, {claim.Format.Channels} channel(s), but measures "
+                    + $"codec '{measured.Codec}', {measured.SampleRateHz} Hz, {measured.Channels} channel(s).");
+            }
+            if (Math.Abs(measured.DurationSeconds - claim.DurationSeconds) > DurationToleranceSeconds)
+            {
+                return new CommittedPartVerdict.Repair(
+                    $"The exported part {expectation.FileName} measures {measured.DurationSeconds:0.###} s, "
+                    + $"but the record claims {claim.DurationSeconds:0.###} s.");
+            }
+            return new CommittedPartVerdict.Accepted();
+        }
+
+        double memberDuration = expectation.MemberDurationSeconds
+            ?? throw new ArgumentException(
+                "A freshly encoded part must supply its members' total duration.", nameof(expectation));
+        if (measured.DurationSeconds <= 0
+            || Math.Abs(measured.DurationSeconds - memberDuration) > DurationToleranceSeconds)
+        {
+            return new CommittedPartVerdict.Repair(
+                $"Part {expectation.FileName} measures {measured.DurationSeconds:0.###} s but its "
+                + $"{expectation.MemberCount} member chunk(s) total {memberDuration:0.###} s; the ordered chunk "
+                + "audio was not preserved.");
+        }
+        return new CommittedPartVerdict.Accepted();
+    }
+
     private static string? MissingRecordedEvidence(CommittedAudioClaim claim) =>
         claim.InputFingerprint is null ? "input_fingerprint"
         : claim.RelativeNativePath is null ? "relative_native_path"
@@ -225,4 +280,33 @@ internal abstract record CommittedAudioVerdict
     internal sealed record Repair(string Reason) : CommittedAudioVerdict;
 
     internal sealed record Conflict(string Reason) : CommittedAudioVerdict;
+}
+
+/// <summary>
+/// What a recorded part claims about its own file: the content it was written with, the format it
+/// was probed as, and the duration it was measured at.
+/// </summary>
+internal sealed record CommittedPartClaim(
+    string ContentSha256, RecoveryPartFormat Format, double DurationSeconds);
+
+/// <summary>
+/// What an exported part is expected to be. A freshly encoded part supplies its members' total
+/// duration and count, which together prove the encode kept the ordered chunk audio; the total
+/// stays null when no such comparison applies. A recorded part supplies only its file name, because
+/// its evidence is the record itself.
+/// </summary>
+internal sealed record CommittedPartExpectation(
+    string FileName, double? MemberDurationSeconds = null, int MemberCount = 0);
+
+/// <summary>
+/// The outcome of one exported-part decision: accepted for reuse or record, or repairable with the
+/// reason the part cannot be kept.
+/// </summary>
+internal abstract record CommittedPartVerdict
+{
+    private CommittedPartVerdict() { }
+
+    internal sealed record Accepted : CommittedPartVerdict;
+
+    internal sealed record Repair(string Reason) : CommittedPartVerdict;
 }

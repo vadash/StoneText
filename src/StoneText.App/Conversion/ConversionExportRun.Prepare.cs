@@ -109,8 +109,6 @@ internal sealed partial class ConversionExportRun
     {
         if (!File.Exists(path))
             return false;
-        if (!string.Equals(AtomicFile.Sha256HexOfFile(path), recorded.ContentSha256, StringComparison.OrdinalIgnoreCase))
-            return false;
         EncodedPart inspected;
         try
         {
@@ -120,11 +118,12 @@ internal sealed partial class ConversionExportRun
         {
             return false;
         }
-        return string.Equals(inspected.Codec, recorded.Format.Codec, StringComparison.Ordinal)
-            && string.Equals(inspected.Container, "ogg", StringComparison.OrdinalIgnoreCase)
-            && inspected.SampleRateHz == recorded.Format.SampleRateHz
-            && inspected.Channels == recorded.Format.Channels
-            && Math.Abs(inspected.DurationSeconds - recorded.DurationSeconds) <= CommittedAudio.DurationToleranceSeconds;
+        return CommittedAudio.VerifyPart(
+            inspected,
+            AtomicFile.Sha256HexOfFile(path),
+            new CommittedPartExpectation(recorded.FileName),
+            new CommittedPartClaim(recorded.ContentSha256, recorded.Format, recorded.DurationSeconds))
+            is CommittedPartVerdict.Accepted;
     }
 
     /// <summary>
