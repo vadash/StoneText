@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Threading.Channels;
 using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
@@ -93,11 +94,18 @@ public sealed partial class BookWorkflow
                 recovery,
                 runCancellation,
                 completed => OnPartsCommitted(completed, chunks.Count, progress));
-            export.SeedCommitted(seededChunks);
 
+            ChannelWriter<CommittedChunk>? commits = null;
+            IAsyncEnumerable<CommittedChunk> delivered = AsyncEnumerable.Empty<CommittedChunk>();
             ConversionRun? run = null;
             if (synthesize)
             {
+                // A synthesis lane commits ahead of export readiness, so the stream is unbounded to
+                // keep the lanes off a slow export, and the export pump is its only reader.
+                Channel<CommittedChunk> channel = Channel.CreateUnbounded<CommittedChunk>(
+                    new UnboundedChannelOptions { SingleReader = true });
+                commits = channel.Writer;
+                delivered = channel.Reader.ReadAllAsync();
                 Dictionary<string, VoiceReference> voices = snapshot.Assignments.ToDictionary(
                     assignment => assignment.Role,
                     assignment => new VoiceReference(assignment.Provider, assignment.VoiceId),
@@ -116,7 +124,7 @@ public sealed partial class BookWorkflow
                     _identitySource,
                     runCancellation,
                     committed => OnChunkCommitted(
-                        committed, tally, export, effectiveConcurrency, concurrencyCapped, chunks.Count, progress));
+                        committed, tally, channel.Writer, effectiveConcurrency, concurrencyCapped, chunks.Count, progress));
             }
 
             if (run is null)
@@ -129,9 +137,7 @@ public sealed partial class BookWorkflow
 
             Task? synthesis = run?.RunAsync();
             recovery.BeginExport();
-            Task exportTask = export.RunAsync();
-            if (synthesis is null)
-                export.SettleSynthesis();
+            Task exportTask = export.RunAsync(new CommittedChunkFeed(seededChunks, delivered));
 
             Exception? synthesisError = null;
             if (synthesis is not null)
@@ -144,17 +150,23 @@ public sealed partial class BookWorkflow
                 {
                     synthesisError = ex;
                 }
-                _state.Update(facts =>
+                try
                 {
-                    facts.ConversionSynthesisSettled = true;
-                });
-                export.SettleSynthesis();
-                if (synthesisError is null)
+                    _state.Update(facts =>
+                    {
+                        facts.ConversionSynthesisSettled = true;
+                    });
+                    if (synthesisError is null)
+                    {
+                        SetConversionPhase(
+                            ConversionPhase.Exporting, ConversionStage.Export, failure: null);
+                        progress?.Report(new ConversionProgress(
+                            "exporting", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
+                    }
+                }
+                finally
                 {
-                    SetConversionPhase(
-                        ConversionPhase.Exporting, ConversionStage.Export, failure: null);
-                    progress?.Report(new ConversionProgress(
-                        "exporting", chunks.Count, chunks.Count, export.CompletedParts, plan.TotalParts));
+                    commits?.TryComplete();
                 }
             }
 
@@ -238,7 +250,7 @@ public sealed partial class BookWorkflow
     private void OnChunkCommitted(
         CommittedChunk committed,
         FallbackTally tally,
-        ConversionExportRun export,
+        ChannelWriter<CommittedChunk> commits,
         int effectiveConcurrency,
         bool concurrencyCapped,
         int totalChunks,
@@ -264,7 +276,7 @@ public sealed partial class BookWorkflow
             facts.ConversionStatus = next;
             return next;
         });
-        export.ChunkCommitted(committed);
+        commits.TryWrite(committed);
         progress?.Report(new ConversionProgress(
             "synthesizing", status.CompletedChunks, totalChunks, status.CompletedParts, status.TotalParts));
     }

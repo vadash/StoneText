@@ -10,7 +10,12 @@ namespace StoneText.App.Conversion;
 /// </summary>
 internal sealed partial class ConversionExportRun
 {
-    public async Task RunAsync()
+    /// <summary>
+    /// Runs the one export entry point: prepares the final folder, seeds the chunks an earlier
+    /// attempt committed, exports the ready chapters as the pending stream delivers chunks, and
+    /// settles synthesis when that stream ends.
+    /// </summary>
+    public async Task RunAsync(CommittedChunkFeed feed)
     {
         if (_started)
             throw new InvalidOperationException("The export run may only start once.");
@@ -24,6 +29,7 @@ internal sealed partial class ConversionExportRun
             RecordFailure(null, null, ex);
             return;
         }
+        SeedCommitted(feed.Seeded);
         CompleteReadiness();
         if (_plan.TotalParts == 0)
             return;
@@ -31,7 +37,25 @@ internal sealed partial class ConversionExportRun
         Task[] workers = Enumerable.Range(0, _concurrency)
             .Select(_ => Task.Run(() => WorkerAsync()))
             .ToArray();
-        await Task.WhenAll(workers).ConfigureAwait(false);
+        Task pump = PumpPendingAsync(feed.Pending);
+        await Task.WhenAll(workers.Append(pump)).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Feeds each delivered chunk into readiness and settles synthesis once the pending stream
+    /// ends, so a run that is cancelled or fails mid-stream still stops its workers.
+    /// </summary>
+    private async Task PumpPendingAsync(IAsyncEnumerable<CommittedChunk> pending)
+    {
+        try
+        {
+            await foreach (CommittedChunk chunk in pending.ConfigureAwait(false))
+                ChunkCommitted(chunk);
+        }
+        finally
+        {
+            SettleSynthesis();
+        }
     }
 
     private async Task WorkerAsync()

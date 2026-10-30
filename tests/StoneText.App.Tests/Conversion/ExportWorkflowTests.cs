@@ -146,10 +146,9 @@ public sealed partial class ExportWorkflowTests
         using var cancellation = new CancellationTokenSource();
         var export = new ConversionExportRun(
             snapshot, plan, ConversionWorkTree.Open(workRoot), booksParent, encoder, concurrency: 2, recovery, cancellation);
-        export.SeedCommitted(CommittedChunks(snapshot, durationSeconds: 1.0));
-
-        Task run = export.RunAsync();
-        export.SettleSynthesis();
+        Task run = export.RunAsync(new CommittedChunkFeed(
+            CommittedChunks(snapshot, durationSeconds: 1.0),
+            AsyncEnumerable.Empty<CommittedChunk>()));
         Assert.True(await starts.WaitAsync(TimeSpan.FromSeconds(20)));
         Assert.True(await starts.WaitAsync(TimeSpan.FromSeconds(20)));
         Assert.Equal(2, Volatile.Read(ref started));
@@ -236,9 +235,9 @@ public sealed partial class ExportWorkflowTests
         };
         var export = new ConversionExportRun(
             snapshot, plan, ConversionWorkTree.Open(workRoot), booksParent, encoder, concurrency: 1, recovery, cancellation);
-        export.SeedCommitted(CommittedChunks(snapshot, durationSeconds: 1.0));
-
-        Task run = export.RunAsync();
+        Task run = export.RunAsync(new CommittedChunkFeed(
+            CommittedChunks(snapshot, durationSeconds: 1.0),
+            AsyncEnumerable.Empty<CommittedChunk>()));
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
         cancellation.Cancel();
         release.SetResult();

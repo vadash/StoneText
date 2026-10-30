@@ -10,8 +10,8 @@ namespace StoneText.App.Conversion;
 /// </summary>
 internal sealed partial class ConversionExportRun
 {
-    /// <summary>Seeds the validated committed chunks of a resumed conversion before export starts.</summary>
-    public void SeedCommitted(IReadOnlyList<CommittedChunk> committed)
+    /// <summary>Seeds the committed chunks an earlier attempt left; the run entry calls this before export starts.</summary>
+    private void SeedCommitted(IReadOnlyList<CommittedChunk> committed)
     {
         lock (_lock)
         {
@@ -25,7 +25,7 @@ internal sealed partial class ConversionExportRun
     /// when its last required chunk arrives; a later chapter's audio never waits on an exported
     /// earlier one, and an earlier chapter never waits for a later chapter to finish synthesizing.
     /// </summary>
-    public void ChunkCommitted(CommittedChunk chunk)
+    private void ChunkCommitted(CommittedChunk chunk)
     {
         bool ready = false;
         lock (_lock)
@@ -48,15 +48,22 @@ internal sealed partial class ConversionExportRun
             _signal.Release();
     }
 
-    /// <summary>The workflow calls this once when synthesis settles (success, failure, or cancel).</summary>
-    public void SettleSynthesis()
+    /// <summary>
+    /// Called once by the run entry when the pending chunk stream ends. An end caused by failure
+    /// or cancellation settles too, so no worker waits on a stream that will never deliver again.
+    /// </summary>
+    private void SettleSynthesis()
     {
         lock (_lock)
             _synthesisSettled = true;
         _signal.Release(_concurrency + 1);
     }
 
-    public void CompleteReadiness()
+    /// <summary>
+    /// Queues every chapter the seeded chunks already complete. The run entry calls this once,
+    /// after seeding and before the workers start.
+    /// </summary>
+    private void CompleteReadiness()
     {
         lock (_lock)
         {
