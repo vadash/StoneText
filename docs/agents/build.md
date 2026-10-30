@@ -10,7 +10,7 @@ Run every one from the repository root, under `pwsh` (PowerShell 7.4 or later). 
 | --- | --- | --- |
 | `build/Invoke-Checks.ps1 -Mode Verify` | self-tests, then `Invoke-Build -AppOnly`, `dotnet format --verify-no-changes`, PowerShell format and lint, the source-size gate, the fast test tier, and the line-count report | ~2 min |
 | `build/Invoke-Checks.ps1 -Mode Verify -Slow` | the same, then the slow tier | +8 test files |
-| `build/Invoke-Checks.ps1 -Mode Publish` | self-contained `win-x64` publish, worker runtimes, FFmpeg, Phonon, bundle manifest, then re-verify every number | 124–203 s |
+| `build/Invoke-Checks.ps1 -Mode Publish` | self-contained `win-x64` publish, worker runtimes, FFmpeg, Phonon, bundle manifest, then re-verify every number; prints the exe path | 124–203 s |
 | `build/Invoke-Build.ps1` | download every pinned tool into `.work/cache`, then restore and build | ~3 min cold cache |
 | `build/Invoke-Build.ps1 -AppOnly` | FFmpeg and PSScriptAnalyzer only, then restore and build | seconds warm |
 | `build/Invoke-Build.ps1 -WorkerManifest` | re-derive `build/worker-manifest.json` from its pins | ~90 s |
@@ -22,7 +22,9 @@ Run every one from the repository root, under `pwsh` (PowerShell 7.4 or later). 
 | `build/checks/Format-PowerShell.ps1` | rewrite every tracked PowerShell file to the settings layout; `-Check` reports instead | ~25 s |
 | `build/tools/Set-GitHooks.ps1` | point `core.hooksPath` at the generated `build/git-hooks` pre-commit gate | instant |
 
-Only `-Mode Publish` produces a release. Both modes require a .NET 10 SDK at or above 10.0.303, and `global.json` selects it. Publish refuses a version outside that range by name.
+Only `-Mode Publish` produces a release, and its last line prints the exe path. Both modes require a .NET 10 SDK at or above 10.0.303, and `global.json` selects it. Publish refuses a version outside that range by name.
+
+Release staging hard-links the immutable worker assets and copies the rest, as [ADR-0009](../adr/0009-hardlink-staging.md) decides.
 
 `Invoke-Checks -Mode Verify` calls `Invoke-Build.ps1 -AppOnly` for its build step, so one script owns every download and the gate never re-implements one. The first run on a cold `.work/cache` downloads the pinned Python, model, wheel and toolset assets; later runs stage only what changed, and an already staged worker bundle is reused until `-ForceResolve` asks otherwise.
 

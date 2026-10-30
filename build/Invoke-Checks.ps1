@@ -104,7 +104,7 @@ if ($Mode -eq 'Publish') {
     $workerSpecs = @(Get-WorkerRuntimeSpecs)
     $workerManifest = Invoke-Step 'stage-worker-bundle' {
         Publish-WorkerBundleStage -Repo $repo -Release $release -BundleRoot $bundle `
-            -ManifestPath $manifestPath -TempDir $temp -WorkRoot $work
+            -ManifestPath $manifestPath -Downloads $paths.CacheDownloads -TempDir $temp -WorkRoot $work
     }
 
     Invoke-Step 'verify-worker-bundle' {
@@ -160,7 +160,10 @@ if ($Mode -eq 'Publish') {
             $record.ffmpeg.version, $record.phonon.version, @($record.phonon.catalog.voices).Count, $record.pins.count)
     }
 
+    Invoke-Step 'assert-no-reparse-points' { Assert-BuildNoReparsePoints -Root $release }
+
     Write-Host "Publish complete: $release"
+    Write-Host "Exe: $exe"
     exit 0
 }
 

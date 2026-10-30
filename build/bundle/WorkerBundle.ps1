@@ -3,10 +3,10 @@
     Stages the pinned worker bundle into the release folder and verifies it there.
 
 .DESCRIPTION
-    One module owns both halves of the bundle contract: the staging copy (runtime, models,
-    worker source, vendored protocol, manifest) and the exact-path verification of what
-    landed. build/Invoke-Checks.ps1 publishes the application and then calls these functions,
-    so a bundle defect is named by one implementation.
+    One module owns both halves of the bundle contract: the staging pass (hard-linked runtime
+    and model assets, copied spaCy tree, worker source, vendored protocol, manifest) and the
+    exact-path verification of what landed. build/Invoke-Checks.ps1 publishes the application
+    and then calls these functions, so a bundle defect is named by one implementation.
 
     Verification never trusts the build output a second time: every manifest pin must hold at
     its exact production path in the staged release, every vendored package must match its
@@ -266,6 +266,7 @@ function Publish-WorkerBundleStage {
         [Parameter(Mandatory)] [string]$Release,
         [Parameter(Mandatory)] [string]$BundleRoot,
         [Parameter(Mandatory)] [string]$ManifestPath,
+        [Parameter(Mandatory)] [string]$Downloads,
         [Parameter(Mandatory)] [string]$TempDir,
         [Parameter(Mandatory)] [string]$WorkRoot
     )
@@ -300,18 +301,41 @@ function Publish-WorkerBundleStage {
         }
     }
 
-    # The staging scan names a leak in the source before the copy, so it costs seconds instead of
-    # the full 3 GB copy. The release-level machine-state rule (Assert-BundlePurity, in the manifest
-    # verification that runs later in the same Publish) owns what the copy and the worker-source
-    # step introduce, including __pycache__ and *.pyc.
+    # The staging scan names a leak in the source before staging, so it costs seconds instead of
+    # the full tree walk. The release-level machine-state rule (Assert-BundlePurity, in the manifest
+    # verification that runs later in the same Publish) owns what the staging pass and the
+    # worker-source step introduce, including __pycache__ and *.pyc.
     Assert-WorkerBundleBytecodeFree -Root $BundleRoot
 
-    Invoke-BuildRobocopy -Name 'stage-worker-bundle' -ArgumentList @(
-        (Join-Path $BundleRoot 'runtime'), (Join-Path $Release 'runtime'),
-        '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800 -WorkingDirectory $WorkRoot
-    Invoke-BuildRobocopy -Name 'stage-worker-models' -ArgumentList @(
-        (Join-Path $BundleRoot 'models'), (Join-Path $Release 'models'),
-        '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800 -WorkingDirectory $WorkRoot
+    # ADR-0009: link the immutable runtime and model assets so the build holds the bytes once.
+    # Delete both trees first, so a link is never written through a file an earlier staged copy
+    # shares. The spaCy tree ships as a copy: only the download cache supplies immutable files.
+    foreach ($tree in @('runtime', 'models')) {
+        $staged = Join-Path $Release $tree
+        if (Test-Path -LiteralPath $staged) {
+            Remove-Item -LiteralPath $staged -Recurse -Force
+        }
+    }
+    New-BuildHardLinkTree -Source (Join-Path $BundleRoot 'runtime') `
+        -Destination (Join-Path $Release 'runtime')
+    $releaseModels = Join-Path $Release 'models'
+    New-Item -ItemType Directory -Force -Path $releaseModels | Out-Null
+    foreach ($model in $bundleManifest.models.PSObject.Properties) {
+        New-BuildHardLink -Source (Join-Path $Downloads $model.Name) `
+            -Destination (Join-Path $Release ($model.Value.path -replace '/', '\'))
+    }
+    # The bundle generates each Hugging Face repository's refs/main, and only the snapshot files
+    # come from the downloads cache. Ship the ref as a copy or offline resolution cannot pick a
+    # commit.
+    $bundleHuggingFace = Join-Path $BundleRoot 'models/huggingface'
+    foreach ($ref in @(Get-ChildItem -LiteralPath $bundleHuggingFace -Recurse -File -Force |
+                Where-Object { $_.Directory.Name -eq 'refs' })) {
+        $destination = Join-Path $Release ([System.IO.Path]::GetRelativePath($BundleRoot, $ref.FullName))
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
+        Copy-Item -LiteralPath $ref.FullName -Destination $destination -Force
+    }
+    Copy-Item -LiteralPath (Join-Path $BundleRoot 'models/spacy') `
+        -Destination (Join-Path $releaseModels 'spacy') -Recurse -Force
     Invoke-BuildRobocopy -Name 'stage-worker-source' -ArgumentList @(
         (Join-Path $Repo 'workers'), (Join-Path $Release 'workers'),
         '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 900 -WorkingDirectory $Repo
