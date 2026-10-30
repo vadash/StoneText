@@ -167,7 +167,7 @@ public sealed class ChapterPartPlannerTests
     [Fact]
     public void The_frozen_policy_gate_rejects_every_out_of_range_value_and_names_it()
     {
-        SnapshotOutputPolicy valid = DefaultPolicy();
+        OutputPolicy valid = DefaultPolicy();
         OpusExportPolicy.RequireValid(valid);
         Assert.Equal("ogg_opus/vbr/mono/48000bps/level-7/numeric-6-100", OpusExportPolicy.Identity(valid));
 
@@ -178,9 +178,9 @@ public sealed class ChapterPartPlannerTests
         AssertPolicyRejected(valid with { Container = "mp4" }, "container");
         AssertPolicyRejected(valid with { RateControl = "cbr" }, "rate control");
         AssertPolicyRejected(valid with { Channels = "stereo" }, "channel layout");
-        AssertPolicyRejected(valid with { Naming = valid.Naming with { Scheme = "titled" } }, "naming scheme");
-        AssertPolicyRejected(valid with { Naming = valid.Naming with { Width = 5 } }, "naming width");
-        AssertPolicyRejected(valid with { Naming = valid.Naming with { ChapterStep = 50 } }, "chapter step");
+        AssertPolicyRejected(valid with { NamingScheme = "titled" }, "naming scheme");
+        AssertPolicyRejected(valid with { NamingWidth = 5 }, "naming width");
+        AssertPolicyRejected(valid with { ChapterStep = 50 }, "chapter step");
 
         // Boundary values stay valid: the mono wrapper accepts 500 and 256,000 bit/s and 0-10.
         OpusExportPolicy.RequireValid(valid with { NominalBitrateBps = 500, CompressionLevel = 0 });
@@ -203,7 +203,7 @@ public sealed class ChapterPartPlannerTests
             BookOutput.FolderName("book", "../escape"));
     }
 
-    private static void AssertPolicyRejected(SnapshotOutputPolicy policy, string field)
+    private static void AssertPolicyRejected(OutputPolicy policy, string field)
     {
         InvalidOutputPolicyException failure =
             Assert.Throws<InvalidOutputPolicyException>(() => OpusExportPolicy.RequireValid(policy));
@@ -230,22 +230,12 @@ public sealed class ChapterPartPlannerTests
         return chunks;
     }
 
-    internal static SnapshotOutputPolicy DefaultPolicy()
-    {
-        OutputPolicy created = OutputPolicy.Create(48000, 7);
-        return new SnapshotOutputPolicy(
-            created.Container,
-            created.RateControl,
-            created.Channels,
-            created.NominalBitrateBps,
-            created.CompressionLevel,
-            new SnapshotNaming(created.NamingScheme, created.NamingWidth, created.ChapterStep));
-    }
+    internal static OutputPolicy DefaultPolicy() => OutputPolicy.Create(48000, 7);
 
     internal static ConversionSnapshot Snapshot(
         IReadOnlyList<SnapshotChapter> chapters,
         IReadOnlyList<SnapshotChunk> chunks,
-        SnapshotOutputPolicy? policy = null) =>
+        OutputPolicy? policy = null) =>
         new(
             ConversionSnapshot.CurrentSchemaVersion,
             "0f0f0f0f-0f0f-0f0f-0f0f-0f0f0f0f0f0f",

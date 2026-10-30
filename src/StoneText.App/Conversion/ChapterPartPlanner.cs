@@ -95,7 +95,7 @@ internal static class ChapterPartPlanner
 
         int maxFileNumber = drafts.Count == 0 ? 0 : drafts[^1].Parts[^1].FileNumber;
         int width = Math.Max(
-            snapshot.OutputPolicy.Naming.Width,
+            snapshot.OutputPolicy.NamingWidth,
             maxFileNumber == 0 ? 1 : maxFileNumber.ToString(CultureInfo.InvariantCulture).Length);
 
         var chapters = new List<PlannedChapter>(drafts.Count);

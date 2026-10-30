@@ -170,7 +170,7 @@ internal sealed partial class ConversionExportRun
                 [.. inputs.Select(chunk => new RecoveryPartInput(chunk.Chunk.ChunkId, chunk.Chunk.Index, chunk.ContentSha256))],
                 hash,
                 new RecoveryPartFormat(
-                    "ogg_opus", encoded.Codec, encoded.SampleRateHz, encoded.Channels,
+                    _snapshot.OutputPolicy.Container, encoded.Codec, encoded.SampleRateHz, encoded.Channels,
                     _snapshot.OutputPolicy.NominalBitrateBps, _snapshot.OutputPolicy.CompressionLevel),
                 encoded.DurationSeconds);
             try

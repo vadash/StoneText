@@ -22,9 +22,9 @@ internal sealed record ConversionSnapshot(
     IReadOnlyList<SnapshotAssignment> Assignments,
     SnapshotAccents Accents,
     SnapshotSynthesis Synthesis,
-    SnapshotOutputPolicy OutputPolicy)
+    OutputPolicy OutputPolicy)
 {
-    public const int CurrentSchemaVersion = 3;
+    public const int CurrentSchemaVersion = 4;
 
     public const string ExtractionRevision = "epub-spine-v1";
     public const string AnalysisRevision = "booknlp-attribution-v1";
@@ -123,13 +123,7 @@ internal sealed record ConversionSnapshot(
                 effectiveConcurrency,
                 concurrencyCapped,
                 ProviderDefaultsSettings),
-            new SnapshotOutputPolicy(
-                outputPolicy.Container,
-                outputPolicy.RateControl,
-                outputPolicy.Channels,
-                outputPolicy.NominalBitrateBps,
-                outputPolicy.CompressionLevel,
-                new SnapshotNaming(outputPolicy.NamingScheme, outputPolicy.NamingWidth, outputPolicy.ChapterStep)));
+            outputPolicy);
     }
 
     public byte[] Serialize() => ConversionJson.SerializeToUtf8(this);
@@ -212,12 +206,3 @@ internal sealed record SnapshotSynthesisProvider(
     string PackageRevision,
     string RuntimeRevision);
 
-internal sealed record SnapshotOutputPolicy(
-    string Container,
-    string RateControl,
-    string Channels,
-    int NominalBitrateBps,
-    int CompressionLevel,
-    SnapshotNaming Naming);
-
-internal sealed record SnapshotNaming(string Scheme, int Width, int ChapterStep);

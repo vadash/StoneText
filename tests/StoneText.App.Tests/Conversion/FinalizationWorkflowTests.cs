@@ -230,15 +230,15 @@ public sealed class FinalizationWorkflowTests
     [Fact]
     public void Exported_metadata_records_the_plan_widened_naming_width_not_the_frozen_one()
     {
-        SnapshotOutputPolicy frozen = ChapterPartPlannerTests.DefaultPolicy();
+        OutputPolicy frozen = ChapterPartPlannerTests.DefaultPolicy();
         ConversionSnapshot snapshot = ChapterPartPlannerTests.Snapshot(
             [ChapterPartPlannerTests.Chapter(0), ChapterPartPlannerTests.Chapter(1)],
             [
                 ChapterPartPlannerTests.Chunk(0, 0, 100),
                 ChapterPartPlannerTests.Chunk(1, 1, 100),
             ],
-            frozen with { Naming = frozen.Naming with { Width = 1 } });
-        Assert.Equal(1, snapshot.OutputPolicy.Naming.Width);
+            frozen with { NamingWidth = 1 });
+        Assert.Equal(1, snapshot.OutputPolicy.NamingWidth);
 
         PartPlan plan = ChapterPartPlanner.Plan(snapshot);
 

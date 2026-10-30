@@ -50,7 +50,7 @@ public sealed class SnapshotCheckpointTests
         using JsonDocument document = JsonDocument.Parse(bytes);
         JsonElement root = document.RootElement;
 
-        Assert.Equal(3, root.GetProperty("schema_version").GetInt32());
+        Assert.Equal(4, root.GetProperty("schema_version").GetInt32());
         Assert.Equal(ReadyWorkflow.ConversionId, root.GetProperty("conversion_id").GetString());
         Assert.NotEqual(0xEF, bytes[0]);
 
@@ -157,10 +157,9 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal("mono", policy.GetProperty("channels").GetString());
         Assert.Equal(48000, policy.GetProperty("nominal_bitrate_bps").GetInt32());
         Assert.Equal(7, policy.GetProperty("compression_level").GetInt32());
-        JsonElement naming = policy.GetProperty("naming");
-        Assert.Equal("numeric", naming.GetProperty("scheme").GetString());
-        Assert.Equal(6, naming.GetProperty("width").GetInt32());
-        Assert.Equal(100, naming.GetProperty("chapter_step").GetInt32());
+        Assert.Equal("numeric", policy.GetProperty("naming_scheme").GetString());
+        Assert.Equal(6, policy.GetProperty("naming_width").GetInt32());
+        Assert.Equal(100, policy.GetProperty("chapter_step").GetInt32());
 
         Assert.False(workflow.ReadSnapshot().ConversionCheckpointed);
         Assert.Equal(ConversionPhase.Completed, workflow.ReadSnapshot().Conversion.Phase);

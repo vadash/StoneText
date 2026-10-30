@@ -84,9 +84,9 @@ internal sealed record ExportedBookMetadata(
                     snapshot.OutputPolicy.Channels,
                     snapshot.OutputPolicy.NominalBitrateBps,
                     snapshot.OutputPolicy.CompressionLevel,
-                    snapshot.OutputPolicy.Naming.Scheme,
+                    snapshot.OutputPolicy.NamingScheme,
                     plan.NamingWidth,
-                    snapshot.OutputPolicy.Naming.ChapterStep)));
+                    snapshot.OutputPolicy.ChapterStep)));
         }
 
         if (recorded.Count > 0)

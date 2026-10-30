@@ -12,7 +12,7 @@ internal sealed class InvalidOutputPolicyException(string message) : Exception(m
 /// </summary>
 internal static class OpusExportPolicy
 {
-    public static void RequireValid(SnapshotOutputPolicy policy)
+    public static void RequireValid(OutputPolicy policy)
     {
         Require(policy.Container == OutputPolicy.OpusContainer,
             $"container '{policy.Container}'", OutputPolicy.OpusContainer);
@@ -30,21 +30,21 @@ internal static class OpusExportPolicy
             && policy.CompressionLevel <= OutputPolicy.MaximumCompressionLevel,
             $"compression level {policy.CompressionLevel}",
             $"{OutputPolicy.MinimumCompressionLevel}-{OutputPolicy.MaximumCompressionLevel}");
-        Require(policy.Naming.Scheme == OutputPolicy.NumericNamingScheme,
-            $"naming scheme '{policy.Naming.Scheme}'", OutputPolicy.NumericNamingScheme);
-        Require(policy.Naming.Width >= OutputPolicy.NumericNamingWidth,
-            $"naming width {policy.Naming.Width}", $"at least {OutputPolicy.NumericNamingWidth} digits");
-        Require(policy.Naming.ChapterStep == OutputPolicy.NamingChapterStep,
-            $"chapter step {policy.Naming.ChapterStep}", OutputPolicy.NamingChapterStep.ToString());
+        Require(policy.NamingScheme == OutputPolicy.NumericNamingScheme,
+            $"naming scheme '{policy.NamingScheme}'", OutputPolicy.NumericNamingScheme);
+        Require(policy.NamingWidth >= OutputPolicy.NumericNamingWidth,
+            $"naming width {policy.NamingWidth}", $"at least {OutputPolicy.NumericNamingWidth} digits");
+        Require(policy.ChapterStep == OutputPolicy.NamingChapterStep,
+            $"chapter step {policy.ChapterStep}", OutputPolicy.NamingChapterStep.ToString());
     }
 
     /// <summary>
     /// The part identity recorded beside each output: every frozen value that shaped the encode.
     /// A resumed conversion never reallocates a recorded part against a different identity.
     /// </summary>
-    public static string Identity(SnapshotOutputPolicy policy) =>
+    public static string Identity(OutputPolicy policy) =>
         $"{policy.Container}/{policy.RateControl}/{policy.Channels}/{policy.NominalBitrateBps}bps"
-        + $"/level-{policy.CompressionLevel}/{policy.Naming.Scheme}-{policy.Naming.Width}-{policy.Naming.ChapterStep}";
+        + $"/level-{policy.CompressionLevel}/{policy.NamingScheme}-{policy.NamingWidth}-{policy.ChapterStep}";
 
     private static void Require(bool condition, string actual, string expected)
     {
