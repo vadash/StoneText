@@ -174,14 +174,14 @@ internal static class ConversionRecovery
 
     /// <summary>
     /// Validates every claimed committed chunk against the frozen snapshot and repairs the native
-    /// area in place. A claimed chunk with an unknown index or id, or one whose audio is missing,
-    /// unreadable, the wrong profile, the wrong content hash, the wrong fingerprint, or of a
-    /// duration that disagrees with the measurement, is deleted and returned as missing work.
-    /// Provider, voice, profile, and runtime conflicts stop the resume with a mismatch, because
-    /// reusing or regenerating under a different audio identity would mix the conversion. Valid
-    /// chunks get their per-chunk record rewritten from the recovery entry.
+    /// area in place. A claimed chunk with an unknown index or id, or one whose audio the frozen
+    /// committed-audio decision does not accept, is deleted and returned as missing work. A
+    /// conflict with the frozen audio identity stops the resume with a mismatch, because reusing or
+    /// regenerating under a different audio identity would mix the conversion. Valid chunks get
+    /// their per-chunk record rewritten from the recovery entry.
     /// </summary>
-    public static RecoveryValidation ValidateAndRepair(ConversionRecoveryRecord record)
+    public static RecoveryValidation ValidateAndRepair(
+        ConversionRecoveryRecord record, SynthesisIdentity identity)
     {
         ConversionSnapshot snapshot = record.Snapshot;
         Dictionary<int, SnapshotChunk> chunksByIndex;
@@ -229,42 +229,51 @@ internal static class ConversionRecovery
 
             // The entry names the voice that wrote its audio: the role's assigned voice, or the
             // reserved offline voice the role switched to when the assigned one failed. Both are
-            // frozen in the checkpoint, so either can be validated against its own section, and
+            // frozen in the checkpoint, so the decision validates the claim against either, and
             // anything else is a genuine identity conflict.
             VoiceReference assigned = new(assignment.Provider, assignment.VoiceId);
-            VoiceReference expected = assignment.Fallback is { } reservation
-                && string.Equals(reservation.Provider, entry.Provider, StringComparison.Ordinal)
-                && string.Equals(reservation.VoiceId, entry.VoiceId, StringComparison.Ordinal)
-                    ? reservation
-                    : assigned;
-            SnapshotSynthesisProvider section = snapshot.Synthesis.Section(expected.Provider)
-                ?? throw new ConversionFailedException(
-                    ConversionStage.Checkpoint,
-                    $"The frozen checkpoint has no synthesis section for the provider '{expected.Provider}' of {snapshotChunk.ChunkId}. Restore the original inputs or discard the unfinished conversion.",
+            VoiceReference? fallback = assignment.Fallback;
+            SynthesisProviderIdentity assignedSection =
+                FrozenSection(snapshot, identity, snapshotChunk, assigned.Provider);
+            SynthesisProviderIdentity? fallbackSection = fallback is null
+                ? null
+                : FrozenSection(snapshot, identity, snapshotChunk, fallback.Provider);
+            VoiceReference claimed = new(entry.Provider, entry.VoiceId);
+            var expectation = new CommittedAudioExpectation(
+                snapshotChunk.ChunkId,
+                snapshotChunk.TextSha256,
+                assigned,
+                assignedSection,
+                fallback,
+                fallbackSection);
+            var claim = new CommittedAudioClaim(
+                claimed,
+                entry.Profile,
+                entry.RuntimeRevision,
+                entry.InputFingerprint,
+                entry.RelativeNativePath,
+                entry.ContentSha256,
+                entry.DurationSeconds);
+            // The claimed voice decides which frozen container its file must sit in, so a chunk the
+            // role voiced with its fallback is looked for at the path that section describes.
+            SynthesisProviderIdentity voiceSection = fallback is not null && claimed == fallback
+                ? fallbackSection!
+                : assignedSection;
+            string audioPath = record.Tree.NativeAudio(
+                snapshotChunk.ChunkId, voiceSection.NativeFormat.Container);
+
+            CommittedAudioVerdict verdict = CommittedAudio.Verify(audioPath, expectation, claim);
+            if (verdict is CommittedAudioVerdict.Conflict conflict)
+            {
+                throw new ConversionFailedException(
+                    ConversionStage.Synthesis,
+                    conflict.Reason,
                     snapshotChunk.Index,
                     snapshotChunk.ChunkId,
-                    snapshotChunk.Role);
-
-            RecoveryAudioValidation.RequireSameIdentity("provider_id", section.ProviderId, entry.Provider, snapshotChunk);
-            RecoveryAudioValidation.RequireSameIdentity("voice_id", expected.VoiceId, entry.VoiceId, snapshotChunk);
-            RecoveryAudioValidation.RequireSameIdentity(
-                "output_profile", section.NativeFormat.Profile, entry.Profile, snapshotChunk);
-            RecoveryAudioValidation.RequireSameIdentity(
-                "runtime_revision", section.RuntimeRevision, entry.RuntimeRevision, snapshotChunk);
-
-            string expectedFingerprint = ConversionRun.InputFingerprint(
-                section.ProviderId,
-                expected.VoiceId,
-                section.NativeFormat.Profile,
-                section.RuntimeRevision,
-                snapshotChunk.TextSha256);
-            string expectedRelativePath = ConversionWorkTree.RelativeNativeAudio(
-                snapshotChunk.ChunkId, section.NativeFormat.Container);
-            string audioPath = record.Tree.NativeAudio(snapshotChunk.ChunkId, section.NativeFormat.Container);
-            if (!string.Equals(entry.InputFingerprint, expectedFingerprint, StringComparison.OrdinalIgnoreCase)
-                || !string.Equals(entry.RelativeNativePath, expectedRelativePath, StringComparison.Ordinal)
-                || !File.Exists(audioPath)
-                || !RecoveryAudioValidation.AudioMatches(audioPath, entry, section.NativeFormat))
+                    snapshotChunk.Role,
+                    isMismatch: true);
+            }
+            if (verdict is not CommittedAudioVerdict.Accepted accepted)
             {
                 record.Tree.DeleteRecordedFile(entry.RelativeNativePath);
                 record.Tree.DeleteNativeAudio(entry.ChunkId);
@@ -273,11 +282,17 @@ internal static class ConversionRecovery
 
             entries.Add(entry);
             committed.Add(new CommittedChunk(
-                RecoveryAudioValidation.ToSynthesisChunk(snapshotChunk),
-                expectedRelativePath,
-                entry.ContentSha256,
+                new SynthesisChunk(
+                    snapshotChunk.Index,
+                    snapshotChunk.ChunkId,
+                    snapshotChunk.ChapterSpineIndex,
+                    snapshotChunk.Role,
+                    snapshotChunk.Text,
+                    snapshotChunk.TextSha256),
+                accepted.Facts.RelativeNativePath,
+                accepted.Facts.ContentSha256,
                 entry.DurationSeconds,
-                expected));
+                claimed));
             AtomicFile.WriteAllBytesAtomic(
                 record.Tree.NativeRecord(snapshotChunk.ChunkId),
                 ConversionJson.SerializeToUtf8(new ChunkRecordDocument(
@@ -287,6 +302,26 @@ internal static class ConversionRecovery
 
         RemoveUnrecordedNativeFiles(record.Tree, entries);
         return new RecoveryValidation(entries, committed);
+    }
+
+    /// <summary>
+    /// One provider's frozen synthesis section, as the run's identity types it, or a checkpoint
+    /// failure when the snapshot records no section for that provider. The section is the only
+    /// format fact, so a chunk whose provider has none cannot be validated at all.
+    /// </summary>
+    private static SynthesisProviderIdentity FrozenSection(
+        ConversionSnapshot snapshot, SynthesisIdentity identity, SnapshotChunk chunk, string providerId)
+    {
+        if (snapshot.Synthesis.Section(providerId) is null || identity.TrySection(providerId) is not { } section)
+        {
+            throw new ConversionFailedException(
+                ConversionStage.Checkpoint,
+                $"The frozen checkpoint has no synthesis section for the provider '{providerId}' of {chunk.ChunkId}. Restore the original inputs or discard the unfinished conversion.",
+                chunk.Index,
+                chunk.ChunkId,
+                chunk.Role);
+        }
+        return section;
     }
 
     /// <summary>

@@ -1,0 +1,179 @@
+using StoneText.App.Persistence;
+using StoneText.App.Speech;
+using StoneText.App.Workspace;
+
+namespace StoneText.App.Conversion;
+
+/// <summary>
+/// The one decision that accepts a native audio file as committed work or sends it to repair. The
+/// synthesis commit and conversion recovery both call it, so a chunk that was just written and a
+/// chunk a resume finds on disk are judged by the same frozen identity, the same derived
+/// fingerprint and path, the same content hash, and the same duration tolerance.
+/// </summary>
+internal static class CommittedAudio
+{
+    /// <summary>
+    /// How far a provider's declared duration may sit from the measured one. The measured file is
+    /// the truth, so this is the widest claim a commit or a resume still accepts.
+    /// </summary>
+    internal const double DurationToleranceSeconds = 0.05;
+
+    /// <summary>
+    /// The one chunk input fingerprint formula: the provider, voice, output profile, runtime
+    /// revision, and frozen text hash joined with newlines, UTF-8, lowercase hex SHA-256. Commit
+    /// and recovery validation both call it so the two can never drift.
+    /// </summary>
+    internal static string InputFingerprint(
+        string providerId, string voiceId, string profile, string runtimeRevision, string textSha256) =>
+        AtomicFile.Sha256Hex(System.Text.Encoding.UTF8.GetBytes(string.Join(
+            "\n", providerId, voiceId, profile, runtimeRevision, textSha256)));
+
+    /// <summary>
+    /// Decides one native audio file against the frozen expectation. The voice and section resolve
+    /// first, because they decide which format the file must be; any disagreement there is a
+    /// conflict that stops the conversion. The file itself then has to exist, measure as the frozen
+    /// format with a positive duration, and still carry the derived fingerprint, the derived
+    /// relative path, the claimed content hash, and a duration within tolerance of the declared one.
+    /// Anything else is repairable.
+    /// </summary>
+    internal static CommittedAudioVerdict Verify(
+        string audioPath,
+        CommittedAudioExpectation expectation,
+        CommittedAudioClaim claim)
+    {
+        SynthesisProviderIdentity section;
+        if (claim.Voice == expectation.AssignedVoice)
+        {
+            section = expectation.AssignedSection;
+        }
+        else if (expectation.FallbackVoice is { } fallback
+            && claim.Voice == fallback
+            && expectation.FallbackSection is { } fallbackSection)
+        {
+            section = fallbackSection;
+        }
+        else
+        {
+            return Conflict(expectation.ChunkId, "voice_id", expectation.AssignedVoice.VoiceId, claim.Voice.VoiceId);
+        }
+
+        if (!string.Equals(claim.Voice.Provider, section.ProviderId, StringComparison.Ordinal))
+            return Conflict(expectation.ChunkId, "provider_id", section.ProviderId, claim.Voice.Provider);
+        if (!string.Equals(claim.Profile, section.NativeFormat.Profile, StringComparison.Ordinal))
+            return Conflict(expectation.ChunkId, "output_profile", section.NativeFormat.Profile, claim.Profile);
+        if (!string.Equals(claim.RuntimeRevision, section.RuntimeRevision, StringComparison.Ordinal))
+            return Conflict(expectation.ChunkId, "runtime_revision", section.RuntimeRevision, claim.RuntimeRevision);
+
+        if (!File.Exists(audioPath))
+            return new CommittedAudioVerdict.Repair($"The native audio for {expectation.ChunkId} is missing.");
+        NativeAudioInfo? measured = NativeAudio.TryMeasure(audioPath, section.NativeFormat, out string? reason);
+        if (measured is null)
+        {
+            return new CommittedAudioVerdict.Repair(
+                reason ?? $"The native audio for {expectation.ChunkId} cannot be measured.");
+        }
+        if (measured.DurationSeconds <= 0)
+            return new CommittedAudioVerdict.Repair($"The audio for {expectation.ChunkId} measures no duration.");
+        if (!NativeAudio.MatchesFormat(section.NativeFormat, measured))
+            return new CommittedAudioVerdict.Repair(NativeAudio.DescribeFormatMismatch(section.NativeFormat, measured));
+
+        string fingerprint = InputFingerprint(
+            section.ProviderId,
+            claim.Voice.VoiceId,
+            section.NativeFormat.Profile,
+            section.RuntimeRevision,
+            expectation.TextSha256);
+        if (claim.InputFingerprint is { } claimedFingerprint
+            && !string.Equals(claimedFingerprint, fingerprint, StringComparison.OrdinalIgnoreCase))
+        {
+            return new CommittedAudioVerdict.Repair(
+                $"The committed audio for {expectation.ChunkId} was synthesized from different inputs.");
+        }
+
+        string relativePath = ConversionWorkTree.RelativeNativeAudio(
+            expectation.ChunkId, section.NativeFormat.Container);
+        if (claim.RelativeNativePath is { } claimedPath
+            && !string.Equals(claimedPath, relativePath, StringComparison.Ordinal))
+        {
+            return new CommittedAudioVerdict.Repair(
+                $"The committed audio for {expectation.ChunkId} is recorded at '{claimedPath}', "
+                + $"not '{relativePath}'.");
+        }
+
+        string contentSha256 = AtomicFile.Sha256HexOfFile(audioPath);
+        if (claim.ContentSha256 is { } claimedSha256
+            && !string.Equals(claimedSha256, contentSha256, StringComparison.OrdinalIgnoreCase))
+        {
+            return new CommittedAudioVerdict.Repair(
+                $"The audio for {expectation.ChunkId} no longer has the recorded content.");
+        }
+
+        if (claim.DurationSeconds is { } declared
+            && Math.Abs(measured.DurationSeconds - declared) > DurationToleranceSeconds)
+        {
+            return new CommittedAudioVerdict.Repair(
+                $"The audio for {expectation.ChunkId} measures {measured.DurationSeconds:0.###} s, "
+                + $"but the provider declared {declared:0.###} s.");
+        }
+
+        return new CommittedAudioVerdict.Accepted(
+            new CommittedAudioFacts(measured, relativePath, contentSha256, fingerprint));
+    }
+
+    private static CommittedAudioVerdict.Conflict Conflict(
+        string chunkId, string field, string expected, string actual) =>
+        new CommittedAudioVerdict.Conflict(
+            $"The committed audio for {chunkId} was recorded with {field} '{actual}', but the frozen "
+            + $"conversion uses '{expected}'. Restore the original inputs or discard the unfinished conversion.");
+}
+
+/// <summary>
+/// What the frozen conversion says this chunk's audio must be: its id and frozen text hash, the
+/// voice the role was assigned and that provider's section, and the reserved fallback voice with its
+/// section when the role has one. The fallback section stays null when the frozen identity holds no
+/// section for the reserved provider, because no chunk of this conversion can be voiced with it.
+/// </summary>
+internal sealed record CommittedAudioExpectation(
+    string ChunkId,
+    string TextSha256,
+    VoiceReference AssignedVoice,
+    SynthesisProviderIdentity AssignedSection,
+    VoiceReference? FallbackVoice,
+    SynthesisProviderIdentity? FallbackSection);
+
+/// <summary>
+/// What a committed chunk claims about its own audio. A commit names only the voice, profile,
+/// runtime revision, and declared duration it just synthesized with, so the fields that describe an
+/// already written record stay null and are derived instead of compared.
+/// </summary>
+internal sealed record CommittedAudioClaim(
+    VoiceReference Voice,
+    string Profile,
+    string RuntimeRevision,
+    string? InputFingerprint,
+    string? RelativeNativePath,
+    string? ContentSha256,
+    double? DurationSeconds);
+
+/// <summary>The measured audio and the derived record values an accepted chunk commits with.</summary>
+internal sealed record CommittedAudioFacts(
+    NativeAudioInfo Measured,
+    string RelativeNativePath,
+    string ContentSha256,
+    string InputFingerprint);
+
+/// <summary>
+/// The outcome of one committed-audio decision: accepted with the facts its record needs,
+/// repairable with the reason the audio is unusable, or a conflict with the frozen identity that
+/// must stop the conversion instead of regenerating under a different audio identity.
+/// </summary>
+internal abstract record CommittedAudioVerdict
+{
+    private CommittedAudioVerdict() { }
+
+    internal sealed record Accepted(CommittedAudioFacts Facts) : CommittedAudioVerdict;
+
+    internal sealed record Repair(string Reason) : CommittedAudioVerdict;
+
+    internal sealed record Conflict(string Reason) : CommittedAudioVerdict;
+}

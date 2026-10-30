@@ -231,16 +231,8 @@ internal sealed partial class ConversionRun
     /// </summary>
     private VoiceReference VoiceFor(SynthesisChunk chunk)
     {
-        if (!_voices.TryGetValue(chunk.Role, out VoiceReference? voice))
-        {
-            throw new ConversionFailedException(
-                ConversionStage.Synthesis,
-                $"No voice is assigned to {chunk.Role}.",
-                chunk.Index,
-                chunk.ChunkId,
-                chunk.Role);
-        }
-        return _fallbacks.Switched(chunk.Role) ?? voice;
+        VoiceReference assigned = AssignedVoice(chunk);
+        return _fallbacks.Switched(chunk.Role) ?? assigned;
     }
 
     private static TtsSynthesisRequest RequestFor(VoiceReference voice, SynthesisChunk chunk, string destination) =>

@@ -22,6 +22,10 @@ internal sealed class FallbackPlan
     public VoiceReference? Switched(string role) =>
         _switched.TryGetValue(role, out VoiceReference? voice) ? voice : null;
 
+    /// <summary>The voice a role may switch to, or null when its assigned voice needs no fallback.</summary>
+    public VoiceReference? Reserved(string role) =>
+        _reserved.TryGetValue(role, out VoiceReference? reserved) ? reserved : null;
+
     /// <summary>
     /// Switches a role to its reserved voice and answers that voice. The first caller records the
     /// switch and every later caller reads the same one, so a role never switches twice and two

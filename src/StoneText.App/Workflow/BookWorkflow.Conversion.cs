@@ -218,7 +218,8 @@ public sealed partial class BookWorkflow
             // here on even when validation or the catalog stops the resume.
             RestoreFromSnapshot(record);
 
-            RecoveryValidation validation = ConversionRecovery.ValidateAndRepair(record);
+            SynthesisIdentity frozen = SnapshotIdentity(record.Snapshot);
+            RecoveryValidation validation = ConversionRecovery.ValidateAndRepair(record, frozen);
             IReadOnlyList<RecoveryPart> recordedParts = record.Recovery.Parts ?? [];
             ConversionRecovery.WriteRecovery(record, validation.Entries, recordedParts);
             SynthesisChunk[] chunks = SnapshotChunks(record.Snapshot);
@@ -232,7 +233,6 @@ public sealed partial class BookWorkflow
                 TotalChunks = chunks.Length,
             });
 
-            SynthesisIdentity frozen = SnapshotIdentity(record.Snapshot);
             bool needsSynthesis = remaining.Length > 0;
             int effectiveConcurrency;
             bool concurrencyCapped;

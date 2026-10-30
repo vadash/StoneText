@@ -1,7 +1,6 @@
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
-using StoneText.App.Workspace;
 
 namespace StoneText.App.Conversion;
 
@@ -26,54 +25,28 @@ internal sealed partial class ConversionRun
         VoiceReference voice,
         TtsSynthesisResult result)
     {
-        NativeAudioInfo info;
-        try
-        {
-            info = NativeAudio.Measure(destination, section.NativeFormat);
-        }
-        catch (InvalidNativeAudioException failure)
-        {
-            throw new ConversionFailedException(
-                ConversionStage.Synthesis,
-                failure.Message,
-                chunk.Index,
-                chunk.ChunkId,
-                chunk.Role,
-                TtsFailureCategory.Synthesis);
-        }
-        if (!NativeAudio.MatchesFormat(section.NativeFormat, info))
-        {
-            throw new ConversionFailedException(
-                ConversionStage.Synthesis,
-                NativeAudio.DescribeFormatMismatch(section.NativeFormat, info),
-                chunk.Index,
-                chunk.ChunkId,
-                chunk.Role,
-                TtsFailureCategory.Synthesis);
-        }
-        if (!string.Equals(result.Format.Profile, section.NativeFormat.Profile, StringComparison.Ordinal))
-        {
-            throw new ConversionFailedException(
-                ConversionStage.Synthesis,
-                $"The provider reported the native format '{result.Format.Profile}' for {chunk.ChunkId}, "
-                + $"but the frozen conversion records '{section.NativeFormat.Profile}'.",
-                chunk.Index,
-                chunk.ChunkId,
-                chunk.Role,
-                TtsFailureCategory.Synthesis,
-                isMismatch: true);
-        }
-        if (Math.Abs(info.DurationSeconds - result.DurationSeconds) > RecoveryAudioValidation.DurationToleranceSeconds)
-        {
-            throw new ConversionFailedException(
-                ConversionStage.Synthesis,
-                $"The audio for {chunk.ChunkId} measures {info.DurationSeconds:0.###} s, "
-                + $"but the provider declared {result.DurationSeconds:0.###} s.",
-                chunk.Index,
-                chunk.ChunkId,
-                chunk.Role,
-                TtsFailureCategory.Synthesis);
-        }
+        VoiceReference assigned = AssignedVoice(chunk);
+        VoiceReference? reserved = _fallbacks.Reserved(chunk.Role);
+        var expectation = new CommittedAudioExpectation(
+            chunk.ChunkId,
+            chunk.TextSha256,
+            assigned,
+            SectionFor(assigned, chunk),
+            reserved,
+            reserved is null ? null : _identity.TrySection(reserved.Provider));
+        var claim = new CommittedAudioClaim(
+            voice,
+            result.Format.Profile,
+            section.RuntimeRevision,
+            InputFingerprint: null,
+            RelativeNativePath: null,
+            ContentSha256: null,
+            result.DurationSeconds);
+        CommittedAudioVerdict verdict = CommittedAudio.Verify(destination, expectation, claim);
+        if (verdict is not CommittedAudioVerdict.Accepted accepted)
+            throw CommitFailure(verdict, chunk);
+        CommittedAudioFacts facts = accepted.Facts;
+        NativeAudioInfo info = facts.Measured;
 
         lock (_commitLock)
         {
@@ -83,7 +56,6 @@ internal sealed partial class ConversionRun
                 return false;
             }
 
-            string relativePath = ConversionWorkTree.RelativeNativeAudio(chunk.ChunkId, info.Container);
             string audioPath = _tree.NativeAudio(chunk.ChunkId, info.Container);
             string recordPath = _tree.NativeRecord(chunk.ChunkId);
             if (File.Exists(audioPath))
@@ -103,13 +75,13 @@ internal sealed partial class ConversionRun
                 entry = new RecoveryChunk(
                     chunk.ChunkId,
                     chunk.Index,
-                    Fingerprint(chunk, voice, section),
+                    facts.InputFingerprint,
                     section.ProviderId,
                     voice.VoiceId,
                     section.NativeFormat.Profile,
                     section.RuntimeRevision,
-                    relativePath,
-                    AtomicFile.Sha256HexOfFile(audioPath),
+                    facts.RelativeNativePath,
+                    facts.ContentSha256,
                     new RecoveryFormat(
                         info.Container, info.SampleRateHz, info.Channels, info.TargetBitrateBps),
                     info.DurationSeconds);
@@ -186,20 +158,39 @@ internal sealed partial class ConversionRun
         new(failure.Stage, failure.ChunkId, failure.ChunkIndex, failure.Role, failure.Reason!);
 
     /// <summary>
-    /// The one chunk input fingerprint formula: the provider, voice, output profile, runtime
-    /// revision, and frozen text hash joined with newlines, UTF-8, lowercase hex SHA-256. Commit
-    /// and recovery validation both call it so the two can never drift.
+    /// The voice the chunk's role was assigned in the frozen cast. Every chunk was planned from an
+    /// assigned role, so a role without a voice cannot be committed at all.
     /// </summary>
-    internal static string InputFingerprint(
-        string providerId, string voiceId, string profile, string runtimeRevision, string textSha256) =>
-        AtomicFile.Sha256Hex(System.Text.Encoding.UTF8.GetBytes(string.Join(
-            "\n", providerId, voiceId, profile, runtimeRevision, textSha256)));
+    private VoiceReference AssignedVoice(SynthesisChunk chunk) =>
+        _voices.TryGetValue(chunk.Role, out VoiceReference? voice)
+            ? voice
+            : throw new ConversionFailedException(
+                ConversionStage.Synthesis,
+                $"No voice is assigned to {chunk.Role}.",
+                chunk.Index,
+                chunk.ChunkId,
+                chunk.Role);
 
-    private static string Fingerprint(SynthesisChunk chunk, VoiceReference voice, SynthesisProviderIdentity section) =>
-        InputFingerprint(
-            section.ProviderId,
-            voice.VoiceId,
-            section.NativeFormat.Profile,
-            section.RuntimeRevision,
-            chunk.TextSha256);
+    /// <summary>
+    /// The visible failure of a verdict that did not accept the audio. A conflict with the frozen
+    /// identity stops the conversion as a mismatch, because regenerating under it would mix the
+    /// conversion; a repair is an ordinary synthesis failure.
+    /// </summary>
+    private static ConversionFailedException CommitFailure(CommittedAudioVerdict verdict, SynthesisChunk chunk)
+    {
+        string reason = verdict switch
+        {
+            CommittedAudioVerdict.Conflict conflict => conflict.Reason,
+            CommittedAudioVerdict.Repair repair => repair.Reason,
+            _ => throw new InvalidOperationException("An accepted verdict carries no failure reason."),
+        };
+        return new ConversionFailedException(
+            ConversionStage.Synthesis,
+            reason,
+            chunk.Index,
+            chunk.ChunkId,
+            chunk.Role,
+            TtsFailureCategory.Synthesis,
+            isMismatch: verdict is CommittedAudioVerdict.Conflict);
+    }
 }

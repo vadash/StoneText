@@ -88,9 +88,13 @@ internal sealed record SynthesisIdentity(IReadOnlyList<SynthesisProviderIdentity
     /// <summary>The participating providers' runtime revisions, distinct and in section order.</summary>
     public string RuntimeRevision => Join(Providers.Select(section => section.RuntimeRevision));
 
+    /// <summary>One participating provider's section, or null when that provider is outside this identity.</summary>
+    public SynthesisProviderIdentity? TrySection(string providerId) =>
+        Providers.FirstOrDefault(section => string.Equals(section.ProviderId, providerId, StringComparison.Ordinal));
+
     /// <summary>One participating provider's section; a provider outside this identity is a failure.</summary>
     public SynthesisProviderIdentity Section(string providerId) =>
-        Providers.FirstOrDefault(section => string.Equals(section.ProviderId, providerId, StringComparison.Ordinal))
+        TrySection(providerId)
         ?? throw new ConversionFailedException(
             ConversionStage.Synthesis,
             $"The synthesis identity has no section for the provider '{providerId}', "
