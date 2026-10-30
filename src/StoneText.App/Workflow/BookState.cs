@@ -20,7 +20,9 @@ namespace StoneText.App.Workflow;
 /// The freeze is one predicate: a written checkpoint, a conversion run in flight, or an unfinished
 /// offer on disk refuses every book mutation, while the run's own status writes and the offer
 /// publication stay writable so the run can settle. <see cref="RequireUnlocked"/> is that
-/// predicate's guard.
+/// predicate's guard. A presentation write goes through <see cref="UpdateIfUnlocked"/> instead: it
+/// publishes the unchanged snapshot when the guard refuses, so the row that wrote shows what the
+/// book holds rather than catching an exception thrown into a binding.
 /// </summary>
 internal sealed class BookState
 {
@@ -93,8 +95,7 @@ internal sealed class BookState
     {
         lock (_gate)
         {
-            BookLock? locked = BookSnapshot.LockOf(
-                _facts.ConversionStarted, _facts.ConversionRun is not null, _facts.UnfinishedWork);
+            BookLock? locked = LockCore();
             if (_facts.ConversionStarted || locked is BookLock.InFlight)
             {
                 throw new InvalidOperationException(
@@ -105,6 +106,24 @@ internal sealed class BookState
                 throw new InvalidOperationException(
                     $"{operation} is not available while an unfinished conversion exists; resume it or discard its working data first.");
             }
+        }
+    }
+
+    /// <summary>
+    /// Applies one presentation change under the gate and returns the snapshot published after it.
+    /// A frozen book takes nothing, and the returned snapshot is then the unchanged truth. This
+    /// publishes instead of throwing because the row that wrote rebinds from the returned snapshot
+    /// rather than catching a binding-time refusal, and because a change the gate refused must
+    /// leave the screen showing what the book holds.
+    /// </summary>
+    internal BookSnapshot UpdateIfUnlocked(Action<BookFacts> change)
+    {
+        lock (_gate)
+        {
+            if (LockCore() is not null)
+                return SnapshotCore();
+            change(_facts);
+            return SnapshotCore();
         }
     }
 
@@ -194,6 +213,9 @@ internal sealed class BookState
             _facts.ConversionRun = null;
         ConversionSettled?.Invoke();
     }
+
+    private BookLock? LockCore() =>
+        BookSnapshot.LockOf(_facts.ConversionStarted, _facts.ConversionRun is not null, _facts.UnfinishedWork);
 
     private BookSnapshot SnapshotCore() => new(
         _facts.Import,

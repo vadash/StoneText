@@ -25,8 +25,8 @@ public sealed partial class ExportWorkflowTests
             Handler = (request, _) => ScriptedOpusEncoder.WritePart(request, 100.0),
         };
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted(), encoder: encoder);
-        foreach (var chapter in ready.Workflow.ReadSnapshot().Import!.Chapters)
-            ready.Workflow.SetChapterIncluded(chapter, chapter.SpineIndex == 0);
+        foreach (ChapterInclusion chapter in ready.Workflow.ReadSnapshot().Chapters)
+            ready.Workflow.SetChapterIncluded(chapter, chapter.SpinePosition == 1);
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));
@@ -53,8 +53,8 @@ public sealed partial class ExportWorkflowTests
                     + CommittedAudio.DurationToleranceSeconds + 0.01),
         };
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted(), encoder: encoder);
-        foreach (var chapter in ready.Workflow.ReadSnapshot().Import!.Chapters)
-            ready.Workflow.SetChapterIncluded(chapter, chapter.SpineIndex == 0);
+        foreach (ChapterInclusion chapter in ready.Workflow.ReadSnapshot().Chapters)
+            ready.Workflow.SetChapterIncluded(chapter, chapter.SpinePosition == 1);
 
         ConversionFailedException failure = await Assert.ThrowsAsync<ConversionFailedException>(
             () => ready.Workflow.StartConversionAsync(CancellationToken.None));

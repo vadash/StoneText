@@ -46,9 +46,9 @@ The per-file hashes in `pins` cannot see it: each is computed from the staged fi
 
 ## Chapter inclusion moved a frozen book
 
-The included set is what `Analyze` sends and what a conversion plans its chunks from, so a checkbox toggle is a book mutation like import or review, not a view-only flag.
+The included set is what `Analyze` sends and what a conversion plans its chunks from, so a checkbox toggle is a book mutation like import or review, not a view-only flag. The checkpoint's freeze covers it.
 
-`ChapterRowViewModel` settles the toggle through `BookWorkflow.SetChapterIncluded` and re-reads the chapter after a refusal, so a checkbox never shows a value the book did not take.
+`BookSnapshot` publishes each chapter as a value: spine position, source href, and whether the book includes it. `ChapterRowViewModel` holds that value, so it never keeps a live chapter object the book could drop. `BookWorkflow.SetChapterIncluded` applies the toggle through the book gate and returns the snapshot it published; a frozen book or a value the live book no longer holds takes nothing and returns the unchanged truth. The row rebinds from that returned snapshot and has no catch, so a row read after the book cleared shows the cleared state instead of a stale value.
 
 ## Constraints a test cannot state
 

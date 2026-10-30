@@ -1,4 +1,3 @@
-using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
@@ -56,31 +55,32 @@ public sealed class ConversionLockNoticeTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("conversion-lock-row");
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
-        Chapter target = ready.Workflow.ReadSnapshot().Import!.Chapters[1];
+        ChapterInclusion target = ready.Workflow.ReadSnapshot().Chapters[1];
         var row = new ChapterRowViewModel(target, ready.Workflow);
 
         row.Included = false;
 
-        // The row re-reads the refused toggle, so it shows the value the book still holds.
+        // The write published the unchanged snapshot, so the row shows the value the book still
+        // holds.
         Assert.True(row.Included);
     }
 
     [Fact]
-    public async Task A_row_that_outlived_its_book_shows_no_change()
+    public async Task A_row_that_outlived_its_book_shows_the_cleared_state()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("row-outlived-book");
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
-        Chapter target = ready.Workflow.ReadSnapshot().Import!.Chapters[1];
+        ChapterInclusion target = ready.Workflow.ReadSnapshot().Chapters[1];
         var row = new ChapterRowViewModel(target, ready.Workflow);
 
         ready.Workflow.DiscardUnfinishedConversion();
         Assert.Null(ready.Workflow.ReadSnapshot().Import);
 
-        // The book cleared before the screen rebuilt its rows; the toggle is refused rather than
-        // thrown into the binding, and the row keeps the value it was built with.
+        // The book cleared before the screen rebuilt its rows, and the row binds the values the
+        // write published, so it shows the cleared state instead of a chapter the book dropped.
         row.Included = false;
 
-        Assert.True(row.Included);
+        Assert.False(row.Included);
     }
 
     [Fact]

@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using StoneText.App.Analysis;
-using StoneText.App.BookProcessing;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
 
@@ -269,11 +268,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     {
         BookSnapshot book = _workflow.ReadSnapshot();
         Rows.Clear();
-        if (book.Import is { } import)
-        {
-            foreach (Chapter chapter in ChapterEdgeRows.Select(import.Chapters))
-                Rows.Add(new ChapterRowViewModel(chapter, _workflow));
-        }
+        foreach (ChapterInclusion chapter in ChapterEdgeRows.Select(book.Chapters))
+            Rows.Add(new ChapterRowViewModel(chapter, _workflow));
         ReplaceReviewRows(book.Analysis);
         Casting.RefreshRoles();
     }

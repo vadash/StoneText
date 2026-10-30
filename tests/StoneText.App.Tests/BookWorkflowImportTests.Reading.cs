@@ -136,7 +136,7 @@ public sealed partial class BookWorkflowImportTests
         Assert.Equal(10, model.Rows.Count);
         Assert.Equal(
             [1, 2, 3, 4, 5, 8, 9, 10, 11, 12],
-            model.Rows.Select(row => row.Chapter.SpinePosition).ToArray());
+            model.Rows.Select(row => row.SpinePosition).ToArray());
         Assert.Equal(12, workflow.ReadSnapshot().Import!.Chapters.Count);
     }
 
@@ -145,14 +145,14 @@ public sealed partial class BookWorkflowImportTests
     {
         (_, MainWindowViewModel tenRows, _) = await ImportAsync(10, "edge-ten");
         Assert.Equal(10, tenRows.Rows.Count);
-        Assert.Equal(10, tenRows.Rows.Select(row => row.Chapter.SpinePosition).Distinct().Count());
+        Assert.Equal(10, tenRows.Rows.Select(row => row.SpinePosition).Distinct().Count());
 
         (_, MainWindowViewModel oneRow, _) = await ImportAsync(1, "edge-one");
         Assert.Single(oneRow.Rows);
 
         (_, MainWindowViewModel elevenRows, _) = await ImportAsync(11, "edge-eleven");
         Assert.Equal(10, elevenRows.Rows.Count);
-        Assert.Equal([1, 2, 3, 4, 5, 7, 8, 9, 10, 11], elevenRows.Rows.Select(row => row.Chapter.SpinePosition).ToArray());
+        Assert.Equal([1, 2, 3, 4, 5, 7, 8, 9, 10, 11], elevenRows.Rows.Select(row => row.SpinePosition).ToArray());
     }
 
     [Fact]

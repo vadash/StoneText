@@ -29,9 +29,9 @@ public sealed partial class AnalysisWorkflowTests
             File.WriteAllText(job.ResultFile, "{\"characters\":[]}");
             return AnalysisResult.FromJson("{\"characters\":[]}", job.ResultFile);
         });
-        ImportResult import = workflow.Import(epub);
-        workflow.SetChapterIncluded(import.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
-        Chapter excluded = import.Chapters.Single(chapter => chapter.SpineIndex == 2);
+        workflow.Import(epub);
+        workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
+        ChapterInclusion excluded = workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 3);
         BookSnapshot published = workflow.SetChapterIncluded(excluded, false);
         Assert.False(published.Chapters.Single(chapter => chapter.SpinePosition == excluded.SpinePosition).Included);
         workflow.Analyze();

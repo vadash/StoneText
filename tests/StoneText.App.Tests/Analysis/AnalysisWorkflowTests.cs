@@ -1,5 +1,4 @@
 using System.Text.Json;
-using StoneText.App.BookProcessing;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -43,7 +42,7 @@ public sealed partial class AnalysisWorkflowTests
         string epub = AttributionEpub(caseDirectory);
         var workflow = NewWorkflow(dataRoot);
         workflow.Import(epub);
-        workflow.SetChapterIncluded(workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         workflow.Analyze();
         return workflow;
     }

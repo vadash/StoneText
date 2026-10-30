@@ -62,18 +62,14 @@ public sealed class ConversionLockTests
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
         BookWorkflow workflow = ready.Workflow;
         BookSnapshot before = workflow.ReadSnapshot();
-        Chapter target = before.Import!.Chapters[1];
-        Chapter[] includedBefore = [.. before.Import!.Chapters.Where(chapter => chapter.Included)];
+        ChapterInclusion target = before.Chapters[1];
 
-        InvalidOperationException failure = Assert.Throws<InvalidOperationException>(
-            () => workflow.SetChapterIncluded(target, false));
+        BookSnapshot after = workflow.SetChapterIncluded(target, false);
 
-        Assert.Contains("Changing chapter inclusion is not available", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("frozen", failure.Message, StringComparison.Ordinal);
-        // The refusal changes neither the chapter nor the published inclusion set. The captured
-        // array pins reference identity and spine order, because Chapter has reference equality.
-        Assert.True(target.Included);
-        Assert.Equal<Chapter>(includedBefore, workflow.ReadSnapshot().Import!.Chapters.Where(chapter => chapter.Included));
+        // The refusal is published, not thrown: the returned snapshot is the unchanged truth, so
+        // the frozen inclusion set keeps its order, positions, hrefs, and values.
+        Assert.Equal(before.Chapters, after.Chapters);
+        Assert.True(after.Chapters[1].Included);
     }
 
     [Fact]

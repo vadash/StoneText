@@ -195,23 +195,17 @@ public sealed partial class BookWorkflow
     /// <summary>
     /// Sets one chapter's inclusion and returns the snapshot published with the toggle. Inclusion
     /// is a book mutation because a conversion plans its chunks from the included set, so the
-    /// checkpoint's freeze covers it. A chapter that is not part of the live import is refused
-    /// and nothing changes.
+    /// checkpoint's freeze covers it. Two refusals take nothing and still return a snapshot: a
+    /// frozen book, and a value the live book no longer holds. Neither throws, because the row
+    /// that wrote shows the returned snapshot, which is the truth either way.
     /// </summary>
-    internal BookSnapshot SetChapterIncluded(Chapter chapter, bool included)
-    {
-        _state.RequireUnlocked("Changing chapter inclusion");
-        return _state.Update(facts =>
+    internal BookSnapshot SetChapterIncluded(ChapterInclusion chapter, bool included) =>
+        _state.UpdateIfUnlocked(facts =>
         {
-            Chapter live = RequireChapter(facts, chapter);
-            live.SetIncluded(included);
-            return _state.Read();
+            Chapter? live = facts.Import?.Chapters.FirstOrDefault(candidate =>
+                candidate.SpinePosition == chapter.SpinePosition && candidate.SourceHref == chapter.SourceHref);
+            live?.SetIncluded(included);
         });
-    }
-
-    private static Chapter RequireChapter(BookFacts facts, Chapter chapter) =>
-        facts.Import?.Chapters.FirstOrDefault(candidate => ReferenceEquals(candidate, chapter))
-        ?? throw new ArgumentException($"Not a chapter of the imported book: {chapter.SourceHref}.", nameof(chapter));
 
     /// <summary>Starts the single-flight analysis run owned by the book state.</summary>
     internal BookState.RunScope BeginAnalysisRun() => _state.BeginAnalysisRun();

@@ -9,7 +9,7 @@ A work item for converting one imported book, with its chosen cast and conversio
 _Avoid_: Session
 
 **Book snapshot**:
-One consistent read of everything a screen shows about the live book: its import, its analysis, the voice catalog, its cast with the readiness gate and accent selection, its conversion status, whether a conversion froze the book, and the unfinished conversion on disk. Every reader takes one of these instead of asking the book for facts one at a time, so it can never pair a fact from one state of the book with a fact from another while a completion clears the book on a background thread. Not the conversion snapshot, which is what a started conversion froze for resuming.
+One consistent read of everything a screen shows about the live book: its import, its chapters with their inclusion, its analysis, the voice catalog, its cast with the readiness gate and accent selection, its conversion status, whether a conversion froze the book, and the unfinished conversion on disk. Every reader takes one of these instead of asking the book for facts one at a time, so it can never pair a fact from one state of the book with a fact from another while a completion clears the book on a background thread. Not the conversion snapshot, which is what a started conversion froze for resuming.
 _Avoid_: State, model
 
 **Book state**:
@@ -101,6 +101,9 @@ The speech file a provider writes for one synthesis chunk, in that provider's ow
 
 **Chapter**:
 A section of the source book. A chapter may produce more than one output audio file.
+
+**Chapter inclusion**:
+Whether the book includes a chapter in its analysis and its audio. The included set is what analysis reads and what a conversion plans its chunks from, so a toggle is a real book mutation and the checkpoint's freeze covers it. A screen binds the value the book snapshot publishes (spine position, source href, included) rather than a live chapter, because a row that outlives a cleared book must show the cleared state.
 
 **Chapter part**:
 A contiguous group of a chapter's synthesis chunks exported as one audio file. A part boundary never cuts inside a synthesis chunk, and its player-visible name and title are numeric rather than the source chapter's.

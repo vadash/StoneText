@@ -1,4 +1,4 @@
-using StoneText.App.BookProcessing;
+using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
 
@@ -9,6 +9,6 @@ namespace StoneText.App.ViewModels;
 /// </summary>
 internal static class ChapterEdgeRows
 {
-    internal static IReadOnlyList<Chapter> Select(IReadOnlyList<Chapter> chapters) =>
+    internal static IReadOnlyList<ChapterInclusion> Select(IReadOnlyList<ChapterInclusion> chapters) =>
         chapters.Count <= 10 ? chapters : chapters.Take(5).Concat(chapters.TakeLast(5)).ToArray();
 }

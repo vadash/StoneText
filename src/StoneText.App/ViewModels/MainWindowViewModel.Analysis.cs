@@ -68,8 +68,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         _importing = true;
         try
         {
-            ImportResult result = await Task.Run(() => _workflow.Import(path)).ConfigureAwait(true);
-            _marshal(() => ReplaceRows(result));
+            await Task.Run(() => _workflow.Import(path)).ConfigureAwait(true);
+            _marshal(() => ReplaceRows(_workflow.ReadSnapshot()));
         }
         catch (ImportFailedException failure)
         {
@@ -193,13 +193,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private static IEnumerable<CharacterReviewRowViewModel> SelectedRows(object? parameter) =>
         parameter is System.Collections.IList rows ? rows.Cast<CharacterReviewRowViewModel>() : [];
 
-    private void ReplaceRows(ImportResult result)
+    private void ReplaceRows(BookSnapshot book)
     {
         Rows.Clear();
-        foreach (Chapter chapter in ChapterEdgeRows.Select(result.Chapters))
+        foreach (ChapterInclusion chapter in ChapterEdgeRows.Select(book.Chapters))
             Rows.Add(new ChapterRowViewModel(chapter, _workflow));
         // A fresh import invalidates the previous analysis; the review area empties with it.
-        ReplaceReviewRows(_workflow.ReadSnapshot().Analysis);
+        ReplaceReviewRows(book.Analysis);
         // The new conversion's preview area starts empty, so any running preview stops with it.
         Casting.ResetForNewImport();
     }

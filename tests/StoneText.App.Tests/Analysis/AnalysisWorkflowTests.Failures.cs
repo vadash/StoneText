@@ -1,6 +1,5 @@
 using System.Text.Json;
 using StoneText.App.Analysis;
-using StoneText.App.BookProcessing;
 using StoneText.App.ProcessControl;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -44,7 +43,7 @@ public sealed partial class AnalysisWorkflowTests
             throw new InvalidOperationException("unreachable: the wrong-version worker must fail");
         });
         workflow.Import(epub);
-        workflow.SetChapterIncluded(workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
 
         AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
         Assert.Equal(AnalysisFailureKind.VersionMismatch, failure.Kind);
@@ -59,7 +58,7 @@ public sealed partial class AnalysisWorkflowTests
         var reopened = new BookWorkflow(dataRoot, () => freshId,
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
         reopened.Import(epub);
-        reopened.SetChapterIncluded(reopened.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        reopened.SetChapterIncluded(reopened.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         Assert.Null(reopened.ReadSnapshot().Analysis);
         reopened.Analyze();
         Assert.Equal(2, reopened.ReadSnapshot().Analysis!.Characters.Count);
@@ -85,7 +84,7 @@ public sealed partial class AnalysisWorkflowTests
         string epub = AttributionEpub(caseDirectory);
         var workflow = NewWorkflow(dataRoot);
         workflow.Import(epub);
-        foreach (Chapter chapter in workflow.ReadSnapshot().Import!.Chapters)
+        foreach (ChapterInclusion chapter in workflow.ReadSnapshot().Chapters)
             workflow.SetChapterIncluded(chapter, false);
 
         AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
@@ -107,7 +106,7 @@ public sealed partial class AnalysisWorkflowTests
             throw new AnalysisFailedException("Analysis was cancelled; no result was committed.", AnalysisFailureKind.Cancelled);
         });
         workflow.Import(epub);
-        workflow.SetChapterIncluded(workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         using var cancellation = new CancellationTokenSource();
 
         Task run = Task.Run(() => workflow.Analyze(cancellationToken: cancellation.Token));
@@ -124,7 +123,7 @@ public sealed partial class AnalysisWorkflowTests
         var restarted = new BookWorkflow(dataRoot, () => "11111111-1111-1111-1111-111111111111",
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
         restarted.Import(epub);
-        restarted.SetChapterIncluded(restarted.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        restarted.SetChapterIncluded(restarted.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         restarted.Analyze();
         Assert.Equal(2, restarted.ReadSnapshot().Analysis!.Characters.Count);
     }
@@ -139,7 +138,7 @@ public sealed partial class AnalysisWorkflowTests
         var workflow = NewWorkflow(dataRoot);
         var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
         await model.ImportAsync();
-        workflow.SetChapterIncluded(workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
 
         await model.AnalyzeAsync();
 
@@ -171,7 +170,7 @@ public sealed partial class AnalysisWorkflowTests
         var failingModel = new MainWindowViewModel(failingWorkflow, action => action());
         failingModel.AnalysisFailed += message => visible = message;
         await failingModel.ImportPathAsync(epub);
-        failingWorkflow.SetChapterIncluded(failingWorkflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        failingWorkflow.SetChapterIncluded(failingWorkflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         await failingModel.AnalyzeAsync();
 
         Assert.NotNull(visible);
@@ -198,7 +197,7 @@ public sealed partial class AnalysisWorkflowTests
         Assert.False(model.AnalyzeCommand.CanExecute(null));
 
         await model.ImportPathAsync(epub);
-        workflow.SetChapterIncluded(workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         Assert.True(model.AnalyzeCommand.CanExecute(null));
 
         await model.AnalyzeAsync();
@@ -213,7 +212,7 @@ public sealed partial class AnalysisWorkflowTests
         // excluded again for the fixture's canned spans, and the second run completes with its
         // own gated end state.
         await model.ImportPathAsync(epub);
-        workflow.SetChapterIncluded(workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         Assert.True(model.AnalyzeCommand.CanExecute(null));
         Assert.Empty(model.ReviewRows);
         await model.AnalyzeAsync();
@@ -270,7 +269,7 @@ public sealed partial class AnalysisWorkflowTests
             () => conversionIds[imports++],
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
         workflow.Import(epub);
-        workflow.SetChapterIncluded(workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         workflow.Analyze();
         Assert.True(workflow.ReadSnapshot().AnalysisAttempted);
 

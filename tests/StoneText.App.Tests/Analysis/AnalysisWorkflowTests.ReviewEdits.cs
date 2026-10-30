@@ -1,6 +1,5 @@
 using System.Text.Json;
 using StoneText.App.Analysis;
-using StoneText.App.BookProcessing;
 using StoneText.App.ProcessControl;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -39,7 +38,7 @@ public sealed partial class AnalysisWorkflowTests
         var workflow = NewWorkflow(dataRoot);
         var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
         await model.ImportAsync();
-        workflow.SetChapterIncluded(workflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         await model.AnalyzeAsync();
 
         CharacterReviewRowViewModel row = model.ReviewRows[0];
@@ -147,7 +146,7 @@ public sealed partial class AnalysisWorkflowTests
         string? visible = null;
         failingModel.AnalysisFailed += message => visible = message;
         await failingModel.ImportPathAsync(epub);
-        failingWorkflow.SetChapterIncluded(failingWorkflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        failingWorkflow.SetChapterIncluded(failingWorkflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         await failingModel.AnalyzeAsync();
         Assert.NotNull(visible);
         Assert.Empty(failingModel.ReviewRows);
@@ -160,7 +159,7 @@ public sealed partial class AnalysisWorkflowTests
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
         var doneModel = new MainWindowViewModel(doneWorkflow, action => action()) { PickEpubPath = () => epub };
         await doneModel.ImportPathAsync(epub);
-        doneWorkflow.SetChapterIncluded(doneWorkflow.ReadSnapshot().Import!.Chapters.Single(chapter => chapter.SpineIndex == 0), false);
+        doneWorkflow.SetChapterIncluded(doneWorkflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         await doneModel.AnalyzeAsync();
         Assert.Equal(2, doneModel.ReviewRows.Count);
         Assert.False(doneModel.RenameCommand.CanExecute(null));
