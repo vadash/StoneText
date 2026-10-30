@@ -369,14 +369,15 @@ public sealed partial class ExportWorkflowTests
         string partPath = Path.Combine(BookDirectory(ready), "000100.opus");
         string partHash = ConversionTestSupport.Sha256OfFile(partPath);
 
-        // The part bytes stay intact; its record claims a duration 0.06 s longer than the file
-        // measures. That is past the conversion's one tolerance, so the part cannot be reused.
+        // The part bytes stay intact; its record claims a duration past the conversion's one
+        // tolerance from what the file measures, so the part cannot be reused.
         string recoveryPath = ready.Tree.Recovery;
         JsonNode recovery = ConversionTestSupport.ReadNode(recoveryPath);
         JsonNode recorded = recovery["parts"]!.AsArray()
             .Single(entry => entry!["file_name"]!.GetValue<string>() == "000100.opus")!;
         double recordedDuration = recorded["duration_seconds"]!.GetValue<double>();
-        recorded["duration_seconds"] = recordedDuration + 0.06;
+        recorded["duration_seconds"] =
+            recordedDuration + CommittedAudio.DurationToleranceSeconds + 0.01;
         ConversionTestSupport.WriteJson(recoveryPath, recovery);
         Assert.Equal(partHash, ConversionTestSupport.Sha256OfFile(partPath));
 

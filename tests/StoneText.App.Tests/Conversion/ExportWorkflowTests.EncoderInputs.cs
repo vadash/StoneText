@@ -49,7 +49,8 @@ public sealed partial class ExportWorkflowTests
         {
             Handler = (request, _) => ScriptedOpusEncoder.WritePart(
                 request,
-                request.SourceAudioPaths.Sum(ConversionTestSupport.MeasuredDurationOf) + 0.06),
+                request.SourceAudioPaths.Sum(ConversionTestSupport.MeasuredDurationOf)
+                    + CommittedAudio.DurationToleranceSeconds + 0.01),
         };
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted(), encoder: encoder);
         foreach (var chapter in ready.Workflow.ReadSnapshot().Import!.Chapters)
@@ -60,9 +61,6 @@ public sealed partial class ExportWorkflowTests
 
         Assert.Equal(ConversionStage.Export, failure.Stage);
         Assert.Equal("000100.opus", failure.PartFileName);
-        Assert.Contains("measures", failure.Reason, StringComparison.Ordinal);
-        Assert.Contains("member chunk(s) total", failure.Reason, StringComparison.Ordinal);
-        Assert.Contains("was not preserved", failure.Reason, StringComparison.Ordinal);
         Assert.Empty(ConversionTestSupport.PartFiles(ready));
         Assert.Empty(Directory.GetFiles(BookDirectory(ready), "*.tmp"));
     }

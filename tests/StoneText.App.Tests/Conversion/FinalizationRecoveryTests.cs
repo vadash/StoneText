@@ -344,9 +344,9 @@ public sealed class FinalizationRecoveryTests
         double secondPartBefore = PartDuration(first, "000200.opus");
         string folder = Path.Combine(BooksParent(ready), Folder);
 
-        // First re-encode generation: part A measures exactly the tolerance longer than its
-        // members, so it is accepted at the inclusive boundary and the rebuilt metadata differs
-        // from the copy the start attempt committed while the parent copy stays blocked.
+        // First re-encode generation: part A measures within the one tolerance of its members, so
+        // it is accepted and the rebuilt metadata differs from the copy the start attempt
+        // committed while the parent copy stays blocked.
         File.WriteAllBytes(Path.Combine(folder, "000100.opus"), Encoding.UTF8.GetBytes("corrupt part A"));
         Directory.CreateDirectory(ParentCopy(ready));
         var firstEncoder = new ScriptedOpusEncoder
@@ -376,9 +376,9 @@ public sealed class FinalizationRecoveryTests
             intermediate["content_sha256"]!.GetValue<string>());
         Assert.Equal(firstPartBefore + CommittedAudio.DurationToleranceSeconds, PartDuration(second, "000100.opus"), 9);
 
-        // Second re-encode generation: part B again measures exactly the tolerance longer, and the
-        // unblocked resume must replace the H2 inner copy because its parsed document names this
-        // conversion. Part A stays as recorded at the boundary, so reuse never re-encodes it.
+        // Second re-encode generation: part B again measures within the tolerance of its members,
+        // and the unblocked resume must replace the H2 inner copy because its parsed document
+        // names this conversion. Part A stays valid, so reuse never re-encodes it.
         File.WriteAllBytes(Path.Combine(folder, "000200.opus"), Encoding.UTF8.GetBytes("corrupt part B"));
         Directory.Delete(ParentCopy(ready));
         var secondEncoder = new ScriptedOpusEncoder
