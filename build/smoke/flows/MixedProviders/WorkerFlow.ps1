@@ -94,6 +94,7 @@ function Invoke-MixedProvidersWorkerFlow {
             catalogRowCount    = [int]$version.catalogRowCount
             missingTensorCount = [int]$version.missingTensorCount
             error              = [string]$version.error
+            components         = @($version.components)
         })
 
     # ---- Import and the real offline analysis. ----

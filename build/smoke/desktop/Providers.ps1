@@ -55,8 +55,9 @@ function Invoke-SmokeBoundedTool {
 function Invoke-SmokePttsVersionProbe {
     # Each pinned component proves itself: every listed tool's first stdout line is compared
     # with the line the pin records, and every catalogue row's tensor is checked for presence in
-    # the component's own staged folder. The top-level keys describe the first staged component
-    # in pin order; the components array carries one evidence record per staged component.
+    # the component's own staged folder. The top-level presence flag and counts cover every
+    # staged component, the version lines come from the first staged component in pin order, and
+    # the components array carries one evidence record per staged component.
     param([Parameter(Mandatory)] [string]$AppDir, [Parameter(Mandatory)] [string]$ManifestPath)
     $result = [ordered]@{
         executablePresent  = $false
@@ -140,14 +141,32 @@ function Invoke-SmokePttsVersionProbe {
         $result.error = "no pinned Phonon component is staged under $AppDir; the pin's first staged path is '$firstStagedPath'"
         return $result
     }
+    # The counts and the presence flag sum every staged component, so a tool the pin lists after
+    # the first one still decides the verdict. The version lines stay the first staged
+    # component's, because that is the line the pin's own version check compares, and each
+    # component's failure is prefixed with its id so the joined error names the component.
     $primary = $evidence[0]
-    $result.executablePresent = [bool]$primary.executablePresent
-    $result.modelFileCount = [int]$primary.modelFileCount
-    $result.catalogRowCount = [int]$primary.catalogRowCount
-    $result.missingTensorCount = [int]$primary.missingTensorCount
+    $executablePresent = $true
+    $modelFileCount = 0
+    $catalogRowCount = 0
+    $missingTensorCount = 0
+    $errors = [System.Collections.Generic.List[string]]::new()
+    foreach ($record in $evidence) {
+        if (-not $record.executablePresent) { $executablePresent = $false }
+        $modelFileCount += [int]$record.modelFileCount
+        $catalogRowCount += [int]$record.catalogRowCount
+        $missingTensorCount += [int]$record.missingTensorCount
+        if (-not [string]::IsNullOrEmpty([string]$record.error)) {
+            $errors.Add("component '$($record.id)': $($record.error)")
+        }
+    }
+    $result.executablePresent = $executablePresent
+    $result.modelFileCount = $modelFileCount
+    $result.catalogRowCount = $catalogRowCount
+    $result.missingTensorCount = $missingTensorCount
     $result.pinnedLine = [string]$primary.pinnedLine
     $result.reportedLine = [string]$primary.reportedLine
-    $result.error = [string]$primary.error
+    $result.error = $errors -join '; '
     $result.components = @($evidence)
     return $result
 }

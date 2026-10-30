@@ -78,6 +78,26 @@ function Invoke-MixedProvidersVerdict {
         -Condition ($null -ne $version -and [int]$version.catalogRowCount -ge 1)
     Add-VerdictFailure -Failed $Failed -Name 'phonon-version.missingTensorCount' `
         -Condition ($null -ne $version -and [int]$version.missingTensorCount -eq 0)
+    Add-VerdictFailure -Failed $Failed -Name 'phonon-version.error' `
+        -Condition ($null -ne $version -and [string]::IsNullOrEmpty([string]$version.error))
+    # Every staged component carries its own record, so a tool the pin lists after the first one
+    # is judged by name even when the primary component is healthy. A sample recorded before the
+    # probe listed components keeps passing on the top-level criteria alone.
+    $versionComponents = @()
+    if ($null -ne $version) { $versionComponents = @($version.components) }
+    foreach ($component in $versionComponents) {
+        if ($null -eq $component) { continue }
+        $componentId = [string]$component.id
+        Add-VerdictFailure -Failed $Failed -Name ('phonon-version.component.' + $componentId + '.executablePresent') `
+            -Condition ([bool]$component.executablePresent)
+        Add-VerdictFailure -Failed $Failed -Name ('phonon-version.component.' + $componentId + '.reportedLine') `
+            -Condition (-not [string]::IsNullOrWhiteSpace([string]$component.pinnedLine) -and
+            [string]$component.reportedLine -eq [string]$component.pinnedLine)
+        Add-VerdictFailure -Failed $Failed -Name ('phonon-version.component.' + $componentId + '.missingTensorCount') `
+            -Condition ([int]$component.missingTensorCount -eq 0)
+        Add-VerdictFailure -Failed $Failed -Name ('phonon-version.component.' + $componentId + '.error') `
+            -Condition ([string]::IsNullOrEmpty([string]$component.error))
+    }
 
     # ---- The analysis ran for real and produced the fixture book's two characters. ----
     Add-VerdictFailure -Failed $Failed -Name 'review-rows.count' `
