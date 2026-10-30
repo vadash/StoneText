@@ -50,8 +50,10 @@ public sealed partial class AnalysisWorkflowTests
         Assert.Equal(AnalysisFailureKind.VersionMismatch, failure.Kind);
         Assert.Null(workflow.ReadSnapshot().Analysis);
         Assert.False(File.Exists(workflow.ReadSnapshot().Import!.Tree.Analysis.ResultFile));
-        // A retried analysis on the same conversion is refused: restart begins at import.
-        Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
+        // A retried analysis on the same conversion is refused as unclean, never as completed:
+        // restart begins at import.
+        AnalysisFailedException retried = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
+        Assert.Contains("did not complete cleanly", retried.Message, StringComparison.Ordinal);
         // A fresh import resets the analysis state with a fresh conversion identity.
         string freshId = "11111111-1111-1111-1111-111111111111";
         var reopened = new BookWorkflow(dataRoot, () => freshId,

@@ -12,8 +12,11 @@ _Avoid_: Session
 One consistent read of everything a screen shows about the live book: its import, its analysis, the voice catalog, its cast with the readiness gate and accent selection, its conversion status, whether a conversion froze the book, and the unfinished conversion on disk. Every reader takes one of these instead of asking the book for facts one at a time, so it can never pair a fact from one state of the book with a fact from another while a completion clears the book on a background thread. Not the conversion snapshot, which is what a started conversion froze for resuming.
 _Avoid_: State, model
 
+**Book state**:
+The one holder of the live book's mutable state and the one gate over it: the import, the analysis, the catalog, the cast, the conversion status, the unfinished conversion offered on disk, the one analysis attempt, and the two in-flight run scopes. A screen reads one book snapshot under that gate; a writer holds it across a whole clear, restore, or plan application. A written conversion checkpoint, a conversion run, or an offered unfinished conversion freezes the book through that gate's one guard.
+
 **Conversion workspace**:
-The module that owns the DATA root's book project areas and its conversion gates: where imported and finished books live, the one-attempt analysis gate, fresh-import invalidation, and the single in-flight analysis run. It creates each conversion's work tree and finds the unfinished conversions under the work parent. Other components ask the conversion workspace for permission instead of re-deriving it.
+The module that owns the DATA root's book project areas: where imported and finished books live, the work parent each conversion's work tree is created under, and the discovery of unfinished conversions below it. It creates each conversion's work tree; the book state holds the gates over the live book.
 
 **Conversion work tree**:
 One conversion's owned folder under the work parent, holding exactly four areas — analysis, native, tmp, preview — for extracted text and raw NLP output, committed native audio, temporaries, and preview audio — plus its snapshot and recovery record. The module answers every path in it, both as an absolute path and as the durable relative form recorded in the snapshot and recovery record, and it refuses any deletion that would resolve outside its own areas. A conversion work tree outlives no conversion: cleanup or discard removes it whole.

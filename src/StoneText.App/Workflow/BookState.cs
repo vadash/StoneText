@@ -90,21 +90,24 @@ internal sealed class BookState
     }
 
     /// <summary>
-    /// The freeze guard every book mutation calls: a written checkpoint or a conversion run in
-    /// flight refuses the operation as frozen, and an offered unfinished conversion refuses it until
-    /// that offer is resumed or discarded. The run's own status writes and the offer publication do
-    /// not pass through here, because a frozen run must still settle.
+    /// The freeze guard every book mutation calls, reading the snapshot's own lock precedence
+    /// through <see cref="BookSnapshot.LockOf"/>. The guard ranks a written checkpoint first, so a
+    /// book frozen beside an offer is refused as frozen rather than as unfinished: only the offer
+    /// alone names the way out. The run's own status writes and the offer publication do not pass
+    /// through here, because a frozen run must still settle.
     /// </summary>
     internal void RequireUnlocked(string operation)
     {
         lock (_gate)
         {
-            if (_facts.ConversionStarted || _facts.ConversionRun is not null)
+            BookLock? locked = BookSnapshot.LockOf(
+                _facts.ConversionStarted, _facts.ConversionRun is not null, _facts.UnfinishedOffer);
+            if (_facts.ConversionStarted || locked is BookLock.InFlight)
             {
                 throw new InvalidOperationException(
                     $"{operation} is not available while a conversion exists or is starting; the book and its cast are frozen.");
             }
-            if (_facts.UnfinishedOffer is not null)
+            if (locked is BookLock.Unfinished)
             {
                 throw new InvalidOperationException(
                     $"{operation} is not available while an unfinished conversion exists; resume it or discard its working data first.");
