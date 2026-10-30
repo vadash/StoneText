@@ -173,7 +173,11 @@ public sealed record TtsAudioFormat
 /// limit, the native audio format the provider writes, the device the provider runs on (null when
 /// it has none), the runtime revision its synthesis identity records, usable concurrency
 /// (configured capacity capped at the policy maximum), the supported synthesis controls (none in
-/// v1), and availability with a reason.</summary>
+/// v1), and availability with a reason. <see cref="Available"/> and
+/// <see cref="AvailabilityReason"/> are the provider's own startup declaration that every staged
+/// asset its synthesis needs is present, with one user-visible reason when one is missing. This is
+/// an asset check, never a hardware probe. The catalog refresh, cast readiness, and the casting
+/// screen read this one answer.</summary>
 public sealed record TtsProviderDescription(
     string ProviderId,
     bool OnlineRequired,

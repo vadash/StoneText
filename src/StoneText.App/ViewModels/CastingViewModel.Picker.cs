@@ -88,7 +88,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             {
                 if (read.Catalog is null)
                 {
-                    RefreshFailed?.Invoke($"The voice catalog could not be retrieved: {read.FailureMessage}");
+                    RefreshFailed?.Invoke(
+                        $"The voice catalog could not be retrieved: {string.Join(Environment.NewLine, read.ProviderProblems)}");
                     return;
                 }
                 RebuildPickerColumns();

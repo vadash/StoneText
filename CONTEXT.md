@@ -96,6 +96,12 @@ A reserved Phonon voice the user gives a speaking role so an Edge failure does n
 **TTS provider**:
 The synthesis system that produces speech with a voice. Edge needs the network and writes MP3; Phonon runs on this machine and writes WAV. A voice's identity includes its provider, not only its name, and a role's provider is whatever voice the user gave it — neither provider is a default.
 
+**Provider availability**:
+The provider's own startup declaration that every staged asset its synthesis needs is present, with one user-visible reason when one is missing. An asset check only - never a CUDA probe, device enumeration, or benchmark. The catalog refresh, cast readiness, and the casting screen read this one answer; a provider that cannot run contributes no catalog records.
+
+**Voice catalog refresh**:
+Reads every held provider's catalog on its own. An unavailable provider contributes nothing and reports its reason; a provider whose read fails is reported and keeps only its own previous rows and revision, while every other provider's fresh rows land. The published catalog is the held providers' concatenation.
+
 **Device mode**:
 The one Phonon runtime variant the selected `phonon.device` chooses: a staged folder, executable, weights, quantization, and device that only ship together, so `cuda` never pairs with CPU-quantized weights. The synthesis identity records the variant's device and runtime revision in each participating provider's section, and a conversion frozen on one device is never resumed on another.
 _Avoid_: GPU mode, accelerator

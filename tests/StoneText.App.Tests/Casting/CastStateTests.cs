@@ -305,11 +305,14 @@ public sealed class CastStateTests
 
         CatalogRead outage = workflow.RefreshCatalog(CancellationToken.None);
 
-        // The failure is reported beside the catalog the workflow still holds, unchanged: the
-        // cast is judged by what that catalog says about each voice, never by its age.
-        Assert.NotNull(outage.FailureMessage);
-        Assert.Same(kept, outage.Catalog);
-        Assert.Same(kept, workflow.ReadSnapshot().Catalog);
+        // The failed Edge read is reported and keeps exactly its own previous rows, while the
+        // offline provider still refreshes: the rebuilt catalog holds the same records and
+        // revisions as the one the cast was already judged by.
+        string problem = Assert.Single(outage.ProviderProblems);
+        Assert.Contains("edge", problem, StringComparison.Ordinal);
+        Assert.NotNull(outage.Catalog);
+        Assert.Equal(kept.Records, outage.Catalog.Records);
+        Assert.Equal(kept.SourceRevision, outage.Catalog.SourceRevision);
         Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
         Assert.Empty(workflow.ReadSnapshot().Cast.Readiness.Problems);
         Assert.Equal(new CastAssignment(new VoiceReference("edge", "xx-XX-NoGenderNeural"), VoiceProvenance.Manual),
@@ -317,7 +320,7 @@ public sealed class CastStateTests
 
         CatalogRead recovered = workflow.RefreshCatalog(CancellationToken.None);
 
-        Assert.Null(recovered.FailureMessage);
+        Assert.Empty(recovered.ProviderProblems);
         Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
     }
 

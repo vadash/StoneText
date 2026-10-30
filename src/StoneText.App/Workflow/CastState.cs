@@ -136,11 +136,15 @@ internal sealed record CastSnapshot(
 }
 
 /// <summary>
-/// What one catalog read returned: the catalog the workflow now holds, and the failure message
-/// when this read failed and the previous catalog was kept. It never reports freshness, because
-/// nothing in the cast is judged by the catalog's age.
+/// What one catalog read returned: the catalog the workflow now holds and one user-visible line
+/// per held provider that contributed nothing to this read. A line already names its provider:
+/// an unavailable provider's line carries the reason it declared, and a provider whose read
+/// failed carries the failure message. An empty list means every held provider's catalog
+/// arrived. An empty catalog beside problems means nothing was read, because a provider that
+/// cannot run contributes no records. It never reports freshness, because nothing in the cast is
+/// judged by the catalog's age.
 /// </summary>
-public sealed record CatalogRead(TtsCatalogResult? Catalog, string? FailureMessage);
+public sealed record CatalogRead(TtsCatalogResult? Catalog, IReadOnlyList<string> ProviderProblems);
 
 /// <summary>
 /// A refused voice assignment: the user-visible reason and, when the refusal blames the voice

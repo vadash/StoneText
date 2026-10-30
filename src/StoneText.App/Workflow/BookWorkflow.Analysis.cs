@@ -13,50 +13,118 @@ namespace StoneText.App.Workflow;
 public sealed partial class BookWorkflow
 {
     /// <summary>
-    /// Reads every held provider's catalog and reports what arrived. A successful read replaces the
-    /// held catalog and its per-provider revisions. A failed read changes nothing: the previous
-    /// catalog stays exactly as it was, because the cast is judged by what the catalog says about a
-    /// voice, never by how recently it said it. The failure message is returned for the screen to
-    /// show; no caller branches on it.
+    /// Reads every held provider's catalog, each provider on its own. A provider that declared
+    /// itself unavailable at startup is never asked: it contributes no records, and its declared
+    /// reason becomes a problem line. A provider whose read fails contributes a problem line and
+    /// keeps only its own previous rows and revision, while every other provider's fresh rows
+    /// land. The merge publishes the held providers' concatenation in registry order. A read in
+    /// which no provider succeeded and no unavailable provider had rows to drop changes nothing,
+    /// so the held catalog instance stays the one the cast is judged by. The problems are the
+    /// lines the screen shows, already naming their provider; an empty list means every held
+    /// provider's catalog arrived.
     /// </summary>
     private CatalogRead RefreshCatalogCore(CancellationToken cancellation)
     {
         if (_providers.Providers.Count == 0)
             throw new InvalidOperationException("No speech provider is wired into the workflow for catalog refresh.");
-        try
+
+        // Provider I/O never holds the state gate. Each provider's description comes from the
+        // registry's captured copy, which is the one answer to availability and the provider id,
+        // so the loop never asks a provider to describe itself again.
+        var outcomes = new List<ProviderRead>(_providers.Providers.Count);
+        var problems = new List<string>();
+        for (int index = 0; index < _providers.Providers.Count; index++)
         {
-            // Every held provider's catalog is read in registry order, which is not a preference:
-            // the published catalog is their concatenation, so no voice is dropped and none wins.
-            var records = new List<VoiceCatalogRecord>();
-            var revisions = new List<string>();
-            var byProvider = new Dictionary<string, string>(StringComparer.Ordinal);
-            DateTimeOffset retrievedAt = DateTimeOffset.MinValue;
-            foreach (ITtsProvider provider in _providers.Providers)
+            ITtsProvider provider = _providers.Providers[index];
+            TtsProviderDescription description = _providers.Descriptions[index];
+            if (!description.Available)
             {
-                TtsCatalogResult catalog = provider.Catalog(cancellation);
-                records.AddRange(catalog.Records);
-                if (catalog.SourceRevision.Length > 0 && !revisions.Contains(catalog.SourceRevision, StringComparer.Ordinal))
-                    revisions.Add(catalog.SourceRevision);
-                if (catalog.RetrievedAt > retrievedAt)
-                    retrievedAt = catalog.RetrievedAt;
-                string providerId = provider.Describe().ProviderId;
-                if (catalog.SourceRevision.Length > 0)
-                    byProvider[providerId] = catalog.SourceRevision;
+                problems.Add($"{description.ProviderId}: {description.AvailabilityReason ?? "the provider cannot run"}");
+                outcomes.Add(new ProviderRead(description.ProviderId, Fresh: null, KeepPreviousRows: false));
+                continue;
             }
-            var fresh = new TtsCatalogResult(records, string.Join("+", revisions), retrievedAt);
-            _state.Update(facts =>
+            try
             {
-                facts.Catalog = fresh;
-                facts.CatalogRevisions.Clear();
-                foreach ((string providerId, string revision) in byProvider)
-                    facts.CatalogRevisions[providerId] = revision;
-            });
-            return new CatalogRead(fresh, null);
+                outcomes.Add(new ProviderRead(description.ProviderId, provider.Catalog(cancellation), KeepPreviousRows: false));
+            }
+            catch (TtsFailedException failure)
+            {
+                problems.Add($"{description.ProviderId}: {failure.Message}");
+                outcomes.Add(new ProviderRead(description.ProviderId, Fresh: null, KeepPreviousRows: true));
+            }
         }
-        catch (TtsFailedException failure)
+        return _state.Update(facts => MergeCatalog(facts, outcomes, problems));
+    }
+
+    /// <summary>
+    /// One held provider's part in a catalog refresh. <see cref="Fresh"/> holds the catalog this
+    /// read returned, or null when the provider contributed nothing new.
+    /// <see cref="KeepPreviousRows"/> is true only for a provider whose read failed, which keeps
+    /// exactly its previous rows and revision in the merge. <see cref="ProviderId"/> names the
+    /// provider in the problem lines and selects its previous rows; it comes from the registry's
+    /// captured description, so the provider is never asked to describe itself again.
+    /// </summary>
+    private sealed record ProviderRead(string ProviderId, TtsCatalogResult? Fresh, bool KeepPreviousRows);
+
+    /// <summary>
+    /// The one merge the refresh commits, in registry order: a fresh provider's rows replace its
+    /// previous rows, a failed provider keeps exactly its previous rows and its previous revision,
+    /// and an unavailable provider contributes nothing, so its previous rows are dropped. When no
+    /// provider is fresh and no unavailable provider had rows to drop, nothing changes: the held
+    /// catalog and revisions stay exactly as they were, and the caller receives that same catalog
+    /// instance. Otherwise the catalog is rebuilt, its source revision is the distinct non-empty
+    /// per-provider revisions joined in registry order, and its retrieval time is the latest of
+    /// this read's fresh reads and any previous catalog whose rows were retained.
+    /// </summary>
+    private static CatalogRead MergeCatalog(BookFacts facts, IReadOnlyList<ProviderRead> outcomes, IReadOnlyList<string> problems)
+    {
+        bool anyFresh = outcomes.Any(outcome => outcome.Fresh is not null);
+        bool dropsPreviousRows = !anyFresh && outcomes.Any(outcome =>
+            !outcome.KeepPreviousRows
+            && facts.Catalog is not null
+            && facts.Catalog.Records.Any(record => record.Reference.Provider == outcome.ProviderId));
+        if (!anyFresh && !dropsPreviousRows)
+            return new CatalogRead(facts.Catalog, problems);
+
+        var records = new List<VoiceCatalogRecord>();
+        var revisions = new List<string>();
+        var byProvider = new Dictionary<string, string>(StringComparer.Ordinal);
+        DateTimeOffset retrievedAt = DateTimeOffset.MinValue;
+        foreach (ProviderRead outcome in outcomes)
         {
-            return _state.Update(facts => new CatalogRead(facts.Catalog, failure.Message));
+            if (outcome.Fresh is { } fresh)
+            {
+                records.AddRange(fresh.Records);
+                AddRevision(outcome.ProviderId, fresh.SourceRevision, revisions, byProvider);
+                if (fresh.RetrievedAt > retrievedAt)
+                    retrievedAt = fresh.RetrievedAt;
+                continue;
+            }
+            if (!outcome.KeepPreviousRows || facts.Catalog is null)
+                continue;
+            if (facts.CatalogRevisions.TryGetValue(outcome.ProviderId, out string? revision))
+                AddRevision(outcome.ProviderId, revision, revisions, byProvider);
+            int retained = records.Count;
+            records.AddRange(facts.Catalog.Records.Where(record => record.Reference.Provider == outcome.ProviderId));
+            if (records.Count > retained && facts.Catalog.RetrievedAt > retrievedAt)
+                retrievedAt = facts.Catalog.RetrievedAt;
         }
+        var merged = new TtsCatalogResult(records, string.Join("+", revisions), retrievedAt);
+        facts.Catalog = merged;
+        facts.CatalogRevisions.Clear();
+        foreach ((string providerId, string revision) in byProvider)
+            facts.CatalogRevisions[providerId] = revision;
+        return new CatalogRead(merged, problems);
+    }
+
+    private static void AddRevision(
+        string providerId, string revision, List<string> revisions, Dictionary<string, string> byProvider)
+    {
+        if (revision.Length == 0)
+            return;
+        if (!revisions.Contains(revision, StringComparer.Ordinal))
+            revisions.Add(revision);
+        byProvider[providerId] = revision;
     }
 
     /// <summary>

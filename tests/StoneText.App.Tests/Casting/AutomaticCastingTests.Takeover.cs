@@ -203,9 +203,9 @@ public sealed partial class AutomaticCastingTests
 
         CatalogRead read = workflow.RefreshCatalog(CancellationToken.None);
 
-        // The failure keeps the catalog the readiness was already judged by, so the cast stays
-        // exactly as ready as it was.
-        Assert.NotNull(read.FailureMessage);
+        // The failed Edge read keeps its own rows while the offline provider refreshes, so the
+        // cast stays exactly as ready as it was.
+        Assert.Contains("edge", Assert.Single(read.ProviderProblems), StringComparison.Ordinal);
         Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
         Assert.Equal(before, workflow.ReadSnapshot().Cast.Readiness.Problems.Count);
         Assert.Equal(new CastAssignment(Natasha, VoiceProvenance.Manual),
