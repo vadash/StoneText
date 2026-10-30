@@ -44,7 +44,6 @@ function Get-BuildLayout {
         CacheDotnetHome     = Join-Path $cache 'dotnet-home'
         CachePython         = Join-Path $cache 'python'
         CacheVendor         = Join-Path $cache 'vendor'
-        CacheVendorEdge     = Join-Path $cache 'vendor-edge'
         ScratchChecks       = Join-Path $scratch 'checks'
         ScratchRelease      = Join-Path $scratch 'release'
         ScratchWorkerBundle = Join-Path $scratch 'worker-bundle'

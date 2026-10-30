@@ -42,7 +42,7 @@ Release staging hard-links the immutable worker assets and copies the rest, as [
 
 Two roots, both driven by `Get-BuildLayout` in `build/BuildHarness.ps1`. Everything generated goes under them.
 
-- `.work/cache` survives scratch clears: `downloads`, `pip`, `hf`, `nuget`, `nuget-http`, `dotnet-home`, `python`, `vendor`, `vendor-edge`.
+- `.work/cache` survives scratch clears: `downloads`, `pip`, `hf`, `nuget`, `nuget-http`, `dotnet-home`, `python`, `vendor`.
 - `.work/scratch` is disposable: `checks`, `release`, `worker-bundle`, `smoke`, `test-run`, `probe`, `containment`, `obj`, `bin`, `agent`, and `tmp/<entry point>`.
 
 `Initialize-BuildHarness` creates those directories, migrates any legacy single-root path, and points `TEMP`, `TMP`, `DOTNET_CLI_HOME`, `DOTNET_BUNDLE_EXTRACT_BASE_DIR`, `NUGET_PACKAGES`, `NUGET_HTTP_CACHE_PATH`, `PIP_CACHE_DIR`, `HF_HOME`, `HF_HUB_CACHE`, `PYTHONDONTWRITEBYTECODE`, and the pip and dotnet no-prompt variables into them. Each entry point gets its own `tmp` child, so two runs cannot share a temp directory.

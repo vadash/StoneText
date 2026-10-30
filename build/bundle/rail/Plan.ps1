@@ -9,6 +9,8 @@ function Get-WorkerRuntimePlan {
     foreach ($key in $Context.Keys) { $expand[$key] = [string]$Context[$key] }
     $vendor = Expand-WorkerRuntimeTemplate -Value $Spec.VendorDir -Context $expand -Pins $Pins
     $expand['Vendor'] = $vendor
+    $scratchVendor = Join-Path $Context.ScratchVendor $Spec.Name
+    $expand['ScratchVendor'] = $scratchVendor
     $constraintsFile = ''
     if ($Spec.ContainsKey('Constraints') -and $Spec.Constraints) {
         $constraintsFile = Join-Path $expand['Repo'] ([string]$Spec.Constraints)
@@ -35,6 +37,7 @@ function Get-WorkerRuntimePlan {
                 Message         = Expand-WorkerRuntimeTemplate -Value $command.Message -Context $expand -Pins $Pins
                 TailLines       = [int]$command.TailLines
                 Vendor          = $vendor
+                ScratchVendor   = $scratchVendor
                 GuardPath       = Join-Path $vendor $Spec.GuardRelative
                 ConstraintsFile = $commandConstraints
                 StdoutFile      = Join-Path $tempDir ($command.LogName + '.out')
@@ -45,14 +48,14 @@ function Get-WorkerRuntimePlan {
     if ($Spec.DedupeDistInfos) {
         $plan.Add(@{
                 Kind      = 'dedupe'
-                VendorDir = $vendor
+                VendorDir = $scratchVendor
             })
     }
 
     # The patch module's apply() verifies its own target snippets and prints what it changed.
     $patchDirectory = Join-Path $expand['Repo'] $Spec.Patch.Directory
     $patchScript = "import sys`nsys.path.insert(0, r'" + $patchDirectory + "')`nimport " +
-    $Spec.Patch.Module + "`nprint('\n'.join(" + $Spec.Patch.Module + ".apply(r'" + $vendor + "')))"
+    $Spec.Patch.Module + "`nprint('\n'.join(" + $Spec.Patch.Module + ".apply(r'" + $scratchVendor + "')))"
     $plan.Add(@{
             Kind            = 'patch'
             Exe             = $expand['BuildPython']
@@ -63,6 +66,15 @@ function Get-WorkerRuntimePlan {
             SuccessPrefix   = $Spec.Patch.SuccessPrefix
             StdoutFile      = Join-Path $tempDir ($Spec.Patch.LogName + '.out')
             StderrFile      = Join-Path $tempDir ($Spec.Patch.LogName + '.err')
+        })
+
+    # The cache tree changes only by this one move, and the staged runtime goes first, so a crash
+    # between the two cannot leave a bundle runtime that still names the previous tree.
+    $plan.Add(@{
+            Kind        = 'vendor-swap'
+            Source      = $scratchVendor
+            Destination = $vendor
+            Invalidate  = @($runtimeDir)
         })
 
     $plan.Add(@{
@@ -76,15 +88,12 @@ function Get-WorkerRuntimePlan {
         })
 
     $plan.Add(@{
-            Kind             = 'packages'
-            RobocopyName     = $Spec.PackageCopy.RobocopyName
-            Source           = $vendor
-            RuntimeDir       = $runtimeDir
-            Destination      = Join-Path $runtimeDir 'packages'
-            ExcludeDirs      = @(Expand-WorkerRuntimeList -Values @($Spec.PackageCopy.ExcludeDirs) -Context $expand -Pins $Pins)
-            DeadlineSeconds  = [int]$Spec.PackageCopy.DeadlineSeconds
-            RemoveAfterCopy  = @(Expand-WorkerRuntimeList -Values @($Spec.PackageCopy.RemoveAfterCopy) -Context $expand -Pins $Pins)
-            WorkingDirectory = $expand['Work']
+            Kind            = 'packages'
+            Source          = $vendor
+            RuntimeDir      = $runtimeDir
+            Destination     = Join-Path $runtimeDir 'packages'
+            ExcludeDirs     = @(Expand-WorkerRuntimeList -Values @($Spec.PackageCopy.ExcludeDirs) -Context $expand -Pins $Pins)
+            RemoveAfterCopy = @(Expand-WorkerRuntimeList -Values @($Spec.PackageCopy.RemoveAfterCopy) -Context $expand -Pins $Pins)
         })
 
     $plan.Add(@{

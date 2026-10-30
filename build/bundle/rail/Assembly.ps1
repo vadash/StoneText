@@ -11,18 +11,35 @@ function Invoke-WorkerRuntimeAssembly {
     $optionalDllFound = $false
     $nativeDlls = @()
 
+    # A resolve writes every command of a runtime or none: a subset resolved into the empty
+    # scratch tree would swap in an incomplete vendor tree. So every guard is evaluated once
+    # here; ForceResolve resolves the whole set, and a satisfied set writes nothing.
+    $resolveRuns = $ForceResolve.IsPresent
+    if (-not $resolveRuns) {
+        foreach ($step in @($plan | Where-Object { $_.Kind -eq 'resolve' })) {
+            $satisfied = if ($step.ConstraintsFile) {
+                Test-WorkerRuntimeConstraintsSatisfied -Vendor $step.Vendor -ConstraintsFile $step.ConstraintsFile
+            } else {
+                Test-Path -LiteralPath $step.GuardPath
+            }
+            if (-not $satisfied) {
+                $resolveRuns = $true
+                break
+            }
+        }
+    }
+    $scratchVendor = Join-Path $Context.ScratchVendor $Spec.Name
+    if ($resolveRuns) {
+        # A resolve starts from an empty tree, so a tree from an earlier resolve can never keep
+        # distributions that the current pins no longer name.
+        Remove-Item -LiteralPath $scratchVendor -Recurse -Force -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Force -Path $scratchVendor | Out-Null
+    }
+
     foreach ($step in $plan) {
         switch ($step.Kind) {
             'resolve' {
-                $satisfied = $false
-                if (-not $ForceResolve) {
-                    if ($step.ConstraintsFile) {
-                        $satisfied = Test-WorkerRuntimeConstraintsSatisfied -Vendor $step.Vendor -ConstraintsFile $step.ConstraintsFile
-                    } elseif (Test-Path -LiteralPath $step.GuardPath) {
-                        $satisfied = $true
-                    }
-                }
-                if ($satisfied) {
+                if (-not $resolveRuns) {
                     Write-Host "resolve skipped: every pinned package is present in $($step.Vendor)"
                     break
                 }
@@ -34,6 +51,7 @@ function Invoke-WorkerRuntimeAssembly {
                 if ($step.TailLines -gt 0) { Get-Content -LiteralPath $step.StdoutFile -Tail $step.TailLines | Write-Host }
             }
             'dedupe' {
+                if (-not $resolveRuns) { break }
                 # pip --target can leave two versions of one distribution; the newest dist-info
                 # RECORD is the one that describes the tree after the later install overwrote it.
                 foreach ($group in @(Get-ChildItem -LiteralPath $step.VendorDir -Directory -Filter '*.dist-info' |
@@ -48,11 +66,17 @@ function Invoke-WorkerRuntimeAssembly {
                 }
             }
             'patch' {
+                if (-not $resolveRuns) { break }
                 $run = Invoke-TreeProcess -FilePath $step.Exe -ArgumentList $step.Arguments `
                     -WorkingDirectory $Context.Work -DeadlineSeconds $step.DeadlineSeconds `
                     -StdoutFile $step.StdoutFile -StderrFile $step.StderrFile
                 if ($run.ExitCode -ne 0) { throw "$($step.ErrorMessage) (exit $($run.ExitCode)): $($run.StdErr)" }
                 Write-Host "$($step.SuccessPrefix)`n$(Get-Content -LiteralPath $step.StdoutFile -Raw)"
+            }
+            'vendor-swap' {
+                if (-not $resolveRuns) { break }
+                Move-BuildVendorTree -Source $step.Source -Destination $step.Destination `
+                    -Invalidate @($step.Invalidate)
             }
             'scaffold' {
                 New-Item -ItemType Directory -Force -Path $step.Bundle | Out-Null
@@ -64,10 +88,8 @@ function Invoke-WorkerRuntimeAssembly {
                 Set-Content -Path $step.PthPath -Value ($step.PthLines -join "`n") -Encoding ASCII
             }
             'packages' {
-                $arguments = @($step.Source, $step.Destination, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/XD') +
-                @($step.ExcludeDirs)
-                Invoke-BuildRobocopy -Name $step.RobocopyName -ArgumentList $arguments `
-                    -DeadlineSeconds $step.DeadlineSeconds -WorkingDirectory $step.WorkingDirectory
+                New-BuildHardLinkTree -Source $step.Source -Destination $step.Destination `
+                    -ExcludeDirs @($step.ExcludeDirs)
                 foreach ($relative in @($step.RemoveAfterCopy)) {
                     Remove-Item (Join-Path $step.RuntimeDir $relative) -Recurse -Force -ErrorAction SilentlyContinue
                 }

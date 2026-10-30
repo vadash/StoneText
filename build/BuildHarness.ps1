@@ -11,7 +11,7 @@
     in build/core/harness and load through that same loader, so this file stays the unit callers dot-source.
 
     .work/cache survives scratch clears (downloads, pip, hf, nuget, nuget-http, dotnet-home,
-    python, vendor, vendor-edge); .work/scratch is deleted on demand (checks, release, worker-bundle,
+    python, vendor); .work/scratch is deleted on demand (checks, release, worker-bundle,
     smoke, test-run, probe, containment, obj, bin, agent, tmp/<entry point>). Every entry point calls
     Initialize-BuildHarness first: it migrates legacy .work paths, creates the managed directories and
     redirects every tool cache, home and temp variable into the two roots before any child starts.

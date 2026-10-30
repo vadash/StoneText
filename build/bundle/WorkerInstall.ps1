@@ -79,7 +79,7 @@ function Get-WorkerPinnedDownloads {
     Reports whether the worker bundle is already staged and its committed manifest still names it.
 
 .DESCRIPTION
-    Assembly copies 3 GB and resolves packages; a run that only needs the staged runtimes (the
+    Assembly stages 3 GB and resolves packages; a run that only needs the staged runtimes (the
     deterministic process tests, a repeat Publish) must not pay that again. The test is the same
     one the publish stage trusts: the committed manifest exists and every runtime it names has
     its interpreter on disk. A changed spec therefore needs -ForceResolve, exactly as before.
@@ -116,9 +116,10 @@ function Test-WorkerBundleStaged {
     It never emits anything at load.
 
     Build-time acquisition only: every download lands in .work/cache/downloads and is
-    hash-checked against the pins below; every wheel resolves from PyPI into its vendor cache
-    with caches redirected into the two work roots. The released application performs zero
-    downloads at runtime.
+    hash-checked against the pins below; every wheel resolves from PyPI into a fresh scratch
+    tree, which then replaces the runtime's cache vendor tree in one move, with caches
+    redirected into the two work roots. The released application performs zero downloads at
+    runtime.
 
     build/BuildHarness.ps1 sets the tool environment before any child runs and loads the one
     bounded process runner: every child runs through build/core/ProcessRunner.ps1 with a finite
@@ -136,10 +137,10 @@ function Test-WorkerBundleStaged {
       .work/scratch/worker-bundle/models/huggingface/ pinned offline HF snapshots
       .work/scratch/worker-bundle/models/spacy/       en_core_web_sm pipeline extracted from its wheel
 
-    Pass -CleanVendor to discard the cached vendor trees before resolving, e.g. after a
-    resolution pulled unwanted distributions that pip --target would otherwise keep in the
-    tree. That forces the next run to re-resolve the package sets from the network, so the run
-    prints that cost before deleting.
+    The runtime packages directory links every file from the runtime's cache vendor tree, so a
+    staged bundle shares those bytes and holds no copy. A resolve builds that tree from an empty
+    scratch tree and invalidates the staged runtime before the swap, so a stale bundle runtime
+    is never reused after the vendor tree changes.
 
     The manifest pins every shipped asset at its exact production-relative path with bytes and
     SHA-256 (interpreter, ._pth, package RECORDs, patched files, checkpoints, HF snapshot files,
@@ -158,9 +159,6 @@ function Test-WorkerBundleStaged {
 .PARAMETER ForceResolve
     Re-resolves the package sets even when the vendor trees already satisfy their pins.
 
-.PARAMETER CleanVendor
-    Drops the cached vendor trees before resolving.
-
 .EXAMPLE
     pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Build.ps1 -WorkerManifest
 #>
@@ -168,34 +166,19 @@ function Install-WorkerBundle {
     param(
         [Parameter(Mandatory)] [string]$Repo,
         [Parameter(Mandatory)] $Paths,
-        [switch]$ForceResolve,
-
-        # Drops the cached vendor trees before resolving. pip install --target never uninstalls
-        # distributions an earlier resolution left behind, so a re-resolve into a used tree
-        # silently keeps unwanted extras; a clean re-resolve must start from an empty tree. The
-        # removal is limited to the build-time cache, never repo source, and it forces the next
-        # run to resolve the package sets from the network again.
-        [switch]$CleanVendor
+        [switch]$ForceResolve
     )
 
     $work = $Paths.Work
     $downloads = $Paths.CacheDownloads
     $vendor = $Paths.CacheVendor
-    $vendorEdge = $Paths.CacheVendorEdge
     $bundle = $Paths.ScratchWorkerBundle
     $temp = $Paths.Temp
     $buildPython = Join-Path $Paths.CachePython 'build/python.exe'
-    if (-not ($ForceResolve -or $CleanVendor) -and
+    if (-not $ForceResolve -and
         (Test-WorkerBundleStaged -BundleRoot $bundle -ManifestPath (Join-Path $Repo 'build/worker-manifest.json'))) {
         Write-Host "worker bundle already staged: $bundle"
         return
-    }
-    if ($CleanVendor) {
-        Write-Host (('clean vendored resolve requested: removing {0} and {1}. The next resolve downloads and installs the ' +
-                'BookNLP and Edge package sets from the network again and rebuilds both vendor trees from scratch; the ' +
-                'cached build interpreter at {2} is kept.') -f $vendor, $vendorEdge, $Paths.CachePython)
-        Remove-Item $vendor, $vendorEdge -Recurse -Force
-        New-Item -ItemType Directory -Force -Path $vendor, $vendorEdge | Out-Null
     }
 
     # --- Pinned artifacts: one table, one downloader. ---
@@ -225,17 +208,17 @@ function Install-WorkerBundle {
     $runtimeRecords = [System.Collections.Generic.List[object]]::new()
     foreach ($spec in $specs) {
         $context = @{
-            Repo            = $repo
-            Work            = $work
-            Downloads       = $downloads
-            Temp            = $temp
-            CacheVendor     = $vendor
-            CacheVendorEdge = $vendorEdge
-            Bundle          = $bundle
-            Runtime         = Join-Path $bundle ("runtime/" + $spec.Name)
-            Workers         = Join-Path $bundle ("workers/" + $spec.Name)
-            ProbeRoot       = Join-Path $paths.ScratchProbe 'isolation-probe'
-            BuildPython     = $buildPython
+            Repo          = $repo
+            Work          = $work
+            Downloads     = $downloads
+            Temp          = $temp
+            CacheVendor   = $vendor
+            ScratchVendor = Join-Path $temp 'vendor'
+            Bundle        = $bundle
+            Runtime       = Join-Path $bundle ("runtime/" + $spec.Name)
+            Workers       = Join-Path $bundle ("workers/" + $spec.Name)
+            ProbeRoot     = Join-Path $paths.ScratchProbe 'isolation-probe'
+            BuildPython   = $buildPython
         }
         [void]$runtimeRecords.Add((Invoke-WorkerRuntimeAssembly -Spec $spec -Context $context -Pins $pinsByName -ForceResolve:$ForceResolve))
     }

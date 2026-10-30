@@ -36,10 +36,7 @@ param(
     [switch]$WorkerManifest,
 
     # Re-resolves the worker package sets even when the vendor trees satisfy their pins.
-    [switch]$ForceResolve,
-
-    # Drops the cached worker vendor trees before resolving.
-    [switch]$CleanVendor
+    [switch]$ForceResolve
 )
 
 $ErrorActionPreference = 'Stop'
@@ -56,7 +53,7 @@ $paths = Initialize-BuildHarness -EntryPoint 'build'
 $repo = $paths.Repo
 
 if ($WorkerManifest) {
-    Install-WorkerBundle -Repo $repo -Paths $paths -ForceResolve:$ForceResolve -CleanVendor:$CleanVendor
+    Install-WorkerBundle -Repo $repo -Paths $paths -ForceResolve:$ForceResolve
     exit 0
 }
 
@@ -77,7 +74,7 @@ if ($AppOnly) {
     Invoke-Step 'worker-bundle' { Install-WorkerBundle -Repo $repo -Paths $paths }
 } else {
     Invoke-Step 'worker-bundle' {
-        Install-WorkerBundle -Repo $repo -Paths $paths -ForceResolve:$ForceResolve -CleanVendor:$CleanVendor
+        Install-WorkerBundle -Repo $repo -Paths $paths -ForceResolve:$ForceResolve
     }
     Invoke-Step 'install-phonon' {
         Install-PhononBundle -ManifestPath (Join-Path $PSScriptRoot 'phonon-manifest.json') `

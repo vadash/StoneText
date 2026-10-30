@@ -8,8 +8,9 @@
     compile set, the self-check, the native DLLs, and the manifest section content and labels.
     The rail expands the placeholders and runs the same assembly steps for every record.
 
-    Placeholders: {{ContextKey}} from the bundle context, {{Vendor}} for the resolved vendor
-    tree, {{Pin:file}} for a pinned download's SHA-256.
+    Placeholders: {{ContextKey}} from the bundle context, {{Vendor}} for the runtime's cache
+    vendor tree, {{ScratchVendor}} for the fresh scratch tree a resolve writes and the swap then
+    moves into {{Vendor}}, {{Pin:file}} for a pinned download's SHA-256.
 
     Adding a runtime means adding a record here. No assembly code lives in this file.
 #>
@@ -24,7 +25,7 @@ function Get-WorkerRuntimeSpecs {
         # bundle and broke every spaCy model load (explosion/spaCy#14058).
         @{
             Name                         = 'booknlp'
-            VendorDir                    = '{{CacheVendor}}'
+            VendorDir                    = '{{CacheVendor}}/booknlp'
             Constraints                  = 'build/pip-booknlp-constraints.txt'
             WorkerSource                 = 'workers/booknlp'
             SharedProtocol               = 'workers/shared/protocol.py'
@@ -33,18 +34,18 @@ function Get-WorkerRuntimeSpecs {
             PthLines                     = @('python312.zip', '.', 'packages', '../../workers/booknlp')
             Resolve                      = @(
                 @{
-                    Arguments       = @('-m', 'pip', 'install', '--target', '{{Vendor}}',
+                    Arguments       = @('-m', 'pip', 'install', '--target', '{{ScratchVendor}}',
                         '-c', '{{ConstraintsFile}}',
                         'spacy>=3.8,<3.9', 'syntok==1.4.4', 'torch==2.14.1', 'transformers==5.20.2',
                         'tokenizers==0.23.3', 'numpy==2.5.4', 'setuptools<81')
                     DeadlineSeconds = 3600
                     LogName         = 'pip-resolve'
                     ErrorMessage    = 'vendored package resolution failed'
-                    Message         = 'resolving vendored packages into {{Vendor}}'
+                    Message         = 'resolving vendored packages into {{ScratchVendor}}'
                     TailLines       = 3
                 }
                 @{
-                    Arguments       = @('-m', 'pip', 'install', '--no-deps', '--target', '{{Vendor}}',
+                    Arguments       = @('-m', 'pip', 'install', '--no-deps', '--target', '{{ScratchVendor}}',
                         'booknlp==1.0.8', '{{Downloads}}/en_core_web_sm-3.8.0-py3-none-any.whl')
                     DeadlineSeconds = 900
                     LogName         = 'pip-booknlp'
@@ -54,9 +55,7 @@ function Get-WorkerRuntimeSpecs {
             )
             DedupeDistInfos              = $true
             PackageCopy                  = @{
-                RobocopyName    = 'booknlp-packages'
                 ExcludeDirs     = @('__pycache__', 'en_core_web_sm-3.8.0.dist-info')
-                DeadlineSeconds = 1800
                 RemoveAfterCopy = @('packages/en_core_web_sm')
             }
             Patch                        = @{
@@ -111,7 +110,7 @@ function Get-WorkerRuntimeSpecs {
         # --no-index from the download cache, so this tree reproduces from the pins alone.
         @{
             Name                         = 'edge'
-            VendorDir                    = '{{CacheVendorEdge}}'
+            VendorDir                    = '{{CacheVendor}}/edge'
             WorkerSource                 = 'workers/edge'
             SharedProtocol               = 'workers/shared/protocol.py'
             GuardRelative                = 'edge_tts'
@@ -120,7 +119,7 @@ function Get-WorkerRuntimeSpecs {
             Resolve                      = @(
                 @{
                     Arguments       = @('-m', 'pip', 'install', '--no-index', '--find-links', '{{Downloads}}',
-                        '--target', '{{Vendor}}', 'edge-tts==7.3.1', 'aiohttp==3.14.5',
+                        '--target', '{{ScratchVendor}}', 'edge-tts==7.3.1', 'aiohttp==3.14.5',
                         'aiohappyeyeballs==2.7.1', 'aiosignal==1.4.0', 'attrs==26.1.0',
                         'certifi==2026.10.19', 'frozenlist==1.8.0', 'idna==3.20', 'multidict==7.1.0',
                         'propcache==0.5.4', 'tabulate==0.10.0', 'typing-extensions==4.16.0',
@@ -128,15 +127,13 @@ function Get-WorkerRuntimeSpecs {
                     DeadlineSeconds = 900
                     LogName         = 'pip-edge'
                     ErrorMessage    = 'edge vendored package resolution failed'
-                    Message         = 'resolving vendored edge packages into {{Vendor}}'
+                    Message         = 'resolving vendored edge packages into {{ScratchVendor}}'
                     TailLines       = 3
                 }
             )
             DedupeDistInfos              = $false
             PackageCopy                  = @{
-                RobocopyName    = 'edge-packages'
                 ExcludeDirs     = @('__pycache__')
-                DeadlineSeconds = 600
                 RemoveAfterCopy = @()
             }
             Patch                        = @{

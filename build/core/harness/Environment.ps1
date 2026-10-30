@@ -43,7 +43,6 @@ function Initialize-BuildHarness {
             @{ source = 'dotnet-home'; destination = $layout.CacheDotnetHome }
             @{ source = 'python'; destination = $layout.CachePython }
             @{ source = 'build/vendor'; destination = $layout.CacheVendor }
-            @{ source = 'build/vendor-edge'; destination = $layout.CacheVendorEdge }
             @{ source = '.dotnet'; destination = (Join-Path $layout.CacheDotnetHome '.dotnet') }
             @{ source = 'tmp'; destination = (Join-Path $layout.TempRoot 'legacy') }
             @{ source = 'checks'; destination = $layout.ScratchChecks }
@@ -68,7 +67,7 @@ function Initialize-BuildHarness {
     $directories = @(
         $layout.CacheDownloads, $layout.CachePip, $layout.CacheHf, $layout.CacheNuget,
         $layout.CacheNugetHttp, $layout.CacheDotnetHome, $layout.CachePython,
-        $layout.CacheVendor, $layout.CacheVendorEdge,
+        $layout.CacheVendor,
         $layout.ScratchChecks, $layout.ScratchRelease, $layout.ScratchWorkerBundle,
         $layout.ScratchSmoke, $layout.ScratchTestRun, $layout.ScratchProbe,
         $layout.ScratchContainment,

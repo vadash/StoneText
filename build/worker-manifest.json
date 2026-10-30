@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-30T20:48:55.2778457+03:00",
+  "generatedAt": "2026-10-30T23:52:25.9672862+03:00",
   "interpreter": {
     "distribution": "python-3.12.10-embed-amd64.zip",
     "version": "3.12.10",
@@ -71,7 +71,7 @@
       "distribution": "charset_normalizer",
       "version": "3.5.2",
       "path": "runtime/booknlp/packages/charset_normalizer-3.5.2.dist-info",
-      "recordSha256": "7d2ce4904b9dbdf8666f59bb622a4f849a9c9d9e920f8cd26fc7362093d96a35",
+      "recordSha256": "a33bd812f4b6753c2eac6f92957e5696add1832743874c74ffb06b93f4a1b794",
       "recordBytes": 2765
     },
     "click-8.5.0.dist-info": {
@@ -155,28 +155,28 @@
       "distribution": "httpx",
       "version": "0.28.1",
       "path": "runtime/booknlp/packages/httpx-0.28.1.dist-info",
-      "recordSha256": "f357ab3c7de72e055ee967e347667a68609cae8a37f830197abd1abeff0b6b08",
+      "recordSha256": "ad7aa5fb7bb3a1080699fa1f19b9de5cd44525c35efa31c4a329adc598239424",
       "recordBytes": 3526
     },
     "httpx2-2.16.0.dist-info": {
       "distribution": "httpx2",
       "version": "2.16.0",
       "path": "runtime/booknlp/packages/httpx2-2.16.0.dist-info",
-      "recordSha256": "65db90a697b8be269a28b1f12998d692a0dea0498361ea88ffba8e17275f1cfd",
+      "recordSha256": "b9ae2549bb63420dd5afa70df334a44f1f484992523c78734e7abb7ed8a47806",
       "recordBytes": 4663
     },
     "huggingface_hub-2.3.0.dist-info": {
       "distribution": "huggingface_hub",
       "version": "2.3.0",
       "path": "runtime/booknlp/packages/huggingface_hub-2.3.0.dist-info",
-      "recordSha256": "02f3da11bc6f43d30c7f2a5cf177c5747f1e95430a7a4457545b7a5fe7ec5aa5",
+      "recordSha256": "57f8133b67ba33984f244654ccd4b789364f51042d9c2ceea25ee4c4593166e1",
       "recordBytes": 31957
     },
     "idna-3.20.dist-info": {
       "distribution": "idna",
       "version": "3.20",
       "path": "runtime/booknlp/packages/idna-3.20.dist-info",
-      "recordSha256": "0c08414c0752060d1b2949338d51b7b4e190acc24b0325bd0cf813f1415ab19a",
+      "recordSha256": "29478b035f23d607f15a6f8083c2215ca31588f2ed03dc6fdff405c07b122e1b",
       "recordBytes": 1789
     },
     "jinja2-3.1.6.dist-info": {
@@ -190,7 +190,7 @@
       "distribution": "markdown_it_py",
       "version": "4.2.0",
       "path": "runtime/booknlp/packages/markdown_it_py-4.2.0.dist-info",
-      "recordSha256": "572a529f36c719e8762760959a0a6a3ec03ea11135a4b14b91182167b4cd3173",
+      "recordSha256": "e7d8fecb9e0ebc6f8f604d54c3d6aaa0adbda2a56da3d7cd6ecb58610c08e678",
       "recordBytes": 10851
     },
     "markupsafe-3.0.4.dist-info": {
@@ -232,7 +232,7 @@
       "distribution": "numpy",
       "version": "2.5.4",
       "path": "runtime/booknlp/packages/numpy-2.5.4.dist-info",
-      "recordSha256": "a8b8b2d3ee0dafcc08e9246e28651a8a94793029051e84c111af1fa4eab8fd4a",
+      "recordSha256": "db5f41b8f3fd779307e71da9a863f74579095790e468ce0d8c91d36b479243a2",
       "recordBytes": 113353
     },
     "packaging-26.3.dist-info": {
@@ -267,7 +267,7 @@
       "distribution": "pygments",
       "version": "2.21.0",
       "path": "runtime/booknlp/packages/pygments-2.21.0.dist-info",
-      "recordSha256": "8a255bd5376f1bd62ab998603810e6bb4ac31ce7e82683e67f994fb4e4b38028",
+      "recordSha256": "71349baf61bfd50e38b5e2e53dbfc437d3ecf2e2f7e055155b8f69786e4dc06c",
       "recordBytes": 48126
     },
     "pyyaml-6.0.3.dist-info": {
@@ -344,7 +344,7 @@
       "distribution": "spacy",
       "version": "3.8.16",
       "path": "runtime/booknlp/packages/spacy-3.8.16.dist-info",
-      "recordSha256": "02d5346966232dd8616ccc4afce1425247e3a3804a508e060763bf053ba1389e",
+      "recordSha256": "c90cc80e8f0493e8727372fd9127d7d03a27ac23ab8da6838080b8aadb589e7a",
       "recordBytes": 148168
     },
     "srsly-2.5.4.dist-info": {
@@ -358,7 +358,7 @@
       "distribution": "sympy",
       "version": "1.14.0",
       "path": "runtime/booknlp/packages/sympy-1.14.0.dist-info",
-      "recordSha256": "3cb23bcf7364294e0210bf26d181d7c58b4d9b4e7edf5a1fda9cff90402c9fae",
+      "recordSha256": "552eafe31108422f835bd752a10627511d455ef0d22d97a20a11405263db3990",
       "recordBytes": 245587
     },
     "syntok-1.4.4.dist-info": {
@@ -386,21 +386,21 @@
       "distribution": "torch",
       "version": "2.14.1",
       "path": "runtime/booknlp/packages/torch-2.14.1.dist-info",
-      "recordSha256": "007b278306218c881696a87a2610a303d9b2302f047a618462b67f7176fd6185",
+      "recordSha256": "6885d05b96fec0d3f5c50103738472a94c83deb1d6d8685d9dde59ec65ef1540",
       "recordBytes": 1469929
     },
     "tqdm-4.70.1.dist-info": {
       "distribution": "tqdm",
       "version": "4.70.1",
       "path": "runtime/booknlp/packages/tqdm-4.70.1.dist-info",
-      "recordSha256": "3911b1395bfd19e8a73e265fcce6e9c003013e16f800dc20ac46770fcfcb91f5",
+      "recordSha256": "285b848b827a1f56f7fcbb2471732e3400ebd17f7a2dd16d32d092dfdff2b7b3",
       "recordBytes": 4547
     },
     "transformers-5.20.2.dist-info": {
       "distribution": "transformers",
       "version": "5.20.2",
       "path": "runtime/booknlp/packages/transformers-5.20.2.dist-info",
-      "recordSha256": "84fc61c0452d64f2125e0d03a83907fa2693bd9b8223eb02f09ce0d4bcb66d5d",
+      "recordSha256": "775341d270c21f100a05b88a0128ad4c392bf069a1b2990effb12dad74cec2ce",
       "recordBytes": 520040
     },
     "truststore-0.10.5.dist-info": {
@@ -414,7 +414,7 @@
       "distribution": "typer",
       "version": "0.27.3",
       "path": "runtime/booknlp/packages/typer-0.27.3.dist-info",
-      "recordSha256": "b942e26cff5abbf8a56d94d09450ee5a661db526fd901d7ae5bf3eff0e2aac57",
+      "recordSha256": "f32f0fd3c1076cfb7808eb7a8cee9b6667319d4bd147e58a060fd184762d5892",
       "recordBytes": 4991
     },
     "typing_extensions-4.16.0.dist-info": {
@@ -449,7 +449,7 @@
       "distribution": "weasel",
       "version": "1.0.0",
       "path": "runtime/booknlp/packages/weasel-1.0.0.dist-info",
-      "recordSha256": "e53bbc448c58cccf1be9ba055bd1d0a33713fffc60d0ab08e4da3ab3628bf3af",
+      "recordSha256": "5df65e8fb58008eca13c1cac5db9d573410f76d538dea6fc41c46920ecb83672",
       "recordBytes": 5635
     },
     "wrapt-2.5.1.dist-info": {
@@ -500,7 +500,7 @@
       "distribution": "edge_tts",
       "version": "7.3.1",
       "path": "runtime/edge/packages/edge_tts-7.3.1.dist-info",
-      "recordSha256": "bdf391f83c6f28c57e88b12ffc29d0fd6fb2cefba0b49abf76bb91a774636eb6",
+      "recordSha256": "a705c1b7f9401c90270eab7ff22acefb4108939464d15df0cbf2229a82674239",
       "recordBytes": 3325
     },
     "frozenlist-1.8.0.dist-info": {
@@ -514,7 +514,7 @@
       "distribution": "idna",
       "version": "3.20",
       "path": "runtime/edge/packages/idna-3.20.dist-info",
-      "recordSha256": "9a204b87174ff33aba03efa8fc33e4b87094cb13fd95102ad443aa38cd44dfed",
+      "recordSha256": "753f3e8025689823b3c87ec460c4ceed151410e879d86c45b0846e0096b15e59",
       "recordBytes": 1873
     },
     "multidict-7.1.0.dist-info": {
@@ -535,7 +535,7 @@
       "distribution": "tabulate",
       "version": "0.10.0",
       "path": "runtime/edge/packages/tabulate-0.10.0.dist-info",
-      "recordSha256": "b0516999eddf2501890480de3a9ba1d1425384e46610f22054a8cd73dc3b7b26",
+      "recordSha256": "44c32deb1860a4ab5e6d69401883c93b48910544d6c62ffebb6af116a8c14e22",
       "recordBytes": 899
     },
     "typing_extensions-4.16.0.dist-info": {
@@ -739,7 +739,7 @@
     {
       "path": "runtime/booknlp/packages/charset_normalizer-3.5.2.dist-info/RECORD",
       "bytes": 2765,
-      "sha256": "7d2ce4904b9dbdf8666f59bb622a4f849a9c9d9e920f8cd26fc7362093d96a35",
+      "sha256": "a33bd812f4b6753c2eac6f92957e5696add1832743874c74ffb06b93f4a1b794",
       "what": "package RECORD: charset_normalizer 3.5.2"
     },
     {
@@ -811,25 +811,25 @@
     {
       "path": "runtime/booknlp/packages/httpx-0.28.1.dist-info/RECORD",
       "bytes": 3526,
-      "sha256": "f357ab3c7de72e055ee967e347667a68609cae8a37f830197abd1abeff0b6b08",
+      "sha256": "ad7aa5fb7bb3a1080699fa1f19b9de5cd44525c35efa31c4a329adc598239424",
       "what": "package RECORD: httpx 0.28.1"
     },
     {
       "path": "runtime/booknlp/packages/httpx2-2.16.0.dist-info/RECORD",
       "bytes": 4663,
-      "sha256": "65db90a697b8be269a28b1f12998d692a0dea0498361ea88ffba8e17275f1cfd",
+      "sha256": "b9ae2549bb63420dd5afa70df334a44f1f484992523c78734e7abb7ed8a47806",
       "what": "package RECORD: httpx2 2.16.0"
     },
     {
       "path": "runtime/booknlp/packages/huggingface_hub-2.3.0.dist-info/RECORD",
       "bytes": 31957,
-      "sha256": "02f3da11bc6f43d30c7f2a5cf177c5747f1e95430a7a4457545b7a5fe7ec5aa5",
+      "sha256": "57f8133b67ba33984f244654ccd4b789364f51042d9c2ceea25ee4c4593166e1",
       "what": "package RECORD: huggingface_hub 2.3.0"
     },
     {
       "path": "runtime/booknlp/packages/idna-3.20.dist-info/RECORD",
       "bytes": 1789,
-      "sha256": "0c08414c0752060d1b2949338d51b7b4e190acc24b0325bd0cf813f1415ab19a",
+      "sha256": "29478b035f23d607f15a6f8083c2215ca31588f2ed03dc6fdff405c07b122e1b",
       "what": "package RECORD: idna 3.20"
     },
     {
@@ -841,7 +841,7 @@
     {
       "path": "runtime/booknlp/packages/markdown_it_py-4.2.0.dist-info/RECORD",
       "bytes": 10851,
-      "sha256": "572a529f36c719e8762760959a0a6a3ec03ea11135a4b14b91182167b4cd3173",
+      "sha256": "e7d8fecb9e0ebc6f8f604d54c3d6aaa0adbda2a56da3d7cd6ecb58610c08e678",
       "what": "package RECORD: markdown_it_py 4.2.0"
     },
     {
@@ -877,7 +877,7 @@
     {
       "path": "runtime/booknlp/packages/numpy-2.5.4.dist-info/RECORD",
       "bytes": 113353,
-      "sha256": "a8b8b2d3ee0dafcc08e9246e28651a8a94793029051e84c111af1fa4eab8fd4a",
+      "sha256": "db5f41b8f3fd779307e71da9a863f74579095790e468ce0d8c91d36b479243a2",
       "what": "package RECORD: numpy 2.5.4"
     },
     {
@@ -907,7 +907,7 @@
     {
       "path": "runtime/booknlp/packages/pygments-2.21.0.dist-info/RECORD",
       "bytes": 48126,
-      "sha256": "8a255bd5376f1bd62ab998603810e6bb4ac31ce7e82683e67f994fb4e4b38028",
+      "sha256": "71349baf61bfd50e38b5e2e53dbfc437d3ecf2e2f7e055155b8f69786e4dc06c",
       "what": "package RECORD: pygments 2.21.0"
     },
     {
@@ -973,7 +973,7 @@
     {
       "path": "runtime/booknlp/packages/spacy-3.8.16.dist-info/RECORD",
       "bytes": 148168,
-      "sha256": "02d5346966232dd8616ccc4afce1425247e3a3804a508e060763bf053ba1389e",
+      "sha256": "c90cc80e8f0493e8727372fd9127d7d03a27ac23ab8da6838080b8aadb589e7a",
       "what": "package RECORD: spacy 3.8.16"
     },
     {
@@ -985,7 +985,7 @@
     {
       "path": "runtime/booknlp/packages/sympy-1.14.0.dist-info/RECORD",
       "bytes": 245587,
-      "sha256": "3cb23bcf7364294e0210bf26d181d7c58b4d9b4e7edf5a1fda9cff90402c9fae",
+      "sha256": "552eafe31108422f835bd752a10627511d455ef0d22d97a20a11405263db3990",
       "what": "package RECORD: sympy 1.14.0"
     },
     {
@@ -1009,19 +1009,19 @@
     {
       "path": "runtime/booknlp/packages/torch-2.14.1.dist-info/RECORD",
       "bytes": 1469929,
-      "sha256": "007b278306218c881696a87a2610a303d9b2302f047a618462b67f7176fd6185",
+      "sha256": "6885d05b96fec0d3f5c50103738472a94c83deb1d6d8685d9dde59ec65ef1540",
       "what": "package RECORD: torch 2.14.1"
     },
     {
       "path": "runtime/booknlp/packages/tqdm-4.70.1.dist-info/RECORD",
       "bytes": 4547,
-      "sha256": "3911b1395bfd19e8a73e265fcce6e9c003013e16f800dc20ac46770fcfcb91f5",
+      "sha256": "285b848b827a1f56f7fcbb2471732e3400ebd17f7a2dd16d32d092dfdff2b7b3",
       "what": "package RECORD: tqdm 4.70.1"
     },
     {
       "path": "runtime/booknlp/packages/transformers-5.20.2.dist-info/RECORD",
       "bytes": 520040,
-      "sha256": "84fc61c0452d64f2125e0d03a83907fa2693bd9b8223eb02f09ce0d4bcb66d5d",
+      "sha256": "775341d270c21f100a05b88a0128ad4c392bf069a1b2990effb12dad74cec2ce",
       "what": "package RECORD: transformers 5.20.2"
     },
     {
@@ -1033,7 +1033,7 @@
     {
       "path": "runtime/booknlp/packages/typer-0.27.3.dist-info/RECORD",
       "bytes": 4991,
-      "sha256": "b942e26cff5abbf8a56d94d09450ee5a661db526fd901d7ae5bf3eff0e2aac57",
+      "sha256": "f32f0fd3c1076cfb7808eb7a8cee9b6667319d4bd147e58a060fd184762d5892",
       "what": "package RECORD: typer 0.27.3"
     },
     {
@@ -1063,7 +1063,7 @@
     {
       "path": "runtime/booknlp/packages/weasel-1.0.0.dist-info/RECORD",
       "bytes": 5635,
-      "sha256": "e53bbc448c58cccf1be9ba055bd1d0a33713fffc60d0ab08e4da3ab3628bf3af",
+      "sha256": "5df65e8fb58008eca13c1cac5db9d573410f76d538dea6fc41c46920ecb83672",
       "what": "package RECORD: weasel 1.0.0"
     },
     {
@@ -1147,7 +1147,7 @@
     {
       "path": "runtime/edge/packages/edge_tts-7.3.1.dist-info/RECORD",
       "bytes": 3325,
-      "sha256": "bdf391f83c6f28c57e88b12ffc29d0fd6fb2cefba0b49abf76bb91a774636eb6",
+      "sha256": "a705c1b7f9401c90270eab7ff22acefb4108939464d15df0cbf2229a82674239",
       "what": "edge package RECORD: edge_tts 7.3.1"
     },
     {
@@ -1159,7 +1159,7 @@
     {
       "path": "runtime/edge/packages/idna-3.20.dist-info/RECORD",
       "bytes": 1873,
-      "sha256": "9a204b87174ff33aba03efa8fc33e4b87094cb13fd95102ad443aa38cd44dfed",
+      "sha256": "753f3e8025689823b3c87ec460c4ceed151410e879d86c45b0846e0096b15e59",
       "what": "edge package RECORD: idna 3.20"
     },
     {
@@ -1177,7 +1177,7 @@
     {
       "path": "runtime/edge/packages/tabulate-0.10.0.dist-info/RECORD",
       "bytes": 899,
-      "sha256": "b0516999eddf2501890480de3a9ba1d1425384e46610f22054a8cd73dc3b7b26",
+      "sha256": "44c32deb1860a4ab5e6d69401883c93b48910544d6c62ffebb6af116a8c14e22",
       "what": "edge package RECORD: tabulate 0.10.0"
     },
     {
