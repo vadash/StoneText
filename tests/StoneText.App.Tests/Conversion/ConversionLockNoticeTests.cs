@@ -79,6 +79,12 @@ public sealed class ConversionLockNoticeTests
         // The book cleared before the screen rebuilt its rows, and the row reads inclusion from
         // the live snapshot, so it shows the cleared state instead of a chapter the book dropped.
         Assert.False(row.Included);
+
+        // A cleared book takes no inclusion: the write publishes the unchanged truth, so the row
+        // still reads excluded and the book stays without an import.
+        row.Included = true;
+        Assert.False(row.Included);
+        Assert.Null(ready.Workflow.ReadSnapshot().Import);
     }
 
     [Fact]

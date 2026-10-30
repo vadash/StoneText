@@ -206,7 +206,7 @@ public sealed partial class ConversionViewModelTests
         Assert.True(workflow.ReadSnapshot().ConversionCheckpointed);
         Assert.Equal(2, status.CompletedChunks);
         SynthesisChunk failingChunk = SynthesisChunkPlanner
-            .Plan(workflow.ReadSnapshot().Import!.Chapters.Where(chapter => chapter.Included).ToArray(), workflow.ReadSnapshot().Analysis!, EdgeProvider.ChunkLimitCharacters)[2];
+            .Plan(workflow.ReadSnapshot().Import!.IncludedChapters, workflow.ReadSnapshot().Analysis!, EdgeProvider.ChunkLimitCharacters)[2];
         Assert.Equal(failingChunk.Index, status.Failure!.ChunkIndex);
         Assert.Equal(failingChunk.ChunkId, status.Failure.ChunkId);
         Assert.Equal(failingChunk.Role, status.Failure.Role);

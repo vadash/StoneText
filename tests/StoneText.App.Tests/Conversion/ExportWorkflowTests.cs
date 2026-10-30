@@ -48,7 +48,7 @@ public sealed partial class ExportWorkflowTests
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory, provider, requestedConcurrency: 1, encoder: encoder);
         heldText = SynthesisChunkPlanner
-            .Plan(ready.Workflow.ReadSnapshot().Import!.Chapters.Where(chapter => chapter.Included).ToArray(), ready.Analysis, EdgeProvider.ChunkLimitCharacters)
+            .Plan(ready.Workflow.ReadSnapshot().Import!.IncludedChapters, ready.Analysis, EdgeProvider.ChunkLimitCharacters)
             .First(chunk => chunk.SpineIndex == 1)
             .Text;
 
@@ -90,7 +90,7 @@ public sealed partial class ExportWorkflowTests
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory, provider, requestedConcurrency: 2, encoder: encoder);
         heldText = SynthesisChunkPlanner
-            .Plan(ready.Workflow.ReadSnapshot().Import!.Chapters.Where(chapter => chapter.Included).ToArray(), ready.Analysis, EdgeProvider.ChunkLimitCharacters)[0]
+            .Plan(ready.Workflow.ReadSnapshot().Import!.IncludedChapters, ready.Analysis, EdgeProvider.ChunkLimitCharacters)[0]
             .Text;
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));

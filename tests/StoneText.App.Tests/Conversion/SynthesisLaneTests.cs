@@ -254,7 +254,7 @@ public sealed class SynthesisLaneTests
     /// </summary>
     private static IReadOnlyList<SynthesisChunk> Plan(ReadyWorkflow ready) =>
         SynthesisChunkPlanner.Plan(
-            ready.Workflow.ReadSnapshot().Import!.Chapters.Where(chapter => chapter.Included).ToArray(),
+            ready.Workflow.ReadSnapshot().Import!.IncludedChapters,
             ready.Analysis,
             Math.Min(EdgeProvider.ChunkLimitCharacters, ScriptedProviderDescriptions.Wav.ChunkLimitCharacters));
 

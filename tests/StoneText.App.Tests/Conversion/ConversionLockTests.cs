@@ -62,13 +62,14 @@ public sealed class ConversionLockTests
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
         BookWorkflow workflow = ready.Workflow;
         BookSnapshot before = workflow.ReadSnapshot();
+        ChapterInclusion[] beforeValues = [.. before.Chapters];
         ChapterInclusion target = before.Chapters[1];
 
         BookSnapshot after = workflow.SetChapterIncluded(target, false);
 
         // The refusal is published, not thrown: the returned snapshot is the unchanged truth, so
         // the frozen inclusion set keeps its order, positions, hrefs, and values.
-        Assert.Equal(before.Chapters, after.Chapters);
+        Assert.Equal(beforeValues, after.Chapters);
         Assert.True(after.Chapters[1].Included);
     }
 

@@ -80,8 +80,8 @@ public sealed partial class BookWorkflowImportTests
         var workflow = new BookWorkflow(dataRoot);
         workflow.Import(epub);
 
-        Chapter[] included = workflow.ReadSnapshot().Import!.Chapters.Where(chapter => chapter.Included).ToArray();
-        Assert.Equal(2, included.Length);
+        IReadOnlyList<Chapter> included = workflow.ReadSnapshot().Import!.IncludedChapters;
+        Assert.Equal(2, included.Count);
         // Body text nodes are concatenated exactly as they appear: the inter-element newlines
         // stay, no separator is invented between adjacent blocks, the entity keeps its decoded
         // text, and the inline footnote marker fuses with the paragraph. No normalization.
@@ -125,7 +125,7 @@ public sealed partial class BookWorkflowImportTests
         Assert.True(empty.Included);
         Assert.Equal(
             ["Text/normal.xhtml", "Text/empty.xhtml"],
-            workflow.ReadSnapshot().Chapters.Where(chapter => chapter.Included).Select(chapter => chapter.SourceHref).ToArray());
+            workflow.ReadSnapshot().Import!.IncludedChapters.Select(chapter => chapter.SourceHref).ToArray());
     }
 
     [Fact]
@@ -162,8 +162,8 @@ public sealed partial class BookWorkflowImportTests
 
         Assert.True(model.CanEditInclusion);
         model.Rows[1].Included = false;
-        Chapter[] included = workflow.ReadSnapshot().Import!.Chapters.Where(chapter => chapter.Included).ToArray();
-        Assert.Equal(11, included.Length);
+        IReadOnlyList<Chapter> included = workflow.ReadSnapshot().Import!.IncludedChapters;
+        Assert.Equal(11, included.Count);
         Assert.DoesNotContain(included, chapter => chapter.SourceHref == "Text/ch11.xhtml");
         Assert.Equal(
             ["Text/ch12.xhtml", "Text/ch10.xhtml", "Text/ch09.xhtml"],
@@ -172,7 +172,7 @@ public sealed partial class BookWorkflowImportTests
         Assert.DoesNotContain("Chapter 11 body", string.Concat(included.Select(chapter => chapter.Text)), StringComparison.Ordinal);
 
         model.Rows[1].Included = true;
-        Assert.Equal(12, workflow.ReadSnapshot().Chapters.Count(chapter => chapter.Included));
+        Assert.Equal(12, workflow.ReadSnapshot().Import!.IncludedChapters.Count);
     }
 
     [Fact]
@@ -188,10 +188,15 @@ public sealed partial class BookWorkflowImportTests
         Assert.NotEqual(first.ConversionId, workflow.ReadSnapshot().Import!.ConversionId);
         Assert.True(current.Included);
 
+        // Exclude the new book's chapter first, so a stale write that matches on position alone
+        // must change an observable value instead of asking for the value already held.
+        current.Included = false;
+        Assert.False(current.Included);
+
         stale.Included = true;
 
         Assert.False(stale.Included);
-        Assert.True(current.Included);
-        Assert.True(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1).Included);
+        Assert.False(current.Included);
+        Assert.False(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1).Included);
     }
 }

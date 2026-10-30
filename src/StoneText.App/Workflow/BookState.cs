@@ -112,9 +112,9 @@ internal sealed class BookState
     /// <summary>
     /// Applies one presentation change under the gate and returns the snapshot published after it.
     /// A frozen book takes nothing, and the returned snapshot is then the unchanged truth. This
-    /// publishes instead of throwing because the row that wrote rebinds from the returned snapshot
-    /// rather than catching a binding-time refusal, and because a change the gate refused must
-    /// leave the screen showing what the book holds.
+    /// publishes instead of throwing because the row that wrote re-reads the live snapshot rather
+    /// than catching a binding-time refusal, and because a change the gate refused must leave the
+    /// screen showing what the book holds.
     /// </summary>
     internal BookSnapshot UpdateIfUnlocked(Action<BookFacts> change)
     {
