@@ -6,10 +6,12 @@ using StoneText.App.Workspace;
 namespace StoneText.App.Conversion;
 
 /// <summary>
-/// The one decision that accepts a native audio file as committed work or sends it to repair. The
-/// synthesis commit and conversion recovery both call it, so a chunk that was just written and a
-/// chunk a resume finds on disk are judged by the same frozen identity, the same derived
-/// fingerprint and path, the same content hash, and the same duration tolerance.
+/// The one acceptance rule for produced audio, at both scales it exists: a native chunk and an
+/// exported chapter part. The synthesis commit and conversion recovery call the chunk decision for
+/// a chunk that was just written and a chunk a resume finds on disk, and export prepare and the
+/// encoder path call the part decision for a recorded part and a fresh encode. Every caller is
+/// judged by the same frozen identity or record, the same derived facts, and the same duration
+/// tolerance, so no caller re-measures a rule of its own.
 /// </summary>
 internal static class CommittedAudio
 {

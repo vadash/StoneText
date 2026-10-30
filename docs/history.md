@@ -34,7 +34,7 @@ Read a record only when its guard is what you are about to touch.
 
 Eight mixed MP3/WAV members summed to 16.0065 s, yet the concat-demuxer part measured 6.05 s while FFmpeg exited 0 — only `Header missing` on stderr hinted at it, and nothing compared the part with its inputs.
 
-The one-graph encoder normalizes every member and concatenates them in the same graph, and `ConversionExportRun.AssertDurationConsistent` fails the part when its duration disagrees with the summed inputs; the guards are `tests/StoneText.App.Tests/Audio/OpusPartEncoderTests.cs` and `tests/StoneText.App.Tests/Conversion/ExportRealAudioWorkflowTests.cs`.
+The one-graph encoder normalizes every member and concatenates them in the same graph, and `CommittedAudio.VerifyPart` (called from `ConversionExportRun.ExportPart`) fails the part when its duration disagrees with the summed inputs; the guards are `tests/StoneText.App.Tests/Audio/OpusPartEncoderTests.cs` and `tests/StoneText.App.Tests/Conversion/ExportRealAudioWorkflowTests.cs`.
 
 ## The spaCy wheel hash no check read
 
