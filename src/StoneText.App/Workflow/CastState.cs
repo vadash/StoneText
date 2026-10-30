@@ -51,7 +51,17 @@ public enum VoiceProvenance
 
 /// <summary>The accent filter automatic casting offers voices from: US, UK, and the remaining
 /// unknown-accent bucket. Mirrors the casting screen's filter flags.</summary>
-public sealed record AccentSelection(bool Us, bool Uk, bool Other);
+public sealed record AccentSelection(bool Us, bool Uk, bool Other)
+{
+    /// <summary>Whether this selection allows a voice of this accent. An accent that is neither
+    /// US nor UK, including an unknown accent, follows the other-accent flag.</summary>
+    public bool Allows(VoiceAccent accent) => accent switch
+    {
+        VoiceAccent.Us => Us,
+        VoiceAccent.Uk => Uk,
+        _ => Other,
+    };
+}
 
 /// <summary>Why one role could not receive an automatic voice assignment, with the remedies the
 /// user can act on. The role carries the reason until it gains any assignment.</summary>

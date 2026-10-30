@@ -116,20 +116,13 @@ internal static class AutomaticCasting
             .Select(pair => pair.Value)
             .ToHashSet();
         return catalog.Records
-            .Where(record => AccentMatches(record.Accent, accents))
+            .Where(record => accents.Allows(record.Accent))
             .Where(record => GenderMatches(record.Gender, preference))
             .Where(record => !heldElsewhere.Contains(record.Reference))
             .Select(record => record.Reference)
             .Distinct()
             .ToList();
     }
-
-    private static bool AccentMatches(VoiceAccent accent, AccentSelection accents) => accent switch
-    {
-        VoiceAccent.Us => accents.Us,
-        VoiceAccent.Uk => accents.Uk,
-        _ => accents.Other,
-    };
 
     private static bool GenderMatches(VoiceGender gender, CastingPreference preference) => preference switch
     {

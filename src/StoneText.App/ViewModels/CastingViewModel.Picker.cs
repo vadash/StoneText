@@ -226,7 +226,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     private void RunAutomaticCast(Func<AccentSelection, AutoCastResult> pass)
     {
-        AutoCastResult result = pass(new AccentSelection(_isUsAccentEnabled, _isUkAccentEnabled, _isOtherAccentsEnabled));
+        AutoCastResult result = pass(AccentFilter);
         AutoCastBlockedText = string.Join(
             Environment.NewLine,
             result.Blocked.Select(block =>

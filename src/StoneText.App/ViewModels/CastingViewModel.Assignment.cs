@@ -55,6 +55,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         var unknownGender = ColumnSpecs.Select(_ => new List<CastingRowViewModel>()).ToArray();
         if (catalog is not null && activeRole is not null && activeState is not null)
         {
+            AccentSelection accentFilter = AccentFilter;
             VoiceReference? ownChoice = activeState.Assignment?.Voice;
             var listed = new HashSet<VoiceReference>();
             foreach (VoiceCatalogRecord record in catalog.Records)
@@ -65,7 +66,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 CastingRowViewModel row = CreateRow(record);
                 SyncHoldFlags(row, snapshot, activeRole);
                 row.IsCurrentChoice = ownChoice == record.Reference;
-                if (!PassesAccentFilter(row) && !row.IsCurrentChoice && !row.IsHeldByOther)
+                if (!accentFilter.Allows(row.Accent) && !row.IsCurrentChoice && !row.IsHeldByOther)
                     continue;
                 (record.Gender == VoiceGender.Unknown ? unknownGender : columns)[index].Add(row);
             }
@@ -156,12 +157,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         return null;
     }
 
-    private bool PassesAccentFilter(CastingRowViewModel row) => row.Accent switch
-    {
-        VoiceAccent.Us => _isUsAccentEnabled,
-        VoiceAccent.Uk => _isUkAccentEnabled,
-        _ => _isOtherAccentsEnabled,
-    };
+    private AccentSelection AccentFilter =>
+        new(_isUsAccentEnabled, _isUkAccentEnabled, _isOtherAccentsEnabled);
 
     private CastingRowViewModel CreateRow(VoiceCatalogRecord record)
     {
