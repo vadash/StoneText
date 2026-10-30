@@ -50,7 +50,7 @@ public sealed class SnapshotCheckpointTests
         using JsonDocument document = JsonDocument.Parse(bytes);
         JsonElement root = document.RootElement;
 
-        Assert.Equal(4, root.GetProperty("schema_version").GetInt32());
+        Assert.Equal(5, root.GetProperty("schema_version").GetInt32());
         Assert.Equal(ReadyWorkflow.ConversionId, root.GetProperty("conversion_id").GetString());
         Assert.NotEqual(0xEF, bytes[0]);
 
@@ -69,7 +69,9 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal("automatic-casting-v1", revisions.GetProperty("casting").GetString());
         Assert.Equal("provider-native-formats-v1", revisions.GetProperty("profile").GetString());
         Assert.Equal("fixture-catalog-1", revisions.GetProperty("package").GetString());
-        Assert.Equal(ExpectedRuntimeRevision(), revisions.GetProperty("runtime").GetString());
+        Assert.Equal(
+            $"{ScriptedProviderDescriptions.EdgeRuntimeRevision}+{ScriptedProviderDescriptions.OfflineRuntimeRevision}",
+            revisions.GetProperty("runtime").GetString());
 
         JsonElement[] chapters = Array(root, "chapters");
         Assert.Equal([0, 1], chapters.Select(chapter => chapter.GetProperty("spine_index").GetInt32()).ToArray());
@@ -135,7 +137,8 @@ public sealed class SnapshotCheckpointTests
         JsonElement section = providers[0];
         Assert.Equal(2000, section.GetProperty("chunk_limit_characters").GetInt32());
         Assert.Equal("fixture-catalog-1", section.GetProperty("package_revision").GetString());
-        Assert.Equal(revisions.GetProperty("runtime").GetString(), section.GetProperty("runtime_revision").GetString());
+        Assert.Equal(ScriptedProviderDescriptions.EdgeRuntimeRevision, section.GetProperty("runtime_revision").GetString());
+        Assert.Equal(JsonValueKind.Null, section.GetProperty("device").ValueKind);
         JsonElement native = section.GetProperty("native_format");
         Assert.Equal("mp3", native.GetProperty("container").GetString());
         Assert.Equal(24000, native.GetProperty("sample_rate_hz").GetInt32());
@@ -146,6 +149,9 @@ public sealed class SnapshotCheckpointTests
         // provider's ceiling and container never leak into another's section.
         JsonElement offline = providers[1];
         Assert.Equal(1200, offline.GetProperty("chunk_limit_characters").GetInt32());
+        Assert.Equal("fixture-catalog-1", offline.GetProperty("package_revision").GetString());
+        Assert.Equal(ScriptedProviderDescriptions.OfflineRuntimeRevision, offline.GetProperty("runtime_revision").GetString());
+        Assert.Equal(ScriptedProviderDescriptions.OfflineDevice, offline.GetProperty("device").GetString());
         JsonElement wav = offline.GetProperty("native_format");
         Assert.Equal("wav", wav.GetProperty("container").GetString());
         Assert.Equal(16, wav.GetProperty("bits_per_sample").GetInt32());
@@ -363,14 +369,6 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal(2, character.GetProperty("passage_count").GetInt32());
         Assert.Equal(["narrator", "fallback-female", "fallback-male", "unknown-speaker", "1"],
             Array(document.RootElement, "assignments").Select(row => row.GetProperty("role").GetString()!).ToArray());
-    }
-
-    private static string ExpectedRuntimeRevision()
-    {
-        string manifest = Path.Combine(AppContext.BaseDirectory, "worker-manifest.json");
-        return File.Exists(manifest)
-            ? "sha256:" + Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(manifest)))
-            : "unpublished";
     }
 
     private static JsonElement[] Array(JsonElement parent, string name) =>

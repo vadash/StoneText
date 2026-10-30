@@ -1,5 +1,3 @@
-using StoneText.App.Analysis;
-using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
 
@@ -7,9 +5,11 @@ namespace StoneText.App.Conversion;
 
 /// <summary>
 /// One participating provider's frozen synthesis identity: the provider id, the chunk limit it
-/// reported, the native format it writes, and the catalog package revision and worker runtime
-/// revision the audio was made with, plus how many requests that provider runs at once. A book may
-/// use several providers, so the identity holds one of these per provider that will actually
+/// reported, the native format it writes, the device mode and the catalog package revision and
+/// worker runtime revision the audio was made with, plus how many requests that provider runs at
+/// once. The device mode and the runtime revision together name the provider's runtime variant, so
+/// a book whose sections were captured on different variants never compares equal. A book may use
+/// several providers, so the identity holds one of these per provider that will actually
 /// synthesize, never one book-wide profile. The usable concurrency is scheduling only, so it never
 /// takes part in the audio identity comparison.
 /// </summary>
@@ -17,6 +17,7 @@ internal sealed record SynthesisProviderIdentity(
     string ProviderId,
     int ChunkLimitCharacters,
     TtsAudioFormat NativeFormat,
+    string? Device,
     string PackageRevision,
     string RuntimeRevision,
     int UsableConcurrency);
@@ -40,18 +41,19 @@ internal sealed record SynthesisIdentity(IReadOnlyList<SynthesisProviderIdentity
     /// <summary>
     /// Captures the identity the run must hold for the given participating providers, in provider
     /// id order so the frozen snapshot is deterministic. The package revision of each section is
-    /// that provider's own catalog revision, and the runtime revision of every section is the one
-    /// worker bundle manifest, both reading "unpublished" when the corresponding artifact is
-    /// absent, never a guessed value. Each section keeps the width its own provider reports, so one
-    /// provider's ceiling never narrows another provider's lane. A participating provider the
-    /// registry does not hold stops the capture, because its section could only be invented.
+    /// that provider's own catalog revision, reading "unpublished" when the catalog holds none. The
+    /// device mode and runtime revision of each section are the ones that provider reports, so they
+    /// name its runtime variant, and an absent runtime contributes "unpublished" through the
+    /// description rather than a guessed value. Each section keeps the width its own provider
+    /// reports, so one provider's ceiling never narrows another provider's lane. A participating
+    /// provider the registry does not hold stops the capture, because its section could only be
+    /// invented.
     /// </summary>
     public static SynthesisIdentity Capture(
         IReadOnlyDictionary<string, string> providerRevisions,
         TtsProviderRegistry providers,
         IReadOnlyCollection<string> participatingProviderIds)
     {
-        string runtime = CurrentRuntimeRevision();
         var sections = new List<SynthesisProviderIdentity>(participatingProviderIds.Count);
         foreach (string providerId in participatingProviderIds.Order(StringComparer.Ordinal))
         {
@@ -64,8 +66,9 @@ internal sealed record SynthesisIdentity(IReadOnlyList<SynthesisProviderIdentity
                 description.ProviderId,
                 description.ChunkLimitCharacters,
                 description.NativeFormat,
+                description.Device,
                 RevisionOf(providerRevisions, providerId),
-                runtime,
+                description.RuntimeRevision,
                 description.UsableConcurrency));
         }
         return new SynthesisIdentity(sections);
@@ -129,6 +132,8 @@ internal sealed record SynthesisIdentity(IReadOnlyList<SynthesisProviderIdentity
             }
             if (!string.Equals(actual.PackageRevision, expected.PackageRevision, StringComparison.Ordinal))
                 return ("package_revision", expected.PackageRevision, actual.PackageRevision);
+            if (!string.Equals(actual.Device, expected.Device, StringComparison.Ordinal))
+                return ("device", expected.Device ?? "", actual.Device ?? "");
             if (!string.Equals(actual.RuntimeRevision, expected.RuntimeRevision, StringComparison.Ordinal))
                 return ("runtime_revision", expected.RuntimeRevision, actual.RuntimeRevision);
         }
@@ -150,15 +155,4 @@ internal sealed record SynthesisIdentity(IReadOnlyList<SynthesisProviderIdentity
 
     private static string Invariant(int value) =>
         value.ToString(System.Globalization.CultureInfo.InvariantCulture);
-
-    /// <summary>
-    /// "sha256:&lt;hex&gt;" over the worker bundle manifest when it sits beside the executable,
-    /// otherwise "unpublished". The manifest is the bundle's own identity, so a swapped bundle
-    /// changes this value.
-    /// </summary>
-    private static string CurrentRuntimeRevision()
-    {
-        string manifest = Path.Combine(AppContext.BaseDirectory, WorkerAssets.ManifestFileName);
-        return File.Exists(manifest) ? "sha256:" + AtomicFile.Sha256HexOfFile(manifest) : UnpublishedRevision;
-    }
 }

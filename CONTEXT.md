@@ -96,6 +96,10 @@ A reserved Phonon voice the user gives a speaking role so an Edge failure does n
 **TTS provider**:
 The synthesis system that produces speech with a voice. Edge needs the network and writes MP3; Phonon runs on this machine and writes WAV. A voice's identity includes its provider, not only its name, and a role's provider is whatever voice the user gave it — neither provider is a default.
 
+**Device mode**:
+The one Phonon runtime variant the selected `phonon.device` chooses: a staged folder, executable, weights, quantization, and device that only ship together, so `cuda` never pairs with CPU-quantized weights. The synthesis identity records the variant's device and runtime revision in each participating provider's section, and a conversion frozen on one device is never resumed on another.
+_Avoid_: GPU mode, accelerator
+
 **Native audio**:
 The speech file a provider writes for one synthesis chunk, in that provider's own container and format. Native audio is never transcoded to make providers agree; a chapter part is assembled from whatever native audio its chunks produced.
 

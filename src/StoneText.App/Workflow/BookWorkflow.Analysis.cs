@@ -78,6 +78,7 @@ public sealed partial class BookWorkflow
                 section.ProviderId,
                 section.ChunkLimitCharacters,
                 section.NativeFormat,
+                section.Device,
                 section.PackageRevision,
                 section.RuntimeRevision,
                 _providers.Description(section.ProviderId)?.UsableConcurrency ?? _requestedConcurrency))]);

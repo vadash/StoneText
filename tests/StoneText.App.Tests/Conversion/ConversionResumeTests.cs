@@ -250,6 +250,7 @@ public sealed partial class ConversionResumeTests
     [InlineData("package")]
     [InlineData("profile")]
     [InlineData("runtime")]
+    [InlineData("device")]
     [InlineData("provider")]
     [InlineData("chunk-limit")]
     public async Task A_resumed_run_stops_on_a_changed_audio_identity_and_keeps_committed_chunks(string field)
@@ -282,6 +283,8 @@ public sealed partial class ConversionResumeTests
         {
             string providerId = section["provider_id"]!.GetValue<string>();
             bool changed = providerId == ScriptedProviderDescriptions.Edge.ProviderId;
+            bool deviceChanged = field == "device"
+                && providerId == ScriptedProviderDescriptions.WavProviderId;
             return new SynthesisProviderIdentity(
                 changed && field == "provider" ? "other-provider" : providerId,
                 changed && field == "chunk-limit"
@@ -291,6 +294,7 @@ public sealed partial class ConversionResumeTests
                     ? new TtsAudioFormat("mp3", 24000, 1, targetBitrateBps: 128000)
                     : JsonSerializer.Deserialize<TtsAudioFormat>(
                         section["native_format"]!.ToJsonString(), ConversionJson.Options)!,
+                deviceChanged ? "cuda" : section["device"]?.GetValue<string>(),
                 section["package_revision"]!.GetValue<string>(),
                 changed && field == "runtime"
                     ? "sha256:changed-runtime"
@@ -315,6 +319,7 @@ public sealed partial class ConversionResumeTests
             "package" => "package_revision",
             "profile" => "output_profile",
             "runtime" => "runtime_revision",
+            "device" => "device",
             "provider" => "provider_id",
             _ => "chunk_limit_characters",
         }, failure.Reason, StringComparison.Ordinal);
@@ -323,9 +328,12 @@ public sealed partial class ConversionResumeTests
             "package" => "changed-catalog",
             "profile" => "mp3/24000hz/mono/128000bps",
             "runtime" => "sha256:changed-runtime",
+            "device" => "cuda",
             "provider" => "other-provider",
             _ => (chunkLimit + 1).ToString(System.Globalization.CultureInfo.InvariantCulture),
         }, failure.Reason, StringComparison.Ordinal);
+        if (field == "device")
+            Assert.Contains("'cpu'", failure.Reason, StringComparison.Ordinal);
         Assert.Contains("restore", failure.Reason, StringComparison.OrdinalIgnoreCase);
         Assert.Empty(provider.Requests);
         string native = ready.Tree.Native;

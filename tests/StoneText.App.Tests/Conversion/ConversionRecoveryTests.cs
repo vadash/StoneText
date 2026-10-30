@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
@@ -41,6 +42,23 @@ public sealed class ConversionRecoveryTests
         Assert.Null(reopened.ReadSnapshot().Analysis);
         Assert.Empty(provider.Requests);
         Assert.Equal(snapshotBefore, File.ReadAllBytes(ready.Tree.Snapshot));
+
+        using JsonDocument snapshot = JsonDocument.Parse(snapshotBefore);
+        JsonElement[] sections = [.. snapshot.RootElement
+            .GetProperty("synthesis")
+            .GetProperty("providers")
+            .EnumerateArray()];
+        Assert.Equal(
+            [ScriptedProviderDescriptions.Edge.ProviderId, ScriptedProviderDescriptions.WavProviderId],
+            sections.Select(section => section.GetProperty("provider_id").GetString()!).ToArray());
+        Assert.Equal(JsonValueKind.Null, sections[0].GetProperty("device").ValueKind);
+        Assert.Equal(
+            ScriptedProviderDescriptions.EdgeRuntimeRevision,
+            sections[0].GetProperty("runtime_revision").GetString());
+        Assert.Equal(ScriptedProviderDescriptions.OfflineDevice, sections[1].GetProperty("device").GetString());
+        Assert.Equal(
+            ScriptedProviderDescriptions.OfflineRuntimeRevision,
+            sections[1].GetProperty("runtime_revision").GetString());
 
         InvalidOperationException refused = Assert.Throws<InvalidOperationException>(
             () => reopened.Import(ready.EpubPath));
@@ -191,6 +209,41 @@ public sealed class ConversionRecoveryTests
         File.WriteAllBytes(recoveryPath, goodRecovery);
         BookWorkflow restored = ReadyWorkflow.Open(dataRoot, RecoveryTestSupport.IdleProvider());
         Assert.NotNull(restored.ReadSnapshot().Unfinished);
+    }
+
+    [Fact]
+    public async Task A_snapshot_under_the_previous_schema_is_refused_and_kept()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("recovery-old-schema");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        string dataRoot = ready.DataRoot;
+        string snapshotPath = ready.Tree.Snapshot;
+        string recoveryPath = ready.Tree.Recovery;
+        JsonNode snapshot = ConversionTestSupport.ReadNode(snapshotPath);
+        snapshot["schema_version"] = ConversionSnapshot.CurrentSchemaVersion - 1;
+        ConversionTestSupport.WriteJson(snapshotPath, snapshot);
+        byte[] rewritten = File.ReadAllBytes(snapshotPath);
+        JsonNode recovery = ConversionTestSupport.ReadNode(recoveryPath);
+        recovery["snapshot_sha256"] = ConversionTestSupport.Sha256Of(rewritten);
+        ConversionTestSupport.WriteJson(recoveryPath, recovery);
+
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        BookWorkflow reopened = ReadyWorkflow.Open(dataRoot, provider);
+
+        Assert.Null(reopened.ReadSnapshot().Unfinished);
+        Assert.True(File.Exists(snapshotPath));
+        Assert.True(File.Exists(recoveryPath));
+        Assert.Empty(provider.Requests);
+
+        JsonNode restoredSnapshot = ConversionTestSupport.ReadNode(snapshotPath);
+        restoredSnapshot["schema_version"] = ConversionSnapshot.CurrentSchemaVersion;
+        ConversionTestSupport.WriteJson(snapshotPath, restoredSnapshot);
+        recovery = ConversionTestSupport.ReadNode(recoveryPath);
+        recovery["snapshot_sha256"] = ConversionTestSupport.Sha256Of(File.ReadAllBytes(snapshotPath));
+        ConversionTestSupport.WriteJson(recoveryPath, recovery);
+
+        Assert.NotNull(ReadyWorkflow.Open(dataRoot, provider).ReadSnapshot().Unfinished);
     }
 
 }

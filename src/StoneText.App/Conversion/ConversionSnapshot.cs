@@ -24,7 +24,7 @@ internal sealed record ConversionSnapshot(
     SnapshotSynthesis Synthesis,
     OutputPolicy OutputPolicy)
 {
-    public const int CurrentSchemaVersion = 4;
+    public const int CurrentSchemaVersion = 5;
 
     public const string ExtractionRevision = "epub-spine-v1";
     public const string AnalysisRevision = "booknlp-attribution-v1";
@@ -117,6 +117,7 @@ internal sealed record ConversionSnapshot(
                     section.ProviderId,
                     section.ChunkLimitCharacters,
                     section.NativeFormat,
+                    section.Device,
                     section.PackageRevision,
                     section.RuntimeRevision))],
                 requestedConcurrency,
@@ -195,14 +196,17 @@ internal sealed record SnapshotSynthesis(
 
 /// <summary>
 /// One participating provider's frozen synthesis identity: the chunk limit it set, the native
-/// format it writes, and the catalog package revision and worker runtime revision its audio was
-/// made with. The profile string recovery compares is the native format's own profile, so the
-/// frozen record cannot disagree with itself.
+/// format it writes, the device mode, and the catalog package revision and worker runtime revision
+/// its audio was made with. The device mode and the runtime revision together name the runtime
+/// variant the audio was made with, so a conversion frozen on one device never resumes on another.
+/// The profile string recovery compares is the native format's own profile, so the frozen record
+/// cannot disagree with itself.
 /// </summary>
 internal sealed record SnapshotSynthesisProvider(
     string ProviderId,
     int ChunkLimitCharacters,
     TtsAudioFormat NativeFormat,
+    string? Device,
     string PackageRevision,
     string RuntimeRevision);
 
