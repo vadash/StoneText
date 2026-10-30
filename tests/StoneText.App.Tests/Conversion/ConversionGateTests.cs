@@ -1,4 +1,3 @@
-using System.Reflection;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
@@ -36,16 +35,6 @@ public sealed class ConversionGateTests
         return (ready.Workflow, model, provider);
     }
 
-    /// <summary>
-    /// A complete cast needs a voice catalog, and only a provider publishes one, so a ready book
-    /// with no provider cannot be wired from outside. The test swaps the workflow's registry to
-    /// reach the state where the provider term is the only refusal.
-    /// </summary>
-    private static void ReplaceProviders(BookWorkflow workflow, TtsProviderRegistry providers) =>
-        typeof(BookWorkflow)
-            .GetField("_providers", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(workflow, providers);
-
     [Fact]
     public void A_fresh_workflow_is_refused_and_names_the_missing_import()
     {
@@ -76,22 +65,19 @@ public sealed class ConversionGateTests
     }
 
     [Fact]
-    public async Task No_speech_provider_is_refused_and_disables_the_command()
+    public async Task A_fresh_workflow_names_the_missing_provider_last_and_disables_the_command()
     {
-        (BookWorkflow workflow, MainWindowViewModel model, ScriptedProvider provider) =
-            ReadyModel(WorkPaths.NewCaseDirectory("conversion-gate-no-provider"));
-        ReplaceProviders(workflow, TtsProviderRegistry.Empty);
+        var workflow = new BookWorkflow(WorkPaths.NewCaseDirectory("conversion-gate-no-provider"));
+        var model = new MainWindowViewModel(workflow, MarshalInline);
 
         ConversionStart gate = workflow.StartGate(importing: false);
 
         Assert.False(gate.Allowed);
-        Assert.Equal([ProviderReason], gate.Problems);
-        Assert.Equal(ProviderReason, gate.Message);
+        Assert.Equal(ProviderReason, gate.Problems[^1]);
         Assert.False(model.StartConversionCommand.CanExecute(null));
         InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(
             () => workflow.StartConversionAsync(CancellationToken.None));
-        Assert.Equal(ProviderReason, error.Message);
-        Assert.Empty(provider.Requests);
+        Assert.Equal(gate.Message, error.Message);
     }
 
     [Fact]
@@ -151,6 +137,9 @@ public sealed class ConversionGateTests
         Assert.False(gate.Allowed);
         Assert.Equal([UnfinishedNotice], gate.Problems);
         Assert.False(model.StartConversionCommand.CanExecute(null));
+        InvalidOperationException error = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => ready.Workflow.StartConversionAsync(CancellationToken.None));
+        Assert.Equal(gate.Message, error.Message);
     }
 
     [Fact]

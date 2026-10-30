@@ -88,7 +88,6 @@ public sealed partial class BookWorkflow
     /// </summary>
     public async Task StartConversionAsync(CancellationToken cancellation, IProgress<ConversionProgress>? progress = null)
     {
-        _state.RequireUnlocked("Starting a conversion");
         ConversionStart start = StartGate(importing: false);
         if (!start.Allowed)
             throw new InvalidOperationException(start.Message);
