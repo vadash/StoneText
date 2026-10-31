@@ -217,7 +217,7 @@ jobs:
             "- Upstream: gradium-ai/xn-ptts at $env:UPSTREAM_COMMIT ($env:UPSTREAM_TAG)"
             "- Toolkit: CUDA $env:CUDA_VERSION"
             "- Compute capability: $env:COMPUTE_CAPABILITY"
-            "- Archive: $env:ARCHIVE_ROOT.zip"
+            "- Archive: ${env:ARCHIVE_ROOT}.zip"
             "- Bytes: $bytes"
             "- SHA-256: $sha"
             ''
@@ -235,7 +235,9 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $url = "https://huggingface.co/api/models/$env:MODEL_REPOSITORY/tree/$env:MODEL_REVISION?recursive=true"
+          if ($env:MODEL_REVISION -notmatch '^[0-9a-f]{40}$') { throw "MODEL_REVISION '$env:MODEL_REVISION' is not a 40-character commit." }
+          # Concatenated rather than interpolated: PowerShell reads `$env:NAME?x` as one name.
+          $url = 'https://huggingface.co/api/models/' + $env:MODEL_REPOSITORY + '/tree/' + $env:MODEL_REVISION + '?recursive=true'
           $tree = @(Invoke-RestMethod -Uri $url -Method Get)
           $entry = @($tree | Where-Object { $_.path -eq 'model.safetensors' })
           if ($entry.Count -ne 1) {
@@ -271,7 +273,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $zip = Join-Path $env:RUNNER_TEMP "$env:ARCHIVE_ROOT.zip"
-          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/$env:ARCHIVE_ROOT.zip"
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/$env:TAG/${env:ARCHIVE_ROOT}.zip"
           pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass `
             -File build/phonon-cuda/New-PhononCudaPin.ps1 `
             -Archive $zip `
