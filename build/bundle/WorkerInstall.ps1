@@ -48,6 +48,17 @@ function Get-WorkerPins {
             @{ name = 'torch-2.8.0+cu128-cp312-cp312-win_amd64.whl'; url = 'https://download-r2.pytorch.org/whl/cu128/torch-2.8.0%2Bcu128-cp312-cp312-win_amd64.whl'; sha256 = '0ad925202387f4e7314302a1b4f8860fa824357f9b1466d7992bf276370ebcff' }
             @{ name = 'torchaudio-2.8.0+cu128-cp312-cp312-win_amd64.whl'; url = 'https://download-r2.pytorch.org/whl/cu128/torchaudio-2.8.0%2Bcu128-cp312-cp312-win_amd64.whl'; sha256 = 'cce3a60cd9a97f7360c8f95504ac349311fb7d6b9b826135936764f4de5f782d' }
             @{ name = 'omnivoice-0.2.1-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/63/68/862ac66ab83a28e43400c8bf608ac5f1d6d16a0b583540d8bd9d4297b663/omnivoice-0.2.1-py3-none-any.whl'; sha256 = '23f113ef51116a16308b55c4c2ac9c08efca7dfb594802f5c8adfb7523313ccc' }
+            # --- OmniVoice model snapshot: every file the worker loads, pinned to one immutable
+            # commit. The hashes are the LFS object hashes for the two weight files and the
+            # downloaded content hashes for the small files.
+            @{ name = 'omni_config.json'; url = 'https://huggingface.co/k2-fsa/OmniVoice/resolve/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/config.json'; sha256 = '5e359117e13b420c5e0c925d4aba650d624767131f1d1746928f8b850d5dc372' }
+            @{ name = 'omni_model.safetensors'; url = 'https://huggingface.co/k2-fsa/OmniVoice/resolve/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/model.safetensors'; sha256 = '730839316de585f4c8298ec0e1712efc10fb19c6fa4e36eb741cb8d51ebcf6aa' }
+            @{ name = 'omni_tokenizer.json'; url = 'https://huggingface.co/k2-fsa/OmniVoice/resolve/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/tokenizer.json'; sha256 = '408f669b7e2b045fdf54201d815bd364e6667dbd845115da81239c40bc6dcfd1' }
+            @{ name = 'omni_tokenizer_config.json'; url = 'https://huggingface.co/k2-fsa/OmniVoice/resolve/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/tokenizer_config.json'; sha256 = '49f78845596a82bf15c83673794bdf9f76f812b11f60ab6a2239d9be65b00676' }
+            @{ name = 'omni_chat_template.jinja'; url = 'https://huggingface.co/k2-fsa/OmniVoice/resolve/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/chat_template.jinja'; sha256 = 'a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8' }
+            @{ name = 'omni_audio_tokenizer_config.json'; url = 'https://huggingface.co/k2-fsa/OmniVoice/resolve/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/audio_tokenizer/config.json'; sha256 = 'eefb20806f7104e77c9a5277c9df0f9bb8826b08eb1d4e8ab2b9829b6ef9fac1' }
+            @{ name = 'omni_audio_tokenizer_model.safetensors'; url = 'https://huggingface.co/k2-fsa/OmniVoice/resolve/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/audio_tokenizer/model.safetensors'; sha256 = 'fe7c5e8785e0a05833e1bfc3e002ec7f55af21e306b2e7154a448c1f54ccfb0d' }
+            @{ name = 'omni_audio_tokenizer_preprocessor_config.json'; url = 'https://huggingface.co/k2-fsa/OmniVoice/resolve/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/audio_tokenizer/preprocessor_config.json'; sha256 = 'ae61eea88558608ee2fa86d2aec9fce8d99a5ff75d09cb7651ccce21ae1d9084' }
             @{ name = 'sympy-1.14.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/a2/09/77d55d46fd61b4a135c444fc97158ef34a095e5681d0a6c10b75bf356191/sympy-1.14.0-py3-none-any.whl'; sha256 = 'e091cc3e99d2141a0ba2847328f5479b05d94a6635cb96148ccb3f34671bd8f5' }
             @{ name = 'mpmath-1.3.0-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/43/e3/7d92a15f894aa0c9c4b49b8ee9ac9850d6e63b03c9c32c0367a13ae62209/mpmath-1.3.0-py3-none-any.whl'; sha256 = 'a0b2b9fe80bbcd81a6647ff13108738cfb482d481d826cc0e02f5b35e5c88d2c' }
             @{ name = 'transformers-5.22.1-py3-none-any.whl'; url = 'https://files.pythonhosted.org/packages/75/75/47ebe0e2f1b04a180000e3a49ebdf4669dbab0c63489bcecf7855c26e4f4/transformers-5.22.1-py3-none-any.whl'; sha256 = 'c940b4bf98de4f568723895f330ba1460a398bd83061b93b70238c3fe32e4389' }
@@ -337,6 +348,17 @@ function Install-WorkerBundle {
     $hfSnapshotSpecs = @(
         @{ repo = 'google/bert_uncased_L-6_H-768_A-12'; commit = 'c132ecc85d3d73b460b741cc50aa9ed18446c335'; files = @{ 'config.json' = 'hf_L6_config.json'; 'vocab.txt' = 'hf_L6_vocab.txt'; 'pytorch_model.bin' = 'hf_L6_pytorch_model.bin' } }
         @{ repo = 'google/bert_uncased_L-12_H-768_A-12'; commit = 'cc478efa3482fefe275eb2733363db9713d499ef'; files = @{ 'config.json' = 'hf_L12_config.json'; 'vocab.txt' = 'hf_L12_vocab.txt'; 'pytorch_model.bin' = 'hf_L12_pytorch_model.bin' } }
+        @{ repo = 'k2-fsa/OmniVoice'; commit = 'c5fdb5ccb189668d56333f77ba2629f4cd7535f4'; files = @{
+                'config.json'                              = 'omni_config.json'
+                'model.safetensors'                        = 'omni_model.safetensors'
+                'tokenizer.json'                           = 'omni_tokenizer.json'
+                'tokenizer_config.json'                    = 'omni_tokenizer_config.json'
+                'chat_template.jinja'                      = 'omni_chat_template.jinja'
+                'audio_tokenizer/config.json'              = 'omni_audio_tokenizer_config.json'
+                'audio_tokenizer/model.safetensors'        = 'omni_audio_tokenizer_model.safetensors'
+                'audio_tokenizer/preprocessor_config.json' = 'omni_audio_tokenizer_preprocessor_config.json'
+            } 
+        }
     )
     foreach ($spec in $hfSnapshotSpecs) {
         $repoDir = Join-Path $models ("huggingface/hub/models--" + ($spec.repo -replace '/', '--'))

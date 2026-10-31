@@ -651,6 +651,46 @@
       "path": "models/huggingface/hub/models--google--bert_uncased_L-12_H-768_A-12/snapshots/cc478efa3482fefe275eb2733363db9713d499ef/vocab.txt",
       "sha256": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3",
       "bytes": 231508
+    },
+    "omni_audio_tokenizer_config.json": {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/audio_tokenizer/config.json",
+      "sha256": "eefb20806f7104e77c9a5277c9df0f9bb8826b08eb1d4e8ab2b9829b6ef9fac1",
+      "bytes": 2531
+    },
+    "omni_audio_tokenizer_model.safetensors": {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/audio_tokenizer/model.safetensors",
+      "sha256": "fe7c5e8785e0a05833e1bfc3e002ec7f55af21e306b2e7154a448c1f54ccfb0d",
+      "bytes": 805665628
+    },
+    "omni_audio_tokenizer_preprocessor_config.json": {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/audio_tokenizer/preprocessor_config.json",
+      "sha256": "ae61eea88558608ee2fa86d2aec9fce8d99a5ff75d09cb7651ccce21ae1d9084",
+      "bytes": 206
+    },
+    "omni_chat_template.jinja": {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/chat_template.jinja",
+      "sha256": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8",
+      "bytes": 4168
+    },
+    "omni_config.json": {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/config.json",
+      "sha256": "5e359117e13b420c5e0c925d4aba650d624767131f1d1746928f8b850d5dc372",
+      "bytes": 2238
+    },
+    "omni_model.safetensors": {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/model.safetensors",
+      "sha256": "730839316de585f4c8298ec0e1712efc10fb19c6fa4e36eb741cb8d51ebcf6aa",
+      "bytes": 2450344112
+    },
+    "omni_tokenizer_config.json": {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/tokenizer_config.json",
+      "sha256": "49f78845596a82bf15c83673794bdf9f76f812b11f60ab6a2239d9be65b00676",
+      "bytes": 533
+    },
+    "omni_tokenizer.json": {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/tokenizer.json",
+      "sha256": "408f669b7e2b045fdf54201d815bd364e6667dbd845115da81239c40bc6dcfd1",
+      "bytes": 11423986
     }
   },
   "spacyModel": {
@@ -677,6 +717,8 @@
     "indexUrl": "https://download.pytorch.org/whl/cu128",
     "sampleRateHz": "24000",
     "device": "cuda",
+    "model": "k2-fsa/OmniVoice",
+    "modelRevision": "c5fdb5ccb189668d56333f77ba2629f4cd7535f4",
     "launchArguments": "-B -I -X utf8 worker.py",
     "pth": [
       "python312.zip",
@@ -2505,6 +2547,54 @@
       "bytes": 231508,
       "sha256": "07eced375cec144d27c900241f3e339478dec958f92fddbc551f295c992038a3",
       "what": "HF snapshot hf_L12_vocab.txt"
+    },
+    {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/audio_tokenizer/config.json",
+      "bytes": 2531,
+      "sha256": "eefb20806f7104e77c9a5277c9df0f9bb8826b08eb1d4e8ab2b9829b6ef9fac1",
+      "what": "HF snapshot omni_audio_tokenizer_config.json"
+    },
+    {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/audio_tokenizer/model.safetensors",
+      "bytes": 805665628,
+      "sha256": "fe7c5e8785e0a05833e1bfc3e002ec7f55af21e306b2e7154a448c1f54ccfb0d",
+      "what": "HF snapshot omni_audio_tokenizer_model.safetensors"
+    },
+    {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/audio_tokenizer/preprocessor_config.json",
+      "bytes": 206,
+      "sha256": "ae61eea88558608ee2fa86d2aec9fce8d99a5ff75d09cb7651ccce21ae1d9084",
+      "what": "HF snapshot omni_audio_tokenizer_preprocessor_config.json"
+    },
+    {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/chat_template.jinja",
+      "bytes": 4168,
+      "sha256": "a55ee1b1660128b7098723e0abcd92caa0788061051c62d51cbe87d9cf1974d8",
+      "what": "HF snapshot omni_chat_template.jinja"
+    },
+    {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/config.json",
+      "bytes": 2238,
+      "sha256": "5e359117e13b420c5e0c925d4aba650d624767131f1d1746928f8b850d5dc372",
+      "what": "HF snapshot omni_config.json"
+    },
+    {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/model.safetensors",
+      "bytes": 2450344112,
+      "sha256": "730839316de585f4c8298ec0e1712efc10fb19c6fa4e36eb741cb8d51ebcf6aa",
+      "what": "HF snapshot omni_model.safetensors"
+    },
+    {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/tokenizer_config.json",
+      "bytes": 533,
+      "sha256": "49f78845596a82bf15c83673794bdf9f76f812b11f60ab6a2239d9be65b00676",
+      "what": "HF snapshot omni_tokenizer_config.json"
+    },
+    {
+      "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/tokenizer.json",
+      "bytes": 11423986,
+      "sha256": "408f669b7e2b045fdf54201d815bd364e6667dbd845115da81239c40bc6dcfd1",
+      "what": "HF snapshot omni_tokenizer.json"
     },
     {
       "path": "models/spacy/en_core_web_sm/__init__.py",

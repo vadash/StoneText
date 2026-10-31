@@ -255,6 +255,8 @@ function Get-WorkerRuntimeSpecs {
                     indexUrl        = 'https://download.pytorch.org/whl/cu128'
                     sampleRateHz    = '24000'
                     device          = 'cuda'
+                    model           = 'k2-fsa/OmniVoice'
+                    modelRevision   = 'c5fdb5ccb189668d56333f77ba2629f4cd7535f4'
                     launchArguments = '-B -I -X utf8 worker.py'
                 }
                 Labels       = @{

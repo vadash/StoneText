@@ -89,7 +89,8 @@ function Test-PackageRecordTree {
     )
 
     $rootFull = [System.IO.Path]::GetFullPath($PackagesRoot)
-    $patchedFull = @($PatchedRelative | ForEach-Object { Resolve-BundleRecordTarget -PackagesRoot $rootFull -Relative $_ })
+    # A spec without a Patch record exposes no targets, which binds as one empty string.
+    $patchedFull = @($PatchedRelative | Where-Object { $_ } | ForEach-Object { Resolve-BundleRecordTarget -PackagesRoot $rootFull -Relative $_ })
     foreach ($dist in @(Get-ChildItem -LiteralPath $rootFull -Directory -Force -Filter '*.dist-info')) {
         $distInfoName = $dist.Name
         $recordPath = Join-Path $dist.FullName 'RECORD'
