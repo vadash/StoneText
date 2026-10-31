@@ -59,6 +59,10 @@
     Record the evidence steps but return no report, for a run that will not be the scenario's
     report (the first of two app runs).
 
+.PARAMETER PhononDevice
+    The Phonon device mode written into the launched app's config; 'cpu' unless a scenario needs
+    the CUDA variant.
+
 .PARAMETER Steps
     An existing evidence step list to append to; a new one is created when omitted.
 
@@ -79,6 +83,7 @@ function Invoke-SmokeReport {
         [hashtable]$ExitStepFields = @{},
         [switch]$KeepAppDir,
         [switch]$NoReport,
+        [string]$PhononDevice = 'cpu',
         $Steps
     )
 
@@ -94,7 +99,7 @@ function Invoke-SmokeReport {
 
     $app = $Smoke.StartApp(@{
             AppDir = $appDir; DataRoot = $Fixture.DataRoot; Tag = $Tag
-            WorkingDirectory = $Fixture.LaunchDir
+            WorkingDirectory = $Fixture.LaunchDir; PhononDevice = $PhononDevice
         })
     try {
         $workerArgs = @{

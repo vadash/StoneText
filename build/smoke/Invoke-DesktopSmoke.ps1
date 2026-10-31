@@ -179,6 +179,10 @@ if ($Worker) {
 New-Item -ItemType Directory -Force -Path $evidenceDir | Out-Null
 if (-not (Test-Path (Join-Path $PublishDir 'StoneText.exe'))) { throw "Publish output not found: $PublishDir" }
 
+# The provider probes are bounded-child readers, not UIA helpers: a parent flow queries the
+# machine itself (the GPU facts a CUDA scenario records), so this part loads in parent mode too.
+. (Join-Path $PSScriptRoot 'desktop/Providers.ps1')
+
 # One driver owns every parent-side wait and deadline from here on.
 $driver = New-UiaDriver -TimeoutSeconds 600 -EvidenceDirectory $evidenceDir
 
