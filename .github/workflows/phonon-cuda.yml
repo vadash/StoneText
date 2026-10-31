@@ -64,6 +64,16 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not $env:CUDA_PATH) { throw 'CUDA_PATH is not set; the toolkit install did not complete.' }
+          # nvcc shells out to cl.exe for the host pass, so the MSVC developer environment has to
+          # be active in this process. The image ships the Build Tools but no shell has them on
+          # PATH until the dev shell is entered.
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) { throw "vswhere.exe is missing: $vswhere." }
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw 'no Visual Studio installation carries the x64 C++ build tools.' }
+          Import-Module (Join-Path $vsPath 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
+          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
+          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw 'the MSVC dev shell did not put cl.exe on PATH.' }
           Write-Host "CUDA toolkit: $env:CUDA_PATH"
           cargo build --release --locked -p ptts --features cli,cuda
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
