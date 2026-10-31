@@ -94,6 +94,18 @@ public sealed class PhononComputeCapabilityTests
     }
 
     [Fact]
+    public void A_failed_probe_is_unavailable_and_quotes_the_failure()
+    {
+        PhononProvider provider = CudaProvider(new ScriptedCapabilityProbe(new ComputeCapabilityProbeResult(
+            ComputeCapabilityProbeStatus.Failed, null, "exit code 3")));
+
+        TtsProviderDescription description = provider.Describe();
+
+        Assert.False(description.Available);
+        Assert.Contains("exit code 3", description.AvailabilityReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Synthesis_below_the_floor_is_provider_unavailable_before_any_child()
     {
         // The scratch executable cannot run a real runtime, so a launched child would surface a

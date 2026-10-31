@@ -221,7 +221,7 @@ internal sealed class PhononProvider : ITtsProvider
                 $"{prefix}; nvidia-smi reported no compute capability for this machine.",
             ComputeCapabilityProbeStatus.Malformed =>
                 $"{prefix}; nvidia-smi reported an unreadable compute capability: '{capability.Evidence}'.",
-            _ => null,
+            _ => $"{prefix}; this machine's capability could not be determined.",
         };
     }
 
