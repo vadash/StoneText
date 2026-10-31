@@ -202,6 +202,7 @@ function Get-WorkerRuntimeSpecs {
             Name                         = 'omnivoice'
             VendorDir                    = '{{CacheVendor}}/omnivoice'
             WorkerSource                 = 'workers/omnivoice'
+            WorkerData                   = @('catalog.jsonl')
             SharedProtocol               = 'workers/shared/protocol.py'
             GuardRelative                = 'omnivoice'
             EmbedZip                     = '{{Downloads}}/python-3.12.10-embed-amd64.zip'

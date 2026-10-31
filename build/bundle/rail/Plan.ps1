@@ -116,11 +116,14 @@ function Get-WorkerRuntimePlan {
             MissingDllErrorMessage = $Spec.MissingNativeDllErrorMessage
         })
 
+    $dataFiles = if ($Spec.ContainsKey('WorkerData') -and $Spec.WorkerData) { @(Expand-WorkerRuntimeList -Values @($Spec.WorkerData) -Context $expand -Pins $Pins) } else { @() }
+
     $plan.Add(@{
             Kind           = 'worker-source'
             SourceDir      = Join-Path $expand['Repo'] $Spec.WorkerSource
             SharedProtocol = Join-Path $expand['Repo'] $Spec.SharedProtocol
             WorkersDir     = $workersDir
+            DataFiles      = $dataFiles
         })
 
     $compileFiles = @(Expand-WorkerRuntimeList -Values @($Spec.Compile.Files) -Context $expand -Pins $Pins)

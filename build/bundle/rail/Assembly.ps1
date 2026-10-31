@@ -125,6 +125,9 @@ function Invoke-WorkerRuntimeAssembly {
             'worker-source' {
                 Copy-Item (Join-Path $step.SourceDir '*.py') $step.WorkersDir
                 Copy-Item $step.SharedProtocol $step.WorkersDir
+                foreach ($dataFile in @($step.DataFiles)) {
+                    Copy-Item (Join-Path $step.SourceDir $dataFile) $step.WorkersDir
+                }
             }
             'compile' {
                 $run = Invoke-TreeProcess -FilePath $step.Exe -ArgumentList $step.Arguments `

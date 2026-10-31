@@ -1,0 +1,343 @@
+using StoneText.App.OmniVoice;
+using StoneText.App.Phonon;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Conversion;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Tests.Phonon;
+using Xunit;
+
+namespace StoneText.App.Tests.OmniVoice;
+
+/// <summary>
+/// The provider seam for local OmniVoice synthesis. Everything the provider can decide without a
+/// worker it decides first: a foreign voice, non-default settings, blank or oversized text, a
+/// missing staged asset, a missing CUDA device, and a voice the catalog does not hold are all
+/// rejected before a worker starts. The resident worker is proved through the pinned embeddable
+/// interpreter and a stdlib fixture that writes a real 24 kHz mono WAV and can fail once for a
+/// text marker.
+/// </summary>
+[Collection("WorkerProcesses")]
+public sealed class OmniVoiceProviderTests
+{
+    [Fact]
+    public void Describe_reports_a_local_cuda_provider_with_one_lane_and_the_declared_policy()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-describe");
+
+        using var provider = new OmniVoiceProvider(fixture.Options());
+        TtsProviderDescription description = provider.Describe();
+
+        Assert.Equal("omnivoice", description.ProviderId);
+        Assert.False(description.OnlineRequired);
+        Assert.Equal(2000, description.ChunkLimitCharacters);
+        Assert.Equal("wav", description.NativeFormat.Container);
+        Assert.Equal(24000, description.NativeFormat.SampleRateHz);
+        Assert.Equal(1, description.NativeFormat.Channels);
+        Assert.Equal(16, description.NativeFormat.BitsPerSample);
+        Assert.Null(description.NativeFormat.TargetBitrateBps);
+        Assert.Equal("cuda", description.Device);
+        Assert.Equal(OmniVoiceFixture.RuntimeRevision, description.RuntimeRevision);
+        Assert.Equal(1, description.UsableConcurrency);
+        Assert.Empty(description.SupportedControls);
+        Assert.True(description.Available);
+        Assert.Null(description.AvailabilityReason);
+        Assert.Equal(new TtsProviderPolicy(true, false, false), description.Policy);
+    }
+
+    [Fact]
+    public void Catalog_reads_the_pinned_file_as_eight_designed_voices()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-catalog");
+
+        using var provider = new OmniVoiceProvider(fixture.Options());
+        TtsCatalogResult catalog = provider.Catalog(CancellationToken.None);
+
+        Assert.Equal(8, catalog.Records.Count);
+        Assert.All(catalog.Records, record => Assert.Equal("omnivoice", record.Reference.Provider));
+        Assert.StartsWith("sha256:", catalog.SourceRevision, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Describe_names_the_missing_interpreter_with_its_path()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-missing-python");
+        string python = Path.Combine(fixture.Root, "runtime", "python.exe");
+
+        using var provider = new OmniVoiceProvider(fixture.Options() with { PythonExecutable = python });
+        TtsProviderDescription description = provider.Describe();
+
+        Assert.False(description.Available);
+        Assert.Contains(python, description.AvailabilityReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Describe_names_the_missing_worker_script_with_its_path()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-missing-worker");
+        string script = Path.Combine(fixture.Root, "workers", "worker.py");
+
+        using var provider = new OmniVoiceProvider(fixture.Options() with { WorkerScript = script });
+        TtsProviderDescription description = provider.Describe();
+
+        Assert.False(description.Available);
+        Assert.Contains(script, description.AvailabilityReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Describe_names_the_missing_catalog_with_its_path()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-missing-catalog");
+        string catalog = Path.Combine(fixture.Root, "missing-catalog.jsonl");
+
+        using var provider = new OmniVoiceProvider(fixture.Options() with { CatalogPath = catalog });
+        TtsProviderDescription description = provider.Describe();
+
+        Assert.False(description.Available);
+        Assert.Contains(catalog, description.AvailabilityReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_unpublished_model_revision_is_a_named_reason()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-missing-revision");
+
+        using var provider = new OmniVoiceProvider(fixture.Options() with { ModelRevision = null });
+        TtsProviderDescription description = provider.Describe();
+
+        Assert.False(description.Available);
+        Assert.Contains("model revision is unpublished", description.AvailabilityReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Describe_names_a_snapshot_missing_its_config_before_its_weights()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-missing-config", stageModel: false);
+
+        using var provider = new OmniVoiceProvider(fixture.Options());
+        TtsProviderDescription description = provider.Describe();
+
+        Assert.False(description.Available);
+        Assert.Contains("config.json", description.AvailabilityReason, StringComparison.Ordinal);
+        Assert.Contains(fixture.SnapshotDirectory, description.AvailabilityReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Describe_names_a_snapshot_missing_its_weights()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-missing-weights");
+        string weights = Path.Combine(fixture.SnapshotDirectory, "model.safetensors");
+        File.Delete(weights);
+
+        using var provider = new OmniVoiceProvider(fixture.Options());
+        TtsProviderDescription description = provider.Describe();
+
+        Assert.False(description.Available);
+        Assert.Contains(weights, description.AvailabilityReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_reported_capability_without_a_floor_is_available_and_the_probe_runs_once()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-capability-7-5");
+        var probe = new ScriptedCapabilityProbe(
+            new ComputeCapabilityProbeResult(ComputeCapabilityProbeStatus.Reported, new Version(7, 5), ""));
+
+        using var provider = new OmniVoiceProvider(fixture.Options() with { CapabilityProbe = probe });
+
+        Assert.True(provider.Describe().Available);
+        Assert.True(provider.Describe().Available);
+        Assert.Equal(1, probe.Calls);
+    }
+
+    [Theory]
+    [InlineData(nameof(ComputeCapabilityProbeStatus.Missing), "")]
+    [InlineData(nameof(ComputeCapabilityProbeStatus.Failed), "nvidia-smi exited 9")]
+    [InlineData(nameof(ComputeCapabilityProbeStatus.TimedOut), "")]
+    [InlineData(nameof(ComputeCapabilityProbeStatus.NoValue), "")]
+    [InlineData(nameof(ComputeCapabilityProbeStatus.Malformed), "capability 'banana'")]
+    public void Every_probe_outcome_other_than_reported_is_unavailable(
+        string statusName, string evidence)
+    {
+        ComputeCapabilityProbeStatus status = Enum.Parse<ComputeCapabilityProbeStatus>(statusName);
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage($"omnivoice-probe-{status}");
+        var probe = new ScriptedCapabilityProbe(
+            new ComputeCapabilityProbeResult(status, null, evidence));
+
+        using var provider = new OmniVoiceProvider(fixture.Options() with { CapabilityProbe = probe });
+        TtsProviderDescription description = provider.Describe();
+
+        Assert.False(description.Available);
+        Assert.Contains("no usable CUDA device", description.AvailabilityReason, StringComparison.Ordinal);
+        if (status is ComputeCapabilityProbeStatus.Failed or ComputeCapabilityProbeStatus.Malformed)
+            Assert.Contains(evidence, description.AvailabilityReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Without_a_cuda_device_the_catalog_and_synthesis_fail_by_name()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage(
+            "omnivoice-no-cuda",
+            failMarker: null);
+        var probe = new ScriptedCapabilityProbe(
+            new ComputeCapabilityProbeResult(ComputeCapabilityProbeStatus.Missing, null, ""));
+
+        using var provider = new OmniVoiceProvider(fixture.Options() with { CapabilityProbe = probe });
+
+        TtsFailedException catalog = Assert.Throws<TtsFailedException>(
+            () => provider.Catalog(CancellationToken.None));
+        TtsFailedException synthesis = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
+            new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "Hello.", fixture.Destination("cuda")),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.ProviderUnavailable, catalog.Category);
+        Assert.Equal(TtsFailureCategory.ProviderUnavailable, synthesis.Category);
+        Assert.Contains("no usable CUDA device", synthesis.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void An_unknown_voice_id_is_unusable_before_any_worker_starts()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-unknown-voice");
+
+        using var provider = new OmniVoiceProvider(fixture.Options());
+
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
+            new TtsSynthesisRequest(Voice("ghost"), "Hello.", fixture.Destination("ghost")),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.VoiceUnusable, failure.Category);
+        Assert.Contains("ghost", failure.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(fixture.LogPath), "a worker ran even though the voice was never in the catalog");
+    }
+
+    [Fact]
+    public void A_real_chunk_is_measured_and_the_resident_process_serves_the_next_one()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-chunk");
+
+        using var provider = new OmniVoiceProvider(fixture.Options());
+        TtsSynthesisResult first = provider.Synthesize(
+            new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "Hello there.", fixture.Destination("one")),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None);
+        TtsSynthesisResult second = provider.Synthesize(
+            new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "Again.", fixture.Destination("two")),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None);
+
+        // The fixture writes 2,400 sample frames at 24 kHz, so the measured duration is the file's.
+        Assert.Equal(0.1, first.DurationSeconds, 9);
+        Assert.Equal(0.1, second.DurationSeconds, 9);
+        Assert.Equal(OmniVoiceProvider.NativeFormat, first.Format);
+        Assert.Equal(
+            0.1,
+            ConversionTestSupport.MeasuredDuration(first.OutputPath, OmniVoiceProvider.NativeFormat),
+            9);
+
+        OmniVoiceFixtureLogEntry[] entries = [.. fixture.LogEntries()];
+        Assert.Equal(["request", "done", "request", "done"], entries.Select(entry => entry.Event).ToArray());
+        Assert.Single(entries.Select(entry => entry.Pid).Distinct());
+        Assert.All(
+            entries.Where(entry => entry.Event == "request"),
+            entry => Assert.Equal("female, low pitch, british accent", entry.Instruct));
+        Assert.Equal(
+            ["Hello there.", "Again."],
+            entries.Where(entry => entry.Event == "request").Select(entry => entry.Text!).ToArray());
+        // The provider pinned the staged model home and offline mode into the child, and left the
+        // caller's own TEMP in place.
+        Assert.All(entries, entry =>
+        {
+            Assert.Equal(fixture.ModelHome, entry.HfHome);
+            Assert.Equal("1", entry.HfHubOffline);
+            Assert.Equal("1", entry.TransformersOffline);
+            Assert.Equal(fixture.TempDirectory, entry.Temp);
+        });
+    }
+
+    [Fact]
+    public void Availability_is_checked_again_on_every_synthesis()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-recheck");
+        string weights = Path.Combine(fixture.SnapshotDirectory, "model.safetensors");
+
+        using var provider = new OmniVoiceProvider(fixture.Options());
+        Assert.True(provider.Describe().Available);
+        File.Delete(weights);
+
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
+            new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "Hello.", fixture.Destination("recheck")),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.ProviderUnavailable, failure.Category);
+        Assert.Contains(weights, failure.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(fixture.LogPath), "a worker ran even though the runtime disappeared");
+    }
+
+    [Fact]
+    public void A_worker_failure_is_typed_and_the_same_process_serves_the_retry()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-fail-once", failMarker: "Hello there.");
+
+        using var provider = new OmniVoiceProvider(fixture.Options());
+
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
+            new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "Hello there.", fixture.Destination("failed")),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+        TtsSynthesisResult retried = provider.Synthesize(
+            new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "Hello there.", fixture.Destination("retried")),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None);
+
+        Assert.Equal(TtsFailureKind.WorkerReported, failure.Kind);
+        Assert.Equal(TtsFailureCategory.Synthesis, failure.Category);
+        Assert.Equal(0.1, retried.DurationSeconds, 9);
+        Assert.Equal(
+            ["request", "failed", "request", "done"],
+            fixture.LogEntries().Select(entry => entry.Event).ToArray());
+        Assert.Single(fixture.LogEntries().Select(entry => entry.Pid).Distinct());
+    }
+
+    [Fact]
+    public void Non_default_settings_blank_text_and_oversized_text_are_invalid_requests()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-invalid");
+
+        using var provider = new OmniVoiceProvider(fixture.Options());
+
+        TtsFailedException settings = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
+            new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "Hello.", fixture.Destination("settings")),
+            TtsSynthesisSettings.Default with { Rate = "+10%" },
+            CancellationToken.None));
+        TtsFailedException blank = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
+            new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "   ", fixture.Destination("blank")),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+        TtsFailedException oversized = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
+            new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), new string('a', 2001), fixture.Destination("long")),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None));
+
+        Assert.Equal(TtsFailureCategory.InvalidRequest, settings.Category);
+        Assert.Equal(TtsFailureCategory.InvalidRequest, blank.Category);
+        Assert.Equal(TtsFailureCategory.InvalidRequest, oversized.Category);
+        Assert.False(File.Exists(fixture.LogPath), "a worker ran even though the request was invalid");
+    }
+
+    [Fact]
+    public void A_file_the_declared_format_does_not_describe_is_a_local_output_failure()
+    {
+        string destination = Path.Combine(WorkPaths.NewCaseDirectory("omnivoice-garbage"), "chunk.wav");
+        File.WriteAllText(destination, "this is not a RIFF file");
+
+        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => OmniVoiceProvider.Complete(
+            new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "Hello.", destination), destination));
+
+        Assert.Equal(TtsFailureCategory.LocalOutput, failure.Category);
+    }
+
+    private static VoiceReference Voice(string voiceId) => new("omnivoice", voiceId);
+}

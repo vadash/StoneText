@@ -37,6 +37,11 @@ function Get-WorkerBundleRequiredAssets {
         $assets.Add("$($spec.WorkerSource)/worker.py")
         $assets.Add("$($spec.WorkerSource)/protocol.py")
         $assets.Add([string]$spec.SharedProtocol)
+        if ($spec.ContainsKey('WorkerData')) {
+            foreach ($dataFile in @($spec.WorkerData)) {
+                $assets.Add("$($spec.WorkerSource)/$dataFile")
+            }
+        }
     }
     foreach ($property in $Manifest.models.PSObject.Properties) {
         $assets.Add([string]$property.Value.path)

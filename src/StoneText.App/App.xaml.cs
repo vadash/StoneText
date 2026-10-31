@@ -2,6 +2,7 @@ using System.Windows;
 using StoneText.App.Bootstrap;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
+using StoneText.App.OmniVoice;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
@@ -45,12 +46,27 @@ public partial class App : Application
         PhononRuntimeVariant variant = PhononRuntimeVariant.ForDevice(
             _bootstrap.Config.PhononDevice,
             Path.Combine(AppContext.BaseDirectory, "runtime", "phonon"));
-        var providers = new TtsProviderRegistry(edgeProvider, new PhononProvider(new PhononProviderOptions
+        // OmniVoice is a staged CUDA-only runtime: the manifest names its own revision and model
+        // snapshot, and the catalog and model live beside the worker the bundle stages.
+        OmniVoiceRuntime omniVoiceRuntime = OmniVoiceRuntime.Read(AppContext.BaseDirectory);
+        var omniVoiceProvider = new OmniVoiceProvider(new OmniVoiceProviderOptions
         {
-            Variant = variant,
-            LaunchPlan = ChildLaunchPlan.ForSynthesis(_bootstrap.Topology, _bootstrap.Config.PhononConcurrency),
-            Deadline = TimeSpan.FromMinutes(10),
-        }));
+            PythonExecutable = Path.Combine(AppContext.BaseDirectory, "runtime", "omnivoice", "python.exe"),
+            WorkerScript = Path.Combine(AppContext.BaseDirectory, "workers", "omnivoice", "worker.py"),
+            WorkingDirectory = AppContext.BaseDirectory,
+            ModelHome = Path.Combine(AppContext.BaseDirectory, "models", "huggingface"),
+            ModelRevision = omniVoiceRuntime.ModelRevision,
+            RuntimeRevision = omniVoiceRuntime.RuntimeRevision,
+        });
+        var providers = new TtsProviderRegistry(
+            edgeProvider,
+            new PhononProvider(new PhononProviderOptions
+            {
+                Variant = variant,
+                LaunchPlan = ChildLaunchPlan.ForSynthesis(_bootstrap.Topology, _bootstrap.Config.PhononConcurrency),
+                Deadline = TimeSpan.FromMinutes(10),
+            }),
+            omniVoiceProvider);
 
         // The policy is created once here and frozen into the conversion checkpoint, so later
         // slices never re-read configuration.
