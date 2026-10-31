@@ -275,7 +275,15 @@ internal sealed class ResidentWorkerClient : IDisposable
                 });
             }
 
-            WorkerLine parsed = ParseEvent(line, session.StderrTail);
+            WorkerLine parsed;
+            try
+            {
+                parsed = ParseEvent(line, session.StderrTail);
+            }
+            catch (WorkerClientStopException malformed)
+            {
+                throw Fatal(session, malformed);
+            }
             if (parsed.Protocol != _expectedProtocol)
             {
                 _transport.TerminateJob();

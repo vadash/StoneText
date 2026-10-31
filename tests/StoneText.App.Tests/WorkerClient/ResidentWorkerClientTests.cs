@@ -126,6 +126,35 @@ public sealed class ResidentWorkerClientTests
     }
 
     [Fact]
+    public void A_malformed_response_line_ends_the_worker_so_the_next_send_respawns()
+    {
+        var transport = new ScriptedWorkerTransport();
+        int starts = 0;
+        transport.OnStart = child =>
+        {
+            starts++;
+            int generation = starts;
+            child.Stdout.Enqueue(Line(Protocol, null, "started"));
+            child.OnStdinLine = request =>
+            {
+                if (generation == 1)
+                    child.Stdout.Enqueue("not a protocol event");
+                else
+                    child.Stdout.Enqueue(Line(Protocol, IdOf(request), "done"));
+            };
+        };
+        using var client = Client(transport);
+
+        WorkerClientStopException stop = Assert.Throws<WorkerClientStopException>(
+            () => client.Send(Request("garbled"), "garbled", null, CancellationToken.None));
+        WorkerClientDone next = client.Send(Request("next"), "next", null, CancellationToken.None);
+
+        Assert.Equal(WorkerStopReason.MalformedLine, stop.Reason);
+        Assert.Equal(2, starts);
+        Assert.Equal("next", next.CorrelationId);
+    }
+
+    [Fact]
     public void A_worker_error_event_surfaces_its_line_and_the_worker_keeps_serving()
     {
         var transport = new ScriptedWorkerTransport();
