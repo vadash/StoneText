@@ -27,3 +27,11 @@ _Avoid_: Installer, package
 **Staging**:
 Placing build outputs into the release folder.
 _Avoid_: Deployment, install
+
+**Runtime component**:
+One archive that the pin names and the bundle stages as a unit: its tools, its model set, and the runtime libraries it loads, sized and hashed apart from every other component.
+_Avoid_: Package, runtime folder
+
+**Artifact release**:
+A release that carries a runtime component this repository built, tagged per build and never overwritten, so the pinned bytes stay the bytes the pin names.
+_Avoid_: Latest release, nightly
