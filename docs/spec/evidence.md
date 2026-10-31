@@ -148,7 +148,7 @@ The graph shape the app encodes one chapter part with: one normalize link per me
 - Device the conversion froze: the `synthesis-device` step records `device: cuda` for provider `phonon`, so the checkpoint named the CUDA device for every chunk, and the status line reported the book complete with both metadata copies saved.
 - Children: 25 observed. 23 `ptts` children ran `runtime/phonon-cuda/ptts.exe` (priority BelowNormal, affinity masks 12, 48, 192, and 768), and 2 `ffmpeg` children ran the staged FFmpeg. No child ran the CPU component's `ptts.exe`.
 - Chunks and parts: 23 committed chunks, all provider `phonon` and container `wav`, 24 kHz mono, 1.52 to 4.72 s; 2 parts `000100.opus` and `000200.opus`; the app exited 0.
-- Limit: this proves a real synthesis executed on this 8.6 Ampere card and that the frozen plan selected cuda with the CUDA folder's own children. It is not a benchmark: no CPU-versus-GPU timing was taken, and the decision that needs one stays unmeasured ([#98][gpu-benchmark]). It is not a whole-book envelope: the committed book is a synthetic 123-word, two-chapter fixture yielding 23 short chunks. It does not cover a pre-Ampere or a second Ampere card, so the 8.9 path stays expected, not measured. An earlier run of the same command failed while finalizing with `Access to the path is denied.` before either metadata copy existed; the rerun recorded here exited 0, so that failure's cause is unmeasured and no repeatability claim is made.
+- Limit: this proves a real synthesis executed on this 8.6 Ampere card and that the frozen plan selected cuda with the CUDA folder's own children. It is not a benchmark: the CPU-versus-CUDA timing this decision needs is the synthesis benchmark entry below ([#98][gpu-benchmark]). It is not a whole-book envelope: the committed book is a synthetic 123-word, two-chapter fixture yielding 23 short chunks. It does not cover a pre-Ampere or a second Ampere card, so the 8.9 path stays expected, not measured. An earlier run of the same command failed while finalizing with `Access to the path is denied.` before either metadata copy existed; the rerun recorded here exited 0, so that failure's cause is unmeasured and no repeatability claim is made.
 
 ## OmniVoice CUDA worker runtime staged and measured (2026-10-31)
 
@@ -179,6 +179,77 @@ The ticket names an RTX 2060 SUPER with 8 GiB and driver 621.01 as the proving m
 - Two product corrections preceded the passing run: six catalog design strings used descriptors outside the runtime's instruct vocabulary (`warm tone`, `bright voice`, `mature voice`, `deep voice`) and were replaced with supported ones, and the checkpoint no longer requires a fallback row the cast's providers do not demand. The pinned catalog test and a new snapshot test cover both.
 - Method: the GPU, cast, identity, status, chunk and child figures are the run's own evidence steps; the peak VRAM and audio duration are the staged runtime's own JSON report; the publish figures are the publish log's records.
 - Limit: one synthetic two-chapter fixture book and one synthetic 313-character check chunk on one 8 GiB Ampere card. Not a benchmark and not a whole-book envelope. The 2060 SUPER named by the ticket stays unexercised, and the 22 sampled chunk rows are a sampling result, not a launch count.
+
+## Phonon CPU-versus-CUDA synthesis benchmark (2026-10-31, development host)
+
+Host: Windows 11 Enterprise 10.0.22631, AMD Ryzen 9 5900X (12 physical cores, 24 logical), NVIDIA GeForce RTX 3070 Ti with 8192 MiB, driver 621.01, compute capability 8.6, read by `nvidia-smi --query-gpu=name,driver_version,memory.total,compute_cap` (exit 0). CPU runs used the staged `.work/cache/vendor/cpu` tree: `ptts 0.5.0`, model directory `model/`, weights `model/model.q8.gguf`, `--quant q8_0`. CUDA runs used `.work/cache/vendor/cuda`: `ptts 0.6.0`, model directory `model/`, weights `model/model.safetensors`, no quantization flag. Voice `NbpkqMVS3CJeq2j8` exists in both catalogs. Concurrency was the number of live `ptts` children: 1 and 4. Every child received the app's own argument shape ([PhononCommandLine.cs:19](../../src/StoneText.App/Phonon/PhononCommandLine.cs)) with `--threads 2`.
+
+- Chapter and chunk set: chapter 1 of `tests/fixtures/epub/alice-tome1.epub`, document `OEBPS/Text/ch01.xhtml`, taken as the first XHTML document in the package's spine order (read from the OPF, not guessed from a file name). Its 11,319 scalars of plain text split at the app's 2,000-scalar limit by `Split` ([SynthesisChunk.cs:114](../../src/StoneText.App/Conversion/SynthesisChunk.cs): last sentence period before the limit, else last comma, else last space, else the hard limit, separator kept) into 7 chunks of 1835, 1892, 1873, 1932, 1685, 1337 and 765 characters. One list fed all four runs; `.work/scratch/bench98/chunks.json` holds the index, character count, first 40 characters and full text of every chunk.
+- Child shape exactly as the app plans it for `phonon.concurrency = 4` ([config.json:5](../../src/StoneText.App/config.json)): width `max(1, min(4, physical cores − 1)) = 4` ([ChildLaunchPlan.cs:77](../../src/StoneText.App/ProcessControl/ChildLaunchPlan.cs)), one child per chunk ([PhononChild.cs:11](../../src/StoneText.App/Phonon/PhononChild.cs)), masks {12, 48, 192, 768} taken round-robin over the cores after core 0 ([ChildLaunchPlan.cs:54](../../src/StoneText.App/ProcessControl/ChildLaunchPlan.cs)), two threads per child, priority `BelowNormal`. Width 1 used mask 12 for every chunk.
+
+### CPU, width 1 (one child at a time, mask 12, two threads)
+
+| chunk | chars | wall s | RTF | audio s | chars/s |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 1835 | 17.405 | 0.1767 | 97.76 | 105.43 |
+| 1 | 1892 | 18.594 | 0.1749 | 105.52 | 101.75 |
+| 2 | 1873 | 19.566 | 0.1733 | 112.16 | 95.73 |
+| 3 | 1932 | 17.933 | 0.1764 | 100.88 | 107.74 |
+| 4 | 1685 | 17.006 | 0.1778 | 94.96 | 99.09 |
+| 5 | 1337 | 13.059 | 0.1749 | 73.84 | 102.38 |
+| 6 | 765 | 6.847 | 0.1748 | 38.40 | 111.73 |
+
+### CPU, width 4 (masks 12, 48, 192, 768)
+
+| chunk | chars | wall s | RTF | audio s | chars/s |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 1835 | 25.276 | 0.2573 | 97.76 | 72.60 |
+| 1 | 1892 | 25.305 | 0.2229 | 105.52 | 74.77 |
+| 2 | 1873 | 25.308 | 0.2197 | 112.16 | 74.01 |
+| 3 | 1932 | 25.310 | 0.2257 | 100.88 | 76.33 |
+| 4 | 1685 | 19.315 | 0.2018 | 94.96 | 87.24 |
+| 5 | 1337 | 19.312 | 0.1966 | 73.84 | 69.23 |
+| 6 | 765 | 19.299 | 0.2076 | 38.40 | 39.64 |
+
+### CUDA, width 1 (one child at a time, mask 12, two threads)
+
+| chunk | chars | wall s | RTF | audio s | chars/s |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 1835 | 7.720 | 0.0743 | 97.68 | 237.70 |
+| 1 | 1892 | 8.563 | 0.0741 | 103.60 | 220.96 |
+| 2 | 1873 | 9.833 | 0.0743 | 112.00 | 190.48 |
+| 3 | 1932 | 8.539 | 0.0736 | 100.72 | 226.26 |
+| 4 | 1685 | 8.566 | 0.0765 | 94.72 | 196.71 |
+| 5 | 1337 | 6.134 | 0.0743 | 73.84 | 217.96 |
+| 6 | 765 | 3.685 | 0.0737 | 38.80 | 207.59 |
+
+### CUDA, width 4 (masks 12, 48, 192, 768)
+
+| chunk | chars | wall s | RTF | audio s | chars/s |
+|---:|---:|---:|---:|---:|---:|
+| 0 | 1835 | 32.309 | 0.3204 | 97.68 | 56.80 |
+| 1 | 1892 | 34.762 | 0.3228 | 103.60 | 54.43 |
+| 2 | 1873 | 37.228 | 0.3207 | 112.00 | 50.31 |
+| 3 | 1932 | 37.227 | 0.3303 | 100.72 | 51.90 |
+| 4 | 1685 | 19.619 | 0.2005 | 94.72 | 85.89 |
+| 5 | 1337 | 17.176 | 0.2160 | 73.84 | 77.84 |
+| 6 | 765 | 14.702 | 0.2532 | 38.80 | 52.03 |
+
+- Aggregate: whole-run wall time covers first launch to last exit, and the rate is the run's summed WAV duration over that wall time. The two runtimes agree on the text closely enough for the comparison: 623.52 s of audio from the CPU variant and 621.36 s from the CUDA variant over the same seven chunks.
+
+| configuration | run wall s | audio s | audio-s per wall-s | 20 h of audio (72,000 s) |
+|---|---:|---:|---:|---:|
+| CPU, width 1 | 110.47 | 623.52 | 5.644 | 12,757 s = 3.54 h |
+| CPU, width 4 | 44.66 | 623.52 | 13.962 | 5,157 s = 1.43 h |
+| CUDA, width 1 | 53.14 | 621.36 | 11.693 | 6,158 s = 1.71 h |
+| CUDA, width 4 | 51.98 | 621.36 | 11.954 | 6,023 s = 1.67 h |
+
+- Width buys CPU throughput and buys the GPU almost nothing: four CPU children are 2.47× one, while four CUDA children are 1.02× one, and each CUDA child's own RTF more than quadruples (0.074 → 0.320). The card serializes the children; the CPU does not.
+- Peak VRAM, CUDA width 1: 343.2 MiB over the run's own children (never more than one alive), with device-wide `memory.used` reaching 1,629 MiB against a 1,286 MiB pre-run baseline. Peak VRAM, CUDA width 4: 1,276.8 MiB summed across the four concurrent children (311.2–343.2 MiB each), device-wide 2,562 MiB against the same 1,286 MiB baseline. Both figures are dedicated GPU memory of this run's `ptts` children only, from `Get-Counter '\GPU Process Memory(*)\Dedicated Usage'` filtered to their pids, 43 and 42 samples per run; `nvidia-smi` reports `used_memory` as `[N/A]` for every compute app on this WDDM host, and this run's child pids did appear in `--query-compute-apps`.
+- Per-chunk non-generate time, launch to exit minus `ptts`'s own generate seconds, at width 1: 0.125–0.144 s CPU and 0.460–1.513 s CUDA. The CPU figure is the launch and file tail; the CUDA figure also contains this run's sampler latency, which is at most one sampling interval, so the smallest observed CUDA figure (0.46 s) is the closest reading of its context and model start. At width 4 the difference stops being startup at all: children queue behind siblings, and the last CPU chunk's 19.30 s wall contains 11.33 s in which `ptts` was not generating.
+- Not decided here: this section measures the four configurations only. The child-shape decision and the resident-shape question belong to the #98 decision record, not to this entry.
+- Method: `.work/scratch/bench98/phonon-bench98.ps1` (scratch, not committed) builds the chunk list once and runs one configuration per invocation; each invocation was launched from a hidden console under a 660 s launcher deadline, and every `ptts` child ran through `Invoke-TreeProcess` with a 600 s hard deadline ([ProcessRunner.ps1](../../build/core/ProcessRunner.ps1)). Priority and affinity were applied immediately after start and read back into each chunk record. Wall seconds are a `Stopwatch` around start to exit; audio seconds come from each WAV's own RIFF header and equal `ptts`'s `generated <x>s` on every chunk; RTF, generated and first-chunk milliseconds are `ptts`'s own log line. Host facts, versions, weights, chunk lengths and concurrency are in every `results/{cpu1,cpu4,cuda1,cuda4}.json`.
+- Limit: chapter 1 of one real fixture book, one voice, one language, one machine, one run per configuration. The chunk boundaries come from the split rule over the chapter's plain text, not from a frozen conversion snapshot, and a real conversion also breaks first at analysed dialogue and speaker boundaries, so a conversion's chunks are not these chunks. Priority and affinity are applied after start rather than through the app's suspended start with a read-back before the first instruction, and the masks are the plan's values applied by the benchmark, not read from a live plan. The CUDA wall times carry the memory sampler's cost: it runs in the same loop that waits for children and takes about 1.2 s per sample, so a CUDA chunk can be reported up to one interval late; against an earlier sampler-free pass of the same CUDA width-1 configuration (50.21 s wall, 12.375 audio-s per wall-s) the sampler added 2.93 s, about 0.42 s per chunk. The peak VRAM figures are sampled maxima at that same interval, not unsampled maxima. The CPU width-1 aggregate moved about 6% between passes on this desktop (6.01 and 5.64 audio-s per wall-s), so no repeatability claim is made. The two variants are also two releases — upstream `ptts 0.5.0` for CPU ([phonon-manifest.json:6](../../build/phonon-manifest.json)) and this repository's `ptts 0.6.0` CUDA build ([phonon-manifest.json:228](../../build/phonon-manifest.json)) — so the comparison spans versions as well as devices, and no pre-Ampere card was exercised.
 
 ## Never observed
 
