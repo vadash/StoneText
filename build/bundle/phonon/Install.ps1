@@ -13,8 +13,10 @@
     without network, and the downloads cache exists so a second publish avoids the wire.
 
     The pin is a list of components, each a whole staged folder with its own cache root under
-    $Vendor/<component id>; every tool, model file, catalog and voice tensor is walked per
-    component, so a component added to the pin is installed rather than silently skipped.
+    $Vendor/<component id>; every tool, library, model file, catalog and voice tensor is walked
+    per component, so a component added to the pin is installed rather than silently skipped.
+    Libraries land beside the tools because that is where the runtime loads them from, and they
+    are copied and asserted but never executed.
 #>
 
 <#
@@ -183,7 +185,7 @@ function Write-PhononCatalog {
 
 .OUTPUT
     An ordered record per component, in pin order: { id, root }, where root is $Vendor/<id> holding
-    every tool, model/, the catalog, and voices/.
+    every tool and library, model/, the catalog, and voices/.
 #>
 function Install-PhononBundle {
     param(
@@ -212,34 +214,35 @@ function Install-PhononBundle {
             -Sha256 ([string]$component.sha256) -Label "Phonon $label release archive $archiveName"
 
         $tools = @($component.tools)
-        $toolsPresent = $true
-        foreach ($tool in $tools) {
-            $toolPath = Join-Path $root ([string]$tool.name)
-            if (-not ((Test-Path -LiteralPath $toolPath -PathType Leaf) -and
-                    [long](Get-Item -LiteralPath $toolPath).Length -eq [long]$tool.bytes -and
-                    (Get-BuildSha256 $toolPath) -eq [string]$tool.sha256)) {
-                $toolsPresent = $false
+        $libraries = @($component.libraries)
+        $assetsPresent = $true
+        foreach ($asset in @($tools) + @($libraries)) {
+            $assetPath = Join-Path $root ([string]$asset.name)
+            if (-not ((Test-Path -LiteralPath $assetPath -PathType Leaf) -and
+                    [long](Get-Item -LiteralPath $assetPath).Length -eq [long]$asset.bytes -and
+                    (Get-BuildSha256 $assetPath) -eq [string]$asset.sha256)) {
+                $assetsPresent = $false
             }
         }
-        if (-not $toolsPresent) {
-            # One bad tool means the component's archive is extracted once, then every tool is
-            # copied and asserted, so a partially populated cache heals in one pass.
+        if (-not $assetsPresent) {
+            # One bad asset means the component's archive is extracted once, then every tool and
+            # library is copied and asserted, so a partially populated cache heals in one pass.
             $extract = Join-Path $root 'extract'
             if (Test-Path -LiteralPath $extract) { Remove-Item -LiteralPath $extract -Recurse -Force }
             New-Item -ItemType Directory -Force -Path $extract | Out-Null
             Expand-Archive -LiteralPath $archive -DestinationPath $extract -Force
-            foreach ($tool in $tools) {
-                # The release publishes its tools at the archive root; a nested layout is a named
-                # failure rather than a silent skip, so a changed archive shape cannot ship an
-                # empty stage.
-                $source = Join-Path (Join-Path $extract ([string]$component.archive_root)) ([string]$tool.name)
+            foreach ($asset in @($tools) + @($libraries)) {
+                # The release publishes its tools and libraries at the archive root; a nested
+                # layout is a named failure rather than a silent skip, so a changed archive shape
+                # cannot ship an empty stage.
+                $source = Join-Path (Join-Path $extract ([string]$component.archive_root)) ([string]$asset.name)
                 if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
                     throw "Pinned Phonon archive layout is unexpected for $label`: $source is missing after extraction."
                 }
-                $toolPath = Join-Path $root ([string]$tool.name)
-                Copy-Item -LiteralPath $source -Destination $toolPath -Force
-                Assert-PinnedPhononFile -Path $toolPath -Bytes ([long]$tool.bytes) `
-                    -Sha256 ([string]$tool.sha256) -Label "Staged Phonon $label tool $($tool.name)"
+                $assetPath = Join-Path $root ([string]$asset.name)
+                Copy-Item -LiteralPath $source -Destination $assetPath -Force
+                Assert-PinnedPhononFile -Path $assetPath -Bytes ([long]$asset.bytes) `
+                    -Sha256 ([string]$asset.sha256) -Label "Staged Phonon $label asset $($asset.name)"
             }
             Remove-Item -LiteralPath $extract -Recurse -Force
         }

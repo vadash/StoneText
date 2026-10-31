@@ -43,9 +43,10 @@ function Get-BundleFfmpegSection {
 }
 
 # The staged Phonon components the speech path shells out to: one section per pinned component,
-# each with its own tools, the model directory it loads and the catalog with the voice tensors
-# it names. Every record is read from the release's own bytes, so a stage that landed the wrong
-# file is recorded as the wrong file rather than as a pin the release never met.
+# each with its own tools and native libraries, the model directory it loads and the catalog
+# with the voice tensors it names. Every record is read from the release's own bytes, so a stage
+# that landed the wrong file is recorded as the wrong file rather than as a pin the release
+# never met.
 function Get-BundlePhononSection {
     param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] $PhononPin)
 
@@ -70,10 +71,30 @@ function Get-BundlePhononSection {
         if ($tools.Count -lt 1) { throw "phonon-manifest.json pins no tools for component '$id'." }
 
         $toolRecords = [System.Collections.Generic.List[object]]::new()
+        $toolNames = [System.Collections.Generic.List[string]]::new()
         foreach ($tool in $tools) {
             $name = [string]$tool.name
             $record = Get-BundleFileRecord -Release $Release -Relative "$directory/$name"
             $toolRecords.Add([ordered]@{
+                    name   = $name
+                    path   = $record.path
+                    bytes  = $record.bytes
+                    sha256 = $record.sha256
+                })
+            $toolNames.Add($name)
+        }
+
+        # A library shares the tools' folder but is never executed, so it gets its own recorded
+        # list and must not reuse a tool's name: one name in one folder is one file.
+        $libraryRecords = [System.Collections.Generic.List[object]]::new()
+        foreach ($library in @($component.libraries)) {
+            $name = [string]$library.name
+            if (-not $name) { throw "phonon-manifest.json lists a library with no name for component '$id'." }
+            if ($toolNames -contains $name) {
+                throw "phonon-manifest.json names both a tool and a library '$name' for component '$id'; they cannot share $directory/$name."
+            }
+            $record = Get-BundleFileRecord -Release $Release -Relative "$directory/$name"
+            $libraryRecords.Add([ordered]@{
                     name   = $name
                     path   = $record.path
                     bytes  = $record.bytes
@@ -108,6 +129,7 @@ function Get-BundlePhononSection {
                 reported_version = [string]$component.reported_version
                 directory        = $directory
                 tools            = @($toolRecords | Sort-Object -Property path)
+                libraries        = @($libraryRecords | Sort-Object -Property path)
                 model            = [ordered]@{
                     directory = $modelDirectory
                     files     = @($modelFiles | Sort-Object -Property path)

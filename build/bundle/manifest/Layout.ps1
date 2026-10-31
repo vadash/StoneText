@@ -14,7 +14,7 @@
 # element actually is, and Assert-BundleLayout walks the same table to re-check it, so the record
 # and the verifier can never describe two different layouts. Each entry is a release-relative
 # path and the kind the table requires there. The Phonon rows come from the pinned components:
-# one directory per staged component and one file per tool it carries.
+# one directory per staged component and one file per tool and per library it carries.
 function Get-BundleRequiredLayoutElements {
     param(
         [Parameter(Mandatory)] [AllowEmptyCollection()] [object[]]$PhononComponents
@@ -68,6 +68,11 @@ function Get-BundleRequiredLayoutElements {
         foreach ($tool in $tools) {
             $name = [string]$tool.name
             if (-not $name) { throw "the Phonon pin lists a tool with no name for component '$id'." }
+            $elements.Add(@{ path = "$directory/$name"; kind = 'file' })
+        }
+        foreach ($library in @($component.libraries)) {
+            $name = [string]$library.name
+            if (-not $name) { throw "the Phonon pin lists a library with no name for component '$id'." }
             $elements.Add(@{ path = "$directory/$name"; kind = 'file' })
         }
     }

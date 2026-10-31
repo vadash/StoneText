@@ -8,7 +8,8 @@
     Loaded last by build/bundle/BundleManifest.ps1, after every function it exercises. It writes the smallest
     release the layout table, the purity scan and every section accept, records it, re-verifies it, and
     then proves one named rejection per defect class: a flipped byte, a deleted pin, a wrong layout
-    kind, a deleted Phonon voice tensor and a deleted second-component tool. The RECORD rule adds
+    kind, a deleted Phonon voice tensor, a deleted second-component tool, a deleted Phonon library
+    and a library file no pin records. The RECORD rule adds
     four more: a wrong recorded size, a wrong recorded hash, an entry that escapes the packages root
     and an unsupported hash prefix. Those four are proven against Test-PackageRecordTree directly,
     because a mutated RECORD fails the manifest's own RECORD digest rule first. The bytecode-free
@@ -30,8 +31,9 @@ function New-BundleSelfTestRecordLine {
     Synthetic proof of the manifest, the RECORD rule and the staging bytecode scan: acceptance of a
     two-component Phonon stage, then one named rejection per defect class, namely a flipped byte, a
     deleted pin, a wrong layout kind, a deleted Phonon voice tensor, a deleted second-component tool,
-    a wrong RECORD size, a wrong RECORD hash, a RECORD entry that escapes the packages root, an
-    unsupported RECORD hash and a planted __pycache__/x.pyc.
+    a deleted Phonon library and a library file no pin records, a wrong RECORD size, a wrong RECORD
+    hash, a RECORD entry that escapes the packages root, an unsupported RECORD hash and a planted
+    __pycache__/x.pyc.
 #>
 function Invoke-BundleManifestSelfTest {
     param([Parameter(Mandatory)] [string]$TempDir)
@@ -76,11 +78,13 @@ function Invoke-BundleManifestSelfTest {
     New-FixtureFile 'StoneText.runtimeconfig.json' ('{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.13"}]}}')
     New-FixtureFile 'config.json' '{ "schema_version": 2, "data_root": "" }'
     New-FixtureFile 'models/huggingface/hub/models--fixture--bert/refs/main' 'abc123'
-    # The staged Phonon runtime: two components, each with its own tool, model file and a
-    # catalog naming its two tensors, so dropping any one of them is a visible failure.
-    foreach ($path in @('runtime/phonon/ptts.exe', 'runtime/phonon/model/model.q8.gguf',
+    # The staged Phonon runtime: two components, each with its own tool, native library, model
+    # file and a catalog naming its two tensors, so dropping any one of them is a visible failure.
+    foreach ($path in @('runtime/phonon/ptts.exe', 'runtime/phonon/ptts-common.dll',
+            'runtime/phonon/model/model.q8.gguf',
             'runtime/phonon/voices/fixture_a.safetensors', 'runtime/phonon/voices/fixture_b.safetensors',
-            'runtime/phonon-cuda/ptts-cuda.exe', 'runtime/phonon-cuda/model/model.f32.gguf',
+            'runtime/phonon-cuda/ptts-cuda.exe', 'runtime/phonon-cuda/ptts-cuda-common.dll',
+            'runtime/phonon-cuda/model/model.safetensors',
             'runtime/phonon-cuda/voices/fixture_c.safetensors', 'runtime/phonon-cuda/voices/fixture_d.safetensors')) {
         New-FixtureFile $path
     }
@@ -113,12 +117,13 @@ function Invoke-BundleManifestSelfTest {
         'ffmpeg-manifest.json' = @{ version = 'fixture'; staged_path = 'runtime/ffmpeg'; required_encoder = 'libopus'
             tools = @(@{ name = 'ffmpeg.exe' }, @{ name = 'ffprobe.exe' })
         }
-        'phonon-manifest.json' = @{ schema_version = 2
+        'phonon-manifest.json' = @{ schema_version = 3
             components                             = @(
                 @{ id = 'cpu'; version = 'fixture-0.0.0'; reported_version = 'ptts 0.0.0'; staged_path = 'runtime/phonon'
-                    tools   = @(@{ name = 'ptts.exe' })
-                    model   = @{ directory = 'model'; files = @(@{ name = 'model.q8.gguf' }) }
-                    catalog = @{ name = 'voices.jsonl'; directory = 'voices'
+                    tools     = @(@{ name = 'ptts.exe' })
+                    libraries = @(@{ name = 'ptts-common.dll' })
+                    model     = @{ directory = 'model'; files = @(@{ name = 'model.q8.gguf' }) }
+                    catalog   = @{ name = 'voices.jsonl'; directory = 'voices'
                         voices = @(
                             @{ voice_id = 'fixture_a'; filename = 'voices/fixture_a.safetensors' }
                             @{ voice_id = 'fixture_b'; filename = 'voices/fixture_b.safetensors' }
@@ -126,9 +131,10 @@ function Invoke-BundleManifestSelfTest {
                     }
                 }
                 @{ id = 'cuda'; version = 'fixture-0.0.0'; reported_version = 'ptts-cuda 0.0.0'; staged_path = 'runtime/phonon-cuda'
-                    tools   = @(@{ name = 'ptts-cuda.exe' })
-                    model   = @{ directory = 'model'; files = @(@{ name = 'model.f32.gguf' }) }
-                    catalog = @{ name = 'voices.jsonl'; directory = 'voices'
+                    tools     = @(@{ name = 'ptts-cuda.exe' })
+                    libraries = @(@{ name = 'ptts-cuda-common.dll' })
+                    model     = @{ directory = 'model'; files = @(@{ name = 'model.safetensors' }) }
+                    catalog   = @{ name = 'voices.jsonl'; directory = 'voices'
                         voices = @(
                             @{ voice_id = 'fixture_c'; filename = 'voices/fixture_c.safetensors' }
                             @{ voice_id = 'fixture_d'; filename = 'voices/fixture_d.safetensors' }
@@ -191,6 +197,9 @@ function Invoke-BundleManifestSelfTest {
     $voiceBytes = [System.IO.File]::ReadAllBytes($voiceFull)
     $cudaToolFull = Join-Path $release 'runtime/phonon-cuda/ptts-cuda.exe'
     $cudaToolBytes = [System.IO.File]::ReadAllBytes($cudaToolFull)
+    $libraryFull = Join-Path $release 'runtime/phonon/ptts-common.dll'
+    $libraryBytes = [System.IO.File]::ReadAllBytes($libraryFull)
+    $unpinnedFull = Join-Path $release 'runtime/phonon/unpinned.dll'
     $mutations = @(
         @{ name = 'flipped byte in a pinned file'; needles = @('sha256', $checkpoint)
             apply  = { $copy = [byte[]]$checkpointBytes.Clone(); $copy[0] = $copy[0] -bxor 0xFF; [System.IO.File]::WriteAllBytes($checkpointFull, $copy) }
@@ -211,6 +220,14 @@ function Invoke-BundleManifestSelfTest {
         @{ name = 'deleted second component tool'; needles = @('missing', 'ptts-cuda.exe')
             apply  = { Remove-Item -LiteralPath $cudaToolFull -Force }
             revert = { [System.IO.File]::WriteAllBytes($cudaToolFull, $cudaToolBytes) } 
+        }
+        @{ name = 'deleted Phonon library'; needles = @('missing', 'ptts-common.dll')
+            apply  = { Remove-Item -LiteralPath $libraryFull -Force }
+            revert = { [System.IO.File]::WriteAllBytes($libraryFull, $libraryBytes) } 
+        }
+        @{ name = 'unpinned Phonon library file'; needles = @('does not record', 'unpinned.dll')
+            apply  = { [System.IO.File]::WriteAllText($unpinnedFull, 'fixture', $utf8) }
+            revert = { Remove-Item -LiteralPath $unpinnedFull -Force } 
         }
         @{ name = 'SDK below the accepted floor'; needles = @('9.0.100', '10.0.303')
             apply  = { $document = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
@@ -270,6 +287,10 @@ function Invoke-BundleManifestSelfTest {
     $acceptedComponents = @($accepted.phonon.components)
     if ($acceptedComponents.Count -ne 2) {
         throw "bundle manifest self-test: acceptance recorded $($acceptedComponents.Count) Phonon components, expected 2."
+    }
+    $libraryCounts = @($acceptedComponents | ForEach-Object { @($_.libraries).Count })
+    if (@($libraryCounts | Where-Object { $_ -ne 1 }).Count -gt 0) {
+        throw "bundle manifest self-test: acceptance recorded $($libraryCounts -join ', ') libraries per Phonon component; each fixture component carries one."
     }
     Write-Host ("Bundle manifest self-test passed: acceptance of {0} Phonon components ({1}) + {2} manifest mutations rejected by name ({3})" -f `
             $acceptedComponents.Count, (($acceptedComponents | ForEach-Object { [string]$_.id }) -join ', '),

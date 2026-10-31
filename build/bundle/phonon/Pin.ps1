@@ -8,9 +8,11 @@
     and the value in the message, not as a cast error three steps later inside a download.
 
     The pin is a list of components. Each component owns its archive, its staged path, its tools,
-    its model set and its voice catalog, and a component is a whole staged folder. Staged paths
-    therefore may not nest: the staged tree walk in Assert-PhononStage judges one component's
-    folder against that component's names only.
+    its libraries, its model set and its voice catalog, and a component is a whole staged folder.
+    A staged path may nest inside another's, as the CUDA component does inside the CPU one: the
+    staged tree walk in Assert-PhononStage skips files under another component's strictly-nested
+    staged path, so a nested component never reads as an unpinned file in its parent. Two
+    components may not share one staged path exactly.
 
     A relative pin path is judged in both directions: an absolute path and any '..' segment are
     refusals, because every one of these values later joins a staging path.
@@ -166,7 +168,7 @@ function Assert-PhononRepository {
 
 <#
 .SYNOPSIS
-    Validates one component's archive, staged path, tools, model and catalog.
+    Validates one component's archive, staged path, tools, libraries, model and catalog.
 
 .PARAMETER ManifestPath
     The pin file, for the failure text.
@@ -185,7 +187,7 @@ function Assert-PhononComponent {
     )
 
     foreach ($field in @('version', 'url', 'sha256', 'bytes', 'archive_root', 'staged_path', 'tools',
-            'reported_version', 'model', 'catalog')) {
+            'libraries', 'reported_version', 'model', 'catalog')) {
         Assert-PhononField -ManifestPath $ManifestPath -Record $Component -Field $field -Label $Label
     }
     Assert-PhononSha256 -ManifestPath $ManifestPath -Label "$Label release archive" -Value ([string]$Component.sha256)
@@ -209,6 +211,23 @@ function Assert-PhononComponent {
         }
         Assert-PhononSha256 -ManifestPath $ManifestPath -Label "$Label tool '$name'" -Value ([string]$tool.sha256)
         Assert-PhononByteCount -ManifestPath $ManifestPath -Label "$Label tool '$name'" -Value $tool.bytes
+    }
+    $libraries = @($Component.libraries)
+    $libraryNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($library in $libraries) {
+        $name = [string]$library.name
+        if ($name -notmatch '^[A-Za-z0-9._-]+$') {
+            throw "Phonon manifest $ManifestPath carries an invalid library name '$name' for $Label."
+        }
+        if (-not $libraryNames.Add($name)) {
+            throw "Phonon manifest $ManifestPath pins the library '$name' twice for $Label."
+        }
+        # A library and a tool share the component's staged folder, so one name cannot be both.
+        if ($toolNames.Contains($name)) {
+            throw "Phonon manifest $ManifestPath names '$name' as both a tool and a library for $Label."
+        }
+        Assert-PhononSha256 -ManifestPath $ManifestPath -Label "$Label library '$name'" -Value ([string]$library.sha256)
+        Assert-PhononByteCount -ManifestPath $ManifestPath -Label "$Label library '$name'" -Value $library.bytes
     }
     if ([string]::IsNullOrWhiteSpace([string]$Component.reported_version)) {
         throw "Phonon manifest $ManifestPath carries an empty reported_version for $Label."
@@ -237,9 +256,12 @@ function Assert-PhononComponent {
         Assert-PhononByteCount -ManifestPath $ManifestPath -Label "$Label model file '$($file.name)'" -Value $file.bytes
         Assert-PhononSha256 -ManifestPath $ManifestPath -Label "$Label model file '$($file.name)'" -Value ([string]$file.sha256)
     }
-    # Only the quantized weights ship, so a second gguf means the pin names a different model.
-    if (@($modelNames | Where-Object { $_ -like '*.gguf' }).Count -ne 1) {
-        throw "Phonon manifest $ManifestPath must pin exactly one '*.gguf' model file for $Label."
+    # Exactly one weights file ships, named '*.gguf' or exactly 'model.safetensors'. Every other
+    # safetensors is a voice or tokenizer artifact, so it is not counted here.
+    $weights = @($modelNames | Where-Object { $_ -like '*.gguf' -or $_ -eq 'model.safetensors' })
+    if ($weights.Count -ne 1) {
+        throw ("Phonon manifest $ManifestPath must pin exactly one weights file " +
+            "('*.gguf' or 'model.safetensors') for $Label.")
     }
 
     foreach ($field in @('repository', 'revision', 'name', 'directory', 'source_bytes', 'source_sha256',
@@ -289,8 +311,8 @@ function Assert-PhononComponent {
 
 .OUTPUT
     The root pin record. Its .components array carries one validated component per staged folder,
-    each with id, version, url, sha256, bytes, archive_root, staged_path, tools, reported_version,
-    model, and catalog.
+    each with id, version, url, sha256, bytes, archive_root, staged_path, tools, libraries,
+    reported_version, model, and catalog.
 #>
 function Get-PhononPin {
     param([Parameter(Mandatory)] [string]$ManifestPath)
@@ -302,8 +324,8 @@ function Get-PhononPin {
     foreach ($field in @('schema_version', 'components')) {
         Assert-PhononField -ManifestPath $ManifestPath -Record $pin -Field $field
     }
-    if ($pin.schema_version -ne 2) {
-        throw "Phonon manifest $ManifestPath has schema_version '$($pin.schema_version)'; expected 2."
+    if ($pin.schema_version -ne 3) {
+        throw "Phonon manifest $ManifestPath has schema_version '$($pin.schema_version)'; expected 3."
     }
     $components = @($pin.components)
     if ($components.Count -eq 0) {
@@ -327,11 +349,6 @@ function Get-PhononPin {
         foreach ($entry in $stagedPaths) {
             if ([string]::Equals($entry.path, $staged, [System.StringComparison]::OrdinalIgnoreCase)) {
                 throw "Phonon manifest $ManifestPath pins the staged_path '$staged' for both component '$($entry.id)' and component '$id'."
-            }
-            # A nested staged path would put one component's files inside another's tree walk.
-            if ($staged.StartsWith($entry.path + '/', [System.StringComparison]::OrdinalIgnoreCase) -or
-                $entry.path.StartsWith($staged + '/', [System.StringComparison]::OrdinalIgnoreCase)) {
-                throw "Phonon manifest $ManifestPath nests component '$id' staged_path '$staged' with component '$($entry.id)' staged_path '$($entry.path)'."
             }
         }
         $stagedPaths.Add([pscustomobject]@{ id = $id; path = $staged })

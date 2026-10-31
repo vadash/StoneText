@@ -7,13 +7,17 @@
     Loaded third by build/bundle/PhononBundle.ps1, after the pin validators and the installer.
 
     Assert-PhononStage is the no-network half: it reads the pin, then proves each component's
-    staged tools, model directory, catalog and its tensors, and finally that each component's
-    staged tree carries nothing that component does not name. Every failure names the component
-    and the file, so a drifted stage cannot pass as a byte-count change in some other section.
+    staged tools, libraries, model directory, catalog and its tensors, and finally that each
+    component's staged tree carries nothing that component does not name. A component staged
+    inside another's folder is expected there, so the tree walk skips files under a strictly
+    nested staged path and the nested component's own walk proves them. Every failure names the
+    component and the file, so a drifted stage cannot pass as a byte-count change in some other
+    section.
 
     Publish-PhononStage is the network half: it installs into the vendor tree, stages a
     deterministic copy of every component under the release, and then runs the same no-network
-    assertions plus one execution of every staged tool per component.
+    assertions plus one execution of every staged tool per component. Libraries are copied and
+    recorded but never executed.
 #>
 
 <#
@@ -178,6 +182,10 @@ function Assert-PhononStage {
             Assert-PinnedPhononFile -Path (Join-Path $staged ([string]$tool.name)) -Bytes ([long]$tool.bytes) `
                 -Sha256 ([string]$tool.sha256) -Label "Staged Phonon $label tool $($tool.name)"
         }
+        foreach ($library in @($component.libraries)) {
+            Assert-PinnedPhononFile -Path (Join-Path $staged ([string]$library.name)) -Bytes ([long]$library.bytes) `
+                -Sha256 ([string]$library.sha256) -Label "Staged Phonon $label library $($library.name)"
+        }
 
         $modelDir = Join-PhononRelativePath -Directory $staged -Name ([string]$component.model.directory)
         if (-not (Test-Path -LiteralPath $modelDir -PathType Container)) {
@@ -208,10 +216,20 @@ function Assert-PhononStage {
         }
 
         # The tree walk is the rule that catches a file in a directory the pin never mentions,
-        # which the per-directory set checks above cannot see. It is per component because a
-        # component is a whole staged folder and component paths never nest.
+        # which the per-directory set checks above cannot see. A component may stage inside
+        # another's folder, so files under a strictly nested staged path belong to that nested
+        # component and its own walk proves them.
+        $ownPath = (([string]$component.staged_path) -replace '\\', '/').TrimEnd('/')
+        $nestedPrefixes = @()
+        foreach ($other in @($pin.components)) {
+            $otherPath = (([string]$other.staged_path) -replace '\\', '/').TrimEnd('/')
+            if ($otherPath.StartsWith($ownPath + '/', [System.StringComparison]::OrdinalIgnoreCase)) {
+                $nestedPrefixes += $otherPath.Substring($ownPath.Length).TrimStart('/') + '/'
+            }
+        }
         $expected = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
         foreach ($tool in @($component.tools)) { $expected.Add([string]$tool.name) | Out-Null }
+        foreach ($library in @($component.libraries)) { $expected.Add([string]$library.name) | Out-Null }
         foreach ($name in $pinnedModel) { $expected.Add([string]$component.model.directory + '/' + $name) | Out-Null }
         $expected.Add([string]$component.catalog.name) | Out-Null
         foreach ($name in $pinnedVoices) {
@@ -220,7 +238,15 @@ function Assert-PhononStage {
         $prefix = [System.IO.Path]::GetFullPath($staged).TrimEnd('\') + '\'
         foreach ($file in @(Get-ChildItem -LiteralPath $staged -Recurse -File)) {
             $relative = $file.FullName.Substring($prefix.Length) -replace '\\', '/'
-            if (-not $expected.Contains($relative)) {
+            if ($expected.Contains($relative)) { continue }
+            $nested = $false
+            foreach ($nestedPrefix in $nestedPrefixes) {
+                if ($relative.StartsWith($nestedPrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+                    $nested = $true
+                    break
+                }
+            }
+            if (-not $nested) {
                 throw "Staged Phonon $label directory carries an unpinned file: $relative."
             }
         }
@@ -250,7 +276,8 @@ function Assert-PhononStage {
 
 .OUTPUT
     [ordered]@{ components = @(...) }: one record per component, in pin order, with id, version,
-    reported_version, directory, tools, model and catalog; every path is relative to the release.
+    reported_version, directory, tools, libraries, model and catalog; every path is relative to
+    the release.
 #>
 function Publish-PhononStage {
     param(
@@ -296,6 +323,19 @@ function Publish-PhononStage {
             }
         }
 
+        $libraryRecords = @()
+        foreach ($library in @($component.libraries)) {
+            $name = [string]$library.name
+            Copy-Item -LiteralPath (Join-Path $root $name) -Destination (Join-Path $staged $name) -Force
+            $stagedLibrary = Join-Path $staged $name
+            $libraryRecords += [ordered]@{
+                name   = $name
+                path   = $stagedPath + '/' + $name
+                bytes  = [long](Get-Item -LiteralPath $stagedLibrary).Length
+                sha256 = Get-BuildSha256 $stagedLibrary
+            }
+        }
+
         $modelDir = Join-PhononRelativePath -Directory $staged -Name ([string]$component.model.directory)
         New-Item -ItemType Directory -Force -Path $modelDir | Out-Null
         $modelDirFromVendor = Join-PhononRelativePath -Directory $root -Name ([string]$component.model.directory)
@@ -323,6 +363,7 @@ function Publish-PhononStage {
             reported_version = [string]$component.reported_version
             directory        = $stagedPath
             tools            = @($toolRecords)
+            libraries        = @($libraryRecords | Sort-Object -Property { $_.path })
             model            = [ordered]@{
                 directory = $stagedPath + '/' + [string]$component.model.directory
                 files     = @($modelFiles)

@@ -327,7 +327,7 @@ function Assert-BundleLayout {
     files, the .NET host files, both interpreters, the native DLLs, every vendored RECORD and the
     package trees they describe, the owned patch targets, the model checkpoints, the tokenizer
     snapshots, the spaCy pipeline and config, the FFmpeg pair, and every Phonon component with its
-    tools, model and voice catalog. The tree is additionally proven free of machine state (no pyvenv.cfg, no
+    tools, libraries, model and voice catalog. The tree is additionally proven free of machine state (no pyvenv.cfg, no
     site-packages, no __pycache__, no compiled bytecode, no undeclared .pth), free of ffplay.exe, and
     equal in size to a fresh walk.
 

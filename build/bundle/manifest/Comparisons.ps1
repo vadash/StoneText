@@ -171,9 +171,10 @@ function Assert-BundleFfmpeg {
     Assert-BundleSet -Label "FFmpeg directory $directory" -Recorded @($tools | ForEach-Object { [string]$_.name }) -OnDisk @($onDisk | Sort-Object)
 }
 
-# Every staged Phonon component re-hashed where it ships: each tool, every model file, the
-# catalog and each voice tensor it names, plus the directory sets and the exact path each tool
-# is recorded at. A component that lost a tool, a tensor, or gained a file fails here by name.
+# Every staged Phonon component re-hashed where it ships: each tool and library, every model file,
+# the catalog and each voice tensor it names, plus the directory sets and the exact path each
+# tool and library is recorded at. A component that lost a tool, a library, or gained a file
+# fails here by name.
 function Assert-BundlePhonon {
     param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] $Manifest)
 
@@ -220,6 +221,23 @@ function Assert-BundlePhonon {
             $toolNames.Add($name)
         }
 
+        # Libraries sit in the same folder as the tools but are never executed: each is a file
+        # record on disk, and its path is exactly the name the pin put there.
+        $libraryNames = [System.Collections.Generic.List[string]]::new()
+        foreach ($library in @($component.libraries)) {
+            $name = [string]$library.name
+            if ([string]::IsNullOrWhiteSpace($name)) { throw "$label records a library with no name." }
+            if ($toolNames -contains $name) {
+                throw "$label records $name as both a tool and a library; they cannot share $directory/$name."
+            }
+            $expectedPath = "$directory/$name"
+            if ([string]$library.path -ne $expectedPath) {
+                throw "$label records the library $name at $($library.path); the stage puts it at $expectedPath."
+            }
+            Assert-BundleFileRecord -Release $Release -Record $library -Label "$label library '$name'" | Out-Null
+            $libraryNames.Add($name)
+        }
+
         $model = $component.model
         if ($null -eq $model) { throw "$label records no model." }
         $modelDirectory = [string]$model.directory
@@ -255,10 +273,12 @@ function Assert-BundlePhonon {
                 ForEach-Object { $_.Name })
         Assert-BundleSet -Label "$label voices directory $voicesDirectory" -Recorded @($voiceNames) -OnDisk @($onDiskVoices | Sort-Object)
 
-        # The component directory itself carries only the tools and the catalog file: anything
-        # else is a file no pin lists, and a second tool that vanished is named here too.
+        # The component directory itself carries only the tools, the libraries and the catalog
+        # file: anything else is a file no pin lists, and a tool or library that vanished is
+        # named here too.
         $directFiles = [System.Collections.Generic.List[string]]::new()
         foreach ($name in $toolNames) { $directFiles.Add($name) }
+        foreach ($name in $libraryNames) { $directFiles.Add($name) }
         $directFiles.Add([System.IO.Path]::GetFileName([string]$catalog.path))
         $onDiskDirect = @(Get-ChildItem -LiteralPath (Get-BundleFullPath -Release $Release -Relative $directory) -File -Force |
                 ForEach-Object { $_.Name })

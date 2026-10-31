@@ -8,11 +8,16 @@
     downloads, the catalog sources, and every vendor cache entry a real install would fetch are
     all pre-seeded with bytes that match a synthesized pin.
 
-    It proves a two-component pin (cpu and cuda, two tools, two model sets, two catalogs with
-    distinct voices) installs into one vendor root per component, publishes into one staged
-    folder per component, records every component in the returned record, and that the installer
-    keeps the second component's tool in its own vendor root. It then plants a file nobody pinned
-    inside the second component's staged folder and proves Assert-PhononStage refuses it by name.
+    It proves a two-component pin (cpu and cuda, two tools, two libraries each, two model sets,
+    two catalogs with distinct voices) installs into one vendor root per component, publishes
+    into one staged folder per component, records every component with its libraries in the
+    returned record, and that the installer keeps the second component's tool in its own vendor
+    root. It then plants a file nobody pinned inside the second component's staged folder and
+    proves Assert-PhononStage refuses it by name, drops a staged library and proves the missing
+    file is refused by name, and names a library like a pinned tool to prove the pin refuses the
+    collision. Finally a second pin stages the same components at runtime/phonon and
+    runtime/phonon/cuda and proves the nested layout installs, publishes and verifies green
+    without the parent accusing the nested component's files.
 
     The tool bytes are the system curl.exe copied twice, so each tool is a real executable whose
     `--version` first line is the pinned reported_version; a missing curl.exe is a named
@@ -46,8 +51,8 @@ function New-PhononSelfTestPinFile {
     Builds one component fixture: its vendor cache, its archive and catalog source, and its pin.
 
 .PARAMETER Spec
-    The component parameters: id, staged path, tool name, model file, archive identity, catalog
-    file, pinned voice ids, and one unpinned catalog voice.
+    The component parameters: id, staged path, tool name, library names, model file, archive
+    identity, catalog file, pinned voice ids, and one unpinned catalog voice.
 
 .PARAMETER Root
     The fixture root.
@@ -82,6 +87,19 @@ function New-PhononSelfTestComponent {
         name   = [string]$Spec.tool
         sha256 = Get-BuildSha256 -Path $toolPath
         bytes  = [long](Get-Item -LiteralPath $toolPath).Length
+    }
+
+    # Libraries sit beside the tool in the vendor root; they are text bytes, never executed.
+    $libraries = @()
+    foreach ($libraryName in @($Spec.libraries)) {
+        $libraryPath = Join-Path $cacheRoot ([string]$libraryName)
+        $library = New-PhononSelfTestPinFile -Path $libraryPath `
+            -Text "fixture library payload for component $id`: $libraryName"
+        $libraries += [ordered]@{
+            name   = [string]$libraryName
+            sha256 = $library.sha256
+            bytes  = $library.bytes
+        }
     }
 
     $archive = New-PhononSelfTestPinFile -Path (Join-Path $downloads ([string]$Spec.archive)) `
@@ -120,6 +138,7 @@ function New-PhononSelfTestComponent {
         archive_root     = [string]$Spec.archiveRoot
         staged_path      = [string]$Spec.stagedPath
         tools            = @($tool)
+        libraries        = @($libraries)
         reported_version = $ReportedVersion
         model            = [ordered]@{
             repository = "fixture/model-$id"
@@ -144,7 +163,9 @@ function New-PhononSelfTestComponent {
 <#
 .SYNOPSIS
     Synthetic proof of the component bundle: a two-component fixture installs, publishes and
-    records, and an unpinned file in one component's staged folder is refused by name.
+    records with its libraries, an unpinned file and a missing staged library in one component's
+    staged folder are refused by name, a library named like a tool is refused, and a pin staging
+    one component inside the other's folder verifies green.
 
 .PARAMETER TempDir
     The build temp root; the fixture lives under $TempDir/phonon-bundle-selftest.
@@ -179,10 +200,12 @@ function Invoke-PhononBundleSelfTest {
     $revision = '0000000000000000000000000000000000000000'
     $specs = @(
         @{ id = 'cpu'; stagedPath = 'runtime/phonon'; tool = 'ptts.exe'; modelFile = 'model.q8.gguf'
+            libraries = @('ptts_cpu.dll', 'ptts_common.dll')
             archive = 'cpu-fixture.zip'; archiveRoot = 'cpu-root'; catalogName = 'voices-cpu.jsonl'
             voices = @('fixture_a', 'fixture_b'); unpinned = 'fixture_z'
         }
-        @{ id = 'cuda'; stagedPath = 'runtime/phonon-cuda'; tool = 'ptts-cuda.exe'; modelFile = 'model.f32.gguf'
+        @{ id = 'cuda'; stagedPath = 'runtime/phonon-cuda'; tool = 'ptts-cuda.exe'; modelFile = 'model.safetensors'
+            libraries = @('ptts_cuda.dll', 'ptts_common.dll')
             archive = 'cuda-fixture.zip'; archiveRoot = 'cuda-root'; catalogName = 'voices-cuda.jsonl'
             voices = @('fixture_c', 'fixture_d'); unpinned = 'fixture_y'
         }
@@ -192,7 +215,7 @@ function Invoke-PhononBundleSelfTest {
         $components += New-PhononSelfTestComponent -Spec $spec -Root $root -Curl $curl `
             -ReportedVersion $reported -Revision $revision
     }
-    $manifest = [ordered]@{ schema_version = 2; components = @($components) }
+    $manifest = [ordered]@{ schema_version = 3; components = @($components) }
     $manifestPath = Join-Path $root 'phonon-manifest.json'
     $manifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifestPath -Encoding utf8NoBOM
 
@@ -205,6 +228,12 @@ function Invoke-PhononBundleSelfTest {
         if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) {
             throw "Phonon bundle self-test: the installed vendor root for '$($spec.id)' is missing $tool."
         }
+        foreach ($libraryName in @($spec.libraries)) {
+            $library = Join-Path (Join-Path $vendor ([string]$spec.id)) ([string]$libraryName)
+            if (-not (Test-Path -LiteralPath $library -PathType Leaf)) {
+                throw "Phonon bundle self-test: the installed vendor root for '$($spec.id)' is missing $library."
+            }
+        }
     }
 
     $record = Publish-PhononStage -ManifestPath $manifestPath -Downloads $downloads -Vendor $vendor `
@@ -213,11 +242,41 @@ function Invoke-PhononBundleSelfTest {
     if ($records.Count -ne 2) {
         throw "Phonon bundle self-test: the publish record carries $($records.Count) components; expected 2."
     }
+    $specById = @{}
+    foreach ($spec in $specs) { $specById[[string]$spec.id] = $spec }
     foreach ($componentRecord in $records) {
+        $spec = $specById[[string]$componentRecord.id]
         foreach ($toolRecord in @($componentRecord.tools)) {
             $tool = Join-PhononRelativePath -Directory $release -Name ([string]$toolRecord.path)
             if (-not (Test-Path -LiteralPath $tool -PathType Leaf)) {
                 throw "Phonon bundle self-test: component '$($componentRecord.id)' did not stage tool '$($toolRecord.name)'."
+            }
+        }
+        $libraryRecords = @($componentRecord.libraries)
+        if ($libraryRecords.Count -ne @($spec.libraries).Count) {
+            throw ("Phonon bundle self-test: component '$($componentRecord.id)' recorded " +
+                "$($libraryRecords.Count) libraries; expected $(@($spec.libraries).Count).")
+        }
+        # The record is sorted by path, and every path is the staged path plus the library name.
+        $recordedPaths = @($libraryRecords | ForEach-Object { [string]$_.path })
+        if (($recordedPaths -join "`n") -ne ((@($recordedPaths | Sort-Object)) -join "`n")) {
+            throw "Phonon bundle self-test: component '$($componentRecord.id)' did not sort its libraries by path."
+        }
+        foreach ($libraryName in @($spec.libraries)) {
+            $expectedPath = [string]$componentRecord.directory + '/' + [string]$libraryName
+            $match = @($libraryRecords | Where-Object { [string]$_.name -eq [string]$libraryName })
+            if ($match.Count -ne 1) {
+                throw "Phonon bundle self-test: component '$($componentRecord.id)' did not record library '$libraryName'."
+            }
+            if ([string]$match[0].path -ne $expectedPath) {
+                throw "Phonon bundle self-test: component '$($componentRecord.id)' recorded library '$libraryName' at '$($match[0].path)'; expected '$expectedPath'."
+            }
+            if ([long]$match[0].bytes -le 0 -or [string]$match[0].sha256 -notmatch '^[0-9a-f]{64}$') {
+                throw "Phonon bundle self-test: component '$($componentRecord.id)' recorded an unverifiable library '$libraryName'."
+            }
+            $stagedLibrary = Join-PhononRelativePath -Directory $release -Name $expectedPath
+            if (-not (Test-Path -LiteralPath $stagedLibrary -PathType Leaf)) {
+                throw "Phonon bundle self-test: component '$($componentRecord.id)' did not stage library '$libraryName'."
             }
         }
         foreach ($relative in @($componentRecord.model.files)) {
@@ -265,6 +324,80 @@ function Invoke-PhononBundleSelfTest {
     }
     Assert-PhononStage -ManifestPath $manifestPath -Release $release | Out-Null
 
+    # A staged library the pin names must be present too. Removing one must be refused with that
+    # library's name, and restoring it from the verified vendor root must go green again.
+    $cpuRecord = @($records | Where-Object { [string]$_.id -eq 'cpu' })[0]
+    $victimRecord = @($cpuRecord.libraries)[0]
+    $victimName = [string]$victimRecord.name
+    $victim = Join-PhononRelativePath -Directory $release -Name ([string]$victimRecord.path)
+    Remove-Item -LiteralPath $victim -Force
+    $message = ''
+    try { Assert-PhononStage -ManifestPath $manifestPath -Release $release | Out-Null } catch { $message = [string]$_.Exception.Message }
+    if (-not $message) {
+        throw "Phonon bundle self-test: a missing staged library was accepted."
+    }
+    if (($message -replace '\\', '/') -notmatch [regex]::Escape($victimName)) {
+        throw "Phonon bundle self-test: the missing library was refused for the wrong reason: $message"
+    }
+    Copy-Item -LiteralPath (Join-Path (Join-Path $vendor 'cpu') $victimName) -Destination $victim -Force
+    Assert-PhononStage -ManifestPath $manifestPath -Release $release | Out-Null
+
+    # A library and a tool share the component's staged folder, so a pin that names one file as
+    # both must be refused with that name rather than installing two assets to one path.
+    $collision = $manifest | ConvertTo-Json -Depth 10 | ConvertFrom-Json
+    $cpuPin = @($collision.components | Where-Object { [string]$_.id -eq 'cpu' })[0]
+    $collisionName = [string]$specs[0].tool
+    $cpuPin.libraries[0].name = $collisionName
+    $collisionPath = Join-Path $root 'phonon-manifest-collision.json'
+    $collision | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $collisionPath -Encoding utf8NoBOM
+    $message = ''
+    try { Get-PhononPin -ManifestPath $collisionPath | Out-Null } catch { $message = [string]$_.Exception.Message }
+    if (-not $message) {
+        throw "Phonon bundle self-test: a library named like a pinned tool was accepted."
+    }
+    if ($message -notmatch [regex]::Escape($collisionName) -or $message -notmatch 'both a tool and a library') {
+        throw "Phonon bundle self-test: the library/tool collision was refused for the wrong reason: $message"
+    }
+
+    # A staged path may nest inside another's. The same two components staged at
+    # runtime/phonon and runtime/phonon/cuda must install, publish and verify green, which only
+    # holds if the parent's tree walk skips the nested component's files.
+    $nestedSpecs = @()
+    foreach ($spec in $specs) {
+        $nested = @{}
+        foreach ($key in $spec.Keys) { $nested[$key] = $spec[$key] }
+        if ([string]$spec.id -eq 'cuda') {
+            $nested['stagedPath'] = 'runtime/phonon/cuda'
+        } else {
+            $nested['stagedPath'] = 'runtime/phonon'
+        }
+        $nestedSpecs += $nested
+    }
+    $nestedComponents = @()
+    foreach ($spec in $nestedSpecs) {
+        $nestedComponents += New-PhononSelfTestComponent -Spec $spec -Root $root -Curl $curl `
+            -ReportedVersion $reported -Revision $revision
+    }
+    $nestedManifest = [ordered]@{ schema_version = 3; components = @($nestedComponents) }
+    $nestedManifestPath = Join-Path $root 'phonon-manifest-nested.json'
+    $nestedManifest | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $nestedManifestPath -Encoding utf8NoBOM
+    $releaseNested = Join-Path $root 'release-nested'
+    New-Item -ItemType Directory -Force -Path $releaseNested | Out-Null
+    $nestedRecord = Publish-PhononStage -ManifestPath $nestedManifestPath -Downloads $downloads `
+        -Vendor $vendor -Release $releaseNested -TempDir $scratch
+    if (@($nestedRecord.components).Count -ne 2) {
+        throw "Phonon bundle self-test: the nested publish record carries $(@($nestedRecord.components).Count) components; expected 2."
+    }
+    $nestedStaged = Join-PhononRelativePath -Directory $releaseNested -Name 'runtime/phonon/cuda'
+    if (-not (Test-Path -LiteralPath $nestedStaged -PathType Container)) {
+        throw "Phonon bundle self-test: the nested component did not stage under runtime/phonon/cuda."
+    }
+    $nestedDirs = @(Assert-PhononStage -ManifestPath $nestedManifestPath -Release $releaseNested)
+    if ($nestedDirs.Count -ne 2) {
+        throw "Phonon bundle self-test: the nested stage verifier returned $($nestedDirs.Count) staged directories; expected 2."
+    }
+
     Write-Host ("phonon bundle self-test passed: components cpu, cuda; tools ptts.exe, ptts-cuda.exe; " +
-        "unlisted file 'stray-fixture.bin' rejected by name.")
+        "libraries staged and recorded; unlisted file 'stray-fixture.bin' and missing library " +
+        "'$victimName' rejected by name; library/tool collision refused; nested staging verified.")
 }

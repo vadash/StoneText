@@ -11,13 +11,18 @@
     <release>/runtime.
 
     The pin is a list of components; each component is a whole staged folder owning its tools,
-    model set and voice catalog. The staged shape of one component is the contract the bundle
-    manifest records:
+    libraries, model set and voice catalog. The staged shape of one component is the contract the
+    bundle manifest records:
 
       <staged_path>/<tool name>
+      <staged_path>/<library name>
       <staged_path>/model/<pinned model files>
       <staged_path>/<catalog name>
       <staged_path>/voices/<voice_id>.safetensors
+
+    A component may be staged inside another's folder — the CUDA runtime lives under the CPU
+    component's path — and the stage verifier skips files under a strictly nested staged path so
+    neither component reads as an unpinned file in the other.
 
     The upstream catalog lists every voice the provider publishes; the shipped catalog keeps only
     the pinned voices, in source order, so its byte count and hash are pin values too. A catalog
@@ -52,5 +57,6 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'phonon
 #               Install-PhononBundle over one vendor root per component
 # Verify.ps1    Assert-PhononCatalog, the version-line and tool-run proofs, the no-network
 #               Assert-PhononStage over every component, and Publish-PhononStage
-# SelfTest.ps1  the two-component synthetic proof of install, publish, record and the unpinned-file
-#               refusal
+# SelfTest.ps1  the two-component synthetic proof of install, publish, library record, the
+#               unpinned-file and missing-library refusals, the tool/library name collision, and
+#               nested staging
