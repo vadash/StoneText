@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using Microsoft.Win32.SafeHandles;
 using StoneText.App.ProcessControl;
 using StoneText.App.Tests.Infrastructure;
@@ -40,6 +41,99 @@ public sealed class OmniVoiceWorkerTests
         Assert.Contains("2.8.0+cu128", output, StringComparison.Ordinal);
         // A CUDA-only provider must never present a CPU device or a CPU fallback as its outcome.
         Assert.DoesNotContain("cpu", output, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void Resident_worker_answers_two_invalid_requests_and_stays_alive()
+    {
+        string bundle = Path.Combine(WorkPaths.ScratchRoot, "worker-bundle");
+        string python = Path.Combine(bundle, "runtime", "omnivoice", "python.exe");
+        string worker = Path.Combine(bundle, "workers", "omnivoice", "worker.py");
+        if (!File.Exists(python) || !File.Exists(worker))
+        {
+            throw new InvalidOperationException(
+                $"The vendored OmniVoice runtime is not staged: {python} or {worker} is missing. "
+                + "Run pwsh build/Invoke-Build.ps1 -WorkerManifest once to acquire the pinned CUDA assets into .work/scratch.");
+        }
+
+        string caseDirectory = WorkPaths.NewCaseDirectory("omnivoice-resident");
+        (string first, bool aliveAfterFirst, string second, bool aliveAfterSecond) =
+            RunTwoInvalidRequests(python, worker, caseDirectory);
+
+        using var firstEvent = JsonDocument.Parse(first);
+        Assert.Equal("error", firstEvent.RootElement.GetProperty("event").GetString());
+        Assert.Equal("invalid_request", firstEvent.RootElement.GetProperty("category").GetString());
+        Assert.Equal("invalid-1", firstEvent.RootElement.GetProperty("id").GetString());
+        Assert.Contains("text", firstEvent.RootElement.GetProperty("message").GetString()!, StringComparison.Ordinal);
+        Assert.True(aliveAfterFirst, "the resident worker must stay alive after an invalid request");
+
+        using var secondEvent = JsonDocument.Parse(second);
+        Assert.Equal("error", secondEvent.RootElement.GetProperty("event").GetString());
+        Assert.Equal("invalid_request", secondEvent.RootElement.GetProperty("category").GetString());
+        Assert.Equal("invalid-2", secondEvent.RootElement.GetProperty("id").GetString());
+        Assert.True(aliveAfterSecond, "the resident worker must survive both invalid requests");
+    }
+
+    private static (string First, bool AliveAfterFirst, string Second, bool AliveAfterSecond) RunTwoInvalidRequests(
+        string python, string worker, string workingDirectory)
+    {
+        using var job = JobObject.CreateKillOnClose();
+        WinProcess.StartedChild child = WinProcess.StartSuspended(
+            python,
+            $"-B \"{worker}\"",
+            workingDirectory,
+            WinProcess.MergedEnvironment(new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["CUDA_VISIBLE_DEVICES"] = "-1",
+            }),
+            ChildLaunchAttributes.Normal,
+            out WinProcess.ISuspendedChildResumer resume);
+        using (child)
+        {
+            try
+            {
+                job.Assign(child.ProcessHandle);
+                resume.Resume();
+            }
+            finally
+            {
+                resume.Dispose();
+            }
+            using var stdout = new StreamReader(
+                new FileStream(new SafeFileHandle(child.StdoutReadHandle, ownsHandle: false), FileAccess.Read, 4096, isAsync: false),
+                Encoding.UTF8, detectEncodingFromByteOrderMarks: false, bufferSize: 4096);
+            Assert.Contains("\"event\": \"started\"", ReadLine(stdout, "the started handshake"), StringComparison.Ordinal);
+
+            child.WriteStdinLine(Request("invalid-1", workingDirectory));
+            string first = ReadLine(stdout, "the first invalid-request answer");
+            bool aliveAfterFirst = !child.WaitForExit(0);
+
+            child.WriteStdinLine(Request("invalid-2", workingDirectory));
+            string second = ReadLine(stdout, "the second invalid-request answer");
+            bool aliveAfterSecond = !child.WaitForExit(0);
+            return (first, aliveAfterFirst, second, aliveAfterSecond);
+        }
+    }
+
+    private static string Request(string id, string workingDirectory) =>
+        JsonSerializer.Serialize(new Dictionary<string, object?>
+        {
+            ["protocol"] = 1,
+            ["id"] = id,
+            ["op"] = "synthesize",
+            ["voice"] = "en-female",
+            ["text"] = "",
+            ["instruct"] = "calm narration",
+            ["dest"] = Path.Combine(workingDirectory, $"{id}.wav"),
+        });
+
+    private static string ReadLine(StreamReader reader, string what)
+    {
+        Task<string?> pending = reader.ReadLineAsync();
+        if (!pending.Wait(60_000))
+            throw new InvalidOperationException($"the worker did not answer {what} within 60s");
+        return pending.GetAwaiter().GetResult()
+            ?? throw new InvalidOperationException($"the worker closed stdout before {what}");
     }
 
     private static (string Output, int ExitCode) RunSelfCheck(string python, string worker, string workingDirectory)
