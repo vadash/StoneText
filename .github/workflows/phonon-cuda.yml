@@ -67,6 +67,10 @@ jobs:
           # kernels' C++17 constructs (inline variables, one-argument static_assert). Upstream's
           # source is not patched; the compiler dialect is a build setting.
           NVCC_APPEND_FLAGS: '--std=c++17'
+          # cudarc 0.19.9 asks `nvcc --version` which toolkit it is building against, and PATH may
+          # still answer with an older toolkit the image ships. This value is the same 12.9 the
+          # step above installs, stated once so the bindings cannot follow a different nvcc.
+          CUDARC_CUDA_VERSION: '12090'
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not $env:CUDA_PATH) { throw 'CUDA_PATH is not set; the toolkit install did not complete.' }
@@ -81,6 +85,8 @@ jobs:
           Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
           if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw 'the MSVC dev shell did not put cl.exe on PATH.' }
           Write-Host "CUDA toolkit: $env:CUDA_PATH"
+          & (Join-Path $env:CUDA_PATH 'bin/nvcc.exe') --version | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "the installed toolkit's nvcc failed to report its version." }
           cargo build --release --locked -p ptts --features cli,cuda
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $exe = Join-Path (Get-Location) 'target/release/ptts.exe'
