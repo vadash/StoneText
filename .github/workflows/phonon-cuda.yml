@@ -22,7 +22,7 @@ env:
   ARCHIVE_ROOT: ptts-0.6.0-cuda-sm75-x86_64-pc-windows-msvc
   UPSTREAM_COMMIT: 95bf24d1ca5e94f0f62abe588b1ccb6f093bcc9c
   UPSTREAM_TAG: v0.6.0
-  CUDA_VERSION: 12.6.3
+  CUDA_VERSION: 12.9.2
   COMPUTE_CAPABILITY: '75'
   MODEL_REPOSITORY: gradium/phonon-31m-en
   MODEL_REVISION: 92741c5b07d085ff840e26fea8ce43110b87852f
@@ -46,13 +46,15 @@ jobs:
           path: xn-ptts
           persist-credentials: false
 
-      # Pinned by version tag; the local method installs the whole 12.6.3 toolkit, because the
-      # CUDA feature needs nvcc as well as the runtime DLLs the archive ships.
-      - name: Install CUDA 12.6.3
+      # Pinned by version tag; the local method installs the whole 12.9.2 toolkit, because the
+      # CUDA feature needs nvcc as well as the runtime DLLs the archive ships. 12.9 is the floor:
+      # cudarc 0.19.9's cublasLt bindings carry the fp8 scale-mode attributes only from cuda-12080
+      # up, and cudarc picks that feature from the installed nvcc's own version.
+      - name: Install CUDA 12.9.2
         id: cuda-toolkit
         uses: Jimver/cuda-toolkit@v0.2.36
         with:
-          cuda: '12.6.3'
+          cuda: '12.9.2'
           method: local
 
       - name: Build ptts with the CUDA feature
