@@ -204,7 +204,8 @@ function New-PhononCudaComponent {
 
 <#
 .SYNOPSIS
-    Appends the cuda component to the pin and re-validates the written file.
+    Records the cuda component in the pin: replaces the pinned one, or appends it, then
+    re-validates the written file.
 
 .PARAMETER ManifestPath
     Path to build/phonon-manifest.json.
@@ -213,10 +214,12 @@ function New-PhononCudaComponent {
     The composed cuda component.
 
 .DESCRIPTION
-    A pin is written once per archive, so an already pinned cuda component is refused rather than
-    replaced: a rerun must fail on the release tag it cannot overwrite. The written file is read
-    back through Get-PhononPin, the one validator, and restored as it was when that validation
-    rejects it.
+    A pin holds exactly one cuda component, so recording a second archive replaces the existing
+    component in the same position instead of adding a duplicate. A repin follows a new immutable
+    release tag, which is what refuses a rerun: the workflow fails on a tag it has already spent
+    before it builds anything, so the component written here always describes a distinct archive.
+    The written file is read back through Get-PhononPin, the one validator, and restored as it was
+    when that validation rejects it.
 #>
 function Add-PhononCudaComponent {
     param(
@@ -229,17 +232,29 @@ function Add-PhononCudaComponent {
     }
     $pin = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
     if ([string]$pin.schema_version -ne '3') {
-        throw "Phonon manifest $ManifestPath has schema_version '$($pin.schema_version)'; the cuda component is appended to schema 3."
+        throw "Phonon manifest $ManifestPath has schema_version '$($pin.schema_version)'; the cuda component is recorded in schema 3."
     }
+    $components = [System.Collections.Generic.List[object]]::new()
+    $replaced = $false
     foreach ($existing in @($pin.components)) {
-        if ([string]$existing.id -eq 'cuda') {
-            throw "Phonon manifest $ManifestPath already pins component 'cuda'; a release pin is appended once."
+        if ([string]$existing.id -ne 'cuda') {
+            $components.Add($existing)
+            continue
         }
+        # Two cuda entries would make the pin ambiguous; the pin carries one archive per mode.
+        if ($replaced) {
+            throw "Phonon manifest $ManifestPath pins component 'cuda' twice; exactly one is recorded."
+        }
+        $components.Add($Component)
+        $replaced = $true
+    }
+    if (-not $replaced) {
+        $components.Add($Component)
     }
 
     $document = [ordered]@{
         schema_version = [int]$pin.schema_version
-        components     = @(@($pin.components) + $Component)
+        components     = @($components)
     }
     # LF and no mark, like every other committed record: the pin is compared against the index.
     $json = ($document | ConvertTo-Json -Depth 100) -replace "`r`n", "`n"

@@ -43,8 +43,8 @@
 
 .EXAMPLE
     pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/phonon-cuda/New-PhononCudaPin.ps1 `
-        -Archive .\ptts.zip -ArchiveRoot ptts-0.6.0-cuda-sm75-x86_64-pc-windows-msvc `
-        -Url https://github.com/vadash/StoneText/releases/download/phonon-cuda-0.6.0-r1/ptts-0.6.0-cuda-sm75-x86_64-pc-windows-msvc.zip `
+        -Archive .\ptts.zip -ArchiveRoot ptts-0.6.0-cuda-sm80-x86_64-pc-windows-msvc `
+        -Url https://github.com/vadash/StoneText/releases/download/phonon-cuda-0.6.0-r2/ptts-0.6.0-cuda-sm80-x86_64-pc-windows-msvc.zip `
         -ModelBytes 102823920 -ModelSha256 8a04cf833cfe69b67c2ec968b2d31244655b9accc84ade9c0ebcc176f2074607
 #>
 [CmdletBinding()]

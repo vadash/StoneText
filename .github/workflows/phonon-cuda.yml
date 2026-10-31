@@ -18,12 +18,15 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  TAG: phonon-cuda-0.6.0-r1
-  ARCHIVE_ROOT: ptts-0.6.0-cuda-sm75-x86_64-pc-windows-msvc
+  TAG: phonon-cuda-0.6.0-r2
+  ARCHIVE_ROOT: ptts-0.6.0-cuda-sm80-x86_64-pc-windows-msvc
   UPSTREAM_COMMIT: 95bf24d1ca5e94f0f62abe588b1ccb6f093bcc9c
   UPSTREAM_TAG: v0.6.0
   CUDA_VERSION: 12.9.2
-  COMPUTE_CAPABILITY: '75'
+  # 8.0 is the lowest architecture whose PTX carries the bf16 kernels `ptts` always loads: xn
+  # guards every one of them with `__CUDA_ARCH__ >= 800`, so an sm_75 build ships no bf16 kernel
+  # and fails on the first synthesis op. Forward-compatible JIT runs 8.0 PTX on 8.6 and 8.9.
+  COMPUTE_CAPABILITY: '80'
   MODEL_REPOSITORY: gradium/phonon-31m-en
   MODEL_REVISION: 92741c5b07d085ff840e26fea8ce43110b87852f
 
@@ -90,7 +93,8 @@ jobs:
         working-directory: xn-ptts
         shell: pwsh
         env:
-          CUDA_COMPUTE_CAP: '75'
+          # One value: the capability the release notes record is the one nvcc compiles for.
+          CUDA_COMPUTE_CAP: ${{ env.COMPUTE_CAPABILITY }}
           # Upstream's Windows flags, plus a delay load for the driver: cudarc links the CUDA
           # driver API, and nvcuda.dll ships with the display driver rather than the toolkit. A
           # static import would make `--version` unstartable on any machine without a driver,
@@ -110,6 +114,8 @@ jobs:
           if (-not $env:CUDA_PATH) { throw 'CUDA_PATH is not set; the toolkit install did not complete.' }
           if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw 'cl.exe is not on PATH; the dev-shell step did not run.' }
           Write-Host "CUDA toolkit: $env:CUDA_PATH"
+          if (-not $env:CUDA_COMPUTE_CAP) { throw 'CUDA_COMPUTE_CAP is empty; nvcc would fall back to the toolkit default.' }
+          Write-Host "Targeted compute capability: $env:CUDA_COMPUTE_CAP"
           & (Join-Path $env:CUDA_PATH 'bin/nvcc.exe') --version | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "the installed toolkit's nvcc failed to report its version." }
           cargo build --release --locked -p ptts --features cli,cuda

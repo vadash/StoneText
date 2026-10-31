@@ -106,7 +106,7 @@ The retry and fallback facts a provider declares about itself: whether its failu
 Reads every held provider's catalog on its own. An unavailable provider contributes nothing and reports its reason; a provider whose read fails is reported and keeps only its own previous rows and revision, while every other provider's fresh rows land. The published catalog is the held providers' concatenation.
 
 **Device mode**:
-The one Phonon runtime variant the selected `phonon.device` chooses: a staged folder, executable, weights, quantization, and device that only ship together, so `cuda` never pairs with CPU-quantized weights. The synthesis identity records the variant's device and runtime revision in each participating provider's section, and a conversion frozen on one device is never resumed on another.
+The one Phonon runtime variant the selected `phonon.device` chooses: a staged folder, executable, weights, quantization, and device that only ship together, so `cuda` never pairs with CPU-quantized weights. The synthesis identity records the variant's device and runtime revision in each participating provider's section, and a conversion frozen on one device is never resumed on another. The `cuda` variant requires a compute capability 8.0 or newer card: the backend loads bf16 weights unconditionally and the kernels compiled into the staged component cover bf16 only from Ampere, so a pre-Ampere card fails at the first synthesis op and is left with the `cpu` variant. That requirement is a property of the device mode, not a probe — availability stays an asset check.
 _Avoid_: GPU mode, accelerator
 
 **Native audio**:

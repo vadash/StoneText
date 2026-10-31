@@ -8,12 +8,13 @@
     compiled artifact: a cpu component, a flat archive root holding ptts.exe and two DLLs, and a
     safetensors weights record stand in for what the workflow measures.
 
-    It proves the composed component validates through Get-PhononPin once appended to a schema 3
+    It proves the composed component validates through Get-PhononPin once recorded in a schema 3
     pin, that the cuda component keeps the cpu catalog byte-for-byte, carries both libraries with
     the archive's own hashes, pins exactly one weights file, and clones the model repository and
-    revision. It then proves each refusal names its defect: a missing tool, a tool set that does
-    not match the archive, a non-DLL library, a library colliding with the tool, a second weights
-    file, an empty library set, and a pin that already carries the component.
+    revision. It also proves a repin of a second archive replaces the cuda component in place
+    instead of adding a second one, and that each refusal names its defect: a missing tool, a tool
+    set that does not match the archive, a non-DLL library, a library colliding with the tool, a
+    second weights file, and an empty library set.
 #>
 
 <#
@@ -95,7 +96,7 @@ function Invoke-PhononCudaPinSelfTest {
     New-Item -ItemType Directory -Force -Path $root | Out-Null
 
     $revision = '0000000000000000000000000000000000000000'
-    $archiveRootName = 'ptts-0.6.0-cuda-sm75-x86_64-pc-windows-msvc'
+    $archiveRootName = 'ptts-0.6.0-cuda-sm80-x86_64-pc-windows-msvc'
     $archive = [ordered]@{
         sha256           = ('c' * 64)
         bytes            = 987654L
@@ -283,12 +284,38 @@ function Invoke-PhononCudaPinSelfTest {
         New-PhononCudaComponent -CpuComponent $cpu -Archive $archive -Tools $records.tools `
             -Libraries @() -ModelFile $modelFile | Out-Null
     }
-    Assert-PhononCudaRefusal -Label 'a pin that already carries the cuda component' `
-        -Expected "already pins component 'cuda'" -Subject 'cuda' -Action {
-        Add-PhononCudaComponent -ManifestPath $pinPath -Component $component
+    # A repin follows a new immutable release tag, so it replaces the component the pin already
+    # carries instead of adding a second archive. The cpu component keeps its position and bytes.
+    $cpuBefore = $cpuPin | ConvertTo-Json -Depth 20 -Compress
+    $repinArchive = [ordered]@{
+        sha256           = ('9' * 64)
+        bytes            = 1234567L
+        archive_root     = $archiveRootName
+        url              = "https://example.invalid/$archiveRootName-r2.zip"
+        version          = '0.6.0'
+        reported_version = 'ptts 0.6.0'
+    }
+    $repinned = New-PhononCudaComponent -CpuComponent $cpu -Archive $repinArchive -Tools $records.tools `
+        -Libraries $records.libraries -ModelFile $modelFile
+    Add-PhononCudaComponent -ManifestPath $pinPath -Component $repinned
+    $pin = Get-PhononPin -ManifestPath $pinPath
+    $components = @($pin.components)
+    if ($components.Count -ne 2) {
+        throw "Phonon cuda self-test: the repinned pin carries $($components.Count) components; expected 2."
+    }
+    if ([string]$components[0].id -ne 'cpu' -or [string]$components[1].id -ne 'cuda') {
+        throw "Phonon cuda self-test: the repin reordered the pin as '$(@($components | ForEach-Object { $_.id }) -join ', ')'."
+    }
+    $cuda = $components[1]
+    if ($cuda.url -ne $repinArchive.url -or [long]$cuda.bytes -ne $repinArchive.bytes -or
+        $cuda.sha256 -ne $repinArchive.sha256) {
+        throw "Phonon cuda self-test: the repin left the cuda component at '$($cuda.url)'; the second archive was not recorded."
+    }
+    if (($components[0] | ConvertTo-Json -Depth 20 -Compress) -ne $cpuBefore) {
+        throw 'Phonon cuda self-test: the repin changed the cpu component.'
     }
 
     Write-Host ("phonon cuda pin self-test passed: component 'cuda' staged at runtime/phonon-cuda; " +
         "libraries cublas64_12.dll, cudart64_12.dll; weights model.safetensors; " +
-        'seven refusals named their defect.')
+        'six refusals named their defect and a repin replaced the component in place.')
 }
