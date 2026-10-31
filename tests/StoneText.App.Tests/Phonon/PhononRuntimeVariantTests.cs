@@ -1,3 +1,4 @@
+using System.Text.Json;
 using StoneText.App.Persistence;
 using StoneText.App.Phonon;
 using StoneText.App.Tests.Infrastructure;
@@ -64,16 +65,14 @@ public sealed class PhononRuntimeVariantTests
     [Fact]
     public void The_cuda_variant_needs_the_runtime_libraries_the_pinned_component_stages()
     {
-        string[] expected =
-        [
-            "cublas64_12.dll",
-            "cublasLt64_12.dll",
-            "cudart64_12.dll",
-            "curand64_10.dll",
-            "nvrtc-builtins64_129.dll",
-            "nvrtc64_120_0.alt.dll",
-            "nvrtc64_120_0.dll",
-        ];
+        // The pin owns the list, so a toolkit bump that changes it fails here instead of leaving
+        // the provider reporting available with a library the release no longer stages.
+        string manifestPath = Path.Combine(WorkPaths.RepoRoot, "build", "phonon-manifest.json");
+        using JsonDocument manifest = JsonDocument.Parse(File.ReadAllText(manifestPath));
+        JsonElement cuda = manifest.RootElement.GetProperty("components").EnumerateArray()
+            .Single(component => component.GetProperty("id").GetString() == "cuda");
+        string[] expected = [.. cuda.GetProperty("libraries").EnumerateArray()
+            .Select(library => library.GetProperty("name").GetString()!)];
 
         PhononRuntimeVariant variant = PhononRuntimeVariant.ForDevice(
             PhononDevice.Cuda, WorkPaths.NewCaseDirectory("phonon-variant-cuda-libraries"));
