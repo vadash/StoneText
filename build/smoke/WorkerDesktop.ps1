@@ -38,7 +38,7 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
 #                    Wait-ReviewRows
 # Close.ps1          Request-AppClose, Close-AppWindow, Find-ElementById, Wait-ElementById
 # Casting.ps1        Invoke-ButtonById, Get-CastingRowIds, Get-PhononFallbackVoiceId,
-#                    Wait-CastingRows, Get-RoleRowIds,
+#                    Get-DesignedVoiceId, Wait-CastingRows, Get-RoleRowIds,
 #                    Get-RoleRowState, Wait-RoleAssignment, Select-RoleRow, Wait-PickerTitle,
 #                    Get-CastingRowState, Invoke-CastingRowSelect, Invoke-ReservedRowSelect,
 #                    Set-FilterToggle, Read-ReadinessText, Open-CastingModal,

@@ -216,6 +216,55 @@ public sealed class SnapshotCheckpointTests
     }
 
     [Fact]
+    public async Task A_cast_that_requires_no_fallback_voices_freezes_without_fallback_rows()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-snapshot-no-fallback");
+        // The offline provider declares that a cast using it requires no fallback voices, so the
+        // two reserved rows may stay empty and the checkpoint must still freeze.
+        var provider = new ScriptedProvider(
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Female),
+                (ReadyBook.TomVoice, VoiceGender.Male)),
+            ScriptedProvider.WavWriting(ConversionTestSupport.WavFrames(2), 2),
+            ScriptedProviderDescriptions.Wav);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory, provider, assignVoices: false,
+            voiceProvider: ScriptedProviderDescriptions.WavProviderId);
+        BookWorkflow workflow = ready.Workflow;
+        foreach (CastRole role in workflow.ReadSnapshot().Cast.Roles
+            .Where(role => role.Kind is not (CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale)))
+        {
+            string voiceId = role.Kind switch
+            {
+                CastRoleKind.Narrator => ReadyBook.NarratorVoice,
+                CastRoleKind.UnknownSpeaker => ReadyBook.UnknownVoice,
+                _ => ReadyBook.TomVoice,
+            };
+            workflow.AssignVoice(
+                role, new VoiceReference(ScriptedProviderDescriptions.WavProviderId, voiceId));
+        }
+        Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
+        Assert.Empty(workflow.ReadSnapshot().Cast.Readiness.Problems);
+
+        using var retained = new WorkTreeCapture(
+            ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));
+        await workflow.StartConversionAsync(CancellationToken.None, retained.AtFinalized);
+
+        byte[] snapshot = File.ReadAllBytes(ConversionWorkTree.Open(retained.CopyRoot).Snapshot);
+        using JsonDocument document = JsonDocument.Parse(snapshot);
+        JsonElement[] assignments = Array(document.RootElement, "assignments");
+        Assert.Equal(
+            ["narrator", "unknown-speaker", "1"],
+            assignments.Select(row => row.GetProperty("role").GetString()!).ToArray());
+        Assert.All(assignments, row =>
+        {
+            Assert.Equal(JsonValueKind.Null, row.GetProperty("fallback_provider").ValueKind);
+            Assert.Equal(JsonValueKind.Null, row.GetProperty("fallback_voice_id").ValueKind);
+        });
+    }
+
+    [Fact]
     public async Task A_book_without_analysis_is_refused_before_any_work()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("conversion-unanalyzed");

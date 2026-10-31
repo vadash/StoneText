@@ -71,13 +71,13 @@ public sealed class OmniVoiceCatalogTests
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["stone-elowen"] = "female, low pitch, british accent",
-                ["stone-maren"] = "female, warm tone, american accent",
-                ["stone-iris"] = "female, bright voice, british accent",
-                ["stone-tamsin"] = "female, mature voice, american accent",
+                ["stone-maren"] = "female, moderate pitch, american accent",
+                ["stone-iris"] = "female, high pitch, british accent",
+                ["stone-tamsin"] = "female, young adult, american accent",
                 ["stone-edmund"] = "male, low pitch, british accent",
-                ["stone-callum"] = "male, deep voice, american accent",
-                ["stone-jasper"] = "male, warm tone, british accent",
-                ["stone-silas"] = "male, mature voice, american accent",
+                ["stone-callum"] = "male, very low pitch, american accent",
+                ["stone-jasper"] = "male, moderate pitch, british accent",
+                ["stone-silas"] = "male, middle-aged, american accent",
             },
             rows.ToDictionary(row => row.VoiceId, row => row.Design, StringComparer.Ordinal));
         // A display name is our metadata and never restates the design string.

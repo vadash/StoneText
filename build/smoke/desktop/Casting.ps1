@@ -73,6 +73,34 @@ function Get-PhononFallbackVoiceId {
     throw "the staged Phonon catalogue holds no usable English $Gender voice$forLocale."
 }
 
+# The OmniVoice designed voices come from the pinned catalog the staged app itself reads: the
+# first English row of the wanted gender and, when the caller names one, the wanted locale, in
+# catalog order. The row's design string is the provider fact synthesis sends; the scenario only
+# names the id, so the app's own catalog reader stays the source of what the row says.
+function Get-DesignedVoiceId {
+    param(
+        [Parameter(Mandatory)] [string]$AppDir,
+        [Parameter(Mandatory)] [ValidateSet('female', 'male')] [string]$Gender,
+        [string]$Locale = '',
+        [string[]]$Exclude = @()
+    )
+    $catalogPath = Join-Path $AppDir 'workers/omnivoice/catalog.jsonl'
+    if (-not (Test-Path -LiteralPath $catalogPath)) { throw "the staged OmniVoice catalog is missing: $catalogPath" }
+    foreach ($line in [System.IO.File]::ReadAllLines($catalogPath, [System.Text.Encoding]::UTF8)) {
+        if ([string]::IsNullOrWhiteSpace($line)) { continue }
+        $row = $line | ConvertFrom-Json
+        if ([string]$row.language -ne 'en') { continue }
+        if ([string]$row.gender -ne $Gender) { continue }
+        if ($Locale -and [string]$row.locale -ne $Locale) { continue }
+        $voiceId = [string]$row.voice_id
+        if ([string]::IsNullOrEmpty($voiceId)) { continue }
+        if (@($Exclude) -contains $voiceId) { continue }
+        return $voiceId
+    }
+    $forLocale = if ($Locale) { " for locale '$Locale'" } else { '' }
+    throw "the staged OmniVoice catalog holds no usable English $Gender voice$forLocale."
+}
+
 # Settles when the sorted row set is identical across two reads and satisfies the
 # membership predicate; every read re-walks because filter toggles rebuild rows.
 function Wait-CastingRows {

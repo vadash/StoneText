@@ -64,7 +64,14 @@ internal sealed record ConversionSnapshot(
         var assignments = new List<SnapshotAssignment>(roles.Count);
         foreach (CastRole role in roles)
         {
-            CastAssignment held = assignment(role)
+            CastAssignment? heldAssignment = assignment(role);
+            // A fallback row is a reserved voice, not a speaker: readiness demands it only when
+            // a participating provider requires fallback voices, and an unassigned one is not
+            // frozen at all. Every speaking role must still hold a voice, which readiness
+            // already guarantees.
+            if (heldAssignment is null && VoiceAssignability.IsFallbackRole(role))
+                continue;
+            CastAssignment held = heldAssignment
                 ?? throw new ConversionFailedException(
                     ConversionStage.Checkpoint,
                     $"The conversion cannot freeze while {role.DisplayName} has no voice assigned.");

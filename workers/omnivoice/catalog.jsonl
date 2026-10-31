@@ -1,8 +1,8 @@
 {"voice_id":"stone-elowen","name":"Elowen","gender":"female","locale":"en-gb","language":"en","design":"female, low pitch, british accent"}
-{"voice_id":"stone-maren","name":"Maren","gender":"female","locale":"en-us","language":"en","design":"female, warm tone, american accent"}
-{"voice_id":"stone-iris","name":"Iris","gender":"female","locale":"en-gb","language":"en","design":"female, bright voice, british accent"}
-{"voice_id":"stone-tamsin","name":"Tamsin","gender":"female","locale":"en-us","language":"en","design":"female, mature voice, american accent"}
+{"voice_id":"stone-maren","name":"Maren","gender":"female","locale":"en-us","language":"en","design":"female, moderate pitch, american accent"}
+{"voice_id":"stone-iris","name":"Iris","gender":"female","locale":"en-gb","language":"en","design":"female, high pitch, british accent"}
+{"voice_id":"stone-tamsin","name":"Tamsin","gender":"female","locale":"en-us","language":"en","design":"female, young adult, american accent"}
 {"voice_id":"stone-edmund","name":"Edmund","gender":"male","locale":"en-gb","language":"en","design":"male, low pitch, british accent"}
-{"voice_id":"stone-callum","name":"Callum","gender":"male","locale":"en-us","language":"en","design":"male, deep voice, american accent"}
-{"voice_id":"stone-jasper","name":"Jasper","gender":"male","locale":"en-gb","language":"en","design":"male, warm tone, british accent"}
-{"voice_id":"stone-silas","name":"Silas","gender":"male","locale":"en-us","language":"en","design":"male, mature voice, american accent"}
+{"voice_id":"stone-callum","name":"Callum","gender":"male","locale":"en-us","language":"en","design":"male, very low pitch, american accent"}
+{"voice_id":"stone-jasper","name":"Jasper","gender":"male","locale":"en-gb","language":"en","design":"male, moderate pitch, british accent"}
+{"voice_id":"stone-silas","name":"Silas","gender":"male","locale":"en-us","language":"en","design":"male, middle-aged, american accent"}

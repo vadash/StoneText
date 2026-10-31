@@ -180,7 +180,7 @@ function Get-SmokeChildObservation {
     param(
         [Parameter(Mandatory)] [string]$AppDir,
         [Parameter(Mandatory)] [hashtable]$Seen,
-        [Parameter(Mandatory)] [string[]]$PhononToolNames
+        [Parameter(Mandatory)] [AllowEmptyCollection()] [string[]]$PhononToolNames
     )
     $prefix = $AppDir.TrimEnd('\').ToLowerInvariant()
     $processNames = @($PhononToolNames) + @('ffmpeg', 'python')

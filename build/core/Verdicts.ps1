@@ -86,13 +86,13 @@
 
       - CudaFloor: LIVE recording, captured from a passing run in this environment
         (`-Scenario CudaFloor`, 2026-10-31): a 7.5 card reports the CUDA provider unavailable naming 8.0; the CPU mode converts the book.
+      - OmniVoiceSynthesis: LIVE recording (`-Scenario OmniVoiceSynthesis`, 2026-10-31): the
+        exact scenario-OmniVoiceSynthesis.json that run wrote; one resident CUDA worker served the
+        designed-voice cast with empty fallback rows and committed native WAV.
 
-    The remaining four records carry no Sample or Mutation because no live recording exists
-    here: BookAnalysis, AnalysisAssets and AnalysisInterrupt each need a publish tree plus a
-    minutes-scale real BookNLP analysis, and EdgePreview additionally needs a reachable live
-    Edge TTS service and an audio render device. They still run live when those prerequisites
-    exist. Recording one means running the scenario for real, committing the report that run
-    wrote, and adding its Sample and Mutation to the record.
+    The remaining four records carry no Sample or Mutation because no live recording exists here:
+    BookAnalysis, AnalysisAssets, AnalysisInterrupt and EdgePreview need a publish tree and a real
+    BookNLP analysis (EdgePreview also a live service and audio device); recording one is that pair.
 
     Verdict functions live under build/verdicts, one family per file; this loader
     dot-sources every *.ps1 there (sorted by name), so a desktop-free machine can load

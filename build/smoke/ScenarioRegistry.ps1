@@ -44,6 +44,7 @@ $script:ScenarioFiles = @(
     'MixedProviders.ps1'
     'CudaFloor.ps1'
     'CudaSynthesis.ps1'
+    'OmniVoiceSynthesis.ps1'
 )
 
 function Get-SmokeRecordValue {

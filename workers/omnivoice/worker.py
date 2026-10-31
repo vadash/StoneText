@@ -13,10 +13,13 @@ reserved VRAM.
 Heavy imports happen after the "started" event so the application always gets a timely protocol
 handshake.
 
-Usage: python worker.py [--self-check]
+Usage: python worker.py [--self-check | --synth-check --instruct <string> --text-file <path> --out <wav>]
 """
 
+import argparse
+import json
 import os
+import subprocess
 import sys
 import wave
 
@@ -130,6 +133,58 @@ def peak_vram_gib(torch):
     return 0.0
 
 
+def driver_version():
+    """The driver version nvidia-smi reports, bounded to 10 seconds; empty when unavailable."""
+    try:
+        completed = subprocess.run(
+            ["nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    for line in completed.stdout.splitlines():
+        if line.strip():
+            return line.strip()
+    return ""
+
+
+def synth_check(arguments):
+    """Synthesizes one chunk through the resident path and prints one JSON report.
+
+    The CUDA gate and the one-time model load are the resident ones, and the WAV comes from the
+    same writer, so the report describes the runtime the application serves chunks with.
+    """
+    with open(arguments.text_file, "r", encoding="utf-8") as handle:
+        text = handle.read()
+    probed = probe_cuda()
+    state = runtime()
+    pcm = render(state, text, arguments.instruct)
+    frames, framerate = write_wav(arguments.out, pcm)
+    report = {
+        "torch": probed["torch"],
+        "torchaudio": probed["torchaudio"],
+        "device": probed["device"],
+        "capability": probed["capability"],
+        "driver": driver_version(),
+        "peak_vram_gib": peak_vram_gib(state.torch),
+        "audio_seconds": frames / framerate,
+        "sample_rate_hz": framerate,
+        "channels": 1,
+        "wav": arguments.out,
+    }
+    print(json.dumps(report))
+
+
+def synth_check_arguments(argv):
+    parser = argparse.ArgumentParser(prog="worker.py --synth-check")
+    parser.add_argument("--instruct", required=True, help="the catalog row's design string")
+    parser.add_argument("--text-file", required=True, help="UTF-8 file holding the chunk text")
+    parser.add_argument("--out", required=True, help="destination WAV path")
+    return parser.parse_args(argv)
+
+
 def discard(path):
     try:
         if os.path.exists(path):
@@ -146,6 +201,24 @@ def invalid_request_field(request):
     if not os.path.isabs(request["dest"]):
         return "dest must be an absolute path"
     return None
+
+
+def render(state, text, instruct):
+    """Generates the one chunk this worker serves and returns its int16 PCM bytes."""
+    audio = state.model.generate(text=text, instruct=instruct)
+    samples = state.numpy.asarray(audio, dtype=state.numpy.float32).reshape(-1)
+    samples = state.numpy.clip(samples, -1.0, 1.0)
+    return (samples * 32767.0).astype(state.numpy.int16).tobytes()
+
+
+def write_wav(path, pcm):
+    """Writes the provider's one native format and returns its frame count and frame rate."""
+    with wave.open(path, "wb") as output:
+        output.setnchannels(1)
+        output.setsampwidth(2)
+        output.setframerate(SAMPLE_RATE)
+        output.writeframes(pcm)
+        return output.getnframes(), output.getframerate()
 
 
 def synthesize(protocol_stream, request):
@@ -170,10 +243,7 @@ def synthesize(protocol_stream, request):
         return
 
     try:
-        audio = state.model.generate(text=request["text"], instruct=request["instruct"])
-        samples = state.numpy.asarray(audio, dtype=state.numpy.float32).reshape(-1)
-        samples = state.numpy.clip(samples, -1.0, 1.0)
-        pcm = (samples * 32767.0).astype(state.numpy.int16).tobytes()
+        pcm = render(state, request["text"], request["instruct"])
     except Exception as error:
         empty_cache()
         protocol_stream.send("error", correlation_id, category="synthesis", message=str(error))
@@ -181,13 +251,7 @@ def synthesize(protocol_stream, request):
 
     dest = request["dest"]
     try:
-        with wave.open(dest, "wb") as output:
-            output.setnchannels(1)
-            output.setsampwidth(2)
-            output.setframerate(SAMPLE_RATE)
-            output.writeframes(pcm)
-            frames = output.getnframes()
-            framerate = output.getframerate()
+        frames, framerate = write_wav(dest, pcm)
     except OSError as error:
         # Never leave a half-written WAV behind for the application to mistake for a result.
         discard(dest)
@@ -225,6 +289,21 @@ if __name__ == "__main__":
             self_check()
         except CudaUnavailable as unavailable:
             print("omnivoice worker self-check failed: %s" % unavailable, file=sys.stderr)
+            sys.exit(1)
+        sys.exit(0)
+    if "--synth-check" in sys.argv:
+        # One chunk on stdout, nothing else: the smoke parses the report as the runtime's own
+        # measurement of this machine.
+        arguments = synth_check_arguments(
+            [argument for argument in sys.argv[1:] if argument != "--synth-check"]
+        )
+        try:
+            synth_check(arguments)
+        except CudaUnavailable as unavailable:
+            print("omnivoice worker synth-check failed: %s" % unavailable, file=sys.stderr)
+            sys.exit(1)
+        except Exception as error:
+            print("omnivoice worker synth-check failed: %s" % error, file=sys.stderr)
             sys.exit(1)
         sys.exit(0)
     # The protocol stream must pin the ORIGINAL stdout descriptor before the redirect: once
