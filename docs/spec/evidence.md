@@ -112,6 +112,19 @@ The graph shape the app encodes one chapter part with: one normalize link per me
 - Limit: the live Edge service was not exercised in either casting run, exactly as the Casting entry above records. These samples prove the surface and the recorded cast, never the service.
 - Not observed: a Phonon voice preview through the preview player. No desktop preview of Phonon audio was exercised, so preview across the two containers stays unproven here.
 
+## Phonon CUDA component, r2 (2026-10-31, run 10)
+
+`Phonon CUDA` run 41192851668 (`workflow_dispatch` on `main` at `9d924fb`) published `phonon-cuda-0.6.0-r2` and committed the pin as `57d7be1`. Upstream `gradium-ai/xn-ptts` at `95bf24d1ca5e94f0f62abe588b1ccb6f093bcc9c` (v0.6.0), toolkit CUDA 12.9.2, targeted compute capability 80 (printed by the build step; the release notes and the pin carry the same values).
+
+- Archive `ptts-0.6.0-cuda-sm80-x86_64-pc-windows-msvc.zip`: 710,132,227 bytes, sha256 `fdb090996ec09809d839987ef1b6ceae8987ba91771e61c174d3747b4b95326f`.
+- Files: `cublas64_12.dll` 102,518,272; `cublasLt64_12.dll` 668,673,536; `cudart64_12.dll` 583,680; `curand64_10.dll` 79,197,696; `nvrtc-builtins64_129.dll` 7,217,664; `nvrtc64_120_0.alt.dll` 89,899,520; `nvrtc64_120_0.dll` 89,832,960; `ptts.exe` 25,144,320, sha256 `490894bbff68775d4068875f1f6fa8eb736ad48a9bdc66f4724aea67e9581c69`.
+- The seven DLLs are byte-identical to `-r1`; only the executable changed, which is why the repin's tool record changed and its library records did not.
+- `ptts.exe --version` printed `ptts 0.6.0`, both in the publication gate and from the staged `runtime/phonon-cuda`.
+- The staged executable carries ten `sm_80` architecture markers and no `sm_75` or `compute_75` marker, so the bf16 kernels are in the artifact rather than only in the build target.
+- `build/Invoke-Checks.ps1 -Mode Publish` exit 0 in 397 s: it downloaded the r2 archive through the release REST endpoint, staged both components, wrote `bundle-manifest.json` (22,985 files, 4,383,808,630 bytes; two Phonon components, 50 voices, 125 pinned paths) and re-verified every section.
+- `-r1` is unchanged: 710,126,099 bytes, sha256 `4e9cf2737e5e31613b0f72d6fc60caedd3bb9f54337d7ce757b233191eb01df8`.
+- Limit: no GPU executed the archive. No Ampere card exists on this machine, so the bf16 path is proven present in the binary and the build target, never by a synthesis run; the RTX 2060 SUPER still cannot run it by design. Execution on 8.6 and 8.9 through forward-compatible PTX JIT is expected, not measured.
+
 ## Never observed
 
 Never publishable as proven: the pinned Python patch at runtime; clean-Windows execution of any kind; big-model RAM and time at whole-book scale; clean-Windows WPF playback; strict-checkpoint big-model loading; live Edge synthesis through the casting screen; a Phonon voice preview through the desktop player; cast persistence across restart ([#9][recovery]); and every row of [acceptance.md](acceptance.md) as a whole scenario.
