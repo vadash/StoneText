@@ -226,16 +226,16 @@
     {
       "id": "cuda",
       "version": "0.6.0",
-      "url": "https://github.com/vadash/StoneText/releases/download/phonon-cuda-0.6.0-r1/ptts-0.6.0-cuda-sm75-x86_64-pc-windows-msvc.zip",
-      "sha256": "4e9cf2737e5e31613b0f72d6fc60caedd3bb9f54337d7ce757b233191eb01df8",
-      "bytes": 710126099,
-      "archive_root": "ptts-0.6.0-cuda-sm75-x86_64-pc-windows-msvc",
+      "url": "https://github.com/vadash/StoneText/releases/download/phonon-cuda-0.6.0-r2/ptts-0.6.0-cuda-sm80-x86_64-pc-windows-msvc.zip",
+      "sha256": "fdb090996ec09809d839987ef1b6ceae8987ba91771e61c174d3747b4b95326f",
+      "bytes": 710132227,
+      "archive_root": "ptts-0.6.0-cuda-sm80-x86_64-pc-windows-msvc",
       "staged_path": "runtime/phonon-cuda",
       "tools": [
         {
           "name": "ptts.exe",
-          "sha256": "da38b263274322a405824575289c907f1779708de239e0c38ba9645e969936e6",
-          "bytes": 24901120
+          "sha256": "490894bbff68775d4068875f1f6fa8eb736ad48a9bdc66f4724aea67e9581c69",
+          "bytes": 25144320
         }
       ],
       "libraries": [
