@@ -24,7 +24,7 @@ Every run finishes inside 10 minutes wall clock; aim for 5. Keep only the most i
 
 ## Verification
 
-Run `build/Invoke-Checks.ps1 -Mode Verify` before calling work done; add `-Slow` when you changed process lifetime, worker bootstrap, or worker-runtime launch code. Tests alone do not prove a UI surface — a claim about the app is earned by a smoke run. Details: [build](docs/agents/build.md), [tests](docs/agents/tests.md), [smoke](docs/agents/smoke.md).
+Run `build/Invoke-Checks.ps1 -Mode Verify` before calling work done; add `-Slow` when you changed process lifetime, worker bootstrap, or worker-runtime launch code. Tests alone do not prove a UI surface — a claim about the app, provider availability and the selected device mode included, is earned by a smoke run. Details: [build](docs/agents/build.md), [tests](docs/agents/tests.md), [smoke](docs/agents/smoke.md).
 
 A pre-commit hook exists and runs on every commit once `build/tools/Set-GitHooks.ps1` has been run in the clone: it formats and lints staged PowerShell, refuses an oversized staged blob, and never builds, so Verify is still the full gate.
 

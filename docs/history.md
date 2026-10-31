@@ -69,6 +69,7 @@ Keep these; they are the residue that costs a day to rediscover.
 - **A staged file's dirty check has to run before the index is written.** `git diff --quiet` compares the working copy to the index, so asking after `update-index` answers yes for every file.
 - **A hard link is a name, not a copy.** Replacing the vendor tree leaves every earlier bundle name reading the old bytes, so the whole-tree swap must drop the staged runtime in the same step; deleting the scratch bundle never touches the cache bytes.
 - **Synthesis capacity is per provider, and a lane position may not consume another lane's chunk.** A book-wide minimum capacity makes the slowest provider throttle every other one, so each participating provider holds its own lane width. Sharing one position across lanes is worse: whichever lane reaches an index first takes it, and the fast provider then starves the slow one out of its own plan. Each lane therefore keeps its own position in the shared plan and steps over an index it does not own or a seeded one.
+- **A ready cast is not a convertible cast.** `CastingReadiness` accepts empty reserved fallback rows when no participating provider declares `RequiresFallbackVoices`, but the conversion freeze still refuses while either fallback row has no voice. Only the `ConversionFailure` element names that reason; the status line names the stage alone.
 
 ## The conversion smoke and the cleanup-pending state
 

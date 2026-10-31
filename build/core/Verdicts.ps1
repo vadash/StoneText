@@ -84,6 +84,9 @@
         side is the fixture worker (the live Edge service was not exercised); its analysis is
         real.
 
+      - CudaFloor: LIVE recording, captured from a passing run in this environment
+        (`-Scenario CudaFloor`, 2026-10-31): a 7.5 card reports the CUDA provider unavailable naming 8.0; the CPU mode converts the book.
+
     The remaining four records carry no Sample or Mutation because no live recording exists
     here: BookAnalysis, AnalysisAssets and AnalysisInterrupt each need a publish tree plus a
     minutes-scale real BookNLP analysis, and EdgePreview additionally needs a reachable live
