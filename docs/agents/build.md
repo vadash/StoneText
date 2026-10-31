@@ -34,6 +34,7 @@ Release staging hard-links the immutable worker assets and copies the rest, as [
 
 - `build/core/`: the substrate every entry point loads — the process runner, the one downloader (`Download.ps1`), the step helpers (`Step.ps1`), evidence, verdicts, UIA, the part loader, and `core/harness/` for the work-root layout, the guarded clears and the environment redirection.
 - `build/bundle/`: the pinned artifacts and the release bundle — worker runtimes and their rail, FFmpeg, Phonon, and the bundle manifest.
+- `build/phonon-cuda/`: the CUDA component's composer and self-test, plus the entry point `.github/workflows/phonon-cuda.yml` runs to record the archive it published. Nothing local runs that entry point; the workflow owns the build and the release.
 - `build/checks/`: the gates — PowerShell format and lint, the pre-commit hook, the source-size limit, and the line-count report.
 - `build/tools/`: one-shot tools — the containment probe and the git-hook installer.
 - `build/smoke/`, `build/verdicts/`, `build/containment/`, `build/patches/`: unchanged locations.
@@ -55,7 +56,7 @@ Every child starts through `build/core/ProcessRunner.ps1` with a finite positive
 
 ## Adding a self-test
 
-`Invoke-Checks.ps1 -Mode Verify` runs twelve named checks before the build: the process-tree runner, build clear, build harness, evidence recorder, the verdict suite and its self-test, the smoke flow parts self-test, the bundle manifest, the Phonon bundle, the worker manifest's spaCy pin, the containment probe, and the hard-link self-test.
+`Invoke-Checks.ps1 -Mode Verify` runs thirteen named checks before the build: the process-tree runner, build clear, build harness, evidence recorder, the verdict suite and its self-test, the smoke flow parts self-test, the bundle manifest, the Phonon bundle, the CUDA pin, the worker manifest's spaCy pin, the containment probe, and the hard-link self-test.
 
 One more runs after the PSSA import rather than with the others, because the formatter and the linter both resolve their rules from the pin: `Invoke-HookSelfTest` proves the pre-commit gate's rejections — an unformatted file, a stray byte-order mark, a lint finding, an oversized staged blob, and a partially staged file whose unstaged half must survive.
 

@@ -43,6 +43,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'bundle/WorkerBundle.ps1')
 . (Join-Path $PSScriptRoot 'bundle/FfmpegBundle.ps1')
 . (Join-Path $PSScriptRoot 'bundle/PhononBundle.ps1')
+. (Join-Path $PSScriptRoot 'phonon-cuda/PhononCuda.ps1')
 . (Join-Path $PSScriptRoot 'bundle/BundleManifest.ps1')
 . (Join-Path $PSScriptRoot 'tools/ContainmentProbe.ps1')
 . (Join-Path $PSScriptRoot 'checks/LineCount.ps1')
@@ -75,6 +76,7 @@ if ($Mode -ne 'Publish') {
     Invoke-Step 'smoke-flow-parts-selftest' { Invoke-SmokeFlowPartsSelfTest -TempDir $paths.Temp }
     Invoke-Step 'bundle-manifest-selftest' { Invoke-BundleManifestSelfTest -TempDir $paths.Temp }
     Invoke-Step 'phonon-bundle-selftest' { Invoke-PhononBundleSelfTest -TempDir $paths.Temp }
+    Invoke-Step 'phonon-cuda-pin-selftest' { Invoke-PhononCudaPinSelfTest -TempDir $paths.Temp }
     Invoke-Step 'worker-manifest-spacy-pin-selftest' {
         $workerManifest = Get-Content (Join-Path $PSScriptRoot 'worker-manifest.json') -Raw | ConvertFrom-Json
         $pins = Get-WorkerPins
