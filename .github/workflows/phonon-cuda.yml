@@ -81,7 +81,12 @@ jobs:
         shell: pwsh
         env:
           CUDA_COMPUTE_CAP: '75'
-          RUSTFLAGS: '-C target-cpu=x86-64-v3 -C target-feature=+crt-static'
+          # Upstream's Windows flags, plus a delay load for the driver: cudarc links the CUDA
+          # driver API, and nvcuda.dll ships with the display driver rather than the toolkit. A
+          # static import would make `--version` unstartable on any machine without a driver,
+          # including the runner; as a delay load the library is still required to synthesize and
+          # is still never bundled.
+          RUSTFLAGS: '-C target-cpu=x86-64-v3 -C target-feature=+crt-static -C link-arg=/DELAYLOAD:nvcuda.dll -C link-arg=delayimp.lib'
           # bindgen_cuda 0.1.6 passes no -std to nvcc, and MSVC's default dialect rejects the
           # kernels' C++17 constructs (inline variables, one-argument static_assert). Upstream's
           # source is not patched; the compiler dialect is a build setting.
@@ -149,9 +154,12 @@ jobs:
             $listing = $false
             foreach ($raw in $dependencies) {
               $line = ([string]$raw).Trim()
+              # A delay-load section names libraries that need not exist to start the process.
+              if ($line -match 'delay load') { $listing = $false; continue }
               if ($line -match 'dependencies:') { $listing = $true; continue }
               if (-not $listing) { continue }
-              if (-not $line) { break }
+              if (-not $line) { continue }
+              if ($line -notmatch '^[A-Za-z0-9._-]+\.dll$') { break }
               if (-not $seen.Add($line)) { continue }
               # API-set names resolve inside the OS and have no file of their own.
               if ($line -like 'api-ms-*' -or $line -like 'ext-ms-*') { continue }
@@ -163,6 +171,9 @@ jobs:
               Copy-Item -LiteralPath $provided -Destination (Join-Path $stage $line) -Force
               $pending.Enqueue((Get-Item -LiteralPath (Join-Path $stage $line)))
             }
+          }
+          if (Test-Path -LiteralPath (Join-Path $stage 'nvcuda.dll')) {
+            throw 'the stage carries nvcuda.dll; the CUDA driver belongs to the host display driver and is never bundled.'
           }
           $staged = @(Get-ChildItem -LiteralPath $stage -File | Sort-Object -Property Name)
           Write-Host "Staged $($staged.Count) file(s): $(($staged.Name) -join ', ')"
