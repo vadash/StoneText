@@ -8,8 +8,8 @@
     Loaded last by build/bundle/BundleManifest.ps1, after every function it exercises. It writes the smallest
     release the layout table, the purity scan and every section accept, records it, re-verifies it, and
     then proves one named rejection per defect class: a flipped byte, a deleted pin, a wrong layout
-    kind, a deleted Phonon voice tensor, a deleted second-component tool, a deleted Phonon library
-    and a library file no pin records. The RECORD rule adds
+    kind, a deleted Phonon voice tensor, a deleted second-component tool, a deleted Phonon library,
+    a library file no pin records and a drifted Phonon component byte total. The RECORD rule adds
     four more: a wrong recorded size, a wrong recorded hash, an entry that escapes the packages root
     and an unsupported hash prefix. Those four are proven against Test-PackageRecordTree directly,
     because a mutated RECORD fails the manifest's own RECORD digest rule first. The bytecode-free
@@ -31,9 +31,9 @@ function New-BundleSelfTestRecordLine {
     Synthetic proof of the manifest, the RECORD rule and the staging bytecode scan: acceptance of a
     two-component Phonon stage, then one named rejection per defect class, namely a flipped byte, a
     deleted pin, a wrong layout kind, a deleted Phonon voice tensor, a deleted second-component tool,
-    a deleted Phonon library and a library file no pin records, a wrong RECORD size, a wrong RECORD
-    hash, a RECORD entry that escapes the packages root, an unsupported RECORD hash and a planted
-    __pycache__/x.pyc.
+    a deleted Phonon library, a library file no pin records and a drifted Phonon component byte
+    total, a wrong RECORD size, a wrong RECORD hash, a RECORD entry that escapes the packages
+    root, an unsupported RECORD hash and a planted __pycache__/x.pyc.
 #>
 function Invoke-BundleManifestSelfTest {
     param([Parameter(Mandatory)] [string]$TempDir)
@@ -228,6 +228,14 @@ function Invoke-BundleManifestSelfTest {
         @{ name = 'unpinned Phonon library file'; needles = @('does not record', 'unpinned.dll')
             apply  = { [System.IO.File]::WriteAllText($unpinnedFull, 'fixture', $utf8) }
             revert = { Remove-Item -LiteralPath $unpinnedFull -Force } 
+        }
+        @{ name = 'drifted Phonon component byte total'; needles = @("Phonon component 'cuda'", 'sum to')
+            apply  = { $document = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+                $component = @($document.phonon.components) | Where-Object { $_.id -eq 'cuda' }
+                $component.bytes = [long]$component.bytes + 1
+                $document | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+            }
+            revert = { [System.IO.File]::WriteAllBytes($manifestPath, $manifestBytes) }
         }
         @{ name = 'SDK below the accepted floor'; needles = @('9.0.100', '10.0.303')
             apply  = { $document = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json

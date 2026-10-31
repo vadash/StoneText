@@ -9,10 +9,11 @@
 
     The pin is a list of components. Each component owns its archive, its staged path, its tools,
     its libraries, its model set and its voice catalog, and a component is a whole staged folder.
-    A staged path may nest inside another's, as the CUDA component does inside the CPU one: the
-    staged tree walk in Assert-PhononStage skips files under another component's strictly-nested
-    staged path, so a nested component never reads as an unpinned file in its parent. Two
-    components may not share one staged path exactly.
+    The CPU component stages at runtime/phonon and the CUDA component at runtime/phonon-cuda, as
+    siblings: a staged path is whole and independent, never nested under another one. The staged
+    tree walk in Assert-PhononStage alone tolerates a strictly-nested path, by skipping the files
+    under it, and that is a verifier tolerance rather than a pinned layout. Two components may
+    not share one staged path exactly.
 
     A relative pin path is judged in both directions: an absolute path and any '..' segment are
     refusals, because every one of these values later joins a staging path.

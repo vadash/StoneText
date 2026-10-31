@@ -43,10 +43,10 @@ function Get-BundleFfmpegSection {
 }
 
 # The staged Phonon components the speech path shells out to: one section per pinned component,
-# each with its own tools and native libraries, the model directory it loads and the catalog
-# with the voice tensors it names. Every record is read from the release's own bytes, so a stage
-# that landed the wrong file is recorded as the wrong file rather than as a pin the release
-# never met.
+# each with its own tools and native libraries, the model directory it loads, the catalog with
+# the voice tensors it names, and the byte total of those records, which is the per-variant disk
+# cost the release reports. Every record is read from the release's own bytes, so a stage that
+# landed the wrong file is recorded as the wrong file rather than as a pin the release never met.
 function Get-BundlePhononSection {
     param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] $PhononPin)
 
@@ -123,11 +123,21 @@ function Get-BundlePhononSection {
         }
         if ($voices.Count -lt 1) { throw "phonon-manifest.json pins no voices for component '$id'." }
 
+        # The component's own staged size, summed from the file records above rather than the
+        # pin's declared sizes, so the reported per-component disk cost describes what landed.
+        $stagedBytes = [long]0
+        foreach ($record in $toolRecords) { $stagedBytes += [long]$record.bytes }
+        foreach ($record in $libraryRecords) { $stagedBytes += [long]$record.bytes }
+        foreach ($record in $modelFiles) { $stagedBytes += [long]$record.bytes }
+        $stagedBytes += [long]$catalog.bytes
+        foreach ($record in $voices) { $stagedBytes += [long]$record.bytes }
+
         $records.Add([ordered]@{
                 id               = $id
                 version          = [string]$component.version
                 reported_version = [string]$component.reported_version
                 directory        = $directory
+                bytes            = $stagedBytes
                 tools            = @($toolRecords | Sort-Object -Property path)
                 libraries        = @($libraryRecords | Sort-Object -Property path)
                 model            = [ordered]@{

@@ -173,8 +173,9 @@ function Assert-BundleFfmpeg {
 
 # Every staged Phonon component re-hashed where it ships: each tool and library, every model file,
 # the catalog and each voice tensor it names, plus the directory sets and the exact path each
-# tool and library is recorded at. A component that lost a tool, a library, or gained a file
-# fails here by name.
+# tool and library is recorded at. The component's recorded byte total is re-summed from its own
+# file records. A component that lost a tool, a library, or gained a file fails here by name, and
+# so does a total that disagrees with them.
 function Assert-BundlePhonon {
     param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] $Manifest)
 
@@ -272,6 +273,15 @@ function Assert-BundlePhonon {
         $onDiskVoices = @(Get-ChildItem -LiteralPath (Get-BundleFullPath -Release $Release -Relative $voicesDirectory) -File -Force |
                 ForEach-Object { $_.Name })
         Assert-BundleSet -Label "$label voices directory $voicesDirectory" -Recorded @($voiceNames) -OnDisk @($onDiskVoices | Sort-Object)
+
+        # The recorded total must equal this component's own file records: a hand-edited or
+        # drifted total becomes a named refusal here instead of a tree-total drift elsewhere.
+        $stagedRecords = @($tools) + @($component.libraries) + @($modelFiles) + @($voices)
+        $summedBytes = [long]$catalog.bytes
+        foreach ($record in $stagedRecords) { $summedBytes += [long]$record.bytes }
+        if ([long]$component.bytes -ne $summedBytes) {
+            throw "$label records $([long]$component.bytes) staged bytes; its own file records sum to $summedBytes."
+        }
 
         # The component directory itself carries only the tools, the libraries and the catalog
         # file: anything else is a file no pin lists, and a tool or library that vanished is

@@ -20,9 +20,10 @@
       <staged_path>/<catalog name>
       <staged_path>/voices/<voice_id>.safetensors
 
-    A component may be staged inside another's folder — the CUDA runtime lives under the CPU
-    component's path — and the stage verifier skips files under a strictly nested staged path so
-    neither component reads as an unpinned file in the other.
+    Each component's staged_path is whole and independent: the CPU runtime stages at
+    runtime/phonon and the CUDA runtime at runtime/phonon-cuda, as siblings. The stage verifier
+    alone tolerates a strictly nested staged path, by skipping the files under it, so nesting is
+    a verifier tolerance and never a pinned layout.
 
     The upstream catalog lists every voice the provider publishes; the shipped catalog keeps only
     the pinned voices, in source order, so its byte count and hash are pin values too. A catalog
