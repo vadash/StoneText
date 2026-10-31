@@ -17,6 +17,7 @@ One file per decision, numbered from 0001, never renumbered and never deleted wh
 | [0011](0011-cuda-is-the-only-gpu-backend.md) | CUDA is the only GPU backend, and Vulkan is not planned | accepted |
 | [0012](0012-runtime-components-are-built-here-and-pinned-by-hash.md) | A runtime component with no upstream build is built by this repository's CI and pinned by hash | accepted |
 | [0013](0013-phonon-keeps-one-pinned-child-per-chunk.md) | Phonon keeps one pinned child per chunk, not a resident worker | accepted |
+| [0014](0014-cuda-providers-declare-their-own-compute-capability-floor.md) | A CUDA provider declares its own compute capability floor | accepted |
 
 When a decision is replaced, set `status: superseded by ADR-NNNN` in its frontmatter. If the successor restates it in full, retire the old file and add its number and title to the table below.
 

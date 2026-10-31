@@ -35,3 +35,11 @@ _Avoid_: Package, runtime folder
 **Artifact release**:
 A release that carries a runtime component this repository built, tagged per build and never overwritten, so the pinned bytes stay the bytes the pin names.
 _Avoid_: Latest release, nightly
+
+**Proving machine**:
+The machine a ticket names as the host where its acceptance row is proven. A run on another host records that host and leaves the proving machine's claim unproven.
+_Avoid_: Target machine, test rig
+
+**Development host**:
+The machine an evidence entry was actually recorded on, named in the entry's host line. It never substitutes for a proving machine.
+_Avoid_: This machine, local machine
