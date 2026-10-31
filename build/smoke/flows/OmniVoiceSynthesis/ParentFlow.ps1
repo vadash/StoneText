@@ -66,9 +66,9 @@ function Invoke-OmniVoiceSynthesisParentFlow {
     # One fixed 313-character audiobook paragraph, so two runs generate the same text and the
     # recorded duration is comparable without claiming it is the committed conversion chunk.
     $text = 'The harbor woke slowly, one lamp at a time, while the fishing boats eased out past the breakwater. ' +
-        'Marta counted them from the kitchen window, as she had every morning for thirty years, ' +
-        'and set the kettle on the stove before the first gull cried. ' +
-        'By seven the quay was loud with nets and crates. She did not mind.'
+    'Marta counted them from the kitchen window, as she had every morning for thirty years, ' +
+    'and set the kettle on the stove before the first gull cried. ' +
+    'By seven the quay was loud with nets and crates. She did not mind.'
     $textPath = Join-Path $fixture.DataRoot 'synth-check-text.txt'
     [System.IO.File]::WriteAllText($textPath, $text, (New-Object System.Text.UTF8Encoding($false)))
     $wavPath = Join-Path $fixture.DataRoot 'synth-check.wav'
@@ -89,9 +89,9 @@ function Invoke-OmniVoiceSynthesisParentFlow {
         $check = Invoke-SmokeBoundedTool `
             -FilePath (Join-Path $appDir 'runtime/omnivoice/python.exe') `
             -ArgumentList @(
-                '-B', '-I', '-X', 'utf8', (Join-Path $appDir 'workers/omnivoice/worker.py'),
-                '--synth-check', '--instruct', $design, '--text-file', $textPath, '--out', $wavPath
-            ) `
+            '-B', '-I', '-X', 'utf8', (Join-Path $appDir 'workers/omnivoice/worker.py'),
+            '--synth-check', '--instruct', $design, '--text-file', $textPath, '--out', $wavPath
+        ) `
             -WorkingDirectory $appDir -DeadlineSeconds 300
     } finally {
         foreach ($name in $savedEnvironment.Keys) {
