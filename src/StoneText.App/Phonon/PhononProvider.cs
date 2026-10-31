@@ -1,4 +1,5 @@
 using StoneText.App.Conversion;
+using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Text;
 
@@ -6,10 +7,11 @@ namespace StoneText.App.Phonon;
 
 /// <summary>
 /// The local Phonon text-to-speech provider: ptts.exe off the network, one child per chunk, each
-/// pinned to a planned core. The runtime is a fixed bundle, so the provider is available exactly
-/// when its pieces are on disk, the catalogue can never go stale, and the only capacity question is
-/// how many planned cores may run a chunk at once. Everything the provider can check without
-/// spawning a child it checks first, so a rejection never depends on ptts's wording.
+/// pinned to a planned core. The runtime is a fixed bundle, so the provider is available when its
+/// pieces are on disk and, for the CUDA device mode, when this machine's compute capability covers
+/// the pinned kernels. The catalogue can never go stale, and the only capacity question is how many
+/// planned cores may run a chunk at once. Everything the provider can check without spawning a
+/// child it checks first, so a rejection never depends on ptts's wording.
 /// </summary>
 internal sealed class PhononProvider : ITtsProvider
 {
@@ -25,10 +27,17 @@ internal sealed class PhononProvider : ITtsProvider
 
     private readonly PhononProviderOptions _options;
     private readonly PhononChild _child;
+    private readonly Lazy<ComputeCapabilityProbeResult> _capability;
 
     public PhononProvider(PhononProviderOptions options)
+        : this(options, NvidiaSmiComputeCapabilityProbe.Instance)
+    {
+    }
+
+    internal PhononProvider(PhononProviderOptions options, IComputeCapabilityProbe capabilityProbe)
     {
         ArgumentNullException.ThrowIfNull(options);
+        ArgumentNullException.ThrowIfNull(capabilityProbe);
         if (options.LaunchPlan.Slots.Count == 0)
         {
             throw new ArgumentException(
@@ -36,6 +45,10 @@ internal sealed class PhononProvider : ITtsProvider
         }
         _options = options;
         _child = new PhononChild(options);
+        // At most one question per provider, and only when the CUDA asset check reaches it.
+        _capability = new Lazy<ComputeCapabilityProbeResult>(
+            () => capabilityProbe.Probe(NvidiaSmiComputeCapabilityProbe.ProbeDeadline),
+            LazyThreadSafetyMode.ExecutionAndPublication);
     }
 
     /// <summary>
@@ -154,10 +167,12 @@ internal sealed class PhononProvider : ITtsProvider
     }
 
     /// <summary>
-    /// The first runtime asset that is absent, in the order a chunk would need it, or null when the
-    /// bundle is complete. The CUDA runtime's libraries come after the executable and before the
-    /// weights, because ptts loads them first. The reason names the path, because a staged runtime
-    /// the user moved is the likeliest cause.
+    /// The first reason the runtime cannot synthesize here, in the order a chunk would need it, or
+    /// null when it can. The CUDA runtime's libraries come after the executable and before the
+    /// weights, because ptts loads them first. A missing asset names its path, because a staged
+    /// runtime the user moved is the likeliest cause. Once every CUDA asset is present, the device
+    /// mode's compute capability floor is checked with one bounded probe, so a pre-Ampere card is
+    /// reported unavailable here instead of failing inside the first chunk.
     /// </summary>
     private string? MissingAsset()
     {
@@ -175,7 +190,39 @@ internal sealed class PhononProvider : ITtsProvider
             return $"The Phonon checkpoint is missing {_options.Variant.WeightsFile}: {weights}.";
         if (!File.Exists(_options.CatalogPath))
             return $"The Phonon voice catalogue is missing: {_options.CatalogPath}.";
+        if (_options.Variant.Kind == PhononDevice.Cuda)
+            return CapabilityUnavailable(_capability.Value);
         return null;
+    }
+
+    /// <summary>
+    /// The reason a CUDA machine below the kernel floor is unavailable, or null when the probe
+    /// reports a capability the pinned kernels cover. Every other probe outcome is unavailable too,
+    /// because an unknown capability cannot be promised to run.
+    /// </summary>
+    private static string? CapabilityUnavailable(ComputeCapabilityProbeResult capability)
+    {
+        string floor = PhononRuntimeVariant.MinimumCudaComputeCapability.ToString(2);
+        string prefix = $"The CUDA Phonon runtime needs compute capability {floor} or newer";
+        return capability.Status switch
+        {
+            ComputeCapabilityProbeStatus.Reported
+                when capability.Capability >= PhononRuntimeVariant.MinimumCudaComputeCapability => null,
+            ComputeCapabilityProbeStatus.Reported =>
+                $"{prefix}; this machine reports {capability.Capability!.ToString(2)}.",
+            ComputeCapabilityProbeStatus.Missing =>
+                $"{prefix}; nvidia-smi was not found, so this machine's capability is unknown.",
+            ComputeCapabilityProbeStatus.Failed =>
+                $"{prefix}; nvidia-smi failed to report this machine's capability: {capability.Evidence}.",
+            ComputeCapabilityProbeStatus.TimedOut =>
+                $"{prefix}; nvidia-smi did not answer within "
+                + $"{NvidiaSmiComputeCapabilityProbe.ProbeDeadline.TotalSeconds:0} seconds.",
+            ComputeCapabilityProbeStatus.NoValue =>
+                $"{prefix}; nvidia-smi reported no compute capability for this machine.",
+            ComputeCapabilityProbeStatus.Malformed =>
+                $"{prefix}; nvidia-smi reported an unreadable compute capability: '{capability.Evidence}'.",
+            _ => null,
+        };
     }
 
     /// <summary>

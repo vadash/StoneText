@@ -317,7 +317,7 @@ public sealed class PhononProviderTests
     /// stand-in executable and an empty weights file. The executable is never started by these
     /// tests, so a copy of a real one is not needed and none is made from the cache.
     /// </summary>
-    private static string Runtime()
+    internal static string Runtime()
     {
         // The CUDA runtime is a sibling of this folder, so the case directory stays unique per
         // test and the sibling does too.
@@ -345,7 +345,7 @@ public sealed class PhononProviderTests
     /// the executable, the float weights, the catalogue, and every runtime library the variant
     /// needs. The CPU root is returned so <see cref="Options"/> can build the same case's paths.
     /// </summary>
-    private static string CudaRuntime()
+    internal static string CudaRuntime()
     {
         string root = Runtime();
         PhononRuntimeVariant cuda = PhononRuntimeVariant.ForDevice(PhononDevice.Cuda, root);
@@ -362,15 +362,15 @@ public sealed class PhononProviderTests
         return root;
     }
 
-    private static PhononProvider CudaProvider(string root) => new(Options(root) with
-    {
-        Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cuda, root),
-    });
+    private static PhononProvider CudaProvider(string root) => new(
+        Options(root) with { Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cuda, root) },
+        new ScriptedCapabilityProbe(
+            new ComputeCapabilityProbeResult(ComputeCapabilityProbeStatus.Reported, new Version(8, 6), "")));
 
     private static string Destination() =>
         Path.Combine(WorkPaths.NewCaseDirectory("phonon-destination"), "chunk.wav");
 
-    private static PhononProviderOptions Options(string runtime) => new()
+    internal static PhononProviderOptions Options(string runtime) => new()
     {
         Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cpu, runtime),
         LaunchPlan = ChildLaunchPlan.ForSynthesis(ProcessorTopology.Read(), 2),

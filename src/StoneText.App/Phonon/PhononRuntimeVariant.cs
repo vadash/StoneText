@@ -69,6 +69,13 @@ internal sealed record PhononRuntimeVariant
     public string WeightsFile { get; }
 
     /// <summary>
+    /// The lowest compute capability the pinned CUDA kernels are compiled for
+    /// (<c>__CUDA_ARCH__ &gt;= 800</c>). This is provider knowledge, not pin data: the bundle
+    /// manifest does not carry it, because a rebuilt runtime does not change the floor ptts needs.
+    /// </summary>
+    public static readonly Version MinimumCudaComputeCapability = new(8, 0);
+
+    /// <summary>
     /// The runtime libraries the device needs beside its executable: the CUDA runtime's pinned
     /// set, and none for the CPU runtime. A property rather than constructor state, so the record's
     /// equality stays over the facts the device is paired with.

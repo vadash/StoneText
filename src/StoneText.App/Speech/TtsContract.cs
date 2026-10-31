@@ -194,10 +194,11 @@ public sealed record TtsProviderPolicy(
 /// provider's own declaration of whether its failures may be retried, whether its voices may
 /// serve as a fallback voice, and whether a cast using it requires fallback voices; nothing
 /// infers policy from <see cref="OnlineRequired"/>. <see cref="Available"/> and
-/// <see cref="AvailabilityReason"/> are the provider's own startup declaration that every staged
-/// asset its synthesis needs is present, with one user-visible reason when one is missing. This is
-/// an asset check, never a hardware probe. The catalog refresh, cast readiness, and the casting
-/// screen read this one answer.</summary>
+/// <see cref="AvailabilityReason"/> are the provider's own startup declaration that it can
+/// synthesize here, with one user-visible reason when it cannot. They combine the staged asset
+/// check with the one bounded compute capability question the CUDA device mode asks, never device
+/// enumeration or a benchmark. The catalog refresh, cast readiness, and the casting screen read
+/// this one answer.</summary>
 public sealed record TtsProviderDescription(
     string ProviderId,
     bool OnlineRequired,
