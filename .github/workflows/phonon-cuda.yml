@@ -57,6 +57,25 @@ jobs:
           cuda: '12.9.2'
           method: local
 
+      # nvcc shells out to cl.exe for the host pass and dumpbin comes from the same toolset, so
+      # the developer environment is exported once here and every later step inherits it.
+      - name: Enter the MSVC developer environment
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
+          if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) { throw "vswhere.exe is missing: $vswhere." }
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw 'no Visual Studio installation carries the x64 C++ build tools.' }
+          $vcvars = Join-Path $vsPath 'VC/Auxiliary/Build/vcvars64.bat'
+          if (-not (Test-Path -LiteralPath $vcvars -PathType Leaf)) { throw "vcvars64.bat is missing: $vcvars." }
+          $environment = & cmd.exe /c "`"$vcvars`" >nul && set"
+          foreach ($line in $environment) {
+            if ($line -match '^([^=]+)=(.*)$') {
+              Add-Content -LiteralPath $env:GITHUB_ENV -Value "$($Matches[1])=$($Matches[2])"
+            }
+          }
+
       - name: Build ptts with the CUDA feature
         working-directory: xn-ptts
         shell: pwsh
@@ -74,16 +93,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not $env:CUDA_PATH) { throw 'CUDA_PATH is not set; the toolkit install did not complete.' }
-          # nvcc shells out to cl.exe for the host pass, so the MSVC developer environment has to
-          # be active in this process. The image ships the Build Tools but no shell has them on
-          # PATH until the dev shell is entered.
-          $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio/Installer/vswhere.exe'
-          if (-not (Test-Path -LiteralPath $vswhere -PathType Leaf)) { throw "vswhere.exe is missing: $vswhere." }
-          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vsPath) { throw 'no Visual Studio installation carries the x64 C++ build tools.' }
-          Import-Module (Join-Path $vsPath 'Common7/Tools/Microsoft.VisualStudio.DevShell.dll')
-          Enter-VsDevShell -VsInstallPath $vsPath -SkipAutomaticLocation -DevCmdArguments '-arch=x64 -host_arch=x64'
-          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw 'the MSVC dev shell did not put cl.exe on PATH.' }
+          if (-not (Get-Command cl.exe -ErrorAction SilentlyContinue)) { throw 'cl.exe is not on PATH; the dev-shell step did not run.' }
           Write-Host "CUDA toolkit: $env:CUDA_PATH"
           & (Join-Path $env:CUDA_PATH 'bin/nvcc.exe') --version | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "the installed toolkit's nvcc failed to report its version." }
@@ -103,9 +113,9 @@ jobs:
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item -LiteralPath 'xn-ptts/target/release/ptts.exe' -Destination $stage
 
-          # The DLL set ptts.exe loads at run time; a pattern that matches nothing means the
-          # pinned toolkit changed shape, so the run fails instead of publishing an archive that
-          # cannot start.
+          # The documented set: the CUDA runtime libraries the linked executable loads. A pattern
+          # that matches nothing means the pinned toolkit changed shape, so the run fails instead
+          # of publishing an archive that cannot start.
           $globs = @(
             'cudart64_*.dll'
             'cublas64_*.dll'
@@ -118,6 +128,42 @@ jobs:
             if ($matched.Count -eq 0) { throw "the pinned toolkit carries no '$glob' in $cudaBin." }
             foreach ($file in $matched) { Copy-Item -LiteralPath $file.FullName -Destination $stage -Force }
           }
+
+          # The globs are the documented floor, not the archive's definition: the executable's own
+          # import tables decide what "the DLLs it loads" means. Writing the imports that resolve
+          # in the toolkit into the stage closes that set, and an import that resolves nowhere
+          # fails the run by name instead of becoming a 0xC0000135 at the version probe.
+          $dumpbin = (Get-Command dumpbin.exe -ErrorAction SilentlyContinue).Source
+          if (-not $dumpbin) { throw 'dumpbin is not on PATH; the dev-shell step did not run.' }
+          $system32 = Join-Path $env:SystemRoot 'System32'
+          $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+          $pending = [System.Collections.Generic.Queue[System.IO.FileInfo]]::new()
+          foreach ($file in @(Get-ChildItem -LiteralPath $stage -File)) {
+            $seen.Add($file.Name) | Out-Null
+            $pending.Enqueue($file)
+          }
+          while ($pending.Count -gt 0) {
+            $binary = $pending.Dequeue()
+            $dependencies = @(& $dumpbin /nologo /DEPENDENTS $binary.FullName)
+            if ($LASTEXITCODE -ne 0) { throw "dumpbin could not read $($binary.Name)'s dependencies." }
+            $listing = $false
+            foreach ($raw in $dependencies) {
+              $line = ([string]$raw).Trim()
+              if ($line -match 'dependencies:') { $listing = $true; continue }
+              if (-not $listing) { continue }
+              if (-not $line) { break }
+              if (-not $seen.Add($line)) { continue }
+              # API-set names resolve inside the OS and have no file of their own.
+              if ($line -like 'api-ms-*' -or $line -like 'ext-ms-*') { continue }
+              if (Test-Path -LiteralPath (Join-Path $system32 $line) -PathType Leaf) { continue }
+              $provided = Join-Path $cudaBin $line
+              if (-not (Test-Path -LiteralPath $provided -PathType Leaf)) {
+                throw "$($binary.Name) imports $line, which is in neither the toolkit's bin nor System32; the staged runtime would not start."
+              }
+              Copy-Item -LiteralPath $provided -Destination (Join-Path $stage $line) -Force
+              $pending.Enqueue((Get-Item -LiteralPath (Join-Path $stage $line)))
+            }
+          }
           $staged = @(Get-ChildItem -LiteralPath $stage -File | Sort-Object -Property Name)
           Write-Host "Staged $($staged.Count) file(s): $(($staged.Name) -join ', ')"
           if ($staged.Count -lt 2) { throw "the stage holds $($staged.Count) file(s); expected ptts.exe and its DLLs." }
@@ -129,7 +175,12 @@ jobs:
           } finally {
             Pop-Location
           }
-          if ($versionExit -ne 0) { throw "'ptts.exe --version' exited $versionExit." }
+          if ($versionExit -ne 0) {
+            & $dumpbin /nologo /DEPENDENTS (Join-Path $stage 'ptts.exe') | Out-Host
+            $driver = Join-Path $system32 'nvcuda.dll'
+            Write-Host "nvcuda.dll in System32: $(Test-Path -LiteralPath $driver -PathType Leaf)"
+            throw "'ptts.exe --version' exited $versionExit in $stage."
+          }
           $firstLine = [string](@($versionLines | ForEach-Object { [string]$_ }) |
               Where-Object { -not [string]::IsNullOrWhiteSpace($_) } | Select-Object -First 1)
           if ($firstLine -ne 'ptts 0.6.0') {
