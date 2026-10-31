@@ -20,7 +20,7 @@ function Add-WorkerRuntimeManifestPins {
         [Parameter(Mandatory)] [hashtable]$Spec,
         [Parameter(Mandatory)] $Runtime,
         [Parameter(Mandatory)] $Manifest,
-        [Parameter(Mandatory)] $PatchEntry,
+        [AllowNull()] $PatchEntry,
         [Parameter(Mandatory)] $ManifestPins,
         [Parameter(Mandatory)] [hashtable]$Pins
     )
@@ -71,15 +71,17 @@ function Add-WorkerRuntimeManifestPins {
     }
     $Manifest[$Spec.Manifest.PackagesKey] = $packages
 
-    foreach ($target in @($Runtime.PatchTargets)) {
-        $source = Join-Path $Runtime.VendorDir $target
-        if (-not (Test-Path -LiteralPath $source)) { throw ($labels.MissingTargetError -f $target) }
-        $PatchEntry['targets'] += [ordered]@{
-            path   = "$runtimeRoot/packages/$($target -replace '\\', '/')"
-            sha256 = Get-BuildSha256 $source
-            bytes  = (Get-Item -LiteralPath $source).Length
+    if ($PatchEntry) {
+        foreach ($target in @($Runtime.PatchTargets)) {
+            $source = Join-Path $Runtime.VendorDir $target
+            if (-not (Test-Path -LiteralPath $source)) { throw ($labels.MissingTargetError -f $target) }
+            $PatchEntry['targets'] += [ordered]@{
+                path   = "$runtimeRoot/packages/$($target -replace '\\', '/')"
+                sha256 = Get-BuildSha256 $source
+                bytes  = (Get-Item -LiteralPath $source).Length
+            }
+            Add-WorkerManifestPin -ManifestPins $ManifestPins -Path "$runtimeRoot/packages/$target" `
+                -File $source -What ($labels.PatchedFile -f $target)
         }
-        Add-WorkerManifestPin -ManifestPins $ManifestPins -Path "$runtimeRoot/packages/$target" `
-            -File $source -What ($labels.PatchedFile -f $target)
     }
 }

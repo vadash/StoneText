@@ -53,20 +53,23 @@ function Get-WorkerRuntimePlan {
     }
 
     # The patch module's apply() verifies its own target snippets and prints what it changed.
-    $patchDirectory = Join-Path $expand['Repo'] $Spec.Patch.Directory
-    $patchScript = "import sys`nsys.path.insert(0, r'" + $patchDirectory + "')`nimport " +
-    $Spec.Patch.Module + "`nprint('\n'.join(" + $Spec.Patch.Module + ".apply(r'" + $scratchVendor + "')))"
-    $plan.Add(@{
-            Kind            = 'patch'
-            Exe             = $expand['BuildPython']
-            Arguments       = @('-c', $patchScript)
-            DeadlineSeconds = [int]$Spec.Patch.DeadlineSeconds
-            LogName         = $Spec.Patch.LogName
-            ErrorMessage    = $Spec.Patch.ErrorMessage
-            SuccessPrefix   = $Spec.Patch.SuccessPrefix
-            StdoutFile      = Join-Path $tempDir ($Spec.Patch.LogName + '.out')
-            StderrFile      = Join-Path $tempDir ($Spec.Patch.LogName + '.err')
-        })
+    # A runtime that ships upstream bytes unchanged declares no Patch and gets no step.
+    if ($Spec.ContainsKey('Patch') -and $Spec.Patch) {
+        $patchDirectory = Join-Path $expand['Repo'] $Spec.Patch.Directory
+        $patchScript = "import sys`nsys.path.insert(0, r'" + $patchDirectory + "')`nimport " +
+        $Spec.Patch.Module + "`nprint('\n'.join(" + $Spec.Patch.Module + ".apply(r'" + $scratchVendor + "')))"
+        $plan.Add(@{
+                Kind            = 'patch'
+                Exe             = $expand['BuildPython']
+                Arguments       = @('-c', $patchScript)
+                DeadlineSeconds = [int]$Spec.Patch.DeadlineSeconds
+                LogName         = $Spec.Patch.LogName
+                ErrorMessage    = $Spec.Patch.ErrorMessage
+                SuccessPrefix   = $Spec.Patch.SuccessPrefix
+                StdoutFile      = Join-Path $tempDir ($Spec.Patch.LogName + '.out')
+                StderrFile      = Join-Path $tempDir ($Spec.Patch.LogName + '.err')
+            })
+    }
 
     # Stripped before the swap, so the cache tree a later rebuild hashes never holds a launcher
     # whose bytes name the machine that resolved it.

@@ -192,5 +192,82 @@ function Get-WorkerRuntimeSpecs {
                 }
             }
         }
+
+        # CUDA-only TTS provider. torch and torchaudio come from the pinned cu128 index; the
+        # whole package closure is pinned in build/pip-omnivoice-requirements.txt and installed
+        # --no-index from the download cache. It owns its vendor tree, so it never shares the
+        # analysis runtime's CPU torch. The provider ships upstream bytes, so it declares no
+        # Patch; the worker self-check fails by name when torch sees no CUDA device.
+        @{
+            Name                         = 'omnivoice'
+            VendorDir                    = '{{CacheVendor}}/omnivoice'
+            WorkerSource                 = 'workers/omnivoice'
+            SharedProtocol               = 'workers/shared/protocol.py'
+            GuardRelative                = 'omnivoice'
+            EmbedZip                     = '{{Downloads}}/python-3.12.10-embed-amd64.zip'
+            PthLines                     = @('python312.zip', '.', 'packages', '../../workers/omnivoice')
+            Resolve                      = @(
+                @{
+                    Arguments       = @('-m', 'pip', 'install', '--no-index', '--find-links', '{{Downloads}}',
+                        '--target', '{{ScratchVendor}}', '-r', '{{Repo}}/build/pip-omnivoice-requirements.txt')
+                    DeadlineSeconds = 1800
+                    LogName         = 'pip-omnivoice'
+                    ErrorMessage    = 'omnivoice vendored package resolution failed'
+                    Message         = 'resolving vendored omnivoice packages into {{ScratchVendor}}'
+                    TailLines       = 5
+                }
+            )
+            DedupeDistInfos              = $true
+            PackageCopy                  = @{
+                ExcludeDirs     = @('__pycache__')
+                RemoveAfterCopy = @()
+            }
+            Compile                      = @{
+                Files           = @('{{Workers}}/worker.py', '{{Workers}}/protocol.py')
+                DeadlineSeconds = 300
+                LogName         = 'compile-omnivoice'
+                ErrorMessage    = 'omnivoice worker files do not compile'
+                SuccessMessage  = 'omnivoice worker files compile'
+            }
+            PostChecks                   = @(
+                @{
+                    Exe             = '{{Runtime}}/python.exe'
+                    # -B: -I implies -E, so PYTHONDONTWRITEBYTECODE does not reach this child.
+                    Arguments       = @('-B', '-I', '-X', 'utf8', '{{Workers}}/worker.py', '--self-check')
+                    DeadlineSeconds = 600
+                    LogName         = 'omnivoice-self-check'
+                    ErrorMessage    = 'omnivoice worker self-check failed'
+                    EchoOutput      = $true
+                }
+            )
+            NativeDlls                   = @('vcruntime140.dll', 'vcruntime140_1.dll')
+            OptionalNativeDll            = 'msvcp140.dll'
+            MissingNativeDllErrorMessage = 'omnivoice embeddable runtime is missing'
+            SelfContainmentProof         = $false
+            Manifest                     = @{
+                SectionName  = 'omnivoice'
+                PackagesKey  = 'omnivoicePackages'
+                StaticFields = [ordered]@{
+                    provider        = 'omnivoice'
+                    distribution    = 'omnivoice==0.2.1'
+                    torch           = '2.8.0+cu128'
+                    torchaudio      = '2.8.0+cu128'
+                    indexUrl        = 'https://download.pytorch.org/whl/cu128'
+                    sampleRateHz    = '24000'
+                    device          = 'cuda'
+                    launchArguments = '-B -I -X utf8 worker.py'
+                }
+                Labels       = @{
+                    PythonExe          = 'omnivoice interpreter python.exe'
+                    Pth                = 'omnivoice interpreter ._pth (no import site)'
+                    NativeDll          = 'omnivoice native DLL {0}'
+                    PackageRecord      = 'omnivoice package RECORD: {0} {1}'
+                    PatchedFile        = 'omnivoice owned patched file {0}'
+                    RecordSkip         = @()
+                    MissingRecordError = 'vendored omnivoice distribution {0} has no RECORD.'
+                    MissingTargetError = 'omnivoice patch target missing from the vendored tree: {0}'
+                }
+            }
+        }
     )
 }

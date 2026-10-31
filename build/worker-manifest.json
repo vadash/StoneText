@@ -666,7 +666,674 @@
     "checkpoints": "models/booknlp/big",
     "huggingface": "models/huggingface (offline refs/snapshots cache)",
     "spacy": "models/spacy/en_core_web_sm",
-    "edge": "runtime/edge (embeddable CPython, vendored edge-tts) + workers/edge"
+    "edge": "runtime/edge (embeddable CPython, vendored edge-tts) + workers/edge",
+    "omnivoice": "runtime/omnivoice (embeddable CPython, vendored CUDA torch) + workers/omnivoice"
+  },
+  "omnivoice": {
+    "provider": "omnivoice",
+    "distribution": "omnivoice==0.2.1",
+    "torch": "2.8.0+cu128",
+    "torchaudio": "2.8.0+cu128",
+    "indexUrl": "https://download.pytorch.org/whl/cu128",
+    "sampleRateHz": "24000",
+    "device": "cuda",
+    "launchArguments": "-B -I -X utf8 worker.py",
+    "pth": [
+      "python312.zip",
+      ".",
+      "packages",
+      "../../workers/omnivoice"
+    ],
+    "pythonExePath": "runtime/omnivoice/python.exe",
+    "pythonExeSha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+    "pythonExeBytes": 104952,
+    "pthPath": "runtime/omnivoice/python312._pth"
+  },
+  "omnivoicePackages": {
+    "accelerate-1.15.0.dist-info": {
+      "distribution": "accelerate",
+      "version": "1.15.0",
+      "path": "runtime/omnivoice/packages/accelerate-1.15.0.dist-info",
+      "recordSha256": "885575fa1b9236fd0ce770d0c9b6b4fdd35c71f6a96e6a593d9aa8a570fb80ba",
+      "recordBytes": 13725
+    },
+    "annotated_doc-0.0.5.dist-info": {
+      "distribution": "annotated_doc",
+      "version": "0.0.5",
+      "path": "runtime/omnivoice/packages/annotated_doc-0.0.5.dist-info",
+      "recordSha256": "d0183be2a86b24c0b53c8c29be4be91f5efb42e587721c452bd3208dea5dbb2f",
+      "recordBytes": 950
+    },
+    "annotated_types-0.8.0.dist-info": {
+      "distribution": "annotated_types",
+      "version": "0.8.0",
+      "path": "runtime/omnivoice/packages/annotated_types-0.8.0.dist-info",
+      "recordSha256": "32d25d8860ed8fb965af8c175f9f6d4579e6ab83de779f8fbd23b393e84fdbbb",
+      "recordBytes": 887
+    },
+    "anyio-4.15.1.dist-info": {
+      "distribution": "anyio",
+      "version": "4.15.1",
+      "path": "runtime/omnivoice/packages/anyio-4.15.1.dist-info",
+      "recordSha256": "a6d76bf9fd7090d84b32341bd775fd3781ae57cb1a82588715dffc15d0440b42",
+      "recordBytes": 6782
+    },
+    "braceexpand-0.1.7.dist-info": {
+      "distribution": "braceexpand",
+      "version": "0.1.7",
+      "path": "runtime/omnivoice/packages/braceexpand-0.1.7.dist-info",
+      "recordSha256": "a06212b5b5cefea19a00e7b1c5f6f5eeccc8817b7b8b28e01ae1a7fb615466f4",
+      "recordBytes": 874
+    },
+    "brotli-1.2.1.dist-info": {
+      "distribution": "brotli",
+      "version": "1.2.1",
+      "path": "runtime/omnivoice/packages/brotli-1.2.1.dist-info",
+      "recordSha256": "e80ba0c7f94d1da5ba2ef7fd6b516f04a27221cf6f67f4fc1689b352db09c838",
+      "recordBytes": 752
+    },
+    "certifi-2026.10.23.dist-info": {
+      "distribution": "certifi",
+      "version": "2026.10.23",
+      "path": "runtime/omnivoice/packages/certifi-2026.10.23.dist-info",
+      "recordSha256": "69c39a43aac5972ec0730cadc7c74d5eaceb9c2e8a3c8083d992fc5ab4099aca",
+      "recordBytes": 1381
+    },
+    "cffi-2.1.1.dist-info": {
+      "distribution": "cffi",
+      "version": "2.1.1",
+      "path": "runtime/omnivoice/packages/cffi-2.1.1.dist-info",
+      "recordSha256": "0a444716694d6db9ee556be5836a62151195dce57e9db0fec445a635265ffb4a",
+      "recordBytes": 3453
+    },
+    "charset_normalizer-3.5.2.dist-info": {
+      "distribution": "charset_normalizer",
+      "version": "3.5.2",
+      "path": "runtime/omnivoice/packages/charset_normalizer-3.5.2.dist-info",
+      "recordSha256": "e38f4664fc31daf25fb0804bbfa17ce16d2cfec13609f75267f2aa053a40cd87",
+      "recordBytes": 2745
+    },
+    "click-8.5.0.dist-info": {
+      "distribution": "click",
+      "version": "8.5.0",
+      "path": "runtime/omnivoice/packages/click-8.5.0.dist-info",
+      "recordSha256": "9fca4932169704e4b2badc42f82e4b381fc9a96e860e818996dcfaf0063af104",
+      "recordBytes": 2578
+    },
+    "cloudpickle-3.1.2.dist-info": {
+      "distribution": "cloudpickle",
+      "version": "3.1.2",
+      "path": "runtime/omnivoice/packages/cloudpickle-3.1.2.dist-info",
+      "recordSha256": "58abc8a0e093e739283a14d6720cbbc2cb06f8738117d0882dc1b6db3451cb9a",
+      "recordBytes": 915
+    },
+    "colorama-0.4.6.dist-info": {
+      "distribution": "colorama",
+      "version": "0.4.6",
+      "path": "runtime/omnivoice/packages/colorama-0.4.6.dist-info",
+      "recordSha256": "1d43c2e24fdd444914557dedb7d7c463a2a67aae22a396aa6d93b81972b9da87",
+      "recordBytes": 2231
+    },
+    "decorator-5.3.1.dist-info": {
+      "distribution": "decorator",
+      "version": "5.3.1",
+      "path": "runtime/omnivoice/packages/decorator-5.3.1.dist-info",
+      "recordSha256": "7ba580fb1068b3f60cbf9d12fc4e57120ee5daff2d3dcfa771c308a72d275aec",
+      "recordBytes": 866
+    },
+    "fastapi-0.162.0.dist-info": {
+      "distribution": "fastapi",
+      "version": "0.162.0",
+      "path": "runtime/omnivoice/packages/fastapi-0.162.0.dist-info",
+      "recordSha256": "f49155d9f1cb026243e33eb938318985d31dfc5e6ff24cfa57dc8bed5450c387",
+      "recordBytes": 8360
+    },
+    "filelock-4.2.6.dist-info": {
+      "distribution": "filelock",
+      "version": "4.2.6",
+      "path": "runtime/omnivoice/packages/filelock-4.2.6.dist-info",
+      "recordSha256": "46f260e571a44d8b11bb39a17c8f26349e79a95d77a382a0773c1e78353895d8",
+      "recordBytes": 3523
+    },
+    "fsspec-2026.9.0.dist-info": {
+      "distribution": "fsspec",
+      "version": "2026.9.0",
+      "path": "runtime/omnivoice/packages/fsspec-2026.9.0.dist-info",
+      "recordSha256": "4837cd67877a165626c542cb450b928fbab4b5fa75d8e6beadea8eff31946cd5",
+      "recordBytes": 8425
+    },
+    "gradio_client-2.7.2.dist-info": {
+      "distribution": "gradio_client",
+      "version": "2.7.2",
+      "path": "runtime/omnivoice/packages/gradio_client-2.7.2.dist-info",
+      "recordSha256": "97bd8b6cc34864e341174efd92291ce13cce45a89bb387e7547f50b4f38a604d",
+      "recordBytes": 1776
+    },
+    "gradio-6.31.0.dist-info": {
+      "distribution": "gradio",
+      "version": "6.31.0",
+      "path": "runtime/omnivoice/packages/gradio-6.31.0.dist-info",
+      "recordSha256": "28d7968b16f3c9827b46a4eb95c9f93b2b3da33fb6a7d65141aa32d6f61e9a44",
+      "recordBytes": 300319
+    },
+    "groovy-0.1.2.dist-info": {
+      "distribution": "groovy",
+      "version": "0.1.2",
+      "path": "runtime/omnivoice/packages/groovy-0.1.2.dist-info",
+      "recordSha256": "3e174075383fa3c634b8a62c177f7acd0a7bac70334fac83d97d225bc540b151",
+      "recordBytes": 790
+    },
+    "h11-0.16.0.dist-info": {
+      "distribution": "h11",
+      "version": "0.16.0",
+      "path": "runtime/omnivoice/packages/h11-0.16.0.dist-info",
+      "recordSha256": "fa83fcec506310ef27455d776ed1b5a86b14746f2c48bc7fd29f41d2320630ea",
+      "recordBytes": 1885
+    },
+    "hf_gradio-0.4.1.dist-info": {
+      "distribution": "hf_gradio",
+      "version": "0.4.1",
+      "path": "runtime/omnivoice/packages/hf_gradio-0.4.1.dist-info",
+      "recordSha256": "b4b7fb62465309f4f5cfdc9364d18f875a11286ed4d072df09044ec6e37ac30a",
+      "recordBytes": 826
+    },
+    "hf_xet-1.8.0.dist-info": {
+      "distribution": "hf_xet",
+      "version": "1.8.0",
+      "path": "runtime/omnivoice/packages/hf_xet-1.8.0.dist-info",
+      "recordSha256": "1f9f08c9a491ff938263e33df0105300924d7608aabc23c2b8b0bd92c56d7b68",
+      "recordBytes": 778
+    },
+    "httpcore-1.0.9.dist-info": {
+      "distribution": "httpcore",
+      "version": "1.0.9",
+      "path": "runtime/omnivoice/packages/httpcore-1.0.9.dist-info",
+      "recordSha256": "34eb3d2e270764d5b764e0bb2c9a319899865973bd5feaa26ee8dd093e0775ac",
+      "recordBytes": 4782
+    },
+    "httpcore2-2.16.0.dist-info": {
+      "distribution": "httpcore2",
+      "version": "2.16.0",
+      "path": "runtime/omnivoice/packages/httpcore2-2.16.0.dist-info",
+      "recordSha256": "ee70b8da3bbeb58f8ccba668db6f474fd08295c2fb082cff89b07c63b57dbe80",
+      "recordBytes": 4859
+    },
+    "httpx-0.28.1.dist-info": {
+      "distribution": "httpx",
+      "version": "0.28.1",
+      "path": "runtime/omnivoice/packages/httpx-0.28.1.dist-info",
+      "recordSha256": "b81f60222482e67562ea11c469746c10bd30f746236975a2692db6b28cf62d47",
+      "recordBytes": 3480
+    },
+    "httpx2-2.16.0.dist-info": {
+      "distribution": "httpx2",
+      "version": "2.16.0",
+      "path": "runtime/omnivoice/packages/httpx2-2.16.0.dist-info",
+      "recordSha256": "4043e26b64d89675fc256d84d9e676e94de30d94ab76458fc6b2aaab90143eac",
+      "recordBytes": 4601
+    },
+    "huggingface_hub-2.4.0.dist-info": {
+      "distribution": "huggingface_hub",
+      "version": "2.4.0",
+      "path": "runtime/omnivoice/packages/huggingface_hub-2.4.0.dist-info",
+      "recordSha256": "4511576793e954fcd1038453290a55697f90d9f404aa4838914365fdf1bad2d0",
+      "recordBytes": 31517
+    },
+    "idna-3.20.dist-info": {
+      "distribution": "idna",
+      "version": "3.20",
+      "path": "runtime/omnivoice/packages/idna-3.20.dist-info",
+      "recordSha256": "8886268965e55cc9586e4f3948fbb4465f2355b9a54bb71d924c4e8c9df1ece0",
+      "recordBytes": 1767
+    },
+    "jinja2-3.1.6.dist-info": {
+      "distribution": "jinja2",
+      "version": "3.1.6",
+      "path": "runtime/omnivoice/packages/jinja2-3.1.6.dist-info",
+      "recordSha256": "1addd73160817f42334fdcf62e6a904e575c70f085a45f1aad07e1acf58db763",
+      "recordBytes": 3648
+    },
+    "joblib-1.6.0.dist-info": {
+      "distribution": "joblib",
+      "version": "1.6.0",
+      "path": "runtime/omnivoice/packages/joblib-1.6.0.dist-info",
+      "recordSha256": "bd9e92f17b6b19106f3e25c47808e20ce8f4ab7c1dcdd7a13bc118ac1267bfcc",
+      "recordBytes": 18410
+    },
+    "lazy_loader-0.6.dist-info": {
+      "distribution": "lazy_loader",
+      "version": "0.6",
+      "path": "runtime/omnivoice/packages/lazy_loader-0.6.dist-info",
+      "recordSha256": "14e782aee48eb99209c768c7a6a664b34a35bf69e58079235c4a49b7bc2d1271",
+      "recordBytes": 718
+    },
+    "librosa-1.0.0.dist-info": {
+      "distribution": "librosa",
+      "version": "1.0.0",
+      "path": "runtime/omnivoice/packages/librosa-1.0.0.dist-info",
+      "recordSha256": "721cbde12efaf9cdc1b079ea78ee5a8d1d9b11482bdfd851508648ecfbcd1fd9",
+      "recordBytes": 5796
+    },
+    "llvmlite-0.50.0.dist-info": {
+      "distribution": "llvmlite",
+      "version": "0.50.0",
+      "path": "runtime/omnivoice/packages/llvmlite-0.50.0.dist-info",
+      "recordSha256": "bbf50b4d7e27d53f2aca0d5e7e2c15fe29cc491640f5d43916f64430cac5fc46",
+      "recordBytes": 6198
+    },
+    "markdown_it_py-4.2.0.dist-info": {
+      "distribution": "markdown_it_py",
+      "version": "4.2.0",
+      "path": "runtime/omnivoice/packages/markdown_it_py-4.2.0.dist-info",
+      "recordSha256": "deaddd1a96a253835ac9c617d82baba8be3da70b52807a5fbb5860eec9145202",
+      "recordBytes": 10719
+    },
+    "markupsafe-3.0.4.dist-info": {
+      "distribution": "markupsafe",
+      "version": "3.0.4",
+      "path": "runtime/omnivoice/packages/markupsafe-3.0.4.dist-info",
+      "recordSha256": "d29c886b3afa1642b4247527047c7107987d0310b76c601874dd9526735d52bc",
+      "recordBytes": 1180
+    },
+    "mdurl-0.1.2.dist-info": {
+      "distribution": "mdurl",
+      "version": "0.1.2",
+      "path": "runtime/omnivoice/packages/mdurl-0.1.2.dist-info",
+      "recordSha256": "737c5e7bdcbefcffd7dfa80fd3a59e9600c74a570880a29e926c4bc9603d32b8",
+      "recordBytes": 1219
+    },
+    "mpmath-1.3.0.dist-info": {
+      "distribution": "mpmath",
+      "version": "1.3.0",
+      "path": "runtime/omnivoice/packages/mpmath-1.3.0.dist-info",
+      "recordSha256": "98750bf09ab626059be2cd3aaa538eacb69bcaa508890257cb98157002fb9d7e",
+      "recordBytes": 12592
+    },
+    "msgpack-1.2.4.dist-info": {
+      "distribution": "msgpack",
+      "version": "1.2.4",
+      "path": "runtime/omnivoice/packages/msgpack-1.2.4.dist-info",
+      "recordSha256": "2c248a904be94ccd3369f6739f57e70c2eba9aa4b0312ca2848df7e4aacf8489",
+      "recordBytes": 1151
+    },
+    "narwhals-2.28.0.dist-info": {
+      "distribution": "narwhals",
+      "version": "2.28.0",
+      "path": "runtime/omnivoice/packages/narwhals-2.28.0.dist-info",
+      "recordSha256": "b43f85f65457f01e9d8a86a02a9b4e3c078de6322fb3ca3dab6db9334d87a36e",
+      "recordBytes": 23189
+    },
+    "networkx-3.7.dist-info": {
+      "distribution": "networkx",
+      "version": "3.7",
+      "path": "runtime/omnivoice/packages/networkx-3.7.dist-info",
+      "recordSha256": "8baed0c3230e96a48562cb8b2c205362e23ac79168c28de3b204184d598164e2",
+      "recordBytes": 101912
+    },
+    "numba-0.68.1.dist-info": {
+      "distribution": "numba",
+      "version": "0.68.1",
+      "path": "runtime/omnivoice/packages/numba-0.68.1.dist-info",
+      "recordSha256": "757bda6d539e57e75ee2b72f64145e038b90eb4e25a902f9f7a064b8ffeb50a3",
+      "recordBytes": 116762
+    },
+    "numpy-2.5.4.dist-info": {
+      "distribution": "numpy",
+      "version": "2.5.4",
+      "path": "runtime/omnivoice/packages/numpy-2.5.4.dist-info",
+      "recordSha256": "102041d552a40778dde77dd54baab55d662e48f31e96520d19d0481d845545a3",
+      "recordBytes": 111835
+    },
+    "omnivoice-0.2.1.dist-info": {
+      "distribution": "omnivoice",
+      "version": "0.2.1",
+      "path": "runtime/omnivoice/packages/omnivoice-0.2.1.dist-info",
+      "recordSha256": "043b7c0377cae59df25d935309dd27ce7e845916a57b0089e40ec22a9fa72e80",
+      "recordBytes": 7144
+    },
+    "opentelemetry_api-1.45.2.dist-info": {
+      "distribution": "opentelemetry_api",
+      "version": "1.45.2",
+      "path": "runtime/omnivoice/packages/opentelemetry_api-1.45.2.dist-info",
+      "recordSha256": "e08392b9babf86ddc1a7edb2824d0f56547b77b74bdeb67742293c63923e472d",
+      "recordBytes": 6401
+    },
+    "orjson-3.13.0.dist-info": {
+      "distribution": "orjson",
+      "version": "3.13.0",
+      "path": "runtime/omnivoice/packages/orjson-3.13.0.dist-info",
+      "recordSha256": "fc52760bfd934c5e86bb27a76d25113673d5fce85e3c8f435cf2f07e183b5df5",
+      "recordBytes": 1158
+    },
+    "packaging-26.3.dist-info": {
+      "distribution": "packaging",
+      "version": "26.3",
+      "path": "runtime/omnivoice/packages/packaging-26.3.dist-info",
+      "recordSha256": "5de8ea71c96d768936032ff40fee8788b9df2907d23c959e0635c04f3eeafab1",
+      "recordBytes": 3617
+    },
+    "pandas-3.1.0.dist-info": {
+      "distribution": "pandas",
+      "version": "3.1.0",
+      "path": "runtime/omnivoice/packages/pandas-3.1.0.dist-info",
+      "recordSha256": "bab030d7dab3c25a186f14fa04f3efa01ed6c873c05b199903ed3c9d3660bfd1",
+      "recordBytes": 251825
+    },
+    "pillow-12.3.0.dist-info": {
+      "distribution": "pillow",
+      "version": "12.3.0",
+      "path": "runtime/omnivoice/packages/pillow-12.3.0.dist-info",
+      "recordSha256": "402f7529d3ed4a2fbe178f38a34998a5eee390ad80868e0b8b5793e97ac74933",
+      "recordBytes": 14114
+    },
+    "platformdirs-4.14.2.dist-info": {
+      "distribution": "platformdirs",
+      "version": "4.14.2",
+      "path": "runtime/omnivoice/packages/platformdirs-4.14.2.dist-info",
+      "recordSha256": "35919c945b03b8a637041a0c3ff323bea90145d877e1c48ff90d93e35bb527e9",
+      "recordBytes": 2249
+    },
+    "pooch-1.9.0.dist-info": {
+      "distribution": "pooch",
+      "version": "1.9.0",
+      "path": "runtime/omnivoice/packages/pooch-1.9.0.dist-info",
+      "recordSha256": "a3620445a1bda425358ae89a891948114508367a7e07186791765e5b8bb72e8b",
+      "recordBytes": 4290
+    },
+    "protobuf-7.36.2.dist-info": {
+      "distribution": "protobuf",
+      "version": "7.36.2",
+      "path": "runtime/omnivoice/packages/protobuf-7.36.2.dist-info",
+      "recordSha256": "b70d4db6f4314d4568e5edae0530e2c9d8d2ca21696421885e87059803bd9d20",
+      "recordBytes": 9515
+    },
+    "psutil-7.2.2.dist-info": {
+      "distribution": "psutil",
+      "version": "7.2.2",
+      "path": "runtime/omnivoice/packages/psutil-7.2.2.dist-info",
+      "recordSha256": "fcc85ae3e1bfd692fb2692122ece1edbc6e6cd0c2bf2f8539e6c6242d7960d68",
+      "recordBytes": 1847
+    },
+    "pycparser-3.12.dist-info": {
+      "distribution": "pycparser",
+      "version": "3.12",
+      "path": "runtime/omnivoice/packages/pycparser-3.12.dist-info",
+      "recordSha256": "db66bc80384e6fa1411c81531d5acd40567fbe161774ca6718379052e5b501c0",
+      "recordBytes": 1558
+    },
+    "pydantic_core-2.50.2.dist-info": {
+      "distribution": "pydantic_core",
+      "version": "2.50.2",
+      "path": "runtime/omnivoice/packages/pydantic_core-2.50.2.dist-info",
+      "recordSha256": "4205035ae85b5f6ff0f07803bd94d2a205568a653f3b5ffef18ff44db2baddc3",
+      "recordBytes": 1308
+    },
+    "pydantic-2.14.2.dist-info": {
+      "distribution": "pydantic",
+      "version": "2.14.2",
+      "path": "runtime/omnivoice/packages/pydantic-2.14.2.dist-info",
+      "recordSha256": "ec9efff5aa737479b0f2a65b0b6a963d411daa7e630165a355293a37113feab6",
+      "recordBytes": 15311
+    },
+    "pydub-0.25.1.dist-info": {
+      "distribution": "pydub",
+      "version": "0.25.1",
+      "path": "runtime/omnivoice/packages/pydub-0.25.1.dist-info",
+      "recordSha256": "47a23f5ff3348512de0fb85dc0b3e8508c38b57342c76f774f3d705ba459e343",
+      "recordBytes": 1979
+    },
+    "pygments-2.21.0.dist-info": {
+      "distribution": "pygments",
+      "version": "2.21.0",
+      "path": "runtime/omnivoice/packages/pygments-2.21.0.dist-info",
+      "recordSha256": "c6e05e58236f4a32f2921e5cfde3b7aeb97655c044a7ee6d56ea6a479c3514c6",
+      "recordBytes": 47438
+    },
+    "python_dateutil-3.0.0.dist-info": {
+      "distribution": "python_dateutil",
+      "version": "3.0.0",
+      "path": "runtime/omnivoice/packages/python_dateutil-3.0.0.dist-info",
+      "recordSha256": "4a13d05e71dccd5194e505c900fe4f12950a736be7875a15ca1ee913e04d9bf3",
+      "recordBytes": 3435
+    },
+    "python_multipart-0.0.33.dist-info": {
+      "distribution": "python_multipart",
+      "version": "0.0.33",
+      "path": "runtime/omnivoice/packages/python_multipart-0.0.33.dist-info",
+      "recordSha256": "405883b2a99eedfe1c9b86bd53b4325c114f2cde383c387105c83eec57a67a16",
+      "recordBytes": 1698
+    },
+    "pytz-2026.6.dist-info": {
+      "distribution": "pytz",
+      "version": "2026.6",
+      "path": "runtime/omnivoice/packages/pytz-2026.6.dist-info",
+      "recordSha256": "2e056d590669f27c849636657769217fd459bc8a2521732ea34c6021787627bf",
+      "recordBytes": 52474
+    },
+    "pyyaml-6.0.3.dist-info": {
+      "distribution": "pyyaml",
+      "version": "6.0.3",
+      "path": "runtime/omnivoice/packages/pyyaml-6.0.3.dist-info",
+      "recordSha256": "c55b91c92f924915927c027b1ffc40d102325d0ad29b4c89f0534ac977024f56",
+      "recordBytes": 2736
+    },
+    "regex-2026.9.29.dist-info": {
+      "distribution": "regex",
+      "version": "2026.9.29",
+      "path": "runtime/omnivoice/packages/regex-2026.9.29.dist-info",
+      "recordSha256": "808e25de724af50c2c43c407863d832d5760686433c3320eed769f05c80b4939",
+      "recordBytes": 1175
+    },
+    "requests-2.34.2.dist-info": {
+      "distribution": "requests",
+      "version": "2.34.2",
+      "path": "runtime/omnivoice/packages/requests-2.34.2.dist-info",
+      "recordSha256": "7bba0196a873a09fd85f983bc50ee47c430a4edd6e7ba3cbc8a0cce21c3cd215",
+      "recordBytes": 3106
+    },
+    "rich-15.0.0.dist-info": {
+      "distribution": "rich",
+      "version": "15.0.0",
+      "path": "runtime/omnivoice/packages/rich-15.0.0.dist-info",
+      "recordSha256": "e6d36e5b6dda9b2da692a29eec258c92a92aa12e37f6db92d12a5a91d77940f4",
+      "recordBytes": 13001
+    },
+    "safehttpx-0.1.7.dist-info": {
+      "distribution": "safehttpx",
+      "version": "0.1.7",
+      "path": "runtime/omnivoice/packages/safehttpx-0.1.7.dist-info",
+      "recordSha256": "5b755b10b4068d8f54729e62eecd588a1b78974002e2df40030878460da81f41",
+      "recordBytes": 692
+    },
+    "safetensors-0.8.0.dist-info": {
+      "distribution": "safetensors",
+      "version": "0.8.0",
+      "path": "runtime/omnivoice/packages/safetensors-0.8.0.dist-info",
+      "recordSha256": "70546da2d572cbe73b36c91b30f6d3cf484362208e8b6a8323476364dbf2cea8",
+      "recordBytes": 1761
+    },
+    "scikit_learn-1.9.1.dist-info": {
+      "distribution": "scikit_learn",
+      "version": "1.9.1",
+      "path": "runtime/omnivoice/packages/scikit_learn-1.9.1.dist-info",
+      "recordSha256": "442639c68fcc254471b436189e9066f7f1ca2ef373382da07793b259c17c3c1c",
+      "recordBytes": 152781
+    },
+    "scipy-1.18.1.dist-info": {
+      "distribution": "scipy",
+      "version": "1.18.1",
+      "path": "runtime/omnivoice/packages/scipy-1.18.1.dist-info",
+      "recordSha256": "f6714c5e83015220181b06792538f239db16a85ca4c0d8ca5c7ccef0daf03e69",
+      "recordBytes": 208506
+    },
+    "semantic_version-2.10.0.dist-info": {
+      "distribution": "semantic_version",
+      "version": "2.10.0",
+      "path": "runtime/omnivoice/packages/semantic_version-2.10.0.dist-info",
+      "recordSha256": "15b80503e2d2032d10861258e3487adc94d4122048b61b82fdb7dbe3a9bc0218",
+      "recordBytes": 1056
+    },
+    "setuptools-84.2.1.dist-info": {
+      "distribution": "setuptools",
+      "version": "84.2.1",
+      "path": "runtime/omnivoice/packages/setuptools-84.2.1.dist-info",
+      "recordSha256": "009d282bebe7a71998963944709e1cd9994f5497fba14eea290eb4cf7ec24d05",
+      "recordBytes": 49054
+    },
+    "shellingham-1.5.4.dist-info": {
+      "distribution": "shellingham",
+      "version": "1.5.4",
+      "path": "runtime/omnivoice/packages/shellingham-1.5.4.dist-info",
+      "recordSha256": "b734388bf145092b54d1b2eb7a1615be3bb745b9b194787731f128778c7b9ea1",
+      "recordBytes": 1595
+    },
+    "six-1.17.0.dist-info": {
+      "distribution": "six",
+      "version": "1.17.0",
+      "path": "runtime/omnivoice/packages/six-1.17.0.dist-info",
+      "recordSha256": "15fbe6d7ed6c0da64d32aefabc11ada6b97507a61496c0f56173a8e865f2d5f3",
+      "recordBytes": 637
+    },
+    "soundfile-0.14.0.dist-info": {
+      "distribution": "soundfile",
+      "version": "0.14.0",
+      "path": "runtime/omnivoice/packages/soundfile-0.14.0.dist-info",
+      "recordSha256": "4f6a2f53aa678d9e5804312347203bfc6876ca941ecc7b8b3de475f30af85d2a",
+      "recordBytes": 1200
+    },
+    "soxr-1.1.0.dist-info": {
+      "distribution": "soxr",
+      "version": "1.1.0",
+      "path": "runtime/omnivoice/packages/soxr-1.1.0.dist-info",
+      "recordSha256": "3e4ea765cbed0dd38fc39f93484bdc9edfd67094c615a1f61ff6fbebda3e3235",
+      "recordBytes": 1156
+    },
+    "starlette-1.10.0.dist-info": {
+      "distribution": "starlette",
+      "version": "1.10.0",
+      "path": "runtime/omnivoice/packages/starlette-1.10.0.dist-info",
+      "recordSha256": "ddbb429e353d55c18b858c7253fc15e9a9a0fab0d08e62691fbc914564eec02d",
+      "recordBytes": 5519
+    },
+    "sympy-1.14.0.dist-info": {
+      "distribution": "sympy",
+      "version": "1.14.0",
+      "path": "runtime/omnivoice/packages/sympy-1.14.0.dist-info",
+      "recordSha256": "f3ffacf226a91c8938528617e721699a6f6025d8a46ac76af7fce0175639b1a2",
+      "recordBytes": 242489
+    },
+    "tensorboardx-2.6.5.dist-info": {
+      "distribution": "tensorboardx",
+      "version": "2.6.5",
+      "path": "runtime/omnivoice/packages/tensorboardx-2.6.5.dist-info",
+      "recordSha256": "c9bc85660c879096dbfad882559e4d976a6dbeee8b2003ea4ccbdcf78114dc93",
+      "recordBytes": 6850
+    },
+    "threadpoolctl-3.7.0.dist-info": {
+      "distribution": "threadpoolctl",
+      "version": "3.7.0",
+      "path": "runtime/omnivoice/packages/threadpoolctl-3.7.0.dist-info",
+      "recordSha256": "1c1dc08bca4b1a3786c4bf1cdfbd5717786bffa286c1d1cc0b8238e5441b9337",
+      "recordBytes": 632
+    },
+    "tokenizers-0.23.3.dist-info": {
+      "distribution": "tokenizers",
+      "version": "0.23.3",
+      "path": "runtime/omnivoice/packages/tokenizers-0.23.3.dist-info",
+      "recordSha256": "b982b9532d256ae82b3343bb9a5ed092d90fd2db85c031331ed9d441556c8032",
+      "recordBytes": 4017
+    },
+    "tomlkit-0.14.0.dist-info": {
+      "distribution": "tomlkit",
+      "version": "0.14.0",
+      "path": "runtime/omnivoice/packages/tomlkit-0.14.0.dist-info",
+      "recordSha256": "8a041e795c4efe732aa00b9a43433d31df9bcc32d86d49dbc72c14e6334ab78c",
+      "recordBytes": 2139
+    },
+    "torch-2.8.0+cu128.dist-info": {
+      "distribution": "torch",
+      "version": "2.8.0+cu128",
+      "path": "runtime/omnivoice/packages/torch-2.8.0+cu128.dist-info",
+      "recordSha256": "cd0a92fe1c0e99a8ba48cd1bab047f4ebee090ec87a986fab714c6fa523f921e",
+      "recordBytes": 1346905
+    },
+    "torchaudio-2.8.0+cu128.dist-info": {
+      "distribution": "torchaudio",
+      "version": "2.8.0+cu128",
+      "path": "runtime/omnivoice/packages/torchaudio-2.8.0+cu128.dist-info",
+      "recordSha256": "bcfcb1503b78c8d08e632b1dec3157209ecaa4ea8821d45b63fb342f48ca9bda",
+      "recordBytes": 21879
+    },
+    "tqdm-4.70.1.dist-info": {
+      "distribution": "tqdm",
+      "version": "4.70.1",
+      "path": "runtime/omnivoice/packages/tqdm-4.70.1.dist-info",
+      "recordSha256": "7492f7c9c7886e545e4f05ec5bdfc98cf8f616d21c3a2f40c830fa093145f377",
+      "recordBytes": 4483
+    },
+    "transformers-5.22.1.dist-info": {
+      "distribution": "transformers",
+      "version": "5.22.1",
+      "path": "runtime/omnivoice/packages/transformers-5.22.1.dist-info",
+      "recordSha256": "5ead06cf75b6e9c7d161f33a28f316e41ad1facb75d1578728bf398af302f897",
+      "recordBytes": 523558
+    },
+    "truststore-0.10.5.dist-info": {
+      "distribution": "truststore",
+      "version": "0.10.5",
+      "path": "runtime/omnivoice/packages/truststore-0.10.5.dist-info",
+      "recordSha256": "34fa467d62b1fbb7c0c12f3e36f2de351d7f771d98b19260d56cf88dd717d7ad",
+      "recordBytes": 1351
+    },
+    "typer-0.27.3.dist-info": {
+      "distribution": "typer",
+      "version": "0.27.3",
+      "path": "runtime/omnivoice/packages/typer-0.27.3.dist-info",
+      "recordSha256": "78ac76ab73798bafa353d734c1b71761439d12d9595c617eab8287a3f4806347",
+      "recordBytes": 4924
+    },
+    "typing_extensions-4.16.0.dist-info": {
+      "distribution": "typing_extensions",
+      "version": "4.16.0",
+      "path": "runtime/omnivoice/packages/typing_extensions-4.16.0.dist-info",
+      "recordSha256": "b2b29b17130655534d101b05b9a37c58b63c51a0d9fa09dfd0a3e3a6881d6a23",
+      "recordBytes": 671
+    },
+    "typing_inspection-0.4.4.dist-info": {
+      "distribution": "typing_inspection",
+      "version": "0.4.4",
+      "path": "runtime/omnivoice/packages/typing_inspection-0.4.4.dist-info",
+      "recordSha256": "10b95fa603fd228affa1e3a53ad980bdab4f7363bebabb36d67419864e7a1448",
+      "recordBytes": 1160
+    },
+    "tzdata-2026.6.dist-info": {
+      "distribution": "tzdata",
+      "version": "2026.6",
+      "path": "runtime/omnivoice/packages/tzdata-2026.6.dist-info",
+      "recordSha256": "65b114700162649a5cee4797cb8bb0fc67abd5b0325307d982640aaec2e94a1f",
+      "recordBytes": 56259
+    },
+    "urllib3-2.8.0.dist-info": {
+      "distribution": "urllib3",
+      "version": "2.8.0",
+      "path": "runtime/omnivoice/packages/urllib3-2.8.0.dist-info",
+      "recordSha256": "452e7f733959ed7b6588ade3fa51306b6c8893dee7b780d7f5c3346d8cb6ec9d",
+      "recordBytes": 5536
+    },
+    "uvicorn-0.54.0.dist-info": {
+      "distribution": "uvicorn",
+      "version": "0.54.0",
+      "path": "runtime/omnivoice/packages/uvicorn-0.54.0.dist-info",
+      "recordSha256": "05d42ed5ed9edeae72eed1e641b2eec73e586a6e4318b3ba3638281df8a17e4c",
+      "recordBytes": 7047
+    },
+    "webdataset-1.0.2.dist-info": {
+      "distribution": "webdataset",
+      "version": "1.0.2",
+      "path": "runtime/omnivoice/packages/webdataset-1.0.2.dist-info",
+      "recordSha256": "eafb25273c724a3cea47a491be365fe2a5980de61f8459ac6885f7bf4479d775",
+      "recordBytes": 4401
+    }
   },
   "pins": [
     {
@@ -1202,6 +1869,588 @@
       "bytes": 1822,
       "sha256": "367b711877cf892ac3223685c78aa7808e687edc571bf0ef7b34bd84f65597c1",
       "what": "edge owned patched file edge_tts/constants.py"
+    },
+    {
+      "path": "runtime/omnivoice/python.exe",
+      "bytes": 104952,
+      "sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "what": "omnivoice interpreter python.exe"
+    },
+    {
+      "path": "runtime/omnivoice/python312._pth",
+      "bytes": 50,
+      "sha256": "21385eb5fe0bbde2f3b734e9301bffc5f2079329c84cd5a1dd60cfc0db1e7654",
+      "what": "omnivoice interpreter ._pth (no import site)"
+    },
+    {
+      "path": "runtime/omnivoice/vcruntime140.dll",
+      "bytes": 120400,
+      "sha256": "052ad6a20d375957e82aa6a3c441ea548d89be0981516ca7eb306e063d5027f4",
+      "what": "omnivoice native DLL vcruntime140.dll"
+    },
+    {
+      "path": "runtime/omnivoice/vcruntime140_1.dll",
+      "bytes": 49776,
+      "sha256": "6a99bc0128e0c7d6cbbf615fcc26909565e17d4ca3451b97f8987f9c6acbc6c8",
+      "what": "omnivoice native DLL vcruntime140_1.dll"
+    },
+    {
+      "path": "runtime/omnivoice/msvcp140.dll",
+      "bytes": 643512,
+      "sha256": "7c26614e1d733892c2deac7e245ce115504b1d80592dd0a01b08e3e5a55f89ca",
+      "what": "omnivoice native DLL msvcp140.dll"
+    },
+    {
+      "path": "runtime/omnivoice/packages/accelerate-1.15.0.dist-info/RECORD",
+      "bytes": 13725,
+      "sha256": "885575fa1b9236fd0ce770d0c9b6b4fdd35c71f6a96e6a593d9aa8a570fb80ba",
+      "what": "omnivoice package RECORD: accelerate 1.15.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/annotated_doc-0.0.5.dist-info/RECORD",
+      "bytes": 950,
+      "sha256": "d0183be2a86b24c0b53c8c29be4be91f5efb42e587721c452bd3208dea5dbb2f",
+      "what": "omnivoice package RECORD: annotated_doc 0.0.5"
+    },
+    {
+      "path": "runtime/omnivoice/packages/annotated_types-0.8.0.dist-info/RECORD",
+      "bytes": 887,
+      "sha256": "32d25d8860ed8fb965af8c175f9f6d4579e6ab83de779f8fbd23b393e84fdbbb",
+      "what": "omnivoice package RECORD: annotated_types 0.8.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/anyio-4.15.1.dist-info/RECORD",
+      "bytes": 6782,
+      "sha256": "a6d76bf9fd7090d84b32341bd775fd3781ae57cb1a82588715dffc15d0440b42",
+      "what": "omnivoice package RECORD: anyio 4.15.1"
+    },
+    {
+      "path": "runtime/omnivoice/packages/braceexpand-0.1.7.dist-info/RECORD",
+      "bytes": 874,
+      "sha256": "a06212b5b5cefea19a00e7b1c5f6f5eeccc8817b7b8b28e01ae1a7fb615466f4",
+      "what": "omnivoice package RECORD: braceexpand 0.1.7"
+    },
+    {
+      "path": "runtime/omnivoice/packages/brotli-1.2.1.dist-info/RECORD",
+      "bytes": 752,
+      "sha256": "e80ba0c7f94d1da5ba2ef7fd6b516f04a27221cf6f67f4fc1689b352db09c838",
+      "what": "omnivoice package RECORD: brotli 1.2.1"
+    },
+    {
+      "path": "runtime/omnivoice/packages/certifi-2026.10.23.dist-info/RECORD",
+      "bytes": 1381,
+      "sha256": "69c39a43aac5972ec0730cadc7c74d5eaceb9c2e8a3c8083d992fc5ab4099aca",
+      "what": "omnivoice package RECORD: certifi 2026.10.23"
+    },
+    {
+      "path": "runtime/omnivoice/packages/cffi-2.1.1.dist-info/RECORD",
+      "bytes": 3453,
+      "sha256": "0a444716694d6db9ee556be5836a62151195dce57e9db0fec445a635265ffb4a",
+      "what": "omnivoice package RECORD: cffi 2.1.1"
+    },
+    {
+      "path": "runtime/omnivoice/packages/charset_normalizer-3.5.2.dist-info/RECORD",
+      "bytes": 2745,
+      "sha256": "e38f4664fc31daf25fb0804bbfa17ce16d2cfec13609f75267f2aa053a40cd87",
+      "what": "omnivoice package RECORD: charset_normalizer 3.5.2"
+    },
+    {
+      "path": "runtime/omnivoice/packages/click-8.5.0.dist-info/RECORD",
+      "bytes": 2578,
+      "sha256": "9fca4932169704e4b2badc42f82e4b381fc9a96e860e818996dcfaf0063af104",
+      "what": "omnivoice package RECORD: click 8.5.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/cloudpickle-3.1.2.dist-info/RECORD",
+      "bytes": 915,
+      "sha256": "58abc8a0e093e739283a14d6720cbbc2cb06f8738117d0882dc1b6db3451cb9a",
+      "what": "omnivoice package RECORD: cloudpickle 3.1.2"
+    },
+    {
+      "path": "runtime/omnivoice/packages/colorama-0.4.6.dist-info/RECORD",
+      "bytes": 2231,
+      "sha256": "1d43c2e24fdd444914557dedb7d7c463a2a67aae22a396aa6d93b81972b9da87",
+      "what": "omnivoice package RECORD: colorama 0.4.6"
+    },
+    {
+      "path": "runtime/omnivoice/packages/decorator-5.3.1.dist-info/RECORD",
+      "bytes": 866,
+      "sha256": "7ba580fb1068b3f60cbf9d12fc4e57120ee5daff2d3dcfa771c308a72d275aec",
+      "what": "omnivoice package RECORD: decorator 5.3.1"
+    },
+    {
+      "path": "runtime/omnivoice/packages/fastapi-0.162.0.dist-info/RECORD",
+      "bytes": 8360,
+      "sha256": "f49155d9f1cb026243e33eb938318985d31dfc5e6ff24cfa57dc8bed5450c387",
+      "what": "omnivoice package RECORD: fastapi 0.162.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/filelock-4.2.6.dist-info/RECORD",
+      "bytes": 3523,
+      "sha256": "46f260e571a44d8b11bb39a17c8f26349e79a95d77a382a0773c1e78353895d8",
+      "what": "omnivoice package RECORD: filelock 4.2.6"
+    },
+    {
+      "path": "runtime/omnivoice/packages/fsspec-2026.9.0.dist-info/RECORD",
+      "bytes": 8425,
+      "sha256": "4837cd67877a165626c542cb450b928fbab4b5fa75d8e6beadea8eff31946cd5",
+      "what": "omnivoice package RECORD: fsspec 2026.9.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/gradio_client-2.7.2.dist-info/RECORD",
+      "bytes": 1776,
+      "sha256": "97bd8b6cc34864e341174efd92291ce13cce45a89bb387e7547f50b4f38a604d",
+      "what": "omnivoice package RECORD: gradio_client 2.7.2"
+    },
+    {
+      "path": "runtime/omnivoice/packages/gradio-6.31.0.dist-info/RECORD",
+      "bytes": 300319,
+      "sha256": "28d7968b16f3c9827b46a4eb95c9f93b2b3da33fb6a7d65141aa32d6f61e9a44",
+      "what": "omnivoice package RECORD: gradio 6.31.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/groovy-0.1.2.dist-info/RECORD",
+      "bytes": 790,
+      "sha256": "3e174075383fa3c634b8a62c177f7acd0a7bac70334fac83d97d225bc540b151",
+      "what": "omnivoice package RECORD: groovy 0.1.2"
+    },
+    {
+      "path": "runtime/omnivoice/packages/h11-0.16.0.dist-info/RECORD",
+      "bytes": 1885,
+      "sha256": "fa83fcec506310ef27455d776ed1b5a86b14746f2c48bc7fd29f41d2320630ea",
+      "what": "omnivoice package RECORD: h11 0.16.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/hf_gradio-0.4.1.dist-info/RECORD",
+      "bytes": 826,
+      "sha256": "b4b7fb62465309f4f5cfdc9364d18f875a11286ed4d072df09044ec6e37ac30a",
+      "what": "omnivoice package RECORD: hf_gradio 0.4.1"
+    },
+    {
+      "path": "runtime/omnivoice/packages/hf_xet-1.8.0.dist-info/RECORD",
+      "bytes": 778,
+      "sha256": "1f9f08c9a491ff938263e33df0105300924d7608aabc23c2b8b0bd92c56d7b68",
+      "what": "omnivoice package RECORD: hf_xet 1.8.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/httpcore-1.0.9.dist-info/RECORD",
+      "bytes": 4782,
+      "sha256": "34eb3d2e270764d5b764e0bb2c9a319899865973bd5feaa26ee8dd093e0775ac",
+      "what": "omnivoice package RECORD: httpcore 1.0.9"
+    },
+    {
+      "path": "runtime/omnivoice/packages/httpcore2-2.16.0.dist-info/RECORD",
+      "bytes": 4859,
+      "sha256": "ee70b8da3bbeb58f8ccba668db6f474fd08295c2fb082cff89b07c63b57dbe80",
+      "what": "omnivoice package RECORD: httpcore2 2.16.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/httpx-0.28.1.dist-info/RECORD",
+      "bytes": 3480,
+      "sha256": "b81f60222482e67562ea11c469746c10bd30f746236975a2692db6b28cf62d47",
+      "what": "omnivoice package RECORD: httpx 0.28.1"
+    },
+    {
+      "path": "runtime/omnivoice/packages/httpx2-2.16.0.dist-info/RECORD",
+      "bytes": 4601,
+      "sha256": "4043e26b64d89675fc256d84d9e676e94de30d94ab76458fc6b2aaab90143eac",
+      "what": "omnivoice package RECORD: httpx2 2.16.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/huggingface_hub-2.4.0.dist-info/RECORD",
+      "bytes": 31517,
+      "sha256": "4511576793e954fcd1038453290a55697f90d9f404aa4838914365fdf1bad2d0",
+      "what": "omnivoice package RECORD: huggingface_hub 2.4.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/idna-3.20.dist-info/RECORD",
+      "bytes": 1767,
+      "sha256": "8886268965e55cc9586e4f3948fbb4465f2355b9a54bb71d924c4e8c9df1ece0",
+      "what": "omnivoice package RECORD: idna 3.20"
+    },
+    {
+      "path": "runtime/omnivoice/packages/jinja2-3.1.6.dist-info/RECORD",
+      "bytes": 3648,
+      "sha256": "1addd73160817f42334fdcf62e6a904e575c70f085a45f1aad07e1acf58db763",
+      "what": "omnivoice package RECORD: jinja2 3.1.6"
+    },
+    {
+      "path": "runtime/omnivoice/packages/joblib-1.6.0.dist-info/RECORD",
+      "bytes": 18410,
+      "sha256": "bd9e92f17b6b19106f3e25c47808e20ce8f4ab7c1dcdd7a13bc118ac1267bfcc",
+      "what": "omnivoice package RECORD: joblib 1.6.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/lazy_loader-0.6.dist-info/RECORD",
+      "bytes": 718,
+      "sha256": "14e782aee48eb99209c768c7a6a664b34a35bf69e58079235c4a49b7bc2d1271",
+      "what": "omnivoice package RECORD: lazy_loader 0.6"
+    },
+    {
+      "path": "runtime/omnivoice/packages/librosa-1.0.0.dist-info/RECORD",
+      "bytes": 5796,
+      "sha256": "721cbde12efaf9cdc1b079ea78ee5a8d1d9b11482bdfd851508648ecfbcd1fd9",
+      "what": "omnivoice package RECORD: librosa 1.0.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/llvmlite-0.50.0.dist-info/RECORD",
+      "bytes": 6198,
+      "sha256": "bbf50b4d7e27d53f2aca0d5e7e2c15fe29cc491640f5d43916f64430cac5fc46",
+      "what": "omnivoice package RECORD: llvmlite 0.50.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/markdown_it_py-4.2.0.dist-info/RECORD",
+      "bytes": 10719,
+      "sha256": "deaddd1a96a253835ac9c617d82baba8be3da70b52807a5fbb5860eec9145202",
+      "what": "omnivoice package RECORD: markdown_it_py 4.2.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/markupsafe-3.0.4.dist-info/RECORD",
+      "bytes": 1180,
+      "sha256": "d29c886b3afa1642b4247527047c7107987d0310b76c601874dd9526735d52bc",
+      "what": "omnivoice package RECORD: markupsafe 3.0.4"
+    },
+    {
+      "path": "runtime/omnivoice/packages/mdurl-0.1.2.dist-info/RECORD",
+      "bytes": 1219,
+      "sha256": "737c5e7bdcbefcffd7dfa80fd3a59e9600c74a570880a29e926c4bc9603d32b8",
+      "what": "omnivoice package RECORD: mdurl 0.1.2"
+    },
+    {
+      "path": "runtime/omnivoice/packages/mpmath-1.3.0.dist-info/RECORD",
+      "bytes": 12592,
+      "sha256": "98750bf09ab626059be2cd3aaa538eacb69bcaa508890257cb98157002fb9d7e",
+      "what": "omnivoice package RECORD: mpmath 1.3.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/msgpack-1.2.4.dist-info/RECORD",
+      "bytes": 1151,
+      "sha256": "2c248a904be94ccd3369f6739f57e70c2eba9aa4b0312ca2848df7e4aacf8489",
+      "what": "omnivoice package RECORD: msgpack 1.2.4"
+    },
+    {
+      "path": "runtime/omnivoice/packages/narwhals-2.28.0.dist-info/RECORD",
+      "bytes": 23189,
+      "sha256": "b43f85f65457f01e9d8a86a02a9b4e3c078de6322fb3ca3dab6db9334d87a36e",
+      "what": "omnivoice package RECORD: narwhals 2.28.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/networkx-3.7.dist-info/RECORD",
+      "bytes": 101912,
+      "sha256": "8baed0c3230e96a48562cb8b2c205362e23ac79168c28de3b204184d598164e2",
+      "what": "omnivoice package RECORD: networkx 3.7"
+    },
+    {
+      "path": "runtime/omnivoice/packages/numba-0.68.1.dist-info/RECORD",
+      "bytes": 116762,
+      "sha256": "757bda6d539e57e75ee2b72f64145e038b90eb4e25a902f9f7a064b8ffeb50a3",
+      "what": "omnivoice package RECORD: numba 0.68.1"
+    },
+    {
+      "path": "runtime/omnivoice/packages/numpy-2.5.4.dist-info/RECORD",
+      "bytes": 111835,
+      "sha256": "102041d552a40778dde77dd54baab55d662e48f31e96520d19d0481d845545a3",
+      "what": "omnivoice package RECORD: numpy 2.5.4"
+    },
+    {
+      "path": "runtime/omnivoice/packages/omnivoice-0.2.1.dist-info/RECORD",
+      "bytes": 7144,
+      "sha256": "043b7c0377cae59df25d935309dd27ce7e845916a57b0089e40ec22a9fa72e80",
+      "what": "omnivoice package RECORD: omnivoice 0.2.1"
+    },
+    {
+      "path": "runtime/omnivoice/packages/opentelemetry_api-1.45.2.dist-info/RECORD",
+      "bytes": 6401,
+      "sha256": "e08392b9babf86ddc1a7edb2824d0f56547b77b74bdeb67742293c63923e472d",
+      "what": "omnivoice package RECORD: opentelemetry_api 1.45.2"
+    },
+    {
+      "path": "runtime/omnivoice/packages/orjson-3.13.0.dist-info/RECORD",
+      "bytes": 1158,
+      "sha256": "fc52760bfd934c5e86bb27a76d25113673d5fce85e3c8f435cf2f07e183b5df5",
+      "what": "omnivoice package RECORD: orjson 3.13.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/packaging-26.3.dist-info/RECORD",
+      "bytes": 3617,
+      "sha256": "5de8ea71c96d768936032ff40fee8788b9df2907d23c959e0635c04f3eeafab1",
+      "what": "omnivoice package RECORD: packaging 26.3"
+    },
+    {
+      "path": "runtime/omnivoice/packages/pandas-3.1.0.dist-info/RECORD",
+      "bytes": 251825,
+      "sha256": "bab030d7dab3c25a186f14fa04f3efa01ed6c873c05b199903ed3c9d3660bfd1",
+      "what": "omnivoice package RECORD: pandas 3.1.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/pillow-12.3.0.dist-info/RECORD",
+      "bytes": 14114,
+      "sha256": "402f7529d3ed4a2fbe178f38a34998a5eee390ad80868e0b8b5793e97ac74933",
+      "what": "omnivoice package RECORD: pillow 12.3.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/platformdirs-4.14.2.dist-info/RECORD",
+      "bytes": 2249,
+      "sha256": "35919c945b03b8a637041a0c3ff323bea90145d877e1c48ff90d93e35bb527e9",
+      "what": "omnivoice package RECORD: platformdirs 4.14.2"
+    },
+    {
+      "path": "runtime/omnivoice/packages/pooch-1.9.0.dist-info/RECORD",
+      "bytes": 4290,
+      "sha256": "a3620445a1bda425358ae89a891948114508367a7e07186791765e5b8bb72e8b",
+      "what": "omnivoice package RECORD: pooch 1.9.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/protobuf-7.36.2.dist-info/RECORD",
+      "bytes": 9515,
+      "sha256": "b70d4db6f4314d4568e5edae0530e2c9d8d2ca21696421885e87059803bd9d20",
+      "what": "omnivoice package RECORD: protobuf 7.36.2"
+    },
+    {
+      "path": "runtime/omnivoice/packages/psutil-7.2.2.dist-info/RECORD",
+      "bytes": 1847,
+      "sha256": "fcc85ae3e1bfd692fb2692122ece1edbc6e6cd0c2bf2f8539e6c6242d7960d68",
+      "what": "omnivoice package RECORD: psutil 7.2.2"
+    },
+    {
+      "path": "runtime/omnivoice/packages/pycparser-3.12.dist-info/RECORD",
+      "bytes": 1558,
+      "sha256": "db66bc80384e6fa1411c81531d5acd40567fbe161774ca6718379052e5b501c0",
+      "what": "omnivoice package RECORD: pycparser 3.12"
+    },
+    {
+      "path": "runtime/omnivoice/packages/pydantic_core-2.50.2.dist-info/RECORD",
+      "bytes": 1308,
+      "sha256": "4205035ae85b5f6ff0f07803bd94d2a205568a653f3b5ffef18ff44db2baddc3",
+      "what": "omnivoice package RECORD: pydantic_core 2.50.2"
+    },
+    {
+      "path": "runtime/omnivoice/packages/pydantic-2.14.2.dist-info/RECORD",
+      "bytes": 15311,
+      "sha256": "ec9efff5aa737479b0f2a65b0b6a963d411daa7e630165a355293a37113feab6",
+      "what": "omnivoice package RECORD: pydantic 2.14.2"
+    },
+    {
+      "path": "runtime/omnivoice/packages/pydub-0.25.1.dist-info/RECORD",
+      "bytes": 1979,
+      "sha256": "47a23f5ff3348512de0fb85dc0b3e8508c38b57342c76f774f3d705ba459e343",
+      "what": "omnivoice package RECORD: pydub 0.25.1"
+    },
+    {
+      "path": "runtime/omnivoice/packages/pygments-2.21.0.dist-info/RECORD",
+      "bytes": 47438,
+      "sha256": "c6e05e58236f4a32f2921e5cfde3b7aeb97655c044a7ee6d56ea6a479c3514c6",
+      "what": "omnivoice package RECORD: pygments 2.21.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/python_dateutil-3.0.0.dist-info/RECORD",
+      "bytes": 3435,
+      "sha256": "4a13d05e71dccd5194e505c900fe4f12950a736be7875a15ca1ee913e04d9bf3",
+      "what": "omnivoice package RECORD: python_dateutil 3.0.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/python_multipart-0.0.33.dist-info/RECORD",
+      "bytes": 1698,
+      "sha256": "405883b2a99eedfe1c9b86bd53b4325c114f2cde383c387105c83eec57a67a16",
+      "what": "omnivoice package RECORD: python_multipart 0.0.33"
+    },
+    {
+      "path": "runtime/omnivoice/packages/pytz-2026.6.dist-info/RECORD",
+      "bytes": 52474,
+      "sha256": "2e056d590669f27c849636657769217fd459bc8a2521732ea34c6021787627bf",
+      "what": "omnivoice package RECORD: pytz 2026.6"
+    },
+    {
+      "path": "runtime/omnivoice/packages/pyyaml-6.0.3.dist-info/RECORD",
+      "bytes": 2736,
+      "sha256": "c55b91c92f924915927c027b1ffc40d102325d0ad29b4c89f0534ac977024f56",
+      "what": "omnivoice package RECORD: pyyaml 6.0.3"
+    },
+    {
+      "path": "runtime/omnivoice/packages/regex-2026.9.29.dist-info/RECORD",
+      "bytes": 1175,
+      "sha256": "808e25de724af50c2c43c407863d832d5760686433c3320eed769f05c80b4939",
+      "what": "omnivoice package RECORD: regex 2026.9.29"
+    },
+    {
+      "path": "runtime/omnivoice/packages/requests-2.34.2.dist-info/RECORD",
+      "bytes": 3106,
+      "sha256": "7bba0196a873a09fd85f983bc50ee47c430a4edd6e7ba3cbc8a0cce21c3cd215",
+      "what": "omnivoice package RECORD: requests 2.34.2"
+    },
+    {
+      "path": "runtime/omnivoice/packages/rich-15.0.0.dist-info/RECORD",
+      "bytes": 13001,
+      "sha256": "e6d36e5b6dda9b2da692a29eec258c92a92aa12e37f6db92d12a5a91d77940f4",
+      "what": "omnivoice package RECORD: rich 15.0.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/safehttpx-0.1.7.dist-info/RECORD",
+      "bytes": 692,
+      "sha256": "5b755b10b4068d8f54729e62eecd588a1b78974002e2df40030878460da81f41",
+      "what": "omnivoice package RECORD: safehttpx 0.1.7"
+    },
+    {
+      "path": "runtime/omnivoice/packages/safetensors-0.8.0.dist-info/RECORD",
+      "bytes": 1761,
+      "sha256": "70546da2d572cbe73b36c91b30f6d3cf484362208e8b6a8323476364dbf2cea8",
+      "what": "omnivoice package RECORD: safetensors 0.8.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/scikit_learn-1.9.1.dist-info/RECORD",
+      "bytes": 152781,
+      "sha256": "442639c68fcc254471b436189e9066f7f1ca2ef373382da07793b259c17c3c1c",
+      "what": "omnivoice package RECORD: scikit_learn 1.9.1"
+    },
+    {
+      "path": "runtime/omnivoice/packages/scipy-1.18.1.dist-info/RECORD",
+      "bytes": 208506,
+      "sha256": "f6714c5e83015220181b06792538f239db16a85ca4c0d8ca5c7ccef0daf03e69",
+      "what": "omnivoice package RECORD: scipy 1.18.1"
+    },
+    {
+      "path": "runtime/omnivoice/packages/semantic_version-2.10.0.dist-info/RECORD",
+      "bytes": 1056,
+      "sha256": "15b80503e2d2032d10861258e3487adc94d4122048b61b82fdb7dbe3a9bc0218",
+      "what": "omnivoice package RECORD: semantic_version 2.10.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/setuptools-84.2.1.dist-info/RECORD",
+      "bytes": 49054,
+      "sha256": "009d282bebe7a71998963944709e1cd9994f5497fba14eea290eb4cf7ec24d05",
+      "what": "omnivoice package RECORD: setuptools 84.2.1"
+    },
+    {
+      "path": "runtime/omnivoice/packages/shellingham-1.5.4.dist-info/RECORD",
+      "bytes": 1595,
+      "sha256": "b734388bf145092b54d1b2eb7a1615be3bb745b9b194787731f128778c7b9ea1",
+      "what": "omnivoice package RECORD: shellingham 1.5.4"
+    },
+    {
+      "path": "runtime/omnivoice/packages/six-1.17.0.dist-info/RECORD",
+      "bytes": 637,
+      "sha256": "15fbe6d7ed6c0da64d32aefabc11ada6b97507a61496c0f56173a8e865f2d5f3",
+      "what": "omnivoice package RECORD: six 1.17.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/soundfile-0.14.0.dist-info/RECORD",
+      "bytes": 1200,
+      "sha256": "4f6a2f53aa678d9e5804312347203bfc6876ca941ecc7b8b3de475f30af85d2a",
+      "what": "omnivoice package RECORD: soundfile 0.14.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/soxr-1.1.0.dist-info/RECORD",
+      "bytes": 1156,
+      "sha256": "3e4ea765cbed0dd38fc39f93484bdc9edfd67094c615a1f61ff6fbebda3e3235",
+      "what": "omnivoice package RECORD: soxr 1.1.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/starlette-1.10.0.dist-info/RECORD",
+      "bytes": 5519,
+      "sha256": "ddbb429e353d55c18b858c7253fc15e9a9a0fab0d08e62691fbc914564eec02d",
+      "what": "omnivoice package RECORD: starlette 1.10.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/sympy-1.14.0.dist-info/RECORD",
+      "bytes": 242489,
+      "sha256": "f3ffacf226a91c8938528617e721699a6f6025d8a46ac76af7fce0175639b1a2",
+      "what": "omnivoice package RECORD: sympy 1.14.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/tensorboardx-2.6.5.dist-info/RECORD",
+      "bytes": 6850,
+      "sha256": "c9bc85660c879096dbfad882559e4d976a6dbeee8b2003ea4ccbdcf78114dc93",
+      "what": "omnivoice package RECORD: tensorboardx 2.6.5"
+    },
+    {
+      "path": "runtime/omnivoice/packages/threadpoolctl-3.7.0.dist-info/RECORD",
+      "bytes": 632,
+      "sha256": "1c1dc08bca4b1a3786c4bf1cdfbd5717786bffa286c1d1cc0b8238e5441b9337",
+      "what": "omnivoice package RECORD: threadpoolctl 3.7.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/tokenizers-0.23.3.dist-info/RECORD",
+      "bytes": 4017,
+      "sha256": "b982b9532d256ae82b3343bb9a5ed092d90fd2db85c031331ed9d441556c8032",
+      "what": "omnivoice package RECORD: tokenizers 0.23.3"
+    },
+    {
+      "path": "runtime/omnivoice/packages/tomlkit-0.14.0.dist-info/RECORD",
+      "bytes": 2139,
+      "sha256": "8a041e795c4efe732aa00b9a43433d31df9bcc32d86d49dbc72c14e6334ab78c",
+      "what": "omnivoice package RECORD: tomlkit 0.14.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/torch-2.8.0+cu128.dist-info/RECORD",
+      "bytes": 1346905,
+      "sha256": "cd0a92fe1c0e99a8ba48cd1bab047f4ebee090ec87a986fab714c6fa523f921e",
+      "what": "omnivoice package RECORD: torch 2.8.0+cu128"
+    },
+    {
+      "path": "runtime/omnivoice/packages/torchaudio-2.8.0+cu128.dist-info/RECORD",
+      "bytes": 21879,
+      "sha256": "bcfcb1503b78c8d08e632b1dec3157209ecaa4ea8821d45b63fb342f48ca9bda",
+      "what": "omnivoice package RECORD: torchaudio 2.8.0+cu128"
+    },
+    {
+      "path": "runtime/omnivoice/packages/tqdm-4.70.1.dist-info/RECORD",
+      "bytes": 4483,
+      "sha256": "7492f7c9c7886e545e4f05ec5bdfc98cf8f616d21c3a2f40c830fa093145f377",
+      "what": "omnivoice package RECORD: tqdm 4.70.1"
+    },
+    {
+      "path": "runtime/omnivoice/packages/transformers-5.22.1.dist-info/RECORD",
+      "bytes": 523558,
+      "sha256": "5ead06cf75b6e9c7d161f33a28f316e41ad1facb75d1578728bf398af302f897",
+      "what": "omnivoice package RECORD: transformers 5.22.1"
+    },
+    {
+      "path": "runtime/omnivoice/packages/truststore-0.10.5.dist-info/RECORD",
+      "bytes": 1351,
+      "sha256": "34fa467d62b1fbb7c0c12f3e36f2de351d7f771d98b19260d56cf88dd717d7ad",
+      "what": "omnivoice package RECORD: truststore 0.10.5"
+    },
+    {
+      "path": "runtime/omnivoice/packages/typer-0.27.3.dist-info/RECORD",
+      "bytes": 4924,
+      "sha256": "78ac76ab73798bafa353d734c1b71761439d12d9595c617eab8287a3f4806347",
+      "what": "omnivoice package RECORD: typer 0.27.3"
+    },
+    {
+      "path": "runtime/omnivoice/packages/typing_extensions-4.16.0.dist-info/RECORD",
+      "bytes": 671,
+      "sha256": "b2b29b17130655534d101b05b9a37c58b63c51a0d9fa09dfd0a3e3a6881d6a23",
+      "what": "omnivoice package RECORD: typing_extensions 4.16.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/typing_inspection-0.4.4.dist-info/RECORD",
+      "bytes": 1160,
+      "sha256": "10b95fa603fd228affa1e3a53ad980bdab4f7363bebabb36d67419864e7a1448",
+      "what": "omnivoice package RECORD: typing_inspection 0.4.4"
+    },
+    {
+      "path": "runtime/omnivoice/packages/tzdata-2026.6.dist-info/RECORD",
+      "bytes": 56259,
+      "sha256": "65b114700162649a5cee4797cb8bb0fc67abd5b0325307d982640aaec2e94a1f",
+      "what": "omnivoice package RECORD: tzdata 2026.6"
+    },
+    {
+      "path": "runtime/omnivoice/packages/urllib3-2.8.0.dist-info/RECORD",
+      "bytes": 5536,
+      "sha256": "452e7f733959ed7b6588ade3fa51306b6c8893dee7b780d7f5c3346d8cb6ec9d",
+      "what": "omnivoice package RECORD: urllib3 2.8.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/uvicorn-0.54.0.dist-info/RECORD",
+      "bytes": 7047,
+      "sha256": "05d42ed5ed9edeae72eed1e641b2eec73e586a6e4318b3ba3638281df8a17e4c",
+      "what": "omnivoice package RECORD: uvicorn 0.54.0"
+    },
+    {
+      "path": "runtime/omnivoice/packages/webdataset-1.0.2.dist-info/RECORD",
+      "bytes": 4401,
+      "sha256": "eafb25273c724a3cea47a491be365fe2a5980de61f8459ac6885f7bf4479d775",
+      "what": "omnivoice package RECORD: webdataset 1.0.2"
     },
     {
       "path": "models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model",

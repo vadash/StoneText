@@ -106,6 +106,15 @@ function Get-BundleRuntimePinSection {
 
 # --- interpreters --------------------------------------------------------------------
 
+# The worker manifest predates a uniform runtime list: the analysis runtime keeps the legacy
+# interpreter/packages keys, the later runtimes key themselves. This table is the only place
+# the runtime names appear in this file.
+$script:BundleWorkerRuntimeSections = @(
+    @{ Name = 'booknlp'; Interpreter = 'interpreter'; Packages = 'packages' }
+    @{ Name = 'edge'; Interpreter = 'edge'; Packages = 'edgePackages' }
+    @{ Name = 'omnivoice'; Interpreter = 'omnivoice'; Packages = 'omnivoicePackages' }
+)
+
 # Every *.dll in the runtime root except the vendored tree: these are the app-local non-OS
 # natives the interpreter itself needs, and they are the files a machine-state dependency
 # would hide in.
@@ -129,8 +138,9 @@ function Get-BundleInterpreterSection {
     param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] $WorkerManifest)
 
     $interpreters = [System.Collections.Generic.List[object]]::new()
-    foreach ($name in @('booknlp', 'edge')) {
-        $section = if ($name -eq 'booknlp') { $WorkerManifest.interpreter } else { $WorkerManifest.edge }
+    foreach ($runtime in @($script:BundleWorkerRuntimeSections)) {
+        $name = $runtime.Name
+        $section = $WorkerManifest.($runtime.Interpreter)
         if ($null -eq $section) { throw "worker-manifest.json has no '$name' interpreter record." }
         $runtimeDirectory = "runtime/$name"
         $exe = Get-BundleFileRecord -Release $Release -Relative ([string]$section.pythonExePath)
@@ -189,8 +199,9 @@ function Get-BundlePackageSection {
     param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] $WorkerManifest)
 
     $sections = [ordered]@{}
-    foreach ($name in @('booknlp', 'edge')) {
-        $key = if ($name -eq 'booknlp') { 'packages' } else { 'edgePackages' }
+    foreach ($runtime in @($script:BundleWorkerRuntimeSections)) {
+        $name = $runtime.Name
+        $key = $runtime.Packages
         $map = $WorkerManifest.$key
         if ($null -eq $map) { throw "worker-manifest.json has no '$key' package map." }
         $packages = [System.Collections.Generic.List[object]]::new()

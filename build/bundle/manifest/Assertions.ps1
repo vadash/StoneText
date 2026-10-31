@@ -44,7 +44,7 @@ function Assert-BundlePurity {
     # rule lives in Get-BundlePthCoverage, which the layout record reuses as evidence; this
     # function stays the single place that throws on it.
     $allowed = [System.Collections.Generic.List[string]]::new()
-    foreach ($name in @('booknlp', 'edge')) {
+    foreach ($name in @('booknlp', 'edge', 'omnivoice')) {
         $allowed.Add("runtime/$name/python312._pth")
     }
     foreach ($file in @(Get-ChildItem -LiteralPath $root -Recurse -File -Force -ErrorAction Stop)) {

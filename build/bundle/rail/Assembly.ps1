@@ -202,6 +202,7 @@ print(json.dumps(info))
     }
 
     $scaffold = $plan | Where-Object { $_.Kind -eq 'scaffold' } | Select-Object -First 1
+    $patchTargets = if ($Spec.ContainsKey('Patch') -and $Spec.Patch) { @($Spec.Patch.Targets) } else { @() }
     return [pscustomobject]@{
         Name             = $Spec.Name
         VendorDir        = $vendor
@@ -209,7 +210,7 @@ print(json.dumps(info))
         WorkersDir       = $Context.Workers
         PthLines         = @($scaffold.PthLines)
         DistInfos        = @(Get-ChildItem -LiteralPath $vendor -Directory -Filter '*.dist-info' | Sort-Object Name)
-        PatchTargets     = @($Spec.Patch.Targets)
+        PatchTargets     = $patchTargets
         NativeDlls       = @($nativeDlls)
         OptionalDllFound = $optionalDllFound
     }
