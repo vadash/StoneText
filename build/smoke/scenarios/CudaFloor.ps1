@@ -95,38 +95,31 @@ New-SmokeScenario -Name 'CudaFloor' -OptIn -TimeoutSeconds 720 `
     }
     $partFileNames = @($partFiles | ForEach-Object { [string]$_.Name })
 
-    # Guard every nested lookup: a failed worker job lacks the step its phase would have written,
-    # and that is a failed criterion in the verdict, never an exception here.
+    # The parent records only what it observed: each launch's exit code, the worker job as the
+    # worker wrote it, and the parts on disk. Anything inside a worker's steps is judged by the
+    # verdict against that worker's own step names, never projected into a new parent step.
     $capabilityOk = $false
     $capabilityError = ''
     $capabilitySteps = @()
-    $capabilityReason = ''
     if ($null -ne $capabilityJob) {
         $capabilityOk = [bool]$capabilityJob.ok
         $capabilityError = [string]$capabilityJob.error
         $capabilitySteps = @($capabilityJob.steps)
-        $reasonStep = Get-VerdictStep -Steps $capabilitySteps -Name 'capability-reason'
-        if ($null -ne $reasonStep) { $capabilityReason = [string]$reasonStep.text }
     }
     $conversionOk = $false
     $conversionError = ''
     $conversionSteps = @()
-    $statusText = ''
     if ($null -ne $conversionJob) {
         $conversionOk = [bool]$conversionJob.ok
         $conversionError = [string]$conversionJob.error
         $conversionSteps = @($conversionJob.steps)
-        $statusStep = Get-VerdictStep -Steps $conversionSteps -Name 'conversion-status'
-        if ($null -ne $statusStep) { $statusText = [string]$statusStep.statusText }
     }
 
     $steps = New-EvidenceStepList
     Add-EvidenceStep -Steps $steps -Step @{ step = 'cuda-exit'; exitCode = $cudaExit }
     Add-EvidenceStep -Steps $steps -Step @{ step = 'cuda-worker'; ok = $capabilityOk; error = $capabilityError; steps = $capabilitySteps }
-    Add-EvidenceStep -Steps $steps -Step @{ step = 'capability-reason'; reason = $capabilityReason }
     Add-EvidenceStep -Steps $steps -Step @{ step = 'cpu-exit'; exitCode = $cpuExit }
     Add-EvidenceStep -Steps $steps -Step @{ step = 'cpu-worker'; ok = $conversionOk; error = $conversionError; steps = $conversionSteps }
-    Add-EvidenceStep -Steps $steps -Step @{ step = 'cpu-conversion'; statusText = $statusText }
     Add-EvidenceStep -Steps $steps -Step @{ step = 'export'; partFileNames = $partFileNames }
 
     return @{
@@ -134,8 +127,6 @@ New-SmokeScenario -Name 'CudaFloor' -OptIn -TimeoutSeconds 720 `
         Report = [ordered]@{
             cudaExitCode  = $cudaExit
             cpuExitCode   = $cpuExit
-            capability    = $capabilityReason
-            conversion    = $statusText
             partFileNames = $partFileNames
         }
     }
@@ -230,16 +221,6 @@ New-SmokeScenario -Name 'CudaFloor' -OptIn -TimeoutSeconds 720 `
         $characterNames += [string](Wait-PickerTitle $mainHwnd $roleTitle)
     }
 
-    function Set-RoleVoice {
-        param([IntPtr]$MainHwnd, [string]$RoleId, [string]$RoleTitle, [string]$VoiceId)
-        Select-RoleRow $MainHwnd $RoleId
-        [void](Wait-PickerTitle $MainHwnd $RoleTitle)
-        Invoke-CastingRowSelect $MainHwnd $VoiceId
-        # The assignment label names the provider after the id; every voice below is a local
-        # Phonon voice, so the expected label is the id with the phonon provider.
-        return (Wait-RoleAssignment $MainHwnd $RoleId "$VoiceId (phonon)")
-    }
-
     $narratorVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -ManifestPath $phononManifestPath -Gender 'female'
     $unknownVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -ManifestPath $phononManifestPath -Gender 'female' -Locale 'en-gb' `
         -Exclude @($narratorVoiceId)
@@ -251,12 +232,23 @@ New-SmokeScenario -Name 'CudaFloor' -OptIn -TimeoutSeconds 720 `
     $fallbackMaleVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -ManifestPath $phononManifestPath -Gender 'male' `
         -Exclude @($firstCharacterVoiceId, $secondCharacterVoiceId)
 
-    $narratorAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId $narratorId -RoleTitle 'Narrator' -VoiceId $narratorVoiceId)
-    $unknownAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId $unknownId -RoleTitle 'Unknown speaker' -VoiceId $unknownVoiceId)
-    $fallbackFemaleAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId 'CastingRoleRow:fallback-female' -RoleTitle 'Fallback female' -VoiceId $fallbackFemaleVoiceId)
-    $fallbackMaleAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId 'CastingRoleRow:fallback-male' -RoleTitle 'Fallback male' -VoiceId $fallbackMaleVoiceId)
-    $firstAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId $characterIds[0] -RoleTitle $characterNames[0] -VoiceId $firstCharacterVoiceId)
-    $secondAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId $characterIds[1] -RoleTitle $characterNames[1] -VoiceId $secondCharacterVoiceId)
+    $assignments = @{}
+    foreach ($role in @(
+            @{ Id = $narratorId; Title = 'Narrator'; Voice = $narratorVoiceId },
+            @{ Id = $unknownId; Title = 'Unknown speaker'; Voice = $unknownVoiceId },
+            @{ Id = 'CastingRoleRow:fallback-female'; Title = 'Fallback female'; Voice = $fallbackFemaleVoiceId },
+            @{ Id = 'CastingRoleRow:fallback-male'; Title = 'Fallback male'; Voice = $fallbackMaleVoiceId },
+            @{ Id = $characterIds[0]; Title = $characterNames[0]; Voice = $firstCharacterVoiceId },
+            @{ Id = $characterIds[1]; Title = $characterNames[1]; Voice = $secondCharacterVoiceId }
+        )) {
+        Select-RoleRow $mainHwnd $role.Id
+        [void](Wait-PickerTitle $mainHwnd $role.Title)
+        Invoke-CastingRowSelect $mainHwnd $role.Voice
+        # The assignment label names the provider after the id; every voice below is a local
+        # Phonon voice, so the expected label is the id with the phonon provider.
+        $assignments[$role.Id] = [string](Wait-RoleAssignment $mainHwnd $role.Id "$($role.Voice) (phonon)")
+    }
+
     # Both reserved fallback rows are filled with Phonon voices too: the conversion freeze
     # requires them even though a Phonon-only cast declares no fallback requirement.
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
@@ -265,17 +257,17 @@ New-SmokeScenario -Name 'CudaFloor' -OptIn -TimeoutSeconds 720 `
             characterRoleIds         = @($characterIds)
             characterNames           = @($characterNames)
             narratorVoiceId          = $narratorVoiceId
-            narratorAssignment       = $narratorAssignment
+            narratorAssignment       = $assignments[$narratorId]
             unknownVoiceId           = $unknownVoiceId
-            unknownAssignment        = $unknownAssignment
+            unknownAssignment        = $assignments[$unknownId]
             fallbackFemaleVoiceId    = $fallbackFemaleVoiceId
-            fallbackFemaleAssignment = $fallbackFemaleAssignment
+            fallbackFemaleAssignment = $assignments['CastingRoleRow:fallback-female']
             fallbackMaleVoiceId      = $fallbackMaleVoiceId
-            fallbackMaleAssignment   = $fallbackMaleAssignment
+            fallbackMaleAssignment   = $assignments['CastingRoleRow:fallback-male']
             firstVoiceId             = $firstCharacterVoiceId
-            firstAssignment          = $firstAssignment
+            firstAssignment          = $assignments[$characterIds[0]]
             secondVoiceId            = $secondCharacterVoiceId
-            secondAssignment         = $secondAssignment
+            secondAssignment         = $assignments[$characterIds[1]]
         })
 
     $ready = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
@@ -311,4 +303,4 @@ New-SmokeScenario -Name 'CudaFloor' -OptIn -TimeoutSeconds 720 `
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
 } `
     -Verdict 'Invoke-CudaFloorVerdict' -Sample 'CudaFloor.json' `
-    -Mutation @{ Step = 'capability-reason'; Field = 'reason'; Value = 'edge: offline'; Criterion = 'capability-reason.reason' }
+    -Mutation @{ Step = 'cuda-worker'; Field = 'ok'; Value = $false; Criterion = 'cuda-worker.ok' }
