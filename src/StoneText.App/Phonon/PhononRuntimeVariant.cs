@@ -5,9 +5,10 @@ using StoneText.App.Persistence;
 namespace StoneText.App.Phonon;
 
 /// <summary>
-/// The one staged Phonon runtime a conversion runs on: the device ptts is told to use and the
-/// weights and quantization that device needs. Construction goes through <see cref="ForDevice"/>,
-/// so a caller can never pair a device with another device's weights or quantization.
+/// The one staged Phonon runtime a conversion runs on: the device ptts is told to use, the
+/// weights and quantization that device needs, and the runtime libraries it loads first.
+/// Construction goes through <see cref="ForDevice"/>, so a caller can never pair a device with
+/// another device's weights or quantization.
 /// </summary>
 internal sealed record PhononRuntimeVariant
 {
@@ -19,6 +20,25 @@ internal sealed record PhononRuntimeVariant
 
     /// <summary>The checkpoint folder name inside the runtime, pinned by the bundle manifest.</summary>
     private const string ModelFolderName = "model";
+
+    /// <summary>
+    /// The CUDA runtime libraries the pinned component stages, matching the manifest's
+    /// <c>libraries</c> list. ptts loads them before it can load any weights, so a chunk fails
+    /// before the checkpoint check when one is absent.
+    /// </summary>
+    private static readonly string[] CudaRuntimeLibraries =
+    [
+        "cublas64_12.dll",
+        "cublasLt64_12.dll",
+        "cudart64_12.dll",
+        "curand64_10.dll",
+        "nvrtc-builtins64_129.dll",
+        "nvrtc64_120_0.alt.dll",
+        "nvrtc64_120_0.dll",
+    ];
+
+    /// <summary>The CPU runtime is self-contained, so it needs no library beside its executable.</summary>
+    private static readonly string[] NoRuntimeLibraries = [];
 
     private PhononRuntimeVariant(
         PhononDevice kind, string device, string runtimeDirectory, string weightsFile, string? quantization)
@@ -47,6 +67,14 @@ internal sealed record PhononRuntimeVariant
 
     /// <summary>The checkpoint file name this device mode loads, pinned by the bundle manifest.</summary>
     public string WeightsFile { get; }
+
+    /// <summary>
+    /// The runtime libraries the device needs beside its executable: the CUDA runtime's pinned
+    /// set, and none for the CPU runtime. A property rather than constructor state, so the record's
+    /// equality stays over the facts the device is paired with.
+    /// </summary>
+    public IReadOnlyList<string> RequiredLibraries =>
+        Kind == PhononDevice.Cuda ? CudaRuntimeLibraries : NoRuntimeLibraries;
 
     /// <summary>
     /// The value ptts takes for <c>--quant</c>, or null when the weights are not quantized. ptts

@@ -65,6 +65,35 @@ public sealed class PhononProviderTests
     }
 
     [Fact]
+    public void A_cuda_runtime_missing_a_runtime_library_is_provider_unavailable()
+    {
+        // ptts loads these libraries before it can load any weights, so the absent one is named
+        // ahead of the checkpoint check.
+        string root = CudaRuntime();
+        PhononRuntimeVariant cuda = PhononRuntimeVariant.ForDevice(PhononDevice.Cuda, root);
+        string library = Path.Combine(cuda.RuntimeDirectory, "cudart64_12.dll");
+        File.Delete(library);
+
+        TtsProviderDescription description = CudaProvider(root).Describe();
+
+        Assert.False(description.Available);
+        Assert.Contains("cudart64_12.dll", description.AvailabilityReason, StringComparison.Ordinal);
+        Assert.Contains(library, description.AvailabilityReason, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void A_complete_cuda_runtime_is_available()
+    {
+        string root = CudaRuntime();
+
+        TtsProviderDescription description = CudaProvider(root).Describe();
+
+        Assert.True(description.Available);
+        Assert.Null(description.AvailabilityReason);
+        Assert.Equal("cuda", description.Device);
+    }
+
+    [Fact]
     public void Two_device_modes_over_one_phonon_root_report_different_runtime_revisions()
     {
         // Both executables exist, so the difference can only come from the device and weight facts
@@ -310,6 +339,33 @@ public sealed class PhononProviderTests
             new UTF8Encoding(false));
         return runtime;
     }
+
+    /// <summary>
+    /// A scratch CUDA runtime: the <c>phonon-cuda</c> sibling of a CPU scratch root, staged with
+    /// the executable, the float weights, the catalogue, and every runtime library the variant
+    /// needs. The CPU root is returned so <see cref="Options"/> can build the same case's paths.
+    /// </summary>
+    private static string CudaRuntime()
+    {
+        string root = Runtime();
+        PhononRuntimeVariant cuda = PhononRuntimeVariant.ForDevice(PhononDevice.Cuda, root);
+        Directory.CreateDirectory(cuda.RuntimeDirectory);
+        File.WriteAllBytes(cuda.ExecutablePath, [0x4D, 0x5A]);
+        Directory.CreateDirectory(cuda.ModelPath);
+        File.WriteAllBytes(cuda.WeightsPath, []);
+        foreach (string library in cuda.RequiredLibraries)
+            File.WriteAllBytes(Path.Combine(cuda.RuntimeDirectory, library), [0x4D, 0x5A]);
+        File.WriteAllText(
+            Path.Combine(cuda.RuntimeDirectory, "voices.jsonl"),
+            PhononCatalogTests.Row("us-female", "en", "en-us", "female") + "\n",
+            new UTF8Encoding(false));
+        return root;
+    }
+
+    private static PhononProvider CudaProvider(string root) => new(Options(root) with
+    {
+        Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cuda, root),
+    });
 
     private static string Destination() =>
         Path.Combine(WorkPaths.NewCaseDirectory("phonon-destination"), "chunk.wav");

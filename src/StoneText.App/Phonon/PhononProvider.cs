@@ -155,14 +155,21 @@ internal sealed class PhononProvider : ITtsProvider
 
     /// <summary>
     /// The first runtime asset that is absent, in the order a chunk would need it, or null when the
-    /// bundle is complete. The reason names the path, because a staged runtime the user moved is
-    /// the likeliest cause.
+    /// bundle is complete. The CUDA runtime's libraries come after the executable and before the
+    /// weights, because ptts loads them first. The reason names the path, because a staged runtime
+    /// the user moved is the likeliest cause.
     /// </summary>
     private string? MissingAsset()
     {
         string executable = _options.Variant.ExecutablePath;
         if (!File.Exists(executable))
             return $"The Phonon runtime is missing {_options.Variant.ExecutableName}: {executable}.";
+        foreach (string library in _options.Variant.RequiredLibraries)
+        {
+            string path = Path.Combine(_options.Variant.RuntimeDirectory, library);
+            if (!File.Exists(path))
+                return $"The Phonon runtime is missing {library}: {path}.";
+        }
         string weights = _options.Variant.WeightsPath;
         if (!File.Exists(weights))
             return $"The Phonon checkpoint is missing {_options.Variant.WeightsFile}: {weights}.";

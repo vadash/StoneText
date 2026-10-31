@@ -52,6 +52,36 @@ public sealed class PhononRuntimeVariantTests
     }
 
     [Fact]
+    public void The_cpu_variant_needs_no_runtime_libraries()
+    {
+        string root = WorkPaths.NewCaseDirectory("phonon-variant-cpu-libraries");
+
+        PhononRuntimeVariant variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cpu, root);
+
+        Assert.Empty(variant.RequiredLibraries);
+    }
+
+    [Fact]
+    public void The_cuda_variant_needs_the_runtime_libraries_the_pinned_component_stages()
+    {
+        string[] expected =
+        [
+            "cublas64_12.dll",
+            "cublasLt64_12.dll",
+            "cudart64_12.dll",
+            "curand64_10.dll",
+            "nvrtc-builtins64_129.dll",
+            "nvrtc64_120_0.alt.dll",
+            "nvrtc64_120_0.dll",
+        ];
+
+        PhononRuntimeVariant variant = PhononRuntimeVariant.ForDevice(
+            PhononDevice.Cuda, WorkPaths.NewCaseDirectory("phonon-variant-cuda-libraries"));
+
+        Assert.Equal(expected, variant.RequiredLibraries);
+    }
+
+    [Fact]
     public void The_cuda_runtime_is_the_sibling_of_the_phonon_root()
     {
         Assert.Equal(
