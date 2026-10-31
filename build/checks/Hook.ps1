@@ -310,6 +310,11 @@ function Invoke-HookSelfTest {
         & git -C $probe init --quiet
         & git -C $probe config user.email selftest@example.invalid
         & git -C $probe config user.name selftest
+        # The probe proves byte fidelity through checkout-index, which applies working-tree eol
+        # rules: on a machine with core.autocrlf=true the blob comes back CRLF and the capture
+        # looks translated. The probe states its own rule instead of inheriting the machine's.
+        & git -C $probe config core.autocrlf false
+        & git -C $probe config core.eol lf
 
         # An unformatted staged file: the whole-tree gate names it, and the hook rewrites the
         # index to the formatted bytes so the commit carries what the gate would accept.
