@@ -28,6 +28,14 @@ Release staging hard-links the immutable worker assets and copies the rest, as [
 
 `Invoke-Checks -Mode Verify` calls `Invoke-Build.ps1 -AppOnly` for its build step, so one script owns every download and the gate never re-implements one. The first run on a cold `.work/cache` downloads the pinned Python, model, wheel and toolset assets; later runs stage only what changed, and an already staged worker bundle is reused until `-ForceResolve` asks otherwise.
 
+## The CUDA component
+
+The `cuda` Phonon component has no upstream build, so `.github/workflows/phonon-cuda.yml` builds it from the pinned upstream commit on a dispatch, publishes the archive as an immutable release tagged for that build, and commits the pin that consumes it in the same run. Nothing local builds it and nothing local writes its pin: to rebuild, dispatch again under a new `-rN` tag, because the run refuses a tag that already exists.
+
+`-Mode Publish` then downloads that archive like any other pinned asset. The release lives in this private repository, so the download resolves the asset through GitHub's REST endpoint with `GH_TOKEN` (or `GITHUB_TOKEN`) and needs one of them in the environment; the archive's browser URL alone answers a token with a not-found. Model, catalog and voice assets stay on the public Hub and take no token.
+
+The build's two non-obvious inputs live in the workflow and must move with the toolkit: the kernels are compiled as C++17 (`NVCC_APPEND_FLAGS`), and the executable delay-loads the CUDA driver so `--version` starts on a machine without a display driver while synthesis still requires one. The archive carries the executable's import closure, so the recorded `libraries` are what the binary loads rather than a hand-written list.
+
 ## Where the files live
 
 `build/` root holds the entry points and the pinned records. Everything else is grouped by role, and each group's loader is the only file its callers dot-source.
