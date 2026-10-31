@@ -83,6 +83,7 @@ if ($Mode -ne 'Publish') {
         Assert-WorkerManifestSpacyPin -WorkerManifest $workerManifest -Pins $pins
         Invoke-WorkerManifestSpacyPinSelfTest -WorkerManifest $workerManifest -Pins $pins
     }
+    Invoke-Step 'console-script-strip-selftest' { Invoke-VendoredConsoleScriptsSelfTest -TempDir $paths.Temp }
     Invoke-Step 'containment-probe-selftest' { Invoke-ContainmentProbeSelfTest -TempDir $paths.Temp }
     Invoke-Step 'hardlink-selftest' { Invoke-HardLinkSelfTest -TempDir $paths.Temp }
 }

@@ -103,6 +103,13 @@ function Test-WorkerBundleStaged {
         if (-not $section -or -not $section.pythonExePath) { return $false }
         $exe = Join-Path $BundleRoot ($section.pythonExePath -replace '/', '\')
         if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { return $false }
+        # A bundle staged before the launcher strip carries RECORD hashes that name this machine,
+        # so it cannot be trusted against the committed manifest: it is re-staged, not reused.
+        $packages = Join-Path $BundleRoot ("runtime/$($spec.Name)/packages")
+        if (-not (Test-VendoredConsoleScriptsAbsent -PackagesRoot $packages)) {
+            Write-Host "worker bundle is stale: $packages still holds pip console-script launchers"
+            return $false
+        }
     }
     return $true
 }
@@ -279,7 +286,9 @@ function Install-WorkerBundle {
             }
         })
     $manifest = [ordered]@{
-        generatedAt  = (Get-Date).ToString('o')
+        # No timestamp: every field here must be a function of the pins alone, or the committed
+        # file would differ on each machine and every rebuild would leave the tree dirty. Git
+        # answers "when" for the record.
         # The fixed key order is the published manifest layout. Each runtime section and package
         # map is filled from its spec record below; a further spec appends its own keys at the end.
         interpreter  = [ordered]@{}

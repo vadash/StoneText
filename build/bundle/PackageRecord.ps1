@@ -22,6 +22,62 @@ function Resolve-BundleRecordTarget {
     return [System.IO.Path]::GetFullPath((Join-Path ([System.IO.Path]::GetFullPath($PackagesRoot)) $stripped))
 }
 
+# True when a RECORD row's relative path names a console-script launcher: pip writes those
+# beside a --target install, under bin/ (Scripts/ on some schemes), and each launcher embeds an
+# absolute interpreter path.
+function Test-BundleLauncherRecordPath {
+    param([Parameter(Mandatory)] [string]$Relative)
+
+    $stripped = ($Relative -replace '^(?:[.][.][/\\])+', '') -replace '\\', '/'
+    return [bool]($stripped -match '^(?:bin|Scripts)/')
+}
+
+# True when a vendored tree carries no launcher: no bin directory and no RECORD row that names
+# one. The resolve guard uses it, so a tree resolved before the strip existed is re-resolved
+# instead of reused, and never reaches a bundle.
+function Test-VendoredConsoleScriptsAbsent {
+    param([Parameter(Mandatory)] [string]$PackagesRoot)
+
+    $rootFull = [System.IO.Path]::GetFullPath($PackagesRoot)
+    if (-not (Test-Path -LiteralPath $rootFull -PathType Container)) { return $true }
+    if (Test-Path -LiteralPath (Join-Path $rootFull 'bin')) { return $false }
+    foreach ($dist in @(Get-ChildItem -LiteralPath $rootFull -Directory -Force -Filter '*.dist-info')) {
+        $recordPath = Join-Path $dist.FullName 'RECORD'
+        if (-not (Test-Path -LiteralPath $recordPath -PathType Leaf)) { continue }
+        foreach ($line in @(Get-Content -LiteralPath $recordPath)) {
+            if (Test-BundleLauncherRecordPath -Relative ($line -split ',', 2)[0]) { return $false }
+        }
+    }
+    return $true
+}
+
+# Drops the console-script launchers pip writes beside a --target install, and the RECORD rows
+# that name them. A launcher embeds the absolute path of the interpreter that installed it, so a
+# RECORD listing one hashes differently on every machine, and the committed worker manifest could
+# never reproduce on a second one. The embeddable runtime launches python.exe directly and never
+# runs those launchers, so dropping them leaves only wheel bytes under every remaining hash.
+# Returns how many RECORD rows were dropped.
+function Remove-VendoredConsoleScripts {
+    param([Parameter(Mandatory)] [string]$PackagesRoot)
+
+    $rootFull = [System.IO.Path]::GetFullPath($PackagesRoot)
+    $dropped = 0
+    foreach ($dist in @(Get-ChildItem -LiteralPath $rootFull -Directory -Force -Filter '*.dist-info')) {
+        $recordPath = Join-Path $dist.FullName 'RECORD'
+        if (-not (Test-Path -LiteralPath $recordPath -PathType Leaf)) { continue }
+        $kept = [System.Collections.Generic.List[string]]::new()
+        foreach ($line in @(Get-Content -LiteralPath $recordPath)) {
+            if (-not $line.Trim()) { continue }
+            if (Test-BundleLauncherRecordPath -Relative ($line -split ',', 2)[0]) { $dropped++; continue }
+            $kept.Add($line)
+        }
+        [System.IO.File]::WriteAllText($recordPath, (($kept -join "`n") + "`n"), [System.Text.UTF8Encoding]::new($false))
+    }
+    $scripts = Join-Path $rootFull 'bin'
+    if (Test-Path -LiteralPath $scripts) { Remove-Item -LiteralPath $scripts -Recurse -Force }
+    return $dropped
+}
+
 # Deep-verifies one vendored packages root against its dist-info RECORDs: every listed file must
 # be present at its recorded size and urlsafe-base64 SHA-256. Every dist-info sits directly under
 # the root, so one pass covers the tree. Patched files are skipped because they are pinned
@@ -71,4 +127,37 @@ function Test-PackageRecordTree {
             }
         }
     }
+}
+
+# Synthetic proof of the launcher strip and its guard: a tree that carries a launcher row and a
+# bin directory is reported as unstripped, the strip drops exactly that row and the bin tree,
+# keeps the package row it does not own, and a second pass changes nothing.
+function Invoke-VendoredConsoleScriptsSelfTest {
+    param([Parameter(Mandatory)] [string]$TempDir)
+
+    $root = Join-Path $TempDir 'console-script-fixture'
+    Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force -Path (Join-Path $root 'bin'), (Join-Path $root 'fixture-1.0.dist-info') | Out-Null
+    Set-Content -LiteralPath (Join-Path $root 'bin/fixture.exe') -Value 'launcher' -Encoding ASCII
+    $record = Join-Path $root 'fixture-1.0.dist-info/RECORD'
+    [System.IO.File]::WriteAllText($record,
+        "../../bin/fixture.exe,sha256=AAAA,8`nfixture/mod.py,sha256=BBBB,1`n",
+        [System.Text.UTF8Encoding]::new($false))
+
+    if (Test-VendoredConsoleScriptsAbsent -PackagesRoot $root) {
+        throw 'a vendored tree carrying a console-script launcher was reported as stripped.'
+    }
+    $dropped = Remove-VendoredConsoleScripts -PackagesRoot $root
+    if ($dropped -ne 1) { throw "the launcher strip dropped $dropped RECORD rows; the fixture holds 1." }
+    if (Test-Path -LiteralPath (Join-Path $root 'bin')) { throw 'the launcher strip kept the bin tree.' }
+    if (-not (Test-VendoredConsoleScriptsAbsent -PackagesRoot $root)) {
+        throw 'a stripped vendored tree still reports console-script launchers.'
+    }
+    $kept = @(Get-Content -LiteralPath $record | Where-Object { $_ -like '*mod.py*' })
+    if ($kept.Count -ne 1) { throw 'the launcher strip removed a package row it does not own.' }
+    if ((Remove-VendoredConsoleScripts -PackagesRoot $root) -ne 0) {
+        throw 'the launcher strip is not idempotent: a second pass dropped rows.'
+    }
+    Remove-Item $root -Recurse -Force
+    Write-Host 'console-script strip: launcher detected, stripped, guard true, second pass clean'
 }

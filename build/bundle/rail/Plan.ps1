@@ -68,6 +68,14 @@ function Get-WorkerRuntimePlan {
             StderrFile      = Join-Path $tempDir ($Spec.Patch.LogName + '.err')
         })
 
+    # Stripped before the swap, so the cache tree a later rebuild hashes never holds a launcher
+    # whose bytes name the machine that resolved it.
+    $plan.Add(@{
+            Kind          = 'strip-console-scripts'
+            Vendor        = $scratchVendor
+            SuccessPrefix = 'stripped console-script launchers:'
+        })
+
     # The cache tree changes only by this one move, and the staged runtime goes first, so a crash
     # between the two cannot leave a bundle runtime that still names the previous tree.
     $plan.Add(@{

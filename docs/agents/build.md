@@ -91,6 +91,8 @@ Doctrine, not discovery: versions, hashes, pins, and thresholds live in the buil
 
 Two record formats matter when you touch them: the layout table (`Get-BundleRequiredLayoutElements`) feeds both the writer and `Assert-BundleLayout`, so the record and the verifier cannot describe two layouts; and a manifest written before a section existed is a named failure telling you to re-publish, never a crash.
 
+`build/worker-manifest.json` is committed, so every field in it must be a function of the pins alone: the resolve drops pip's console-script launchers, whose bytes embed the installing interpreter's absolute path and whose RECORD rows would otherwise hash differently per machine, and the writer carries no timestamp. A rebuild on a second machine reproduces the file byte for byte; a rebuild that would change it means a pin moved.
+
 ## Owned patches
 
 Vendored packages stay upstream except for the narrow patches under `build/patches/`, each of which exists because a pinned dependency cannot meet a frozen contract. `build/patches/edge/select_96kbps_output.py` selects the 24 kHz 96 kbps mono MP3 output format that `edge-tts` hardcodes differently, and changes nothing else. Every patch fails loudly unless each target snippet matches exactly once, compiles, and is verified by the staging step — so an upstream release either matches or breaks the bundle at build time, never ships half-patched.

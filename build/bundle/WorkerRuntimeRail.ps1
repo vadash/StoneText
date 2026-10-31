@@ -20,6 +20,11 @@
 #>
 . (Join-Path $PSScriptRoot 'WorkerRuntimes.ps1')
 
+# The RECORD rewrite the resolve needs is the one RECORD rule, shared with the bundle verifier.
+if (-not (Get-Command Remove-VendoredConsoleScripts -ErrorAction SilentlyContinue)) {
+    . (Join-Path $PSScriptRoot 'PackageRecord.ps1')
+}
+
 # The parts are listed through the one build loader. It is loaded on demand because this
 # file may be dot-sourced ahead of build/core/BuildParts.ps1.
 if (-not (Get-Command Get-BuildPartPath -ErrorAction SilentlyContinue)) {

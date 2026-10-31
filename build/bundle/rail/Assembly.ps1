@@ -26,6 +26,13 @@ function Invoke-WorkerRuntimeAssembly {
                 $resolveRuns = $true
                 break
             }
+            # A tree resolved before the launcher strip existed satisfies every version pin and
+            # still hashes differently on each machine, so the strip's postcondition is a guard.
+            if ($step.Vendor -and -not (Test-VendoredConsoleScriptsAbsent -PackagesRoot $step.Vendor)) {
+                Write-Host "re-resolving: $($step.Vendor) still holds pip console-script launchers"
+                $resolveRuns = $true
+                break
+            }
         }
     }
     $scratchVendor = Join-Path $Context.ScratchVendor $Spec.Name
@@ -72,6 +79,11 @@ function Invoke-WorkerRuntimeAssembly {
                     -StdoutFile $step.StdoutFile -StderrFile $step.StderrFile
                 if ($run.ExitCode -ne 0) { throw "$($step.ErrorMessage) (exit $($run.ExitCode)): $($run.StdErr)" }
                 Write-Host "$($step.SuccessPrefix)`n$(Get-Content -LiteralPath $step.StdoutFile -Raw)"
+            }
+            'strip-console-scripts' {
+                if (-not $resolveRuns) { break }
+                $dropped = Remove-VendoredConsoleScripts -PackagesRoot $step.Vendor
+                Write-Host "$($step.SuccessPrefix) $dropped RECORD rows, bin tree removed"
             }
             'vendor-swap' {
                 if (-not $resolveRuns) { break }
