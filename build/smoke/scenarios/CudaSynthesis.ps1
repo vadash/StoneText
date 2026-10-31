@@ -21,4 +21,5 @@ New-SmokeScenario -Name 'CudaSynthesis' -OptIn -TimeoutSeconds 900 `
     param($worker)
     Invoke-SmokeFlowPhase -Name 'CudaSynthesis' -Phase WorkerFlow -Worker $worker
 } `
-    -Verdict 'Invoke-CudaSynthesisVerdict'
+    -Verdict 'Invoke-CudaSynthesisVerdict' -Sample 'CudaSynthesis.json' `
+    -Mutation @{ Step = 'gpu'; Field = 'capability'; Value = '7.5'; Criterion = 'gpu.capability' }

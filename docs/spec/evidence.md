@@ -123,7 +123,7 @@ The graph shape the app encodes one chapter part with: one normalize link per me
 - The staged executable carries ten `sm_80` architecture markers and no `sm_75` or `compute_75` marker, so the bf16 kernels are in the artifact rather than only in the build target.
 - `build/Invoke-Checks.ps1 -Mode Publish` exit 0 in 397 s: it downloaded the r2 archive through the release REST endpoint, staged both components, wrote `bundle-manifest.json` (22,985 files, 4,383,808,630 bytes; two Phonon components, 50 voices, 125 pinned paths) and re-verified every section.
 - `-r1` was 710,126,099 bytes, sha256 `4e9cf2737e5e31613b0f72d6fc60caedd3bb9f54337d7ce757b233191eb01df8`; the owner removed that release and tag after the repin, so the values above are the record and no build reads them.
-- Limit: no GPU executed the archive. No Ampere card exists on this machine, so the bf16 path is proven present in the binary and the build target, never by a synthesis run; the RTX 2060 SUPER still cannot run it by design. Execution on 8.6 and 8.9 through forward-compatible PTX JIT is expected, not measured.
+- Limit: at publication no GPU had executed the archive, so the bf16 path was proven present in the binary and the build target, not by a synthesis run; the 8.6 synthesis record below is the later execution. The RTX 2060 SUPER still cannot run it by design, and execution on 8.9 through forward-compatible PTX JIT stays expected, not measured.
 
 ## Both Phonon device variants staged (2026-10-31, development host)
 
@@ -138,10 +138,21 @@ The graph shape the app encodes one chapter part with: one normalize link per me
 - Added release size: the CUDA component adds 1,172,907,523 bytes. Subtracting its recorded bytes from the manifest total gives a CPU-only release of 22,922 files / 3,208,488,740 bytes, against 22,963 files / 4,381,396,263 bytes for the shipped two-variant release.
 - Per-variant disk cost on this host: `cpu` 7,759,298 archive + 92,863,859 extracted vendor tree + 92,863,859 release stage = 193,487,016 bytes; `cuda` 710,132,227 + 1,172,907,523 + 1,172,907,523 = 3,055,947,273 bytes. Each archive is cached once per component under `.work/cache/downloads`, so the archive is not duplicated per stage.
 - Method: component file and byte counts are a recursive walk of the release folder; archive bytes and sha256 are the cached archive's own bytes; the remaining figures are `bundle-manifest.json`, `phonon-staging.json`, and the publish log's own records.
-- Limit: no GPU synthesis was run here; the CUDA smoke recording is the next slice. The CUDA artifact targets compute capability 8.0 (`sm_80`), so this proves both components were staged and re-verified at their production paths, not that inference runs on this 8.6 card or that the executable loads its libraries on a machine without a driver.
+- Limit: no GPU synthesis was run in this staging pass, so it proves both components were staged and re-verified at their production paths, not that inference runs on this 8.6 card; the CUDA synthesis record below is that later execution. The CUDA artifact targets compute capability 8.0 (`sm_80`), and the executable loading its libraries on a machine without a driver stays unexercised.
+
+## CUDA Phonon synthesis on this host (2026-10-31)
+
+`build/smoke/Invoke-DesktopSmoke.ps1 -Scenario CudaSynthesis` exit 0 in 85.9 s, started from a hidden console under a finite hard deadline of 960 s (the record's own timeout is 900 s). Host: Windows 11 10.0.22631, NVIDIA GeForce RTX 3070 Ti, driver 621.01, compute capability 8.6, read by `nvidia-smi --query-gpu=name,driver_version,compute_cap` (exit 0). The run's own evidence document is committed verbatim as `build/smoke/samples/CudaSynthesis.json` (sha256 `36e54ea8b959dbbfef7e70b9513f0a27f952d97e2da9e48c38054ddb8126dac1`, the run's document with its line endings normalized to the repository's LF).
+
+- Config-selected cuda component: the app copy at `.work/scratch/smoke/cuda-synthesis-app` launched with `phonon.device = cuda`. Its staged `runtime/phonon-cuda` folder reported `ptts 0.6.0`, equal to the pin's line, with `ptts.exe` present and no error. Both components stayed staged; the CPU component only served the cast catalog.
+- Device the conversion froze: the `synthesis-device` step records `device: cuda` for provider `phonon`, so the checkpoint named the CUDA device for every chunk, and the status line reported the book complete with both metadata copies saved.
+- Children: 25 observed. 23 `ptts` children ran `runtime/phonon-cuda/ptts.exe` (priority BelowNormal, affinity masks 12, 48, 192, and 768), and 2 `ffmpeg` children ran the staged FFmpeg. No child ran the CPU component's `ptts.exe`.
+- Chunks and parts: 23 committed chunks, all provider `phonon` and container `wav`, 24 kHz mono, 1.52 to 4.72 s; 2 parts `000100.opus` and `000200.opus`; the app exited 0.
+- Limit: this proves a real synthesis executed on this 8.6 Ampere card and that the frozen plan selected cuda with the CUDA folder's own children. It is not a benchmark: no CPU-versus-GPU timing was taken, and the decision that needs one stays unmeasured ([#98][gpu-benchmark]). It is not a whole-book envelope: the committed book is a synthetic 123-word, two-chapter fixture yielding 23 short chunks. It does not cover a pre-Ampere or a second Ampere card, so the 8.9 path stays expected, not measured. An earlier run of the same command failed while finalizing with `Access to the path is denied.` before either metadata copy existed; the rerun recorded here exited 0, so that failure's cause is unmeasured and no repeatability claim is made.
 
 ## Never observed
 
 Never publishable as proven: the pinned Python patch at runtime; clean-Windows execution of any kind; big-model RAM and time at whole-book scale; clean-Windows WPF playback; strict-checkpoint big-model loading; live Edge synthesis through the casting screen; a Phonon voice preview through the desktop player; cast persistence across restart ([#9][recovery]); and every row of [acceptance.md](acceptance.md) as a whole scenario.
 
 [recovery]: https://github.com/vadash/StoneText/issues/9#issuecomment-6323867066
+[gpu-benchmark]: https://github.com/vadash/StoneText/issues/98
