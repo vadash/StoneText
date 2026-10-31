@@ -397,7 +397,35 @@ function Invoke-PhononBundleSelfTest {
         throw "Phonon bundle self-test: the nested stage verifier returned $($nestedDirs.Count) staged directories; expected 2."
     }
 
+    # Rejection proof for the archive host rule: a release asset in this repository's private
+    # GitHub repository is reachable only with the caller's token, and a public host gets none.
+    $savedGh = [string]$env:GH_TOKEN
+    $savedGithub = [string]$env:GITHUB_TOKEN
+    try {
+        $env:GH_TOKEN = 'fixture-token'
+        $env:GITHUB_TOKEN = ''
+        $releaseUri = 'https://github.com/owner/repo/releases/download/tag/archive.zip'
+        $githubHeader = @(Get-PhononAssetHeader -Uri $releaseUri)
+        $publicHeader = @(Get-PhononAssetHeader -Uri 'https://huggingface.co/owner/model/resolve/revision/model.safetensors')
+        if ($githubHeader.Count -ne 1 -or $githubHeader[0] -ne 'Authorization: Bearer fixture-token') {
+            throw "Phonon bundle self-test: a GitHub release asset did not carry the caller's token: $($githubHeader -join ', ')."
+        }
+        if ($publicHeader.Count -ne 0) {
+            throw "Phonon bundle self-test: a public asset was sent an authorization header: $($publicHeader -join ', ')."
+        }
+        $env:GH_TOKEN = ''
+        $env:GITHUB_TOKEN = 'fallback-token'
+        $fallbackHeader = @(Get-PhononAssetHeader -Uri $releaseUri)
+        if ($fallbackHeader.Count -ne 1 -or $fallbackHeader[0] -ne 'Authorization: Bearer fallback-token') {
+            throw 'Phonon bundle self-test: GITHUB_TOKEN was not used when GH_TOKEN was empty.'
+        }
+    } finally {
+        $env:GH_TOKEN = $savedGh
+        $env:GITHUB_TOKEN = $savedGithub
+    }
+
     Write-Host ("phonon bundle self-test passed: components cpu, cuda; tools ptts.exe, ptts-cuda.exe; " +
         "libraries staged and recorded; unlisted file 'stray-fixture.bin' and missing library " +
-        "'$victimName' rejected by name; library/tool collision refused; nested staging verified.")
+        "'$victimName' rejected by name; library/tool collision refused; nested staging verified; " +
+        "release assets carry the caller token and public assets do not.")
 }

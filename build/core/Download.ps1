@@ -33,6 +33,9 @@
 .PARAMETER Retry
     Curl retries for a flaky host. Zero means one attempt.
 
+.PARAMETER Header
+    Curl -H lines, for an asset the host serves only to an authorized caller. Empty for a public one.
+
 .OUTPUT
     The absolute cache path, verified against the pin.
 #>
@@ -44,7 +47,8 @@ function Get-PinnedDownload {
         [string]$Sha256,
         [long]$Bytes = -1,
         [int]$MaxTimeSeconds = 1800,
-        [int]$Retry = 0
+        [int]$Retry = 0,
+        [string[]]$Header = @()
     )
 
     $directory = Split-Path -Parent $Path
@@ -53,6 +57,10 @@ function Get-PinnedDownload {
 
     Write-Host "downloading $Label"
     $arguments = @('-L', '--fail', '--silent', '--show-error')
+    foreach ($line in @($Header)) {
+        if ([string]::IsNullOrWhiteSpace([string]$line)) { continue }
+        $arguments += @('-H', [string]$line)
+    }
     if ($Retry -gt 0) { $arguments += @('--retry', "$Retry", '--retry-delay', '3') }
     $arguments += @('--max-time', "$MaxTimeSeconds", '-o', "$Path.part", $Uri)
     $curl = Invoke-TreeProcess -FilePath 'curl.exe' -ArgumentList $arguments `

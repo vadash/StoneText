@@ -84,6 +84,35 @@ function Assert-PinnedPhononFile {
 
 <#
 .SYNOPSIS
+    The curl headers one component asset needs, resolved from the URL and the caller's token.
+
+.DESCRIPTION
+    A component archive published by this repository's own workflow lives on a GitHub release, and
+    a private repository serves its assets only to an authorized caller. The token is read from
+    the environment, never recorded: GH_TOKEN first, then GITHUB_TOKEN, which is what the workflow
+    and the gh CLI already export. Every other asset comes from a public host and needs no header.
+
+.PARAMETER Uri
+    The asset URL the pin records.
+
+.OUTPUT
+    Zero or one curl -H line.
+#>
+function Get-PhononAssetHeader {
+    param([Parameter(Mandatory)] [string]$Uri)
+
+    if ($Uri -notmatch '^https://github\.com/') { return @() }
+    $token = [string]$env:GH_TOKEN
+    if ([string]::IsNullOrWhiteSpace($token)) { $token = [string]$env:GITHUB_TOKEN }
+    if ([string]::IsNullOrWhiteSpace($token)) {
+        Write-Host "note: $Uri is a private release asset and no GH_TOKEN or GITHUB_TOKEN is set; the download is expected to fail."
+        return @()
+    }
+    return @("Authorization: Bearer $token")
+}
+
+<#
+.SYNOPSIS
     Places one pinned asset at a path, downloading it only when the local copy does not match.
 
 .PARAMETER Uri
@@ -100,6 +129,9 @@ function Assert-PinnedPhononFile {
 
 .PARAMETER Label
     What the file is, for the download banner and the failure text.
+
+.PARAMETER Header
+    Curl -H lines the host requires. Empty for a public asset.
 #>
 function Get-PhononAsset {
     param(
@@ -107,10 +139,12 @@ function Get-PhononAsset {
         [Parameter(Mandatory)] [string]$Path,
         [Parameter(Mandatory)] [long]$Bytes,
         [Parameter(Mandatory)] [string]$Sha256,
-        [Parameter(Mandatory)] [string]$Label
+        [Parameter(Mandatory)] [string]$Label,
+        [string[]]$Header = @()
     )
 
-    Get-PinnedDownload -Uri $Uri -Path $Path -Label $Label -Sha256 $Sha256 -Bytes $Bytes -Retry 4 | Out-Null
+    Get-PinnedDownload -Uri $Uri -Path $Path -Label $Label -Sha256 $Sha256 -Bytes $Bytes -Retry 4 `
+        -Header $Header | Out-Null
 }
 
 <#
@@ -211,7 +245,8 @@ function Install-PhononBundle {
         }
         $archive = Join-Path $Downloads $archiveName
         Get-PhononAsset -Uri ([string]$component.url) -Path $archive -Bytes ([long]$component.bytes) `
-            -Sha256 ([string]$component.sha256) -Label "Phonon $label release archive $archiveName"
+            -Sha256 ([string]$component.sha256) -Label "Phonon $label release archive $archiveName" `
+            -Header (Get-PhononAssetHeader -Uri ([string]$component.url))
 
         $tools = @($component.tools)
         $libraries = @($component.libraries)

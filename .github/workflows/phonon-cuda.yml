@@ -238,8 +238,9 @@ jobs:
           if ($env:MODEL_REVISION -notmatch '^[0-9a-f]{40}$') { throw "MODEL_REVISION '$env:MODEL_REVISION' is not a 40-character commit." }
           # Concatenated rather than interpolated: PowerShell reads `$env:NAME?x` as one name.
           $url = 'https://huggingface.co/api/models/' + $env:MODEL_REPOSITORY + '/tree/' + $env:MODEL_REVISION + '?recursive=true'
-          $tree = @(Invoke-RestMethod -Uri $url -Method Get)
-          $entry = @($tree | Where-Object { $_.path -eq 'model.safetensors' })
+          # Assigned before collecting: @(cmdlet) wraps the whole JSON array as one element.
+          $tree = Invoke-RestMethod -Uri $url -Method Get
+          $entry = @(@($tree) | Where-Object { $_.path -eq 'model.safetensors' })
           if ($entry.Count -ne 1) {
             throw "the Hub tree for $env:MODEL_REPOSITORY@$env:MODEL_REVISION lists $($entry.Count) 'model.safetensors' entries; expected 1."
           }
