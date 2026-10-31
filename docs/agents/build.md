@@ -2,6 +2,19 @@
 
 Steps for anything that compiles, stages, or publishes. The commands are the interface; `build/BuildHarness.ps1` owns the work-root layout and the environment redirection, so run them from a background console under the [local rules](../../AGENTS.md) and never re-create the layout by hand.
 
+## Prerequisites
+
+A fresh machine needs two installs; everything else is downloaded into `.work/cache` by the build.
+
+```powershell
+winget install Microsoft.DotNet.SDK.10   # 10.x at or above 10.0.303 (global.json)
+winget install Microsoft.PowerShell      # 7.4 or later, as pwsh
+```
+
+- `-Mode Publish` downloads the private CUDA component, so export `GH_TOKEN` (or `GITHUB_TOKEN`) with `repo` scope: `[Environment]::SetEnvironmentVariable('GH_TOKEN', (gh auth token), 'User')`. Without it the download is expected to fail.
+- The CUDA toolkit, `nvcc`, Rust and Visual Studio are not needed: the pinned component ships its own executable and runtime DLLs. Only `.github/workflows/phonon-cuda.yml` rebuilds it.
+- Run `build/tools/Set-GitHooks.ps1` once per clone to install the pre-commit gate. It needs the pinned PSScriptAnalyzer, which the first `-Mode Verify` stages.
+
 ## Entry points
 
 Run every one from the repository root, under `pwsh` (PowerShell 7.4 or later). Each loads `build/BuildHarness.ps1` before its first child, so containment and deadlines hold for the whole tree, and that load refuses a Windows PowerShell host by name rather than failing later inside a dot-sourced part.
