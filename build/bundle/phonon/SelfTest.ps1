@@ -398,25 +398,34 @@ function Invoke-PhononBundleSelfTest {
     }
 
     # Rejection proof for the archive host rule: a release asset in this repository's private
-    # GitHub repository is reachable only with the caller's token, and a public host gets none.
+    # GitHub repository is reached with the caller's token through the REST asset endpoint, a
+    # public host gets no token, and a URL that is not a release asset is left untouched.
     $savedGh = [string]$env:GH_TOKEN
     $savedGithub = [string]$env:GITHUB_TOKEN
     try {
         $env:GH_TOKEN = 'fixture-token'
         $env:GITHUB_TOKEN = ''
         $releaseUri = 'https://github.com/owner/repo/releases/download/tag/archive.zip'
-        $githubHeader = @(Get-PhononAssetHeader -Uri $releaseUri)
-        $publicHeader = @(Get-PhononAssetHeader -Uri 'https://huggingface.co/owner/model/resolve/revision/model.safetensors')
-        if ($githubHeader.Count -ne 1 -or $githubHeader[0] -ne 'Authorization: Bearer fixture-token') {
-            throw "Phonon bundle self-test: a GitHub release asset did not carry the caller's token: $($githubHeader -join ', ')."
+        if ((Get-PhononAssetToken -Uri $releaseUri) -ne 'fixture-token') {
+            throw 'Phonon bundle self-test: a GitHub release asset did not take GH_TOKEN.'
         }
-        if ($publicHeader.Count -ne 0) {
-            throw "Phonon bundle self-test: a public asset was sent an authorization header: $($publicHeader -join ', ')."
+        if ((Get-PhononAssetToken -Uri 'https://huggingface.co/x/y/resolve/z/f.safetensors') -ne '') {
+            throw 'Phonon bundle self-test: a public asset was handed a token.'
+        }
+        $query = Get-PhononReleaseQuery -Uri $releaseUri
+        if ($null -eq $query -or $query.repository -ne 'owner/repo' -or $query.tag -ne 'tag' -or $query.name -ne 'archive.zip') {
+            throw "Phonon bundle self-test: a release URL parsed as '$($query.repository)/$($query.tag)/$($query.name)'."
+        }
+        if ($null -ne (Get-PhononReleaseQuery -Uri 'https://example.invalid/archive.zip')) {
+            throw 'Phonon bundle self-test: a URL that is not a release asset was parsed as one.'
+        }
+        $untokened = Resolve-PhononArchiveSource -Uri $releaseUri
+        if ($untokened.uri -ne $releaseUri -or @($untokened.header).Count -ne 0) {
+            throw 'Phonon bundle self-test: a release URL without a token was rewritten.'
         }
         $env:GH_TOKEN = ''
         $env:GITHUB_TOKEN = 'fallback-token'
-        $fallbackHeader = @(Get-PhononAssetHeader -Uri $releaseUri)
-        if ($fallbackHeader.Count -ne 1 -or $fallbackHeader[0] -ne 'Authorization: Bearer fallback-token') {
+        if ((Get-PhononAssetToken -Uri $releaseUri) -ne 'fallback-token') {
             throw 'Phonon bundle self-test: GITHUB_TOKEN was not used when GH_TOKEN was empty.'
         }
     } finally {
@@ -427,5 +436,5 @@ function Invoke-PhononBundleSelfTest {
     Write-Host ("phonon bundle self-test passed: components cpu, cuda; tools ptts.exe, ptts-cuda.exe; " +
         "libraries staged and recorded; unlisted file 'stray-fixture.bin' and missing library " +
         "'$victimName' rejected by name; library/tool collision refused; nested staging verified; " +
-        "release assets carry the caller token and public assets do not.")
+        "release assets carry the caller token and public assets do not; an untokened release URL is left alone.")
 }

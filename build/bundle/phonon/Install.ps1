@@ -84,31 +84,94 @@ function Assert-PinnedPhononFile {
 
 <#
 .SYNOPSIS
-    The curl headers one component asset needs, resolved from the URL and the caller's token.
+    The caller's token for one component asset, or an empty string when none applies.
 
 .DESCRIPTION
     A component archive published by this repository's own workflow lives on a GitHub release, and
     a private repository serves its assets only to an authorized caller. The token is read from
     the environment, never recorded: GH_TOKEN first, then GITHUB_TOKEN, which is what the workflow
-    and the gh CLI already export. Every other asset comes from a public host and needs no header.
+    and the gh CLI already export. Every other asset comes from a public host and needs no token.
 
 .PARAMETER Uri
     The asset URL the pin records.
-
-.OUTPUT
-    Zero or one curl -H line.
 #>
-function Get-PhononAssetHeader {
+function Get-PhononAssetToken {
     param([Parameter(Mandatory)] [string]$Uri)
 
-    if ($Uri -notmatch '^https://github\.com/') { return @() }
+    if ($Uri -notmatch '^https://github\.com/') { return '' }
     $token = [string]$env:GH_TOKEN
     if ([string]::IsNullOrWhiteSpace($token)) { $token = [string]$env:GITHUB_TOKEN }
     if ([string]::IsNullOrWhiteSpace($token)) {
         Write-Host "note: $Uri is a private release asset and no GH_TOKEN or GITHUB_TOKEN is set; the download is expected to fail."
-        return @()
     }
-    return @("Authorization: Bearer $token")
+    return $token
+}
+
+<#
+.SYNOPSIS
+    Splits a GitHub release asset URL into the repository, tag and file name it names.
+
+.PARAMETER Uri
+    A https://github.com/<owner>/<repo>/releases/download/<tag>/<name> URL.
+
+.OUTPUT
+    A record with repository, tag and name, or $null when the URL is not a release asset.
+#>
+function Get-PhononReleaseQuery {
+    param([Parameter(Mandatory)] [string]$Uri)
+
+    $match = [regex]::Match($Uri,
+        '^https://github\.com/(?<owner>[^/]+)/(?<repo>[^/]+)/releases/download/(?<tag>[^/]+)/(?<name>[^/]+)$')
+    if (-not $match.Success) { return $null }
+    return [pscustomobject]@{
+        repository = "$($match.Groups['owner'].Value)/$($match.Groups['repo'].Value)"
+        tag        = $match.Groups['tag'].Value
+        name       = $match.Groups['name'].Value
+    }
+}
+
+<#
+.SYNOPSIS
+    Resolves the URL and headers one component archive is downloaded from.
+
+.DESCRIPTION
+    GitHub serves a private release asset only through the REST asset endpoint; the browser's
+    releases/download path answers a bearer token with 404. The pin keeps the human-readable
+    download URL, and this function translates it at download time: the release's tag is read with
+    the caller's token, the asset carrying the pinned file name is found by name, and the asset's
+    own endpoint is returned with the octet-stream accept header curl needs to follow its redirect
+    to the storage host.
+
+.PARAMETER Uri
+    The asset URL the pin records.
+
+.PARAMETER Token
+    The caller's token, already resolved by Get-PhononAssetToken.
+
+.OUTPUT
+    A record with the URL to fetch and the curl -H lines it needs.
+#>
+function Resolve-PhononArchiveSource {
+    param(
+        [Parameter(Mandatory)] [string]$Uri,
+        [string]$Token = ''
+    )
+
+    $query = Get-PhononReleaseQuery -Uri $Uri
+    if ($null -eq $query -or [string]::IsNullOrWhiteSpace($Token)) {
+        return [pscustomobject]@{ uri = $Uri; header = @() }
+    }
+    $header = @("Authorization: Bearer $Token")
+    $releaseUri = "https://api.github.com/repos/$($query.repository)/releases/tags/$($query.tag)"
+    $release = Invoke-RestMethod -Uri $releaseUri -Headers @{ Authorization = "Bearer $Token" } -TimeoutSec 120
+    $asset = @($release.assets | Where-Object { [string]$_.name -eq $query.name })
+    if ($asset.Count -ne 1) {
+        throw "release $($query.tag) of $($query.repository) carries $($asset.Count) assets named '$($query.name)'; the pin names one."
+    }
+    return [pscustomobject]@{
+        uri    = "https://api.github.com/repos/$($query.repository)/releases/assets/$($asset[0].id)"
+        header = $header + @('Accept: application/octet-stream')
+    }
 }
 
 <#
@@ -244,9 +307,11 @@ function Install-PhononBundle {
             throw "Phonon manifest URL does not name an archive for $label`: $($component.url)"
         }
         $archive = Join-Path $Downloads $archiveName
-        Get-PhononAsset -Uri ([string]$component.url) -Path $archive -Bytes ([long]$component.bytes) `
+        $source = Resolve-PhononArchiveSource -Uri ([string]$component.url) `
+            -Token (Get-PhononAssetToken -Uri ([string]$component.url))
+        Get-PhononAsset -Uri $source.uri -Path $archive -Bytes ([long]$component.bytes) `
             -Sha256 ([string]$component.sha256) -Label "Phonon $label release archive $archiveName" `
-            -Header (Get-PhononAssetHeader -Uri ([string]$component.url))
+            -Header $source.header
 
         $tools = @($component.tools)
         $libraries = @($component.libraries)
