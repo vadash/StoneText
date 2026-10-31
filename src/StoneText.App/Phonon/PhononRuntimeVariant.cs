@@ -11,8 +11,8 @@ namespace StoneText.App.Phonon;
 /// </summary>
 internal sealed record PhononRuntimeVariant
 {
-    /// <summary>The CUDA runtime's folder name inside the phonon root.</summary>
-    private const string CudaDirectory = "cuda";
+    /// <summary>The CUDA runtime's folder name beside the phonon root.</summary>
+    private const string CudaDirectoryName = "phonon-cuda";
 
     /// <summary>The ptts executable name, pinned by the bundle manifest.</summary>
     private const string ExecutableFileName = "ptts.exe";
@@ -83,8 +83,9 @@ internal sealed record PhononRuntimeVariant
 
     /// <summary>
     /// The variant for one configured device mode. The CPU runtime lives at the phonon root with
-    /// quantized weights; the CUDA runtime lives in its own subfolder with float weights. Every
-    /// other mode is rejected, because the config validator already refuses it.
+    /// quantized weights; the CUDA runtime lives in the <c>phonon-cuda</c> folder beside that root
+    /// with unquantized weights, because the two runtimes are staged side by side. Every other mode
+    /// is rejected, because the config validator already refuses it.
     /// </summary>
     public static PhononRuntimeVariant ForDevice(PhononDevice device, string phononDirectory)
     {
@@ -94,9 +95,23 @@ internal sealed record PhononRuntimeVariant
             PhononDevice.Cpu => new PhononRuntimeVariant(
                 device, "cpu", phononDirectory, "model.q8.gguf", "q8_0"),
             PhononDevice.Cuda => new PhononRuntimeVariant(
-                device, "cuda", Path.Combine(phononDirectory, CudaDirectory), "model.f32.gguf", quantization: null),
+                device, "cuda", CudaDirectoryOf(phononDirectory), "model.safetensors", quantization: null),
             _ => throw new ArgumentOutOfRangeException(
                 nameof(device), device, "The configuration validator rejects any other Phonon device."),
         };
+    }
+
+    /// <summary>
+    /// The CUDA folder beside the phonon root. A root with no parent segment has no folder to sit
+    /// beside, so it gets the relative path <c>&lt;root&gt;/../phonon-cuda</c> instead of an
+    /// exception.
+    /// </summary>
+    private static string CudaDirectoryOf(string phononDirectory)
+    {
+        string trimmed = Path.TrimEndingDirectorySeparator(phononDirectory);
+        string? parent = Path.GetDirectoryName(trimmed);
+        return string.IsNullOrEmpty(parent)
+            ? Path.Combine(trimmed, "..", CudaDirectoryName)
+            : Path.Combine(parent, CudaDirectoryName);
     }
 }

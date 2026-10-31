@@ -33,30 +33,50 @@ public sealed class PhononRuntimeVariantTests
     }
 
     [Fact]
-    public void The_cuda_variant_uses_the_cuda_folder_and_unquantized_weights()
+    public void The_cuda_variant_uses_the_sibling_folder_and_the_float_weights()
     {
         string root = WorkPaths.NewCaseDirectory("phonon-variant-cuda");
+        string cuda = Path.Combine(Path.GetDirectoryName(root)!, "phonon-cuda");
 
         PhononRuntimeVariant variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cuda, root);
 
         Assert.Equal(PhononDevice.Cuda, variant.Kind);
         Assert.Equal("cuda", variant.Device);
-        Assert.Equal(Path.Combine(root, "cuda"), variant.RuntimeDirectory);
+        Assert.Equal(cuda, variant.RuntimeDirectory);
         Assert.Equal("ptts.exe", variant.ExecutableName);
         Assert.Equal("model", variant.ModelDirectory);
-        Assert.Equal("model.f32.gguf", variant.WeightsFile);
+        Assert.Equal("model.safetensors", variant.WeightsFile);
         Assert.Null(variant.Quantization);
-        Assert.Equal(Path.Combine(root, "cuda", "ptts.exe"), variant.ExecutablePath);
-        Assert.Equal(Path.Combine(root, "cuda", "model", "model.f32.gguf"), variant.WeightsPath);
+        Assert.Equal(Path.Combine(cuda, "ptts.exe"), variant.ExecutablePath);
+        Assert.Equal(Path.Combine(cuda, "model", "model.safetensors"), variant.WeightsPath);
     }
 
     [Fact]
-    public void Two_device_modes_over_the_same_runtime_have_different_revisions()
+    public void The_cuda_runtime_is_the_sibling_of_the_phonon_root()
     {
-        string root = WorkPaths.NewCaseDirectory("phonon-variant-modes");
+        Assert.Equal(
+            @"C:\runtime\phonon-cuda",
+            PhononRuntimeVariant.ForDevice(PhononDevice.Cuda, @"C:\runtime\phonon").RuntimeDirectory);
+        Assert.Equal(
+            @"C:\runtime\phonon-cuda",
+            PhononRuntimeVariant.ForDevice(PhononDevice.Cuda, @"C:\runtime\phonon\").RuntimeDirectory);
+
+        // A root with no parent segment has no folder to sit beside, so it falls back to a relative
+        // sibling rather than throwing.
+        string relative = PhononRuntimeVariant.ForDevice(PhononDevice.Cuda, "phonon").RuntimeDirectory;
+        Assert.Equal(
+            Path.GetFullPath("phonon-cuda"), Path.GetFullPath(relative));
+    }
+
+    [Fact]
+    public void Two_device_modes_over_the_same_phonon_root_have_different_revisions()
+    {
+        string root = Path.Combine(WorkPaths.NewCaseDirectory("phonon-variant-modes"), "runtime", "phonon");
+        string cudaRoot = Path.Combine(Path.GetDirectoryName(root)!, "phonon-cuda");
+        Directory.CreateDirectory(root);
         File.WriteAllBytes(Path.Combine(root, "ptts.exe"), [0x4D, 0x5A]);
-        Directory.CreateDirectory(Path.Combine(root, "cuda"));
-        File.WriteAllBytes(Path.Combine(root, "cuda", "ptts.exe"), [0x4D, 0x5A]);
+        Directory.CreateDirectory(cudaRoot);
+        File.WriteAllBytes(Path.Combine(cudaRoot, "ptts.exe"), [0x4D, 0x5A]);
 
         string cpu = PhononRuntimeVariant.ForDevice(PhononDevice.Cpu, root).Revision;
         string cuda = PhononRuntimeVariant.ForDevice(PhononDevice.Cuda, root).Revision;

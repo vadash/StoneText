@@ -61,7 +61,7 @@ public sealed class PhononCommandLineTests
     }
 
     [Fact]
-    public void The_cuda_variant_takes_the_cuda_folder_and_omits_the_cpu_only_quantization()
+    public void The_cuda_variant_takes_the_sibling_folder_and_omits_the_cpu_only_quantization()
     {
         PhononProviderOptions options = Options(@"C:\runtime\phonon") with
         {
@@ -72,10 +72,10 @@ public sealed class PhononCommandLineTests
         string line = PhononCommandLine.Arguments(
             options, new ChildLaunchSlot(0xCL, 2), "abc123", @"C:\tmp\chunk.wav", "Bonjour.");
 
-        Assert.Contains("-m C:\\runtime\\phonon\\cuda\\model", line, StringComparison.Ordinal);
-        Assert.Contains("--voice-catalog C:\\runtime\\phonon\\cuda", line, StringComparison.Ordinal);
+        Assert.Contains("-m C:\\runtime\\phonon-cuda\\model", line, StringComparison.Ordinal);
+        Assert.Contains("--voice-catalog C:\\runtime\\phonon-cuda", line, StringComparison.Ordinal);
         Assert.Contains("--device cuda", line, StringComparison.Ordinal);
-        Assert.Contains("--weights model.f32.gguf", line, StringComparison.Ordinal);
+        Assert.Contains("--weights model.safetensors", line, StringComparison.Ordinal);
         Assert.DoesNotContain("--quant", line, StringComparison.Ordinal);
         Assert.Contains("--lang fr", line, StringComparison.Ordinal);
     }

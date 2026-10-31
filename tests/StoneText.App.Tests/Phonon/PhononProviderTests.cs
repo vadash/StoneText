@@ -65,13 +65,14 @@ public sealed class PhononProviderTests
     }
 
     [Fact]
-    public void Two_device_modes_over_one_runtime_report_different_runtime_revisions()
+    public void Two_device_modes_over_one_phonon_root_report_different_runtime_revisions()
     {
         // Both executables exist, so the difference can only come from the device and weight facts
         // the variant hashes, which is what keeps a CUDA install from being accepted as a CPU one.
         string runtime = Runtime();
-        Directory.CreateDirectory(Path.Combine(runtime, "cuda"));
-        File.WriteAllBytes(Path.Combine(runtime, "cuda", "ptts.exe"), [0x4D, 0x5A]);
+        string cudaRoot = Path.Combine(Path.GetDirectoryName(runtime)!, "phonon-cuda");
+        Directory.CreateDirectory(cudaRoot);
+        File.WriteAllBytes(Path.Combine(cudaRoot, "ptts.exe"), [0x4D, 0x5A]);
 
         TtsProviderDescription cpu = new PhononProvider(Options(runtime)).Describe();
         TtsProviderDescription cuda = new PhononProvider(Options(runtime) with
@@ -82,6 +83,7 @@ public sealed class PhononProviderTests
         Assert.Equal("cpu", cpu.Device);
         Assert.Equal("cuda", cuda.Device);
         Assert.StartsWith("sha256:", cpu.RuntimeRevision, StringComparison.Ordinal);
+        Assert.StartsWith("sha256:", cuda.RuntimeRevision, StringComparison.Ordinal);
         Assert.NotEqual(cpu.RuntimeRevision, cuda.RuntimeRevision);
     }
 
@@ -288,7 +290,10 @@ public sealed class PhononProviderTests
     /// </summary>
     private static string Runtime()
     {
-        string runtime = WorkPaths.NewCaseDirectory("phonon-runtime");
+        // The CUDA runtime is a sibling of this folder, so the case directory stays unique per
+        // test and the sibling does too.
+        string runtime = Path.Combine(WorkPaths.NewCaseDirectory("phonon-runtime"), "phonon");
+        Directory.CreateDirectory(runtime);
         File.WriteAllBytes(Path.Combine(runtime, "ptts.exe"), [0x4D, 0x5A]);
         string model = Path.Combine(runtime, "model");
         Directory.CreateDirectory(model);
