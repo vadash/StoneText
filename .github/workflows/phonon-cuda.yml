@@ -61,6 +61,10 @@ jobs:
         env:
           CUDA_COMPUTE_CAP: '75'
           RUSTFLAGS: '-C target-cpu=x86-64-v3 -C target-feature=+crt-static'
+          # bindgen_cuda 0.1.6 passes no -std to nvcc, and MSVC's default dialect rejects the
+          # kernels' C++17 constructs (inline variables, one-argument static_assert). Upstream's
+          # source is not patched; the compiler dialect is a build setting.
+          NVCC_APPEND_FLAGS: '--std=c++17'
         run: |
           $ErrorActionPreference = 'Stop'
           if (-not $env:CUDA_PATH) { throw 'CUDA_PATH is not set; the toolkit install did not complete.' }
