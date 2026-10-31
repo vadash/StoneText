@@ -32,21 +32,21 @@ function Get-RuntimeIsolationEnvironment {
 }
 
 function Write-AppConfig {
-    param([string]$AppDir, [string]$DataRoot)
+    param([string]$AppDir, [string]$DataRoot, [string]$PhononDevice = 'cpu')
     @"
 {
   "schema_version": 3,
   "data_root": "$($DataRoot.Replace('\', '/'))",
   "edge": { "concurrency": 2 },
-  "phonon": { "concurrency": 4, "device": "cpu" },
+  "phonon": { "concurrency": 4, "device": "$PhononDevice" },
   "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }
 }
 "@ | Set-Content -Path (Join-Path $AppDir 'config.json') -Encoding UTF8
 }
 
 function Start-StoneText {
-    param([string]$DesktopName, [string]$AppDir, [string]$DataRoot, [string]$Tag, [string]$Arguments = '', [string]$WorkingDirectory = '')
-    Write-AppConfig -AppDir $AppDir -DataRoot $DataRoot
+    param([string]$DesktopName, [string]$AppDir, [string]$DataRoot, [string]$Tag, [string]$Arguments = '', [string]$WorkingDirectory = '', [string]$PhononDevice = 'cpu')
+    Write-AppConfig -AppDir $AppDir -DataRoot $DataRoot -PhononDevice $PhononDevice
     if (-not $WorkingDirectory) { $WorkingDirectory = $DataRoot }
     # The harness redirects HF_HOME/HF_HUB_CACHE into its own cache root for the build tools.
     # The launched product must not inherit that: its bundled BookNLP worker selects the pinned

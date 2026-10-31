@@ -302,10 +302,12 @@ $script:smokeMethodTable = @{
             Tag              = $Options['Tag']
             Arguments        = ''
             WorkingDirectory = ''
+            PhononDevice     = 'cpu'
         }
         if ($Options.ContainsKey('AppDir')) { $resolved['AppDir'] = [string]$Options['AppDir'] }
         if ($Options.ContainsKey('Arguments')) { $resolved['Arguments'] = [string]$Options['Arguments'] }
         if ($Options.ContainsKey('WorkingDirectory')) { $resolved['WorkingDirectory'] = [string]$Options['WorkingDirectory'] }
+        if ($Options.ContainsKey('PhononDevice')) { $resolved['PhononDevice'] = [string]$Options['PhononDevice'] }
         return Start-StoneText @resolved
     }
     StopApp      = { param($App) Stop-App $App }

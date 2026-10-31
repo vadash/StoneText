@@ -1,0 +1,130 @@
+{
+  "ok": true,
+  "steps": [
+    {
+      "exitCode": 0,
+      "step": "cuda-exit"
+    },
+    {
+      "error": "",
+      "ok": true,
+      "steps": [
+        {
+          "step": "import-button-invoked"
+        },
+        {
+          "name": null,
+          "step": "book-invoked"
+        },
+        {
+          "step": "file-dialog-accepted"
+        },
+        {
+          "step": "casting-refresh-enabled"
+        },
+        {
+          "text": "phonon: The CUDA Phonon runtime needs compute capability 8.0 or newer; this machine reports 7.5.",
+          "step": "capability-reason"
+        },
+        {
+          "step": "window-closed"
+        }
+      ],
+      "step": "cuda-worker"
+    },
+    {
+      "reason": "phonon: The CUDA Phonon runtime needs compute capability 8.0 or newer; this machine reports 7.5.",
+      "step": "capability-reason"
+    },
+    {
+      "exitCode": 0,
+      "step": "cpu-exit"
+    },
+    {
+      "error": "",
+      "ok": true,
+      "steps": [
+        {
+          "step": "import-button-invoked"
+        },
+        {
+          "step": "book-invoked",
+          "name": null
+        },
+        {
+          "step": "file-dialog-accepted"
+        },
+        {
+          "step": "review-rows",
+          "count": 2,
+          "names": [
+            "Marcus",
+            "Ella"
+          ]
+        },
+        {
+          "step": "analysis-worker-gone",
+          "workerGone": true
+        },
+        {
+          "step": "cast-roles",
+          "roleRowIds": [
+            "CastingRoleRow:narrator",
+            "CastingRoleRow:fallback-female",
+            "CastingRoleRow:fallback-male",
+            "CastingRoleRow:unknown-speaker",
+            "CastingRoleRow:0",
+            "CastingRoleRow:1"
+          ],
+          "characterRoleIds": [
+            "CastingRoleRow:0",
+            "CastingRoleRow:1"
+          ],
+          "characterNames": [
+            "Assign a voice — Marcus",
+            "Assign a voice — Ella"
+          ],
+          "narratorVoiceId": "NbpkqMVS3CJeq2j8",
+          "narratorAssignment": "NbpkqMVS3CJeq2j8 (phonon)",
+          "unknownVoiceId": "6PWnV0Nq4wu7RVBT",
+          "unknownAssignment": "6PWnV0Nq4wu7RVBT (phonon)",
+          "fallbackFemaleVoiceId": "NIWIOv5vTi5eRMj8",
+          "fallbackFemaleAssignment": "NIWIOv5vTi5eRMj8 (phonon)",
+          "fallbackMaleVoiceId": "40QrMVgAxFiUnP9f",
+          "fallbackMaleAssignment": "40QrMVgAxFiUnP9f (phonon)",
+          "firstVoiceId": "LMDIYE0Oa377Qh6Z",
+          "firstAssignment": "LMDIYE0Oa377Qh6Z (phonon)",
+          "secondVoiceId": "X6NceqF285Gr04gb",
+          "secondAssignment": "X6NceqF285Gr04gb (phonon)"
+        },
+        {
+          "readinessText": "The cast is ready.",
+          "step": "cast-ready"
+        },
+        {
+          "step": "conversion-status",
+          "statusText": "Book complete: 2 of 2 chapter parts and both metadata copies saved. The working data was removed; import an EPUB to start another book."
+        },
+        {
+          "failureText": "",
+          "step": "conversion-failure"
+        },
+        {
+          "step": "window-closed"
+        }
+      ],
+      "step": "cpu-worker"
+    },
+    {
+      "statusText": "Book complete: 2 of 2 chapter parts and both metadata copies saved. The working data was removed; import an EPUB to start another book.",
+      "step": "cpu-conversion"
+    },
+    {
+      "partFileNames": [
+        "000100.opus",
+        "000200.opus"
+      ],
+      "step": "export"
+    }
+  ]
+}
