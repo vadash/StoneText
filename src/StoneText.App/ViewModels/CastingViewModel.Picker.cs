@@ -43,6 +43,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                     role, state.Assignment, state.Problem, state.Fallback,
                     isCharacter && firstCharacter,
                     (row, preference) => SetPreference(row, preference),
+                    ResetPreference,
                     AssignFromRole,
                     () => IsEditable));
                 if (isCharacter)
@@ -218,12 +219,33 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         }
     }
 
-    private void SetPreference(CastRoleRowViewModel row, CastingPreference preference)
+    private bool SetPreference(CastRoleRowViewModel row, CastingPreference preference)
+    {
+        if (!IsEditable || row.Role.CharacterId is null)
+            return false;
+        _workflow.SetCastingPreference(row.Role.CharacterId, preference);
+        SyncFromWorkflow();
+        return true;
+    }
+
+    /// <summary>
+    /// Clears one role's user pick and lands the evidence's preference on the row in the same
+    /// publication the rest of the screen reads, so a reset never shows a half-updated cast.
+    /// </summary>
+    private void ResetPreference(CastRoleRowViewModel row)
     {
         if (!IsEditable || row.Role.CharacterId is null)
             return;
-        _workflow.SetCastingPreference(row.Role.CharacterId, preference);
-        SyncFromWorkflow();
+        _workflow.SetCastingPreference(row.Role.CharacterId, null);
+        CastSnapshot snapshot = _workflow.ReadSnapshot().Cast;
+        CastRoleState? state = snapshot.StateOf(row.Role);
+        if (state is not null)
+        {
+            row.ShowPreference(
+                state.Role.Preference ?? CastingPreference.Unrestricted,
+                state.Role.PreferenceSource);
+        }
+        SyncFromSnapshot(snapshot);
     }
 
     /// <summary>

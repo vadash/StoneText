@@ -1,3 +1,4 @@
+using System.Windows.Input;
 using StoneText.App.Analysis;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
@@ -23,7 +24,8 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     /// <summary>Instance view of the choices for the row template's ItemsSource binding.</summary>
     public IReadOnlyList<CastingPreference> PreferenceOptions { get; } = PreferenceChoices;
 
-    private readonly Action<CastRoleRowViewModel, CastingPreference> _setPreference;
+    private readonly Func<CastRoleRowViewModel, CastingPreference, bool> _setPreference;
+    private readonly Action<CastRoleRowViewModel> _resetPreference;
     private readonly Func<bool> _canAssign;
 
     private string _assignmentText;
@@ -32,6 +34,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     private string _problemText;
     private string _fallbackText;
     private CastingPreference _preference;
+    private PreferenceSource _preferenceSource;
 
     public CastRoleRowViewModel(
         CastRole role,
@@ -39,7 +42,8 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         string? problemText,
         VoiceReference? fallback,
         bool isFirstCharacter,
-        Action<CastRoleRowViewModel, CastingPreference> setPreference,
+        Func<CastRoleRowViewModel, CastingPreference, bool> setPreference,
+        Action<CastRoleRowViewModel> resetPreference,
         Action<CastRoleRowViewModel> assign,
         Func<bool> canAssign)
     {
@@ -52,10 +56,15 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         _problemText = problemText ?? "";
         _fallbackText = FallbackLabel(fallback);
         _preference = role.Preference ?? CastingPreference.Unrestricted;
+        _preferenceSource = role.PreferenceSource;
         IsFirstCharacter = isFirstCharacter;
         _setPreference = setPreference;
+        _resetPreference = resetPreference;
         _canAssign = canAssign;
         AssignCommand = new RelayCommand(() => assign(this), canAssign);
+        ResetPreferenceCommand = new RelayCommand(
+            () => _resetPreference(this),
+            () => IsPreferenceEditable && PreferenceSource == PreferenceSource.User);
     }
 
     public CastRole Role { get; }
@@ -170,8 +179,54 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
             if (_preference == value) return;
             _preference = value;
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Preference)));
-            _setPreference(this, value);
+            if (!_setPreference(this, value))
+                return;
+            PreferenceSource = PreferenceSource.User;
+            CommandManager.InvalidateRequerySuggested();
         }
+    }
+
+    /// <summary>Where the shown preference came from: the pronoun evidence, the user's choice, or nowhere.</summary>
+    public PreferenceSource PreferenceSource
+    {
+        get => _preferenceSource;
+        private set
+        {
+            if (_preferenceSource == value) return;
+            _preferenceSource = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(PreferenceSource)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(SourceText)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsPreferenceResettable)));
+        }
+    }
+
+    /// <summary>The source label beside the editor: "from pronouns", "yours", or empty when neither applies.</summary>
+    public string SourceText => PreferenceSource switch
+    {
+        PreferenceSource.Pronouns => "from pronouns",
+        PreferenceSource.User => "yours",
+        _ => "",
+    };
+
+    /// <summary>True while the shown preference is the user's own pick and can be handed back to the evidence.</summary>
+    public bool IsPreferenceResettable => IsPreferenceEditable && PreferenceSource == PreferenceSource.User;
+
+    /// <summary>Clears the user's pick through the workflow and shows the preference the evidence now gives.</summary>
+    public ICommand ResetPreferenceCommand { get; }
+
+    /// <summary>
+    /// Shows a preference the workflow already decided, without committing an edit through the
+    /// delegate: used when a reset lands a fresh read on this row.
+    /// </summary>
+    public void ShowPreference(CastingPreference preference, PreferenceSource source)
+    {
+        if (_preference != preference)
+        {
+            _preference = preference;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Preference)));
+        }
+        PreferenceSource = source;
+        CommandManager.InvalidateRequerySuggested();
     }
 
     /// <summary>Re-syncs the mirrored assignment, readiness, and fallback state from the workflow.</summary>

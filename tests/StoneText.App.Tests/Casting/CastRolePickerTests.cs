@@ -301,8 +301,11 @@ public sealed partial class CastRolePickerTests
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
         CastRoleRowViewModel tom = RoleRow(casting, CastRoleKind.Character, "3");
-        // The editor starts from the workflow's evidence suggestion.
+        // The editor starts from the workflow's evidence suggestion and names its source.
         Assert.Equal(CastingPreference.Male, tom.Preference);
+        Assert.Equal(PreferenceSource.Pronouns, tom.PreferenceSource);
+        Assert.Equal("from pronouns", tom.SourceText);
+        Assert.False(tom.ResetPreferenceCommand.CanExecute(null));
 
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");
         casting.SelectedRoleRow = tom;
@@ -310,7 +313,28 @@ public sealed partial class CastRolePickerTests
 
         tom.Preference = CastingPreference.Female;
 
+        // The pick is the user's, reaches the workflow, and moves no voice.
         Assert.Equal(CastingPreference.Female, CharacterRole(workflow, "3").Preference);
+        Assert.Equal(PreferenceSource.User, tom.PreferenceSource);
+        Assert.Equal("yours", tom.SourceText);
+        Assert.True(tom.ResetPreferenceCommand.CanExecute(null));
+        Assert.Equal(Ryan, workflow.ReadSnapshot().Cast.StateOf(CharacterRole(workflow, "3"))?.Assignment!.Voice);
+        Assert.Equal(Aria, workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice);
+
+        // A catalog refresh never resets a user pick.
+        await casting.RefreshAsync();
+
+        Assert.Equal(PreferenceSource.User, tom.PreferenceSource);
+        Assert.Equal("yours", tom.SourceText);
+        Assert.Equal(CastingPreference.Female, CharacterRole(workflow, "3").Preference);
+
+        tom.ResetPreferenceCommand.Execute(null);
+
+        // Reset returns the row to the evidence and leaves both assignments exactly as they were.
+        Assert.Equal(CastingPreference.Male, tom.Preference);
+        Assert.Equal(PreferenceSource.Pronouns, tom.PreferenceSource);
+        Assert.Equal("from pronouns", tom.SourceText);
+        Assert.Equal(CastingPreference.Male, CharacterRole(workflow, "3").Preference);
         Assert.Equal(Ryan, workflow.ReadSnapshot().Cast.StateOf(CharacterRole(workflow, "3"))?.Assignment!.Voice);
         Assert.Equal(Aria, workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice);
     }

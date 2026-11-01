@@ -350,7 +350,7 @@ public sealed partial class BookWorkflow
         {
             roles.AddRange(analysis.Characters.Select(character => new CastRole(
                 CastRoleKind.Character, character.CharacterId, character.DisplayName,
-                character.PassageCount, character.Preference)));
+                character.PassageCount, character.Preference, character.PreferenceSource)));
         }
         else
         {

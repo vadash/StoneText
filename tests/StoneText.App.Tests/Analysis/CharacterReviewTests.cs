@@ -296,6 +296,44 @@ public sealed class CharacterReviewTests
     }
 
     [Fact]
+    public void Preference_source_names_the_evidence_or_the_user_choice_and_reset_restores_it()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("canned-preference-source");
+        BookWorkflow workflow = AnalyzedCannedWorkflow(caseDirectory);
+
+        // A row with an evidence family starts on that family, sourced from the pronouns.
+        CharacterReview fromEvidence = Row(workflow, "3");
+        Assert.Equal(CastingPreference.Male, fromEvidence.Preference);
+        Assert.Equal(PreferenceSource.Pronouns, fromEvidence.PreferenceSource);
+
+        // An explicit choice is the user's, and it never rewrites the evidence suggestion.
+        workflow.SetCastingPreference("3", CastingPreference.Female);
+        CharacterReview chosen = Row(workflow, "3");
+        Assert.Equal(CastingPreference.Female, chosen.Preference);
+        Assert.Equal(PreferenceSource.User, chosen.PreferenceSource);
+        Assert.Equal(CastingPreference.Male, chosen.Suggestion);
+
+        // Clearing the choice hands the row back to its evidence.
+        workflow.SetCastingPreference("3", null);
+        CharacterReview cleared = Row(workflow, "3");
+        Assert.Equal(CastingPreference.Male, cleared.Preference);
+        Assert.Equal(PreferenceSource.Pronouns, cleared.PreferenceSource);
+
+        // Neither evidence nor choice: the row carries no source mark.
+        CharacterReview noEvidence = Row(workflow, "15");
+        Assert.Equal(CastingPreference.Unrestricted, noEvidence.Preference);
+        Assert.Equal(PreferenceSource.None, noEvidence.PreferenceSource);
+
+        // An explicit unrestricted choice is still the user's, and clearing it removes the mark.
+        workflow.SetCastingPreference("15", CastingPreference.Unrestricted);
+        Assert.Equal(PreferenceSource.User, Row(workflow, "15").PreferenceSource);
+        workflow.SetCastingPreference("15", null);
+        CharacterReview restored = Row(workflow, "15");
+        Assert.Equal(CastingPreference.Unrestricted, restored.Preference);
+        Assert.Equal(PreferenceSource.None, restored.PreferenceSource);
+    }
+
+    [Fact]
     public void Review_edits_never_rerun_analysis_or_reset_the_import()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("canned-no-rerun");

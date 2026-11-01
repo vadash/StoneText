@@ -37,6 +37,15 @@ public enum CastingPreference
     Unrestricted,
 }
 
+/// <summary>Where a character's effective casting preference came from: the pronoun evidence,
+/// an explicit user choice, or nowhere when neither exists.</summary>
+public enum PreferenceSource
+{
+    None,
+    Pronouns,
+    User,
+}
+
 /// <summary>The shape of a row's raw referential pronoun evidence.</summary>
 public enum EvidenceStatus
 {
@@ -155,6 +164,22 @@ public sealed record CharacterReview(
                     return CastingPreference.Unrestricted;
             }
             return single ?? Suggestion;
+        }
+    }
+
+    /// <summary>
+    /// Where the effective preference came from: an explicit override is the user's choice, a
+    /// suggested family is the pronoun evidence's, and neither leaves no source.
+    /// </summary>
+    public PreferenceSource PreferenceSource
+    {
+        get
+        {
+            if (Overrides.Count > 0)
+                return PreferenceSource.User;
+            return Suggestion == CastingPreference.Unrestricted
+                ? PreferenceSource.None
+                : PreferenceSource.Pronouns;
         }
     }
 }

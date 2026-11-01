@@ -28,7 +28,8 @@ public sealed record CastRole(
     string? CharacterId,
     string DisplayName,
     int PassageCount,
-    CastingPreference? Preference)
+    CastingPreference? Preference,
+    PreferenceSource PreferenceSource = PreferenceSource.None)
 {
     internal string RoleKey => Kind switch
     {

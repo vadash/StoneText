@@ -178,6 +178,14 @@
                                                   VerticalAlignment="Center"
                                                   Visibility="{Binding IsPreferenceEditable, Converter={StaticResource BoolToVisibility}}"
                                                   AutomationProperties.AutomationId="CastingRolePreference" />
+                                        <TextBlock Text="{Binding SourceText}" VerticalAlignment="Center" Margin="8,0,0,0"
+                                                   Visibility="{Binding IsPreferenceEditable, Converter={StaticResource BoolToVisibility}}"
+                                                   AutomationProperties.AutomationId="CastingRolePreferenceSource" />
+                                        <Button Content="Reset" Command="{Binding ResetPreferenceCommand}"
+                                                IsEnabled="{Binding IsPreferenceResettable}" Padding="10,2" Margin="8,0,0,0"
+                                                VerticalAlignment="Center"
+                                                Visibility="{Binding IsPreferenceEditable, Converter={StaticResource BoolToVisibility}}"
+                                                AutomationProperties.AutomationId="CastingRolePreferenceReset" />
                                         <Button Content="Assign" Command="{Binding AssignCommand}" Padding="10,2" Margin="8,0,0,0"
                                                 VerticalAlignment="Center"
                                                 AutomationProperties.AutomationId="CastingRoleAssign" />
