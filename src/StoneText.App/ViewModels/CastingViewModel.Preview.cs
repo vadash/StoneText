@@ -46,4 +46,33 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreparingVoice)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PlayingVoice)));
     }
+
+    /// <summary>
+    /// The row's one play control: a press on the voice that is already playing stops it, and any
+    /// other press plays that voice, recording it first on a miss. One player is all the screen
+    /// has, so Play and Stop are the same action.
+    /// </summary>
+    public Task TogglePreviewAsync(CastingRowViewModel row)
+    {
+        if (_audition.Playing == row.Reference)
+        {
+            StopPreview();
+            return Task.CompletedTask;
+        }
+        return PreviewAsync(row);
+    }
+
+    /// <summary>Leaving Casting stops the one player, so no preview plays under another screen.</summary>
+    public void NotifyCastingClosed() => StopPreview();
+
+    /// <summary>
+    /// After a voice lands on the active role the user has finished auditioning: a pending
+    /// synthesis is cancelled, and playback stops when it is a different voice. A press on the
+    /// voice already playing then assigns it without interrupting the sound.
+    /// </summary>
+    private void StopAuditionAfterAssignment(VoiceReference voice)
+    {
+        if (_audition.Preparing is not null || (_audition.Playing is { } playing && playing != voice))
+            StopPreview();
+    }
 }

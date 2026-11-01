@@ -167,6 +167,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 return;
             _selectedRoleRow = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasSelectedRole)));
             PickerTitle = value is null ? "" : $"Assign a voice — {value.DisplayName}";
             AssignmentProblemText = "";
             RebuildPickerColumns();
@@ -210,6 +211,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 RestoreSelection();
                 return;
             }
+            StopAuditionAfterAssignment(value.Reference);
             _selectedRow = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
             SyncFromWorkflow();
@@ -277,6 +279,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         }
         if (!TryAssign(_selectedRoleRow.Role, row.Reference))
             return;
+        StopAuditionAfterAssignment(row.Reference);
         _selectedRow = row;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
         SyncFromWorkflow();

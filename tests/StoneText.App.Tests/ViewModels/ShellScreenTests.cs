@@ -191,6 +191,24 @@ public sealed class ShellScreenTests
     }
 
     [Fact]
+    public void A_name_filter_survives_leaving_and_returning_to_casting()
+    {
+        var workflow = new BookWorkflow(NewDataRoot(WorkPaths.NewCaseDirectory("shell-name-filter")));
+        var model = new MainWindowViewModel(workflow, MarshalInline);
+        model.Casting.NameFilter = "Aria";
+
+        model.ShowReviewCommand.Execute(null);
+        Assert.Equal(AppScreen.Review, model.ActiveScreen);
+        Assert.Equal("Aria", model.Casting.NameFilter);
+
+        model.ShowCastingCommand.Execute(null);
+
+        Assert.Equal(AppScreen.Casting, model.ActiveScreen);
+        Assert.Equal("Aria", model.Casting.NameFilter);
+        Assert.True(model.Casting.ClearNameFilterCommand.CanExecute(null));
+    }
+
+    [Fact]
     public async Task The_bottom_line_always_names_providers_and_the_failing_screen()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("shell-bottom");

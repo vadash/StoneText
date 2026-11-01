@@ -114,12 +114,16 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     /// <summary>
     /// Moves the rail and the content to one screen. Switching to Casting runs its open trigger,
-    /// so the background warm-up starts where the user's own work begins.
+    /// so the background warm-up starts where the user's own work begins; leaving Casting stops
+    /// the one player before the switch, so no preview plays under another screen.
     /// </summary>
     internal void ShowScreen(AppScreen screen)
     {
         if (ActiveScreen == screen)
             return;
+        AppScreen previous = ActiveScreen;
+        if (previous == AppScreen.Casting && screen != AppScreen.Casting)
+            Casting.NotifyCastingClosed();
         ActiveScreen = screen;
         RaiseActiveScreen();
         if (screen == AppScreen.Casting)

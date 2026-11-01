@@ -25,6 +25,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         "Performance", "CA1822:Mark members as static", Justification = "The view binds this instance property.")]
     public string RoleListPromptText => "Import a book to cast";
 
+    /// <summary>True while a role is active, so the selected-role strip has something to show.</summary>
+    public bool HasSelectedRole => _selectedRoleRow is not null;
+
     /// <summary>
     /// The picker's name filter, bound TwoWay to the filter box. It matches case-insensitively on
     /// the voice's display name or its accent label, trimmed, and an empty filter matches every
@@ -104,6 +107,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             RebuildPickerColumnsCore(snapshot);
             SyncFromSnapshotCore(snapshot);
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasSelectedRole)));
             // The lock is a computed read: the screen binds IsEditable on the controls, so the
             // rebuild must publish it whenever the conversion state moved. The import facts are
             // computed reads too, and the role prompt follows them.

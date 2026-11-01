@@ -1,0 +1,261 @@
+using StoneText.App.Analysis;
+using StoneText.App.Edge;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Analysis;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Casting;
+
+/// <summary>
+/// The audition controls over the casting screen: Play becomes Stop while one voice plays, another
+/// selection stops the player and lands the assignment, a gated synthesis shows Preparing until
+/// another selection cancels it, leaving Casting stops the player, and the role row carries the
+/// assignment mark and the preference chip the selected-role strip shows.
+/// </summary>
+[Collection("WorkerProcesses")]
+public sealed class CastingAuditionControlsTests
+{
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
+
+    private static readonly VoiceReference Aria = new(EdgeProvider.ProviderId, "en-US-AriaNeural");
+
+    private static readonly VoiceReference Ryan = new(EdgeProvider.ProviderId, "en-GB-RyanNeural");
+
+    private static void MarshalInline(Action action) => action();
+
+    private static TtsCatalogResult Catalog() => new(
+        [Record("en-US-AriaNeural", VoiceGender.Female), Record("en-GB-RyanNeural", VoiceGender.Male)],
+        "fixture-catalog-1",
+        DateTimeOffset.UnixEpoch);
+
+    private static VoiceCatalogRecord Record(string voiceId, VoiceGender gender) => new(
+        new VoiceReference(EdgeProvider.ProviderId, voiceId),
+        BuiltIn: true,
+        voiceId,
+        Description: null,
+        gender,
+        VoiceAccent.Us,
+        SourceRevision: "fixture-catalog-1",
+        Available: true,
+        ProblemReason: null);
+
+    private static TtsSynthesisResult WriteReply(
+        TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+        File.WriteAllBytes(request.DestinationPath, [1, 2, 3, 4]);
+        return new TtsSynthesisResult(
+            request.Voice, request.DestinationPath, ScriptedProviderDescriptions.Edge.NativeFormat, 0.1);
+    }
+
+    private static BookWorkflow ImportedWorkflow(string caseDirectory, TtsProviderRegistry providers)
+    {
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = new BookWorkflow(
+            dataRoot, () => Guid.NewGuid().ToString("D"),
+            (_, _, _) => throw new InvalidOperationException("the audition slice never runs the analysis"),
+            providers);
+        workflow.Import(EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
+            .Build(caseDirectory, "audition.epub"));
+        return workflow;
+    }
+
+    private static TtsProviderRegistry EdgeRegistry(
+        Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> synthesize) =>
+        new(new ScriptedProvider(Catalog(), synthesize, ScriptedProviderDescriptions.Edge));
+
+    /// <summary>
+    /// An imported book with the picker filled from the workflow's own catalog read: the fixed
+    /// role rows exist and the cast is editable, so a voice is offered, selectable, and playable.
+    /// </summary>
+    private static (CastingViewModel Casting, BookWorkflow Workflow, ScriptedPreviewPlayer Player) NewScreen(
+        string label, TtsProviderRegistry providers)
+    {
+        BookWorkflow workflow = ImportedWorkflow(WorkPaths.NewCaseDirectory(label), providers);
+        var player = new ScriptedPreviewPlayer();
+        var casting = new CastingViewModel(workflow, providers, MarshalInline, player);
+        // The read goes through the workflow so the picker starts filled and no background
+        // warm-up pass owns the preview cache this test drives.
+        workflow.RefreshCatalog(CancellationToken.None);
+        casting.RefreshRoles();
+        return (casting, workflow, player);
+    }
+
+    private static CastingRowViewModel Row(CastingViewModel casting, string voiceId) =>
+        casting.Rows.Single(row => row.VoiceId == voiceId);
+
+    private static CastRoleRowViewModel RoleRow(CastingViewModel casting, string characterId) =>
+        casting.RoleRows.Single(row => row.Role.CharacterId == characterId);
+
+    [Fact]
+    public async Task Playing_a_voice_turns_its_play_control_into_stop_and_a_second_press_stops_it()
+    {
+        (CastingViewModel casting, _, ScriptedPreviewPlayer player) =
+            NewScreen("audition-controls-play", EdgeRegistry(WriteReply));
+        CastingRowViewModel aria = Row(casting, Aria.VoiceId);
+
+        Assert.Equal("Play", aria.PlayLabel);
+        Assert.True(aria.PlayCommand.CanExecute(null));
+
+        await casting.TogglePreviewAsync(aria);
+
+        Assert.Equal(Aria, casting.PlayingVoice);
+        Assert.True(aria.IsPlaying);
+        Assert.Equal("Stop", aria.PlayLabel);
+        // Stop stays enabled while this voice plays; the same control reaches the stop path.
+        Assert.True(aria.PlayCommand.CanExecute(null));
+        int closes = player.CloseCount;
+
+        await casting.TogglePreviewAsync(aria);
+
+        Assert.Null(casting.PlayingVoice);
+        Assert.False(aria.IsPlaying);
+        Assert.Equal("Play", aria.PlayLabel);
+        Assert.Equal(closes + 1, player.CloseCount);
+    }
+
+    [Fact]
+    public async Task Another_voice_selection_stops_playback_and_lands_the_assignment()
+    {
+        (CastingViewModel casting, BookWorkflow workflow, ScriptedPreviewPlayer player) =
+            NewScreen("audition-controls-switch", EdgeRegistry(WriteReply));
+        await casting.TogglePreviewAsync(Row(casting, Aria.VoiceId));
+        Assert.Equal(Aria, casting.PlayingVoice);
+        CastingRowViewModel ryan = Row(casting, Ryan.VoiceId);
+        int closes = player.CloseCount;
+
+        casting.SelectedRow = ryan;
+
+        Assert.Null(casting.PlayingVoice);
+        Assert.Equal(closes + 1, player.CloseCount);
+        Assert.True(ryan.IsCurrentChoice);
+        Assert.Equal(
+            new CastAssignment(Ryan, VoiceProvenance.Manual),
+            workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment);
+    }
+
+    [Fact]
+    public async Task A_gated_synthesis_shows_preparing_and_another_selection_cancels_it()
+    {
+        var provider = new GatedProvider();
+        var providers = new TtsProviderRegistry(provider);
+        (CastingViewModel casting, _, _) = NewScreen("audition-controls-preparing", providers);
+        CastingRowViewModel aria = Row(casting, Aria.VoiceId);
+        CastingRowViewModel ryan = Row(casting, Ryan.VoiceId);
+
+        Task play = casting.TogglePreviewAsync(aria);
+        await provider.Entered.WaitAsync(Wait);
+
+        Assert.Equal(Aria, casting.PreparingVoice);
+        Assert.True(aria.IsPreparing);
+        // Play stays disabled while this voice is being recorded.
+        Assert.False(aria.PlayCommand.CanExecute(null));
+
+        casting.SelectedRow = ryan;
+
+        Assert.Null(casting.PreparingVoice);
+        await provider.Cancelled.WaitAsync(Wait);
+        await play.WaitAsync(Wait);
+        Assert.Null(casting.PlayingVoice);
+        Assert.True(ryan.IsCurrentChoice);
+    }
+
+    [Fact]
+    public async Task Leaving_casting_stops_the_player()
+    {
+        (CastingViewModel casting, _, ScriptedPreviewPlayer player) =
+            NewScreen("audition-controls-closed", EdgeRegistry(WriteReply));
+        await casting.TogglePreviewAsync(Row(casting, Aria.VoiceId));
+        Assert.Equal(Aria, casting.PlayingVoice);
+        int closes = player.CloseCount;
+
+        casting.NotifyCastingClosed();
+
+        Assert.Null(casting.PlayingVoice);
+        Assert.Equal(closes + 1, player.CloseCount);
+    }
+
+    [Fact]
+    public async Task The_role_row_carries_the_assignment_mark_and_the_preference_chip()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("audition-controls-strip");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = new BookWorkflow(
+            dataRoot, () => Guid.NewGuid().ToString("D"),
+            (job, cancellation, progress) =>
+                AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            TtsProviderRegistry.Empty);
+        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "strip.epub"));
+        workflow.Analyze();
+        var casting = new CastingViewModel(
+            workflow, TtsProviderRegistry.Empty, MarshalInline, new ScriptedPreviewPlayer());
+
+        Assert.True(casting.HasSelectedRole);
+        CastRoleRowViewModel tom = RoleRow(casting, "3");
+        Assert.False(tom.HasAssignmentMark);
+        Assert.Equal("Male · from pronouns", tom.PreferenceChipText);
+
+        workflow.ForceAssignment(tom.Role, Aria);
+        casting.RefreshRoles();
+        tom = RoleRow(casting, "3");
+
+        Assert.True(tom.HasAssignmentMark);
+        Assert.Equal("yours", tom.ProvenanceText);
+
+        tom.Preference = CastingPreference.Female;
+
+        Assert.Equal("Female · yours", tom.PreferenceChipText);
+
+        tom.ShowPreference(CastingPreference.Unrestricted, PreferenceSource.None);
+
+        Assert.Equal("Unrestricted", tom.PreferenceChipText);
+
+        casting.SelectedRoleRow = null;
+
+        Assert.False(casting.HasSelectedRole);
+    }
+
+    /// <summary>
+    /// A provider whose synthesis waits until the audition cancels it, so Preparing is observable
+    /// and the cancellation the stop path performs is observable too.
+    /// </summary>
+    private sealed class GatedProvider : ITtsProvider
+    {
+        private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private readonly TaskCompletionSource _cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Entered => _entered.Task;
+
+        public Task Cancelled => _cancelled.Task;
+
+        public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+
+        public TtsCatalogResult Catalog(CancellationToken cancellation) => CastingAuditionControlsTests.Catalog();
+
+        public TtsSynthesisResult Synthesize(
+            TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
+        {
+            _entered.TrySetResult();
+            try
+            {
+                Task.Delay(Timeout.Infinite, cancellation).GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException)
+            {
+                _cancelled.TrySetResult();
+                throw;
+            }
+            cancellation.ThrowIfCancellationRequested();
+            return WriteReply(request, settings, cancellation);
+        }
+    }
+}

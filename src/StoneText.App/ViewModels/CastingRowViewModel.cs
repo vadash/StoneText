@@ -172,8 +172,12 @@ internal sealed class CastingRowViewModel(
             if (_isPlaying == value) return;
             _isPlaying = value;
             RaiseChanged(nameof(IsPlaying));
+            RaiseChanged(nameof(PlayLabel));
         }
     }
+
+    /// <summary>The play control's label: "Stop" while this voice plays, "Play" otherwise.</summary>
+    public string PlayLabel => IsPlaying ? "Stop" : "Play";
 
     public System.Windows.Input.ICommand PlayCommand { get; } = new RelayCommand(() => play(), canPlay);
 

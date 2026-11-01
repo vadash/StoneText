@@ -128,8 +128,12 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
             if (_provenanceText == value) return;
             _provenanceText = value;
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ProvenanceText)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasAssignmentMark)));
         }
     }
+
+    /// <summary>True while the role holds a voice, so the row shows its provenance mark beside it.</summary>
+    public bool HasAssignmentMark => _provenanceText.Length > 0;
 
     private static string ProvenanceLabel(VoiceProvenance provenance) =>
         provenance == VoiceProvenance.Automatic ? "auto" : "yours";
@@ -184,6 +188,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
             if (_preference == value) return;
             _preference = value;
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Preference)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(PreferenceChipText)));
             if (!_setPreference(this, value))
                 return;
             PreferenceSource = PreferenceSource.User;
@@ -201,6 +206,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
             _preferenceSource = value;
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(PreferenceSource)));
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(SourceText)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(PreferenceChipText)));
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsPreferenceResettable)));
         }
     }
@@ -212,6 +218,14 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         PreferenceSource.User => "yours",
         _ => "",
     };
+
+    /// <summary>
+    /// The selected-role strip's one chip: the shown preference with its source when it has one.
+    /// The strip reads this instead of stitching the two values itself, so the chip and the
+    /// editor can never disagree.
+    /// </summary>
+    public string PreferenceChipText =>
+        SourceText.Length > 0 ? $"{Preference} · {SourceText}" : Preference.ToString();
 
     /// <summary>True while the shown preference is the user's own pick and can be handed back to the evidence.</summary>
     public bool IsPreferenceResettable => IsPreferenceEditable && PreferenceSource == PreferenceSource.User;
@@ -229,6 +243,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         {
             _preference = preference;
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Preference)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(PreferenceChipText)));
         }
         PreferenceSource = source;
         CommandManager.InvalidateRequerySuggested();

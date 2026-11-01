@@ -219,8 +219,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             record.Gender == VoiceGender.Unknown
                 ? UnknownGenderProblem(record.ProblemReason)
                 : record.ProblemReason,
-            play: () => _ = PreviewAsync(row),
-            canPlay: () => row.IsAvailable && !_audition.IsPreparing(row.Reference),
+            play: () => _ = TogglePreviewAsync(row),
+            canPlay: () => row.IsPlaying || (row.IsAvailable && !_audition.IsPreparing(row.Reference)),
             select: () => AssignToActiveRole(row),
             canSelect: () => row.IsSelectable && IsEditable);
         row.IsPreparing = _audition.IsPreparing(row.Reference);
@@ -235,8 +235,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         row = new CastingRowViewModel(
             voice, voice.VoiceId, VoiceGender.Unknown, VoiceAccent.Unknown,
             isAvailable: false, problemReason: reason,
-            play: () => _ = PreviewAsync(row),
-            canPlay: () => row.IsAvailable && !_audition.IsPreparing(row.Reference),
+            play: () => _ = TogglePreviewAsync(row),
+            canPlay: () => row.IsPlaying || (row.IsAvailable && !_audition.IsPreparing(row.Reference)),
             select: () => AssignToActiveRole(row),
             canSelect: () => row.IsSelectable && IsEditable);
         row.IsPreparing = _audition.IsPreparing(row.Reference);
