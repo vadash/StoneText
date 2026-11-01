@@ -152,10 +152,13 @@ The shape one batch of children is launched with: how many children, which physi
 
 ## Not yet in the app
 
-Terms the design already fixes for surfaces the app does not ship yet. They are recorded so the names do not drift, not because the app has them; see [the v3 draft](docs/spec/v3.md).
+Terms the design already fixes for surfaces the app does not ship yet. They are recorded so the names do not drift, not because the app has them; see [the v4 draft](docs/spec/v4.md).
 
 **Custom voice**:
 A saved voice based on a user-supplied synthesis asset. Its identity stays the same when its display name changes; replacing the asset changes its content, not its identity.
 
 **Voice package**:
 A custom voice's synthesis asset and descriptive metadata saved together. The metadata describes the voice, not the book's characters or their aliases.
+
+**Custom voice area**:
+The reserved folder under the data root that holds user-supplied voice packages, one folder per provider. It is never conversion work, so no cleanup or discard deletes it, and it sits outside the application folder, so replacing the application cannot delete a voice.
