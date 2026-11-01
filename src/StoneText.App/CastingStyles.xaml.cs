@@ -48,9 +48,12 @@ public partial class CastingStyles : ResourceDictionary
     }
 
     /// <summary>
-    /// Moves focus to the select control of the row one step away. The step clamps at the column's
-    /// ends, so the arrow key is consumed even there and focus never leaves the column. Focus lands
-    /// on the name control because that is the row's assign control, which is what Enter uses.
+    /// Moves focus to the select control of the nearest row the keyboard can reach in the arrow's
+    /// direction. Rows whose select control is disabled are skipped, because focus cannot land on
+    /// them and the arrow key would otherwise stall there. The search stops at the column's ends,
+    /// so the arrow key is consumed even when no enabled control lies ahead and focus never leaves
+    /// the column. Focus lands on the select control because that is the row's assign control,
+    /// which is what Enter uses.
     /// </summary>
     private static void MoveRowFocus(ItemsControl column, CastingRowViewModel row, int step)
     {
@@ -60,15 +63,18 @@ public partial class CastingStyles : ResourceDictionary
             return;
         }
 
-        int targetIndex = Math.Clamp(index + step, 0, column.Items.Count - 1);
-        if (column.ItemContainerGenerator.ContainerFromIndex(targetIndex) is not { } container
-            || FindSelectButton(container) is not { } button)
+        for (int targetIndex = index + step; targetIndex >= 0 && targetIndex < column.Items.Count; targetIndex += step)
         {
+            if (column.ItemContainerGenerator.ContainerFromIndex(targetIndex) is not { } container
+                || FindSelectButton(container) is not { IsEnabled: true } button)
+            {
+                continue;
+            }
+
+            button.Focus();
+            button.BringIntoView();
             return;
         }
-
-        button.Focus();
-        button.BringIntoView();
     }
 
     /// <summary>

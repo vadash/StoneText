@@ -97,7 +97,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     /// <summary>
     /// The row's one spoken name: the role, its assignment and how that assignment was chosen,
     /// plus the character's preference chip with its source. Assistive technology reads the state
-    /// that the provenance mark and the preference chip only draw.
+    /// that the assignment mark and the preference chip only draw.
     /// </summary>
     public string AccessibleName => _accessibleName;
 
@@ -123,7 +123,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     private void RaiseChanged(string name) =>
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
 
-    /// <summary>True while the role holds a voice, so the row shows its provenance mark beside it.</summary>
+    /// <summary>True while the role holds a voice, so the row shows its assignment mark beside it.</summary>
     public bool HasAssignmentMark => _provenanceText.Length > 0;
 
     private static string ProvenanceLabel(VoiceProvenance provenance) =>
