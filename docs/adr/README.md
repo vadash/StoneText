@@ -18,6 +18,12 @@ One file per decision, numbered from 0001, never renumbered and never deleted wh
 | [0012](0012-runtime-components-are-built-here-and-pinned-by-hash.md) | A runtime component with no upstream build is built by this repository's CI and pinned by hash | accepted |
 | [0013](0013-phonon-keeps-one-pinned-child-per-chunk.md) | Phonon keeps one pinned child per chunk, not a resident worker | accepted |
 | [0014](0014-cuda-providers-declare-their-own-compute-capability-floor.md) | A CUDA provider declares its own compute capability floor | accepted |
+| [0015](0015-portable-bundle-is-assembled-from-a-verified-release.md) | A portable bundle is assembled from a verified release by hard link | accepted |
+| [0016](0016-custom-voices-live-under-the-data-root.md) | Custom voices live under the data root, not the application folder | accepted |
+| [0017](0017-light-look-is-fluent-pinned-light.md) | The light look is the built-in Fluent theme pinned Light | accepted |
+| [0018](0018-only-third-person-singular-pronouns-count-as-evidence.md) | Only he/him/his and she/her count as casting evidence | accepted |
+| [0019](0019-randomize-is-a-recorded-cast-round.md) | Randomize is a recorded cast round | accepted |
+| [0020](0020-preview-audio-is-cached-under-the-data-root.md) | Preview audio is cached under the data root as derived data | accepted |
 
 When a decision is replaced, set `status: superseded by ADR-NNNN` in its frontmatter. If the successor restates it in full, retire the old file and add its number and title to the table below.
 

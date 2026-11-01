@@ -5,7 +5,7 @@ upgraded by replacing its folder. The application folder's voice catalogs theref
 shipped rows (`BuiltIn: true`), while user voices live under `<data>/voices/<provider>/`
 (`BuiltIn: false`); a provider's catalog is its shipped rows plus that area, and its package
 revision hashes both. Nothing under the voice area is conversion work, so cleanup and discard never
-delete it, and v3 only reserves the area — import and export UI is v4 work.
+delete it, and v3 only reserves the area — import and export UI is v5 work.
 
 ## Consequences
 

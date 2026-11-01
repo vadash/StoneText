@@ -62,6 +62,21 @@ The change [issue #55][v2issue] approves. Rows V1–V11 are the claims v2 makes;
 | V12 | Phonon ships in the bundle | A fresh install converts with Phonon with the network blocked: the pinned executable, weights, and English catalog are present and hash-verified, no download happens at first use, and no PATH or global toolchain changes | [v2 spec][v2issue]; recorded: [evidence v2][evidence-v2], [sample][sample-mixed] (pin line, no download; the run is offline by environment, not by kernel denial); bundle pins are [Phonon bundle][evidence-phonon] |
 | V13 | Preview across containers | Previewing an Edge voice and a Phonon voice both play audibly through one playback path, stop on a new selection or cancel, and close before the file is deleted; a decode failure surfaces instead of playing silence | [v2 spec][v2issue] |
 
+## v4 acceptance
+
+The claims [v4.md](v4.md) makes. Nothing is proven until a re-recorded smoke sample is cited here.
+
+| # | Scenario | Expected outcome | Source |
+| --- | --- | --- | --- |
+| U1 | Light look | Every screen renders the Fluent theme pinned Light whatever the Windows dark setting; no dark mode exists | [v4 spec](v4.md), ADR-0017 |
+| U2 | Four screens, one window | The rail switches Book, Review, Casting, Conversion; each shows its status line; no modal window opens; size, position, and maximized state survive a restart; the window never shrinks below 1100 by 700 | [v4 spec](v4.md) |
+| U3 | Drop import | One dropped `.epub` imports under the Import rules; a drop during an unfinished or locked conversion, several files, or a non-EPUB is refused with a visible reason and changes nothing | [v4 spec](v4.md) |
+| U4 | Randomize | One press fills every role without a manual choice, narrator, unknown speaker, and both fallback rows included, under provider fallback policy; a second press gives a different cast; the same round reproduces; manual choices never move; every row shows auto or yours | [v4 spec](v4.md), ADR-0019; amends A9's recast claim to hold per round |
+| U5 | Prefilled preference | A character whose evidence is he/him/his or she/her alone shows that preference marked from pronouns; `you`, `I`, and reflexives change nothing; a user pick shows yours; reset returns to the evidence | [v4 spec](v4.md), ADR-0018 |
+| U6 | Instant preview | A cached voice plays with no synthesis; a missing voice synthesizes on demand with a preparing state; a catalog, runtime, or device mode change misses and regenerates; cleanup, discard, and a bundle replacement leave the cache intact | [v4 spec](v4.md), ADR-0020 |
+| U7 | Startup refresh and warm-up | The catalog refreshes once at startup; warm-up fills only missing entries, pauses during a conversion, and skips an unavailable provider with one status line | [v4 spec](v4.md) |
+| U8 | Picker density | Six provider-by-gender columns with compact rows and per-column scroll; the name filter narrows every column and never hides a role's own choice or a held voice; held voices stay struck through | [v4 spec](v4.md) |
+
 ## Future-only acceptance
 
 Contract correctness for surfaces neither v1 nor v2 ships; see [v3.md](v3.md).

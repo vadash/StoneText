@@ -71,17 +71,29 @@ _Avoid_: Speaker assignment
 A voice assignment chosen explicitly by the user.
 
 **Automatic voice assignment**:
-A character's voice assignment chosen by automatic casting rather than explicitly by the user.
+A speaking role's voice assignment chosen by automatic casting rather than explicitly by the user. The screen marks it auto, against the user's own yours.
 
 **Automatic casting**:
-Choosing voices for characters without a manual voice assignment, with a preference for distinct voices for characters who speak near each other.
-_Avoid_: Shuffle
+Choosing voices for every speaking role without a manual voice assignment: characters, the narrator, the unknown speaker, and the two fallback rows, with a preference for distinct voices for characters who speak near each other. One pass runs under one cast round.
+_Avoid_: Shuffle, auto cast, recast
+
+**Randomize**:
+The one user action that runs automatic casting under a new cast round. It never moves a manual voice assignment.
+_Avoid_: Auto cast, recast
+
+**Cast round**:
+The counter one automatic casting pass runs under. It starts at 0, meaning no pass has run; Randomize opens the next round; a new import or analysis resets it; manual choices, preference edits, and filter changes leave it alone. The same round over the same book, catalog, accent filter, and manual choices gives the same cast; a new round is a real recast. The conversion snapshot records the round.
+_Avoid_: Seed
+
+**Screen**:
+One of the four work areas the window's rail switches between: Book, Review, Casting, Conversion. Not a conversion stage, which is a phase of a running conversion.
+_Avoid_: Stage, page, tab, wizard step
 
 **Casting preference**:
-A character's male, female, or unrestricted voice preference for automatic casting. It is not a claim about the character's gender identity.
+A character's male, female, or unrestricted voice preference for automatic casting. It is not a claim about the character's gender identity. It carries a source, the evidence suggestion or the user's own choice, and the screen shows which.
 
 **Evidence suggestion**:
-The male, female, or unrestricted preference that a character's BookNLP referential pronoun evidence points to before any explicit user choice. Mixed, tied, other-pronoun, or absent evidence suggests unrestricted, and merged characters with disagreeing suggestions conflict to unrestricted. Evidence is a count, never a confidence score.
+The male, female, or unrestricted preference that a character's BookNLP referential pronoun evidence points to before any explicit user choice. Only he/him/his and she/her count; every other surface (you, I, they, himself, hers) is ignored and never a veto. A tie between the two families or no counting surface suggests unrestricted, and merged characters with disagreeing suggestions conflict to unrestricted. Evidence is a count, never a confidence score.
 _Avoid_: Gender classifier
 
 **Reserved voice**:
@@ -91,7 +103,7 @@ A voice chosen by the user for the narrator, the unknown speaker, or a character
 The check that every speaking role of the book project holds a voice assignment that is available in the current voice catalog and distinct from every other role's. A cast containing a role whose provider declares that a cast using it requires fallback voices also needs both fallback rows filled, because a failure in that cast must fall back to one of them; a cast whose providers declare no such requirement needs neither. The two fallback rows are exempt from the distinctness check, since both may share one fallback voice. An incomplete readiness names the deficient roles. A stale catalog still counts as available: a voice that worked keeps working, and only a voice the catalog no longer carries blocks. A role holding a voice from a provider that declared itself unavailable is not ready, and the role's problem carries that provider's own declared reason.
 
 **Fallback voice assignment**:
-A voice the user gives one of the two fallback rows so a failure of a speaking role's provider does not cost that role its voice. The rows are cast roles, not a provider: exactly two exist, one female and one male, and neither is available for ordinary assignment. A fallback row may hold only a voice from a provider that declares its voices may serve as a fallback voice. A chunk that still fails after its one retry is voiced by the fallback matching the role's assigned voice; nothing else triggers fallback. The run's stage line reports how many chunks were voiced by the fallback and which roles they belong to, so the substitution is never silent.
+A voice one of the two fallback rows holds, given by the user or by automatic casting, so a failure of a speaking role's provider does not cost that role its voice. The rows are cast roles, not a provider: exactly two exist, one female and one male, and neither is available for ordinary assignment. A fallback row may hold only a voice from a provider that declares its voices may serve as a fallback voice; automatic casting fills the female row with a female voice and the male row with a male voice, distinct from each other when two eligible voices exist. A chunk that still fails after its one retry is voiced by the fallback matching the role's assigned voice; nothing else triggers fallback. The run's stage line reports how many chunks were voiced by the fallback and which roles they belong to, so the substitution is never silent.
 
 **TTS provider**:
 The synthesis system that produces speech with a voice. Edge needs the network and writes MP3; Phonon runs on this machine and writes WAV; OmniVoice runs on this machine through CUDA-only zero-shot synthesis, writes WAV, and serves chunks from one resident worker on one synthesis lane, with a chunk limit of 2,000 characters. A voice's identity includes its provider, not only its name, and a role's provider is whatever voice the user gave it — neither provider is a default.
@@ -152,7 +164,15 @@ The shape one batch of children is launched with: how many children, which physi
 
 ## Not yet in the app
 
-Terms the design already fixes for surfaces the app does not ship yet. They are recorded so the names do not drift, not because the app has them; see [the v4 draft](docs/spec/v4.md).
+Terms the design already fixes for surfaces the app does not ship yet. They are recorded so the names do not drift, not because the app has them; see [the v4 spec](docs/spec/v4.md) and [the v5 draft](docs/spec/v5.md).
+
+**Preview cache**:
+The derived area under the data root that holds one recording of the fixed preview sentence per catalog voice, keyed by provider, voice, catalog package revision, worker runtime revision, device mode, and the sentence. A hit plays without synthesis; a miss synthesizes on demand. It is rebuildable speech, not user data and not conversion work, and needs no imported book.
+_Avoid_: Preview folder, which is the work tree's area
+
+**Preview warm-up**:
+The background pass that fills the preview cache for every catalog voice missing from it, after a catalog refresh and when the casting screen opens, at each provider's own lane width, paused while a conversion runs.
+_Avoid_: Pre-generation, prefetch
 
 **Custom voice**:
 A saved voice based on a user-supplied synthesis asset. Its identity stays the same when its display name changes; replacing the asset changes its content, not its identity.
