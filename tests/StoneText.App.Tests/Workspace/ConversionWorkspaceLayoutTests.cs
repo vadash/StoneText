@@ -7,14 +7,15 @@ namespace StoneText.App.Tests.Workspace;
 
 /// <summary>
 /// Layout contract of the conversion workspace: one import owns exactly one work tree under the
-/// DATA root, with exactly four areas, and the work tree answers every path its consumers use.
+/// DATA root, with exactly three areas, and the work tree answers every path its consumers use.
+/// Preview audio is derived data in the preview cache under the DATA root, not a work-tree area.
 /// </summary>
 public sealed class ConversionWorkspaceLayoutTests
 {
-    private static readonly string[] SortedWorkAreas = ["analysis", "native", "preview", "tmp"];
+    private static readonly string[] SortedWorkAreas = ["analysis", "native", "tmp"];
 
     [Fact]
-    public void CreateConversionTree_creates_exactly_the_four_areas_under_data_work_id()
+    public void CreateConversionTree_creates_exactly_the_three_areas_under_data_work_id()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("workspace-layout");
         string dataRoot = Path.Combine(caseDirectory, "data");
@@ -25,9 +26,11 @@ public sealed class ConversionWorkspaceLayoutTests
         Assert.Equal(Path.Combine(dataRoot, "work"), workspace.WorkParent);
         Assert.Equal(Path.Combine(workspace.WorkParent, "00000000-0000-0000-0000-000000000001"), tree.Root);
         Assert.Equal("00000000-0000-0000-0000-000000000001", tree.ConversionId);
+        Assert.Equal(ConversionWorkTree.Areas.Order().ToArray(), SortedWorkAreas);
         Assert.Equal(
             SortedWorkAreas,
             Directory.GetDirectories(tree.Root).Select(Path.GetFileName).OrderBy(name => name).ToArray());
+        Assert.False(Directory.Exists(Path.Combine(tree.Root, "preview")));
     }
 
     [Fact]
@@ -68,18 +71,5 @@ public sealed class ConversionWorkspaceLayoutTests
         Assert.Equal(Path.Combine(tree.Root, "snapshot.json"), tree.Snapshot);
         Assert.Equal(Path.Combine(tree.Root, "recovery.json"), tree.Recovery);
         Assert.Equal(Path.Combine(tree.Root, "tmp", "scratch"), tree.At("tmp", "scratch"));
-    }
-
-    [Fact]
-    public void Preview_file_naming_carries_generation_voice_id_and_the_provider_container()
-    {
-        ConversionWorkTree tree = ConversionWorkTree.Open(Path.Combine(Path.GetTempPath(), "stonetext-layout", "conv"));
-
-        Assert.Equal(
-            Path.Combine(tree.Root, "preview", "preview-7-edge-female-neutral.mp3"),
-            tree.PreviewFile(7, "edge-female-neutral", "mp3"));
-        Assert.Equal(
-            Path.Combine(tree.Root, "preview", "preview-7-phonon-female-neutral.wav"),
-            tree.PreviewFile(7, "phonon-female-neutral", "wav"));
     }
 }

@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Windows.Input;
 using System.Windows.Threading;
 using StoneText.App.Analysis;
+using StoneText.App.Previews;
 using StoneText.App.Speech;
 using StoneText.App.Workspace;
 using StoneText.App.Workflow;
@@ -24,17 +25,21 @@ namespace StoneText.App.ViewModels;
 /// catalog dropped or marked unusable stays shown with its reason, never erased. A refresh that
 /// fails keeps the catalog the workflow already holds and the picker simply shows it again,
 /// because the cast is judged by what the catalog says about a voice, never by how recently it
-/// said it. Readiness is a status read from the workflow, never a button. Preview is strictly
-/// one at a time: starting a new preview cancels the previous synthesis request and stops its
-/// playback, and a late reply from a cancelled preview neither plays nor commits anything.
+/// said it. Readiness is a status read from the workflow, never a button. Preview plays the cached
+/// recording of the fixed sentence and synthesizes only on a miss, into the derived cache under
+/// the DATA root rather than any conversion's work tree, so it needs no imported book. It is
+/// strictly one at a time: starting a new preview stops the previous playback and cancels its
+/// pending synthesis, a hit plays at once even while the book is locked, a miss under the lock is
+/// refused with the lock's reason and never synthesizes, a late reply neither plays nor reports,
+/// and an entry that fails to decode is evicted so the next click records it again.
 /// Preview never alters casting state. One Randomize press re-plans every role that holds no
 /// manual choice through the workflow's round-aware plan, the narrator and unknown speaker
 /// included, and gates on the next round's plan changing something; the count text says how many
 /// roles the next press would fill or that it would change nothing, and the blocked text lists the
 /// roles a press could not fill with the remedies to fix them, standing even while the press is
 /// disabled. Once a conversion exists or is starting the checkpoint froze the cast, so the screen
-/// is not editable: selection, preference, preview, refresh, randomize, and the assignment modal
-/// change nothing while Stop still releases a running preview.
+/// is not editable: selection, preference, refresh, randomize, and the assignment modal change
+/// nothing while Stop still releases a running preview and a cached preview still plays.
 /// </summary>
 internal sealed partial class CastingViewModel : INotifyPropertyChanged
 {
@@ -43,8 +48,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     private readonly BookWorkflow _workflow;
     private readonly TtsProviderRegistry _providers;
+    private readonly PreviewAudition _audition;
     private readonly Action<Action> _marshal;
-    private readonly IPreviewPlayer _player;
     private readonly Dispatcher _dispatcher;
 
     // Serializes the screen's own publications. A conversion settles on whichever thread
@@ -70,9 +75,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private string _pickerTitle = "";
     private RandomizeOffer? _randomizeOffer;
     private IReadOnlyList<CastingPickColumnViewModel> _pickerColumns = [];
-    private CancellationTokenSource? _previewCancellation;
-    private int _previewGeneration;
-    private string? _previewFilePath;
 
     public CastingViewModel(
         BookWorkflow workflow,
@@ -83,10 +85,16 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         _workflow = workflow;
         _providers = providers;
         _marshal = marshal;
-        _player = player;
         _dispatcher = Dispatcher.CurrentDispatcher;
-        _player.OpenFailed += message =>
-            _marshal(() => PreviewFailed?.Invoke($"Voice preview playback failed: {message}"));
+        _audition = new PreviewAudition(
+            new PreviewStore(new PreviewCache(workflow.DataRoot), providers, PreviewSentence),
+            providers,
+            () => workflow.ReadSnapshot().Lock,
+            ProviderRevision,
+            player,
+            marshal);
+        _audition.Failed += message => PreviewFailed?.Invoke(message);
+        _audition.StateChanged += SyncPreviewState;
         RefreshCommand = new RelayCommand(
             () => _ = RefreshAsync(),
             () => !_refreshing && HasImport && IsEditable);

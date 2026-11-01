@@ -8,8 +8,9 @@ namespace StoneText.App.Tests.Audio;
 /// The preview player over its two seams: a fake decoder supplies the PCM and a fake device
 /// records how it was opened and written. The tests prove the player's contract, which is that
 /// the decode runs off the caller's thread, the buffer reaches a device opened at the decoder's
-/// format, a close before the decode finishes opens no device, and every failure arrives as one
-/// user-readable <see cref="IPreviewPlayer.OpenFailed"/>.
+/// format, a close before the decode finishes opens no device, an entry that cannot be decoded
+/// arrives as one <see cref="IPreviewPlayer.DecodeFailed"/> carrying its path, and every other
+/// failure arrives as one user-readable <see cref="IPreviewPlayer.OpenFailed"/>.
 /// </summary>
 public sealed class WaveOutPreviewPlayerTests
 {
@@ -86,19 +87,27 @@ public sealed class WaveOutPreviewPlayerTests
     }
 
     [Fact]
-    public void A_decoding_failure_raises_open_failed_once_with_its_own_message()
+    public void A_decoding_failure_raises_decode_failed_with_its_path_and_its_own_message()
     {
         var decoder = new StubDecoder(new PreviewDecodingException("The preview file is missing: gone.mp3."));
         var player = Player(decoder, () => new RecordingDevice());
         using var opened = new FailureRecorder(player);
+        using var decode = new DecodeFailureRecorder(player);
 
         player.Open(@"C:\previews\gone.mp3");
         player.Play();
 
-        Assert.True(opened.WaitForCount(1, SettleDeadline), "OpenFailed never fired.");
-        Assert.Equal(["The preview file is missing: gone.mp3."], opened.Messages);
+        Assert.True(decode.WaitForCount(1, SettleDeadline), "DecodeFailed never fired.");
+        var expected = new List<(string Path, string Message)>
+        {
+            (@"C:\previews\gone.mp3", "The preview file is missing: gone.mp3."),
+        };
+        Assert.Equal(expected, decode.Failures);
         player.Close();
-        Assert.Single(opened.Messages);
+        Assert.Single(decode.Failures);
+        // The caller repairs the cache from this event, so the decode failure is never also
+        // reported as a playback failure.
+        Assert.Empty(opened.Messages);
     }
 
     [Fact]
@@ -284,6 +293,55 @@ public sealed class WaveOutPreviewPlayerTests
         {
             lock (_messages)
                 _messages.Add(message);
+            _raised.Set();
+        }
+    }
+
+    /// <summary>Collects the path and message the player's decode-failure event carries on a background thread.</summary>
+    private sealed class DecodeFailureRecorder : IDisposable
+    {
+        private readonly List<(string Path, string Message)> _failures = [];
+
+        private readonly IPreviewPlayer _player;
+
+        private readonly ManualResetEventSlim _raised = new(false);
+
+        public DecodeFailureRecorder(IPreviewPlayer player)
+        {
+            _player = player;
+            _player.DecodeFailed += Add;
+        }
+
+        public IReadOnlyList<(string Path, string Message)> Failures
+        {
+            get
+            {
+                lock (_failures)
+                    return [.. _failures];
+            }
+        }
+
+        public bool WaitForCount(int count, TimeSpan timeout)
+        {
+            long deadline = Environment.TickCount64 + (long)timeout.TotalMilliseconds;
+            while (Environment.TickCount64 < deadline)
+            {
+                lock (_failures)
+                {
+                    if (_failures.Count >= count)
+                        return true;
+                }
+                _raised.Wait(10);
+            }
+            return false;
+        }
+
+        public void Dispose() => _player.DecodeFailed -= Add;
+
+        private void Add(string path, string message)
+        {
+            lock (_failures)
+                _failures.Add((path, message));
             _raised.Set();
         }
     }

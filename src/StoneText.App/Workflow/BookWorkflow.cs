@@ -100,6 +100,13 @@ public sealed partial class BookWorkflow
     private readonly Func<IReadOnlyCollection<string>, SynthesisIdentity> _identitySource;
     private readonly BookState _state;
 
+    /// <summary>
+    /// The DATA root this workflow was built for: the parent of the conversion work trees, the
+    /// finished books, and the derived preview cache. Read-only, so a caller that needs derived
+    /// data outside the book (the preview cache) answers from the same root the workflow owns.
+    /// </summary>
+    public string DataRoot { get; }
+
     public BookWorkflow(string dataRoot, TtsProviderRegistry providers)
         : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, providers)
     {
@@ -151,6 +158,7 @@ public sealed partial class BookWorkflow
         int exportConcurrency = 4,
         Func<IOpusPartEncoder>? exportEncoderFactory = null)
     {
+        DataRoot = dataRoot;
         _workspace = new ConversionWorkspace(dataRoot);
         _newConversionId = newConversionId;
         _analyzeRun = analyzeRun;

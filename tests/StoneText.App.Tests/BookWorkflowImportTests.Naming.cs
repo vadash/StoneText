@@ -29,7 +29,7 @@ public sealed partial class BookWorkflowImportTests
         {
             Assert.Equal(Path.Combine(dataRoot, "work", result.ConversionId), result.Tree.Root);
             Assert.Equal(
-                ["analysis", "native", "preview", "tmp"],
+                ["analysis", "native", "tmp"],
                 Directory.GetDirectories(result.Tree.Root).Select(directory => Path.GetFileName(directory)!).Order().ToArray());
             Assert.Empty(Directory.GetFiles(result.Tree.Root));
             Assert.Equal(result.Tree.Temp, result.Tree.ChildEnvironment["TEMP"]);

@@ -26,6 +26,8 @@ internal sealed class CastingRowViewModel(
     private bool _isHeldByOther;
     private string? _refusalReason;
     private bool _isCurrentChoice;
+    private bool _isPreparing;
+    private bool _isPlaying;
 
     /// <summary>The provider-qualified identity; display names and labels are never identity.</summary>
     public VoiceReference Reference { get; } = reference;
@@ -102,6 +104,33 @@ internal sealed class CastingRowViewModel(
             if (_isCurrentChoice == value) return;
             _isCurrentChoice = value;
             RaiseChanged(nameof(IsCurrentChoice));
+        }
+    }
+
+    /// <summary>
+    /// True while this voice's preview is being synthesized, so the row shows Preparing and its
+    /// play control is disabled until the recording lands or the preview is stopped.
+    /// </summary>
+    public bool IsPreparing
+    {
+        get => _isPreparing;
+        set
+        {
+            if (_isPreparing == value) return;
+            _isPreparing = value;
+            RaiseChanged(nameof(IsPreparing));
+        }
+    }
+
+    /// <summary>True while this voice's cached recording is playing, so the row's play control offers Stop.</summary>
+    public bool IsPlaying
+    {
+        get => _isPlaying;
+        set
+        {
+            if (_isPlaying == value) return;
+            _isPlaying = value;
+            RaiseChanged(nameof(IsPlaying));
         }
     }
 

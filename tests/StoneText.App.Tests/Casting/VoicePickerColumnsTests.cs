@@ -170,14 +170,20 @@ public sealed class VoicePickerColumnsTests
             new CastAssignment(new VoiceReference("third", "third-female"), VoiceProvenance.Manual),
             workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment);
 
-        // And it is previewable: the preview request reached that provider and the player opened
-        // the returned file.
+        // And it is previewable: the preview request reached that provider, which wrote a
+        // temporary, and the player opened the committed entry the cache renamed it to.
         CastingRowViewModel male = Row(casting, "third-male");
         await casting.PreviewAsync(male);
 
         TtsSynthesisRequest request = Assert.Single(third.Requests);
         Assert.Equal(new VoiceReference("third", "third-male"), request.Voice);
-        Assert.Equal([request.DestinationPath], player.OpenedPaths);
+        string providerFolder = Path.Combine(workflow.DataRoot, "previews", "third");
+        Assert.StartsWith(providerFolder + Path.DirectorySeparatorChar, request.DestinationPath, StringComparison.Ordinal);
+        Assert.EndsWith(".tmp", request.DestinationPath, StringComparison.Ordinal);
+        string entry = Assert.Single(player.OpenedPaths);
+        Assert.StartsWith(providerFolder + Path.DirectorySeparatorChar, entry, StringComparison.Ordinal);
+        Assert.True(File.Exists(entry));
+        Assert.NotEqual(request.DestinationPath, entry);
     }
 
     [Fact]

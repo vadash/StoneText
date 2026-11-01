@@ -11,8 +11,8 @@ namespace StoneText.App.Workspace;
 /// </summary>
 internal sealed class ConversionWorkTree
 {
-    /// <summary>The four areas every conversion work tree contains.</summary>
-    internal static readonly IReadOnlyList<string> Areas = ["analysis", "native", "tmp", "preview"];
+    /// <summary>The three areas every conversion work tree contains.</summary>
+    internal static readonly IReadOnlyList<string> Areas = ["analysis", "native", "tmp"];
 
     private ConversionWorkTree(string root)
     {
@@ -57,9 +57,6 @@ internal sealed class ConversionWorkTree
     /// <summary>Where the extracted text, the worker input and output, and the result live.</summary>
     public string AnalysisDirectory => Path.Combine(Root, "analysis");
 
-    /// <summary>Where preview files are written, one file per generation and voice.</summary>
-    public string PreviewDirectory => Path.Combine(Root, "preview");
-
     /// <summary>Where the imported EPUB is extracted for the rest of the conversion.</summary>
     public string Extraction => Path.Combine(Root, "analysis", "epub");
 
@@ -74,13 +71,6 @@ internal sealed class ConversionWorkTree
 
     /// <summary>The unfinished-conversion record: the committed chunks plus the failure, if any.</summary>
     public string Recovery => Path.Combine(Root, "recovery.json");
-
-    /// <summary>
-    /// The preview file for one generation of one voice, in the container the voice's provider
-    /// writes. The generation in the name keeps concurrent preview runs from sharing one file.
-    /// </summary>
-    public string PreviewFile(int generation, string voiceId, string container) =>
-        Path.Combine(PreviewDirectory, $"preview-{generation}-{voiceId}{Extension(container)}");
 
     /// <summary>The committed native audio of one chunk, in the container the chunk's provider writes.</summary>
     public string NativeAudio(string chunkId, string container) =>

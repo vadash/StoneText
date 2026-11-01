@@ -175,9 +175,16 @@ internal sealed record CastSnapshot(
 /// failed carries the failure message. An empty list means every held provider's catalog
 /// arrived. An empty catalog beside problems means nothing was read, because a provider that
 /// cannot run contributes no records. It never reports freshness, because nothing in the cast is
-/// judged by the catalog's age.
+/// judged by the catalog's age. <see cref="SucceededProviders"/> names the providers whose fresh
+/// catalog landed in this read, and <see cref="ProviderRevisions"/> holds every held provider's
+/// revision the workflow knows, a retained provider's revision included, so a caller can key
+/// derived data (a preview recording) on the catalog it was produced from.
 /// </summary>
-public sealed record CatalogRead(TtsCatalogResult? Catalog, IReadOnlyList<string> ProviderProblems);
+public sealed record CatalogRead(
+    TtsCatalogResult? Catalog,
+    IReadOnlyList<string> ProviderProblems,
+    IReadOnlyList<string> SucceededProviders,
+    IReadOnlyDictionary<string, string> ProviderRevisions);
 
 /// <summary>
 /// A refused voice assignment: the user-visible reason and, when the refusal blames the voice

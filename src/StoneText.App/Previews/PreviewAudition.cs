@@ -1,0 +1,257 @@
+using StoneText.App.Speech;
+using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
+
+namespace StoneText.App.Previews;
+
+/// <summary>
+/// The casting screen's preview player semantics over one cache and one playback seam: a hit
+/// plays at once without synthesis, even while the book is locked; a miss shows Preparing and
+/// records the fixed sentence, and under the book lock a miss is refused with the lock's reason
+/// and never synthesizes. Strictly one preview at a time: starting another and stopping both
+/// cancel the pending synthesis and close the player, and a late reply neither plays nor reports.
+/// A decode failure of the entry this audition opened evicts it first, so the next click records
+/// it again, then reports the player's failure. Cancellation is its own outcome and never a
+/// failure line.
+/// </summary>
+internal sealed class PreviewAudition
+{
+    private readonly object _gate = new();
+
+    private readonly PreviewStore _store;
+    private readonly TtsProviderRegistry _providers;
+    private readonly Func<BookLock?> _bookLock;
+    private readonly Func<string, string> _packageRevision;
+    private readonly IPreviewPlayer _player;
+    private readonly Action<Action> _marshal;
+
+    private int _generation;
+    private CancellationTokenSource? _cancellation;
+    private string? _openedPath;
+    private VoiceReference? _preparing;
+    private VoiceReference? _playing;
+
+    public PreviewAudition(
+        PreviewStore store,
+        TtsProviderRegistry providers,
+        Func<BookLock?> bookLock,
+        Func<string, string> packageRevision,
+        IPreviewPlayer player,
+        Action<Action> marshal)
+    {
+        _store = store;
+        _providers = providers;
+        _bookLock = bookLock;
+        _packageRevision = packageRevision;
+        _player = player;
+        _marshal = marshal;
+        _player.DecodeFailed += OnDecodeFailed;
+    }
+
+    /// <summary>Raised on the marshal context with a user-visible failure line.</summary>
+    public event Action<string>? Failed;
+
+    /// <summary>Raised on the marshal context whenever the preparing, playing, or opened state moved.</summary>
+    public event Action? StateChanged;
+
+    /// <summary>The voice whose recording is being synthesized, or null when nothing waits on audio.</summary>
+    public VoiceReference? Preparing
+    {
+        get
+        {
+            lock (_gate)
+                return _preparing;
+        }
+    }
+
+    /// <summary>The voice whose recording is playing, or null when nothing plays.</summary>
+    public VoiceReference? Playing
+    {
+        get
+        {
+            lock (_gate)
+                return _playing;
+        }
+    }
+
+    public bool IsPreparing(VoiceReference voice) => Preparing == voice;
+
+    /// <summary>
+    /// Plays one voice: a cache hit plays at once, a miss synthesizes first. A voice whose
+    /// provider is absent or declared unavailable returns silently, because the registry's
+    /// captured description is the one availability answer. Stopping first keeps one preview at
+    /// a time, and every path that starts playback owns the generation it advances.
+    /// </summary>
+    public async Task PlayAsync(VoiceReference voice)
+    {
+        if (_providers.Description(voice.Provider) is not { Available: true })
+            return;
+        PreviewVoice preview = _store.Describe(voice, _packageRevision(voice.Provider));
+        Stop();
+        if (_store.TryHit(preview, out string path))
+        {
+            int hitGeneration;
+            lock (_gate)
+                hitGeneration = _generation;
+            PlayEntry(hitGeneration, voice, path);
+            return;
+        }
+        if (_bookLock() is BookLock bookLock)
+        {
+            string reason = LockReason(bookLock);
+            _marshal(() => Failed?.Invoke(reason));
+            return;
+        }
+
+        var cancellation = new CancellationTokenSource();
+        int generation;
+        lock (_gate)
+        {
+            generation = ++_generation;
+            _cancellation = cancellation;
+            _preparing = voice;
+            _playing = null;
+            _openedPath = null;
+        }
+        _marshal(() => StateChanged?.Invoke());
+        CancellationToken token = cancellation.Token;
+        try
+        {
+            string committed = await Task.Run(
+                () => _store.Synthesize(preview, token), CancellationToken.None).ConfigureAwait(false);
+            PlayEntry(generation, voice, committed);
+        }
+        catch (OperationCanceledException)
+        {
+            // A stopped or replaced preview: cancellation is its own outcome, never a failure.
+        }
+        catch (Exception failure)
+        {
+            if (IsCurrent(generation))
+            {
+                _marshal(() =>
+                {
+                    if (IsCurrent(generation))
+                        Failed?.Invoke($"Voice preview failed: {failure.Message}");
+                });
+            }
+        }
+        finally
+        {
+            bool cleared = false;
+            lock (_gate)
+            {
+                if (ReferenceEquals(_cancellation, cancellation))
+                    _cancellation = null;
+                if (_generation == generation && _preparing is not null)
+                {
+                    _preparing = null;
+                    cleared = true;
+                }
+            }
+            cancellation.Dispose();
+            if (cleared)
+                _marshal(() => StateChanged?.Invoke());
+        }
+    }
+
+    /// <summary>
+    /// Stops the preview: every later reply is below the advanced generation, the pending
+    /// synthesis is cancelled, and the player closes so the entry's file is released. The cache
+    /// entry itself stays, because a recording is retained rather than deleted after playback.
+    /// Safe when idle and safe to call twice.
+    /// </summary>
+    public void Stop()
+    {
+        CancellationTokenSource? cancellation;
+        lock (_gate)
+        {
+            _generation++;
+            cancellation = _cancellation;
+            _cancellation = null;
+        }
+        cancellation?.Cancel();
+        cancellation?.Dispose();
+        _player.Close();
+        lock (_gate)
+        {
+            _preparing = null;
+            _playing = null;
+            _openedPath = null;
+        }
+        _marshal(() => StateChanged?.Invoke());
+    }
+
+    private bool IsCurrent(int generation)
+    {
+        lock (_gate)
+            return _generation == generation;
+    }
+
+    /// <summary>
+    /// Opens and starts the committed entry on the marshal context, so a moved preview never
+    /// touches the player from a background thread. The playback failure keeps the old player
+    /// message; a generation that moved first leaves the entry recorded and plays nothing.
+    /// </summary>
+    private void PlayEntry(int generation, VoiceReference voice, string path)
+    {
+        _marshal(() =>
+        {
+            string? failure;
+            lock (_gate)
+            {
+                if (_generation != generation)
+                    return;
+                _preparing = null;
+                try
+                {
+                    _player.Open(path);
+                    _player.Play();
+                    _playing = voice;
+                    _openedPath = path;
+                    failure = null;
+                }
+                catch (Exception exception)
+                {
+                    _playing = null;
+                    _openedPath = null;
+                    failure = exception.Message;
+                }
+            }
+            StateChanged?.Invoke();
+            if (failure is not null)
+                Failed?.Invoke($"Voice preview playback failed: {failure}");
+        });
+    }
+
+    /// <summary>
+    /// The new player event: an entry that failed to decode is evicted first, because the file is
+    /// derived and a corrupt recording repairs itself on the next click, then the failure is
+    /// reported. Only the entry this audition opened is deleted; a stale open's failure is ignored.
+    /// </summary>
+    private void OnDecodeFailed(string path, string message)
+    {
+        lock (_gate)
+        {
+            if (!string.Equals(_openedPath, path, StringComparison.Ordinal))
+                return;
+            _openedPath = null;
+            _playing = null;
+        }
+        _store.Evict(path);
+        _marshal(() =>
+        {
+            StateChanged?.Invoke();
+            Failed?.Invoke($"Voice preview playback failed: {message}");
+        });
+    }
+
+    /// <summary>The refusal line for a locked book, one per lock kind so a new kind can never render empty text.</summary>
+    private static string LockReason(BookLock bookLock) => bookLock switch
+    {
+        BookLock.Unfinished => "Previews are paused while a conversion is unfinished.",
+        BookLock.InFlight => "Previews are paused while a conversion is running.",
+        BookLock.Checkpointed => "Previews are paused while a conversion checkpoint holds the book.",
+        _ => throw new InvalidOperationException($"No preview reason is defined for {bookLock}."),
+    };
+}

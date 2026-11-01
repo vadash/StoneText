@@ -81,7 +81,7 @@ public sealed partial class BookWorkflowImportTests
         Assert.Equal("user data", File.ReadAllText(unrelated));
         Assert.Equal(epubHash, Sha256(epub));
         Assert.Equal(
-            ["analysis", "native", "preview", "tmp"],
+            ["analysis", "native", "tmp"],
             Directory.GetDirectories(Path.Combine(workRoot, fresh.ConversionId))
                 .Select(directory => Path.GetFileName(directory)!)
                 .Order()

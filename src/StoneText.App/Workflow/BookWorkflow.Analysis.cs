@@ -84,17 +84,25 @@ public sealed partial class BookWorkflow
             && facts.Catalog is not null
             && facts.Catalog.Records.Any(record => record.Reference.Provider == outcome.ProviderId));
         if (!anyFresh && !dropsPreviousRows)
-            return new CatalogRead(facts.Catalog, problems);
+        {
+            return new CatalogRead(
+                facts.Catalog,
+                problems,
+                [],
+                new Dictionary<string, string>(facts.CatalogRevisions, StringComparer.Ordinal));
+        }
 
         var records = new List<VoiceCatalogRecord>();
         var revisions = new List<string>();
         var byProvider = new Dictionary<string, string>(StringComparer.Ordinal);
+        var succeeded = new List<string>();
         DateTimeOffset retrievedAt = DateTimeOffset.MinValue;
         foreach (ProviderRead outcome in outcomes)
         {
             if (outcome.Fresh is { } fresh)
             {
                 records.AddRange(fresh.Records);
+                succeeded.Add(outcome.ProviderId);
                 AddRevision(outcome.ProviderId, fresh.SourceRevision, revisions, byProvider);
                 if (fresh.RetrievedAt > retrievedAt)
                     retrievedAt = fresh.RetrievedAt;
@@ -114,7 +122,11 @@ public sealed partial class BookWorkflow
         facts.CatalogRevisions.Clear();
         foreach ((string providerId, string revision) in byProvider)
             facts.CatalogRevisions[providerId] = revision;
-        return new CatalogRead(merged, problems);
+        return new CatalogRead(
+            merged,
+            problems,
+            succeeded,
+            new Dictionary<string, string>(byProvider, StringComparer.Ordinal));
     }
 
     private static void AddRevision(

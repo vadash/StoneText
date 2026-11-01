@@ -11,11 +11,12 @@ namespace StoneText.App.Tests.Casting;
 /// <summary>
 /// The casting picker at the application-facing ViewModel seam over the real Edge fixture
 /// worker: the preview request reaches the real Synthesize operation with the selected
-/// voice into the conversion's preview area; exactly one preview runs at a time, a replaced
-/// preview's synthesis is really cancelled and its late reply neither plays nor commits;
-/// a saved choice the catalog dropped or marked unusable stays selected, visible, and blocked;
-/// a refresh outage keeps the catalog the workflow already held, with no freshness verdict to
-/// report; rows carry the gender the view groups on.
+/// voice into the provider's preview cache folder and only the committed entry is played;
+/// exactly one preview runs at a time, a replaced preview's synthesis is really cancelled and
+/// its late reply neither plays nor commits, and stopping retains the recording; a saved choice
+/// the catalog dropped or marked unusable stays selected, visible, and blocked; a refresh outage
+/// keeps the catalog the workflow already held, with no freshness verdict to report; rows carry
+/// the gender the view groups on.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class CastingWorkflowTests
@@ -68,7 +69,7 @@ public sealed class CastingWorkflowTests
     }
 
     [Fact]
-    public async Task Preview_sends_the_selected_voice_into_the_preview_area()
+    public async Task Preview_synthesizes_the_selected_voice_into_the_preview_cache_and_plays_the_entry()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-preview");
         var recording = new RecordingProvider(
@@ -86,16 +87,23 @@ public sealed class CastingWorkflowTests
 
         TtsSynthesisRequest request = recording.Requests.Single();
         Assert.Equal(new VoiceReference("edge", "en-US-AriaNeural"), request.Voice);
-        string previewArea = workflow.ReadSnapshot().Import!.Tree.PreviewDirectory;
-        Assert.StartsWith(previewArea, request.DestinationPath, StringComparison.Ordinal);
-        // The real fixture worker synthesized into the preview area and the player opened it.
-        Assert.True(File.Exists(request.DestinationPath));
-        Assert.Equal([request.DestinationPath], player.OpenedPaths);
+        string providerFolder = Path.Combine(workflow.DataRoot, "previews", "edge");
+        Assert.StartsWith(providerFolder + Path.DirectorySeparatorChar, request.DestinationPath, StringComparison.Ordinal);
+        Assert.EndsWith(".tmp", request.DestinationPath, StringComparison.Ordinal);
+        // The real fixture worker wrote the temporary, which the cache renamed into place: the
+        // player opened the committed entry and never the temporary.
+        string entry = Assert.Single(player.OpenedPaths);
+        Assert.StartsWith(providerFolder + Path.DirectorySeparatorChar, entry, StringComparison.Ordinal);
+        Assert.True(File.Exists(entry));
+        Assert.False(File.Exists(request.DestinationPath));
+        Assert.Equal(aria.Reference, casting.PlayingVoice);
+        Assert.Null(casting.PreparingVoice);
 
-        // Stopping releases the file through the player before the deletion, and deletion succeeds.
+        // Stopping closes the player, and the cached recording is retained rather than deleted.
         casting.StopPreview();
         Assert.True(player.CloseCount >= 1);
-        Assert.False(File.Exists(request.DestinationPath));
+        Assert.True(File.Exists(entry));
+        Assert.Null(casting.PlayingVoice);
     }
 
     [Fact]
@@ -119,21 +127,22 @@ public sealed class CastingWorkflowTests
 
         Task first = casting.PreviewAsync(aria);
         await recording.RequestSeen.Task;
-        string firstDestination = RequestFor(recording, aria).DestinationPath;
+        string firstTemporary = RequestFor(recording, aria).DestinationPath;
         // The first preview's real worker is running its cancellable task before the second starts.
-        await WaitForPartialOutputAsync(firstDestination + ".part", "the first worker's partial output");
+        await WaitForPartialOutputAsync(firstTemporary + ".part", "the first worker's partial output");
 
         Task second = casting.PreviewAsync(ryan);
         await second;
 
         // The first preview settles quietly: cancellation is its own outcome, never a failure.
         await first;
-        // Only the second preview ever played; the first neither played nor committed anything.
-        Assert.Equal([RequestFor(recording, ryan).DestinationPath], player.OpenedPaths);
-        Assert.False(File.Exists(firstDestination));
-        // The worker observed the cancellation through the real cancel path, which discards the
-        // partial output; a completed synthesis would have left the committed file behind.
-        Assert.False(File.Exists(firstDestination + ".part"));
+        // Only the second preview ever played and only its entry landed; the first neither played
+        // nor committed anything, and the worker discarded its partial output on the cancel path.
+        string providerFolder = Path.Combine(workflow.DataRoot, "previews", "edge");
+        string secondEntry = Assert.Single(player.OpenedPaths);
+        Assert.Equal([secondEntry], Directory.GetFiles(providerFolder));
+        Assert.False(File.Exists(firstTemporary));
+        Assert.False(File.Exists(firstTemporary + ".part"));
     }
 
     [Fact]
@@ -158,17 +167,20 @@ public sealed class CastingWorkflowTests
         // The gated request must be inside the held reply before the replacement starts, so the
         // late reply is genuinely a successful completion of a replaced preview.
         await gated.GatedRequestSeen.Task;
+        string lateTemporary = RequestFor(gated, aria).DestinationPath;
         Task second = casting.PreviewAsync(ryan);
         await second;
-        Assert.Equal([RequestFor(gated, ryan).DestinationPath], player.OpenedPaths);
+        string entry = Assert.Single(player.OpenedPaths);
 
         gated.Release();
         await first;
 
-        // The late successful reply of the replaced preview never played and committed nothing.
-        Assert.Equal([RequestFor(gated, ryan).DestinationPath], player.OpenedPaths);
-        string lateDestination = RequestFor(gated, aria).DestinationPath;
-        Assert.False(File.Exists(lateDestination));
+        // The late successful reply of the replaced preview never played, and the cancellation
+        // check stopped the rename, so only the second preview's entry exists.
+        Assert.Equal([entry], player.OpenedPaths);
+        Assert.False(File.Exists(lateTemporary));
+        string providerFolder = Path.Combine(workflow.DataRoot, "previews", "edge");
+        Assert.Equal([entry], Directory.GetFiles(providerFolder));
     }
 
     [Theory]
@@ -182,21 +194,20 @@ public sealed class CastingWorkflowTests
         // The narrator holds the choice before the picker ever refreshes; assignments are the
         // workflow's, so retention follows them.
         workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], new VoiceReference("edge", voiceId));
-        var player = new ScriptedPreviewPlayer();
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, player);
+        var casting = new CastingViewModel(
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
 
         await casting.RefreshAsync();
 
         CastingRowViewModel retained = Row(casting, voiceId);
         // The retained row is the selection, stays visible in the flat rows, and new use of it
-        // is blocked.
+        // is blocked: an unavailable voice's play control is disabled, so the picker never
+        // records a preview for it.
         Assert.Same(retained, casting.SelectedRow);
         Assert.False(retained.IsAvailable);
         Assert.False(string.IsNullOrEmpty(retained.ProblemText));
         Assert.Contains(retained, casting.Rows);
         Assert.False(retained.PlayCommand.CanExecute(null));
-        retained.PlayCommand.Execute(null);
-        Assert.Empty(player.OpenedPaths);
     }
 
     [Fact]

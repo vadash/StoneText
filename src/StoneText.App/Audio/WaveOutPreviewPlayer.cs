@@ -57,9 +57,17 @@ internal sealed class WaveOutPreviewPlayer(
     public event Action<string>? OpenFailed;
 
     /// <summary>
+    /// Raised on a background thread when the entry cannot be decoded; the path is the one this
+    /// player was asked to open and the message is user-visible text. The caller repairs the cache
+    /// by evicting that entry.
+    /// </summary>
+    public event Action<string, string>? DecodeFailed;
+
+    /// <summary>
     /// Replaces the current preview. It tears the previous play down exactly like
     /// <see cref="Close"/>, then starts the decode of <paramref name="path"/> in the background.
-    /// It never blocks and never throws; a failure arrives through <see cref="OpenFailed"/>.
+    /// It never blocks and never throws; a decode failure arrives through
+    /// <see cref="DecodeFailed"/> and every other failure through <see cref="OpenFailed"/>.
     /// </summary>
     public void Open(string path)
     {
@@ -157,6 +165,11 @@ internal sealed class WaveOutPreviewPlayer(
         }
         catch (OperationCanceledException)
         {
+        }
+        catch (PreviewDecodingException failure)
+        {
+            if (IsCurrent(generation))
+                DecodeFailed?.Invoke(path, failure.Message);
         }
         catch (Exception failure)
         {

@@ -128,11 +128,8 @@ internal static class FinalizedConversion
             return capture;
 
         File.Delete(ready.Tree.Snapshot);
-        foreach (string area in new[] { ready.Tree.AnalysisDirectory, ready.Tree.PreviewDirectory })
-        {
-            if (Directory.Exists(area))
-                Directory.Delete(area, recursive: true);
-        }
+        if (Directory.Exists(ready.Tree.AnalysisDirectory))
+            Directory.Delete(ready.Tree.AnalysisDirectory, recursive: true);
         return capture;
     }
 

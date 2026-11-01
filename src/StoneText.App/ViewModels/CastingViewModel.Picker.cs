@@ -87,6 +87,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 () => _workflow.RefreshCatalog(CancellationToken.None)).ConfigureAwait(true);
             _marshal(() =>
             {
+                _catalogRevisions.Clear();
+                foreach ((string providerId, string revision) in read.ProviderRevisions)
+                    _catalogRevisions[providerId] = revision;
                 CatalogProblemText = string.Join(Environment.NewLine, read.ProviderProblems);
                 if (read.Catalog is null)
                 {
@@ -105,92 +108,19 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Plays the constant preview sentence with one voice through the real Synthesize operation
-    /// into the conversion's preview area, then plays the finalized file. A voice whose provider
-    /// cannot run is never previewed: the registry's captured provider description is the one
-    /// availability answer, so the screen computes no rule of its own. The generation counter
-    /// is the correlated guard: every replacement and every stop advances it, so a late reply
-    /// from a cancelled preview can neither play nor commit anything.
+    /// Plays one voice's fixed-sentence recording through the audition: a cache hit plays at once
+    /// without synthesis, a miss shows Preparing and records it, a miss under the book lock is
+    /// refused with the lock's reason, and a voice whose provider cannot run returns silently
+    /// because the registry's captured description is the only availability answer.
     /// </summary>
-    public async Task PreviewAsync(CastingRowViewModel row)
-    {
-        BookSnapshot book = _workflow.ReadSnapshot();
-        if (!book.IsCastEditable || !row.IsAvailable || !book.HasImport)
-            return;
-        if (_providers.Description(row.Reference.Provider) is { Available: false })
-            return;
-        ITtsProvider? provider = _providers.Resolve(row.Reference.Provider);
-        if (provider is null)
-        {
-            _marshal(() => PreviewFailed?.Invoke(
-                $"Voice preview failed: no provider is wired for '{row.Reference.Provider}'."));
-            return;
-        }
-        StopPreview();
-        int generation = ++_previewGeneration;
-        string destination = book.PreviewFile(
-            generation, row.VoiceId, provider.Describe().NativeFormat.Container);
-        var request = new TtsSynthesisRequest(row.Reference, PreviewSentence, destination);
-        var cancellation = new CancellationTokenSource();
-        _previewCancellation = cancellation;
-        try
-        {
-            await Task.Run(
-                () => provider.Synthesize(request, TtsSynthesisSettings.Default, cancellation.Token),
-                cancellation.Token).ConfigureAwait(true);
-        }
-        catch (OperationCanceledException)
-        {
-            DeletePreviewFile(destination);
-            return;
-        }
-        catch (TtsFailedException failure)
-        {
-            DeletePreviewFile(destination);
-            if (generation == _previewGeneration)
-                _marshal(() => PreviewFailed?.Invoke($"Voice preview failed: {failure.Message}"));
-            return;
-        }
-        if (generation != _previewGeneration)
-        {
-            // Late reply from a replaced preview: neither plays nor commits anything.
-            DeletePreviewFile(destination);
-            return;
-        }
-        _marshal(() =>
-        {
-            if (generation != _previewGeneration)
-                return;
-            try
-            {
-                _player.Open(destination);
-                _player.Play();
-                _previewFilePath = destination;
-            }
-            catch (Exception failure)
-            {
-                PreviewFailed?.Invoke($"Voice preview playback failed: {failure.Message}");
-            }
-        });
-    }
+    public Task PreviewAsync(CastingRowViewModel row) => _audition.PlayAsync(row.Reference);
 
     /// <summary>
-    /// Stops the running preview: cancels the synthesis request, closes the player so the file is
-    /// released before its deletion, and deletes the file. Safe when idle.
+    /// Stops the running preview: cancels the pending synthesis, closes the player, and clears the
+    /// preparing and playing state. The recording stays in the cache, because it is retained
+    /// rather than deleted after playback. Safe when idle.
     /// </summary>
-    public void StopPreview()
-    {
-        _previewGeneration++;
-        _previewCancellation?.Cancel();
-        _previewCancellation?.Dispose();
-        _previewCancellation = null;
-        string? path = _previewFilePath;
-        _previewFilePath = null;
-        if (path is null)
-            return;
-        _player.Close();
-        DeletePreviewFile(path);
-    }
+    public void StopPreview() => _audition.Stop();
 
     /// <summary>
     /// A fresh import owns a new conversion whose preview area starts empty and whose cast and
@@ -341,19 +271,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         {
             SyncHoldFlags(row, snapshot, activeRole);
             row.IsCurrentChoice = activeAssignment is not null && activeAssignment.Voice == row.Reference;
-        }
-    }
-
-    private void DeletePreviewFile(string path)
-    {
-        try
-        {
-            if (File.Exists(path))
-                File.Delete(path);
-        }
-        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException)
-        {
-            _marshal(() => PreviewFailed?.Invoke($"Could not delete the preview file: {failure.Message}"));
         }
     }
 }

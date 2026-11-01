@@ -1,0 +1,213 @@
+using StoneText.App.Previews;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Previews;
+
+/// <summary>
+/// The audition's behaviour over one preview cache and one scripted player, with no workflow and
+/// no imported book: a miss synthesizes into the provider's folder through a temporary that is
+/// renamed into place, the committed entry is what plays, a second identical click is a hit with
+/// no synthesis, Preparing marks a gated synthesis, a decode failure evicts the entry so the next
+/// click synthesizes again, and under the book lock a hit plays while a miss is refused with the
+/// lock's reason and synthesizes nothing.
+/// </summary>
+public sealed class PreviewAuditionTests
+{
+    private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");
+
+    private static readonly VoiceReference Ryan = new("edge", "en-GB-RyanNeural");
+
+    private const string PackageRevision = "pkg-1";
+
+    [Fact]
+    public async Task A_miss_synthesizes_through_a_temporary_into_the_provider_folder_and_plays_the_entry()
+    {
+        string dataRoot = DataRoot("audition-miss");
+        var provider = new ScriptedProvider(
+            EmptyCatalog(),
+            ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10));
+        var player = new ScriptedPreviewPlayer();
+        PreviewAudition audition = Audition(dataRoot, provider, player);
+
+        await audition.PlayAsync(Aria);
+
+        TtsSynthesisRequest request = Assert.Single(provider.Requests);
+        string providerFolder = Path.Combine(dataRoot, "previews", "edge");
+        Assert.StartsWith(providerFolder + Path.DirectorySeparatorChar, request.DestinationPath, StringComparison.Ordinal);
+        Assert.EndsWith(".tmp", request.DestinationPath, StringComparison.Ordinal);
+        string entry = EntryPath(dataRoot, provider, Aria);
+        Assert.Equal(entry, Assert.Single(player.OpenedPaths));
+        Assert.True(File.Exists(entry));
+        // The temporary is never opened and never left behind: only the rename makes an entry.
+        Assert.False(File.Exists(request.DestinationPath));
+        Assert.Equal(Aria, audition.Playing);
+        Assert.Null(audition.Preparing);
+    }
+
+    [Fact]
+    public async Task A_second_identical_click_is_a_hit_and_synthesizes_nothing()
+    {
+        string dataRoot = DataRoot("audition-hit");
+        var provider = new ScriptedProvider(
+            EmptyCatalog(),
+            ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10));
+        var player = new ScriptedPreviewPlayer();
+        PreviewAudition audition = Audition(dataRoot, provider, player);
+
+        await audition.PlayAsync(Aria);
+        await audition.PlayAsync(Aria);
+
+        Assert.Single(provider.Requests);
+        string entry = EntryPath(dataRoot, provider, Aria);
+        Assert.Equal(2, player.OpenedPaths.Count);
+        Assert.All(player.OpenedPaths, path => Assert.Equal(entry, path));
+    }
+
+    [Fact]
+    public async Task Preparing_is_set_while_a_gated_synthesis_runs_and_a_decode_failure_evicts_the_entry()
+    {
+        string dataRoot = DataRoot("audition-preparing");
+        var provider = new GatedProvider();
+        var player = new ScriptedPreviewPlayer();
+        var failures = new List<string>();
+        PreviewAudition audition = Audition(dataRoot, provider, player, failed: failures.Add);
+        string entry = EntryPath(dataRoot, provider, Aria);
+
+        Task play = audition.PlayAsync(Aria);
+        await provider.Entered;
+        Assert.Equal(Aria, audition.Preparing);
+        Assert.True(audition.IsPreparing(Aria));
+        Assert.Null(audition.Playing);
+
+        provider.Release();
+        await play;
+
+        Assert.Null(audition.Preparing);
+        Assert.Equal(Aria, audition.Playing);
+        Assert.True(File.Exists(entry));
+        Assert.Empty(failures);
+
+        // The committed entry cannot be decoded: it is evicted first, then the player's failure
+        // is reported, and Playing clears rather than staying on a recording that never played.
+        player.RaiseDecodeFailed(entry, "the file is not audio");
+
+        Assert.False(File.Exists(entry));
+        Assert.Equal(["Voice preview playback failed: the file is not audio"], failures);
+        Assert.Null(audition.Playing);
+
+        // The next click is a miss again and records the sentence once more.
+        await audition.PlayAsync(Aria);
+
+        Assert.Equal(2, provider.Requests.Count);
+        Assert.True(File.Exists(entry));
+    }
+
+    [Fact]
+    public async Task Under_the_lock_a_hit_plays_and_a_miss_is_refused_with_the_lock_reason()
+    {
+        string dataRoot = DataRoot("audition-lock");
+        var provider = new ScriptedProvider(
+            EmptyCatalog(),
+            ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10));
+        var player = new ScriptedPreviewPlayer();
+        var failures = new List<string>();
+        BookLock? bookLock = null;
+        PreviewAudition audition = Audition(dataRoot, provider, player, () => bookLock, failures.Add);
+
+        // Record Aria while the book is unlocked, so the locked click below is a hit.
+        await audition.PlayAsync(Aria);
+        Assert.Single(provider.Requests);
+
+        bookLock = BookLock.Unfinished;
+        await audition.PlayAsync(Aria);
+
+        Assert.Single(provider.Requests);
+        Assert.Equal(2, player.OpenedPaths.Count);
+        Assert.Empty(failures);
+
+        // Ryan is not recorded: the locked miss is refused with the lock's own reason and never
+        // synthesizes, so the cache stays exactly as it was.
+        await audition.PlayAsync(Ryan);
+
+        Assert.Single(provider.Requests);
+        Assert.Equal(2, player.OpenedPaths.Count);
+        Assert.Null(audition.Preparing);
+        Assert.Equal(["Previews are paused while a conversion is unfinished."], failures);
+    }
+
+    private static string DataRoot(string label)
+    {
+        string dataRoot = Path.Combine(WorkPaths.NewCaseDirectory(label), "data");
+        Directory.CreateDirectory(dataRoot);
+        return dataRoot;
+    }
+
+    private static PreviewAudition Audition(
+        string dataRoot,
+        ITtsProvider provider,
+        ScriptedPreviewPlayer player,
+        Func<BookLock?>? bookLock = null,
+        Action<string>? failed = null)
+    {
+        var providers = new TtsProviderRegistry(provider);
+        var audition = new PreviewAudition(
+            new PreviewStore(new PreviewCache(dataRoot), providers, CastingViewModel.PreviewSentence),
+            providers,
+            bookLock ?? (() => null),
+            _ => PackageRevision,
+            player,
+            action => action());
+        if (failed is not null)
+            audition.Failed += failed;
+        return audition;
+    }
+
+    private static string EntryPath(string dataRoot, ITtsProvider provider, VoiceReference voice)
+    {
+        var cache = new PreviewCache(dataRoot);
+        var store = new PreviewStore(cache, new TtsProviderRegistry(provider), CastingViewModel.PreviewSentence);
+        PreviewVoice described = store.Describe(voice, PackageRevision);
+        return cache.EntryPath(described.Key, described.Container);
+    }
+
+    private static TtsCatalogResult EmptyCatalog() =>
+        new([], "fixture-catalog", DateTimeOffset.UnixEpoch);
+
+    /// <summary>
+    /// A provider whose synthesis holds the reply until the test releases it, so Preparing can be
+    /// observed while the recording genuinely runs.
+    /// </summary>
+    private sealed class GatedProvider : ITtsProvider
+    {
+        private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private readonly TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task Entered => _entered.Task;
+
+        public List<TtsSynthesisRequest> Requests { get; } = [];
+
+        public void Release() => _release.TrySetResult();
+
+        public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+
+        public TtsCatalogResult Catalog(CancellationToken cancellation) => EmptyCatalog();
+
+        public TtsSynthesisResult Synthesize(
+            TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
+        {
+            Requests.Add(request);
+            _entered.TrySetResult();
+            _release.Task.GetAwaiter().GetResult();
+            Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+            File.WriteAllBytes(request.DestinationPath, [1, 2, 3, 4]);
+            return new TtsSynthesisResult(
+                request.Voice, request.DestinationPath, ScriptedProviderDescriptions.Edge.NativeFormat, 0.1);
+        }
+    }
+}

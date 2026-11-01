@@ -56,7 +56,7 @@ internal sealed record BookSnapshot(
     bool AnalysisAttempted,
     bool AnalysisInFlight)
 {
-    /// <summary>Whether a live import exists, so the book has chapters, a cast, and a preview area.</summary>
+    /// <summary>Whether a live import exists, so the book has chapters and a cast.</summary>
     public bool HasImport => Import is not null;
 
     /// <summary>
@@ -116,13 +116,4 @@ internal sealed record BookSnapshot(
                     import.ConversionId, chapter.SpinePosition, chapter.SourceHref, chapter.Included))
                 .ToArray()
             : [];
-
-    /// <summary>
-    /// The preview file for one generation of one voice, inside this import's owned work tree. The
-    /// generation keeps concurrent preview runs from sharing one file. A snapshot without an import
-    /// has no preview area to write into, so the call throws.
-    /// </summary>
-    public string PreviewFile(int generation, string voiceId, string container) =>
-        (Import ?? throw new InvalidOperationException("Nothing to preview: import an EPUB first."))
-            .Tree.PreviewFile(generation, voiceId, container);
 }

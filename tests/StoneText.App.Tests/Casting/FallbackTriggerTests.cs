@@ -68,9 +68,10 @@ public sealed class FallbackTriggerTests
         Assert.Equal(
             "Voice preview failed: The Edge service is unreachable.",
             Assert.Single(failures));
-        string previewArea = workflow.ReadSnapshot().Import!.Tree.PreviewDirectory;
+        // A failed synthesis leaves no entry: only a completed temporary is renamed into the cache.
+        string previewFolder = Path.Combine(workflow.DataRoot, "previews", "edge");
         Assert.Empty(
-            Directory.Exists(previewArea) ? Directory.GetFiles(previewArea) : []);
+            Directory.Exists(previewFolder) ? Directory.GetFiles(previewFolder) : []);
     }
 
     /// <summary>
