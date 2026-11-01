@@ -67,7 +67,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             () => _workflow.ReadSnapshot().ConversionInFlight,
             cancellation => _workflow.WaitForConversionIdleAsync(cancellation),
             _marshal);
-        warmup.ProviderFailed += message => PreviewFailed?.Invoke(message);
+        warmup.ProviderFailed += message =>
+        {
+            ReportFailure(message);
+            PreviewFailed?.Invoke(message);
+        };
         warmup.ProgressChanged += SyncWarmupState;
         return warmup;
     }

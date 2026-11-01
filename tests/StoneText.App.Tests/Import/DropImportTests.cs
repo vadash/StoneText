@@ -46,8 +46,8 @@ public sealed class DropImportTests
             ["Text/ch01.xhtml", "Text/ch02.xhtml"],
             workflow.ReadSnapshot().Chapters.Select(chapter => chapter.SourceHref));
         Assert.Equal(2, model.Rows.Count);
-        Assert.False(model.HasImportFailure);
-        Assert.Equal("", model.ImportFailureText);
+        Assert.False(model.HasBookFailure);
+        Assert.Equal("", model.BookFailureText);
     }
 
     [Fact]
@@ -64,8 +64,8 @@ public sealed class DropImportTests
 
         await model.DropAsync([textFile]);
 
-        Assert.Equal("Drop an EPUB file; other files cannot be imported.", model.ImportFailureText);
-        Assert.True(model.HasImportFailure);
+        Assert.Equal("Drop an EPUB file; other files cannot be imported.", model.BookFailureText);
+        Assert.True(model.HasBookFailure);
         Assert.Equal(conversionId, workflow.ReadSnapshot().Import!.ConversionId);
     }
 
@@ -82,8 +82,8 @@ public sealed class DropImportTests
 
         await model.DropAsync([first, second]);
 
-        Assert.Equal("Drop one EPUB file at a time.", model.ImportFailureText);
-        Assert.True(model.HasImportFailure);
+        Assert.Equal("Drop one EPUB file at a time.", model.BookFailureText);
+        Assert.True(model.HasBookFailure);
         Assert.Null(workflow.ReadSnapshot().Import);
     }
 
@@ -96,7 +96,7 @@ public sealed class DropImportTests
 
         await model.DropAsync([]);
 
-        Assert.False(model.HasImportFailure);
+        Assert.False(model.HasBookFailure);
         Assert.Null(workflow.ReadSnapshot().Import);
     }
 
@@ -111,8 +111,8 @@ public sealed class DropImportTests
 
         await model.DropAsync([epub]);
 
-        Assert.StartsWith("Import refused: ", model.ImportFailureText);
-        Assert.Contains("unfinished conversion", model.ImportFailureText);
+        Assert.StartsWith("Import refused: ", model.BookFailureText);
+        Assert.Contains("unfinished conversion", model.BookFailureText);
         BookSnapshot after = ready.Workflow.ReadSnapshot();
         Assert.Equal(before.Import!.ConversionId, after.Import!.ConversionId);
         Assert.Equal(before.Conversion.CompletedChunks, after.Conversion.CompletedChunks);
@@ -157,9 +157,9 @@ public sealed class DropImportTests
 
         await model.DropAsync([missing]);
 
-        Assert.True(model.HasImportFailure);
-        Assert.Contains("EPUB file not found", model.ImportFailureText);
-        Assert.Contains(missing, model.ImportFailureText);
+        Assert.True(model.HasBookFailure);
+        Assert.Contains("EPUB file not found", model.BookFailureText);
+        Assert.Contains(missing, model.BookFailureText);
         Assert.Null(workflow.ReadSnapshot().Import);
     }
 }

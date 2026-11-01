@@ -1,0 +1,245 @@
+using StoneText.App.Speech;
+using StoneText.App.Tests.Conversion;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.ViewModels;
+
+/// <summary>
+/// The four-screen shell at the ViewModel seam: one active screen at a time, one status line per
+/// screen, the bottom line that carries only what the active screen does not, the lock mark the
+/// rail shows, and the launch screen a recovery offer or a Start chooses.
+/// </summary>
+public sealed class ShellScreenTests
+{
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
+
+    private static readonly Action<Action> MarshalInline = action => action();
+
+    private static string NewDataRoot(string caseDirectory)
+    {
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        return dataRoot;
+    }
+
+    private static string TwoChapterEpub(string caseDirectory) => EpubBuilder.Book()
+        .AddChapter("Text/ch01.xhtml", "Chapter 1 body")
+        .AddChapter("Text/ch02.xhtml", "Chapter 2 body")
+        .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
+        .Build(caseDirectory, "book.epub");
+
+    /// <summary>
+    /// A ready book whose conversion stops inside synthesis until the test releases it, so the
+    /// live lock and the live stage text are readable before the run settles.
+    /// </summary>
+    private static GatedConversion GatedModel(string caseDirectory)
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            (request, settings, cancellation) =>
+            {
+                entered.TrySetResult();
+                release.Task.Wait(CancellationToken.None);
+                cancellation.ThrowIfCancellationRequested();
+                return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
+                    request, settings, cancellation);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, requestedConcurrency: 1);
+        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline);
+        return new GatedConversion(ready, model, entered, release);
+    }
+
+    /// <summary>Cancels the gated run and waits for the workflow's own settlement.</summary>
+    private static async Task CancelAndSettleAsync(GatedConversion gated)
+    {
+        var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        gated.Ready.Workflow.ConversionSettled += () => settled.TrySetResult();
+        gated.Model.CancelConversionCommand.Execute(null);
+        gated.Release.TrySetResult();
+        await settled.Task.WaitAsync(Wait);
+    }
+
+    [Fact]
+    public void A_blank_book_opens_on_book_with_a_status_line_per_screen()
+    {
+        var workflow = new BookWorkflow(NewDataRoot(WorkPaths.NewCaseDirectory("shell-blank")));
+        var model = new MainWindowViewModel(workflow, MarshalInline);
+
+        Assert.Equal(AppScreen.Book, model.ActiveScreen);
+        Assert.True(model.IsBookActive);
+        Assert.False(model.IsReviewActive);
+        Assert.False(model.IsCastingActive);
+        Assert.False(model.IsConversionActive);
+        Assert.False(string.IsNullOrWhiteSpace(model.BookScreenStatus));
+        Assert.False(string.IsNullOrWhiteSpace(model.ReviewScreenStatus));
+        Assert.False(string.IsNullOrWhiteSpace(model.CastingScreenStatus));
+        Assert.Equal("Not started", model.ConversionScreenStatus);
+        Assert.False(model.HasBookLock);
+        Assert.Equal("", model.BookLockReason);
+        Assert.Contains("Providers: none.", model.BottomStatusText);
+    }
+
+    [Fact]
+    public async Task An_imported_two_chapter_book_names_its_chapter_count_and_no_characters()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("shell-imported");
+        string epub = TwoChapterEpub(caseDirectory);
+        var workflow = new BookWorkflow(NewDataRoot(caseDirectory));
+        var model = new MainWindowViewModel(workflow, MarshalInline);
+
+        await model.DropAsync([epub]);
+
+        Assert.Equal(AppScreen.Book, model.ActiveScreen);
+        Assert.Equal("2 of 2 chapters included", model.BookScreenStatus);
+        Assert.Equal("No characters", model.ReviewScreenStatus);
+        Assert.False(model.HasBookFailure);
+
+        model.Rows[0].Included = false;
+
+        Assert.Equal("1 of 2 chapters included", model.BookScreenStatus);
+    }
+
+    [Fact]
+    public async Task Rail_commands_move_the_active_screen_and_the_bottom_line_follows()
+    {
+        GatedConversion gated = GatedModel(WorkPaths.NewCaseDirectory("shell-rail"));
+        gated.Model.StartConversionCommand.Execute(null);
+        await gated.Entered.Task.WaitAsync(Wait);
+        try
+        {
+            Assert.Equal(AppScreen.Conversion, gated.Model.ActiveScreen);
+            Assert.True(gated.Model.IsConversionActive);
+            Assert.False(gated.Model.IsCastingActive);
+            Assert.False(string.IsNullOrWhiteSpace(gated.Model.ConversionStageText));
+            // Off Conversion the stage shows; on Conversion the screen itself owns it.
+            Assert.Contains(gated.Model.Casting.ReadinessText, gated.Model.BottomStatusText);
+            Assert.DoesNotContain(gated.Model.ConversionStageText, gated.Model.BottomStatusText);
+
+            gated.Model.ShowCastingCommand.Execute(null);
+
+            Assert.Equal(AppScreen.Casting, gated.Model.ActiveScreen);
+            Assert.True(gated.Model.IsCastingActive);
+            Assert.False(gated.Model.IsConversionActive);
+            // Off Casting readiness shows; on Casting the screen itself owns it.
+            Assert.DoesNotContain(gated.Model.Casting.ReadinessText, gated.Model.BottomStatusText);
+            Assert.Contains(gated.Model.ConversionStageText, gated.Model.BottomStatusText);
+
+            gated.Model.ShowReviewCommand.Execute(null);
+
+            Assert.Equal(AppScreen.Review, gated.Model.ActiveScreen);
+            Assert.True(gated.Model.IsReviewActive);
+            Assert.Contains(gated.Model.Casting.ReadinessText, gated.Model.BottomStatusText);
+            Assert.Contains(gated.Model.ConversionStageText, gated.Model.BottomStatusText);
+
+            gated.Model.ShowBookCommand.Execute(null);
+
+            Assert.Equal(AppScreen.Book, gated.Model.ActiveScreen);
+            Assert.True(gated.Model.IsBookActive);
+            Assert.False(gated.Model.IsReviewActive);
+        }
+        finally
+        {
+            await CancelAndSettleAsync(gated);
+        }
+    }
+
+    [Fact]
+    public async Task The_bottom_line_always_names_providers_and_the_failing_screen()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("shell-bottom");
+        var workflow = new BookWorkflow(NewDataRoot(caseDirectory));
+        var model = new MainWindowViewModel(workflow, MarshalInline);
+        string textFile = Path.Combine(caseDirectory, "notes.txt");
+        File.WriteAllText(textFile, "Plain text is not a book.");
+
+        await model.DropAsync([textFile]);
+
+        Assert.Equal(AppScreen.Book, model.ActiveScreen);
+        Assert.True(model.HasBookFailure);
+        Assert.Contains("Providers:", model.BottomStatusText);
+        Assert.DoesNotContain("Latest failure on Book.", model.BottomStatusText);
+
+        model.ShowReviewCommand.Execute(null);
+
+        Assert.Contains("Latest failure on Book.", model.BottomStatusText);
+        Assert.Contains("Providers:", model.BottomStatusText);
+
+        model.ShowBookCommand.Execute(null);
+
+        Assert.DoesNotContain("Latest failure on Book.", model.BottomStatusText);
+    }
+
+    [Fact]
+    public async Task Start_switches_to_conversion_and_cancelling_settles()
+    {
+        GatedConversion gated = GatedModel(WorkPaths.NewCaseDirectory("shell-start"));
+        try
+        {
+            gated.Model.StartConversionCommand.Execute(null);
+
+            Assert.Equal(AppScreen.Conversion, gated.Model.ActiveScreen);
+            Assert.True(gated.Model.IsConversionActive);
+            await gated.Entered.Task.WaitAsync(Wait);
+            Assert.True(gated.Model.IsConverting);
+        }
+        finally
+        {
+            await CancelAndSettleAsync(gated);
+        }
+        Assert.False(gated.Model.IsConverting);
+    }
+
+    [Fact]
+    public async Task An_offered_unfinished_conversion_opens_conversion()
+    {
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(
+            WorkPaths.NewCaseDirectory("shell-recovery"), commits: 1);
+        var model = new MainWindowViewModel(ready.Workflow, MarshalInline);
+
+        Assert.True(model.IsRecoveryOffered);
+        Assert.Equal(AppScreen.Conversion, model.ActiveScreen);
+        Assert.True(model.IsConversionActive);
+        Assert.False(model.IsBookActive);
+        Assert.True(model.HasBookLock);
+        Assert.False(string.IsNullOrWhiteSpace(model.BookLockReason));
+    }
+
+    [Fact]
+    public async Task A_written_checkpoint_locks_the_rail_while_the_data_stays_readable()
+    {
+        GatedConversion gated = GatedModel(WorkPaths.NewCaseDirectory("shell-locked"));
+        gated.Model.StartConversionCommand.Execute(null);
+        await gated.Entered.Task.WaitAsync(Wait);
+        try
+        {
+            Assert.True(gated.Model.HasBookLock);
+            Assert.False(string.IsNullOrWhiteSpace(gated.Model.BookLockReason));
+            Assert.False(gated.Model.Casting.IsEditable);
+
+            BookSnapshot book = gated.Ready.Workflow.ReadSnapshot();
+            Assert.NotNull(book.Import);
+            Assert.NotNull(book.Analysis);
+            Assert.NotEmpty(book.Chapters);
+            Assert.NotEmpty(book.Analysis.Characters);
+            Assert.NotEmpty(book.Cast.RoleStates);
+            Assert.Equal(book.Cast.Roles.Count, gated.Model.Casting.RoleRows.Count);
+        }
+        finally
+        {
+            await CancelAndSettleAsync(gated);
+        }
+    }
+
+    private sealed record GatedConversion(
+        ReadyWorkflow Ready,
+        MainWindowViewModel Model,
+        TaskCompletionSource Entered,
+        TaskCompletionSource Release);
+}

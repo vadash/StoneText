@@ -11,11 +11,10 @@ namespace StoneText.App.ViewModels;
 internal sealed partial class CastingViewModel : INotifyPropertyChanged
 {
     /// <summary>
-    /// Rebuilds the role rows and the modal rows from one consistent cast snapshot and re-syncs
-    /// readiness from that same read. Called when the workflow's role list changes: after the
-    /// analysis lands, after review edits, and on a fresh import. The active role stays the same
-    /// role where it still exists; a role that the snapshot no longer holds is never looked up
-    /// again.
+    /// Rebuilds the role rows from one consistent cast snapshot and re-syncs readiness from that
+    /// same read. Called when the workflow's role list changes: after the analysis lands, after
+    /// review edits, and on a fresh import. The active role stays the same role where it still
+    /// exists; a role that the snapshot no longer holds is never looked up again.
     /// </summary>
     public void RefreshRoles()
     {
@@ -23,11 +22,10 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         // The analysis lands on a background task: without an explicit requery the randomize
         // command's CanExecute (offer gate) can read a stale answer on the next UIA click.
         CommandManager.InvalidateRequerySuggested();
-        // The whole publication is exclusive: the role list, the modal list, the picker, the
-        // readiness mirrors, and the notifications that announce them all come from one snapshot
-        // and land as one unit. Monitor is re-entrant, so a binding handler that calls back into
-        // the screen on this thread (selection restore, preference edit) simply continues this
-        // publication.
+        // The whole publication is exclusive: the role list, the picker, the readiness mirrors,
+        // and the notifications that announce them all come from one snapshot and land as one
+        // unit. Monitor is re-entrant, so a binding handler that calls back into the screen on
+        // this thread (selection restore, preference edit) simply continues this publication.
         lock (_stateGate)
         {
             (CastRoleKind kind, string? characterId) = _selectedRoleRow is null
@@ -53,9 +51,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 RoleRows.FirstOrDefault(row => row.Kind == kind && row.Role.CharacterId == characterId)
                 ?? RoleRows.FirstOrDefault();
             PickerTitle = _selectedRoleRow is null ? "" : $"Assign a voice — {_selectedRoleRow.DisplayName}";
-            // The modal is the character list, so it moves only when the role list does: the
-            // order is the frozen analysis order, and an assignment cannot reorder it.
-            RebuildModalRowsCore();
             RebuildPickerColumnsCore(snapshot);
             SyncFromSnapshotCore(snapshot);
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
@@ -63,22 +58,24 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             // rebuild must publish it whenever the conversion state moved.
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
         }
-        // A frozen cast can be inspected but not randomized, so an open assignment closes with it.
-        if (!IsEditable)
-            SetAssignmentModalOpen(false);
     }
 
     /// <summary>
     /// Refresh reads every held provider's catalog, each provider on its own, through the
     /// workflow. A provider that cannot contribute is reported in <see cref="CatalogProblemText"/>
     /// while the other providers' rows still land, so a partial read stays visible without a
-    /// dialog. Only a read with no catalog at all is a dialog, because there is nothing to keep.
-    /// The picker always rebuilds from the workflow-held result, so it can never show rows from a
-    /// catalog the workflow does not have. A completed read also starts a warm-up pass, so the
-    /// cache follows the catalog the picker shows.
+    /// dialog. Only a read with no catalog at all is a failure line, because there is nothing to
+    /// keep. The picker always rebuilds from the workflow-held result, so it can never show rows
+    /// from a catalog the workflow does not have. A completed read also starts a warm-up pass, so
+    /// the cache follows the catalog the picker shows.
     /// </summary>
-    public Task RefreshAsync() =>
-        _refreshing || !HasImport ? Task.CompletedTask : RefreshCoreAsync(requireImport: true);
+    public Task RefreshAsync()
+    {
+        if (_refreshing || !HasImport)
+            return Task.CompletedTask;
+        CastingFailureText = "";
+        return RefreshCoreAsync(requireImport: true);
+    }
 
     /// <summary>
     /// The one automatic read at startup, after the provider availability check: it runs before
@@ -122,8 +119,10 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                     // The newest read filled nothing, so it also clears what opening Casting would
                     // warm from.
                     RecordCatalogRead(read);
-                    RefreshFailed?.Invoke(
-                        $"The voice catalog could not be retrieved: {string.Join(Environment.NewLine, read.ProviderProblems)}");
+                    string failure =
+                        $"The voice catalog could not be retrieved: {string.Join(Environment.NewLine, read.ProviderProblems)}";
+                    ReportFailure(failure);
+                    RefreshFailed?.Invoke(failure);
                     return;
                 }
                 RebuildPickerColumns();
@@ -143,7 +142,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// refused with the lock's reason, and a voice whose provider cannot run returns silently
     /// because the registry's captured description is the only availability answer.
     /// </summary>
-    public Task PreviewAsync(CastingRowViewModel row) => _audition.PlayAsync(row.Reference);
+    public Task PreviewAsync(CastingRowViewModel row)
+    {
+        CastingFailureText = "";
+        return _audition.PlayAsync(row.Reference);
+    }
 
     /// <summary>
     /// Stops the running preview: cancels the pending synthesis, closes the player, and clears the
@@ -155,12 +158,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// <summary>
     /// A fresh import owns a new conversion whose preview area starts empty and whose cast and
     /// catalog the workflow already reset; the screen follows: default filters, no picker rows,
-    /// no open assignment, and the narrator active again.
+    /// and the narrator active again.
     /// </summary>
     public void ResetForNewImport()
     {
         StopPreview();
-        SetAssignmentModalOpen(false);
         lock (_stateGate)
         {
             _isUsAccentEnabled = true;

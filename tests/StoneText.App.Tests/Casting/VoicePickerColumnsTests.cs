@@ -12,11 +12,10 @@ using Xunit;
 namespace StoneText.App.Tests.Casting;
 
 /// <summary>
-/// The derived voice picker and the character assignment modal at the ViewModel seam over the real
-/// fixture workers: the columns follow the registry's available providers in order, female then
-/// male, on the provider's ground; the accent filter narrows every column and never rewrites an
-/// assignment; a third provider's voices select and preview like the wired ones; the modal lists
-/// the characters in the frozen analysis order and retargets the picker to one of them.
+/// The derived voice picker at the ViewModel seam over the real fixture workers: the columns
+/// follow the registry's available providers in order, female then male, on the provider's ground;
+/// the accent filter narrows every column and never rewrites an assignment; and a third provider's
+/// voices select and preview like the wired ones.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class VoicePickerColumnsTests
@@ -222,54 +221,4 @@ public sealed class VoicePickerColumnsTests
             workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice);
     }
 
-    [Fact]
-    public async Task The_modal_lists_characters_in_the_frozen_order_and_retargets_the_picker()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("picker-modal");
-        var providers = new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
-        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
-        CastingViewModel casting = NewCasting(workflow, providers);
-        await casting.RefreshAsync();
-        // The derived warm-up this read starts is stopped, so no pass outlives the test.
-        casting.StopWarmup();
-        string[] frozenOrder = workflow.ReadSnapshot().Cast.Roles
-            .Where(role => role.Kind == CastRoleKind.Character)
-            .Select(role => role.CharacterId!)
-            .ToArray();
-        List<bool> modalEvents = [];
-        casting.AssignmentModalChanged += open => modalEvents.Add(open);
-
-        casting.OpenAssignmentCommand.Execute(null);
-
-        Assert.True(casting.IsAssignmentModalOpen);
-        Assert.Equal([true], modalEvents);
-        // Characters only, in the order frozen when analysis finished, never the fixed role rows.
-        Assert.Equal(frozenOrder, casting.ModalRows.Select(row => row.CharacterId).ToArray());
-        Assert.Equal($"CastingModalRow:{frozenOrder[0]}", casting.ModalRows[0].AutomationId);
-        CastingModalRowViewModel target = casting.ModalRows[0];
-
-        casting.CloseAssignmentCommand.Execute(null);
-        Assert.False(casting.IsAssignmentModalOpen);
-        casting.OpenAssignmentCommand.Execute(null);
-        // The modal row's own command is the same action XAML binds, so a button and the
-        // programmatic entry point cannot diverge.
-        target.AssignCommand.Execute(null);
-
-        // The modal closes and the picker now assigns to that character, so one pick lands there.
-        Assert.False(casting.IsAssignmentModalOpen);
-        Assert.Equal([true, false, true, false], modalEvents);
-        Assert.Same(casting.RoleRows[4], casting.SelectedRoleRow);
-        Row(casting, "en-GB-RyanNeural").SelectCommand.Execute(null);
-        Assert.Equal(
-            new VoiceReference("edge", "en-GB-RyanNeural"),
-            workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[4])?.Assignment!.Voice);
-        Assert.Equal("en-GB-RyanNeural (edge)", target.AssignmentText);
-        // The modal list did not rebuild when the assignment landed: the frozen order stands.
-        Assert.Equal(frozenOrder, casting.ModalRows.Select(row => row.CharacterId).ToArray());
-        // Nor does a filter edit rebuild it, because the filter governs the picker's offer only.
-        CastingModalRowViewModel[] beforeFilter = [.. casting.ModalRows];
-        casting.IsOtherAccentsEnabled = true;
-        Assert.Equal(beforeFilter, casting.ModalRows);
-        Assert.Same(target, casting.ModalRows[0]);
-    }
 }

@@ -25,6 +25,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public MainWindowViewModel(BookWorkflow workflow, TtsProviderRegistry providers, Action<Action> marshal)
     {
         _workflow = workflow;
+        _providers = providers;
         _marshal = marshal;
         Casting = new CastingViewModel(
             workflow,
@@ -33,6 +34,12 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             new WaveOutPreviewPlayer(
                 () => new BundledPreviewAudioDecoder(FfmpegTools.Resolve(AppContext.BaseDirectory)),
                 () => new WinmmWaveOutDevice()));
+        Casting.FailureRecorded += message => NoteFailure(AppScreen.Casting, message);
+        Casting.PropertyChanged += OnCastingPropertyChanged;
+        ShowBookCommand = new RelayCommand(() => ShowScreen(AppScreen.Book));
+        ShowReviewCommand = new RelayCommand(() => ShowScreen(AppScreen.Review));
+        ShowCastingCommand = new RelayCommand(() => ShowScreen(AppScreen.Casting));
+        ShowConversionCommand = new RelayCommand(() => ShowScreen(AppScreen.Conversion));
         ImportCommand = new RelayCommand(
             () => _ = ImportAsync(), () => !_importing && CanImport);
         ReplaceCommand = new RelayCommand(() => _ = ReplaceAsync(), () => IsReplaceStaged && CanImport);
@@ -41,11 +48,20 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         CancelAnalysisCommand = new RelayCommand(() => _workflow.CancelAnalysis(), () => IsAnalyzing);
         RenameCommand = new RelayCommand(RenameSelected, parameter => CanEditReview && SelectedRows(parameter).Count() == 1);
         MergeCommand = new RelayCommand(MergeSelected, parameter => CanEditReview && SelectedRows(parameter).Count() >= 2);
-        StartConversionCommand = new RelayCommand(() => _ = StartConversionAsync(), () => CanStartConversion);
+        StartConversionCommand = new RelayCommand(
+            () =>
+            {
+                ShowScreen(AppScreen.Conversion);
+                _ = StartConversionAsync();
+            },
+            () => CanStartConversion);
         CancelConversionCommand = new RelayCommand(() => _workflow.CancelConversion(), () => IsConverting);
         ResumeConversionCommand = new RelayCommand(() => _ = ResumeConversionAsync(), () => CanSettleRecovery);
         DiscardConversionCommand = new RelayCommand(() => _ = DiscardConversionAsync(), () => CanSettleRecovery);
         SyncRecoveryOffer();
+        ActiveScreen = IsRecoveryOffered ? AppScreen.Conversion : AppScreen.Book;
+        RaiseActiveScreen();
+        SyncShellStatus();
     }
 
     /// <summary>Continues the offered unfinished conversion; enabled outside a run.</summary>

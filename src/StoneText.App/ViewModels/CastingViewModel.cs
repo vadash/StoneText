@@ -19,8 +19,8 @@ namespace StoneText.App.ViewModels;
 /// voice another role holds reads crossed out; selecting it takes the voice from that role, which
 /// the workflow performs by moving an automatic holder and leaving a manual holder visibly
 /// unassigned. A voice a fallback row holds is struck through and refused, because the two
-/// fallback rows reserve their voices. The assignment modal lists the characters in the order
-/// frozen when analysis finished and opens this same picker for one of them. The filter governs
+/// fallback rows reserve their voices. The picker is the screen's whole assignment surface: a role
+/// row retargets it, and a voice pick lands on the active role. The filter governs
 /// offered rows only: the role's own choice and every held voice stay visible, and a choice the
 /// catalog dropped or marked unusable stays shown with its reason, never erased. A refresh that
 /// fails keeps the catalog the workflow already holds and the picker simply shows it again,
@@ -42,8 +42,11 @@ namespace StoneText.App.ViewModels;
 /// that it would change nothing, and the blocked text lists the roles a press could not fill
 /// with the remedies to fix them, standing even while the press is disabled. Once a conversion
 /// exists or is starting the checkpoint froze the cast, so the screen is not editable:
-/// selection, preference, refresh, randomize, and the assignment modal change nothing while
-/// Stop still releases a running preview and a cached preview still plays.
+/// selection, preference, refresh, and randomize change nothing while Stop still releases a
+/// running preview and a cached preview still plays. Every failure the screen owns — a failed
+/// preview, a failed warm-up provider, a failed catalog read, a refused assignment — lands on one
+/// non-modal line here, and the same message reaches the window's bottom line through
+/// <see cref="FailureRecorded"/>.
 /// </summary>
 internal sealed partial class CastingViewModel : INotifyPropertyChanged
 {
@@ -69,13 +72,13 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private bool _isUsAccentEnabled = true;
     private bool _isUkAccentEnabled = true;
     private bool _isOtherAccentsEnabled;
-    private bool _isAssignmentModalOpen;
     private bool _isReady;
     private string _readinessText = "";
     private string _randomizeCountText = "";
     private string _randomizeBlockedText = "";
     private string _catalogProblemText = "";
     private string _assignmentProblemText = "";
+    private string _castingFailureText = "";
     private string _pickerTitle = "";
     private RandomizeOffer? _randomizeOffer;
     private IReadOnlyList<CastingPickColumnViewModel> _pickerColumns = [];
@@ -95,15 +98,15 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         _warmup = CreateWarmup();
         _audition = new PreviewAudition(
             _store, providers, () => workflow.ReadSnapshot().Lock, ProviderRevision, _priority, player, marshal);
-        _audition.Failed += message => PreviewFailed?.Invoke(message);
+        _audition.Failed += message =>
+        {
+            ReportFailure(message);
+            PreviewFailed?.Invoke(message);
+        };
         _audition.StateChanged += SyncPreviewState;
         RefreshCommand = new RelayCommand(
             () => _ = RefreshAsync(),
             () => !_refreshing && HasImport && IsEditable);
-        OpenAssignmentCommand = new RelayCommand(
-            () => SetAssignmentModalOpen(true),
-            () => IsEditable);
-        CloseAssignmentCommand = new RelayCommand(() => SetAssignmentModalOpen(false));
         RandomizeCommand = new RelayCommand(RunRandomize, CanRandomize);
         RefreshRoles();
     }
@@ -211,28 +214,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// True while the assignment modal is open. Opening it lists characters only; assigning a row
-    /// closes it, because choosing a voice needs the whole screen.
-    /// </summary>
-    public bool IsAssignmentModalOpen => _isAssignmentModalOpen;
-
-    /// <summary>Opens the character assignment modal; refused while the cast is frozen.</summary>
-    public ICommand OpenAssignmentCommand { get; }
-
-    public ICommand CloseAssignmentCommand { get; }
-
-    /// <summary>Raised when the assignment modal opens or closes, so the view can show or hide it.</summary>
-    public event Action<bool>? AssignmentModalChanged;
-
-    /// <summary>
-    /// The characters the assignment modal lists, in the snapshot's role order. That order is the
-    /// one frozen when analysis finished, so a row never moves under the pointer while the book is
-    /// open; the list is rebuilt only when the workflow's role list changes, never on an
-    /// assignment, a filter edit, or a readiness change.
-    /// </summary>
-    public ObservableCollection<CastingModalRowViewModel> ModalRows { get; } = [];
-
-    /// <summary>
     /// Retargets the picker to this role. The columns are the whole picker, so the action only
     /// decides which role the next voice goes to.
     /// </summary>
@@ -240,20 +221,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     {
         if (!IsEditable)
             return;
-        SetAssignmentModalOpen(false);
         RetargetTo(row.Role);
-    }
-
-    /// <summary>
-    /// Retargets the picker to the character behind this modal row and closes the modal, which
-    /// leaves the columns showing that character's voices.
-    /// </summary>
-    public void AssignFromModalRow(CastingModalRowViewModel row)
-    {
-        if (!IsEditable)
-            return;
-        SetAssignmentModalOpen(false);
-        RetargetTo(row.Row.Role);
     }
 
     private void RetargetTo(CastRole role)
@@ -262,15 +230,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             row => row.Kind == role.Kind && row.Role.CharacterId == role.CharacterId);
         if (target is not null && !ReferenceEquals(target, _selectedRoleRow))
             SelectedRoleRow = target;
-    }
-
-    private void SetAssignmentModalOpen(bool open)
-    {
-        if (_isAssignmentModalOpen == open)
-            return;
-        _isAssignmentModalOpen = open;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsAssignmentModalOpen)));
-        AssignmentModalChanged?.Invoke(open);
     }
 
     /// <summary>
@@ -388,6 +347,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             if (_assignmentProblemText == value) return;
             _assignmentProblemText = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AssignmentProblemText)));
+            if (value.Length > 0)
+                ReportFailure(value);
         }
     }
 
@@ -480,6 +441,41 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             _catalogProblemText = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CatalogProblemText)));
         }
+    }
+
+    /// <summary>
+    /// The Casting screen's one non-modal failure line: the latest failed preview, warm-up
+    /// provider, catalog read, or refused assignment. Empty means no line; the window's bottom
+    /// line learns the same message through <see cref="FailureRecorded"/>.
+    /// </summary>
+    public string CastingFailureText
+    {
+        get => _castingFailureText;
+        private set
+        {
+            if (_castingFailureText == value) return;
+            _castingFailureText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CastingFailureText)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasCastingFailure)));
+        }
+    }
+
+    /// <summary>Whether the Casting failure line shows.</summary>
+    public bool HasCastingFailure => _castingFailureText.Length > 0;
+
+    /// <summary>Raised on the marshal context with the same message the Casting line shows.</summary>
+    public event Action<string>? FailureRecorded;
+
+    /// <summary>
+    /// Puts a failure on the Casting line and tells the window, so a failure the user cannot see
+    /// because another screen is active still reaches the bottom line by name.
+    /// </summary>
+    public void ReportFailure(string message)
+    {
+        if (string.IsNullOrEmpty(message))
+            return;
+        CastingFailureText = message;
+        FailureRecorded?.Invoke(message);
     }
 
     /// <summary>Raised on the marshal context with a user-visible preview failure (synthesis or playback).</summary>

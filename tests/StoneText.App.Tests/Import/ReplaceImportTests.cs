@@ -53,7 +53,7 @@ public sealed class ReplaceImportTests
         Assert.True(model.IsReplaceStaged);
         Assert.Contains("ready.epub", model.ReplaceBarText);
         Assert.Contains("replacement.epub", model.ReplaceBarText);
-        Assert.False(model.HasImportFailure);
+        Assert.False(model.HasBookFailure);
         BookSnapshot after = ready.Workflow.ReadSnapshot();
         Assert.Equal(before.Import!.ConversionId, after.Import!.ConversionId);
         Assert.Same(before.Analysis, after.Analysis);
@@ -79,7 +79,7 @@ public sealed class ReplaceImportTests
         Assert.Equal(["Text/new01.xhtml"], after.Chapters.Select(chapter => chapter.SourceHref));
         Assert.Null(after.Analysis);
         Assert.All(after.Cast.RoleStates, state => Assert.Null(state.Assignment));
-        Assert.False(model.HasImportFailure);
+        Assert.False(model.HasBookFailure);
         Assert.False(model.IsReplaceStaged);
         Assert.Equal("", model.ReplaceBarText);
         Assert.Single(model.Rows);
@@ -130,7 +130,7 @@ public sealed class ReplaceImportTests
         Assert.False(model.IsReplaceStaged);
         Assert.Equal("", model.ReplaceBarText);
         Assert.Equal("replacement.epub", workflow.ReadSnapshot().Import!.OriginalFileName);
-        Assert.False(model.HasImportFailure);
+        Assert.False(model.HasBookFailure);
     }
 
     [Fact]
@@ -173,8 +173,8 @@ public sealed class ReplaceImportTests
 
         await model.ReplaceAsync();
 
-        Assert.StartsWith("Import refused: ", model.ImportFailureText);
-        Assert.Contains("unfinished conversion", model.ImportFailureText);
+        Assert.StartsWith("Import refused: ", model.BookFailureText);
+        Assert.Contains("unfinished conversion", model.BookFailureText);
         Assert.True(model.IsReplaceStaged);
         BookSnapshot after = ready.Workflow.ReadSnapshot();
         Assert.Equal(before.Import!.ConversionId, after.Import!.ConversionId);
@@ -196,7 +196,7 @@ public sealed class ReplaceImportTests
 
         Assert.False(model.IsReplaceStaged);
         Assert.Equal("", model.ReplaceBarText);
-        Assert.False(model.HasImportFailure);
+        Assert.False(model.HasBookFailure);
         Assert.False(model.ReplaceCommand.CanExecute(null));
         BookSnapshot after = ready.Workflow.ReadSnapshot();
         Assert.Equal(before.Import!.ConversionId, after.Import!.ConversionId);

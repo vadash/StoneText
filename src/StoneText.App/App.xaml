@@ -4,8 +4,8 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
-                <!-- The shared casting picker and its row chrome: the main window and the
-                     assignment window render the same template over the same view model. -->
+                <!-- The shared casting picker and its row chrome: the casting screen renders the
+                     picker once, and its automation ids are emitted from inside the template. -->
                 <ResourceDictionary Source="CastingStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>

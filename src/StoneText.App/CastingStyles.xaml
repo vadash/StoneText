@@ -1,8 +1,7 @@
 <ResourceDictionary x:Class="StoneText.App.CastingStyles"
                     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- Shared by the main window and the assignment window: the casting screen and its modal
-         render the identical picker, so the picker lives here once and its automation ids are
+    <!-- Shared by the casting screen: the picker lives here once, so its automation ids are
          emitted from inside the template rather than duplicated per window. -->
     <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
     <TextDecorationCollection x:Key="ReservedStrike">

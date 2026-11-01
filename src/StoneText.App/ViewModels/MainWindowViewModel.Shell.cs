@@ -1,0 +1,213 @@
+using System.Windows.Input;
+using StoneText.App.Speech;
+using StoneText.App.Workflow;
+
+namespace StoneText.App.ViewModels;
+
+/// <summary>Which of the four screens the one window shows.</summary>
+internal enum AppScreen
+{
+    Book,
+    Review,
+    Casting,
+    Conversion,
+}
+
+/// <summary>
+/// The window's shell: the active screen, each screen's own status line, the lock mark the rail
+/// shows, and the bottom line that carries only what the active screen does not already show.
+/// </summary>
+internal sealed partial class MainWindowViewModel : System.ComponentModel.INotifyPropertyChanged
+{
+    private readonly TtsProviderRegistry _providers;
+    private AppScreen _latestFailureScreen;
+    private string _latestFailureMessage = "";
+
+    /// <summary>The screen the rail has active; moved only through <see cref="ShowScreen"/>.</summary>
+    public AppScreen ActiveScreen { get; private set; }
+
+    public bool IsBookActive => ActiveScreen == AppScreen.Book;
+
+    public bool IsReviewActive => ActiveScreen == AppScreen.Review;
+
+    public bool IsCastingActive => ActiveScreen == AppScreen.Casting;
+
+    public bool IsConversionActive => ActiveScreen == AppScreen.Conversion;
+
+    /// <summary>The Book line under its rail name: the chapters included, or that no book is open.</summary>
+    public string BookScreenStatus
+    {
+        get
+        {
+            IReadOnlyList<ChapterInclusion> chapters = _workflow.ReadSnapshot().Chapters;
+            if (chapters.Count == 0)
+                return "No book imported";
+            int included = chapters.Count(chapter => chapter.Included);
+            return $"{included} of {chapters.Count} chapters included";
+        }
+    }
+
+    /// <summary>The Review line under its rail name: the review rows the analysis published.</summary>
+    public string ReviewScreenStatus =>
+        ReviewRows.Count == 0 ? "No characters" : $"{ReviewRows.Count} characters";
+
+    /// <summary>The Casting line under its rail name: the workflow's readiness gate as a word.</summary>
+    public string CastingScreenStatus => Casting.IsReady ? "Ready" : "Not ready";
+
+    /// <summary>The Conversion line under its rail name: one short word for the live phase.</summary>
+    public string ConversionScreenStatus => _workflow.ReadSnapshot().Conversion.Phase switch
+    {
+        ConversionPhase.Idle => "Not started",
+        ConversionPhase.Synthesizing => "Synthesizing",
+        ConversionPhase.Exporting => "Exporting",
+        ConversionPhase.Finalizing => "Finalizing",
+        ConversionPhase.Finalized => "Finalized",
+        ConversionPhase.Cleaning => "Cleaning",
+        ConversionPhase.CleanupPending => "Cleanup pending",
+        ConversionPhase.Completed => "Complete",
+        ConversionPhase.Failed => "Failed",
+        ConversionPhase.Cancelled => "Cancelled",
+        _ => throw new InvalidOperationException(
+            $"No rail status is defined for {_workflow.ReadSnapshot().Conversion.Phase}."),
+    };
+
+    /// <summary>Whether the rail marks Book, Review, and Casting with the lock.</summary>
+    public bool HasBookLock => _workflow.ReadSnapshot().IsBookLocked;
+
+    /// <summary>The one reason line the rail shows while the lock holds.</summary>
+    public string BookLockReason => ConversionLockedText;
+
+    /// <summary>
+    /// The bottom line: what the active screen does not already show — readiness off Casting,
+    /// stage off Conversion — plus provider availability, catalog and warm-up progress, and the
+    /// latest failure's owning screen. A segment never appears twice.
+    /// </summary>
+    public string BottomStatusText
+    {
+        get
+        {
+            List<string> segments = [];
+            if (!IsCastingActive && Casting.ReadinessText.Length > 0)
+                segments.Add(Casting.ReadinessText);
+            if (!IsConversionActive && ConversionStageText.Length > 0)
+                segments.Add(ConversionStageText);
+            segments.Add(ProviderAvailabilityText());
+            if (Casting.IsRefreshing)
+                segments.Add("Catalog: refreshing.");
+            if (!IsCastingActive && Casting.CatalogProblemText.Length > 0)
+                segments.Add(Casting.CatalogProblemText);
+            if (Casting.WarmupProgressText.Length > 0)
+                segments.Add(Casting.WarmupProgressText);
+            if (_latestFailureMessage.Length > 0 && _latestFailureScreen != ActiveScreen)
+                segments.Add($"Latest failure on {ScreenName(_latestFailureScreen)}.");
+            return string.Join("  ", segments.Distinct(StringComparer.Ordinal));
+        }
+    }
+
+    public ICommand ShowBookCommand { get; }
+
+    public ICommand ShowReviewCommand { get; }
+
+    public ICommand ShowCastingCommand { get; }
+
+    public ICommand ShowConversionCommand { get; }
+
+    /// <summary>
+    /// Moves the rail and the content to one screen. Switching to Casting runs its open trigger,
+    /// so the background warm-up starts where the user's own work begins.
+    /// </summary>
+    internal void ShowScreen(AppScreen screen)
+    {
+        if (ActiveScreen == screen)
+            return;
+        ActiveScreen = screen;
+        RaiseActiveScreen();
+        if (screen == AppScreen.Casting)
+            Casting.NotifyCastingOpened();
+        SyncShellStatus();
+    }
+
+    /// <summary>
+    /// Records the latest visible failure and its owning screen, so the bottom line can name that
+    /// screen whenever the user is looking at another one.
+    /// </summary>
+    internal void NoteFailure(AppScreen screen, string message)
+    {
+        if (string.IsNullOrEmpty(message))
+            return;
+        _latestFailureScreen = screen;
+        _latestFailureMessage = message;
+        Raise(nameof(BottomStatusText));
+    }
+
+    /// <summary>Publishes every rail status, the lock mark and reason, and the bottom line.</summary>
+    private void SyncShellStatus()
+    {
+        Raise(nameof(BookScreenStatus));
+        Raise(nameof(ReviewScreenStatus));
+        Raise(nameof(CastingScreenStatus));
+        Raise(nameof(ConversionScreenStatus));
+        Raise(nameof(HasBookLock));
+        Raise(nameof(BookLockReason));
+        Raise(nameof(BottomStatusText));
+    }
+
+    private void RaiseActiveScreen()
+    {
+        Raise(nameof(IsBookActive));
+        Raise(nameof(IsReviewActive));
+        Raise(nameof(IsCastingActive));
+        Raise(nameof(IsConversionActive));
+        Raise(nameof(BottomStatusText));
+    }
+
+    private void OnCastingPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(CastingViewModel.IsReady):
+            case nameof(CastingViewModel.ReadinessText):
+            case nameof(CastingViewModel.IsWarmingUp):
+            case nameof(CastingViewModel.WarmupProgressText):
+            case nameof(CastingViewModel.IsRefreshing):
+            case nameof(CastingViewModel.CatalogProblemText):
+                SyncShellStatus();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// The registry's captured availability, in assembly order: the available ids together, then
+    /// each unavailable provider with its reason.
+    /// </summary>
+    private string ProviderAvailabilityText()
+    {
+        if (_providers.Descriptions.Count == 0)
+            return "Providers: none.";
+        string[] available = [.. _providers.Descriptions
+            .Where(description => description.Available)
+            .Select(description => description.ProviderId)];
+        string[] problems = [.. _providers.Descriptions
+            .Where(description => !description.Available)
+            .Select(description =>
+                $"{description.ProviderId} unavailable ({description.AvailabilityReason ?? "no reason given"})")];
+        string body = available.Length == 0
+            ? string.Join("; ", problems)
+            : problems.Length == 0
+                ? string.Join(", ", available)
+                : string.Join(", ", available) + "; " + string.Join("; ", problems);
+        return "Providers: " + body;
+    }
+
+    private static string ScreenName(AppScreen screen) => screen switch
+    {
+        AppScreen.Book => "Book",
+        AppScreen.Review => "Review",
+        AppScreen.Casting => "Casting",
+        AppScreen.Conversion => "Conversion",
+        _ => throw new InvalidOperationException($"No screen name is defined for {screen}."),
+    };
+
+    private void Raise(string property) =>
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(property));
+}

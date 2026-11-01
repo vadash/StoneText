@@ -70,6 +70,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             if (_conversionFailureText == value) return;
             _conversionFailureText = value;
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionFailureText)));
+            NoteFailure(AppScreen.Conversion, value);
         }
     }
 
@@ -250,9 +251,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private void PopulateRecoveredBook()
     {
         BookSnapshot book = _workflow.ReadSnapshot();
-        Rows.Clear();
-        foreach (ChapterInclusion chapter in ChapterEdgeRows.Select(book.Chapters))
-            Rows.Add(new ChapterRowViewModel(chapter, _workflow));
+        RebuildChapterRows(book);
         ReplaceReviewRows(book.Analysis);
         Casting.RefreshRoles();
     }
@@ -270,6 +269,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditInclusion)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
+        SyncShellStatus();
     }
 
     private void SyncConversionStatus()
@@ -294,5 +294,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditInclusion)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
+        SyncShellStatus();
     }
 }

@@ -48,27 +48,38 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
     }
 
-    private string _importFailureText = "";
+    private string _bookFailureText = "";
 
     /// <summary>
-    /// The one non-modal Book failure line: a refusal naming the gate that held, or a failed
-    /// import's message. Empty means no line. It lives in the window, so an import never opens a
-    /// dialog and a stale line never outlives its attempt.
+    /// The one non-modal Book failure line: a refusal naming the gate that held, a failed import's
+    /// message, or a failed analysis's message. Empty means no line. It lives in the window, so an
+    /// import or analysis never opens a dialog and a stale line never outlives its attempt.
     /// </summary>
-    public string ImportFailureText
+    public string BookFailureText
     {
-        get => _importFailureText;
-        private set
-        {
-            if (_importFailureText == value) return;
-            _importFailureText = value;
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ImportFailureText)));
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasImportFailure)));
-        }
+        get => _bookFailureText;
+        private set => SetBookFailureText(value, noteLatest: true);
     }
 
     /// <summary>Whether the Book failure line shows.</summary>
-    public bool HasImportFailure => _importFailureText.Length > 0;
+    public bool HasBookFailure => _bookFailureText.Length > 0;
+
+    /// <summary>
+    /// Sets the Book line and raises both of its bindings. A non-empty line is the latest failure
+    /// unless the caller says otherwise, which is how a cancellation stays visible without
+    /// counting as a failure.
+    /// </summary>
+    private void SetBookFailureText(string value, bool noteLatest)
+    {
+        if (_bookFailureText != value)
+        {
+            _bookFailureText = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(BookFailureText)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasBookFailure)));
+        }
+        if (noteLatest)
+            NoteFailure(AppScreen.Book, value);
+    }
 
     private string? _stagedImportPath;
 
@@ -132,11 +143,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             return;
         if (ImportRefusalFor(_workflow.ReadSnapshot(), _importing) is { } refusal)
         {
-            ImportFailureText = refusal;
+            BookFailureText = refusal;
             return;
         }
         await ImportPathAsync(path).ConfigureAwait(true);
-        if (!HasImportFailure)
+        if (!HasBookFailure)
             DismissReplace();
     }
 
@@ -162,7 +173,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         BookSnapshot book = _workflow.ReadSnapshot();
         if (ImportRefusalFor(book, _importing) is { } refusal)
         {
-            ImportFailureText = refusal;
+            BookFailureText = refusal;
             return;
         }
         if (ImportStagesReplace(book))
@@ -179,17 +190,18 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// </summary>
     public async Task DropAsync(IReadOnlyList<string> paths)
     {
+        ShowScreen(AppScreen.Book);
         if (paths.Count == 0)
             return;
         if (paths.Count > 1)
         {
-            ImportFailureText = "Drop one EPUB file at a time.";
+            BookFailureText = "Drop one EPUB file at a time.";
             return;
         }
         string path = paths[0];
         if (!string.Equals(Path.GetExtension(path), ".epub", StringComparison.OrdinalIgnoreCase))
         {
-            ImportFailureText = "Drop an EPUB file; other files cannot be imported.";
+            BookFailureText = "Drop an EPUB file; other files cannot be imported.";
             return;
         }
         await RequestImportAsync(path).ConfigureAwait(true);
@@ -204,7 +216,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         if (path is null || !CanImport)
             return;
 
-        ImportFailureText = "";
+        BookFailureText = "";
         _importing = true;
         try
         {
@@ -213,11 +225,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
         catch (ImportFailedException failure)
         {
-            _marshal(() => ImportFailureText = failure.Message);
+            _marshal(() => BookFailureText = failure.Message);
         }
         catch (Exception unexpected)
         {
-            _marshal(() => ImportFailureText = $"Import failed: {unexpected.Message}");
+            _marshal(() => BookFailureText = $"Import failed: {unexpected.Message}");
         }
         finally
         {
@@ -268,6 +280,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         {
             _marshal(() =>
             {
+                SetBookFailureText(failure.Message, noteLatest: failure.Kind != AnalysisFailureKind.Cancelled);
                 if (!SuppressAnalysisFailures)
                     AnalysisFailed?.Invoke(failure.Message);
             });
@@ -277,6 +290,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             // Cancellation before the workflow started still reads as a visible cancellation.
             _marshal(() =>
             {
+                SetBookFailureText("Analysis was cancelled; no result was committed.", noteLatest: false);
                 if (!SuppressAnalysisFailures)
                     AnalysisFailed?.Invoke("Analysis was cancelled; no result was committed.");
             });
@@ -285,6 +299,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         {
             _marshal(() =>
             {
+                BookFailureText = $"Analysis failed: {unexpected.Message}";
                 if (!SuppressAnalysisFailures)
                     AnalysisFailed?.Invoke($"Analysis failed: {unexpected.Message}");
             });
@@ -335,25 +350,47 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     private void ReplaceRows(BookSnapshot book)
     {
-        Rows.Clear();
-        foreach (ChapterInclusion chapter in ChapterEdgeRows.Select(book.Chapters))
-            Rows.Add(new ChapterRowViewModel(chapter, _workflow));
+        RebuildChapterRows(book);
         // A fresh import invalidates the previous analysis; the review area empties with it.
         ReplaceReviewRows(book.Analysis);
         // The new conversion's preview area starts empty, so any running preview stops with it.
         Casting.ResetForNewImport();
+        SyncShellStatus();
+    }
+
+    /// <summary>
+    /// Fills the Book rows from one snapshot. Inclusion is the Book status line's fact, so each
+    /// row republishes the line as soon as a toggle settles through the workflow.
+    /// </summary>
+    private void RebuildChapterRows(BookSnapshot book)
+    {
+        Rows.Clear();
+        foreach (ChapterInclusion chapter in ChapterEdgeRows.Select(book.Chapters))
+        {
+            var row = new ChapterRowViewModel(chapter, _workflow);
+            row.PropertyChanged += (_, change) =>
+            {
+                if (change.PropertyName == nameof(ChapterRowViewModel.Included))
+                    SyncShellStatus();
+            };
+            Rows.Add(row);
+        }
     }
 
     private void ReplaceReviewRows(AnalysisResult? result)
     {
         ReviewRows.Clear();
         if (result is null)
+        {
+            SyncShellStatus();
             return;
+        }
         int rank = 1;
         foreach (CharacterReview character in result.Characters)
             ReviewRows.Add(new CharacterReviewRowViewModel(character, rank++));
         // The cast roles follow the live analysis: new, renamed, and merged rows replace the
         // role list; assignments and readiness re-read from the workflow.
         Casting.RefreshRoles();
+        SyncShellStatus();
     }
 }

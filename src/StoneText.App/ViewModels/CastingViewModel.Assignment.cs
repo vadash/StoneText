@@ -6,7 +6,7 @@ using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
 
-/// <summary>The derived voice picker, its accent filter, and the character assignment modal.</summary>
+/// <summary>The derived voice picker, its accent filter, and the shared assignability answer.</summary>
 internal sealed partial class CastingViewModel : INotifyPropertyChanged
 {
     private (string Provider, VoiceGender Gender)[]? _columnKeys;
@@ -115,23 +115,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             foreach (CastingRowViewModel row in column.Rows)
                 Rows.Add(row);
         _selectedRow = Rows.FirstOrDefault(row => row.IsCurrentChoice);
-    }
-
-    /// <summary>
-    /// Rebuilds the assignment modal's rows from the role rows just rebuilt: characters only, in
-    /// the snapshot's role order, which is the order frozen when analysis finished. Called only
-    /// from <see cref="RefreshRoles"/>, so an assignment, a filter edit, or a readiness change
-    /// never reorders a row under the pointer.
-    /// </summary>
-    private void RebuildModalRowsCore()
-    {
-        ModalRows.Clear();
-        foreach (CastRoleRowViewModel row in RoleRows)
-        {
-            if (!row.IsCharacter)
-                continue;
-            ModalRows.Add(new CastingModalRowViewModel(row, AssignFromModalRow, () => IsEditable));
-        }
     }
 
     /// <summary>

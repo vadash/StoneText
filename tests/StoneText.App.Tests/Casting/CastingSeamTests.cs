@@ -12,10 +12,10 @@ namespace StoneText.App.Tests.Casting;
 
 /// <summary>
 /// R10 at the ViewModel seam over the real fixture workers: one whole cast is driven through the
-/// public screen — the four fixed rows by manual role/picker picks, one character through the
-/// assignment modal and a following pick, and the rest by a single automatic fill under the
-/// broadened accent filter — and the workflow's own cast state and readiness are then asserted, so
-/// the proof never rests on the screen's mirror of the product state.
+/// public screen — the four fixed rows by manual role/picker picks, one character by selecting its
+/// role row and then a pick, and the rest by a single automatic fill under the broadened accent
+/// filter — and the workflow's own cast state and readiness are then asserted, so the proof never
+/// rests on the screen's mirror of the product state.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class CastingSeamTests
@@ -89,18 +89,14 @@ public sealed class CastingSeamTests
         casting.SelectedRoleRow = casting.RoleRows[3];
         casting.SelectedRow = Row(casting, NoGender.VoiceId);
 
-        // Exactly one character through the modal: the modal row retargets the picker to that
-        // character and closes, and the following pick is what lands the voice.
-        CastingModalRowViewModel modalRow = casting.ModalRows.Single(row => row.CharacterId == "15");
-        casting.OpenAssignmentCommand.Execute(null);
-        Assert.True(casting.IsAssignmentModalOpen);
-        modalRow.AssignCommand.Execute(null);
-        Assert.False(casting.IsAssignmentModalOpen);
+        // Exactly one character through the role list: selecting that character's row retargets
+        // the picker, and the following pick is what lands the voice.
+        casting.SelectedRoleRow = casting.RoleRows.Single(row => row.Role.CharacterId == "15");
         Assert.Equal("15", casting.SelectedRoleRow?.Role.CharacterId);
         Row(casting, Katja.VoiceId).SelectCommand.Execute(null);
 
-        CastSnapshot afterModal = workflow.ReadSnapshot().Cast;
-        AssertManual(afterModal, CharacterRole(afterModal, "15"), Katja);
+        CastSnapshot afterCharacter = workflow.ReadSnapshot().Cast;
+        AssertManual(afterCharacter, CharacterRole(afterCharacter, "15"), Katja);
 
         // Anna's pool otherwise holds the deprecated UK voice as its only non-manual female voice,
         // which would leave the cast unready after the pass. Pinning her available voice keeps the
