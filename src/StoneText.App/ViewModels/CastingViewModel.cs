@@ -360,6 +360,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             if (_readinessText == value) return;
             _readinessText = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ReadinessText)));
+            Announce(value);
         }
     }
 

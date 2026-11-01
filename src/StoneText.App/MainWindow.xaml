@@ -426,8 +426,16 @@
         <!-- The bottom line: only what the active screen does not already show, plus provider
              availability, catalog and warm-up progress, and the latest failure's screen. -->
         <Border Grid.Row="1" BorderBrush="#FFC8C8C8" BorderThickness="0,1,0,0" Padding="8,4">
-            <TextBlock Text="{Binding BottomStatusText}" TextWrapping="Wrap"
-                       AutomationProperties.AutomationId="BottomStatusLine" />
+            <Grid>
+                <TextBlock Text="{Binding BottomStatusText}" TextWrapping="Wrap"
+                           AutomationProperties.AutomationId="BottomStatusLine" />
+                <!-- The window's one live region: the Casting screen's announcement sentence is
+                     set as this element's name and the element raises the live-region event, so a
+                     screen reader hears each announcement once. -->
+                <TextBlock x:Name="CastingLiveRegion" Height="0" Width="0"
+                           AutomationProperties.LiveSetting="Polite"
+                           AutomationProperties.AutomationId="CastingLiveRegion" />
+            </Grid>
         </Border>
     </Grid>
 </Window>

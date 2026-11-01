@@ -14,6 +14,19 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     // rather than replaying one the provider's current catalog no longer describes.
     private readonly Dictionary<string, string> _catalogRevisions = new(StringComparer.Ordinal);
 
+    // The voices the last sync observed. A sync announces only a transition into one of them, so
+    // the repeated state notifications of one preview stay silent.
+    private VoiceReference? _lastPreparing;
+    private VoiceReference? _lastPlaying;
+
+    /// <summary>
+    /// The screen's one live-region sentence: what the window's single live element speaks. It is
+    /// empty until the screen announces something, and each announcement publishes the sentence
+    /// again even when the text did not change, so the window's live-region event is what the user
+    /// hears, not the difference between two sentences.
+    /// </summary>
+    public string LiveAnnouncementText { get; private set; } = "";
+
     /// <summary>The voice whose preview is being synthesized, shown as Preparing; null when none is.</summary>
     public VoiceReference? PreparingVoice => _audition.Preparing;
 
@@ -37,14 +50,45 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     private void SyncPreviewState()
     {
+        // Both voices are read once, so the rows and the announcement describe the same state
+        // even while the audition's background synthesis moves it.
+        VoiceReference? preparing = _audition.Preparing;
+        VoiceReference? playing = _audition.Playing;
+        VoiceReference? previousPreparing = _lastPreparing;
+        VoiceReference? previousPlaying = _lastPlaying;
+        _lastPreparing = preparing;
+        _lastPlaying = playing;
         foreach (CastingRowViewModel row in Rows)
         {
-            row.IsPreparing = _audition.IsPreparing(row.Reference);
-            row.IsPlaying = _audition.Playing == row.Reference;
+            row.IsPreparing = preparing == row.Reference;
+            row.IsPlaying = playing == row.Reference;
         }
         CommandManager.InvalidateRequerySuggested();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreparingVoice)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PlayingVoice)));
+        // Preparing is checked first so the synthesis start is spoken before the ready line. A miss
+        // clears Preparing and sets Playing in one state change, so that change announces ready
+        // alone; a stop moves both to null and announces nothing, because no state is left to speak.
+        if (preparing is not null && preparing != previousPreparing)
+            Announce($"Preparing voice {preparing.VoiceId}.");
+        else if (playing is not null && playing != previousPlaying)
+            Announce($"Voice ready: {playing.VoiceId}.");
+    }
+
+    /// <summary>
+    /// Publishes one live-region sentence through <see cref="LiveAnnouncementText"/>, so the window
+    /// raises one live-region event per real state transition. An empty message has nothing to say
+    /// and raises nothing. A message equal to the current one is still published, because the event
+    /// is what the user hears and a repeated voice can be a new event. The no-duplicate rule lives
+    /// in the callers: the readiness equality gate and the remembered preparing and playing voices
+    /// announce only a transition.
+    /// </summary>
+    private void Announce(string message)
+    {
+        if (message.Length == 0)
+            return;
+        LiveAnnouncementText = message;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(LiveAnnouncementText)));
     }
 
     /// <summary>

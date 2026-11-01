@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Microsoft.Win32;
@@ -27,6 +29,7 @@ public partial class MainWindow : Window
         _workflow = workflow;
         _model = new MainWindowViewModel(workflow, providers, action => Dispatcher.Invoke(action));
         _model.PickEpubPath = PickEpubPath;
+        _model.Casting.PropertyChanged += OnCastingPropertyChanged;
         // Every failure is a non-modal line on its owning screen; the window subscribes to none of
         // them, so no message box can open over the window.
         // The one automatic catalog read, after the provider availability check the registry
@@ -110,6 +113,7 @@ public partial class MainWindow : Window
         // outlives the window.
         if (!_model.IsAnalyzing)
         {
+            _model.Casting.PropertyChanged -= OnCastingPropertyChanged;
             SavePlacement();
             return;
         }
@@ -136,6 +140,24 @@ public partial class MainWindow : Window
     {
         _workflow.AnalysisSettled -= OnAnalysisSettledForClose;
         Dispatcher.BeginInvoke(Close);
+    }
+
+    /// <summary>
+    /// Speaks the Casting screen's one announcement through the window's one live region: the
+    /// sentence becomes the region's name, then the region raises the live-region event. The screen
+    /// publishes one sentence per real state transition and never an empty one.
+    /// </summary>
+    private void OnCastingPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName != nameof(CastingViewModel.LiveAnnouncementText))
+            return;
+        string text = _model.Casting.LiveAnnouncementText;
+        if (text.Length == 0)
+            return;
+        AutomationProperties.SetName(CastingLiveRegion, text);
+        AutomationPeer? peer = UIElementAutomationPeer.FromElement(CastingLiveRegion)
+            ?? UIElementAutomationPeer.CreatePeerForElement(CastingLiveRegion);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
     /// <summary>
