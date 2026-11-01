@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Microsoft.Win32;
+using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
@@ -12,6 +13,7 @@ namespace StoneText.App;
 public partial class MainWindow : Window
 {
     private readonly BookWorkflow _workflow;
+    private readonly WindowPlacementStore _placement;
     private readonly MainWindowViewModel _model;
     private bool _drainingConversionForClose;
     private bool _drainingAnalysisForClose;
@@ -19,6 +21,8 @@ public partial class MainWindow : Window
     public MainWindow(BookWorkflow workflow, TtsProviderRegistry providers)
     {
         InitializeComponent();
+        _placement = new WindowPlacementStore(workflow.DataRoot);
+        RestorePlacement();
         Title = $"StoneText {typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown"}";
         _workflow = workflow;
         _model = new MainWindowViewModel(workflow, providers, action => Dispatcher.Invoke(action));
@@ -29,6 +33,49 @@ public partial class MainWindow : Window
         // already made at startup, so warm-up fills the cache while the user imports and analyzes.
         Loaded += (_, _) => _model.Start();
         DataContext = _model;
+    }
+
+    /// <summary>
+    /// Restores the saved normal rectangle clamped onto the virtual screen, and the maximized
+    /// state only while that normal rectangle is still wholly on screen. With no readable saved
+    /// placement the XAML's centered default stands, and a failed restore never blocks startup.
+    /// </summary>
+    private void RestorePlacement()
+    {
+        try
+        {
+            var screen = new ScreenBounds(
+                SystemParameters.VirtualScreenLeft,
+                SystemParameters.VirtualScreenTop,
+                SystemParameters.VirtualScreenWidth,
+                SystemParameters.VirtualScreenHeight);
+            WindowPlacement? saved = _placement.Load();
+            if (saved is null)
+                return;
+
+            WindowPlacement placement = WindowPlacementRules.Clamp(saved, screen);
+            WindowStartupLocation = WindowStartupLocation.Manual;
+            Left = placement.Left;
+            Top = placement.Top;
+            Width = placement.Width;
+            Height = placement.Height;
+            if (saved.Maximized && WindowPlacementRules.NormalRectangleIsOnScreen(saved, screen))
+                WindowState = WindowState.Maximized;
+        }
+        catch (Exception)
+        {
+            // Placement is cosmetic: whatever the window geometry API throws, startup continues.
+        }
+    }
+
+    /// <summary>The normal rectangle is what a maximized or minimized window returns to, so it is what gets saved.</summary>
+    private void SavePlacement()
+    {
+        Rect bounds = RestoreBounds;
+        bool maximized = WindowState == WindowState.Maximized;
+        _placement.Save(bounds.IsEmpty
+            ? new WindowPlacement(Left, Top, ActualWidth, ActualHeight, maximized)
+            : new WindowPlacement(bounds.Left, bounds.Top, bounds.Width, bounds.Height, maximized));
     }
 
     /// <summary>
@@ -62,7 +109,10 @@ public partial class MainWindow : Window
         // Closing for real: the warm-up and any preview are stopped above, so nothing app-owned
         // outlives the window.
         if (!_model.IsAnalyzing)
+        {
+            SavePlacement();
             return;
+        }
 
         // A second close during the drain is canceled too: the window may only close once the
         // analysis has fully settled, whatever the user clicks while the worker is running.

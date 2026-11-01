@@ -6,6 +6,8 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>StoneText.App</RootNamespace>
     <AssemblyName>StoneText</AssemblyName>
+    <!-- Application.ThemeMode is the pinned Fluent Light switch and is still experimental (ADR-0017). -->
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
