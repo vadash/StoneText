@@ -193,6 +193,7 @@
                                                           VerticalAlignment="Center" Margin="0,0,6,0"
                                                           AutomationProperties.AutomationId="ReviewRowSelect" />
                                                 <TextBox Text="{Binding ProposedName, UpdateSourceTrigger=PropertyChanged}"
+                                                         IsEnabled="{Binding DataContext.CanEditReview, RelativeSource={RelativeSource AncestorType=Window}}"
                                                          Width="200" VerticalAlignment="Center"
                                                          AutomationProperties.AutomationId="ReviewRowName" />
                                             </StackPanel>

@@ -73,7 +73,11 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
 
     public bool IsCharacter => Role.Kind == CastRoleKind.Character;
 
-    public bool IsPreferenceEditable => IsCharacter;
+    /// <summary>
+    /// True while the preference editor applies and may be used: character roles only, and never
+    /// once the cast is frozen, which is the same gate the Assign and Reset commands read.
+    /// </summary>
+    public bool IsPreferenceEditable => IsCharacter && _canAssign();
 
     /// <summary>True on the first character row, which visually separates the ranked characters
     /// from the narrator and unknown speaker above them.</summary>

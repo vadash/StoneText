@@ -170,9 +170,10 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <summary>
     /// Review edits operate on the live analysis: they gate during import and analysis work,
     /// whenever no successful result is committed (unanalysed, cancelled, failed, or after a
-    /// fresh import cleared the review), and once a conversion holds the book.
+    /// fresh import cleared the review), and once a conversion holds the book. The review rows
+    /// bind it, so the rename boxes read only exactly while the commands refuse.
     /// </summary>
-    private bool CanEditReview
+    public bool CanEditReview
     {
         get
         {

@@ -99,7 +99,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             if (Casting.WarmupProgressText.Length > 0)
                 segments.Add(Casting.WarmupProgressText);
             if (_latestFailureMessage.Length > 0 && _latestFailureScreen != ActiveScreen)
-                segments.Add($"Latest failure on {ScreenName(_latestFailureScreen)}.");
+                segments.Add($"Latest failure on {ScreenName(_latestFailureScreen)}: {_latestFailureMessage}");
             return string.Join("  ", segments.Distinct(StringComparer.Ordinal));
         }
     }

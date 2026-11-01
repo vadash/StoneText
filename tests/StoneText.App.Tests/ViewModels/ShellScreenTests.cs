@@ -1,3 +1,4 @@
+using StoneText.App.Analysis;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Conversion;
 using StoneText.App.Tests.Fixtures;
@@ -40,27 +41,66 @@ public sealed class ShellScreenTests
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var provider = new ScriptedProvider(
-            ReadyWorkflow.Catalog(),
-            (request, settings, cancellation) =>
-            {
-                entered.TrySetResult();
-                release.Task.Wait(CancellationToken.None);
-                cancellation.ThrowIfCancellationRequested();
-                return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
-                    request, settings, cancellation);
-            },
-            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        var provider = GatedProvider(entered, release);
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, requestedConcurrency: 1);
         var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline);
-        return new GatedConversion(ready, model, entered, release);
+        return new GatedConversion(ready.Workflow, model, entered, release);
     }
+
+    /// <summary>
+    /// The same gated book, except the window opens on an imported but unanalyzed workflow, so the
+    /// model runs the analysis itself: the review rows exist exactly as they do for a user who
+    /// analyses before Start, and the lock can be checked against live rows.
+    /// </summary>
+    private static GatedConversion GatedModelAnalyzedByModel(string caseDirectory)
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var provider = GatedProvider(entered, release);
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        AnalysisResult? canned = null;
+        var workflow = new BookWorkflow(
+            dataRoot,
+            () => ReadyWorkflow.ConversionId,
+            (_, _, _) => canned!,
+            new TtsProviderRegistry([provider, ScriptedProviderDescriptions.OfflineCastingProvider()]),
+            outputPolicy: null,
+            requestedConcurrency: 1,
+            identitySource: null,
+            exportConcurrency: 4,
+            exportEncoderFactory: () => new ScriptedOpusEncoder());
+        string epub = EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", ReadyBook.ChapterOne)
+            .AddChapter("Text/ch02.xhtml", ReadyBook.ChapterTwo)
+            .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
+            .Build(caseDirectory, "ready.epub");
+        workflow.Import(epub);
+        canned = ReadyBook.AnalysisForChapters(workflow.ReadSnapshot().Import!.Chapters);
+        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline);
+        return new GatedConversion(workflow, model, entered, release);
+    }
+
+    /// <summary>Synthesizes only once the test releases it, after the run has entered synthesis.</summary>
+    private static ScriptedProvider GatedProvider(
+        TaskCompletionSource entered,
+        TaskCompletionSource release) => new(
+        ReadyWorkflow.Catalog(),
+        (request, settings, cancellation) =>
+        {
+            entered.TrySetResult();
+            release.Task.Wait(CancellationToken.None);
+            cancellation.ThrowIfCancellationRequested();
+            return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(
+                request, settings, cancellation);
+        },
+        ScriptedProviderDescriptions.EdgeWithConcurrency(1));
 
     /// <summary>Cancels the gated run and waits for the workflow's own settlement.</summary>
     private static async Task CancelAndSettleAsync(GatedConversion gated)
     {
         var settled = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        gated.Ready.Workflow.ConversionSettled += () => settled.TrySetResult();
+        gated.Workflow.ConversionSettled += () => settled.TrySetResult();
         gated.Model.CancelConversionCommand.Execute(null);
         gated.Release.TrySetResult();
         await settled.Task.WaitAsync(Wait);
@@ -164,16 +204,17 @@ public sealed class ShellScreenTests
         Assert.Equal(AppScreen.Book, model.ActiveScreen);
         Assert.True(model.HasBookFailure);
         Assert.Contains("Providers:", model.BottomStatusText);
-        Assert.DoesNotContain("Latest failure on Book.", model.BottomStatusText);
+        Assert.DoesNotContain("Latest failure on Book", model.BottomStatusText);
 
         model.ShowReviewCommand.Execute(null);
 
-        Assert.Contains("Latest failure on Book.", model.BottomStatusText);
+        Assert.Contains("Latest failure on Book: Drop an EPUB file; other files cannot be imported.", model.BottomStatusText);
         Assert.Contains("Providers:", model.BottomStatusText);
 
         model.ShowBookCommand.Execute(null);
 
-        Assert.DoesNotContain("Latest failure on Book.", model.BottomStatusText);
+        Assert.DoesNotContain("Latest failure on Book", model.BottomStatusText);
+        Assert.DoesNotContain("Drop an EPUB file; other files cannot be imported.", model.BottomStatusText);
     }
 
     [Fact]
@@ -214,7 +255,19 @@ public sealed class ShellScreenTests
     [Fact]
     public async Task A_written_checkpoint_locks_the_rail_while_the_data_stays_readable()
     {
-        GatedConversion gated = GatedModel(WorkPaths.NewCaseDirectory("shell-locked"));
+        GatedConversion gated = GatedModelAnalyzedByModel(WorkPaths.NewCaseDirectory("shell-locked"));
+        // The window's own order: import, analyze, cast, then Start. The review rows only exist
+        // because the model's analysis filled them, so the lock is checked against live rows.
+        await gated.Model.AnalyzeAsync();
+        gated.Workflow.RefreshCatalog(CancellationToken.None);
+        ReadyWorkflow.AssignEveryRole(gated.Workflow);
+        string[] reviewNames = [.. gated.Model.ReviewRows.Select(row => row.ProposedName)];
+        int roleRowCount = gated.Model.Casting.RoleRows.Count;
+        Assert.NotEmpty(reviewNames);
+        Assert.NotEmpty(gated.Model.Casting.RoleRows);
+        Assert.True(gated.Model.CanEditReview);
+        Assert.True(gated.Model.StartConversionCommand.CanExecute(null));
+
         gated.Model.StartConversionCommand.Execute(null);
         await gated.Entered.Task.WaitAsync(Wait);
         try
@@ -222,14 +275,21 @@ public sealed class ShellScreenTests
             Assert.True(gated.Model.HasBookLock);
             Assert.False(string.IsNullOrWhiteSpace(gated.Model.BookLockReason));
             Assert.False(gated.Model.Casting.IsEditable);
+            Assert.False(gated.Model.CanEditReview);
 
-            BookSnapshot book = gated.Ready.Workflow.ReadSnapshot();
+            BookSnapshot book = gated.Workflow.ReadSnapshot();
             Assert.NotNull(book.Import);
             Assert.NotNull(book.Analysis);
             Assert.NotEmpty(book.Chapters);
             Assert.NotEmpty(book.Analysis.Characters);
             Assert.NotEmpty(book.Cast.RoleStates);
             Assert.Equal(book.Cast.Roles.Count, gated.Model.Casting.RoleRows.Count);
+            Assert.Equal(roleRowCount, gated.Model.Casting.RoleRows.Count);
+            Assert.Equal(reviewNames, gated.Model.ReviewRows.Select(row => row.ProposedName));
+            CastRoleRowViewModel[] characters = [.. gated.Model.Casting.RoleRows.Where(row => row.IsCharacter)];
+            Assert.NotEmpty(characters);
+            Assert.All(characters, row => Assert.False(row.IsPreferenceEditable));
+            Assert.All(characters, row => Assert.False(row.IsPreferenceResettable));
         }
         finally
         {
@@ -238,7 +298,7 @@ public sealed class ShellScreenTests
     }
 
     private sealed record GatedConversion(
-        ReadyWorkflow Ready,
+        BookWorkflow Workflow,
         MainWindowViewModel Model,
         TaskCompletionSource Entered,
         TaskCompletionSource Release);

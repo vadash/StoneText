@@ -256,6 +256,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         AnalysisPercent = 0;
         AnalysisStage = "starting worker";
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsAnalyzing)));
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditReview)));
         CommandManager.InvalidateRequerySuggested();
         try
         {
@@ -313,6 +314,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 // The run settled in Dispose; publish the flight change to the bindings and
                 // requery the gates it moved.
                 PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsAnalyzing)));
+                PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditReview)));
                 CommandManager.InvalidateRequerySuggested();
             });
         }
