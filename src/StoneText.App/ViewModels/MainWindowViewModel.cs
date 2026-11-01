@@ -35,6 +35,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 () => new WinmmWaveOutDevice()));
         ImportCommand = new RelayCommand(
             () => _ = ImportAsync(), () => !_importing && CanImport);
+        ReplaceCommand = new RelayCommand(() => _ = ReplaceAsync(), () => IsReplaceStaged && CanImport);
+        DismissReplaceCommand = new RelayCommand(DismissReplace, () => IsReplaceStaged);
         AnalyzeCommand = new RelayCommand(() => _ = AnalyzeAsync(), () => CanAnalyze);
         CancelAnalysisCommand = new RelayCommand(() => _workflow.CancelAnalysis(), () => IsAnalyzing);
         RenameCommand = new RelayCommand(RenameSelected, parameter => CanEditReview && SelectedRows(parameter).Count() == 1);
@@ -127,6 +129,17 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         return null;
     }
 
+    /// <summary>Whether any cast role holds a voice, which is what a replacement clears.</summary>
+    internal static bool HasCast(BookSnapshot book) =>
+        book.Cast.RoleStates.Any(state => state.Assignment is not null);
+
+    /// <summary>
+    /// Whether an import request must stage the Replace bar instead of importing now: the live
+    /// book already carries analysis or a cast, which a fresh import would clear.
+    /// </summary>
+    internal static bool ImportStagesReplace(BookSnapshot book) =>
+        book.HasImport && (book.Analysis is not null || HasCast(book));
+
     private bool CanAnalyze
     {
         get
@@ -157,6 +170,12 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public ObservableCollection<CharacterReviewRowViewModel> ReviewRows { get; } = [];
 
     public ICommand ImportCommand { get; }
+
+    /// <summary>Runs the staged import; enabled only while the Replace bar stands and the gate is open.</summary>
+    public ICommand ReplaceCommand { get; }
+
+    /// <summary>Drops the Replace bar and keeps the live book and any failure line.</summary>
+    public ICommand DismissReplaceCommand { get; }
 
     public ICommand AnalyzeCommand { get; }
 

@@ -95,7 +95,8 @@ internal sealed class ReadyWorkflow
         Func<CastRole, string>? voiceIds = null,
         Func<IReadOnlyList<Chapter>, AnalysisResult>? analysisFactory = null,
         IOpusPartEncoder? encoder = null,
-        int exportConcurrency = 4)
+        int exportConcurrency = 4,
+        Func<string>? conversionIdSource = null)
     {
         IOpusPartEncoder shared = encoder ?? new ScriptedOpusEncoder();
         string dataRoot = Path.Combine(caseDirectory, "data");
@@ -107,7 +108,7 @@ internal sealed class ReadyWorkflow
         var registry = new TtsProviderRegistry(WithOfflineFallback([provider, .. extraProviders ?? []]));
         var workflow = new BookWorkflow(
             dataRoot,
-            () => ConversionId,
+            conversionIdSource ?? (() => ConversionId),
             (_, _, _) =>
             {
                 analyzeRan?.Invoke();

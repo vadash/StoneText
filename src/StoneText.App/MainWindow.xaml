@@ -20,6 +20,21 @@
         <TextBlock DockPanel.Dock="Top" Text="{Binding ImportFailureText}" TextWrapping="Wrap" Margin="8,0,8,8"
                    Visibility="{Binding HasImportFailure, Converter={StaticResource BoolToVisibility}}"
                    AutomationProperties.AutomationId="ImportFailure" />
+        <!-- The Replace bar: an import request against a book that already holds analysis or a
+             cast waits here instead of clearing that work. In the window, never a dialog. Its
+             AutomationIds sit on the peer-bearing line and buttons, because plain panels have no
+             UIA peer. -->
+        <StackPanel DockPanel.Dock="Top" Margin="8,0,8,8"
+                    Visibility="{Binding IsReplaceStaged, Converter={StaticResource BoolToVisibility}}">
+            <TextBlock Text="{Binding ReplaceBarText}" TextWrapping="Wrap" Margin="0,0,0,4"
+                       AutomationProperties.AutomationId="ReplaceBarText" />
+            <StackPanel Orientation="Horizontal">
+                <Button Content="Replace" AutomationProperties.AutomationId="ReplaceButton"
+                        Command="{Binding ReplaceCommand}" Padding="16,4" />
+                <Button Content="Not now" AutomationProperties.AutomationId="ReplaceDismissButton"
+                        Command="{Binding DismissReplaceCommand}" Padding="16,4" Margin="16,0,0,0" />
+            </StackPanel>
+        </StackPanel>
         <!-- Conversion controls: start is separate from Randomize. An interrupted conversion is
              offered explicitly at launch; Resume and Discard are the only ways out of that lock. -->
         <StackPanel DockPanel.Dock="Top" Margin="8,0,8,8">

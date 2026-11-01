@@ -70,6 +70,76 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <summary>Whether the Book failure line shows.</summary>
     public bool HasImportFailure => _importFailureText.Length > 0;
 
+    private string? _stagedImportPath;
+
+    /// <summary>
+    /// True while the Replace bar names a staged EPUB: an import request against a book that
+    /// already holds analysis or a cast waits for Replace instead of clearing that work.
+    /// </summary>
+    public bool IsReplaceStaged => _stagedImportPath is not null;
+
+    private string _replaceBarText = "";
+
+    /// <summary>
+    /// The bar's one line, naming the live book and the staged file. Empty while nothing is staged.
+    /// </summary>
+    public string ReplaceBarText
+    {
+        get => _replaceBarText;
+        private set
+        {
+            if (_replaceBarText == value) return;
+            _replaceBarText = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ReplaceBarText)));
+        }
+    }
+
+    /// <summary>
+    /// Stages the bar for the requested path and leaves the book untouched. A request while the
+    /// bar stands replaces the staged path and its name, so the last request is the one Replace runs.
+    /// </summary>
+    private void StageReplace(BookSnapshot book, string path)
+    {
+        string liveName = book.Import?.OriginalFileName ?? "";
+        string stagedName = Path.GetFileName(path);
+        _stagedImportPath = path;
+        ReplaceBarText = $"Replace \"{liveName}\" with \"{stagedName}\"? "
+            + $"Replacing clears the analysis and cast of \"{liveName}\".";
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsReplaceStaged)));
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    /// <summary>Drops the bar and keeps the live book and any failure line exactly as they stand.</summary>
+    private void DismissReplace()
+    {
+        if (_stagedImportPath is null)
+            return;
+        _stagedImportPath = null;
+        ReplaceBarText = "";
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsReplaceStaged)));
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    /// <summary>
+    /// Runs the staged import, the one path that clears the bar's work. The gate is re-checked
+    /// against the book as it stands now: a gate that closed since staging is refused on the
+    /// failure line and the bar stays. The bar clears only when the import succeeded, which is an
+    /// empty failure line after the attempt.
+    /// </summary>
+    internal async Task ReplaceAsync()
+    {
+        if (_stagedImportPath is not { } path)
+            return;
+        if (ImportRefusalFor(_workflow.ReadSnapshot(), _importing) is { } refusal)
+        {
+            ImportFailureText = refusal;
+            return;
+        }
+        await ImportPathAsync(path).ConfigureAwait(true);
+        if (!HasImportFailure)
+            DismissReplace();
+    }
+
     public async Task ImportAsync()
     {
         if (_importing || PickEpubPath is null)
@@ -80,15 +150,24 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <summary>
     /// The one import entry for the Import button and for a dropped file. A null path is a
     /// cancelled picker and changes nothing. Otherwise the gate is re-checked here so a refused
-    /// request says which fact held and leaves the book untouched.
+    /// request says which fact held and leaves the book untouched. The staging decision also lives
+    /// here, because both entries arrive at this one method: a book that already holds analysis or
+    /// a cast stages the Replace bar instead of importing, so neither entry can clear work the
+    /// other would keep.
     /// </summary>
     public async Task RequestImportAsync(string? path)
     {
         if (path is null)
             return;
-        if (ImportRefusalFor(_workflow.ReadSnapshot(), _importing) is { } refusal)
+        BookSnapshot book = _workflow.ReadSnapshot();
+        if (ImportRefusalFor(book, _importing) is { } refusal)
         {
             ImportFailureText = refusal;
+            return;
+        }
+        if (ImportStagesReplace(book))
+        {
+            StageReplace(book, path);
             return;
         }
         await ImportPathAsync(path).ConfigureAwait(true);
