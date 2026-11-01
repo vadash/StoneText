@@ -119,6 +119,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 CatalogProblemText = string.Join(Environment.NewLine, read.ProviderProblems);
                 if (read.Catalog is null)
                 {
+                    // The newest read filled nothing, so it also clears what opening Casting would
+                    // warm from.
+                    RecordCatalogRead(read);
                     RefreshFailed?.Invoke(
                         $"The voice catalog could not be retrieved: {string.Join(Environment.NewLine, read.ProviderProblems)}");
                     return;

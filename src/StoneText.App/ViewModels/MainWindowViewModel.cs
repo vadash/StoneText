@@ -96,10 +96,17 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     /// <summary>
     /// The window has loaded: run the one automatic catalog read, after the provider availability
-    /// check, so the background warm-up fills the preview cache while the user works. The read's
-    /// own failures are reported by the screen and never stop the window from opening.
+    /// check, and then run the Casting screen's open trigger, so the background warm-up fills the
+    /// preview cache while the user works. The read's own failures are reported by the screen and
+    /// never stop the window from opening or the open trigger from running.
     /// </summary>
-    public void Start() => _ = Casting.StartupRefreshAsync();
+    public void Start() => _ = StartAsync();
+
+    private async Task StartAsync()
+    {
+        await Casting.StartupRefreshAsync().ConfigureAwait(true);
+        Casting.NotifyCastingOpened();
+    }
 
     /// <summary>
     /// One analysis attempt per conversion: the command runs only with a live import that has

@@ -6,7 +6,7 @@ using StoneText.App.Workflow;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// The screen's background warm-up: the last completed catalog read, the pass it starts, and the
+/// The screen's background warm-up: the newest completed catalog read, the pass it starts, and the
 /// status the screen shows while that pass fills the preview cache. Warm-up is derived work on
 /// derived data, so it never changes casting state and never touches a conversion; it starts
 /// after the startup catalog refresh, after every later refresh, and when the Casting screen
@@ -18,9 +18,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private readonly PreviewWorkPriority _priority;
     private readonly PreviewWarmup _warmup;
 
-    // The last read that returned a catalog, with the providers it came from and their
-    // revisions. Opening Casting warms from this, so the pass covers exactly the catalog and
-    // keys the picker is showing rather than whatever a later failed read left behind.
+    // The newest read that returned a catalog, with the providers whose latest read succeeded and
+    // their revisions. Opening Casting warms from this, so the pass covers exactly the catalog and
+    // keys the picker is showing and never the providers a read that filled nothing named.
     private WarmupSource? _warmupSource;
 
     /// <summary>True while the background pass owns the preview cache.</summary>
@@ -43,8 +43,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     public void StopWarmup() => _warmup.Stop();
 
     /// <summary>
-    /// Starts a pass from the last completed read, for the hook a screen switch calls when
-    /// Casting opens. A pass already running absorbs the request instead of duplicating work.
+    /// Starts a pass from the newest completed read, for the hook a screen switch calls when
+    /// Casting opens. A pass already running absorbs the request instead of duplicating work, and
+    /// a newest read with no eligible provider starts nothing.
     /// </summary>
     public void NotifyCastingOpened()
     {
@@ -72,14 +73,18 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Remembers the read warm-up works from and starts its pass. Only a read that returned a
-    /// catalog replaces the source: a read with no catalog at all leaves the previous pass's
-    /// source in place, because there is nothing new to warm.
+    /// Remembers the newest read and starts its pass when the read returned a catalog. A read with
+    /// no catalog clears the source, because nothing in it is eligible for warm-up; every other
+    /// read replaces the source even when no provider succeeded, so opening Casting afterwards
+    /// warms nothing instead of the providers an earlier read named.
     /// </summary>
     private void RecordCatalogRead(CatalogRead read)
     {
         if (read.Catalog is null)
+        {
+            _warmupSource = null;
             return;
+        }
         var source = new WarmupSource(read.Catalog, read.SucceededProviders, read.ProviderRevisions);
         _warmupSource = source;
         StartWarmup(source);

@@ -12,7 +12,8 @@ namespace StoneText.App.Tests.Previews;
 /// The startup catalog read and the warm-up it starts, at the Casting screen's own seam over a
 /// scripted provider and a real workflow: the read needs no imported book, fills the derived
 /// preview cache, a later refresh after an import warms again, and opening Casting refills a
-/// deliberately deleted entry from the last completed read.
+/// deliberately deleted entry from the newest completed read, or warms nothing when that read
+/// filled nothing.
 /// </summary>
 public sealed class PreviewStartupTests
 {
@@ -99,6 +100,62 @@ public sealed class PreviewStartupTests
     }
 
     [Fact]
+    public async Task Opening_casting_after_a_refresh_where_every_provider_failed_warms_nothing()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("failed-refresh-warmup");
+        ScriptedProvider warm = Provider(Aria, Ryan);
+        var provider = new SwitchingProvider(
+            ScriptedProviderDescriptions.Edge,
+            warm,
+            new FailingCatalogProvider(),
+            warm);
+        BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
+        var casting = new CastingViewModel(
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+
+        await casting.StartupRefreshAsync();
+        await casting.WaitForWarmupAsync();
+
+        Assert.Equal(2, warm.Requests.Count);
+        Assert.NotNull(workflow.ReadSnapshot().Catalog);
+        string missing = Directory.GetFiles(ProviderFolder(workflow.DataRoot, "edge"))[0];
+        File.Delete(missing);
+
+        // The import clears the workflow's catalog, and the next read fails for every provider, so
+        // the newest read returned no catalog at all: nothing is eligible for warm-up, and opening
+        // Casting must not fall back to the providers the earlier read named.
+        workflow.Import(EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
+            .Build(caseDirectory, "startup.epub"));
+
+        await casting.RefreshAsync();
+        await casting.WaitForWarmupAsync();
+        casting.NotifyCastingOpened();
+        await casting.WaitForWarmupAsync();
+
+        Assert.Null(workflow.ReadSnapshot().Catalog);
+        Assert.Equal(2, warm.Requests.Count);
+        Assert.False(File.Exists(missing));
+
+        // The next read succeeds, so the newest read names the provider again, and an entry
+        // deleted after that read comes back on the open trigger.
+        await casting.RefreshAsync();
+        await casting.WaitForWarmupAsync();
+        Assert.Equal(3, warm.Requests.Count);
+        Assert.True(File.Exists(missing));
+
+        string other = Directory.GetFiles(ProviderFolder(workflow.DataRoot, "edge"))
+            .Single(path => !string.Equals(path, missing, StringComparison.Ordinal));
+        File.Delete(other);
+
+        casting.NotifyCastingOpened();
+        await casting.WaitForWarmupAsync();
+
+        Assert.Equal(4, warm.Requests.Count);
+        Assert.Equal(2, EntryFiles(workflow.DataRoot, "edge"));
+    }
+
+    [Fact]
     public async Task A_startup_read_that_cannot_run_starts_no_warmup_and_never_throws()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("startup-unavailable");
@@ -157,5 +214,24 @@ public sealed class PreviewStartupTests
     {
         string folder = ProviderFolder(dataRoot, providerId);
         return Directory.Exists(folder) ? Directory.GetFiles(folder).Length : 0;
+    }
+
+    /// <summary>
+    /// Returns each step's catalog in order and keeps repeating the last one, so a test scripts a
+    /// successful read, a failed one, and a successful one without polling call counts. Every
+    /// synthesis goes to the first step, which is the one that writes the recording.
+    /// </summary>
+    private sealed class SwitchingProvider(TtsProviderDescription description, params ITtsProvider[] steps) : ITtsProvider
+    {
+        private int _step;
+
+        public TtsProviderDescription Describe() => description;
+
+        public TtsCatalogResult Catalog(CancellationToken cancellation) =>
+            steps[Math.Min(_step++, steps.Length - 1)].Catalog(cancellation);
+
+        public TtsSynthesisResult Synthesize(
+            TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation) =>
+            steps[0].Synthesize(request, settings, cancellation);
     }
 }
