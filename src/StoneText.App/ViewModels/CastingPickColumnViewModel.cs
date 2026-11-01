@@ -8,12 +8,15 @@ namespace StoneText.App.ViewModels;
 /// One provider-and-gender column of the voice picker: its title, the provider and gender it
 /// offers, its rows in display order, and the ground the whole column sits on. The ground is a
 /// colour rather than a flag because the view must show the provider without reading text, and a
-/// brush is the one shape a binding can use directly. Columns are rebuilt as a whole, so the rows
-/// are a fixed list.
+/// brush is the one shape a binding can use directly. Columns are built once per rebuild, so the
+/// rows are a fixed list. An unavailable provider keeps its two columns so the picker has one
+/// fixed shape: the column is disabled, carries no rows, and states the provider's own reason.
 /// </summary>
 internal sealed class CastingPickColumnViewModel(
     string provider,
     VoiceGender gender,
+    bool isAvailable,
+    string? unavailableReason,
     IReadOnlyList<CastingRowViewModel> rows)
 {
     // Light blue for Edge and light green for every other provider; both frozen, because one
@@ -32,6 +35,23 @@ internal sealed class CastingPickColumnViewModel(
 
     /// <summary>The column's ground: light blue for Edge, light green for every other provider.</summary>
     public Brush Ground { get; } = provider == EdgeProvider.ProviderId ? EdgeGround : OtherGround;
+
+    /// <summary>Whether the provider declared at startup that it can synthesize here.</summary>
+    public bool IsAvailable { get; } = isAvailable;
+
+    /// <summary>
+    /// Whether the view offers the column. An unavailable provider's columns stay in place, so the
+    /// picker keeps six slots, and are disabled rather than removed.
+    /// </summary>
+    public bool IsEnabled => IsAvailable;
+
+    /// <summary>
+    /// The user-visible reason an unavailable column is disabled, prefixed so the header can show
+    /// it as one line; empty when the provider is available.
+    /// </summary>
+    public string UnavailableReason { get; } = isAvailable
+        ? ""
+        : "Unavailable: " + (unavailableReason ?? "no reason given");
 
     public IReadOnlyList<CastingRowViewModel> Rows { get; } = rows;
 

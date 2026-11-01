@@ -188,9 +188,11 @@ public sealed class CastSnapshotRaceTests
         Assert.All(after.RoleStates, state => Assert.Null(state.Assignment));
         Assert.Equal(0, after.Round);
         Assert.Null(after.Catalog);
-        // The screen followed the same clear: the four fixed rows remain and hold no voice.
-        Assert.Equal(4, model.Casting.RoleRows.Count);
-        Assert.All(model.Casting.RoleRows, row => Assert.Equal("not chosen", row.AssignmentText));
+        // The screen followed the same clear: the completed book left no live import, so the role
+        // list shows its import prompt instead of the fixed rows.
+        Assert.Empty(model.Casting.RoleRows);
+        Assert.True(model.Casting.ShowRoleListPrompt);
+        Assert.Equal("Import a book to cast", model.Casting.RoleListPromptText);
     }
 
     /// <summary>

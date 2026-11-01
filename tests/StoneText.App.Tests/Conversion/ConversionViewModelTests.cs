@@ -381,14 +381,14 @@ public sealed partial class ConversionViewModelTests
         Assert.Equal(ConversionPhase.Completed, workflow.ReadSnapshot().Conversion.Phase);
         Assert.Equal(8, workflow.ReadSnapshot().Conversion.CompletedChunks);
         Assert.Equal(6, provider.Requests.Count);
-        // The finished book's surfaces are cleared with its working data: the chapter rows and the
-        // review are gone, and only the four fixed roles remain.
+        // The finished book's surfaces are cleared with its working data: the chapter rows, the
+        // review, and the cast roles are gone, so Casting shows its no-book prompt until the next
+        // import.
         Assert.Empty(model.Rows);
         Assert.Empty(model.ReviewRows);
-        Assert.Equal(
-            [CastRoleKind.Narrator, CastRoleKind.FallbackFemale, CastRoleKind.FallbackMale, CastRoleKind.UnknownSpeaker],
-            model.Casting.RoleRows.Select(row => row.Role.Kind).ToArray());
-        Assert.All(model.Casting.RoleRows, row => Assert.Null(row.Role.CharacterId));
+        Assert.Empty(model.Casting.RoleRows);
+        Assert.True(model.Casting.ShowRoleListPrompt);
+        Assert.Equal("Import a book to cast", model.Casting.RoleListPromptText);
         Assert.False(model.IsRecoveryOffered);
         Assert.False(model.IsBookLocked);
         Assert.Equal("", model.RecoveryNoticeText);

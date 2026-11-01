@@ -25,9 +25,11 @@ internal sealed class CastingRowViewModel(
 {
     private bool _isHeldByOther;
     private string? _refusalReason;
+    private bool _isSelectable;
     private bool _isCurrentChoice;
     private bool _isPreparing;
     private bool _isPlaying;
+    private string _filterNoteText = "";
 
     /// <summary>The provider-qualified identity; display names and labels are never identity.</summary>
     public VoiceReference Reference { get; } = reference;
@@ -57,11 +59,50 @@ internal sealed class CastingRowViewModel(
     public string ProblemText => problemReason ?? "";
 
     /// <summary>
-    /// Whether the assignment target may take this voice: the catalog still carries it and the
-    /// shared assignability answer has no refusal for it. A voice an ordinary role holds stays
-    /// selectable, because selecting it takes the voice from that role.
+    /// The user-visible reason the name filter kept this row although its name does not match, or
+    /// empty when the row matches or the filter is clear. A kept held voice names its holder, so
+    /// the row explains why it stays in a filtered column.
     /// </summary>
-    public bool IsSelectable => IsAvailable && RefusalReason is null;
+    public string FilterNoteText
+    {
+        get => _filterNoteText;
+        set
+        {
+            if (_filterNoteText == value) return;
+            _filterNoteText = value;
+            RaiseChanged(nameof(FilterNoteText));
+            RaiseChanged(nameof(DetailText));
+        }
+    }
+
+    /// <summary>
+    /// The row's second line: the accent, then the reason it cannot be used when one exists,
+    /// otherwise the reason the name filter kept it. Two lines carry the audible facts the name
+    /// alone never shows.
+    /// </summary>
+    public string DetailText => ProblemText.Length > 0
+        ? $"{AccentLabel} — {ProblemText}"
+        : FilterNoteText.Length > 0
+            ? $"{AccentLabel} — {FilterNoteText}"
+            : AccentLabel;
+
+    /// <summary>
+    /// Whether the assignment target may take this voice: the catalog still carries it, the
+    /// shared assignability answer has no refusal for it, and an active role exists to take it. A
+    /// voice an ordinary role holds stays selectable, because selecting it takes the voice from
+    /// that role. The screen owns the value, because audition rows without a role are never
+    /// selectable.
+    /// </summary>
+    public bool IsSelectable
+    {
+        get => _isSelectable;
+        set
+        {
+            if (_isSelectable == value) return;
+            _isSelectable = value;
+            RaiseChanged(nameof(IsSelectable));
+        }
+    }
 
     /// <summary>
     /// True when any other role holds this voice, whatever the provenance of that hold; the row
@@ -91,7 +132,6 @@ internal sealed class CastingRowViewModel(
             if (_refusalReason == value) return;
             _refusalReason = value;
             RaiseChanged(nameof(RefusalReason));
-            RaiseChanged(nameof(IsSelectable));
         }
     }
 

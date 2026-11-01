@@ -60,10 +60,9 @@ public sealed class VoicePickerColumnsTests
         casting.Rows.Single(row => row.VoiceId == voiceId);
 
     /// <summary>The columns the registry's captured descriptions imply: female then male, in
-    /// registry order, for available providers only.</summary>
+    /// registry order, for every provider whether or not it can run.</summary>
     private static (string Provider, VoiceGender Gender)[] DerivedColumns(TtsProviderRegistry providers) =>
         [.. providers.Descriptions
-            .Where(description => description.Available)
             .SelectMany(description => new (string, VoiceGender)[]
             {
                 (description.ProviderId, VoiceGender.Female),

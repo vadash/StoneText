@@ -11,8 +11,8 @@ namespace StoneText.App.Tests.OmniVoice;
 
 /// <summary>
 /// The casting picker offers OmniVoice from the registry like any other provider: two columns in
-/// registry order, female then male, on its own catalog ground; an unavailable provider
-/// contributes no column and no voice. The columns are derived from the registry's captured
+/// registry order, female then male, on its own catalog ground; an unavailable provider keeps its
+/// two disabled columns but no voice. The columns are derived from the registry's captured
 /// descriptions, so the test never restates a provider table of its own.
 /// </summary>
 [Collection("WorkerProcesses")]
@@ -37,10 +37,9 @@ public sealed class OmniVoicePickerTests
         omniVoice);
 
     /// <summary>The columns the registry's captured descriptions imply: female then male, in
-    /// registry order, for available providers only.</summary>
+    /// registry order, for every provider whether or not it can run.</summary>
     private static (string Provider, VoiceGender Gender)[] DerivedColumns(TtsProviderRegistry providers) =>
         [.. providers.Descriptions
-            .Where(description => description.Available)
             .SelectMany(description => new (string, VoiceGender)[]
             {
                 (description.ProviderId, VoiceGender.Female),
@@ -115,7 +114,17 @@ public sealed class OmniVoicePickerTests
         Assert.Equal(
             DerivedColumns(providers),
             casting.PickerColumns.Select(column => (column.Provider, column.Gender)));
-        Assert.DoesNotContain(casting.PickerColumns, column => column.Provider == "omnivoice");
+        // The unavailable provider keeps its two columns so the picker has one fixed shape, and
+        // both are disabled without offering a voice.
+        CastingPickColumnViewModel[] omniVoiceColumns =
+            [.. casting.PickerColumns.Where(column => column.Provider == "omnivoice")];
+        Assert.Equal(2, omniVoiceColumns.Length);
+        Assert.All(omniVoiceColumns, column =>
+        {
+            Assert.False(column.IsEnabled);
+            Assert.StartsWith("Unavailable: ", column.UnavailableReason, StringComparison.Ordinal);
+            Assert.Empty(column.Rows);
+        });
         Assert.DoesNotContain(casting.Rows, row => row.Reference.Provider == "omnivoice");
     }
 }

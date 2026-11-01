@@ -14,8 +14,11 @@ namespace StoneText.App.ViewModels;
 /// The role-centric casting screen over the workflow's cast state. Role rows read the
 /// workflow's roles, assignments, and readiness gate; every row carries the same assign action,
 /// which retargets the screen's one voice picker to that role. The picker carries one female and
-/// one male column per available provider, in registry order, each on the provider's ground,
-/// narrowed by the accent filter (US + UK on by default, unknown accents off until broadened). A
+/// one male column per provider, in registry order, each on the provider's ground, whether or not
+/// the provider can run; an unavailable provider's two columns stay disabled with its reason. The
+/// columns are narrowed by the accent filter (US + UK on by default, unknown accents off until
+/// broadened) and by the name filter, which matches the display name or the accent label. Without
+/// an import the role list prompts for one and the picker still offers the catalog for audition. A
 /// voice another role holds reads crossed out; selecting it takes the voice from that role, which
 /// the workflow performs by moving an automatic holder and leaving a manual holder visibly
 /// unassigned. A voice a fallback row holds is struck through and refused, because the two
@@ -72,6 +75,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private bool _isUsAccentEnabled = true;
     private bool _isUkAccentEnabled = true;
     private bool _isOtherAccentsEnabled;
+    private string _nameFilter = "";
     private bool _isReady;
     private string _readinessText = "";
     private string _randomizeCountText = "";
@@ -107,6 +111,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         RefreshCommand = new RelayCommand(
             () => _ = RefreshAsync(),
             () => !_refreshing && HasImport && IsEditable);
+        ClearNameFilterCommand = new RelayCommand(() => NameFilter = "", () => NameFilter.Length > 0);
         RandomizeCommand = new RelayCommand(RunRandomize, CanRandomize);
         RefreshRoles();
     }
@@ -118,8 +123,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     private bool CanRandomize() => _randomizeOffer is { Changes: true } && IsEditable;
 
-    private bool HasImport => _workflow.ReadSnapshot().HasImport;
-
     /// <summary>
     /// False once a conversion exists or is starting: the checkpoint froze the cast, so the
     /// screen refuses every change instead of surfacing the workflow's lock as an error.
@@ -130,9 +133,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     public ObservableCollection<CastRoleRowViewModel> RoleRows { get; } = [];
 
     /// <summary>
-    /// The voice columns: one female and one male column per available provider, in registry
-    /// order. Every column carries the voices of its provider and gender, the accent filter applied
-    /// to all of them.
+    /// The voice columns: one female and one male column per provider, in registry order. Every
+    /// column carries the voices of its provider and gender, with the accent and name filters
+    /// applied; an unavailable provider's columns stay in place, disabled and empty.
     /// </summary>
     public IReadOnlyList<CastingPickColumnViewModel> PickerColumns
     {

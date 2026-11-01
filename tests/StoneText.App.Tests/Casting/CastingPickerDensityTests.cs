@@ -1,0 +1,303 @@
+using StoneText.App.BookProcessing;
+using StoneText.App.Edge;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Casting;
+
+/// <summary>
+/// The picker's density at the ViewModel seam: six fixed slots, two per registry provider in
+/// registry order, with an unavailable provider's slots disabled in place; no-book audition rows
+/// without a role; and the name filter, which matches case-insensitively on the display name or
+/// the accent label, persists across role selection, and keeps the active role's own choice and
+/// every held voice visible with a reason.
+/// </summary>
+[Collection("WorkerProcesses")]
+public sealed class CastingPickerDensityTests
+{
+    private static BookWorkflow ImportedWorkflow(string caseDirectory, TtsProviderRegistry providers)
+    {
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = new BookWorkflow(
+            dataRoot, () => Guid.NewGuid().ToString("D"),
+            (_, _, _) => throw new InvalidOperationException("the density slice never runs the analysis"),
+            providers);
+        workflow.Import(EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
+            .Build(caseDirectory, "density.epub"));
+        return workflow;
+    }
+
+    private static BookWorkflow EmptyWorkflow(string caseDirectory, TtsProviderRegistry providers)
+    {
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        return new BookWorkflow(
+            dataRoot, () => Guid.NewGuid().ToString("D"),
+            (_, _, _) => throw new InvalidOperationException("the density slice never runs the analysis"),
+            providers);
+    }
+
+    private static CastingViewModel NewCasting(
+        BookWorkflow workflow, TtsProviderRegistry providers, IPreviewPlayer player) =>
+        new(workflow, providers, action => action(), player);
+
+    private static CastingRowViewModel Row(CastingViewModel casting, string voiceId) =>
+        casting.Rows.Single(row => row.VoiceId == voiceId);
+
+    private static void Retarget(CastingViewModel casting, CastRoleKind kind) =>
+        casting.SelectedRoleRow = casting.RoleRows.Single(row => row.Kind == kind);
+
+    private static TtsCatalogResult Catalog(
+        string provider, params (string VoiceId, string DisplayName, VoiceGender Gender, VoiceAccent Accent)[] voices) => new(
+        [.. voices.Select(voice => new VoiceCatalogRecord(
+            new VoiceReference(provider, voice.VoiceId),
+            BuiltIn: true,
+            voice.DisplayName,
+            Description: null,
+            voice.Gender,
+            voice.Accent,
+            SourceRevision: "fixture-catalog-1",
+            Available: true,
+            ProblemReason: null))],
+        "fixture-catalog-1",
+        DateTimeOffset.UnixEpoch);
+
+    private static TtsSynthesisResult WavReply(
+        TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+        File.WriteAllBytes(request.DestinationPath, []);
+        return new TtsSynthesisResult(
+            request.Voice, request.DestinationPath, ScriptedProviderDescriptions.WavFormat, 0.1);
+    }
+
+    private static ScriptedProvider ThreeVoiceProvider() => new(
+        Catalog(
+            ScriptedProviderDescriptions.WavProviderId,
+            ("alpha-voice", "Alpha", VoiceGender.Female, VoiceAccent.Us),
+            ("beta-voice", "Beta", VoiceGender.Male, VoiceAccent.Us),
+            ("gamma-voice", "Gamma", VoiceGender.Female, VoiceAccent.Uk)),
+        WavReply,
+        ScriptedProviderDescriptions.Wav);
+
+    [Fact]
+    public async Task The_picker_keeps_two_slots_per_provider_in_registry_order_when_one_cannot_run()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-density-slots");
+        const string reason = "The Edge worker interpreter is missing: worker/edge/python.exe";
+        var unavailableEdge = new ScriptedProvider(
+            Catalog(EdgeProvider.ProviderId),
+            (TtsSynthesisRequest _, TtsSynthesisSettings _, CancellationToken _) =>
+                throw new NotSupportedException("A density test never synthesizes here."),
+            ScriptedProviderDescriptions.Edge with { Available = false, AvailabilityReason = reason });
+        var offline = new ScriptedProvider(
+            Catalog(
+                ScriptedProviderDescriptions.WavProviderId,
+                ("phonon-female", "Phonon Female", VoiceGender.Female, VoiceAccent.Us),
+                ("phonon-male", "Phonon Male", VoiceGender.Male, VoiceAccent.Us)),
+            WavReply,
+            ScriptedProviderDescriptions.Wav);
+        var third = new ScriptedProvider(
+            Catalog(
+                "third",
+                ("third-female", "Third Female", VoiceGender.Female, VoiceAccent.Us),
+                ("third-male", "Third Male", VoiceGender.Male, VoiceAccent.Us)),
+            WavReply,
+            ScriptedProviderDescriptions.Wav with { ProviderId = "third" });
+        var providers = new TtsProviderRegistry(unavailableEdge, offline, third);
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, providers);
+        var casting = NewCasting(workflow, providers, new ScriptedPreviewPlayer());
+
+        await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
+
+        // Three providers, two genders each: six slots in registry order whatever their state.
+        (string Provider, VoiceGender Gender)[] expected =
+        [
+            ("edge", VoiceGender.Female),
+            ("edge", VoiceGender.Male),
+            ("phonon", VoiceGender.Female),
+            ("phonon", VoiceGender.Male),
+            ("third", VoiceGender.Female),
+            ("third", VoiceGender.Male),
+        ];
+        Assert.Equal(
+            expected,
+            casting.PickerColumns.Select(column => (column.Provider, column.Gender)).ToArray());
+        Assert.Equal(
+            ["Edge female", "Edge male", "Phonon female", "Phonon male", "Third female", "Third male"],
+            casting.PickerColumns.Select(column => column.Title).ToArray());
+        // The unavailable provider's slots stay in place, disabled and empty, with its own reason.
+        Assert.All(casting.PickerColumns.Take(2), column =>
+        {
+            Assert.False(column.IsAvailable);
+            Assert.False(column.IsEnabled);
+            Assert.Equal("Unavailable: " + reason, column.UnavailableReason);
+            Assert.Empty(column.Rows);
+        });
+        Assert.All(casting.PickerColumns.Skip(2), column =>
+        {
+            Assert.True(column.IsEnabled);
+            Assert.Equal("", column.UnavailableReason);
+        });
+    }
+
+    [Fact]
+    public async Task A_screen_without_a_book_prompts_for_import_and_offers_audition_rows()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-density-no-book");
+        var provider = new ScriptedProvider(
+            Catalog(
+                ScriptedProviderDescriptions.WavProviderId,
+                ("audition-female", "Audition Female", VoiceGender.Female, VoiceAccent.Us)),
+            WavReply,
+            ScriptedProviderDescriptions.Wav);
+        var providers = new TtsProviderRegistry(provider);
+        BookWorkflow workflow = EmptyWorkflow(caseDirectory, providers);
+        var player = new ScriptedPreviewPlayer();
+        var casting = NewCasting(workflow, providers, player);
+
+        Assert.False(casting.HasImport);
+        Assert.True(casting.ShowRoleListPrompt);
+        Assert.Equal("Import a book to cast", casting.RoleListPromptText);
+        Assert.Empty(casting.RoleRows);
+        Assert.Empty(casting.Rows);
+
+        await casting.StartupRefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
+
+        // The role list stays empty with its prompt, and the catalog rows are offered for
+        // audition only: no current choice, no hold, and no selection without a role.
+        Assert.Empty(casting.RoleRows);
+        Assert.True(casting.ShowRoleListPrompt);
+        CastingRowViewModel row = Assert.Single(casting.Rows);
+        Assert.Equal("audition-female", row.VoiceId);
+        Assert.False(row.IsSelectable);
+        Assert.False(row.IsCurrentChoice);
+        Assert.False(row.IsHeldByOther);
+        Assert.True(row.PlayCommand.CanExecute(null));
+
+        // The preview needs no book: the audition synthesized and the player opened the entry.
+        await casting.PreviewAsync(row);
+
+        Assert.Single(player.OpenedPaths);
+    }
+
+    [Fact]
+    public async Task The_name_filter_matches_name_or_accent_case_insensitively_and_trims()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-density-name-filter");
+        var providers = new TtsProviderRegistry(ThreeVoiceProvider());
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, providers);
+        var casting = NewCasting(workflow, providers, new ScriptedPreviewPlayer());
+        await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
+        Assert.False(casting.ClearNameFilterCommand.CanExecute(null));
+
+        // Case-insensitive substring of the display name.
+        casting.NameFilter = "BET";
+        Assert.Equal(["beta-voice"], casting.Rows.Select(row => row.VoiceId).ToArray());
+
+        // The filter is trimmed before it matches.
+        casting.NameFilter = "  alpha  ";
+        Assert.Equal(["alpha-voice"], casting.Rows.Select(row => row.VoiceId).ToArray());
+
+        // The accent label is the filter's other key.
+        casting.NameFilter = "UK ACCENT";
+        Assert.Equal(["gamma-voice"], casting.Rows.Select(row => row.VoiceId).ToArray());
+
+        Assert.True(casting.ClearNameFilterCommand.CanExecute(null));
+        casting.ClearNameFilterCommand.Execute(null);
+
+        Assert.Equal("", casting.NameFilter);
+        Assert.Equal(
+            ["alpha-voice", "gamma-voice", "beta-voice"],
+            casting.Rows.Select(row => row.VoiceId).ToArray());
+        Assert.False(casting.ClearNameFilterCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task The_name_filter_survives_a_role_selection()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-density-filter-persists");
+        var providers = new TtsProviderRegistry(ThreeVoiceProvider());
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, providers);
+        var casting = NewCasting(workflow, providers, new ScriptedPreviewPlayer());
+        await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
+        casting.NameFilter = "alpha";
+
+        CastRoleRowViewModel target = casting.RoleRows.Single(row => row.Kind == CastRoleKind.UnknownSpeaker);
+        casting.SelectedRoleRow = target;
+
+        Assert.Equal("alpha", casting.NameFilter);
+        Assert.Equal(["alpha-voice"], casting.Rows.Select(row => row.VoiceId).ToArray());
+        Assert.Equal($"Assign a voice — {target.DisplayName}", casting.PickerTitle);
+    }
+
+    [Fact]
+    public async Task The_name_filter_keeps_the_selected_roles_own_choice_with_its_reason()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-density-kept-own-choice");
+        var providers = new TtsProviderRegistry(ThreeVoiceProvider());
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, providers);
+        var casting = NewCasting(workflow, providers, new ScriptedPreviewPlayer());
+        await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
+        casting.SelectedRow = Row(casting, "alpha-voice");
+        Assert.True(Row(casting, "alpha-voice").IsCurrentChoice);
+
+        casting.NameFilter = "beta";
+
+        CastingRowViewModel kept = Row(casting, "alpha-voice");
+        Assert.Contains(kept, casting.Rows);
+        Assert.False(kept.IsHeldByOther);
+        Assert.Equal("Kept because it is the selected role's voice.", kept.FilterNoteText);
+        Assert.Equal("US accent — Kept because it is the selected role's voice.", kept.DetailText);
+        Assert.Contains(Row(casting, "beta-voice"), casting.Rows);
+        Assert.DoesNotContain(casting.Rows, row => row.VoiceId == "gamma-voice");
+    }
+
+    [Fact]
+    public async Task The_name_filter_keeps_a_held_voice_and_names_its_holder()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-density-kept-held-voice");
+        var providers = new TtsProviderRegistry(ThreeVoiceProvider());
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, providers);
+        var casting = NewCasting(workflow, providers, new ScriptedPreviewPlayer());
+        await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
+        CastRoleRowViewModel narrator = casting.RoleRows.Single(row => row.Kind == CastRoleKind.Narrator);
+        casting.SelectedRow = Row(casting, "alpha-voice");
+
+        // Retarget the picker to another role, so the narrator's voice is held by another role,
+        // then filter it out by name.
+        Retarget(casting, CastRoleKind.UnknownSpeaker);
+        casting.NameFilter = "beta";
+
+        CastingRowViewModel held = Row(casting, "alpha-voice");
+        Assert.True(held.IsHeldByOther);
+        Assert.Equal(
+            $"Held by {narrator.DisplayName}; kept despite the name filter.",
+            held.FilterNoteText);
+        Assert.Equal(
+            $"US accent — Held by {narrator.DisplayName}; kept despite the name filter.",
+            held.DetailText);
+        // The filter is a display narrowing only: the narrator still holds the voice.
+        Assert.Equal(
+            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, "alpha-voice"),
+            workflow.ReadSnapshot().Cast.StateOf(narrator.Role)?.Assignment!.Voice);
+    }
+}

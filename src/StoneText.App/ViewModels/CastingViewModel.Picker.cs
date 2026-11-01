@@ -7,18 +7,59 @@ using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
 
-/// <summary>Keeping the role rows, the picker columns, and the mirrored readiness in step with the workflow's cast.</summary>
+/// <summary>
+/// Keeping the role rows, the picker columns, the name filter, and the mirrored readiness in step
+/// with the workflow's cast.
+/// </summary>
 internal sealed partial class CastingViewModel : INotifyPropertyChanged
 {
+    /// <summary>Whether a live import exists. Without one the screen offers audition only.</summary>
+    public bool HasImport => _workflow.ReadSnapshot().HasImport;
+
+    /// <summary>Whether the role list shows its prompt instead of rows: no book is imported.</summary>
+    public bool ShowRoleListPrompt => !HasImport;
+
+    /// <summary>The role list's prompt line while no book is imported.</summary>
+    // The picker binds this as an instance member, so it stays one.
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Performance", "CA1822:Mark members as static", Justification = "The view binds this instance property.")]
+    public string RoleListPromptText => "Import a book to cast";
+
     /// <summary>
-    /// Rebuilds the role rows from one consistent cast snapshot and re-syncs readiness from that
+    /// The picker's name filter, bound TwoWay to the filter box. It matches case-insensitively on
+    /// the voice's display name or its accent label, trimmed, and an empty filter matches every
+    /// voice. It narrows the offer only: the active role's own choice and every held voice stay
+    /// visible. It persists until the user clears it, so a new import never rewrites it.
+    /// </summary>
+    public string NameFilter
+    {
+        get => _nameFilter;
+        set
+        {
+            string text = value ?? "";
+            if (_nameFilter == text) return;
+            _nameFilter = text;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(NameFilter)));
+            CommandManager.InvalidateRequerySuggested();
+            RebuildPickerColumns();
+        }
+    }
+
+    /// <summary>Clears the name filter; enabled only while it holds text.</summary>
+    public ICommand ClearNameFilterCommand { get; }
+
+    /// <summary>
+    /// Rebuilds the role rows from one consistent book snapshot and re-syncs readiness from that
     /// same read. Called when the workflow's role list changes: after the analysis lands, after
     /// review edits, and on a fresh import. The active role stays the same role where it still
-    /// exists; a role that the snapshot no longer holds is never looked up again.
+    /// exists; a role that the snapshot no longer holds is never looked up again. Without an
+    /// import the role list stays empty and its prompt stands, while the picker still offers the
+    /// held catalog for audition, because a preview needs no book and no role.
     /// </summary>
     public void RefreshRoles()
     {
-        CastSnapshot snapshot = _workflow.ReadSnapshot().Cast;
+        BookSnapshot book = _workflow.ReadSnapshot();
+        CastSnapshot snapshot = book.Cast;
         // The analysis lands on a background task: without an explicit requery the randomize
         // command's CanExecute (offer gate) can read a stale answer on the next UIA click.
         CommandManager.InvalidateRequerySuggested();
@@ -28,35 +69,48 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         // this thread (selection restore, preference edit) simply continues this publication.
         lock (_stateGate)
         {
-            (CastRoleKind kind, string? characterId) = _selectedRoleRow is null
-                ? default
-                : (_selectedRoleRow.Kind, _selectedRoleRow.Role.CharacterId);
-            RoleRows.Clear();
-            bool firstCharacter = true;
-            foreach (CastRoleState state in snapshot.RoleStates)
+            if (book.HasImport)
             {
-                CastRole role = state.Role;
-                bool isCharacter = role.Kind == CastRoleKind.Character;
-                RoleRows.Add(new CastRoleRowViewModel(
-                    role, state.Assignment, state.Problem, state.Fallback,
-                    isCharacter && firstCharacter,
-                    (row, preference) => SetPreference(row, preference),
-                    ResetPreference,
-                    AssignFromRole,
-                    () => IsEditable));
-                if (isCharacter)
-                    firstCharacter = false;
+                (CastRoleKind kind, string? characterId) = _selectedRoleRow is null
+                    ? default
+                    : (_selectedRoleRow.Kind, _selectedRoleRow.Role.CharacterId);
+                RoleRows.Clear();
+                bool firstCharacter = true;
+                foreach (CastRoleState state in snapshot.RoleStates)
+                {
+                    CastRole role = state.Role;
+                    bool isCharacter = role.Kind == CastRoleKind.Character;
+                    RoleRows.Add(new CastRoleRowViewModel(
+                        role, state.Assignment, state.Problem, state.Fallback,
+                        isCharacter && firstCharacter,
+                        (row, preference) => SetPreference(row, preference),
+                        ResetPreference,
+                        AssignFromRole,
+                        () => IsEditable));
+                    if (isCharacter)
+                        firstCharacter = false;
+                }
+                _selectedRoleRow =
+                    RoleRows.FirstOrDefault(row => row.Kind == kind && row.Role.CharacterId == characterId)
+                    ?? RoleRows.FirstOrDefault();
+                PickerTitle = _selectedRoleRow is null ? "" : $"Assign a voice — {_selectedRoleRow.DisplayName}";
             }
-            _selectedRoleRow =
-                RoleRows.FirstOrDefault(row => row.Kind == kind && row.Role.CharacterId == characterId)
-                ?? RoleRows.FirstOrDefault();
-            PickerTitle = _selectedRoleRow is null ? "" : $"Assign a voice — {_selectedRoleRow.DisplayName}";
+            else
+            {
+                RoleRows.Clear();
+                _selectedRoleRow = null;
+                PickerTitle = "";
+            }
             RebuildPickerColumnsCore(snapshot);
             SyncFromSnapshotCore(snapshot);
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
             // The lock is a computed read: the screen binds IsEditable on the controls, so the
-            // rebuild must publish it whenever the conversion state moved.
+            // rebuild must publish it whenever the conversion state moved. The import facts are
+            // computed reads too, and the role prompt follows them.
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasImport)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowRoleListPrompt)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RoleListPromptText)));
         }
     }
 
@@ -157,8 +211,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// A fresh import owns a new conversion whose preview area starts empty and whose cast and
-    /// catalog the workflow already reset; the screen follows: default filters, no picker rows,
-    /// and the narrator active again.
+    /// catalog the workflow already reset; the screen follows: default accent filters, no picker
+    /// rows, and the narrator active again. The name filter is the user's own narrowing and stays
+    /// until they clear it, so an import never rewrites it.
     /// </summary>
     public void ResetForNewImport()
     {
@@ -303,6 +358,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         {
             SyncHoldFlags(row, snapshot, activeRole);
             row.IsCurrentChoice = activeAssignment is not null && activeAssignment.Voice == row.Reference;
+            row.FilterNoteText = FilterNoteFor(row, snapshot, activeRole);
         }
     }
 }

@@ -10,9 +10,10 @@ namespace StoneText.App.Tests.Casting;
 
 /// <summary>
 /// The casting screen at the ViewModel seam consumes the provider's availability declaration:
-/// a provider that cannot run contributes no column and offers no voice, its reason reaches the
-/// user through the catalog notice, a partial catalog read stays visible as one notice while the
-/// other providers' fresh rows land, and a held voice of such a provider is not offered at all.
+/// a provider that cannot run keeps its two disabled columns, offers no voice, and states its
+/// reason in the column header; the reason also reaches the user through the catalog notice, a
+/// partial catalog read stays visible as one notice while the other providers' fresh rows land,
+/// and a held voice of such a provider is not offered at all.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class CastingProviderAvailabilityTests
@@ -36,10 +37,9 @@ public sealed class CastingProviderAvailabilityTests
     private static void MarshalInline(Action action) => action();
 
     /// <summary>The columns the registry's captured descriptions imply: female then male, in
-    /// registry order, for available providers only.</summary>
+    /// registry order, for every provider whether or not it can run.</summary>
     private static (string Provider, VoiceGender Gender)[] DerivedColumns(TtsProviderRegistry providers) =>
         [.. providers.Descriptions
-            .Where(description => description.Available)
             .SelectMany(description => new (string, VoiceGender)[]
             {
                 (description.ProviderId, VoiceGender.Female),
@@ -80,14 +80,33 @@ public sealed class CastingProviderAvailabilityTests
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
 
-        // The unavailable provider is never asked for a catalog and contributes no column; only
-        // the provider that can run has columns, and they carry its rows.
+        // The unavailable provider is never asked for a catalog and offers no voice. It keeps its
+        // two columns so the picker has one fixed shape: both are disabled, carry no rows, and
+        // state the provider's own reason.
         Assert.Equal(0, edge.CatalogCalls);
-        Assert.DoesNotContain(casting.PickerColumns, column => column.Provider == EdgeProvider.ProviderId);
         Assert.Equal(
             DerivedColumns(registry),
             casting.PickerColumns.Select(column => (column.Provider, column.Gender)));
-        Assert.All(casting.PickerColumns, column => Assert.NotEmpty(column.Rows));
+        CastingPickColumnViewModel[] edgeColumns =
+            [.. casting.PickerColumns.Where(column => column.Provider == EdgeProvider.ProviderId)];
+        Assert.Equal(2, edgeColumns.Length);
+        Assert.All(edgeColumns, column =>
+        {
+            Assert.False(column.IsAvailable);
+            Assert.False(column.IsEnabled);
+            Assert.Equal("Unavailable: " + reason, column.UnavailableReason);
+            Assert.Empty(column.Rows);
+        });
+        // The provider that can run stays enabled and carries its rows.
+        Assert.All(
+            casting.PickerColumns.Where(column => column.Provider != EdgeProvider.ProviderId),
+            column =>
+            {
+                Assert.True(column.IsAvailable);
+                Assert.True(column.IsEnabled);
+                Assert.Equal("", column.UnavailableReason);
+                Assert.NotEmpty(column.Rows);
+            });
         // The provider that contributed nothing is named in the screen's notice with its own
         // reason, and a catalog still exists, so no dialog is raised.
         Assert.Contains(EdgeProvider.ProviderId, casting.CatalogProblemText, StringComparison.Ordinal);
@@ -158,9 +177,18 @@ public sealed class CastingProviderAvailabilityTests
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
 
-        // The voice's provider has no column, so no row anywhere offers the voice.
+        // The voice's provider's two columns exist and are disabled, so no row anywhere offers
+        // the voice.
         Assert.DoesNotContain(casting.Rows, row => row.Reference == Aria);
-        Assert.DoesNotContain(casting.PickerColumns, column => column.Provider == EdgeProvider.ProviderId);
+        CastingPickColumnViewModel[] edgeColumns =
+            [.. casting.PickerColumns.Where(column => column.Provider == EdgeProvider.ProviderId)];
+        Assert.Equal(2, edgeColumns.Length);
+        Assert.All(edgeColumns, column =>
+        {
+            Assert.False(column.IsEnabled);
+            Assert.Equal("Unavailable: " + reason, column.UnavailableReason);
+            Assert.Empty(column.Rows);
+        });
         // Its reason still reaches the user through the catalog notice, and the forced assignment
         // is untouched by the screen.
         Assert.Contains(reason, casting.CatalogProblemText, StringComparison.Ordinal);
