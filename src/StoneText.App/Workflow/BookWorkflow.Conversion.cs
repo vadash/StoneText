@@ -132,6 +132,7 @@ public sealed partial class BookWorkflow
                 import, analysis, chunks, readiness, cast.Roles,
                 role => cast.StateOf(role)?.Assignment,
                 role => cast.StateOf(role)?.Fallback,
+                cast.Round,
                 cast.Accents,
                 identity,
                 _requestedConcurrency, effectiveConcurrency, concurrencyCapped, _outputPolicy);

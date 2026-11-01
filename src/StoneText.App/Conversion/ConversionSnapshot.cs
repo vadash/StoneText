@@ -7,9 +7,14 @@ namespace StoneText.App.Conversion;
 
 /// <summary>
 /// The immutable checkpoint of one conversion: the book's provenance, the frozen revisions, every
-/// imported chapter with its inclusion choice, the planned speech chunks, the cast, the accent
-/// selection, the synthesis identity, and the output policy. It is written once with
-/// <c>MoveNew</c> and never rewritten; synthesis reads only this tree and the planned chunks.
+/// imported chapter with its inclusion choice, the planned speech chunks, the cast with the round
+/// that produced it, the accent selection, the synthesis identity, and the output policy. It is
+/// written once with <c>MoveNew</c> and never rewritten; synthesis reads only this tree and the
+/// planned chunks.
+/// <see cref="CastRound"/> is the frozen round the assignments were planned in, so a resume
+/// replays the frozen cast and never recasts. A checkpoint written before the round was recorded
+/// loads with round 0, the round it resumed in; because the field is additive, its absence needs
+/// no schema migration.
 /// </summary>
 internal sealed record ConversionSnapshot(
     int SchemaVersion,
@@ -20,6 +25,7 @@ internal sealed record ConversionSnapshot(
     IReadOnlyList<SnapshotChunk> Chunks,
     IReadOnlyList<SnapshotCharacter> Characters,
     IReadOnlyList<SnapshotAssignment> Assignments,
+    int CastRound,
     SnapshotAccents Accents,
     SnapshotSynthesis Synthesis,
     OutputPolicy OutputPolicy)
@@ -38,6 +44,12 @@ internal sealed record ConversionSnapshot(
 
     public const string ProviderDefaultsSettings = "provider-defaults";
 
+    /// <summary>
+    /// Freezes one conversion. The cast round is the round the workflow reached, recorded beside
+    /// the assignments it planned, so a resume replays that frozen cast and never recasts. The
+    /// checkpoint keeps the current schema version because the round is additive: a snapshot whose
+    /// JSON lacks it loads as round 0, which is how a pre-v4 checkpoint resumes.
+    /// </summary>
     public static ConversionSnapshot Create(
         ImportResult import,
         AnalysisResult analysis,
@@ -46,6 +58,7 @@ internal sealed record ConversionSnapshot(
         IReadOnlyList<CastRole> roles,
         Func<CastRole, CastAssignment?> assignment,
         Func<CastRole, VoiceReference?>? fallback,
+        int castRound,
         AccentSelection accents,
         SynthesisIdentity identity,
         int requestedConcurrency,
@@ -118,6 +131,7 @@ internal sealed record ConversionSnapshot(
                     character.PassageCount))
                 .ToArray(),
             assignments,
+            castRound,
             new SnapshotAccents(accents.Us, accents.Uk, accents.Other),
             new SnapshotSynthesis(
                 [.. identity.Providers.Select(section => new SnapshotSynthesisProvider(

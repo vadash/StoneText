@@ -245,6 +245,7 @@ public sealed class ChapterPartPlannerTests
             chunks,
             [],
             [],
+            0,
             new SnapshotAccents(Us: true, Uk: true, Other: false),
             new SnapshotSynthesis(
                 [new SnapshotSynthesisProvider("edge", 2000, EdgeProvider.NativeFormat, null, "package", "runtime")],

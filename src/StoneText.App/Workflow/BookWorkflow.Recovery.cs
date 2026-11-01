@@ -91,6 +91,7 @@ public sealed partial class BookWorkflow
             }
             facts.CastingNotes.Clear();
             facts.CastingAccents = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);
+            facts.CastRound = snapshot.CastRound;
             facts.ConversionSynthesisSettled = false;
             facts.ConversionStatus = IdleStatus() with
             {

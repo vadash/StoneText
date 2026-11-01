@@ -47,6 +47,8 @@ public sealed class SnapshotCheckpointTests
         // Completion clears the live import, so the facts the checkpoint froze are captured here.
         string bookStem = workflow.ReadSnapshot().Import!.BookStem;
         string firstChapterText = workflow.ReadSnapshot().Import!.Chapters[0].Text;
+        int castRound = workflow.ReadSnapshot().Cast.Round;
+        Assert.True(castRound > 0, "The randomize pass above must have advanced the cast round.");
 
         // The checkpoint is only observable while the run holds it, so it is copied aside at the
         // "finalized" report, the last moment before cleanup removes the tree.
@@ -125,6 +127,7 @@ public sealed class SnapshotCheckpointTests
         Assert.Null(assignments[1].GetProperty("character_id").GetString());
         Assert.Null(assignments[2].GetProperty("character_id").GetString());
         Assert.Equal("1", assignments[4].GetProperty("character_id").GetString());
+        Assert.Equal(castRound, root.GetProperty("cast_round").GetInt32());
 
         JsonElement accents = root.GetProperty("accents");
         Assert.True(accents.GetProperty("us").GetBoolean());
