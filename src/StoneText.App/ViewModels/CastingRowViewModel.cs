@@ -122,7 +122,8 @@ internal sealed class CastingRowViewModel(
     /// <summary>
     /// The shared assignability answer's user-visible reason this voice may not go to the active
     /// role, or null when it may. The row holds no policy of its own: the value is the same answer
-    /// the assignment guard throws, which is why the row is selectable exactly when it is null.
+    /// the assignment guard throws. A null reason alone does not make the row selectable, because
+    /// selectability also needs an available catalog row and an active role.
     /// </summary>
     public string? RefusalReason
     {
