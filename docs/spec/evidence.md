@@ -272,7 +272,7 @@ Host: Windows 11 Enterprise 10.0.22631, AMD Ryzen 9 5900X (12 physical cores, 24
 
 ## Never observed
 
-Never publishable as proven: the pinned Python patch at runtime; clean-Windows execution of any kind; big-model RAM and time at whole-book scale; clean-Windows WPF playback; strict-checkpoint big-model loading; live Edge synthesis through the casting screen; a Phonon voice preview through the desktop player; cast persistence across restart ([#9][recovery]); every row of [acceptance.md](acceptance.md) as a whole scenario; and every v4 row U1 to U8, because v4 is a design with no build behind it yet.
+Never publishable as proven: the pinned Python patch at runtime; clean-Windows execution of any kind; big-model RAM and time at whole-book scale; clean-Windows WPF playback; strict-checkpoint big-model loading; live Edge synthesis through the casting screen; a Phonon voice preview through the desktop player; cast persistence across restart ([#9][recovery]); every row of [acceptance.md](acceptance.md) as a whole scenario; and every v4 row U1 to U9, because v4 is a design with no build behind it yet.
 
 [recovery]: https://github.com/vadash/StoneText/issues/9#issuecomment-6323867066
 [gpu-benchmark]: https://github.com/vadash/StoneText/issues/98
