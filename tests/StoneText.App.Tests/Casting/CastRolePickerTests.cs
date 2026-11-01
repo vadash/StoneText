@@ -92,7 +92,6 @@ public sealed partial class CastRolePickerTests
         // The casting preference editor exists on character roles only.
         Assert.All(casting.RoleRows.Take(4), row => Assert.False(row.IsPreferenceEditable));
         Assert.All(casting.RoleRows.Skip(4), row => Assert.True(row.IsPreferenceEditable));
-        Assert.Contains("2 dialogue passages", casting.RoleRows[4].Summary, StringComparison.Ordinal);
         // An untouched role reads as not chosen, and the narrator is the active role.
         Assert.All(casting.RoleRows, row => Assert.Equal("not chosen", row.AssignmentText));
         Assert.Same(casting.RoleRows[0], casting.SelectedRoleRow);

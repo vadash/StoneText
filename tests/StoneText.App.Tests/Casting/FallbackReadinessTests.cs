@@ -2,7 +2,6 @@ using StoneText.App.Speech;
 using StoneText.App.Tests.Conversion;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
-using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
 using Xunit;
 
@@ -251,25 +250,5 @@ public sealed class FallbackReadinessTests
         Assert.Equal(FemaleFallback, cast.StateOf(Role(workflow, CastRoleKind.UnknownSpeaker))?.Fallback);
         Assert.True(cast.Readiness.Complete);
         Assert.Empty(cast.Readiness.Problems);
-    }
-
-    [Fact]
-    public void The_role_row_names_the_fallback_of_an_edge_role_and_leaves_a_fallback_row_empty()
-    {
-        BookWorkflow workflow = EdgeBook(WorkPaths.NewCaseDirectory("fallback-row-text")).Workflow;
-        AssignSpeakingCast(workflow, Aria, Jenny);
-        AssignFallbackRows(workflow);
-        var casting = new CastingViewModel(
-            workflow,
-            ScriptedProviderDescriptions.CastingRegistry(
-                new ScriptedProvider(EdgeCatalog(), (_, _, _) => throw new NotSupportedException("No synthesis."))),
-            action => action(),
-            new ScriptedPreviewPlayer());
-
-        CastRoleRowViewModel narrator = casting.RoleRows.Single(row => row.Kind == CastRoleKind.Narrator);
-        CastRoleRowViewModel fallbackRow = casting.RoleRows.Single(row => row.Kind == CastRoleKind.FallbackFemale);
-
-        Assert.Equal($"fallback: {FemaleFallback.VoiceId} ({FemaleFallback.Provider})", narrator.FallbackText);
-        Assert.Equal("", fallbackRow.FallbackText);
     }
 }

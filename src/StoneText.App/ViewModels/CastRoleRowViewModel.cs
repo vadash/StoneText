@@ -30,10 +30,8 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     private readonly Func<bool> _canEdit;
 
     private string _assignmentText;
-    private string _providerText;
     private string _provenanceText;
     private string _problemText;
-    private string _fallbackText;
     private CastingPreference _preference;
     private PreferenceSource _preferenceSource;
 
@@ -41,7 +39,6 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         CastRole role,
         CastAssignment? assignment,
         string? problemText,
-        VoiceReference? fallback,
         bool isFirstCharacter,
         Func<CastRoleRowViewModel, CastingPreference, bool> setPreference,
         Action<CastRoleRowViewModel> resetPreference,
@@ -51,10 +48,8 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         _assignmentText = assignment is null
             ? "not chosen"
             : $"{assignment.Voice.VoiceId} ({assignment.Voice.Provider})";
-        _providerText = assignment is null ? "" : assignment.Voice.Provider;
         _provenanceText = assignment is null ? "" : ProvenanceLabel(assignment.Provenance);
         _problemText = problemText ?? "";
-        _fallbackText = FallbackLabel(fallback);
         _preference = role.Preference ?? CastingPreference.Unrestricted;
         _preferenceSource = role.PreferenceSource;
         IsFirstCharacter = isFirstCharacter;
@@ -87,10 +82,6 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
 
     public int PassageCount => Role.PassageCount;
 
-    public string Summary => IsCharacter
-        ? $"{Role.DisplayName} — {Role.PassageCount} {(Role.PassageCount == 1 ? "dialogue passage" : "dialogue passages")}"
-        : Role.DisplayName;
-
     /// <summary>Stable per-role UIA identity, so automation and assistive tools address one role exactly.</summary>
     public string RoleAutomationId => $"CastingRoleRow:{Role.RoleKey}";
 
@@ -103,18 +94,6 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
             if (_assignmentText == value) return;
             _assignmentText = value;
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(AssignmentText)));
-        }
-    }
-
-    /// <summary>The provider id of the current voice, empty while the role holds no voice.</summary>
-    public string ProviderText
-    {
-        get => _providerText;
-        private set
-        {
-            if (_providerText == value) return;
-            _providerText = value;
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ProviderText)));
         }
     }
 
@@ -149,26 +128,6 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ProblemText)));
         }
     }
-
-    /// <summary>
-    /// The reserved voice this role's chunks switch to when its assigned provider fails, written
-    /// as its identity and provider, or empty when the role has no fallback: the reserved rows
-    /// themselves, and every role whose provider does not declare that a cast using it requires
-    /// fallback voices.
-    /// </summary>
-    public string FallbackText
-    {
-        get => _fallbackText;
-        private set
-        {
-            if (_fallbackText == value) return;
-            _fallbackText = value;
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(FallbackText)));
-        }
-    }
-
-    private static string FallbackLabel(VoiceReference? fallback) =>
-        fallback is null ? "" : $"fallback: {fallback.VoiceId} ({fallback.Provider})";
 
     /// <summary>
     /// The casting preference the strip's editor shows; character roles start from the workflow's
@@ -243,16 +202,14 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         CommandManager.InvalidateRequerySuggested();
     }
 
-    /// <summary>Re-syncs the mirrored assignment, readiness, and fallback state from the workflow.</summary>
-    public void Sync(CastAssignment? assignment, string? problemText, VoiceReference? fallback)
+    /// <summary>Re-syncs the mirrored assignment and readiness state from the workflow.</summary>
+    public void Sync(CastAssignment? assignment, string? problemText)
     {
         AssignmentText = assignment is null
             ? "not chosen"
             : $"{assignment.Voice.VoiceId} ({assignment.Voice.Provider})";
-        ProviderText = assignment is null ? "" : assignment.Voice.Provider;
         ProvenanceText = assignment is null ? "" : ProvenanceLabel(assignment.Provenance);
         ProblemText = problemText ?? "";
-        FallbackText = FallbackLabel(fallback);
     }
 
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
