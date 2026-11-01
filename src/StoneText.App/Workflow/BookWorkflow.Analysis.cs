@@ -201,7 +201,11 @@ public sealed partial class BookWorkflow
     /// ranked review result. Exactly one bundled worker process runs, it has exited before this
     /// returns, and any failure — missing assets, protocol faults, worker exit, cancellation — is
     /// a visible AnalysisFailedException with no partial or persisted result. A new attempt after
-    /// a failure restarts at import with a fresh conversion identity.
+    /// a failure restarts at import with a fresh conversion identity. A successful analysis resets
+    /// the cast in the same write that publishes the new roles: every automatic assignment is
+    /// cleared, a manual assignment survives while the character it names survives, and the cast
+    /// lands at round 0. A failed analysis changes nothing, because the clear comes after the run
+    /// and never runs when the run throws.
     /// </summary>
     public AnalysisResult Analyze(
         IProgress<WorkerProtocol.AnalysisProgress>? progress = null,
@@ -219,10 +223,19 @@ public sealed partial class BookWorkflow
         AnalysisJob job = WorkerAssets.CreateJob(import, included);
         AnalysisResult result = _analyzeRun(job, cancellationToken, progress);
         // The roles and the assignments they are keyed against publish together: the analysis's
-        // back and the previous book's voices are never visible at the same time.
+        // back and the previous book's voices are never visible at the same time. The cast lands
+        // at round 0 with the automatic choices dropped and the manual choices for surviving
+        // roles kept, in the same write that publishes the new roles.
         _state.Update(facts =>
         {
             facts.Analysis = result;
+            IReadOnlyDictionary<string, CastAssignment> kept =
+                CastReset.AfterAnalysis(facts.Assignments, CastRolesCore(facts, result));
+            facts.Assignments.Clear();
+            foreach ((string roleKey, CastAssignment assignment) in kept)
+                facts.Assignments[roleKey] = assignment;
+            facts.CastingNotes.Clear();
+            facts.CastRound = 0;
         });
         return result;
     }

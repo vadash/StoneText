@@ -82,6 +82,30 @@ public sealed record RandomizeOffer(AutoCastResult Plan, bool Changes);
 /// <summary>The voice assignment held for one speaking role: provider-qualified identity plus provenance.</summary>
 public sealed record CastAssignment(VoiceReference Voice, VoiceProvenance Provenance);
 
+/// <summary>
+/// The cast carry-over rule a successful analysis applies. The cast the previous analysis planned
+/// belongs to the old character list, so every automatic choice is dropped; a manual choice is
+/// kept while its role survives, because it names a person rather than a plan, and dropped when
+/// the character it named is gone from the new analysis. The rule returns a new dictionary and
+/// never mutates its argument, and only a successful analysis applies it, so a failed analysis
+/// leaves the cast exactly as it was.
+/// </summary>
+internal static class CastReset
+{
+    internal static IReadOnlyDictionary<string, CastAssignment> AfterAnalysis(
+        IReadOnlyDictionary<string, CastAssignment> assignments, IReadOnlyList<CastRole> roles)
+    {
+        var kept = new Dictionary<string, CastAssignment>(StringComparer.Ordinal);
+        foreach (CastRole role in roles)
+        {
+            if (assignments.TryGetValue(role.RoleKey, out CastAssignment? assignment)
+                && assignment.Provenance == VoiceProvenance.Manual)
+                kept[role.RoleKey] = assignment;
+        }
+        return kept;
+    }
+}
+
 /// <summary>Why a speaking role does not currently hold a valid voice assignment.</summary>
 public enum CastProblemKind
 {
