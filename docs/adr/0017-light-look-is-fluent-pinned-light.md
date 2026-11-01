@@ -23,3 +23,6 @@ we own, and if the API moves the exposure is one line.
 - Every control is restyled, so the smoke samples that read the screen are re-recorded from real
   runs; the `AutomationId`s live on `Label` and `Button` elements and survive the restyle.
 - A dark mode, if ever wanted, is a product decision for a later draft, not a flag.
+- Windows high contrast is not followed. A high-contrast Windows session still sees the pinned
+  Light look, because the theme draws its own palette over the system one; that is the known limit
+  of this decision and U9 records it, rather than an adaptation the app promises.
