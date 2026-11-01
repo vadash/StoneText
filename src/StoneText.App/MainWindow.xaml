@@ -299,6 +299,7 @@
                                         <!-- Label, not StackPanel: the role AutomationId needs a UIA peer. -->
                                         <Label Margin="2" AutomationProperties.AutomationId="{Binding RoleAutomationId}"
                                                ToolTip="{Binding ProblemText}"
+                                               AutomationProperties.Name="{Binding AccessibleName}"
                                                AutomationProperties.HelpText="{Binding ProblemText}">
                                             <StackPanel>
                                                 <!-- The narrator/unknown-speaker separation from the character list. -->

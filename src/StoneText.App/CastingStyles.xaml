@@ -27,6 +27,8 @@
          transparent brush, so showing focus never moves the row. -->
     <Style x:Key="RoleListBoxItem" TargetType="ListBoxItem" BasedOn="{StaticResource PlainListBoxItem}">
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <!-- The item a screen reader lands on carries the row's spoken name, not only its child Label. -->
+        <Setter Property="AutomationProperties.Name" Value="{Binding AccessibleName}" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
@@ -85,6 +87,7 @@
         <!-- Label, not StackPanel: plain panels have no UIA peer, so the row AutomationId would
              be invisible to automation and assistive tools. -->
         <Label Margin="2" ToolTip="{Binding DetailText}"
+               AutomationProperties.Name="{Binding AccessibleName}"
                AutomationProperties.HelpText="{Binding DetailText}"
                AutomationProperties.AutomationId="{Binding RowAutomationId}">
             <Label.Style>
@@ -113,9 +116,11 @@
                          enable gate, so the book lock and the one-player rule stay in one place. -->
                     <Button Content="{Binding PlayLabel}" Command="{Binding PlayCommand}"
                             Padding="6,1" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0"
+                            AutomationProperties.Name="{Binding PlayAccessibleName}"
                             AutomationProperties.AutomationId="CastingRowPlay" />
                     <Button Grid.Column="1" Style="{StaticResource VoiceNameButton}"
                             Command="{Binding SelectCommand}" VerticalAlignment="Center"
+                            AutomationProperties.Name="{Binding AccessibleName}"
                             AutomationProperties.AutomationId="CastingRowSelect">
                         <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap">
                             <TextBlock.Style>

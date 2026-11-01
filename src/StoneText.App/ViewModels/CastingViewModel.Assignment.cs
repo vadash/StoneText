@@ -145,12 +145,15 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     {
         if (activeRole is null)
         {
+            row.HeldByText = "";
             row.IsHeldByOther = false;
             row.RefusalReason = null;
             row.IsSelectable = false;
             return;
         }
-        row.IsHeldByOther = snapshot.HeldByOther(row.Reference, activeRole);
+        bool heldByOther = snapshot.HeldByOther(row.Reference, activeRole);
+        row.HeldByText = heldByOther ? HolderName(snapshot, activeRole, row.Reference) ?? "" : "";
+        row.IsHeldByOther = heldByOther;
         row.RefusalReason = VoiceAssignability.Refusal(activeRole, row.Reference, snapshot, _providers)?.Reason;
         row.IsSelectable = row.IsAvailable && row.RefusalReason is null;
     }

@@ -24,6 +24,8 @@ internal sealed class CastingRowViewModel(
     Func<bool> canSelect) : INotifyPropertyChanged
 {
     private bool _isHeldByOther;
+    private string _heldByText = "";
+    private string? _accessibleName;
     private string? _refusalReason;
     private bool _isSelectable;
     private bool _isCurrentChoice;
@@ -116,7 +118,55 @@ internal sealed class CastingRowViewModel(
             if (_isHeldByOther == value) return;
             _isHeldByOther = value;
             RaiseChanged(nameof(IsHeldByOther));
+            RefreshAccessibleName();
         }
+    }
+
+    /// <summary>
+    /// The display name of the other role that holds this voice, or empty when no other role
+    /// holds it. The screen sets it with <see cref="IsHeldByOther"/>, so a spoken row names the
+    /// holder that the strike-through only draws.
+    /// </summary>
+    public string HeldByText
+    {
+        get => _heldByText;
+        set
+        {
+            if (_heldByText == value) return;
+            _heldByText = value;
+            RaiseChanged(nameof(HeldByText));
+            RefreshAccessibleName();
+        }
+    }
+
+    /// <summary>
+    /// The row's one spoken name: the voice and its accent, who holds it, whether it is the
+    /// active role's choice, and why it cannot be taken. Assistive technology reads the state
+    /// that the strike-through and the bold choice mark only draw.
+    /// </summary>
+    public string AccessibleName => _accessibleName ??= BuildAccessibleName();
+
+    private string BuildAccessibleName()
+    {
+        List<string> parts = [DisplayName, AccentLabel];
+        if (_heldByText.Length > 0)
+            parts.Add($"held by {_heldByText}");
+        if (IsCurrentChoice)
+            parts.Add("current choice");
+        if (RefusalReason is { Length: > 0 } refusal)
+            parts.Add(refusal);
+        if (ProblemText.Length > 0)
+            parts.Add(ProblemText);
+        return string.Join(", ", parts);
+    }
+
+    private void RefreshAccessibleName()
+    {
+        string name = BuildAccessibleName();
+        if (_accessibleName == name)
+            return;
+        _accessibleName = name;
+        RaiseChanged(nameof(AccessibleName));
     }
 
     /// <summary>
@@ -133,6 +183,7 @@ internal sealed class CastingRowViewModel(
             if (_refusalReason == value) return;
             _refusalReason = value;
             RaiseChanged(nameof(RefusalReason));
+            RefreshAccessibleName();
         }
     }
 
@@ -145,6 +196,7 @@ internal sealed class CastingRowViewModel(
             if (_isCurrentChoice == value) return;
             _isCurrentChoice = value;
             RaiseChanged(nameof(IsCurrentChoice));
+            RefreshAccessibleName();
         }
     }
 
@@ -161,6 +213,7 @@ internal sealed class CastingRowViewModel(
             _isPreparing = value;
             RaiseChanged(nameof(IsPreparing));
             RaiseChanged(nameof(PlayLabel));
+            RaiseChanged(nameof(PlayAccessibleName));
         }
     }
 
@@ -174,6 +227,7 @@ internal sealed class CastingRowViewModel(
             _isPlaying = value;
             RaiseChanged(nameof(IsPlaying));
             RaiseChanged(nameof(PlayLabel));
+            RaiseChanged(nameof(PlayAccessibleName));
         }
     }
 
@@ -182,6 +236,9 @@ internal sealed class CastingRowViewModel(
     /// being synthesized, and "Play" otherwise.
     /// </summary>
     public string PlayLabel => IsPlaying ? "Stop" : IsPreparing ? "Preparing" : "Play";
+
+    /// <summary>The play control's spoken name: its current label with the voice it acts on.</summary>
+    public string PlayAccessibleName => $"{PlayLabel} {DisplayName}";
 
     public System.Windows.Input.ICommand PlayCommand { get; } = new RelayCommand(() => play(), canPlay);
 

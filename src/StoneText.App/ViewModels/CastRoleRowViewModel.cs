@@ -34,6 +34,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     private string _problemText;
     private CastingPreference _preference;
     private PreferenceSource _preferenceSource;
+    private string _accessibleName;
 
     public CastRoleRowViewModel(
         CastRole role,
@@ -56,6 +57,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         _setPreference = setPreference;
         _resetPreference = resetPreference;
         _canEdit = canEdit;
+        _accessibleName = BuildAccessibleName();
         ResetPreferenceCommand = new RelayCommand(
             () => _resetPreference(this),
             () => IsPreferenceEditable && PreferenceSource == PreferenceSource.User);
@@ -86,30 +88,40 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     public string RoleAutomationId => $"CastingRoleRow:{Role.RoleKey}";
 
     /// <summary>The current voice assignment's display name with its provider-qualified identity, or "not chosen".</summary>
-    public string AssignmentText
-    {
-        get => _assignmentText;
-        private set
-        {
-            if (_assignmentText == value) return;
-            _assignmentText = value;
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(AssignmentText)));
-        }
-    }
+    public string AssignmentText => _assignmentText;
 
     /// <summary>How the current assignment was chosen: "auto" for a randomize choice, "yours" for
     /// a manual one, empty while the role is unassigned.</summary>
-    public string ProvenanceText
+    public string ProvenanceText => _provenanceText;
+
+    /// <summary>
+    /// The row's one spoken name: the role, its assignment and how that assignment was chosen,
+    /// plus the character's preference chip with its source. Assistive technology reads the state
+    /// that the provenance mark and the preference chip only draw.
+    /// </summary>
+    public string AccessibleName => _accessibleName;
+
+    private string BuildAccessibleName()
     {
-        get => _provenanceText;
-        private set
-        {
-            if (_provenanceText == value) return;
-            _provenanceText = value;
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ProvenanceText)));
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasAssignmentMark)));
-        }
+        List<string> parts = [DisplayName, _assignmentText];
+        if (_provenanceText.Length > 0)
+            parts.Add(_provenanceText);
+        if (IsCharacter)
+            parts.Add(PreferenceChipText);
+        return string.Join(", ", parts.Where(part => part.Length > 0));
     }
+
+    private void RefreshAccessibleName()
+    {
+        string name = BuildAccessibleName();
+        if (_accessibleName == name)
+            return;
+        _accessibleName = name;
+        RaiseChanged(nameof(AccessibleName));
+    }
+
+    private void RaiseChanged(string name) =>
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(name));
 
     /// <summary>True while the role holds a voice, so the row shows its provenance mark beside it.</summary>
     public bool HasAssignmentMark => _provenanceText.Length > 0;
@@ -118,16 +130,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         provenance == VoiceProvenance.Automatic ? "auto" : "yours";
 
     /// <summary>The role's readiness problem reason from the workflow, or empty when the role is valid.</summary>
-    public string ProblemText
-    {
-        get => _problemText;
-        private set
-        {
-            if (_problemText == value) return;
-            _problemText = value;
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ProblemText)));
-        }
-    }
+    public string ProblemText => _problemText;
 
     /// <summary>
     /// The casting preference the strip's editor shows; character roles start from the workflow's
@@ -142,6 +145,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
             _preference = value;
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Preference)));
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(PreferenceChipText)));
+            RefreshAccessibleName();
             if (!_setPreference(this, value))
                 return;
             PreferenceSource = PreferenceSource.User;
@@ -161,6 +165,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(SourceText)));
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(PreferenceChipText)));
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsPreferenceResettable)));
+            RefreshAccessibleName();
         }
     }
 
@@ -197,6 +202,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
             _preference = preference;
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(Preference)));
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(PreferenceChipText)));
+            RefreshAccessibleName();
         }
         PreferenceSource = source;
         CommandManager.InvalidateRequerySuggested();
@@ -205,11 +211,28 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     /// <summary>Re-syncs the mirrored assignment and readiness state from the workflow.</summary>
     public void Sync(CastAssignment? assignment, string? problemText)
     {
-        AssignmentText = assignment is null
+        string assignmentText = assignment is null
             ? "not chosen"
             : $"{assignment.Voice.VoiceId} ({assignment.Voice.Provider})";
-        ProvenanceText = assignment is null ? "" : ProvenanceLabel(assignment.Provenance);
-        ProblemText = problemText ?? "";
+        string provenanceText = assignment is null ? "" : ProvenanceLabel(assignment.Provenance);
+        string normalizedProblem = problemText ?? "";
+        if (_assignmentText != assignmentText)
+        {
+            _assignmentText = assignmentText;
+            RaiseChanged(nameof(AssignmentText));
+        }
+        if (_provenanceText != provenanceText)
+        {
+            _provenanceText = provenanceText;
+            RaiseChanged(nameof(ProvenanceText));
+            RaiseChanged(nameof(HasAssignmentMark));
+        }
+        if (_problemText != normalizedProblem)
+        {
+            _problemText = normalizedProblem;
+            RaiseChanged(nameof(ProblemText));
+        }
+        RefreshAccessibleName();
     }
 
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
