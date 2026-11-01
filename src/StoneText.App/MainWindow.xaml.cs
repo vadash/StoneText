@@ -24,8 +24,6 @@ public partial class MainWindow : Window
         _workflow = workflow;
         _model = new MainWindowViewModel(workflow, providers, action => Dispatcher.Invoke(action));
         _model.PickEpubPath = PickEpubPath;
-        _model.ImportFailed += message =>
-            MessageBox.Show(this, message, "StoneText", MessageBoxButton.OK, MessageBoxImage.Error);
         _model.AnalysisFailed += message =>
             MessageBox.Show(this, message, "StoneText", MessageBoxButton.OK, MessageBoxImage.Error);
         _model.ConversionFailed += message =>
@@ -148,6 +146,27 @@ public partial class MainWindow : Window
     {
         _workflow.AnalysisSettled -= OnAnalysisSettledForClose;
         Dispatcher.BeginInvoke(Close);
+    }
+
+    /// <summary>
+    /// The whole window is the drop target for one EPUB, so a drop is the same request as the
+    /// Import button. Only a file payload gets the copy cursor; the view model decides whether the
+    /// payload itself is acceptable.
+    /// </summary>
+    private void OnWindowDragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop)
+            && e.Data.GetData(DataFormats.FileDrop) is string[] { Length: > 0 }
+                ? DragDropEffects.Copy
+                : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void OnWindowDrop(object sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] paths)
+            await _model.DropAsync(paths);
     }
 
     /// <summary>Selection is the view's, so the view requeries the parameter-driven command gates.</summary>

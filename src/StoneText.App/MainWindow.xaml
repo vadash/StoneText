@@ -1,7 +1,11 @@
 <Window x:Class="StoneText.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="StoneText" Width="720" Height="480">
+        Title="StoneText" Width="720" Height="480"
+        AllowDrop="True"
+        PreviewDragOver="OnWindowDragOver"
+        PreviewDrop="OnWindowDrop"
+        AutomationProperties.AutomationId="DropTarget">
     <DockPanel>
         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8">
             <Button Content="Import EPUB…" AutomationProperties.AutomationId="ImportButton" Command="{Binding ImportCommand}" Padding="16,4" />
@@ -12,6 +16,10 @@
             <Button Content="Merge selected" AutomationProperties.AutomationId="MergeReviewButton" Command="{Binding MergeCommand}"
                     CommandParameter="{Binding SelectedItems, ElementName=ReviewList}" Padding="16,4" Margin="16,0,0,0" />
         </StackPanel>
+        <!-- The Book failure line: an import refusal or a failed import, in the window and never a dialog. -->
+        <TextBlock DockPanel.Dock="Top" Text="{Binding ImportFailureText}" TextWrapping="Wrap" Margin="8,0,8,8"
+                   Visibility="{Binding HasImportFailure, Converter={StaticResource BoolToVisibility}}"
+                   AutomationProperties.AutomationId="ImportFailure" />
         <!-- Conversion controls: start is separate from Randomize. An interrupted conversion is
              offered explicitly at launch; Resume and Discard are the only ways out of that lock. -->
         <StackPanel DockPanel.Dock="Top" Margin="8,0,8,8">

@@ -108,19 +108,23 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Casting.NotifyCastingOpened();
     }
 
+    private bool CanImport => ImportRefusalFor(_workflow.ReadSnapshot(), _importing) is null;
+
     /// <summary>
-    /// One analysis attempt per conversion: the command runs only with a live import that has
-    /// not started its attempt yet. Success, failure, and cancellation all keep it disabled
-    /// until the next import resets the conversion, so a repeat click can never surface the
-    /// workflow's already-ran failure after a completed review.
+    /// The one import gate and its refusal wording, in gate order: a Book lock first, then a
+    /// running analysis, then this view's own import. One function keeps the button's enablement
+    /// and the refusal line from disagreeing about which fact refuses a request, since a refusal
+    /// must name the actual gate that held.
     /// </summary>
-    private bool CanImport
+    internal static string? ImportRefusalFor(BookSnapshot book, bool importing)
     {
-        get
-        {
-            BookSnapshot book = _workflow.ReadSnapshot();
-            return !_importing && !book.AnalysisInFlight && !book.IsBookLocked;
-        }
+        if (book.IsBookLocked)
+            return "Import refused: " + BookSnapshot.LockNoticeFor(book.Lock);
+        if (book.AnalysisInFlight)
+            return "Import refused: an analysis is running; wait for it to finish or cancel it.";
+        if (importing)
+            return "Import refused: an import is already running.";
+        return null;
     }
 
     private bool CanAnalyze
@@ -175,9 +179,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     /// <summary>Set by the view; returns the picked EPUB path or null when cancelled.</summary>
     public Func<string?>? PickEpubPath { get; set; }
-
-    /// <summary>Raised on the caller's context with a user-visible import failure message.</summary>
-    public event Action<string>? ImportFailed;
 
     /// <summary>Raised on the caller's context with a user-visible analysis failure message.</summary>
     public event Action<string>? AnalysisFailed;

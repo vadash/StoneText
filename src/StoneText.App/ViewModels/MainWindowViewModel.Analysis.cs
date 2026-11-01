@@ -48,16 +48,76 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
     }
 
+    private string _importFailureText = "";
+
+    /// <summary>
+    /// The one non-modal Book failure line: a refusal naming the gate that held, or a failed
+    /// import's message. Empty means no line. It lives in the window, so an import never opens a
+    /// dialog and a stale line never outlives its attempt.
+    /// </summary>
+    public string ImportFailureText
+    {
+        get => _importFailureText;
+        private set
+        {
+            if (_importFailureText == value) return;
+            _importFailureText = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ImportFailureText)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasImportFailure)));
+        }
+    }
+
+    /// <summary>Whether the Book failure line shows.</summary>
+    public bool HasImportFailure => _importFailureText.Length > 0;
+
     public async Task ImportAsync()
     {
         if (_importing || PickEpubPath is null)
             return;
-        string? path = PickEpubPath();
+        await RequestImportAsync(PickEpubPath()).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// The one import entry for the Import button and for a dropped file. A null path is a
+    /// cancelled picker and changes nothing. Otherwise the gate is re-checked here so a refused
+    /// request says which fact held and leaves the book untouched.
+    /// </summary>
+    public async Task RequestImportAsync(string? path)
+    {
+        if (path is null)
+            return;
+        if (ImportRefusalFor(_workflow.ReadSnapshot(), _importing) is { } refusal)
+        {
+            ImportFailureText = refusal;
+            return;
+        }
         await ImportPathAsync(path).ConfigureAwait(true);
     }
 
     /// <summary>
-    /// Runs the import for the picked EPUB path; null is a cancelled pick. Import work runs
+    /// A file drop is an Import. The payload is refused by kind before the gate, because a wrong
+    /// drop is a request error rather than a Book state, then the single entry runs the import.
+    /// </summary>
+    public async Task DropAsync(IReadOnlyList<string> paths)
+    {
+        if (paths.Count == 0)
+            return;
+        if (paths.Count > 1)
+        {
+            ImportFailureText = "Drop one EPUB file at a time.";
+            return;
+        }
+        string path = paths[0];
+        if (!string.Equals(Path.GetExtension(path), ".epub", StringComparison.OrdinalIgnoreCase))
+        {
+            ImportFailureText = "Drop an EPUB file; other files cannot be imported.";
+            return;
+        }
+        await RequestImportAsync(path).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Runs the import for the picked EPUB path now; null is a cancelled pick. Import work runs
     /// off the dispatcher; rows and failures are marshalled back to the dispatcher.
     /// </summary>
     public async Task ImportPathAsync(string? path)
@@ -65,6 +125,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         if (path is null || !CanImport)
             return;
 
+        ImportFailureText = "";
         _importing = true;
         try
         {
@@ -73,11 +134,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
         catch (ImportFailedException failure)
         {
-            _marshal(() => ImportFailed?.Invoke(failure.Message));
+            _marshal(() => ImportFailureText = failure.Message);
         }
         catch (Exception unexpected)
         {
-            _marshal(() => ImportFailed?.Invoke($"Import failed: {unexpected.Message}"));
+            _marshal(() => ImportFailureText = $"Import failed: {unexpected.Message}");
         }
         finally
         {
