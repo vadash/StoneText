@@ -81,8 +81,10 @@ public sealed class ReviewWorkflowTests
         BookWorkflow workflow = AnalyzedMergeWorkflow(caseDirectory, EvidenceFixtureDirectory);
 
         // Raw BookNLP output through the real worker: normalization, pronoun surfaces, and
-        // conservative classification land in the ranked review. Counts descend with the
-        // numeric identity tie-break; every evidence category classifies as derived.
+        // classification land in the ranked review. Only he/him/his and she/her count, so a row
+        // whose surfaces all sit outside those families reads as absent while a non-family
+        // surface beside a counting family never vetoes it. Counts descend with the numeric
+        // identity tie-break; every evidence category classifies as derived.
         Assert.Equal(
             [
                 ("3", "Tom", 2, EvidenceStatus.Consistent, CastingPreference.Male),
@@ -90,19 +92,20 @@ public sealed class ReviewWorkflowTests
                 ("15", "Annamary", 2, EvidenceStatus.Absent, CastingPreference.Unrestricted),
                 ("20", "Rowan", 1, EvidenceStatus.Tied, CastingPreference.Unrestricted),
                 ("25", "Casey", 1, EvidenceStatus.Conflicting, CastingPreference.Unrestricted),
-                ("30", "Ari", 1, EvidenceStatus.Other, CastingPreference.Unrestricted),
-                ("35", "Blake", 1, EvidenceStatus.Other, CastingPreference.Unrestricted),
-                ("40", "Sasha", 1, EvidenceStatus.Other, CastingPreference.Unrestricted),
+                ("30", "Ari", 1, EvidenceStatus.Absent, CastingPreference.Unrestricted),
+                ("35", "Blake", 1, EvidenceStatus.Consistent, CastingPreference.Male),
+                ("40", "Sasha", 1, EvidenceStatus.Absent, CastingPreference.Unrestricted),
                 ("45", "Miles", 1, EvidenceStatus.Consistent, CastingPreference.Male),
                 ("50", "Jacob", 1, EvidenceStatus.Consistent, CastingPreference.Male),
                 ("55", "Elena", 1, EvidenceStatus.Consistent, CastingPreference.Female),
-                ("60", "Robin", 1, EvidenceStatus.Other, CastingPreference.Unrestricted),
+                ("60", "Robin", 1, EvidenceStatus.Consistent, CastingPreference.Male),
             ],
             workflow.ReadSnapshot().Analysis!.Characters.Select(character =>
                 (character.CharacterId, character.DisplayName, character.PassageCount,
                     character.Evidence, character.Suggestion)).ToArray());
-        // Mixed-case surfaces keep the worker's raw casing; they carry their families without
-        // being recased, and the mixed-case other row stays outside the binary families.
+        // Mixed-case surfaces keep the worker's raw casing, and a capitalized surface still
+        // carries its family without being recased. Surfaces outside the two families are
+        // ignored, so He+They still suggests male.
         CharacterReview mixedCase = Row(workflow, "50");
         Assert.Equal(HeHis.Order(), mixedCase.PronounsByOriginalId["50"].Keys.Order());
         CharacterReview mixedOther = Row(workflow, "60");

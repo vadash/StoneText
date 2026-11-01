@@ -12,10 +12,11 @@ namespace StoneText.App.Tests.Analysis;
 /// rename changes only the review row's display name; an explicit manual merge unites the
 /// aliases, adds the dialogue-passage counts, and keeps every original identity; names alone
 /// never merge and refusals leave the review untouched; merged spans still slice the chapter
-/// text into samples; pronoun surfaces classify conservatively into an evidence suggestion;
-/// disagreeing evidence conflicts to unrestricted while unanimous evidence carries; explicit
-/// casting-preference overrides ride on top and never rewrite the evidence; and no review edit
-/// ever reruns the analysis. The real pipeline proof stays in ReviewWorkflowTests.
+/// text into samples; only he/him/his and she/her count as evidence, so every other surface is
+/// ignored and never vetoes a suggestion; disagreeing evidence conflicts to unrestricted while
+/// unanimous evidence carries; explicit casting-preference overrides ride on top and never
+/// rewrite the evidence; and no review edit ever reruns the analysis. The real pipeline proof
+/// stays in ReviewWorkflowTests.
 /// </summary>
 public sealed class CharacterReviewTests
 {
@@ -165,11 +166,15 @@ public sealed class CharacterReviewTests
             ("he-his", [("he", 1), ("his", 1)], EvidenceStatus.Consistent, CastingPreference.Male),
             ("she-her", [("she", 2), ("her", 1)], EvidenceStatus.Consistent, CastingPreference.Female),
             ("him-only", [("him", 2)], EvidenceStatus.Consistent, CastingPreference.Male),
-            ("hers-only", [("hers", 2)], EvidenceStatus.Other, CastingPreference.Unrestricted),
+            ("hers-only", [("hers", 2)], EvidenceStatus.Absent, CastingPreference.Unrestricted),
             ("mixed-case-he", [("He", 1), ("His", 1)], EvidenceStatus.Consistent, CastingPreference.Male),
             ("mixed-case-she", [("She", 1), ("Her", 1)], EvidenceStatus.Consistent, CastingPreference.Female),
-            ("they-it", [("they", 2), ("it", 1)], EvidenceStatus.Other, CastingPreference.Unrestricted),
-            ("he-they", [("he", 2), ("they", 1)], EvidenceStatus.Other, CastingPreference.Unrestricted),
+            ("they-it", [("they", 2), ("it", 1)], EvidenceStatus.Absent, CastingPreference.Unrestricted),
+            ("he-they", [("he", 2), ("they", 1)], EvidenceStatus.Consistent, CastingPreference.Male),
+            ("he-you", [("he", 2), ("you", 1)], EvidenceStatus.Consistent, CastingPreference.Male),
+            ("she-me-himself", [("she", 2), ("me", 1), ("himself", 1)], EvidenceStatus.Consistent, CastingPreference.Female),
+            ("you-only", [("you", 3)], EvidenceStatus.Absent, CastingPreference.Unrestricted),
+            ("they-reflexives-only", [("they", 2), ("themselves", 1), ("itself", 1)], EvidenceStatus.Absent, CastingPreference.Unrestricted),
             ("tied", [("he", 2), ("she", 2)], EvidenceStatus.Tied, CastingPreference.Unrestricted),
             ("non-tied-mixed", [("he", 10), ("she", 1)], EvidenceStatus.Conflicting, CastingPreference.Unrestricted),
             ("absent", [], EvidenceStatus.Absent, CastingPreference.Unrestricted),
@@ -178,10 +183,11 @@ public sealed class CharacterReviewTests
         AnalysisResult analysis = AnalysisResult.FromJson("{\"characters\":[]}", "canned")
             .WithCharacters(cases.Select(@case => EvidenceRow(@case.CharacterId, @case.Pronouns)));
 
-        // Counts decide presence only, never confidence; families match raw source case, so a
-        // capitalized surface still carries its family instead of degrading to other-pronoun
-        // evidence, and evidence derives from the recorded pronoun surfaces alone. Ranking is
-        // not the behavior here, so the rows are read back by identity.
+        // Counts decide presence only, never confidence. Only he/him/his and she/her count as
+        // evidence; every other surface is ignored, so it neither sets a family nor vetoes one.
+        // Families match the raw source case, so a capitalized surface still carries its family.
+        // Evidence derives from the recorded pronoun surfaces alone. Ranking is not the behavior
+        // here, so the rows are read back by identity.
         Assert.Equal(cases.Length, analysis.Characters.Count);
         Dictionary<string, CharacterReview> rowsById = analysis.Characters.ToDictionary(row => row.CharacterId);
         foreach ((string characterId, _, EvidenceStatus status, CastingPreference suggestion) in cases)

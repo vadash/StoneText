@@ -41,7 +41,6 @@ public enum CastingPreference
 public enum EvidenceStatus
 {
     Absent,
-    Other,
     Consistent,
     Tied,
     Conflicting,
@@ -72,13 +71,12 @@ public sealed record CharacterReview(
     // matching the literal evidence contract that names the female family she/her only. The
     // worker surfaces pronouns in raw source case ("He", "SHE"), so families match
     // case-insensitively while the raw surfaces stay recorded exactly as they arrived.
-    // Counts decide presence only, never confidence: any other surface, a tie, or a mixed
-    // count leaves the row unrestricted.
+    // Only these two families count: a surface outside them is ignored, so it never sets a
+    // family and never vetoes one. Counts decide presence only, never confidence.
     private static (EvidenceStatus Status, CastingPreference Family) Classify(IReadOnlyDictionary<string, int> counts)
     {
         int male = 0;
         int female = 0;
-        bool other = false;
         foreach ((string surface, int count) in counts)
         {
             if (count <= 0)
@@ -87,11 +85,7 @@ public sealed record CharacterReview(
                 male += count;
             else if (FemalePronouns.Contains(surface))
                 female += count;
-            else
-                other = true;
         }
-        if (other)
-            return (EvidenceStatus.Other, CastingPreference.Unrestricted);
         if (male > 0 && female > 0)
             return (male == female ? EvidenceStatus.Tied : EvidenceStatus.Conflicting, CastingPreference.Unrestricted);
         if (male > 0)
