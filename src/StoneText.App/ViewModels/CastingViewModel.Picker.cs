@@ -29,6 +29,13 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     public bool HasSelectedRole => _selectedRoleRow is not null;
 
     /// <summary>
+    /// True while the selected-role strip's preference editor applies: the active role is a
+    /// character and the cast is editable. False when no role is selected, so the strip can never
+    /// show an editor bound through a null selection.
+    /// </summary>
+    public bool IsSelectedRolePreferenceEditable => _selectedRoleRow?.IsPreferenceEditable == true;
+
+    /// <summary>
     /// The picker's name filter, bound TwoWay to the filter box. It matches case-insensitively on
     /// the voice's display name or its accent label, trimmed, and an empty filter matches every
     /// voice. It narrows the offer only: the active role's own choice and every held voice stay
@@ -88,7 +95,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                         isCharacter && firstCharacter,
                         (row, preference) => SetPreference(row, preference),
                         ResetPreference,
-                        AssignFromRole,
                         () => IsEditable));
                     if (isCharacter)
                         firstCharacter = false;
@@ -108,6 +114,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             SyncFromSnapshotCore(snapshot);
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasSelectedRole)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelectedRolePreferenceEditable)));
             // The lock is a computed read: the screen binds IsEditable on the controls, so the
             // rebuild must publish it whenever the conversion state moved. The import facts are
             // computed reads too, and the role prompt follows them.

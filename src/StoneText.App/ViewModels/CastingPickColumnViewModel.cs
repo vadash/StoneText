@@ -39,6 +39,9 @@ internal sealed class CastingPickColumnViewModel(
     /// <summary>Whether the provider declared at startup that it can synthesize here.</summary>
     public bool IsAvailable { get; } = isAvailable;
 
+    /// <summary>The header's reason line shows only while the provider cannot run.</summary>
+    public bool IsUnavailable => !IsAvailable;
+
     /// <summary>
     /// Whether the view offers the column. An unavailable provider's columns stay in place, so the
     /// picker keeps six slots, and are disabled rather than removed.

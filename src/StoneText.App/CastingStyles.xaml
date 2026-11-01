@@ -20,12 +20,44 @@
         </Setter>
     </Style>
 
-    <!-- One voice row: the select control carries the active role's current choice and takes
-         the voice; the row is not inside a selectable list, so the command is the only path. -->
+    <!-- The role list's item chrome: the same plain row, with its content stretched so a wrapped
+         role line uses the column's whole width. -->
+    <Style x:Key="RoleListBoxItem" TargetType="ListBoxItem" BasedOn="{StaticResource PlainListBoxItem}">
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+
+    <!-- The voice name is the select control: a chromeless button over the row's first line, so a
+         click takes the voice for the active role. It has no chrome of its own, because the row's
+         two lines and the strike-through carry the state. -->
+    <Style x:Key="VoiceNameButton" TargetType="Button">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="0" />
+        <Setter Property="Padding" Value="0" />
+        <Setter Property="HorizontalAlignment" Value="Stretch" />
+        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                    </Border>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- One voice row: two stacked lines. Line one carries the play control and the name, which is
+         the select control. Line two carries the accent and then the reason the row cannot be used
+         or was kept by the name filter. The row is not inside a selectable list, so the select
+         command is the only path that assigns. -->
     <DataTemplate x:Key="VoicePickerRow">
         <!-- Label, not StackPanel: plain panels have no UIA peer, so the row AutomationId would
              be invisible to automation and assistive tools. -->
-        <Label Margin="2" AutomationProperties.AutomationId="{Binding RowAutomationId}">
+        <Label Margin="2" ToolTip="{Binding DetailText}"
+               AutomationProperties.HelpText="{Binding DetailText}"
+               AutomationProperties.AutomationId="{Binding RowAutomationId}">
             <Label.Style>
                 <Style TargetType="Label">
                     <Style.Triggers>
@@ -42,53 +74,75 @@
                 </Style>
             </Label.Style>
             <StackPanel>
-                <StackPanel Orientation="Horizontal">
-                    <CheckBox IsChecked="{Binding IsCurrentChoice, Mode=OneWay}"
-                              Checked="OnPickerRowChecked"
-                              Unchecked="OnPickerRowUnchecked"
-                              IsEnabled="{Binding IsSelectable}"
-                              VerticalAlignment="Center" Margin="0,0,6,0"
-                              AutomationProperties.AutomationId="CastingRowSelect" />
-                    <TextBlock Text="{Binding DisplayName}" VerticalAlignment="Center" TextWrapping="Wrap">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock">
-                                <Style.Triggers>
-                                    <!-- A voice another role chose reads crossed out. -->
-                                    <DataTrigger Binding="{Binding IsHeldByOther}" Value="True">
-                                        <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
-                    </TextBlock>
-                </StackPanel>
-                <TextBlock Text="{Binding AccentLabel}" Margin="22,0,0,0" />
-                <TextBlock Text="{Binding ProblemText}" TextWrapping="Wrap" Margin="22,0,0,0" />
-                <Button Content="Play" Command="{Binding PlayCommand}" Padding="10,2"
-                        HorizontalAlignment="Left" Margin="22,2,0,0"
-                        AutomationProperties.AutomationId="CastingRowPlay" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <!-- Play becomes Stop while this voice plays and reads Preparing while its
+                         recording is being synthesized. The command's CanExecute is the only
+                         enable gate, so the book lock and the one-player rule stay in one place. -->
+                    <Button Content="{Binding PlayLabel}" Command="{Binding PlayCommand}"
+                            Padding="6,1" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0"
+                            AutomationProperties.AutomationId="CastingRowPlay" />
+                    <Button Grid.Column="1" Style="{StaticResource VoiceNameButton}"
+                            Command="{Binding SelectCommand}" VerticalAlignment="Center"
+                            AutomationProperties.AutomationId="CastingRowSelect">
+                        <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Style.Triggers>
+                                        <!-- A voice another role holds reads crossed out. -->
+                                        <DataTrigger Binding="{Binding IsHeldByOther}" Value="True">
+                                            <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
+                                        </DataTrigger>
+                                        <!-- The active role's own choice stays visibly marked. -->
+                                        <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
+                                            <Setter Property="FontWeight" Value="Bold" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Button>
+                </Grid>
+                <TextBlock Text="{Binding DetailText}" TextWrapping="Wrap" Margin="0,1,0,0" />
             </StackPanel>
         </Label>
     </DataTemplate>
 
-    <!-- One provider-and-gender column: the ground shows the provider without reading text. -->
+    <!-- One provider-and-gender column: the ground shows the provider without reading text. The
+         header always states the title, and an unavailable provider's header states its reason.
+         The rows scroll inside the column, on its own vertical bar, and never sideways. -->
     <DataTemplate x:Key="VoicePickerColumn">
         <Border Background="{Binding Ground}" BorderBrush="#FFC8C8C8" BorderThickness="1"
                 Margin="2" Padding="4">
             <DockPanel>
-                <Label DockPanel.Dock="Top" Content="{Binding Title}" FontWeight="SemiBold"
-                       AutomationProperties.AutomationId="{Binding Title, StringFormat='CastingPickColumn:{0}'}" />
-                <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource VoicePickerRow}" />
+                <StackPanel DockPanel.Dock="Top">
+                    <Label Content="{Binding Title}" FontWeight="SemiBold" Padding="0"
+                           AutomationProperties.AutomationId="{Binding Title, StringFormat='CastingPickColumn:{0}'}" />
+                    <TextBlock Text="{Binding UnavailableReason}" TextWrapping="Wrap" Margin="0,0,0,2"
+                               Visibility="{Binding IsUnavailable, Converter={StaticResource BoolToVisibility}}"
+                               AutomationProperties.AutomationId="{Binding Title, StringFormat='CastingPickColumnReason:{0}'}" />
+                </StackPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                              IsEnabled="{Binding IsEnabled}">
+                    <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource VoicePickerRow}" />
+                </ScrollViewer>
             </DockPanel>
         </Border>
     </DataTemplate>
 
-    <!-- The picker, bound to the CastingViewModel as its DataContext: one row holding however
-         many provider columns the registry's available providers contribute. The accent filter
-         governs the offered rows only, which is the view model's concern. -->
+    <!-- The picker, bound to the CastingViewModel as its DataContext: six fixed provider-and-gender
+         slots in one row, each scrolling on its own. The accent and name filters govern the
+         offered rows only, which is the view model's concern. -->
     <DataTemplate x:Key="VoicePicker">
-        <StackPanel>
-            <ItemsControl ItemsSource="{Binding PickerColumns}" IsEnabled="{Binding IsEditable}"
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+            <ItemsControl ItemsSource="{Binding PickerColumns}"
                           ItemTemplate="{StaticResource VoicePickerColumn}">
                 <ItemsControl.ItemsPanel>
                     <ItemsPanelTemplate>
@@ -96,8 +150,8 @@
                     </ItemsPanelTemplate>
                 </ItemsControl.ItemsPanel>
             </ItemsControl>
-            <TextBlock Text="{Binding AssignmentProblemText}" TextWrapping="Wrap" Margin="2,4,2,0"
+            <TextBlock Grid.Row="1" Text="{Binding AssignmentProblemText}" TextWrapping="Wrap" Margin="2,4,2,0"
                        AutomationProperties.AutomationId="CastingAssignmentProblem" />
-        </StackPanel>
+        </Grid>
     </DataTemplate>
 </ResourceDictionary>

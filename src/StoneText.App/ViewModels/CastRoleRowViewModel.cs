@@ -9,11 +9,12 @@ namespace StoneText.App.ViewModels;
 /// One speaking role on the casting screen: the narrator, the two fallback reservations, and the
 /// unknown speaker first, then the ranked characters with their dialogue-passage counts. The row
 /// mirrors the workflow's state — its current manual voice assignment and its readiness problem —
-/// and holds no casting policy of its own. Every row carries the same assign action, which
-/// retargets the four-column picker to this role. Character rows also carry the casting preference
-/// editor, which commits through the workflow and never rewrites assignments. Rows are rebuilt when
-/// the workflow's role list changes; assignment and problem updates arrive through
-/// <see cref="Sync"/> so an assignment never rebuilds the collections a view is iterating.
+/// and holds no casting policy of its own. Selecting the row retargets the screen's one picker to
+/// this role, and a voice pick then lands on it. Character rows also expose their casting
+/// preference as a read-only chip, while the selected-role strip carries the editor that commits
+/// through the workflow and never rewrites assignments. Rows are rebuilt when the workflow's role
+/// list changes; assignment and problem updates arrive through <see cref="Sync"/> so an assignment
+/// never rebuilds the collections a view is iterating.
 /// </summary>
 internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
@@ -26,7 +27,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
 
     private readonly Func<CastRoleRowViewModel, CastingPreference, bool> _setPreference;
     private readonly Action<CastRoleRowViewModel> _resetPreference;
-    private readonly Func<bool> _canAssign;
+    private readonly Func<bool> _canEdit;
 
     private string _assignmentText;
     private string _providerText;
@@ -44,8 +45,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         bool isFirstCharacter,
         Func<CastRoleRowViewModel, CastingPreference, bool> setPreference,
         Action<CastRoleRowViewModel> resetPreference,
-        Action<CastRoleRowViewModel> assign,
-        Func<bool> canAssign)
+        Func<bool> canEdit)
     {
         Role = role;
         _assignmentText = assignment is null
@@ -60,8 +60,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         IsFirstCharacter = isFirstCharacter;
         _setPreference = setPreference;
         _resetPreference = resetPreference;
-        _canAssign = canAssign;
-        AssignCommand = new RelayCommand(() => assign(this), canAssign);
+        _canEdit = canEdit;
         ResetPreferenceCommand = new RelayCommand(
             () => _resetPreference(this),
             () => IsPreferenceEditable && PreferenceSource == PreferenceSource.User);
@@ -75,9 +74,10 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
 
     /// <summary>
     /// True while the preference editor applies and may be used: character roles only, and never
-    /// once the cast is frozen, which is the same gate the Assign and Reset commands read.
+    /// once the cast is frozen, which is the same gate the Reset command and the selected-role
+    /// strip's editor read.
     /// </summary>
-    public bool IsPreferenceEditable => IsCharacter && _canAssign();
+    public bool IsPreferenceEditable => IsCharacter && _canEdit();
 
     /// <summary>True on the first character row, which visually separates the ranked characters
     /// from the narrator and unknown speaker above them.</summary>
@@ -170,14 +170,8 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     private static string FallbackLabel(VoiceReference? fallback) =>
         fallback is null ? "" : $"fallback: {fallback.VoiceId} ({fallback.Provider})";
 
-    /// <summary>Retargets the voice picker to this role.</summary>
-    public System.Windows.Input.ICommand AssignCommand { get; }
-
-    /// <summary>True while this role's assignment can be retargeted; false once the cast is frozen.</summary>
-    public bool CanAssign => _canAssign();
-
     /// <summary>
-    /// The casting preference the editor shows; character roles start from the workflow's
+    /// The casting preference the strip's editor shows; character roles start from the workflow's
     /// evidence suggestion. Setting it commits through the workflow and never touches assignments.
     /// </summary>
     public CastingPreference Preference

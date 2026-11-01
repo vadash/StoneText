@@ -12,25 +12,25 @@ namespace StoneText.App.ViewModels;
 
 /// <summary>
 /// The role-centric casting screen over the workflow's cast state. Role rows read the
-/// workflow's roles, assignments, and readiness gate; every row carries the same assign action,
-/// which retargets the screen's one voice picker to that role. The picker carries one female and
-/// one male column per provider, in registry order, each on the provider's ground, whether or not
-/// the provider can run; an unavailable provider's two columns stay disabled with its reason. The
-/// columns are narrowed by the accent filter (US + UK on by default, unknown accents off until
-/// broadened) and by the name filter, which matches the display name or the accent label. Without
-/// an import the role list prompts for one and the picker still offers the catalog for audition. A
-/// voice another role holds reads crossed out; selecting it takes the voice from that role, which
-/// the workflow performs by moving an automatic holder and leaving a manual holder visibly
-/// unassigned. A voice a fallback row holds is struck through and refused, because the two
-/// fallback rows reserve their voices. The picker is the screen's whole assignment surface: a role
-/// row retargets it, and a voice pick lands on the active role. The filter governs
-/// offered rows only: the role's own choice and every held voice stay visible, and a choice the
-/// catalog dropped or marked unusable stays shown with its reason, never erased. A refresh that
-/// fails keeps the catalog the workflow already holds and the picker simply shows it again,
-/// because the cast is judged by what the catalog says about a voice, never by how recently it
-/// said it. Readiness is a status read from the workflow, never a button. Preview plays the cached
-/// recording of the fixed sentence and synthesizes only on a miss, into the derived cache under
-/// the DATA root rather than any conversion's work tree, so it needs no imported book. It is
+/// workflow's roles, assignments, and readiness gate; selecting a role retargets the screen's one
+/// voice picker to it, and a picker voice click takes that voice for it. The picker carries one
+/// female and one male column per provider, in registry order, each on the provider's ground,
+/// whether or not the provider can run; an unavailable provider's two columns stay disabled with
+/// its reason. The columns are narrowed by the accent filter (US + UK on by default, unknown
+/// accents off until broadened) and by the name filter, which matches the display name or the
+/// accent label. Without an import the role list prompts for one and the picker still offers the
+/// catalog for audition. A voice another role holds reads crossed out; selecting it takes the
+/// voice from that role, which the workflow performs by moving an automatic holder and leaving a
+/// manual holder visibly unassigned. A voice a fallback row holds is struck through and refused,
+/// because the two fallback rows reserve their voices. The picker is the screen's whole assignment
+/// surface: a role selection retargets it, and a voice pick lands on the active role. The filter
+/// governs offered rows only: the role's own choice and every held voice stay visible, and a
+/// choice the catalog dropped or marked unusable stays shown with its reason, never erased. A
+/// refresh that fails keeps the catalog the workflow already holds and the picker simply shows it
+/// again, because the cast is judged by what the catalog says about a voice, never by how recently
+/// it said it. Readiness is a status read from the workflow, never a button. Preview plays the
+/// cached recording of the fixed sentence and synthesizes only on a miss, into the derived cache
+/// under the DATA root rather than any conversion's work tree, so it needs no imported book. It is
 /// strictly one at a time: starting a new preview stops the previous playback and cancels its
 /// pending synthesis, a hit plays at once even while the book is locked, a miss under the lock is
 /// refused with the lock's reason and never synthesizes, a late reply neither plays nor reports,
@@ -168,6 +168,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             _selectedRoleRow = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasSelectedRole)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelectedRolePreferenceEditable)));
             PickerTitle = value is null ? "" : $"Assign a voice — {value.DisplayName}";
             AssignmentProblemText = "";
             RebuildPickerColumns();
@@ -216,25 +217,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
             SyncFromWorkflow();
         }
-    }
-
-    /// <summary>
-    /// Retargets the picker to this role. The columns are the whole picker, so the action only
-    /// decides which role the next voice goes to.
-    /// </summary>
-    public void AssignFromRole(CastRoleRowViewModel row)
-    {
-        if (!IsEditable)
-            return;
-        RetargetTo(row.Role);
-    }
-
-    private void RetargetTo(CastRole role)
-    {
-        CastRoleRowViewModel? target = RoleRows.FirstOrDefault(
-            row => row.Kind == role.Kind && row.Role.CharacterId == role.CharacterId);
-        if (target is not null && !ReferenceEquals(target, _selectedRoleRow))
-            SelectedRoleRow = target;
     }
 
     /// <summary>

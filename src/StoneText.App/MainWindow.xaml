@@ -213,9 +213,14 @@
                         </ListBox>
                     </StackPanel>
                 </ScrollViewer>
-                <!-- Casting: the catalog status, the filters, the role list, and the one picker. -->
-                <ScrollViewer VerticalScrollBarVisibility="Auto"
-                              Visibility="{Binding IsCastingActive, Converter={StaticResource BoolToVisibility}}">
+                <!-- Casting: the catalog status, both filters, the role list, the selected-role
+                     strip, and the one picker. A bounded Grid rather than a page scroller: the role
+                     list and each picker column scroll on their own, and nothing scrolls sideways. -->
+                <Grid Visibility="{Binding IsCastingActive, Converter={StaticResource BoolToVisibility}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
                     <StackPanel>
                         <TextBlock Text="Casting" FontSize="16" FontWeight="Bold" Margin="0,0,0,4"
                                    AutomationProperties.AutomationId="CastingHeader" />
@@ -249,6 +254,18 @@
                                       IsEnabled="{Binding Casting.IsEditable}"
                                       AutomationProperties.AutomationId="CastingFilterOtherAccents" />
                         </StackPanel>
+                        <!-- The name filter matches the display name or the accent label and stays
+                             until the user clears it. -->
+                        <StackPanel Orientation="Horizontal" Margin="2,0,2,4">
+                            <TextBlock Text="Name" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <TextBox Width="200" VerticalAlignment="Center"
+                                     Text="{Binding Casting.NameFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     IsEnabled="{Binding Casting.IsEditable}"
+                                     AutomationProperties.AutomationId="CastingNameFilter" />
+                            <Button Content="Clear" Command="{Binding Casting.ClearNameFilterCommand}"
+                                    Padding="10,2" Margin="6,0,0,0" VerticalAlignment="Center"
+                                    AutomationProperties.AutomationId="CastingNameFilterClear" />
+                        </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="2,0,2,4">
                             <Button Content="Randomize" Command="{Binding Casting.RandomizeCommand}" Padding="16,4"
                                     AutomationProperties.AutomationId="CastingRandomizeButton" />
@@ -257,65 +274,116 @@
                         </StackPanel>
                         <TextBlock Text="{Binding Casting.RandomizeBlockedText}" TextWrapping="Wrap" Margin="2,0,2,4"
                                    AutomationProperties.AutomationId="CastingAutoCastBlocked" />
+                    </StackPanel>
+                    <Grid Grid.Row="1" Margin="0,4,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="260" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
                         <!-- The speaking roles: narrator and unknown speaker first, then the ranked
                              characters behind the separation marker. Selecting a role retargets the
-                             picker below to that role; every row also carries that same assign action
-                             as a button, so the picker can be retargeted without selecting the row. -->
-                        <ListBox ItemsSource="{Binding Casting.RoleRows}" SelectionMode="Single"
-                                 BorderThickness="0" Background="Transparent" Padding="0"
-                                 ScrollViewer.VerticalScrollBarVisibility="Disabled"
-                                 ItemContainerStyle="{StaticResource PlainListBoxItem}"
-                                 SelectedItem="{Binding Casting.SelectedRoleRow, Mode=TwoWay}">
-                            <ListBox.ItemTemplate>
-                                <DataTemplate>
-                                    <!-- Label, not StackPanel: the role AutomationId needs a UIA peer. -->
-                                    <Label Margin="2" AutomationProperties.AutomationId="{Binding RoleAutomationId}">
-                                        <StackPanel>
-                                            <!-- The narrator/unknown-speaker separation from the character list. -->
-                                            <Label Content="Characters" FontWeight="SemiBold" Margin="0,8,0,0"
-                                                   Visibility="{Binding IsFirstCharacter, Converter={StaticResource BoolToVisibility}}"
-                                                   AutomationProperties.AutomationId="CastingCharacterRoleSeparator" />
-                                            <StackPanel Orientation="Horizontal">
-                                                <TextBlock Text="{Binding Summary}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                                <TextBlock Text="{Binding AssignmentText}" VerticalAlignment="Center" Margin="0,0,8,0"
-                                                           AutomationProperties.AutomationId="CastingRoleAssignment" />
-                                                <TextBlock Text="{Binding ProblemText}" VerticalAlignment="Center" Margin="0,0,8,0"
-                                                           AutomationProperties.AutomationId="CastingRoleProblem" />
-                                                <TextBlock Text="{Binding ProvenanceText}" VerticalAlignment="Center" Margin="0,0,8,0"
-                                                           AutomationProperties.AutomationId="CastingRoleProvenance" />
-                                                <!-- The reserved voice this row's chunks switch to when its
-                                                     own provider fails; empty on a role that needs no fallback. -->
-                                                <TextBlock Text="{Binding FallbackText}" VerticalAlignment="Center" Margin="0,0,8,0"
-                                                           AutomationProperties.AutomationId="CastingRoleFallback" />
-                                                <ComboBox ItemsSource="{Binding PreferenceOptions}"
-                                                          SelectedItem="{Binding Preference, Mode=TwoWay}" Width="130"
-                                                          VerticalAlignment="Center"
-                                                          Visibility="{Binding IsPreferenceEditable, Converter={StaticResource BoolToVisibility}}"
-                                                          AutomationProperties.AutomationId="CastingRolePreference" />
-                                                <TextBlock Text="{Binding SourceText}" VerticalAlignment="Center" Margin="8,0,0,0"
-                                                           Visibility="{Binding IsPreferenceEditable, Converter={StaticResource BoolToVisibility}}"
-                                                           AutomationProperties.AutomationId="CastingRolePreferenceSource" />
-                                                <Button Content="Reset" Command="{Binding ResetPreferenceCommand}"
-                                                        IsEnabled="{Binding IsPreferenceResettable}" Padding="10,2" Margin="8,0,0,0"
-                                                        VerticalAlignment="Center"
-                                                        Visibility="{Binding IsPreferenceEditable, Converter={StaticResource BoolToVisibility}}"
-                                                        AutomationProperties.AutomationId="CastingRolePreferenceReset" />
-                                                <Button Content="Assign" Command="{Binding AssignCommand}" Padding="10,2" Margin="8,0,0,0"
-                                                        VerticalAlignment="Center"
-                                                        AutomationProperties.AutomationId="CastingRoleAssign" />
+                             picker to it, and a voice click assigns to it. Without a book the list
+                             shows only its prompt and the picker still offers the catalog. -->
+                        <Grid Grid.Column="0" Margin="0,0,8,0">
+                            <TextBlock Text="{Binding Casting.RoleListPromptText}" TextWrapping="Wrap" Margin="2"
+                                       Visibility="{Binding Casting.ShowRoleListPrompt, Converter={StaticResource BoolToVisibility}}"
+                                       AutomationProperties.AutomationId="CastingRoleListPrompt" />
+                            <ListBox ItemsSource="{Binding Casting.RoleRows}" SelectionMode="Single"
+                                     BorderThickness="0" Background="Transparent" Padding="0"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ItemContainerStyle="{StaticResource RoleListBoxItem}"
+                                     SelectedItem="{Binding Casting.SelectedRoleRow, Mode=TwoWay}">
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <!-- Label, not StackPanel: the role AutomationId needs a UIA peer. -->
+                                        <Label Margin="2" AutomationProperties.AutomationId="{Binding RoleAutomationId}"
+                                               ToolTip="{Binding ProblemText}"
+                                               AutomationProperties.HelpText="{Binding ProblemText}">
+                                            <StackPanel>
+                                                <!-- The narrator/unknown-speaker separation from the character list. -->
+                                                <Label Content="Characters" FontWeight="SemiBold" Margin="0,8,0,0"
+                                                       Visibility="{Binding IsFirstCharacter, Converter={StaticResource BoolToVisibility}}"
+                                                       AutomationProperties.AutomationId="CastingCharacterRoleSeparator" />
+                                                <!-- Line one: the role and its assignment mark. -->
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
+                                                               TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding ProvenanceText}"
+                                                               VerticalAlignment="Center" Margin="6,0,0,0" Opacity="0.8"
+                                                               Visibility="{Binding HasAssignmentMark, Converter={StaticResource BoolToVisibility}}"
+                                                               AutomationProperties.AutomationId="CastingRoleProvenance" />
+                                                </Grid>
+                                                <!-- Line two: the held voice and the read-only preference chip. -->
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Text="{Binding AssignmentText}" VerticalAlignment="Center"
+                                                               TextWrapping="Wrap"
+                                                               AutomationProperties.AutomationId="CastingRoleAssignment" />
+                                                    <TextBlock Grid.Column="1" Text="{Binding PreferenceChipText}"
+                                                               VerticalAlignment="Center" Margin="6,0,0,0" Opacity="0.8"
+                                                               Visibility="{Binding IsCharacter, Converter={StaticResource BoolToVisibility}}"
+                                                               AutomationProperties.AutomationId="CastingRolePreferenceChip" />
+                                                </Grid>
                                             </StackPanel>
-                                        </StackPanel>
-                                    </Label>
-                                </DataTemplate>
-                            </ListBox.ItemTemplate>
-                        </ListBox>
-                        <TextBlock Text="{Binding Casting.PickerTitle}" FontWeight="SemiBold" Margin="2,8,2,4"
-                                   AutomationProperties.AutomationId="CastingPickerTitle" />
-                        <!-- The one shared picker template: role selection and a voice pick are the
-                             whole assignment surface, with no second window. -->
-                        <ContentControl Content="{Binding Casting}" ContentTemplate="{StaticResource VoicePicker}" />
-                    </StackPanel>
-                </ScrollViewer>
+                                        </Label>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Grid>
+                        <Grid Grid.Column="1">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <!-- The selected role's editable preference, its source, and the reset.
+                                 The editor shows only while that role's preference applies. -->
+                            <Label Grid.Row="0" Padding="4,2,4,6" Margin="0,0,0,4"
+                                   BorderBrush="#FFC8C8C8" BorderThickness="0,0,0,1"
+                                   Visibility="{Binding Casting.HasSelectedRole, Converter={StaticResource BoolToVisibility}}"
+                                   AutomationProperties.AutomationId="CastingSelectedRoleStrip">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Casting.SelectedRoleRow.DisplayName}" FontWeight="SemiBold" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                                        <TextBlock Text="Preference" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                        <ComboBox ItemsSource="{Binding Casting.SelectedRoleRow.PreferenceOptions}"
+                                                  SelectedItem="{Binding Casting.SelectedRoleRow.Preference, Mode=TwoWay}"
+                                                  Width="130" VerticalAlignment="Center"
+                                                  Visibility="{Binding Casting.IsSelectedRolePreferenceEditable, Converter={StaticResource BoolToVisibility}}"
+                                                  AutomationProperties.AutomationId="CastingSelectedRolePreference" />
+                                        <TextBlock Text="{Binding Casting.SelectedRoleRow.SourceText}"
+                                                   VerticalAlignment="Center" Margin="8,0,0,0"
+                                                   Visibility="{Binding Casting.IsSelectedRolePreferenceEditable, Converter={StaticResource BoolToVisibility}}"
+                                                   AutomationProperties.AutomationId="CastingSelectedRolePreferenceSource" />
+                                        <Button Content="Reset"
+                                                Command="{Binding Casting.SelectedRoleRow.ResetPreferenceCommand}"
+                                                IsEnabled="{Binding Casting.SelectedRoleRow.IsPreferenceResettable}"
+                                                Padding="10,2" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                Visibility="{Binding Casting.IsSelectedRolePreferenceEditable, Converter={StaticResource BoolToVisibility}}"
+                                                AutomationProperties.AutomationId="CastingSelectedRolePreferenceReset" />
+                                    </StackPanel>
+                                </StackPanel>
+                            </Label>
+                            <TextBlock Grid.Row="1" Text="{Binding Casting.PickerTitle}" FontWeight="SemiBold"
+                                       Margin="2,0,2,4"
+                                       AutomationProperties.AutomationId="CastingPickerTitle" />
+                            <!-- The one shared picker template: six fixed slots, each scrolling on
+                                 its own, with one player and no second window. -->
+                            <ContentControl Grid.Row="2" Content="{Binding Casting}"
+                                            ContentTemplate="{StaticResource VoicePicker}"
+                                            HorizontalContentAlignment="Stretch"
+                                            VerticalContentAlignment="Stretch" />
+                        </Grid>
+                    </Grid>
+                </Grid>
                 <!-- Conversion: start is separate from Randomize. An interrupted conversion is
                      offered explicitly at launch; Resume and Discard are the only ways out of that
                      lock. Every conversion failure lands on this screen's own line. -->

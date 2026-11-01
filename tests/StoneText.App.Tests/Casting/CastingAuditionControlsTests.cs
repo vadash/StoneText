@@ -155,6 +155,7 @@ public sealed class CastingAuditionControlsTests
 
         Assert.Equal(Aria, casting.PreparingVoice);
         Assert.True(aria.IsPreparing);
+        Assert.Equal("Preparing", aria.PlayLabel);
         // Play stays disabled while this voice is being recorded.
         Assert.False(aria.PlayCommand.CanExecute(null));
 
@@ -165,6 +166,13 @@ public sealed class CastingAuditionControlsTests
         await play.WaitAsync(Wait);
         Assert.Null(casting.PlayingVoice);
         Assert.True(ryan.IsCurrentChoice);
+
+        // The row that was preparing plays once the cancel is done, and its control offers Stop.
+        await casting.TogglePreviewAsync(aria);
+
+        Assert.True(aria.IsPlaying);
+        Assert.Equal("Stop", aria.PlayLabel);
+        Assert.True(aria.PlayCommand.CanExecute(null));
     }
 
     [Fact]
@@ -224,14 +232,17 @@ public sealed class CastingAuditionControlsTests
     }
 
     /// <summary>
-    /// A provider whose synthesis waits until the audition cancels it, so Preparing is observable
-    /// and the cancellation the stop path performs is observable too.
+    /// A provider whose first synthesis waits until the audition cancels it, so Preparing is
+    /// observable and the cancellation the stop path performs is observable too. Every later
+    /// synthesis answers at once, so the row that was preparing can play afterwards.
     /// </summary>
     private sealed class GatedProvider : ITtsProvider
     {
         private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         private readonly TaskCompletionSource _cancelled = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        private int _syntheses;
 
         public Task Entered => _entered.Task;
 
@@ -244,6 +255,8 @@ public sealed class CastingAuditionControlsTests
         public TtsSynthesisResult Synthesize(
             TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
         {
+            if (Interlocked.Increment(ref _syntheses) > 1)
+                return WriteReply(request, settings, cancellation);
             _entered.TrySetResult();
             try
             {

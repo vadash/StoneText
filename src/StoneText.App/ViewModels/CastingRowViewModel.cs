@@ -160,6 +160,7 @@ internal sealed class CastingRowViewModel(
             if (_isPreparing == value) return;
             _isPreparing = value;
             RaiseChanged(nameof(IsPreparing));
+            RaiseChanged(nameof(PlayLabel));
         }
     }
 
@@ -176,8 +177,11 @@ internal sealed class CastingRowViewModel(
         }
     }
 
-    /// <summary>The play control's label: "Stop" while this voice plays, "Play" otherwise.</summary>
-    public string PlayLabel => IsPlaying ? "Stop" : "Play";
+    /// <summary>
+    /// The play control's label: "Stop" while this voice plays, "Preparing" while its recording is
+    /// being synthesized, and "Play" otherwise.
+    /// </summary>
+    public string PlayLabel => IsPlaying ? "Stop" : IsPreparing ? "Preparing" : "Play";
 
     public System.Windows.Input.ICommand PlayCommand { get; } = new RelayCommand(() => play(), canPlay);
 
