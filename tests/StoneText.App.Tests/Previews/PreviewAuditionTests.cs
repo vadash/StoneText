@@ -108,6 +108,36 @@ public sealed class PreviewAuditionTests
     }
 
     [Fact]
+    public async Task A_playback_failure_reports_one_line_and_clears_playing_without_evicting_the_entry()
+    {
+        string dataRoot = DataRoot("audition-open-failed");
+        var provider = new ScriptedProvider(
+            EmptyCatalog(),
+            ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10));
+        var player = new ScriptedPreviewPlayer();
+        var failures = new List<string>();
+        PreviewAudition audition = Audition(dataRoot, provider, player, failed: failures.Add);
+        int stateChanges = 0;
+        audition.StateChanged += () => stateChanges++;
+
+        await audition.PlayAsync(Aria);
+        string entry = EntryPath(dataRoot, provider, Aria);
+        Assert.Equal(Aria, audition.Playing);
+        Assert.Empty(failures);
+        int changesBeforeFailure = stateChanges;
+
+        // The device cannot play the recording. The real player reports this from its background
+        // task, after Open and Play returned, so the synchronous play path never sees it.
+        player.RaiseOpenFailed("The audio device could not play the preview: no device");
+
+        Assert.Equal(["Voice preview playback failed: The audio device could not play the preview: no device"], failures);
+        Assert.Null(audition.Playing);
+        Assert.Equal(changesBeforeFailure + 1, stateChanges);
+        // Only a decode failure evicts: the recording is retained and the next click still hits.
+        Assert.True(File.Exists(entry));
+    }
+
+    [Fact]
     public async Task Under_the_lock_a_hit_plays_and_a_miss_is_refused_with_the_lock_reason()
     {
         string dataRoot = DataRoot("audition-lock");

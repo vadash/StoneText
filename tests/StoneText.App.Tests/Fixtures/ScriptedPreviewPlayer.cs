@@ -9,12 +9,11 @@ internal sealed class ScriptedPreviewPlayer : IPreviewPlayer
 
     public int CloseCount { get; private set; }
 
-    // Playback never fails in this double, so the open-failure event keeps no subscribers.
-    public event Action<string>? OpenFailed
-    {
-        add { }
-        remove { }
-    }
+    /// <summary>
+    /// The playback-failure seam, kept so a test can drive the caller's failure path with the exact
+    /// message the real player would report from its background thread.
+    /// </summary>
+    public event Action<string>? OpenFailed;
 
     /// <summary>
     /// The decode-failure seam, kept so a test can drive the caller's eviction path with the exact
@@ -32,4 +31,7 @@ internal sealed class ScriptedPreviewPlayer : IPreviewPlayer
 
     /// <summary>Reports that the given entry failed to decode, as the real player would on its background thread.</summary>
     public void RaiseDecodeFailed(string path, string message) => DecodeFailed?.Invoke(path, message);
+
+    /// <summary>Reports a playback failure, as the real player would on its background thread.</summary>
+    public void RaiseOpenFailed(string message) => OpenFailed?.Invoke(message);
 }

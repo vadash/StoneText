@@ -46,6 +46,7 @@ internal sealed class PreviewAudition
         _player = player;
         _marshal = marshal;
         _player.DecodeFailed += OnDecodeFailed;
+        _player.OpenFailed += OnOpenFailed;
     }
 
     /// <summary>Raised on the marshal context with a user-visible failure line.</summary>
@@ -242,6 +243,33 @@ internal sealed class PreviewAudition
         _marshal(() =>
         {
             StateChanged?.Invoke();
+            Failed?.Invoke($"Voice preview playback failed: {message}");
+        });
+    }
+
+    /// <summary>
+    /// The player's other playback failure: the decode or the device open ran in the background, so
+    /// it arrives after the synchronous play path returned. The player drops a failure whose open a
+    /// close or a newer open already replaced, so a report always belongs to the preview that is
+    /// playing; that preview stops and the failure is reported once. The recording stays, because
+    /// only a decode failure makes it worthless.
+    /// </summary>
+    private void OnOpenFailed(string message)
+    {
+        bool cleared;
+        lock (_gate)
+        {
+            cleared = _playing is not null;
+            if (cleared)
+            {
+                _playing = null;
+                _openedPath = null;
+            }
+        }
+        _marshal(() =>
+        {
+            if (cleared)
+                StateChanged?.Invoke();
             Failed?.Invoke($"Voice preview playback failed: {message}");
         });
     }
