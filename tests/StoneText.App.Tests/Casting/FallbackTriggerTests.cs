@@ -58,7 +58,10 @@ public sealed class FallbackTriggerTests
         var failures = new List<string>();
         casting.PreviewFailed += failures.Add;
 
-        await casting.RefreshAsync();
+        // The catalog read goes through the workflow so the screen starts from it without a
+        // background warm-up pass: this test is about the user's own preview recording.
+        workflow.RefreshCatalog(CancellationToken.None);
+        casting.RefreshRoles();
         await casting.PreviewAsync(Row(casting, ReadyBook.NarratorVoice));
 
         // One attempt against the picked voice: no retry, and the offline provider is never asked.

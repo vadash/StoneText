@@ -185,11 +185,13 @@ public sealed class PreviewAuditionTests
         Action<string>? failed = null)
     {
         var providers = new TtsProviderRegistry(provider);
+        var priority = new PreviewWorkPriority();
         var audition = new PreviewAudition(
             new PreviewStore(new PreviewCache(dataRoot), providers, CastingViewModel.PreviewSentence),
             providers,
             bookLock ?? (() => null),
             _ => PackageRevision,
+            priority,
             player,
             action => action());
         if (failed is not null)

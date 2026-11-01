@@ -22,6 +22,8 @@ public sealed partial class CastRolePickerTests
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         CastRoleRowViewModel fallback = RoleRow(casting, CastRoleKind.FallbackFemale);
         casting.SelectedRoleRow = fallback;
         casting.SelectedRow = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
@@ -63,6 +65,8 @@ public sealed partial class CastRolePickerTests
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.FallbackFemale);
 
@@ -94,6 +98,8 @@ public sealed partial class CastRolePickerTests
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         CastRoleRowViewModel character = RoleRow(casting, CastRoleKind.Character, "3");
         casting.SelectedRoleRow = character;
         CastingRowViewModel stale = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);

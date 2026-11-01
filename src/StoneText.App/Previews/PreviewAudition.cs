@@ -12,7 +12,8 @@ namespace StoneText.App.Previews;
 /// cancel the pending synthesis and close the player, and a late reply neither plays nor reports.
 /// A decode failure of the entry this audition opened evicts it first, so the next click records
 /// it again, then reports the player's failure. Cancellation is its own outcome and never a
-/// failure line.
+/// failure line. A miss owns the preview work gate for its whole synthesis, so the background
+/// warm-up starts no item beside the user's click.
 /// </summary>
 internal sealed class PreviewAudition
 {
@@ -22,6 +23,7 @@ internal sealed class PreviewAudition
     private readonly TtsProviderRegistry _providers;
     private readonly Func<BookLock?> _bookLock;
     private readonly Func<string, string> _packageRevision;
+    private readonly PreviewWorkPriority _priority;
     private readonly IPreviewPlayer _player;
     private readonly Action<Action> _marshal;
 
@@ -36,6 +38,7 @@ internal sealed class PreviewAudition
         TtsProviderRegistry providers,
         Func<BookLock?> bookLock,
         Func<string, string> packageRevision,
+        PreviewWorkPriority priority,
         IPreviewPlayer player,
         Action<Action> marshal)
     {
@@ -43,6 +46,7 @@ internal sealed class PreviewAudition
         _providers = providers;
         _bookLock = bookLock;
         _packageRevision = packageRevision;
+        _priority = priority;
         _player = player;
         _marshal = marshal;
         _player.DecodeFailed += OnDecodeFailed;
@@ -118,8 +122,14 @@ internal sealed class PreviewAudition
         CancellationToken token = cancellation.Token;
         try
         {
-            string committed = await Task.Run(
-                () => _store.Synthesize(preview, token), CancellationToken.None).ConfigureAwait(false);
+            string committed;
+            // The user's miss owns the gate for its whole synthesis, so background warm-up
+            // starts no item beside it; a hit needs no gate because it never synthesizes.
+            using (_priority.BeginUser())
+            {
+                committed = await Task.Run(
+                    () => _store.Synthesize(preview, token), CancellationToken.None).ConfigureAwait(false);
+            }
             PlayEntry(generation, voice, committed);
         }
         catch (OperationCanceledException)

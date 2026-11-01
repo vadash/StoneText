@@ -239,6 +239,31 @@ public sealed partial class BookWorkflow
         remove => _state.ConversionSettled -= value;
     }
 
+    /// <summary>
+    /// Completes when no conversion is in flight: immediately when none is, otherwise on
+    /// <see cref="ConversionSettled"/>. The settlement is subscribed before the in-flight flag is
+    /// read a second time, so a conversion that settles between the first read and the
+    /// subscription is still seen as settled; the subscription is dropped whatever happens.
+    /// </summary>
+    public async Task WaitForConversionIdleAsync(CancellationToken cancellation)
+    {
+        if (!ReadSnapshot().ConversionInFlight)
+            return;
+        var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnSettled() => idle.TrySetResult();
+        ConversionSettled += OnSettled;
+        try
+        {
+            if (!ReadSnapshot().ConversionInFlight)
+                return;
+            await idle.Task.WaitAsync(cancellation).ConfigureAwait(false);
+        }
+        finally
+        {
+            ConversionSettled -= OnSettled;
+        }
+    }
+
     /// <summary>Graceful-first cancellation of the running conversion; a no-op when idle.</summary>
     public void CancelConversion() => _state.CancelConversion();
 }

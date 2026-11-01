@@ -77,6 +77,8 @@ public sealed class CastingProviderAvailabilityTests
         casting.RefreshFailed += failures.Add;
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         // The unavailable provider is never asked for a catalog and contributes no column; only
         // the provider that can run has columns, and they carry its rows.
@@ -113,9 +115,13 @@ public sealed class CastingProviderAvailabilityTests
         var casting = new CastingViewModel(workflow, registry, MarshalInline, new ScriptedPreviewPlayer());
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         Assert.Equal("", casting.CatalogProblemText);
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         // The failed Edge read is the notice and the offline provider's fresh rows still land.
         Assert.Contains(EdgeProvider.ProviderId, casting.CatalogProblemText, StringComparison.Ordinal);
@@ -123,6 +129,8 @@ public sealed class CastingProviderAvailabilityTests
         Assert.Contains(casting.Rows, row => row.VoiceId == "phonon-new");
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         // Every provider contributed, so the notice clears.
         Assert.Equal("", casting.CatalogProblemText);
@@ -147,6 +155,8 @@ public sealed class CastingProviderAvailabilityTests
         var casting = new CastingViewModel(workflow, registry, MarshalInline, new ScriptedPreviewPlayer());
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         // The voice's provider has no column, so no row anywhere offers the voice.
         Assert.DoesNotContain(casting.Rows, row => row.Reference == Aria);

@@ -32,14 +32,18 @@ namespace StoneText.App.ViewModels;
 /// pending synthesis, a hit plays at once even while the book is locked, a miss under the lock is
 /// refused with the lock's reason and never synthesizes, a late reply neither plays nor reports,
 /// and an entry that fails to decode is evicted so the next click records it again.
-/// Preview never alters casting state. One Randomize press re-plans every role that holds no
-/// manual choice through the workflow's round-aware plan, the narrator and unknown speaker
-/// included, and gates on the next round's plan changing something; the count text says how many
-/// roles the next press would fill or that it would change nothing, and the blocked text lists the
-/// roles a press could not fill with the remedies to fix them, standing even while the press is
-/// disabled. Once a conversion exists or is starting the checkpoint froze the cast, so the screen
-/// is not editable: selection, preference, refresh, randomize, and the assignment modal change
-/// nothing while Stop still releases a running preview and a cached preview still plays.
+/// Preview never alters casting state. The background warm-up fills the derived preview cache
+/// for the providers whose latest catalog read succeeded, after the startup refresh, after
+/// every later refresh, and when Casting opens; it pauses while a conversion runs and yields
+/// to the user's own preview, and it is cancelled and reaped when the window closes. One
+/// Randomize press re-plans every role that holds no manual choice through the workflow's
+/// round-aware plan, the narrator and unknown speaker included, and gates on the next round's
+/// plan changing something; the count text says how many roles the next press would fill or
+/// that it would change nothing, and the blocked text lists the roles a press could not fill
+/// with the remedies to fix them, standing even while the press is disabled. Once a conversion
+/// exists or is starting the checkpoint froze the cast, so the screen is not editable:
+/// selection, preference, refresh, randomize, and the assignment modal change nothing while
+/// Stop still releases a running preview and a cached preview still plays.
 /// </summary>
 internal sealed partial class CastingViewModel : INotifyPropertyChanged
 {
@@ -86,13 +90,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         _providers = providers;
         _marshal = marshal;
         _dispatcher = Dispatcher.CurrentDispatcher;
+        _store = new PreviewStore(new PreviewCache(workflow.DataRoot), providers, PreviewSentence);
+        _priority = new PreviewWorkPriority();
+        _warmup = CreateWarmup();
         _audition = new PreviewAudition(
-            new PreviewStore(new PreviewCache(workflow.DataRoot), providers, PreviewSentence),
-            providers,
-            () => workflow.ReadSnapshot().Lock,
-            ProviderRevision,
-            player,
-            marshal);
+            _store, providers, () => workflow.ReadSnapshot().Lock, ProviderRevision, _priority, player, marshal);
         _audition.Failed += message => PreviewFailed?.Invoke(message);
         _audition.StateChanged += SyncPreviewState;
         RefreshCommand = new RelayCommand(

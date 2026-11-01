@@ -59,6 +59,8 @@ public sealed class OmniVoicePickerTests
         TtsCatalogResult catalog = omniVoice.Catalog(CancellationToken.None);
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         Assert.True(providers.Description("omnivoice")!.Available);
         Assert.Equal(
@@ -106,6 +108,8 @@ public sealed class OmniVoicePickerTests
         var casting = new CastingViewModel(workflow, providers, action => action(), new ScriptedPreviewPlayer());
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         Assert.False(providers.Description("omnivoice")!.Available);
         Assert.Equal(

@@ -71,6 +71,8 @@ public sealed class CastingSeamTests
         CastingViewModel casting = NewCasting(workflow, providers);
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         // The broadened filter is what offers the off-US/UK voices this cast still needs; the
         // automatic pass reads the same selection the filter publishes.
         casting.IsOtherAccentsEnabled = true;
@@ -165,6 +167,8 @@ public sealed class CastingSeamTests
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
         CastingViewModel casting = NewCasting(workflow, providers);
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         Assert.All(casting.RoleRows, row => Assert.Equal("", row.ProvenanceText));
 

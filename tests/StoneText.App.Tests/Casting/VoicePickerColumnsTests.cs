@@ -103,6 +103,8 @@ public sealed class VoicePickerColumnsTests
         CastingViewModel casting = NewCasting(workflow, providers);
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         // The registry holds one available provider, so it contributes its two columns in the
         // order every provider contributes them: female then male.
@@ -141,7 +143,10 @@ public sealed class VoicePickerColumnsTests
         var player = new ScriptedPreviewPlayer();
         var casting = new CastingViewModel(workflow, providers, action => action(), player);
 
-        await casting.RefreshAsync();
+        // The catalog read goes through the workflow so the screen starts from it without a
+        // background warm-up pass: this test is about the user's own preview recording.
+        workflow.RefreshCatalog(CancellationToken.None);
+        casting.RefreshRoles();
 
         // Registry order is column order, female then male, and the third provider's columns come
         // after the two wired ones because it reports itself available.
@@ -194,6 +199,8 @@ public sealed class VoicePickerColumnsTests
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
         CastingViewModel casting = NewCasting(workflow, providers);
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         casting.IsOtherAccentsEnabled = true;
         casting.SelectedRow = Row(casting, "de-DE-KatjaNeural");
         Assert.Equal(
@@ -223,6 +230,8 @@ public sealed class VoicePickerColumnsTests
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
         CastingViewModel casting = NewCasting(workflow, providers);
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         string[] frozenOrder = workflow.ReadSnapshot().Cast.Roles
             .Where(role => role.Kind == CastRoleKind.Character)
             .Select(role => role.CharacterId!)

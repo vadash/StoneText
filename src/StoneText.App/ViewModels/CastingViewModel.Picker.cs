@@ -74,17 +74,43 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// while the other providers' rows still land, so a partial read stays visible without a
     /// dialog. Only a read with no catalog at all is a dialog, because there is nothing to keep.
     /// The picker always rebuilds from the workflow-held result, so it can never show rows from a
-    /// catalog the workflow does not have.
+    /// catalog the workflow does not have. A completed read also starts a warm-up pass, so the
+    /// cache follows the catalog the picker shows.
     /// </summary>
-    public async Task RefreshAsync()
+    public Task RefreshAsync() =>
+        _refreshing || !HasImport ? Task.CompletedTask : RefreshCoreAsync(requireImport: true);
+
+    /// <summary>
+    /// The one automatic read at startup, after the provider availability check: it runs before
+    /// any book is imported, so warm-up can fill the cache while the user imports and analyzes.
+    /// A locked book refuses the read the same way the manual press does, and a startup read that
+    /// is refused starts no warm-up at all; the workflow keeps the catalog it already holds.
+    /// </summary>
+    public Task StartupRefreshAsync() => _refreshing ? Task.CompletedTask : RefreshCoreAsync(requireImport: false);
+
+    /// <summary>
+    /// The read both entry points share. <paramref name="requireImport"/> is the manual press's
+    /// gate: without a book there is nothing to refresh, and the workflow's refusal propagates as
+    /// it always did. The startup read needs no book and treats a refusal as nothing to do.
+    /// </summary>
+    private async Task RefreshCoreAsync(bool requireImport)
     {
-        if (_refreshing || !HasImport)
+        if (!requireImport && _workflow.ReadSnapshot().Lock is not null)
             return;
         IsRefreshing = true;
         try
         {
-            CatalogRead read = await Task.Run(
-                () => _workflow.RefreshCatalog(CancellationToken.None)).ConfigureAwait(true);
+            CatalogRead read;
+            try
+            {
+                read = await Task.Run(
+                    () => _workflow.RefreshCatalog(CancellationToken.None)).ConfigureAwait(true);
+            }
+            catch (InvalidOperationException) when (!requireImport)
+            {
+                // The book locked between the check and the read: there is nothing to warm.
+                return;
+            }
             _marshal(() =>
             {
                 _catalogRevisions.Clear();
@@ -99,6 +125,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 }
                 RebuildPickerColumns();
                 SyncFromWorkflow();
+                RecordCatalogRead(read);
             });
         }
         finally

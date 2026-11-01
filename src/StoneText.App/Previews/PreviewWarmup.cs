@@ -1,0 +1,407 @@
+using StoneText.App.Conversion;
+using StoneText.App.Speech;
+
+namespace StoneText.App.Previews;
+
+/// <summary>
+/// The background warm-up over the preview cache: it fills every missing entry for the providers
+/// whose latest catalog read succeeded, so a click is a hit instead of a recording. It is derived
+/// work on derived data: nothing here is book text, nothing touches a conversion's work tree, and
+/// a cache that is deleted or partly filled simply costs another pass.
+/// <para>
+/// A pass runs each provider on its own lane at that provider's usable concurrency, and each item
+/// yields to a user preview before it starts, re-checks the cache because the user may have filled
+/// it, and pauses while a conversion is in flight. A provider stops at its first non-cancellation
+/// synthesis failure, is named once, and keeps what already landed, while the other providers
+/// finish; cancellation is silent. Starting while a pass runs remembers the newest request and
+/// runs it after the current pass, because an in-flight synthesis is never cancelled.
+/// </para>
+/// </summary>
+internal sealed class PreviewWarmup(
+    PreviewStore store,
+    TtsProviderRegistry providers,
+    PreviewWorkPriority priority,
+    Func<bool> conversionInFlight,
+    Func<CancellationToken, Task> waitForConversionIdle,
+    Action<Action> marshal)
+{
+    private readonly object _gate = new();
+
+    // The pass that owns the pump task right now, and the request queued behind it. The pump task
+    // is the one owner of the loop: it starts the queued request when the current pass ends and
+    // exits when nothing is queued, so a Stop is a cancellation plus a cleared queue.
+    private WarmupRequest? _current;
+    private WarmupRequest? _pending;
+    private CancellationTokenSource? _cancellation;
+    private Task? _pump;
+    private int _generation;
+    private bool _running;
+    private int _completed;
+    private int _total;
+
+    /// <summary>
+    /// Raised on the marshal context once per provider per pass, with a user-visible line naming
+    /// the provider and the failure that stopped it. Entries already committed stay committed.
+    /// </summary>
+    public event Action<string>? ProviderFailed;
+
+    /// <summary>Raised on the marshal context whenever the pass's running state or counts moved.</summary>
+    public event Action? ProgressChanged;
+
+    /// <summary>True while a pass owns the pump.</summary>
+    public bool IsRunning
+    {
+        get
+        {
+            lock (_gate)
+                return _running;
+        }
+    }
+
+    /// <summary>Entries filled by the current pass, the ones a user preview already filled included.</summary>
+    public int Completed
+    {
+        get
+        {
+            lock (_gate)
+                return _completed;
+        }
+    }
+
+    /// <summary>The entries the current pass set out to fill; an empty pass ends at once.</summary>
+    public int Total
+    {
+        get
+        {
+            lock (_gate)
+                return _total;
+        }
+    }
+
+    /// <summary>
+    /// Starts one pass over the missing entries of the providers whose latest read succeeded. A
+    /// pass already running keeps its in-flight synthesis: the newest request waits for it and
+    /// then runs, so calling this on every refresh never leaves a provider half warmed.
+    /// </summary>
+    public void Start(
+        TtsCatalogResult? catalog,
+        IReadOnlyList<string> succeededProviderIds,
+        IReadOnlyDictionary<string, string> providerRevisions)
+    {
+        WarmupRequest request = Build(catalog, succeededProviderIds, providerRevisions);
+        bool started;
+        lock (_gate)
+        {
+            _pending = request;
+            started = _pump is null;
+            if (started)
+            {
+                BeginPassCore(request);
+                _pending = null;
+                _pump = Task.Run(RunPassesAsync);
+            }
+        }
+        // An empty pass ends as soon as the pump runs its first loop; an empty queue on a start
+        // still replaced the previous pass's counts, so the caller reads the new totals.
+        if (!started)
+            return;
+        RaiseProgress();
+    }
+
+    /// <summary>
+    /// Cancels the pass and waits, bounded, for it to finish, so closing the app reaps the
+    /// provider children before the preview and conversion drain. The queue is dropped first, so
+    /// a queued request never starts. Never throws and is safe when idle or when called twice.
+    /// </summary>
+    public void Stop()
+    {
+        Task? pump;
+        CancellationTokenSource? cancellation;
+        lock (_gate)
+        {
+            _pending = null;
+            _generation++;
+            _running = false;
+            pump = _pump;
+            cancellation = _cancellation;
+        }
+        cancellation?.Cancel();
+        if (pump is not null)
+        {
+            try
+            {
+                pump.Wait(TimeSpan.FromSeconds(10));
+            }
+            catch (Exception)
+            {
+                // A pass that faulted after its cancellation still stops here: Stop never throws.
+            }
+        }
+        // The stopped pass never publishes its own end, so the stop publishes the idle state.
+        RaiseProgress();
+    }
+
+    /// <summary>Completes when no pass runs, including one that ended because its list was empty.</summary>
+    public Task WaitForIdleAsync()
+    {
+        lock (_gate)
+            return _pump ?? Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// The one owner of the pass loop: runs the current pass, then the queued request when there
+    /// is one, and exits when the queue is empty. The pump task is cleared before it finishes, so a
+    /// later Start begins a fresh pump rather than queueing behind a finished one.
+    /// </summary>
+    private async Task RunPassesAsync()
+    {
+        try
+        {
+            while (true)
+            {
+                WarmupRequest request;
+                CancellationTokenSource cancellation;
+                int generation;
+                lock (_gate)
+                {
+                    request = _current!;
+                    cancellation = _cancellation!;
+                    generation = _generation;
+                }
+                try
+                {
+                    await RunPassAsync(request, cancellation.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // A stopped pass: cancellation is its own outcome and never a failure line.
+                }
+                finally
+                {
+                    cancellation.Dispose();
+                }
+                bool next;
+                bool notify;
+                lock (_gate)
+                {
+                    WarmupRequest? queued = _pending;
+                    _pending = null;
+                    _current = null;
+                    _cancellation = null;
+                    next = queued is not null && _generation == generation;
+                    // A pass that ended on its own republishes the idle state; a pass a Stop
+                    // cancelled does not, because the stop already published it and must not
+                    // marshal onto a closing window.
+                    notify = !next && _generation == generation;
+                    if (next)
+                        BeginPassCore(queued!);
+                    else
+                    {
+                        _running = false;
+                        _pump = null;
+                    }
+                }
+                if (!next)
+                {
+                    if (notify)
+                        RaiseProgress();
+                    return;
+                }
+                RaiseProgress();
+            }
+        }
+        catch (Exception)
+        {
+            lock (_gate)
+            {
+                _current = null;
+                _cancellation = null;
+                _running = false;
+                _pump = null;
+            }
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// One pass: every provider lane runs beside the others, and each lane pulls its own items
+    /// through the shared item rule. When a lane stops on a failure the other lanes keep going.
+    /// </summary>
+    private async Task RunPassAsync(WarmupRequest request, CancellationToken cancellation)
+    {
+        if (request.Items.Count == 0)
+            return;
+        var order = new List<string>();
+        var lanes = new Dictionary<string, List<PreviewVoice>>(StringComparer.Ordinal);
+        foreach (PreviewVoice voice in request.Items)
+        {
+            string providerId = voice.Voice.Provider;
+            if (!lanes.TryGetValue(providerId, out List<PreviewVoice>? lane))
+            {
+                lane = [];
+                lanes.Add(providerId, lane);
+                order.Add(providerId);
+            }
+            lane.Add(voice);
+        }
+        await Task.WhenAll(order.Select(providerId => RunLaneAsync(
+            providerId, lanes[providerId], LaneWidth(providerId), cancellation))).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// One provider's lane: its own queue pulled by its own workers, so a slow provider never
+    /// holds another's entries and the provider's usable concurrency is the whole width it gets.
+    /// The first failure is claimed once, names the provider once, and stops the lane's remaining
+    /// items; the entries that already landed stay.
+    /// </summary>
+    private async Task RunLaneAsync(
+        string providerId,
+        List<PreviewVoice> voices,
+        int laneWidth,
+        CancellationToken cancellation)
+    {
+        var lane = new Lane();
+        int next = -1;
+
+        async Task WorkerAsync()
+        {
+            while (!lane.HasFailed)
+            {
+                int index = Interlocked.Increment(ref next);
+                if (index >= voices.Count)
+                    return;
+                string? failure = await RunItemAsync(voices[index], cancellation).ConfigureAwait(false);
+                if (failure is null)
+                    continue;
+                if (!lane.Fail())
+                    return;
+                string message = $"Preview warm-up stopped for {providerId}: {failure}";
+                marshal(() => ProviderFailed?.Invoke(message));
+                return;
+            }
+        }
+
+        await Task.WhenAll(Enumerable.Range(0, laneWidth).Select(_ => Task.Run(WorkerAsync)))
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The shared item rule: yield to a user preview first, skip an entry the user just filled,
+    /// pause while a conversion runs, then record the sentence. A cancellation leaves through the
+    /// token; any other failure comes back as its message so the lane can stop and name it.
+    /// </summary>
+    private async Task<string?> RunItemAsync(PreviewVoice voice, CancellationToken cancellation)
+    {
+        await priority.WaitForUserAsync(cancellation).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
+        if (store.TryHit(voice, out _))
+        {
+            // The user's click filled this entry while the pass waited: it is done, not recorded.
+            CountCompleted();
+            return null;
+        }
+        while (conversionInFlight())
+            await waitForConversionIdle(cancellation).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
+        try
+        {
+            await Task.Run(() => store.Synthesize(voice, cancellation), CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception failure)
+        {
+            return failure.Message;
+        }
+        CountCompleted();
+        return null;
+    }
+
+    /// <summary>
+    /// The work one pass covers: catalog records of the providers whose latest read succeeded,
+    /// whose provider can run and whose record is available, one per voice, with the cache entry
+    /// that identity names. An entry the cache already holds is not work, and a duplicate voice
+    /// across records is recorded once.
+    /// </summary>
+    private WarmupRequest Build(
+        TtsCatalogResult? catalog,
+        IReadOnlyList<string> succeededProviderIds,
+        IReadOnlyDictionary<string, string> providerRevisions)
+    {
+        if (catalog is null)
+            return new WarmupRequest([]);
+        var succeeded = new HashSet<string>(succeededProviderIds, StringComparer.Ordinal);
+        var seen = new HashSet<VoiceReference>();
+        var items = new List<PreviewVoice>();
+        foreach (VoiceCatalogRecord record in catalog.Records)
+        {
+            string providerId = record.Reference.Provider;
+            if (!succeeded.Contains(providerId) || !record.Available)
+                continue;
+            if (providers.Description(providerId) is not { Available: true })
+                continue;
+            if (!seen.Add(record.Reference))
+                continue;
+            string revision = providerRevisions.TryGetValue(providerId, out string? known)
+                ? known
+                : SynthesisIdentity.UnpublishedRevision;
+            PreviewVoice voice;
+            try
+            {
+                voice = store.Describe(record.Reference, revision);
+            }
+            catch (PreviewUnavailableException)
+            {
+                // The registry's captured description refused the voice after all; it is not work.
+                continue;
+            }
+            if (store.TryHit(voice, out _))
+                continue;
+            items.Add(voice);
+        }
+        return new WarmupRequest(items);
+    }
+
+    /// <summary>
+    /// A provider's lane width: its configured concurrency capped at the policy maximum, and at
+    /// least one worker so a provider that declares no capacity still warms serially.
+    /// </summary>
+    private int LaneWidth(string providerId) =>
+        Math.Max(1, providers.Description(providerId)?.UsableConcurrency ?? 1);
+
+    /// <summary>Sets the new pass's counts and cancellation under the gate; the pump runs it.</summary>
+    private void BeginPassCore(WarmupRequest request)
+    {
+        _generation++;
+        _current = request;
+        _cancellation = new CancellationTokenSource();
+        _completed = 0;
+        _total = request.Items.Count;
+        _running = true;
+    }
+
+    private void CountCompleted()
+    {
+        lock (_gate)
+            _completed++;
+        RaiseProgress();
+    }
+
+    private void RaiseProgress() => marshal(() => ProgressChanged?.Invoke());
+
+    /// <summary>One pass's work: the missing entries, in catalog order.</summary>
+    private sealed record WarmupRequest(IReadOnlyList<PreviewVoice> Items);
+
+    /// <summary>One provider lane's failure claim, so exactly one worker stops and reports it.</summary>
+    private sealed class Lane
+    {
+        private int _failed;
+
+        public bool HasFailed => Volatile.Read(ref _failed) != 0;
+
+        public bool Fail() => Interlocked.Exchange(ref _failed, 1) == 0;
+    }
+}

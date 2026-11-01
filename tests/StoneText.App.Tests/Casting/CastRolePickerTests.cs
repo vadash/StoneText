@@ -112,6 +112,8 @@ public sealed partial class CastRolePickerTests
         var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer());
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         // The registry holds one available provider, so it contributes the two columns the
         // registry describes, female then male. Default filter is US + UK: the German voice, the
@@ -148,6 +150,8 @@ public sealed partial class CastRolePickerTests
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         casting.IsOtherAccentsEnabled = true;
         int problemsBefore = workflow.ReadSnapshot().Cast.Readiness.Problems.Count;
 
@@ -170,6 +174,8 @@ public sealed partial class CastRolePickerTests
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");
         Assert.Equal(Aria, workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice);
 
@@ -205,6 +211,8 @@ public sealed partial class CastRolePickerTests
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         casting.IsOtherAccentsEnabled = true;
 
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");
@@ -247,6 +255,8 @@ public sealed partial class CastRolePickerTests
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         casting.IsOtherAccentsEnabled = true;
         casting.SelectedRow = Row(casting, "en-AU-NatashaNeural");
         Assert.DoesNotContain(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => problem.Role.Kind == CastRoleKind.Narrator);
@@ -274,12 +284,16 @@ public sealed partial class CastRolePickerTests
             caseDirectory, new TtsProviderRegistry(scripted, ScriptedProviderDescriptions.OfflineCastingProvider()));
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(scripted, ScriptedProviderDescriptions.OfflineCastingProvider()), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");
         casting.SelectedRoleRow = casting.RoleRows[3];
         casting.SelectedRow = Row(casting, "en-GB-RyanNeural");
         Assert.DoesNotContain(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => problem.Kind != CastProblemKind.Unassigned);
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         // Both choices survive the outage, still selected, and the catalog the workflow kept is
         // the only evidence: the narrator and unknown speaker stay ready, and the rows with no
@@ -300,6 +314,8 @@ public sealed partial class CastRolePickerTests
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         CastRoleRowViewModel tom = RoleRow(casting, CastRoleKind.Character, "3");
         // The editor starts from the workflow's evidence suggestion and names its source.
         Assert.Equal(CastingPreference.Male, tom.Preference);
@@ -323,6 +339,8 @@ public sealed partial class CastRolePickerTests
 
         // A catalog refresh never resets a user pick.
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         Assert.Equal(PreferenceSource.User, tom.PreferenceSource);
         Assert.Equal("yours", tom.SourceText);
@@ -352,6 +370,8 @@ public sealed partial class CastRolePickerTests
         workflow.Analyze();
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         casting.IsOtherAccentsEnabled = true;
         casting.SelectedRow = Row(casting, "en-US-AriaNeural");
 

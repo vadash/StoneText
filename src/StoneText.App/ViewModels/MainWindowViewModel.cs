@@ -95,6 +95,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public CastingViewModel Casting { get; }
 
     /// <summary>
+    /// The window has loaded: run the one automatic catalog read, after the provider availability
+    /// check, so the background warm-up fills the preview cache while the user works. The read's
+    /// own failures are reported by the screen and never stop the window from opening.
+    /// </summary>
+    public void Start() => _ = Casting.StartupRefreshAsync();
+
+    /// <summary>
     /// One analysis attempt per conversion: the command runs only with a live import that has
     /// not started its attempt yet. Success, failure, and cancellation all keep it disabled
     /// until the next import resets the conversion, so a repeat click can never surface the

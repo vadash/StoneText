@@ -1,0 +1,406 @@
+using StoneText.App.Previews;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.ViewModels;
+using Xunit;
+
+namespace StoneText.App.Tests.Previews;
+
+/// <summary>
+/// The background warm-up over the real preview cache module: it fills exactly the providers whose
+/// latest catalog read succeeded, skips what the cache already holds, never exceeds a provider's
+/// usable concurrency, and pauses for a conversion and for the user's preview. The first synthesis
+/// failure stops only its provider, names it once, and keeps what landed, while a stopped pass
+/// cancels in flight and leaves the cache as it was.
+/// </summary>
+public sealed class PreviewWarmupTests
+{
+    private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");
+    private static readonly VoiceReference Ryan = new("edge", "en-GB-RyanNeural");
+    private static readonly VoiceReference Sonia = new("edge", "en-GB-SoniaNeural");
+    private static readonly VoiceReference Guy = new("edge", "en-US-GuyNeural");
+    private static readonly VoiceReference Jenny = new("edge", "en-US-JennyNeural");
+    private static readonly VoiceReference Libby = new("edge", "en-GB-LibbyNeural");
+    private static readonly VoiceReference FemaleFallback = new("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice);
+    private static readonly VoiceReference MaleFallback = new("phonon", ScriptedProviderDescriptions.MaleFallbackVoice);
+    private static readonly VoiceReference ThirdFallback = new("phonon", "fallback-extra");
+
+    private const string PackageRevision = "pkg-1";
+
+    [Fact]
+    public async Task Only_the_providers_whose_read_succeeded_are_filled()
+    {
+        string dataRoot = DataRoot("warmup-succeeded");
+        ScriptedProvider edge = EdgeProvider();
+        ScriptedProvider wav = WavProvider();
+        TtsProviderRegistry providers = Registry(edge, wav);
+        PreviewWorkPriority priority = new();
+        PreviewWarmup warmup = Warmup(Store(dataRoot, providers), providers, priority);
+
+        warmup.Start(
+            Catalog(Aria, Ryan, FemaleFallback, MaleFallback),
+            ["edge"],
+            Revisions("edge", "phonon"));
+
+        await warmup.WaitForIdleAsync();
+
+        Assert.Equal(2, warmup.Total);
+        Assert.Equal(2, warmup.Completed);
+        Assert.False(warmup.IsRunning);
+        Assert.Equal(2, edge.Requests.Count);
+        // The provider whose read failed is never warmed, so it is never asked to synthesize.
+        Assert.Empty(wav.Requests);
+        Assert.True(File.Exists(EntryPath(dataRoot, edge, Aria)));
+        Assert.True(File.Exists(EntryPath(dataRoot, edge, Ryan)));
+        Assert.False(Directory.Exists(Path.Combine(dataRoot, "previews", "phonon")));
+    }
+
+    [Fact]
+    public async Task Every_missing_entry_is_filled_existing_ones_are_untouched_and_a_lane_keeps_its_width()
+    {
+        string dataRoot = DataRoot("warmup-fill");
+        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int entered = 0;
+        ScriptedProvider edge = new(
+            EmptyCatalog(),
+            (request, _, cancellation) =>
+            {
+                if (Interlocked.Increment(ref entered) == 2)
+                    secondEntered.TrySetResult();
+                release.Task.Wait(cancellation);
+                Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+                File.WriteAllBytes(request.DestinationPath, [1, 2, 3, 4]);
+                return ScriptedProvider.Result(request, frames: 10);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(2));
+        TtsProviderRegistry providers = Registry(edge);
+        PreviewWorkPriority priority = new();
+        PreviewWarmup warmup = Warmup(Store(dataRoot, providers), providers, priority);
+        string existing = EntryPath(dataRoot, edge, Aria);
+        Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
+        File.WriteAllBytes(existing, [9, 9, 9]);
+
+        warmup.Start(
+            Catalog(Aria, Ryan, Sonia, Guy, Jenny, Libby),
+            ["edge"],
+            Revisions("edge"));
+
+        // Two workers are in flight and both are held: the lane never runs wider than its width.
+        await secondEntered.Task;
+        Assert.Equal(2, edge.MaxInFlight);
+        release.TrySetResult();
+        await warmup.WaitForIdleAsync();
+
+        Assert.Equal(5, warmup.Total);
+        Assert.Equal(5, warmup.Completed);
+        Assert.Equal(5, edge.Requests.Count);
+        Assert.True(edge.MaxInFlight <= 2);
+        foreach (VoiceReference voice in new[] { Ryan, Sonia, Guy, Jenny, Libby })
+            Assert.True(File.Exists(EntryPath(dataRoot, edge, voice)), voice.VoiceId);
+        // The entry the cache already held was not a work item and was never rewritten.
+        Assert.Equal([9, 9, 9], File.ReadAllBytes(existing));
+    }
+
+    [Fact]
+    public async Task A_conversion_in_flight_pauses_the_pass_until_it_settles()
+    {
+        string dataRoot = DataRoot("warmup-conversion");
+        ScriptedProvider edge = EdgeProvider();
+        TtsProviderRegistry providers = Registry(edge);
+        var idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var waiting = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool conversionInFlight = true;
+        PreviewWarmup warmup = Warmup(
+            Store(dataRoot, providers),
+            providers,
+            new PreviewWorkPriority(),
+            () => conversionInFlight,
+            cancellation =>
+            {
+                waiting.TrySetResult();
+                return idle.Task.WaitAsync(cancellation);
+            });
+
+        warmup.Start(Catalog(Aria), ["edge"], Revisions("edge"));
+
+        await waiting.Task;
+        Assert.Empty(edge.Requests);
+        Assert.True(warmup.IsRunning);
+
+        conversionInFlight = false;
+        idle.TrySetResult();
+        await warmup.WaitForIdleAsync();
+
+        Assert.Single(edge.Requests);
+        Assert.True(File.Exists(EntryPath(dataRoot, edge, Aria)));
+    }
+
+    [Fact]
+    public async Task The_work_gate_holds_until_the_last_user_preview_ends()
+    {
+        PreviewWorkPriority priority = new();
+        Assert.False(priority.IsUserActive);
+        Assert.True(priority.WaitForUserAsync(CancellationToken.None).IsCompleted);
+
+        IDisposable first = priority.BeginUser();
+        IDisposable second = priority.BeginUser();
+        Assert.True(priority.IsUserActive);
+        Task wait = priority.WaitForUserAsync(CancellationToken.None);
+        Assert.False(wait.IsCompleted);
+
+        // Disposing twice releases once, and the first preview's end does not end the second's turn.
+        first.Dispose();
+        first.Dispose();
+        Assert.False(wait.IsCompleted);
+        Assert.True(priority.IsUserActive);
+
+        second.Dispose();
+        await wait;
+        Assert.False(priority.IsUserActive);
+        Assert.True(priority.WaitForUserAsync(CancellationToken.None).IsCompleted);
+
+        // A stopped pass leaves the gate at once instead of waiting for a user preview to end.
+        using IDisposable held = priority.BeginUser();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => priority.WaitForUserAsync(new CancellationToken(canceled: true)));
+    }
+
+    [Fact]
+    public async Task A_user_preview_goes_ahead_and_warmup_never_synthesizes_beside_one()
+    {
+        string dataRoot = DataRoot("warmup-user");
+        PreviewWorkPriority priority = new();
+        int sawUserActive = 0;
+        ScriptedProvider edge = new(
+            EmptyCatalog(),
+            (request, settings, cancellation) =>
+            {
+                if (priority.IsUserActive)
+                    Interlocked.Exchange(ref sawUserActive, 1);
+                return ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10)(request, settings, cancellation);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        TtsProviderRegistry providers = Registry(edge);
+        PreviewWarmup warmup = Warmup(Store(dataRoot, providers), providers, priority);
+        TtsCatalogResult catalog = Catalog(Aria, Ryan);
+
+        using (priority.BeginUser())
+        {
+            Assert.True(priority.IsUserActive);
+            warmup.Start(catalog, ["edge"], Revisions("edge"));
+            Assert.True(warmup.IsRunning);
+        }
+
+        await warmup.WaitForIdleAsync();
+
+        Assert.Equal(0, Volatile.Read(ref sawUserActive));
+        Assert.Equal(2, edge.Requests.Count);
+        Assert.Equal(2, warmup.Completed);
+        Assert.True(File.Exists(EntryPath(dataRoot, edge, Aria)));
+        Assert.True(File.Exists(EntryPath(dataRoot, edge, Ryan)));
+    }
+
+    [Fact]
+    public async Task The_first_failure_stops_only_that_provider_names_it_once_and_keeps_what_landed()
+    {
+        string dataRoot = DataRoot("warmup-failure");
+        int calls = 0;
+        ScriptedProvider edge = new(
+            EmptyCatalog(),
+            (request, settings, cancellation) =>
+            {
+                if (Interlocked.Increment(ref calls) == 2)
+                {
+                    throw new TtsFailedException(
+                        "The service rejected the voice.",
+                        TtsFailureKind.WorkerReported,
+                        TtsFailureCategory.VoiceUnusable);
+                }
+                return ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10)(request, settings, cancellation);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        ScriptedProvider wav = WavProvider();
+        TtsProviderRegistry providers = Registry(edge, wav);
+        var failures = new List<string>();
+        PreviewWarmup warmup = Warmup(
+            Store(dataRoot, providers), providers, new PreviewWorkPriority(), providerFailed: message =>
+            {
+                lock (failures)
+                    failures.Add(message);
+            });
+
+        warmup.Start(
+            Catalog(Aria, Ryan, Sonia, FemaleFallback, MaleFallback, ThirdFallback),
+            ["edge", "phonon"],
+            Revisions("edge", "phonon"));
+
+        await warmup.WaitForIdleAsync();
+
+        // Only the two attempts the lane needed: the third edge item never started.
+        Assert.Equal(2, edge.Requests.Count);
+        Assert.True(File.Exists(EntryPath(dataRoot, edge, Aria)));
+        Assert.False(File.Exists(EntryPath(dataRoot, edge, Ryan)));
+        Assert.False(File.Exists(EntryPath(dataRoot, edge, Sonia)));
+        // The other provider ran to the end of its own queue.
+        Assert.Equal(3, wav.Requests.Count);
+        Assert.True(File.Exists(EntryPath(dataRoot, wav, FemaleFallback)));
+        Assert.True(File.Exists(EntryPath(dataRoot, wav, MaleFallback)));
+        Assert.True(File.Exists(EntryPath(dataRoot, wav, ThirdFallback)));
+        Assert.Equal(6, warmup.Total);
+        Assert.Equal(4, warmup.Completed);
+        Assert.Equal(
+            ["Preview warm-up stopped for edge: The service rejected the voice."],
+            failures);
+    }
+
+    [Fact]
+    public async Task Stop_cancels_an_in_flight_synthesis_and_returns_with_the_pass_stopped()
+    {
+        string dataRoot = DataRoot("warmup-stop");
+        var provider = new BlockingProvider();
+        TtsProviderRegistry providers = Registry(provider);
+        PreviewWarmup warmup = Warmup(Store(dataRoot, providers), providers, new PreviewWorkPriority());
+
+        warmup.Start(Catalog(Aria), ["edge"], Revisions("edge"));
+        await provider.Entered;
+
+        warmup.Stop();
+
+        Assert.False(warmup.IsRunning);
+        Assert.True(provider.ObservedCancellation);
+        await warmup.WaitForIdleAsync();
+        Assert.False(File.Exists(EntryPath(dataRoot, provider, Aria)));
+    }
+
+    [Fact]
+    public async Task A_start_during_a_pass_runs_after_it_without_cancelling_its_synthesis()
+    {
+        string dataRoot = DataRoot("warmup-queued");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ScriptedProvider edge = new(
+            EmptyCatalog(),
+            (request, settings, cancellation) =>
+            {
+                entered.TrySetResult();
+                release.Task.Wait(cancellation);
+                return ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10)(request, settings, cancellation);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        TtsProviderRegistry providers = Registry(edge);
+        PreviewWarmup warmup = Warmup(Store(dataRoot, providers), providers, new PreviewWorkPriority());
+
+        warmup.Start(Catalog(Aria), ["edge"], Revisions("edge"));
+        await entered.Task;
+        Assert.True(warmup.IsRunning);
+
+        // The newest request waits for the pass in flight rather than cancelling its synthesis.
+        warmup.Start(Catalog(Ryan, Sonia), ["edge"], Revisions("edge"));
+        release.TrySetResult();
+        await warmup.WaitForIdleAsync();
+
+        Assert.Equal(3, edge.Requests.Count);
+        Assert.True(File.Exists(EntryPath(dataRoot, edge, Aria)));
+        Assert.True(File.Exists(EntryPath(dataRoot, edge, Ryan)));
+        Assert.True(File.Exists(EntryPath(dataRoot, edge, Sonia)));
+        Assert.Equal(2, warmup.Total);
+        Assert.Equal(2, warmup.Completed);
+    }
+
+    private static string DataRoot(string label)
+    {
+        string dataRoot = Path.Combine(WorkPaths.NewCaseDirectory(label), "data");
+        Directory.CreateDirectory(dataRoot);
+        return dataRoot;
+    }
+
+    private static PreviewStore Store(string dataRoot, TtsProviderRegistry providers) =>
+        new(new PreviewCache(dataRoot), providers, CastingViewModel.PreviewSentence);
+
+    private static TtsProviderRegistry Registry(params ITtsProvider[] providers) => new(providers);
+
+    private static ScriptedProvider EdgeProvider() =>
+        new(EmptyCatalog(), ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10));
+
+    private static ScriptedProvider WavProvider() =>
+        new(EmptyCatalog(), ScriptedProvider.WavWriting([1, 2, 3, 4], declaredSamples: 4), ScriptedProviderDescriptions.Wav);
+
+    private static PreviewWarmup Warmup(
+        PreviewStore store,
+        TtsProviderRegistry providers,
+        PreviewWorkPriority priority,
+        Func<bool>? conversionInFlight = null,
+        Func<CancellationToken, Task>? waitForConversionIdle = null,
+        Action<string>? providerFailed = null)
+    {
+        var warmup = new PreviewWarmup(
+            store,
+            providers,
+            priority,
+            conversionInFlight ?? (() => false),
+            waitForConversionIdle ?? (_ => Task.CompletedTask),
+            action => action());
+        if (providerFailed is not null)
+            warmup.ProviderFailed += providerFailed;
+        return warmup;
+    }
+
+    private static TtsCatalogResult Catalog(params VoiceReference[] voices) => new(
+        [
+            .. voices.Select(voice => new VoiceCatalogRecord(
+                voice,
+                BuiltIn: true,
+                voice.VoiceId,
+                Description: null,
+                VoiceGender.Female,
+                VoiceAccent.Us,
+                SourceRevision: "fixture-catalog-1",
+                Available: true,
+                ProblemReason: null)),
+        ],
+        "fixture-catalog-1",
+        DateTimeOffset.UnixEpoch);
+
+    private static TtsCatalogResult EmptyCatalog() => new([], "fixture-catalog-1", DateTimeOffset.UnixEpoch);
+
+    private static Dictionary<string, string> Revisions(params string[] providerIds) =>
+        providerIds.ToDictionary(providerId => providerId, _ => PackageRevision, StringComparer.Ordinal);
+
+    private static string EntryPath(string dataRoot, ITtsProvider provider, VoiceReference voice)
+    {
+        var cache = new PreviewCache(dataRoot);
+        var store = new PreviewStore(cache, new TtsProviderRegistry(provider), CastingViewModel.PreviewSentence);
+        PreviewVoice described = store.Describe(voice, PackageRevision);
+        return cache.EntryPath(described.Key, described.Container);
+    }
+
+    /// <summary>
+    /// A provider whose synthesis blocks until its token is cancelled, so a stopped pass is
+    /// proved by the cancellation the provider observes rather than by a timed guess.
+    /// </summary>
+    private sealed class BlockingProvider : ITtsProvider
+    {
+        private readonly TaskCompletionSource _entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private int _cancelled;
+
+        public Task Entered => _entered.Task;
+
+        public bool ObservedCancellation => Volatile.Read(ref _cancelled) != 0;
+
+        public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Edge;
+
+        public TtsCatalogResult Catalog(CancellationToken cancellation) => EmptyCatalog();
+
+        public TtsSynthesisResult Synthesize(
+            TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
+        {
+            _entered.TrySetResult();
+            cancellation.WaitHandle.WaitOne();
+            Interlocked.Exchange(ref _cancelled, 1);
+            cancellation.ThrowIfCancellationRequested();
+            throw new InvalidOperationException("A cancelled synthesis never returns a recording.");
+        }
+    }
+}

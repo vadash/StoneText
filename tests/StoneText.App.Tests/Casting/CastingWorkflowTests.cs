@@ -79,7 +79,10 @@ public sealed class CastingWorkflowTests
         var player = new ScriptedPreviewPlayer();
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(recording), MarshalInline, player);
 
-        await casting.RefreshAsync();
+        // The catalog read goes through the workflow so the screen starts from it without a
+        // background warm-up pass: this test is about the user's own preview recording.
+        workflow.RefreshCatalog(CancellationToken.None);
+        casting.RefreshRoles();
         CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
         casting.SelectedRow = aria;
 
@@ -121,7 +124,10 @@ public sealed class CastingWorkflowTests
         var player = new ScriptedPreviewPlayer();
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(recording), MarshalInline, player);
 
-        await casting.RefreshAsync();
+        // The catalog read goes through the workflow so the screen starts from it without a
+        // background warm-up pass: this test is about the user's own preview recording.
+        workflow.RefreshCatalog(CancellationToken.None);
+        casting.RefreshRoles();
         CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
         CastingRowViewModel ryan = Row(casting, "en-GB-RyanNeural");
 
@@ -159,7 +165,10 @@ public sealed class CastingWorkflowTests
         var player = new ScriptedPreviewPlayer();
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(gated), MarshalInline, player);
 
-        await casting.RefreshAsync();
+        // The catalog read goes through the workflow so the screen starts from it without a
+        // background warm-up pass: this test is about the user's own preview recording.
+        workflow.RefreshCatalog(CancellationToken.None);
+        casting.RefreshRoles();
         CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
         CastingRowViewModel ryan = Row(casting, "en-GB-RyanNeural");
 
@@ -198,6 +207,8 @@ public sealed class CastingWorkflowTests
             workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         CastingRowViewModel retained = Row(casting, voiceId);
         // The retained row is the selection, stays visible in the flat rows, and new use of it
@@ -224,10 +235,14 @@ public sealed class CastingWorkflowTests
         casting.RefreshFailed += failures.Add;
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         Row(casting, "en-US-AriaNeural");
         TtsCatalogResult kept = workflow.ReadSnapshot().Catalog!;
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         // The failed read keeps the catalog the workflow already held, so every voice the screen
         // showed stays offered, and the screen says nothing about a voice needing a fresher
@@ -250,6 +265,8 @@ public sealed class CastingWorkflowTests
         casting.RefreshFailed += message => failure = message;
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
 
         // No catalog existed to keep: the failure surfaces with the provider's reason (the app
         // shows it as a dialog) and the picker stays empty, because nothing was ever read.
@@ -271,6 +288,8 @@ public sealed class CastingWorkflowTests
         var casting = new CastingViewModel(workflow, providers, MarshalInline, player);
 
         await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
         // The unknown-accent voices are behind the explicit broadening; the columns cover every
         // offered row.
         casting.IsOtherAccentsEnabled = true;

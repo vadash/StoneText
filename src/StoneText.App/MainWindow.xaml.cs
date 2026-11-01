@@ -35,6 +35,9 @@ public partial class MainWindow : Window
         _model.Casting.RefreshFailed += message =>
             MessageBox.Show(this, message, "StoneText", MessageBoxButton.OK, MessageBoxImage.Error);
         _model.Casting.AssignmentModalChanged += OnAssignmentModalChanged;
+        // The one automatic catalog read, after the provider availability check the registry
+        // already made at startup, so warm-up fills the cache while the user imports and analyzes.
+        Loaded += (_, _) => _model.Start();
         DataContext = _model;
     }
 
@@ -87,15 +90,18 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Graceful shutdown first: closing stops any running preview so the player closes before its
-    /// file is deleted, then drains a running conversion and then a running analysis, holding the
-    /// window open until each has fully settled. A conversion drain cancels synthesis through the
-    /// worker's real cancel path and lets every running request settle before the process ends, so
-    /// no Edge child outlives the window and no late chunk commits.
+    /// Graceful shutdown first: closing cancels the background warm-up and waits for it, so its
+    /// provider children are reaped before the preview and conversion drain; then it stops any
+    /// running preview so the player closes before its file is deleted, then drains a running
+    /// conversion and then a running analysis, holding the window open until each has fully
+    /// settled. A conversion drain cancels synthesis through the worker's real cancel path and
+    /// lets every running request settle before the process ends, so no Edge child outlives the
+    /// window and no late chunk commits.
     /// </summary>
     protected override void OnClosing(CancelEventArgs e)
     {
         base.OnClosing(e);
+        _model.Casting.StopWarmup();
         _model.Casting.StopPreview();
         if (_model.IsConverting)
         {

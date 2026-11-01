@@ -1,0 +1,161 @@
+using StoneText.App.Previews;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Previews;
+
+/// <summary>
+/// The startup catalog read and the warm-up it starts, at the Casting screen's own seam over a
+/// scripted provider and a real workflow: the read needs no imported book, fills the derived
+/// preview cache, a later refresh after an import warms again, and opening Casting refills a
+/// deliberately deleted entry from the last completed read.
+/// </summary>
+public sealed class PreviewStartupTests
+{
+    private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");
+    private static readonly VoiceReference Ryan = new("edge", "en-GB-RyanNeural");
+    private static readonly VoiceReference Sonia = new("edge", "en-GB-SoniaNeural");
+
+    [Fact]
+    public async Task Startup_refresh_reads_the_catalog_without_an_import_and_warms_the_cache()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("startup-warmup");
+        ScriptedProvider provider = Provider(Aria, Ryan);
+        BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
+        var casting = new CastingViewModel(
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+        Assert.False(workflow.ReadSnapshot().HasImport);
+
+        await casting.StartupRefreshAsync();
+        await casting.WaitForWarmupAsync();
+
+        Assert.NotNull(workflow.ReadSnapshot().Catalog);
+        Assert.Equal(1, provider.CatalogCalls);
+        Assert.False(casting.IsWarmingUp);
+        Assert.Equal("", casting.WarmupProgressText);
+        Assert.Equal(2, provider.Requests.Count);
+        Assert.Equal(2, EntryFiles(workflow.DataRoot, "edge"));
+    }
+
+    [Fact]
+    public async Task A_later_refresh_after_an_import_warms_again()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("refresh-warmup");
+        ScriptedProvider provider = Provider(Aria, Ryan, Sonia);
+        BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
+        string epub = EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
+            .Build(caseDirectory, "startup.epub");
+        workflow.Import(epub);
+        var casting = new CastingViewModel(
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+
+        await casting.StartupRefreshAsync();
+        await casting.WaitForWarmupAsync();
+
+        Assert.Equal(3, provider.Requests.Count);
+        Assert.Equal(3, EntryFiles(workflow.DataRoot, "edge"));
+
+        // The cache is derived: deleting an entry costs one warm-up pass, and the later refresh
+        // the user asks for is that pass.
+        string deleted = Directory.GetFiles(ProviderFolder(workflow.DataRoot, "edge"))[0];
+        File.Delete(deleted);
+
+        await casting.RefreshAsync();
+        await casting.WaitForWarmupAsync();
+
+        Assert.Equal(2, provider.CatalogCalls);
+        Assert.Equal(4, provider.Requests.Count);
+        Assert.Equal(3, EntryFiles(workflow.DataRoot, "edge"));
+    }
+
+    [Fact]
+    public async Task Opening_casting_refills_a_deleted_entry_from_the_last_completed_read()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("opened-warmup");
+        ScriptedProvider provider = Provider(Aria, Ryan);
+        BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
+        var casting = new CastingViewModel(
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+
+        await casting.StartupRefreshAsync();
+        await casting.WaitForWarmupAsync();
+
+        Assert.Equal(2, provider.Requests.Count);
+        string deleted = Directory.GetFiles(ProviderFolder(workflow.DataRoot, "edge"))[0];
+        File.Delete(deleted);
+
+        casting.NotifyCastingOpened();
+        await casting.WaitForWarmupAsync();
+
+        // The pass covers exactly the last read's missing entry: no catalog read, one recording.
+        Assert.Equal(1, provider.CatalogCalls);
+        Assert.Equal(3, provider.Requests.Count);
+        Assert.Equal(2, EntryFiles(workflow.DataRoot, "edge"));
+    }
+
+    [Fact]
+    public async Task A_startup_read_that_cannot_run_starts_no_warmup_and_never_throws()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("startup-unavailable");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = new BookWorkflow(
+            dataRoot,
+            () => "55555555-5555-5555-5555-555555555555",
+            (_, _, _) => throw new InvalidOperationException("the preview slice never runs the analysis"),
+            TtsProviderRegistry.Empty);
+        var casting = new CastingViewModel(
+            workflow, TtsProviderRegistry.Empty, MarshalInline, new ScriptedPreviewPlayer());
+
+        // A registry that holds no provider refuses the read; the startup path keeps the screen
+        // working and simply warms nothing, because there is no catalog to warm from.
+        await casting.StartupRefreshAsync();
+        await casting.WaitForWarmupAsync();
+
+        Assert.False(casting.IsWarmingUp);
+    }
+
+    private static void MarshalInline(Action action) => action();
+
+    private static ScriptedProvider Provider(params VoiceReference[] voices) => new(
+        new TtsCatalogResult(
+            [
+                .. voices.Select(voice => new VoiceCatalogRecord(
+                    voice,
+                    BuiltIn: true,
+                    voice.VoiceId,
+                    Description: null,
+                    VoiceGender.Female,
+                    VoiceAccent.Us,
+                    SourceRevision: "fixture-catalog-1",
+                    Available: true,
+                    ProblemReason: null)),
+            ],
+            "fixture-catalog-1",
+            DateTimeOffset.UnixEpoch),
+        ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10));
+
+    private static BookWorkflow Workflow(string dataRoot, ITtsProvider provider)
+    {
+        Directory.CreateDirectory(dataRoot);
+        return new BookWorkflow(
+            dataRoot,
+            () => "55555555-5555-5555-5555-555555555555",
+            (_, _, _) => throw new InvalidOperationException("the preview slice never runs the analysis"),
+            new TtsProviderRegistry(provider));
+    }
+
+    private static string ProviderFolder(string dataRoot, string providerId) =>
+        new PreviewCache(dataRoot).ProviderDirectory(providerId);
+
+    private static int EntryFiles(string dataRoot, string providerId)
+    {
+        string folder = ProviderFolder(dataRoot, providerId);
+        return Directory.Exists(folder) ? Directory.GetFiles(folder).Length : 0;
+    }
+}

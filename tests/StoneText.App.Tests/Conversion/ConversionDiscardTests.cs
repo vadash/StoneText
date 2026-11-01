@@ -141,4 +141,55 @@ public sealed class ConversionDiscardTests
         Assert.Equal("", reopened.ReadSnapshot().Conversion.FailureText);
         Assert.NotNull(reopened.Import(ready.EpubPath));
     }
+
+    /// <summary>
+    /// The preview cache is derived data outside every conversion: discarding an unfinished
+    /// conversion removes its owned work tree and leaves the previews folder exactly as it was.
+    /// </summary>
+    [Fact]
+    public async Task A_discard_leaves_the_preview_cache_alone()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("preview-cache-discard");
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2);
+        string entry = PreviewEntry(ready.DataRoot, "edge");
+
+        BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, RecoveryTestSupport.IdleProvider());
+        reopened.DiscardUnfinishedConversion();
+
+        Assert.False(Directory.Exists(ready.Tree.Root));
+        Assert.True(File.Exists(entry));
+        Assert.Equal([1, 2, 3, 4], File.ReadAllBytes(entry));
+    }
+
+    /// <summary>
+    /// A completed conversion's cleanup removes its work tree and leaves nothing but the finished
+    /// book; the derived preview cache is not its data and stays untouched.
+    /// </summary>
+    [Fact]
+    public async Task A_completed_conversions_cleanup_leaves_the_preview_cache_alone()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("preview-cache-cleanup");
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            new ScriptedProvider(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)));
+        string workRoot = ready.Tree.Root;
+        string entry = PreviewEntry(ready.DataRoot, "edge");
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait);
+
+        Assert.Equal(ConversionPhase.Completed, ready.Workflow.ReadSnapshot().Conversion.Phase);
+        Assert.False(Directory.Exists(workRoot));
+        Assert.True(File.Exists(entry));
+        Assert.Equal([1, 2, 3, 4], File.ReadAllBytes(entry));
+    }
+
+    /// <summary>Places one preview entry under the DATA root's derived previews folder.</summary>
+    private static string PreviewEntry(string dataRoot, string providerId)
+    {
+        string folder = Path.Combine(dataRoot, "previews", providerId);
+        Directory.CreateDirectory(folder);
+        string path = Path.Combine(folder, "warmed-entry.mp3");
+        File.WriteAllBytes(path, [1, 2, 3, 4]);
+        return path;
+    }
 }
