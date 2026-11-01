@@ -7,9 +7,11 @@
     <TextDecorationCollection x:Key="ReservedStrike">
         <TextDecoration Location="Strikethrough" />
     </TextDecorationCollection>
+    <SolidColorBrush x:Key="KeyboardFocusRing" Color="#FF005A9E" />
 
     <!-- Selection chrome is neutralized (no border, background, row highlight, or inner
-         scrollbar): the list reads as a plain row stack, with native selection underneath. -->
+         scrollbar): the list reads as a plain row stack, with native selection underneath.
+         Keyboard focus is the one chrome left, and RoleListBoxItem draws it. -->
     <Style x:Key="PlainListBoxItem" TargetType="ListBoxItem">
         <Setter Property="Template">
             <Setter.Value>
@@ -21,14 +23,33 @@
     </Style>
 
     <!-- The role list's item chrome: the same plain row, with its content stretched so a wrapped
-         role line uses the column's whole width. -->
+         role line uses the column's whole width. The border is always 2 pixels wide with a
+         transparent brush, so showing focus never moves the row. -->
     <Style x:Key="RoleListBoxItem" TargetType="ListBoxItem" BasedOn="{StaticResource PlainListBoxItem}">
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="RoleRowFocusRing" BorderThickness="2" BorderBrush="Transparent">
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <!-- Focus within rather than IsFocused, because the item keeps focus
+                             while the keyboard moves over the row's own children. -->
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="RoleRowFocusRing" Property="BorderBrush"
+                                    Value="{StaticResource KeyboardFocusRing}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
     </Style>
 
     <!-- The voice name is the select control: a chromeless button over the row's first line, so a
          click takes the voice for the active role. It has no chrome of its own, because the row's
-         two lines and the strike-through carry the state. -->
+         two lines and the strike-through carry the state; keyboard focus draws a one-pixel ring,
+         reserved always so the row does not shift when focus arrives. -->
     <Style x:Key="VoiceNameButton" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
@@ -40,9 +61,17 @@
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
                     <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        <Border x:Name="VoiceNameFocusRing" BorderThickness="1" BorderBrush="Transparent">
+                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
                     </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="VoiceNameFocusRing" Property="BorderBrush"
+                                    Value="{StaticResource KeyboardFocusRing}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -127,7 +156,8 @@
                 </StackPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                               IsEnabled="{Binding IsEnabled}">
-                    <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource VoicePickerRow}" />
+                    <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource VoicePickerRow}"
+                                  PreviewKeyDown="OnPickerColumnPreviewKeyDown" />
                 </ScrollViewer>
             </DockPanel>
         </Border>
