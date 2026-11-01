@@ -22,9 +22,9 @@
 .DESCRIPTION
     The clear path is reachable from a command line, so every guard is explicit and the
     function refuses rather than guesses: absolute path, no wildcards, a leaf named
-    scratch or cache, a strict child of .work, exactly the layout's own root, a real
-    repository (StoneText.slnx beside .work), a folder that is not a reparse point, and
-    never a drive root, the repository root, or .work itself.
+    scratch, cache, portable, or release, a strict child of .work, exactly one of the
+    layout's own roots, a real repository (StoneText.slnx beside .work), a folder that is
+    not a reparse point, and never a drive root, the repository root, or .work itself.
 
 .OUTPUT
     The normalized root path.
@@ -51,15 +51,17 @@ function Assert-BuildClearTarget {
         throw "refusing to clear '$Root': that resolves to the repository or the work root itself."
     }
     $leaf = [System.IO.Path]::GetFileName($full)
-    if ($leaf -ne 'scratch' -and $leaf -ne 'cache') {
-        throw "refusing to clear '$Root': the leaf must be 'scratch' or 'cache', found '$leaf'."
+    if (@('scratch', 'cache', 'portable', 'release') -notcontains $leaf) {
+        throw "refusing to clear '$Root': the leaf must be 'scratch', 'cache', 'portable', or 'release', found '$leaf'."
     }
     if (-not $full.StartsWith($work + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "refusing to clear '$Root': that is not inside the work root $work."
     }
     $allowed = @(
         [System.IO.Path]::GetFullPath($layout.Cache).TrimEnd('\'),
-        [System.IO.Path]::GetFullPath($layout.Scratch).TrimEnd('\')
+        [System.IO.Path]::GetFullPath($layout.Scratch).TrimEnd('\'),
+        [System.IO.Path]::GetFullPath($layout.Portable).TrimEnd('\'),
+        [System.IO.Path]::GetFullPath($layout.ScratchRelease).TrimEnd('\')
     )
     if ($allowed -notcontains $full) {
         throw "refusing to clear '$Root': that is not one of the layout's work roots."
@@ -199,6 +201,8 @@ function Clear-BuildScratch {
     Remove-BuildChildren -Root $layout.Scratch
     New-Item -ItemType Directory -Force -Path $layout.Scratch | Out-Null
     Write-Host "deleted every entry under the scratch root $($layout.Scratch)"
+    # The portable bundle is derived from a release, so it is disposable with the scratch root.
+    Remove-BuildChildren -Root $layout.Portable
     if ($IncludeCache) {
         Remove-BuildChildren -Root $layout.Cache
         New-Item -ItemType Directory -Force -Path $layout.Cache | Out-Null

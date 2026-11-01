@@ -26,7 +26,7 @@
 function Initialize-BuildHarness {
     param(
         [Parameter(Mandatory)]
-        [ValidateSet('build', 'checks', 'smoke', 'containment', 'format', 'hook')]
+        [ValidateSet('build', 'checks', 'smoke', 'containment', 'format', 'hook', 'portable')]
         [string]$EntryPoint
     )
 
@@ -72,6 +72,7 @@ function Initialize-BuildHarness {
         $layout.ScratchSmoke, $layout.ScratchTestRun, $layout.ScratchProbe,
         $layout.ScratchContainment,
         $layout.ScratchObj, $layout.ScratchBin, $layout.ScratchAgent,
+        $layout.Portable,
         $layout.TempRoot, $temp, (Join-Path $temp 'dotnet-bundle'))
     foreach ($directory in $directories) {
         New-Item -ItemType Directory -Force -Path $directory | Out-Null

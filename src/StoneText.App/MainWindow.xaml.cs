@@ -20,6 +20,7 @@ public partial class MainWindow : Window
     public MainWindow(BookWorkflow workflow, TtsProviderRegistry providers)
     {
         InitializeComponent();
+        Title = $"StoneText {typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown"}";
         _workflow = workflow;
         _model = new MainWindowViewModel(workflow, providers, action => Dispatcher.Invoke(action));
         _model.PickEpubPath = PickEpubPath;

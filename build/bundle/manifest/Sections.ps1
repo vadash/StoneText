@@ -52,7 +52,12 @@ function Get-BundleAppSection {
         throw "StoneText.runtimeconfig.json declares no includedFrameworks; the bundle cannot prove its runtime patch."
     }
     $frameworkNames = @($frameworks | ForEach-Object { [string]$_.name })
+    # The version is read from the shipped executable, so the record names the bytes in the
+    # folder rather than a pin that the build intended to stamp.
+    $version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo(
+        (Get-BundleFullPath -Release $Release -Relative 'StoneText.exe')).ProductVersion
     return [ordered]@{
+        version                  = [string]$version
         exe                      = $files['StoneText.exe']
         dll                      = $files['StoneText.dll']
         runtimeconfig            = $files['StoneText.runtimeconfig.json']

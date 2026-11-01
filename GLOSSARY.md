@@ -17,12 +17,16 @@ The staged Python runtime, worker source, and models that the release carries.
 _Avoid_: Runtime folder, Python folder
 
 **Release folder**:
-The self-contained application folder produced by Publish.
+The self-contained application folder Publish stages and verifies under the scratch root; it is torn down and rebuilt whole by the next publish.
 _Avoid_: Output folder, publish folder
 
 **Portable bundle**:
-The release folder in its shipped role: it runs without a machine-wide .NET, Python, or FFmpeg install.
-_Avoid_: Installer, package
+The folder assembled from a verified release folder for distribution: one versioned folder whose files are hard links into the release, so it runs without a machine-wide .NET, Python, or FFmpeg install and costs no second copy on disk.
+_Avoid_: Installer, package, output folder
+
+**Portable data folder**:
+The `data` folder beside a portable bundle's executable, chosen by an empty `data_root` and created on first start.
+_Avoid_: Default root, AppData folder
 
 **Staging**:
 Placing build outputs into the release folder.

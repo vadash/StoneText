@@ -13,10 +13,11 @@ New-SmokeScenario -Name 'ConfigFailure' -TimeoutSeconds 60 -WorkerFields @() `
 } `
     -ParentFlow {
     param($smoke, $fixture)
-    # The shipped example shape: data_root unset. The invalid config is in place
-    # before CreateProcess, so the app cannot start with a valid one.
+    # A relative data_root cannot name a folder. The shipped empty placeholder is the portable
+    # default, so only a value the loader must refuse proves the dialog and the exit code. The
+    # invalid config is in place before CreateProcess, so the app cannot start with a valid one.
     $app = $smoke.StartApp(@{
-            AppDir = $smoke.PublishDir; DataRoot = ''; WorkingDirectory = $smoke.SmokeRoot
+            AppDir = $smoke.PublishDir; DataRoot = 'relative-data'; WorkingDirectory = $smoke.SmokeRoot
             Tag = 'config-failure'
         })
     try {

@@ -23,13 +23,14 @@ Run every one from the repository root, under `pwsh` (PowerShell 7.4 or later). 
 | --- | --- | --- |
 | `build/Invoke-Checks.ps1 -Mode Verify` | self-tests, then `Invoke-Build -AppOnly`, `dotnet format --verify-no-changes`, PowerShell format and lint, the source-size gate, the fast test tier, and the line-count report | ~2 min |
 | `build/Invoke-Checks.ps1 -Mode Verify -Slow` | the same, then the slow tier | +8 test files |
-| `build/Invoke-Checks.ps1 -Mode Publish` | self-contained `win-x64` publish, worker runtimes, FFmpeg, Phonon, bundle manifest, then re-verify every number; prints the exe path | 124–203 s |
+| `build/Invoke-Checks.ps1 -Mode Publish` | clears the release folder, then a self-contained `win-x64` publish, worker runtimes, FFmpeg, Phonon, bundle manifest, and re-verify every number; prints the exe path | 124–203 s warm; 19 min on this host after a release clear |
+| `build/Invoke-Portable.ps1` | check the release against its manifest totals, then hard-link it into `.work/portable/StoneText-<version>-win-x64` and prove the totals; prints the folder to zip | ~7 min for 53k files on this host |
 | `build/Invoke-Build.ps1` | download every pinned tool into `.work/cache`, then restore and build | ~3 min cold cache |
 | `build/Invoke-Build.ps1 -AppOnly` | FFmpeg and PSScriptAnalyzer only, then restore and build | seconds warm |
 | `build/Invoke-Build.ps1 -WorkerManifest` | re-derive `build/worker-manifest.json` from its pins | ~90 s |
 | `build/smoke/Invoke-DesktopSmoke.ps1 -ListScenarios` | list smoke scenarios | instant |
 | `build/smoke/Invoke-DesktopSmoke.ps1 -Scenario <Name\|All>` | run smoke scenarios; see [smoke.md](smoke.md) | per scenario |
-| `build/Clear-Work.ps1` | delete `.work/scratch`, keep the cache | seconds |
+| `build/Clear-Work.ps1` | delete `.work/scratch` and `.work/portable`, keep the cache | seconds |
 | `build/Clear-Work.ps1 -Force` | delete `.work/cache` after printing the re-download cost | seconds |
 | `build/tools/Invoke-ContainmentProbe.ps1 -Phase Before\|After\|Compare` | capture machine state, then diff the captures | seconds |
 | `build/checks/Format-PowerShell.ps1` | rewrite every tracked PowerShell file to the settings layout; `-Check` reports instead | ~25 s |
@@ -37,7 +38,7 @@ Run every one from the repository root, under `pwsh` (PowerShell 7.4 or later). 
 
 Only `-Mode Publish` produces a release, and its last line prints the exe path. Both modes require a .NET 10 SDK at or above 10.0.303, and `global.json` selects it. Publish refuses a version outside that range by name.
 
-Release staging hard-links the immutable worker assets and copies the rest, as [ADR-0009](../adr/0009-hardlink-staging.md) decides. Each worker runtime's packages link from its `.work/cache/vendor/<runtime>` tree, which a rebuild replaces whole by one move from `.work/scratch`; the release links from the staged bundle.
+Release staging hard-links the immutable worker assets and copies the rest, as [ADR-0009](../adr/0009-hardlink-staging.md) decides. Each worker runtime's packages link from its `.work/cache/vendor/<runtime>` tree, which a rebuild replaces whole by one move from `.work/scratch`; the release links from the staged bundle. Publish clears its release folder before `dotnet publish`, so the folder is a delete-and-replace source, and `build/Invoke-Portable.ps1` can hard-link the whole verified tree into `.work/portable` without copying a byte ([ADR-0015](../adr/0015-portable-bundle-is-assembled-from-a-verified-release.md)).
 
 `Invoke-Checks -Mode Verify` calls `Invoke-Build.ps1 -AppOnly` for its build step, so one script owns every download and the gate never re-implements one. The first run on a cold `.work/cache` downloads the pinned Python, model, wheel and toolset assets; later runs stage only what changed, and an already staged worker bundle is reused until `-ForceResolve` asks otherwise.
 
@@ -62,10 +63,11 @@ The build's two non-obvious inputs live in the workflow and must move with the t
 
 ## The work root
 
-Two roots, both driven by `Get-BuildLayout` in `build/BuildHarness.ps1`. Everything generated goes under them.
+Three roots, all driven by `Get-BuildLayout` in `build/BuildHarness.ps1`. Everything generated goes under them.
 
 - `.work/cache` survives scratch clears: `downloads`, `pip`, `hf`, `nuget`, `nuget-http`, `dotnet-home`, `python`, `vendor`.
 - `.work/scratch` is disposable: `checks`, `release`, `worker-bundle`, `smoke`, `test-run`, `probe`, `containment`, `obj`, `bin`, `agent`, and `tmp/<entry point>`.
+- `.work/portable` is the assembled portable bundle; a default clear deletes it, because the next publish rebuilds it.
 
 `Initialize-BuildHarness` creates those directories, migrates any legacy single-root path, and points `TEMP`, `TMP`, `DOTNET_CLI_HOME`, `DOTNET_BUNDLE_EXTRACT_BASE_DIR`, `NUGET_PACKAGES`, `NUGET_HTTP_CACHE_PATH`, `PIP_CACHE_DIR`, `HF_HOME`, `HF_HUB_CACHE`, `PYTHONDONTWRITEBYTECODE`, and the pip and dotnet no-prompt variables into them. Each entry point gets its own `tmp` child, so two runs cannot share a temp directory.
 

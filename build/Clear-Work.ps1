@@ -5,8 +5,9 @@
 .DESCRIPTION
     Loads build/BuildHarness.ps1 and calls Clear-BuildScratch. By default only the scratch root
     ($repo/.work/scratch) is cleared: checks, release, worker-bundle, smoke, test-run, probe,
-    containment, obj, bin, agent, and tmp. The cache root ($repo/.work/cache) survives unless
-    -Force is given.
+    containment, obj, bin, agent, and tmp, together with the portable root ($repo/.work/portable),
+    which one publish rebuilds. The cache root ($repo/.work/cache) survives unless -Force is
+    given.
 
     The delete is one robocopy /MIR pass from an empty folder, which is far faster than
     Explorer's delete or Remove-Item on tens of thousands of files. The target is guarded: it

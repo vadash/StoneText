@@ -5,9 +5,10 @@ namespace StoneText.App.Persistence;
 
 /// <summary>
 /// Loads and validates the executable-adjacent <c>config.json</c>. Missing or malformed JSON,
-/// unknown schema, unset root, and out-of-range values are rejected by field name with the full
-/// config path in every message; there is no fallback, no AppData path, and no hidden default, so
-/// edits apply only after a restart.
+/// unknown schema, a relative root, and out-of-range values are rejected by field name with the
+/// full config path in every message; there is no fallback, no AppData path, and no hidden default,
+/// so edits apply only after a restart. The one default is the portable one: an empty
+/// <c>data_root</c> means the <c>data</c> folder beside the executable.
 /// </summary>
 public static class ConfigStore
 {
@@ -48,7 +49,7 @@ public static class ConfigStore
                 throw new BootstrapFailedException($"Configuration file must contain a JSON object: {path}");
 
             RequireSchemaVersion(root, path);
-            string dataRoot = RequireDataRoot(root, path);
+            string dataRoot = RequireDataRoot(root, path, appDirectory);
             int edgeConcurrency = RequireInteger(root, path, "edge", "concurrency", 1, int.MaxValue);
             int phononConcurrency = RequireInteger(root, path, "phonon", "concurrency", 1, int.MaxValue);
             PhononDevice phononDevice = RequirePhononDevice(root, path);
@@ -68,22 +69,43 @@ public static class ConfigStore
             throw new BootstrapFailedException($"{path}: schema_version must be 3.");
     }
 
-    private static string RequireDataRoot(JsonElement root, string path)
+    private static string RequireDataRoot(JsonElement root, string path, string appDirectory)
     {
         if (!root.TryGetProperty("data_root", out JsonElement value) || value.ValueKind != JsonValueKind.String)
             throw FailDataRoot(path);
 
         string? raw = value.GetString();
         if (string.IsNullOrWhiteSpace(raw))
-            throw FailDataRoot(path);
+            return PortableDataRoot(path, appDirectory);
 
         string dataRoot = raw.Trim();
         if (!Path.IsPathFullyQualified(dataRoot))
-            throw new BootstrapFailedException($"{path}: data_root must be an absolute path.");
+            throw new BootstrapFailedException(
+                $"{path}: data_root must be an absolute path, or empty to use the data folder beside the application.");
         return dataRoot;
 
         static BootstrapFailedException FailDataRoot(string path) =>
-            new($"{path}: data_root is not set. Set data_root to an existing folder and restart.");
+            new($"{path}: data_root is not set. Use an empty string for the portable data folder, or an absolute folder.");
+    }
+
+    /// <summary>
+    /// The portable default: an empty <c>data_root</c> names the <c>data</c> folder beside the
+    /// executable, created here so the first start of a freshly unzipped bundle succeeds. It never
+    /// falls back to AppData, and a bundle that cannot create the folder fails by name.
+    /// </summary>
+    private static string PortableDataRoot(string path, string appDirectory)
+    {
+        string dataRoot = Path.Combine(appDirectory, "data");
+        try
+        {
+            Directory.CreateDirectory(dataRoot);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new BootstrapFailedException(
+                $"{path}: the portable data folder could not be created: {dataRoot} ({ex.Message})");
+        }
+        return dataRoot;
     }
 
     private static PhononDevice RequirePhononDevice(JsonElement root, string path)

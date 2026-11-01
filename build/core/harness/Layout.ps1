@@ -23,8 +23,8 @@
     Read-only description of the repository work layout: both roots and every managed child.
 
 .OUTPUT
-    pscustomobject with Repo, Work, Cache, Scratch, the cache children, the scratch children,
-    and TempRoot (= scratch/tmp).
+    pscustomobject with Repo, Work, Cache, Scratch, Portable, the cache children, the scratch
+    children, and TempRoot (= scratch/tmp).
 #>
 function Get-BuildLayout {
     $repo = Split-Path -Parent $script:BuildRoot
@@ -54,6 +54,7 @@ function Get-BuildLayout {
         ScratchObj          = Join-Path $scratch 'obj'
         ScratchBin          = Join-Path $scratch 'bin'
         ScratchAgent        = Join-Path $scratch 'agent'
+        Portable            = Join-Path $work 'portable'
         TempRoot            = Join-Path $scratch 'tmp'
     }
 }

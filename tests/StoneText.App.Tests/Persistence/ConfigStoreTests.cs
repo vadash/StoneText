@@ -56,7 +56,30 @@ public sealed class ConfigStoreTests
         Assert.Equal(PhononDevice.Cuda, config.PhononDevice);
     }
 
-    private static string WriteConfig(string phonon)
+    [Fact]
+    public void Empty_data_root_uses_the_data_folder_beside_the_application()
+    {
+        string directory = WriteConfig("""{ "concurrency": 4, "device": "cpu" }""", dataRoot: "");
+
+        AppConfig config = ConfigStore.Load(directory);
+
+        string expected = Path.Combine(directory, "data");
+        Assert.Equal(expected, config.DataRoot);
+        Assert.True(Directory.Exists(expected), $"the portable data folder was not created: {expected}");
+    }
+
+    [Fact]
+    public void Relative_data_root_is_rejected()
+    {
+        string directory = WriteConfig("""{ "concurrency": 4, "device": "cpu" }""", dataRoot: "data");
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains("data_root must be an absolute path", error.Message, StringComparison.Ordinal);
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
+    }
+
+    private static string WriteConfig(string phonon, string dataRoot = "C:/stonetext-data")
     {
         string directory = WorkPaths.NewCaseDirectory("config-store");
         File.WriteAllText(
@@ -64,7 +87,7 @@ public sealed class ConfigStoreTests
             $$"""
             {
               "schema_version": 3,
-              "data_root": "C:/stonetext-data",
+              "data_root": "{{dataRoot}}",
               "edge": { "concurrency": 2 },
               "phonon": {{phonon}},
               "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }

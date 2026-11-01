@@ -92,6 +92,10 @@ if ($Mode -eq 'Publish') {
     # The rule every staged link depends on, proven before the first link into the release.
     Invoke-Step 'hardlink-selftest' { Invoke-HardLinkSelfTest -TempDir $paths.Temp }
     $release = Join-Path $repo $manifest.output
+    # Delete-and-replace: the portable bundle links from these bytes, and ADR-0009 permits a link
+    # only from a source that is never rewritten in place. Clearing first also means no stale file
+    # from an earlier publish can survive into the manifest totals.
+    Invoke-Step 'clear-release' { Remove-BuildChildren -Root $paths.ScratchRelease }
     Invoke-ToolStep -Name 'publish' -FilePath 'dotnet' -ArgumentList @(
         'publish', (Join-Path $repo 'src/StoneText.App'),
         '-c', $manifest.configuration,
