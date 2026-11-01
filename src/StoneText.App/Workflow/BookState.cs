@@ -66,6 +66,13 @@ internal sealed class BookState
             return change(_facts);
     }
 
+    /// <summary>Reads one value from the whole facts bag under the gate, without changing it.</summary>
+    internal T Read<T>(Func<BookFacts, T> read)
+    {
+        lock (_gate)
+            return read(_facts);
+    }
+
     /// <summary>
     /// The catalog revision each held provider's last successful refresh reported, keyed by
     /// provider id. A provider whose catalog is unknown is simply absent, so the identity capture
@@ -279,12 +286,17 @@ internal sealed class BookFacts
     internal readonly Dictionary<string, string> CatalogRevisions = new(StringComparer.Ordinal);
     internal AccentSelection CastingAccents = new(Us: true, Uk: true, Other: false);
 
+    // The cast round the last changing randomize pass recorded. It starts at 0, meaning no pass
+    // has run, and it is an input to every plan, so the same round reproduces the same cast while
+    // a press that changes nothing never advances it. Guarded by the gate.
+    internal int CastRound;
+
     // Keyed by role key, so a rename or preference edit never orphans an assignment; entries of
     // merged-away members are simply never consulted again.
     internal readonly Dictionary<string, CastAssignment> Assignments = new(StringComparer.Ordinal);
 
-    // Per-role user-visible automatic-casting note (a block reason with its remedies). Set when
-    // a pass blocks the role or a manual takeover strands it, cleared when the role gains any
+    // Per-role user-visible randomize note (a block reason with its remedies). Set when a pass
+    // blocks the role or a manual takeover strands it, cleared when the role gains any
     // assignment. Keyed by role key like the assignments.
     internal readonly Dictionary<string, string> CastingNotes = new(StringComparer.Ordinal);
 

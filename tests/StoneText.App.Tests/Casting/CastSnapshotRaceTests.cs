@@ -78,16 +78,16 @@ public sealed class CastSnapshotRaceTests
             Assert.Null(state.Problem);
         });
         Assert.True(before.Readiness.Complete);
-        // Every role was assigned by the test fixture through the manual path, so the standing
-        // automatic-casting count is zero both before and after the clear.
-        Assert.Equal(0, before.PendingAutoCastCount);
+        // Every role was assigned by the test fixture through the manual path, so no automatic
+        // round ran: the round is zero both before and after the clear.
+        Assert.Equal(0, before.Round);
 
         // The freshly taken snapshot describes the cleared book just as coherently.
         CastSnapshot after = ready.Workflow.ReadSnapshot().Cast;
         AssertCoherent(after);
         Assert.Equal(4, after.Roles.Count);
         Assert.All(after.RoleStates, state => Assert.Null(state.Assignment));
-        Assert.Equal(0, after.PendingAutoCastCount);
+        Assert.Equal(0, after.Round);
     }
 
     /// <summary>
@@ -186,7 +186,7 @@ public sealed class CastSnapshotRaceTests
             ],
             after.Roles.Select(role => (role.Kind, role.CharacterId)).ToArray());
         Assert.All(after.RoleStates, state => Assert.Null(state.Assignment));
-        Assert.Equal(0, after.PendingAutoCastCount);
+        Assert.Equal(0, after.Round);
         Assert.Null(after.Catalog);
         // The screen followed the same clear: the four fixed rows remain and hold no voice.
         Assert.Equal(4, model.Casting.RoleRows.Count);

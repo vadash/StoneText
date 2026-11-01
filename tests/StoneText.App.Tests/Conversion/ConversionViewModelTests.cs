@@ -159,8 +159,7 @@ public sealed partial class ConversionViewModelTests
         Assert.False(lockedModel.ImportCommand.CanExecute(null));
         Assert.False(lockedModel.AnalyzeCommand.CanExecute(null));
         Assert.False(lockedModel.Casting.RefreshCommand.CanExecute(null));
-        Assert.False(lockedModel.Casting.AutoCastCommand.CanExecute(null));
-        Assert.False(lockedModel.Casting.RecastCommand.CanExecute(null));
+        Assert.False(lockedModel.Casting.RandomizeCommand.CanExecute(null));
         Assert.False(lockedModel.Casting.IsEditable);
         Assert.False(lockedModel.StartConversionCommand.CanExecute(null));
         Assert.False(lockedModel.ResumeConversionCommand.CanExecute(null));

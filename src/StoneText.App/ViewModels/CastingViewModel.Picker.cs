@@ -20,8 +20,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     public void RefreshRoles()
     {
         CastSnapshot snapshot = _workflow.ReadSnapshot().Cast;
-        // The analysis lands on a background task: without an explicit requery the auto-cast
-        // commands' CanExecute (analysis gate) can read a stale answer on the next UIA click.
+        // The analysis lands on a background task: without an explicit requery the randomize
+        // command's CanExecute (offer gate) can read a stale answer on the next UIA click.
         CommandManager.InvalidateRequerySuggested();
         // The whole publication is exclusive: the role list, the modal list, the picker, the
         // readiness mirrors, and the notifications that announce them all come from one snapshot
@@ -63,7 +63,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             // rebuild must publish it whenever the conversion state moved.
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
         }
-        // A frozen cast can be inspected but not recast, so an open assignment closes with it.
+        // A frozen cast can be inspected but not randomized, so an open assignment closes with it.
         if (!IsEditable)
             SetAssignmentModalOpen(false);
     }
@@ -207,7 +207,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             _isUkAccentEnabled = true;
             _isOtherAccentsEnabled = false;
             _selectedRow = null;
-            AutoCastBlockedText = "";
+            RandomizeBlockedText = "";
             CatalogProblemText = "";
             // Re-entrant by design: the role rebuild takes the same gate and must land as part
             // of this one publication, not as a second, separately ordered one.
@@ -249,17 +249,12 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Runs one automatic casting pass synchronously in memory and mirrors its outcome: the
-    /// blocked roles become the blocked text, and SyncFromWorkflow picks up the new assignments
-    /// and the standing count.
+    /// Presses Randomize: the workflow plans the next round and applies it, and the sync mirrors
+    /// the new cast, the next offer, and the blocked roles.
     /// </summary>
-    private void RunAutomaticCast(Func<AccentSelection, AutoCastResult> pass)
+    private void RunRandomize()
     {
-        AutoCastResult result = pass(AccentFilter);
-        AutoCastBlockedText = string.Join(
-            Environment.NewLine,
-            result.Blocked.Select(block =>
-                $"{block.Role.DisplayName}: {block.Reason} Remedies: {string.Join(" ", block.Remedies)}"));
+        _workflow.Randomize(AccentFilter);
         SyncFromWorkflow();
     }
 
@@ -300,8 +295,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     private void SyncFromSnapshot(CastSnapshot snapshot)
     {
-        // The analysis lands on a background task: without an explicit requery the auto-cast
-        // commands' CanExecute (analysis gate) can read a stale answer on the next UIA click.
+        // The analysis lands on a background task: without an explicit requery the randomize
+        // command's CanExecute (offer gate) can read a stale answer on the next UIA click.
         CommandManager.InvalidateRequerySuggested();
         lock (_stateGate)
             SyncFromSnapshotCore(snapshot);
@@ -309,7 +304,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// The state transfer itself, called with <see cref="_stateGate"/> held (or from
-    /// <see cref="RefreshRoles"/>, which holds it across the rebuild and this sync together).
+    /// <see cref="RefreshRoles"/>, which holds it across the rebuild and this sync together). It
+    /// also refreshes the cached offer for the next press, so the count text, the blocked text,
+    /// and the command gate all describe the same round the workflow would open.
     /// </summary>
     private void SyncFromSnapshotCore(CastSnapshot snapshot)
     {
@@ -323,10 +320,19 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         ReadinessText = readiness.Complete
             ? "The cast is ready."
             : "Not ready: " + string.Join(", ", readiness.Problems.Select(problem => problem.Role.DisplayName));
-        int pendingAutoCast = snapshot.PendingAutoCastCount;
-        AutoCastCountText = pendingAutoCast == 0
-            ? "Auto cast has no characters to fill."
-            : $"Auto cast will fill {pendingAutoCast} {(pendingAutoCast == 1 ? "character" : "characters")}.";
+        RandomizeOffer? offer = _workflow.PreviewRandomize(AccentFilter);
+        _randomizeOffer = offer;
+        RandomizeCountText = offer is null
+            ? ""
+            : offer.Changes
+                ? $"Randomize will fill {offer.Plan.FilledCount} {(offer.Plan.FilledCount == 1 ? "role" : "roles")}."
+                : "Randomize would change nothing.";
+        RandomizeBlockedText = offer is null
+            ? ""
+            : string.Join(
+                Environment.NewLine,
+                offer.Plan.Blocked.Select(block =>
+                    $"{block.Role.DisplayName}: {block.Reason} Remedies: {string.Join(" ", block.Remedies)}"));
         CastRole? activeRole = _selectedRoleRow?.Role;
         CastAssignment? activeAssignment = activeRole is null
             ? null

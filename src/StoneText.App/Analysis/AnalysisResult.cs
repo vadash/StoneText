@@ -27,7 +27,7 @@ public sealed class AnalysisFailedException(string message, AnalysisFailureKind 
 public sealed record SourceSpan(int SpineIndex, string SourceHref, int CharStart, int CharEnd);
 
 /// <summary>
-/// A character's voice-suitability preference for automatic casting: male, female, or
+/// A character's voice-suitability preference for a casting pass: male, female, or
 /// unrestricted. It is never a claim about the character's gender identity.
 /// </summary>
 public enum CastingPreference

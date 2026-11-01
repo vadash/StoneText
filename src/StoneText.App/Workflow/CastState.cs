@@ -41,16 +41,16 @@ public sealed record CastRole(
     };
 }
 
-/// <summary>How a voice assignment was produced: an explicit user choice, or a choice the
-/// automatic casting pass made. Automatic choices never become user-settled and never reserve
-/// the voice against later manual decisions.</summary>
+/// <summary>How a voice assignment was produced: an explicit user choice, or a choice a randomize
+/// pass made. Automatic choices never become user-settled and never reserve the voice against
+/// later manual decisions.</summary>
 public enum VoiceProvenance
 {
     Manual,
     Automatic,
 }
 
-/// <summary>The accent filter automatic casting offers voices from: US, UK, and the remaining
+/// <summary>The accent filter a randomize pass offers voices from: US, UK, and the remaining
 /// unknown-accent bucket. Mirrors the casting screen's filter flags.</summary>
 public sealed record AccentSelection(bool Us, bool Uk, bool Other)
 {
@@ -68,9 +68,16 @@ public sealed record AccentSelection(bool Us, bool Uk, bool Other)
 /// user can act on. The role carries the reason until it gains any assignment.</summary>
 public sealed record AutoCastBlock(CastRole Role, VoiceReference? Voice, string Reason, IReadOnlyList<string> Remedies);
 
-/// <summary>The outcome of one automatic casting pass: every candidate role's outcome in cast
-/// order, split into filled assignments and visibly blocked roles.</summary>
+/// <summary>The outcome of one randomize pass: every candidate role's outcome in cast order, split
+/// into filled assignments and visibly blocked roles.</summary>
 public sealed record AutoCastResult(int FilledCount, int BlockedCount, IReadOnlyList<CastRole> Filled, IReadOnlyList<AutoCastBlock> Blocked);
+
+/// <summary>
+/// What the next Randomize press would apply: the plan over the role order with the next round's
+/// ranking, and whether applying it would change the cast. A press with no change opens no round
+/// and writes nothing, so the offer's <see cref="Changes"/> is the press's own gate.
+/// </summary>
+public sealed record RandomizeOffer(AutoCastResult Plan, bool Changes);
 
 /// <summary>The voice assignment held for one speaking role: provider-qualified identity plus provenance.</summary>
 public sealed record CastAssignment(VoiceReference Voice, VoiceProvenance Provenance);
@@ -95,7 +102,7 @@ public sealed record CastReadiness(bool Complete, IReadOnlyList<CastRoleProblem>
 
 /// <summary>
 /// One role's whole cast state as one read of the workflow saw it: the role, its assignment, its
-/// user-visible problem (the automatic-casting note first, then the readiness problem), and the
+/// user-visible problem (the randomize note first, then the readiness problem), and the
 /// reserved voice this role's chunks switch to when its own provider fails. The fallback is null
 /// when the role is one of the fallback rows itself, and when its provider does not declare that
 /// a cast using it requires fallback voices.
@@ -108,17 +115,18 @@ internal sealed record CastRoleState(
 
 /// <summary>
 /// One consistent read of the whole cast: the ordered roles, each role's assignment and problem,
-/// the readiness gate with its problem list, the standing automatic-casting count, the voice
-/// catalog the readiness was judged against, and the accent selection the last automatic pass
-/// used. The casting screen consumes one of these instead of re-reading the workflow per row, so
-/// it can never pair a role list with an assignment or a readiness answer from a different state
-/// of the book — including a book that is being cleared on a conversion's background thread.
+/// the readiness gate with its problem list, the recorded cast round, the voice catalog the
+/// readiness was judged against, and the accent selection the last randomize pass used. The casting
+/// screen consumes one of these instead of re-reading the workflow per row, so it can never pair a
+/// role list with an assignment or a readiness answer from a different state of the book, including
+/// a book that is being cleared on a conversion's background thread. The round starts at 0, meaning
+/// no randomize pass has run; each press that changes the cast records the round it planned.
 /// </summary>
 internal sealed record CastSnapshot(
     IReadOnlyList<CastRole> Roles,
     IReadOnlyList<CastRoleState> RoleStates,
     CastReadiness Readiness,
-    int PendingAutoCastCount,
+    int Round,
     TtsCatalogResult? Catalog,
     AccentSelection Accents)
 {

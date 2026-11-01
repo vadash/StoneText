@@ -27,7 +27,7 @@ public sealed partial class AutomaticCastingTests
 
         // Under UK and other accents the only male voice is Ryan, which the unknown speaker
         // already holds, so nothing else can serve Abel's male preference.
-        AutoCastResult result = workflow.AutoCast(UkAndOther);
+        AutoCastResult result = workflow.Randomize(UkAndOther);
 
         Assert.True(result.BlockedCount >= 1, Describe(workflow));
         CastRoleState abel = Assert.IsType<CastRoleState>(workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "1")));
@@ -40,21 +40,24 @@ public sealed partial class AutomaticCastingTests
     }
 
     [Fact]
-    public void Two_identical_passes_over_the_same_pool_give_identical_assignments()
+    public void A_preview_repeats_its_plan_while_each_press_opens_a_new_round()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-repeat");
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
         AssignFixedRows(workflow);
 
-        workflow.AutoCast(AllAccents);
-        string[] first = WorkflowCastVector(workflow, ["1", "2", "3"]);
-        workflow.RecastAutomatic(AllAccents);
-        string[] second = WorkflowCastVector(workflow, ["1", "2", "3"]);
-        workflow.RecastAutomatic(AllAccents);
+        RandomizeOffer preview = workflow.PreviewRandomize(AllAccents)!;
+        RandomizeOffer repeated = workflow.PreviewRandomize(AllAccents)!;
+        Assert.Equal(PlannedRoles(preview), PlannedRoles(repeated));
+        Assert.Equal(0, workflow.ReadSnapshot().Cast.Round);
 
-        Assert.Equal(first, second);
-        Assert.Equal(first, WorkflowCastVector(workflow, ["1", "2", "3"]));
-        Assert.DoesNotContain("unassigned", string.Join(",", first), StringComparison.Ordinal);
+        workflow.Randomize(AllAccents);
+        string[] first = WorkflowCastVector(workflow, ["1", "2", "3"]);
+        workflow.Randomize(AllAccents);
+
+        Assert.Equal(2, workflow.ReadSnapshot().Cast.Round);
+        Assert.NotEqual(first, WorkflowCastVector(workflow, ["1", "2", "3"]));
+        Assert.DoesNotContain("unassigned", string.Join(",", WorkflowCastVector(workflow, ["1", "2", "3"])), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -65,7 +68,7 @@ public sealed partial class AutomaticCastingTests
         AssignFixedRows(workflow);
         workflow.AssignVoice(Role(workflow, "2"), Aria);
 
-        workflow.AutoCast(AllAccents);
+        workflow.Randomize(AllAccents);
 
         Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual),
             workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))?.Assignment);
@@ -78,7 +81,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-relocate");
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
         AssignFixedRows(workflow);
-        workflow.AutoCast(AllAccents);
+        workflow.Randomize(AllAccents);
         VoiceReference taken = workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))!.Assignment!.Voice;
 
         workflow.AssignVoice(Role(workflow, "1"), taken);
@@ -102,7 +105,7 @@ public sealed partial class AutomaticCastingTests
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
         AssignFixedRows(workflow);
 
-        workflow.AutoCast(AllAccents);
+        workflow.Randomize(AllAccents);
 
         VoiceReference[] chosen = workflow.ReadSnapshot().Cast.RoleStates
             .Where(state => !IsFallbackRow(workflow, state.Role))
@@ -125,10 +128,11 @@ public sealed partial class AutomaticCastingTests
         workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
         workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
         workflow.AssignVoice(Role(workflow, "3"), Natasha);
+        workflow.AssignVoice(Role(workflow, "2"), Katja);
 
-        AutoCastResult result = workflow.AutoCast(AllAccents);
+        AutoCastResult result = workflow.Randomize(AllAccents);
 
-        Assert.Equal(2, result.FilledCount);
+        Assert.Equal(1, result.FilledCount);
         Assert.Equal(0, result.BlockedCount);
         AssertReady(workflow);
         Assert.Equal(new CastAssignment(Ryan, VoiceProvenance.Automatic),
@@ -156,12 +160,17 @@ public sealed partial class AutomaticCastingTests
         workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
         workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
 
-        AutoCastResult result = workflow.AutoCast(AllAccents);
+        AutoCastResult result = workflow.Randomize(AllAccents);
 
         Assert.Equal(0, result.BlockedCount);
         AssertReady(workflow);
         Assert.All(AssignmentsOfRecords(workflow, ["1", "2", "3"]),
             assignment => Assert.Equal(VoiceProvenance.Automatic, assignment.Provenance));
+        // The offline provider demands no fallback voices, but the manual fallback choices stay.
+        Assert.Equal(new CastAssignment(FemaleFallback, VoiceProvenance.Manual),
+            workflow.ReadSnapshot().Cast.StateOf(FixedRole(workflow, CastRoleKind.FallbackFemale))?.Assignment);
+        Assert.Equal(new CastAssignment(MaleFallback, VoiceProvenance.Manual),
+            workflow.ReadSnapshot().Cast.StateOf(FixedRole(workflow, CastRoleKind.FallbackMale))?.Assignment);
     }
 
     [Fact]
@@ -172,9 +181,10 @@ public sealed partial class AutomaticCastingTests
         workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria);
         workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), NoGender);
         workflow.AssignVoice(Role(workflow, "3"), Natasha);
+        workflow.AssignVoice(Role(workflow, "2"), Katja);
         workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
 
-        workflow.AutoCast(AllAccents);
+        workflow.Randomize(AllAccents);
         workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
 
         AssertReady(workflow);
@@ -213,21 +223,29 @@ public sealed partial class AutomaticCastingTests
     }
 
     [Fact]
-    public void Without_a_catalog_every_candidate_blocks_with_a_refresh_remedy()
+    public void Without_a_catalog_every_speaker_blocks_and_the_press_opens_no_round()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-no-catalog");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, DialogueEpub(caseDirectory), "booknlp_output_proximity",
             new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")), ScriptedProviderDescriptions.OfflineCastingProvider()));
 
-        AutoCastResult result = workflow.AutoCast(AllAccents);
+        AutoCastResult result = workflow.Randomize(AllAccents);
 
         Assert.Equal(0, result.FilledCount);
-        Assert.Equal(3, result.BlockedCount);
+        Assert.Equal(5, result.BlockedCount);
         Assert.All(result.Blocked, block =>
         {
             Assert.Null(workflow.ReadSnapshot().Cast.StateOf(block.Role)?.Assignment);
             Assert.Contains("Refresh the voice catalog.", string.Join(" ", block.Remedies), StringComparison.Ordinal);
+        });
+        // Nothing was to clear and nothing could be filled, so the press changed nothing: no
+        // round opened and no blocked note landed. The roles still read their readiness problem.
+        Assert.Equal(0, workflow.ReadSnapshot().Cast.Round);
+        Assert.All(workflow.ReadSnapshot().Cast.RoleStates, state =>
+        {
+            Assert.Null(state.Assignment);
+            Assert.DoesNotContain("No voice catalog", state.Problem ?? "", StringComparison.Ordinal);
         });
     }
 
@@ -237,7 +255,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-reopen-stability");
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
         AssignFixedRows(workflow);
-        workflow.AutoCast(AllAccents);
+        workflow.Randomize(AllAccents);
         string[] casted = WorkflowCastVector(workflow, ["1", "2", "3"]);
 
         _ = workflow.ReadSnapshot().Cast.Roles;
@@ -247,7 +265,7 @@ public sealed partial class AutomaticCastingTests
             _ = workflow.ReadSnapshot().Cast.StateOf(role)?.Assignment;
             _ = workflow.ReadSnapshot().Cast.StateOf(role)?.Problem;
         }
-        _ = workflow.ReadSnapshot().Cast.PendingAutoCastCount;
+        _ = workflow.ReadSnapshot().Cast.Round;
 
         Assert.Equal(casted, WorkflowCastVector(workflow, ["1", "2", "3"]));
     }

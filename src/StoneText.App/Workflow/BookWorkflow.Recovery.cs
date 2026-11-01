@@ -119,6 +119,7 @@ public sealed partial class BookWorkflow
         facts.CastingNotes.Clear();
         facts.RestoredCharacters = [];
         facts.CastingAccents = new AccentSelection(Us: true, Uk: true, Other: false);
+        facts.CastRound = 0;
         facts.ConversionSynthesisSettled = false;
         facts.ConversionStarted = false;
         facts.ConversionStatus = IdleStatus();

@@ -114,7 +114,8 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         }
     }
 
-    /// <summary>How the current assignment was chosen: "manual" or "automatic", empty while the role is unassigned.</summary>
+    /// <summary>How the current assignment was chosen: "auto" for a randomize choice, "yours" for
+    /// a manual one, empty while the role is unassigned.</summary>
     public string ProvenanceText
     {
         get => _provenanceText;
@@ -127,7 +128,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     }
 
     private static string ProvenanceLabel(VoiceProvenance provenance) =>
-        provenance == VoiceProvenance.Automatic ? "automatic" : "manual";
+        provenance == VoiceProvenance.Automatic ? "auto" : "yours";
 
     /// <summary>The role's readiness problem reason from the workflow, or empty when the role is valid.</summary>
     public string ProblemText

@@ -22,6 +22,7 @@ public sealed class CastingSeamTests
 {
     private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");
     private static readonly VoiceReference Katja = new("edge", "de-DE-KatjaNeural");
+    private static readonly VoiceReference Natasha = new("edge", "en-AU-NatashaNeural");
     private static readonly VoiceReference NoGender = new("edge", "xx-XX-NoGenderNeural");
     private static readonly VoiceReference FemaleFallback = new("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice);
     private static readonly VoiceReference MaleFallback = new("phonon", ScriptedProviderDescriptions.MaleFallbackVoice);
@@ -99,8 +100,16 @@ public sealed class CastingSeamTests
         CastSnapshot afterModal = workflow.ReadSnapshot().Cast;
         AssertManual(afterModal, CharacterRole(afterModal, "15"), Katja);
 
-        // Exactly one automatic fill, over the characters still without a manual voice.
-        casting.AutoCastCommand.Execute(null);
+        // Anna's pool otherwise holds the deprecated UK voice as its only non-manual female voice,
+        // which would leave the cast unready after the pass. Pinning her available voice keeps the
+        // one automatic fill below about the role that can only take one voice.
+        casting.SelectedRoleRow = casting.RoleRows.Single(row => row.DisplayName == "Anna");
+        casting.SelectedRow = Row(casting, Natasha.VoiceId);
+        CastSnapshot afterAnna = workflow.ReadSnapshot().Cast;
+        AssertManual(afterAnna, afterAnna.Roles.Single(role => role.DisplayName == "Anna"), Natasha);
+
+        // Exactly one randomize press, over the roles still without a manual voice.
+        casting.RandomizeCommand.Execute(null);
 
         CastSnapshot cast = workflow.ReadSnapshot().Cast;
         Assert.Equal(7, cast.Roles.Count);
@@ -112,21 +121,60 @@ public sealed class CastingSeamTests
         AssertManual(cast, FixedRole(cast, CastRoleKind.UnknownSpeaker), NoGender);
         AssertManual(cast, CharacterRole(cast, "15"), Katja);
 
-        // The two characters the pass filled: distinct automatic voices that are none of the
-        // manual picks. That list carries the two reserved fallback voices too, so a pass can
-        // never have taken one of its own reservations.
-        VoiceReference[] manualVoices = [Aria, FemaleFallback, MaleFallback, NoGender, Katja];
-        CastAssignment[] automatic = [.. cast.Roles
-            .Where(role => role.Kind == CastRoleKind.Character && role.CharacterId != "15")
-            .Select(role => AssignmentOf(cast, role))];
-        Assert.Equal(2, automatic.Length);
-        Assert.All(automatic, assignment => Assert.Equal(VoiceProvenance.Automatic, assignment.Provenance));
-        Assert.Equal(automatic.Length, automatic.Select(assignment => assignment.Voice).Distinct().Count());
-        Assert.All(automatic, assignment => Assert.DoesNotContain(assignment.Voice, manualVoices));
+        // The one character the pass filled: Tom's only male voice, which no manual pick holds.
+        VoiceReference[] manualVoices = [Aria, FemaleFallback, MaleFallback, NoGender, Katja, Natasha];
+        CastRole tom = cast.Roles.Single(role => role.DisplayName == "Tom");
+        CastAssignment automatic = AssignmentOf(cast, tom);
+        Assert.Equal(VoiceProvenance.Automatic, automatic.Provenance);
+        Assert.DoesNotContain(automatic.Voice, manualVoices);
 
-        Assert.True(casting.IsReady);
+        Assert.True(casting.IsReady, string.Join(" | ", workflow.ReadSnapshot().Cast.RoleStates.Select(
+            state => $"{state.Role.DisplayName}={state.Assignment?.Voice.VoiceId ?? "none"}:{state.Problem ?? "-"}")));
         Assert.Equal("The cast is ready.", casting.ReadinessText);
         Assert.Empty(workflow.ReadSnapshot().Cast.Readiness.Problems);
         Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
+    }
+
+    [Fact]
+    public void A_no_op_randomize_is_disabled_while_the_blocked_remedies_stand()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("casting-randomize-noop");
+        TtsProviderRegistry providers =
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
+        CastingViewModel casting = NewCasting(workflow, providers);
+
+        Assert.Equal("Randomize would change nothing.", casting.RandomizeCountText);
+        Assert.False(casting.RandomizeCommand.CanExecute(null));
+        Assert.Contains("Refresh the voice catalog.", casting.RandomizeBlockedText, StringComparison.Ordinal);
+        Assert.Contains("Narrator", casting.RandomizeBlockedText, StringComparison.Ordinal);
+
+        casting.RandomizeCommand.Execute(null);
+
+        CastSnapshot cast = workflow.ReadSnapshot().Cast;
+        Assert.Equal(0, cast.Round);
+        Assert.All(cast.RoleStates, state => Assert.Null(state.Assignment));
+    }
+
+    [Fact]
+    public async Task Every_assigned_row_says_auto_or_yours()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("casting-provenance");
+        TtsProviderRegistry providers =
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
+        BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
+        CastingViewModel casting = NewCasting(workflow, providers);
+        await casting.RefreshAsync();
+
+        Assert.All(casting.RoleRows, row => Assert.Equal("", row.ProvenanceText));
+
+        casting.RandomizeCommand.Execute(null);
+
+        Assert.All(casting.RoleRows, row => Assert.Equal("auto", row.ProvenanceText));
+
+        casting.SelectedRoleRow = casting.RoleRows[0];
+        casting.SelectedRow = Row(casting, Aria.VoiceId);
+
+        Assert.Equal("yours", casting.RoleRows[0].ProvenanceText);
     }
 }

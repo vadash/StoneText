@@ -9,20 +9,20 @@ using StoneText.App.Workspace;
 
 namespace StoneText.App.Workflow;
 
-/// <summary>Casting: preferences, manual assignment, automatic passes, and readiness.</summary>
+/// <summary>Casting: preferences, manual assignment, randomize passes, and readiness.</summary>
 public sealed partial class BookWorkflow
 {
     /// <summary>
     /// The one read of the whole cast, taken with the book gate held: the ordered roles, each
-    /// role's assignment and user-visible problem reason (the casting note first, then the
-    /// readiness problem), the readiness gate with its problem list, the standing
-    /// automatic-casting count, the catalog the readiness was judged against, and the accent
-    /// selection the last automatic pass recorded. The casting screen consumes one of these
-    /// instead of re-reading the workflow per row, so it can never pair a role list with an
-    /// assignment or a readiness answer from a different state of the book. Completing a book
-    /// clears the cast on the conversion's background thread, and this read is what makes that
-    /// clear observable as one step. Each role state also carries the fallback the role would
-    /// switch to, because the conversion freezes it from this same read and the screen shows it.
+    /// role's assignment and user-visible problem reason (the randomize note first, then the
+    /// readiness problem), the readiness gate with its problem list, the recorded cast round, the
+    /// catalog the readiness was judged against, and the accent selection the last randomize pass
+    /// recorded. The casting screen consumes one of these instead of re-reading the workflow per
+    /// row, so it can never pair a role list with an assignment or a readiness answer from a
+    /// different state of the book. Completing a book clears the cast on the conversion's
+    /// background thread, and this read is what makes that clear observable as one step. Each role
+    /// state also carries the fallback the role would switch to, because the conversion freezes it
+    /// from this same read and the screen shows it.
     /// </summary>
     private CastSnapshot ReadCastCore(BookFacts facts)
     {
@@ -48,7 +48,7 @@ public sealed partial class BookWorkflow
             roles,
             states,
             readiness,
-            PendingAutoCastCountCore(facts, facts.Analysis, roles),
+            facts.CastRound,
             facts.Catalog,
             facts.CastingAccents);
     }
@@ -93,49 +93,6 @@ public sealed partial class BookWorkflow
         });
     }
 
-    /// <summary>
-    /// Runs one automatic casting pass over every character role without a manual assignment,
-    /// with the current voice catalog and the given accent selection. Existing automatic
-    /// choices are re-evaluated and seed the precedence's preservation step, so identical
-    /// inputs yield identical outputs and repeating the pass never reshuffles. Deterministic,
-    /// never synthesizes, never starts a conversion. Throws when no analysis has run.
-    /// </summary>
-    public AutoCastResult AutoCast(AccentSelection accents)
-    {
-        _state.RequireUnlocked("Running automatic casting");
-        return _state.Update(facts =>
-        {
-            AnalysisResult analysis = RequireAnalysisForCasting(facts, nameof(accents));
-            facts.CastingAccents = accents;
-            Dictionary<string, VoiceReference> seeds = AutomaticChoices(facts);
-            AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
-                analysis, CandidateRolesCore(facts, analysis), assignmentsSnapshot(facts), facts.Catalog, accents, seeds);
-            return Apply(facts, plan);
-        });
-    }
-
-    /// <summary>
-    /// Explicitly re-runs automatic casting under the current filter and pool: every automatic
-    /// assignment is cleared first and re-planned with the previous choices seeding the
-    /// preservation step, so among equally good candidates the previous automatic choice wins.
-    /// Manual assignments are never moved. Throws when no analysis has run.
-    /// </summary>
-    public AutoCastResult RecastAutomatic(AccentSelection accents)
-    {
-        _state.RequireUnlocked("Re-running automatic casting");
-        return _state.Update(facts =>
-        {
-            AnalysisResult analysis = RequireAnalysisForCasting(facts, nameof(accents));
-            facts.CastingAccents = accents;
-            Dictionary<string, VoiceReference> seeds = AutomaticChoices(facts);
-            foreach (string roleKey in seeds.Keys)
-                facts.Assignments.Remove(roleKey);
-            AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
-                analysis, CandidateRolesCore(facts, analysis), assignmentsSnapshot(facts), facts.Catalog, accents, seeds);
-            return Apply(facts, plan);
-        });
-    }
-
     private static AnalysisResult RequireAnalysisForCasting(BookFacts facts, string parameterName) =>
         facts.Analysis
         ?? throw new ArgumentException("Nothing to cast: analysis has not run for this conversion.", parameterName);
@@ -143,16 +100,15 @@ public sealed partial class BookWorkflow
     private static Dictionary<string, CastAssignment> assignmentsSnapshot(BookFacts facts) =>
         new(facts.Assignments, StringComparer.Ordinal);
 
-    private static Dictionary<string, VoiceReference> AutomaticChoices(BookFacts facts) => facts.Assignments
-        .Where(pair => pair.Value.Provenance == VoiceProvenance.Automatic)
-        .ToDictionary(pair => pair.Key, pair => pair.Value.Voice, StringComparer.Ordinal);
-
+    /// <summary>The speaking roles a pass may fill: every role that is not a fallback row and holds
+    /// no manual choice, in cast order. The narrator and the unknown speaker are candidates too, so
+    /// one pass covers them.</summary>
     private static List<CastRole> CandidateRolesCore(BookFacts facts, AnalysisResult analysis)
     {
         var candidates = new List<CastRole>();
         foreach (CastRole role in CastRolesCore(facts, analysis))
         {
-            if (role.Kind != CastRoleKind.Character)
+            if (VoiceAssignability.IsFallbackRole(role))
                 continue;
             if (AssignmentOrNull(facts, role) is { Provenance: VoiceProvenance.Manual })
                 continue;
@@ -190,7 +146,7 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// Relocates every automatic holder of the voice a manual assignment just took, in the
-    /// deterministic processing order, by the precedence against the current
+    /// deterministic processing order, by the round-aware ranking against the current
     /// assignments with the taken voice reserved. A holder with no eligible voice becomes
     /// visibly unassigned with its reason and remedies. Unaffected roles are never touched.
     /// </summary>
@@ -205,16 +161,14 @@ public sealed partial class BookWorkflow
         if (affected.Count == 0)
             return;
 
-        Dictionary<string, VoiceReference> seeds = AutomaticChoices(facts);
         Dictionary<string, CastAssignment> snapshot = assignmentsSnapshot(facts);
         foreach (CastRole role in affected)
             snapshot.Remove(role.RoleKey);
-        // The taken voice is now a manual reservation and leaves every pool on its own; the
-        // stranded holders' held voice is gone, so nothing seeds their preservation step. The
-        // accent selection of the last casting pass governs the repair pools, defaulting to
-        // the screen's US + UK start before any pass ran.
+        // The taken voice is now a manual reservation and leaves every pool on its own, so the
+        // stranded holders are planned inside the recorded round: the repair is part of that
+        // round, not a new one, and the accent selection of the last pass governs the pools.
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
-            analysis, affected, snapshot, facts.Catalog, facts.CastingAccents, seeds);
+            analysis, affected, snapshot, facts.Catalog, facts.CastingAccents, facts.CastRound);
         Apply(facts, plan);
     }
 
@@ -360,12 +314,6 @@ public sealed partial class BookWorkflow
         }
         return roles;
     }
-
-    private static int PendingAutoCastCountCore(BookFacts facts, AnalysisResult? analysis, IReadOnlyList<CastRole> roles) =>
-        analysis is null
-            ? 0
-            : roles.Count(role => role.Kind == CastRoleKind.Character
-                && AssignmentOrNull(facts, role) is not { Provenance: VoiceProvenance.Manual });
 
     /// <summary>
     /// The role that currently holds the voice, or null when no role does. The assignment guard

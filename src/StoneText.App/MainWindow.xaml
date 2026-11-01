@@ -12,7 +12,7 @@
             <Button Content="Merge selected" AutomationProperties.AutomationId="MergeReviewButton" Command="{Binding MergeCommand}"
                     CommandParameter="{Binding SelectedItems, ElementName=ReviewList}" Padding="16,4" Margin="16,0,0,0" />
         </StackPanel>
-        <!-- Conversion controls: start is separate from Auto cast. An interrupted conversion is
+        <!-- Conversion controls: start is separate from Randomize. An interrupted conversion is
              offered explicitly at launch; Resume and Discard are the only ways out of that lock. -->
         <StackPanel DockPanel.Dock="Top" Margin="8,0,8,8">
             <StackPanel Orientation="Horizontal">
@@ -125,14 +125,10 @@
                               AutomationProperties.AutomationId="CastingFilterOtherAccents" />
                 </StackPanel>
                 <StackPanel Orientation="Horizontal" Margin="2,0,2,4">
-                    <Button Content="Auto cast" Command="{Binding Casting.AutoCastCommand}" Padding="16,4"
-                            IsEnabled="{Binding Casting.IsEditable}"
-                            AutomationProperties.AutomationId="CastingAutoCastButton" />
-                    <TextBlock Text="{Binding Casting.AutoCastCountText}" VerticalAlignment="Center" Margin="8,0,0,0"
+                    <Button Content="Randomize" Command="{Binding Casting.RandomizeCommand}" Padding="16,4"
+                            AutomationProperties.AutomationId="CastingRandomizeButton" />
+                    <TextBlock Text="{Binding Casting.RandomizeCountText}" VerticalAlignment="Center" Margin="8,0,0,0"
                                AutomationProperties.AutomationId="CastingAutoCastCount" />
-                    <Button Content="Recast automatic characters" Command="{Binding Casting.RecastCommand}" Padding="16,4" Margin="16,0,0,0"
-                            IsEnabled="{Binding Casting.IsEditable}"
-                            AutomationProperties.AutomationId="CastingRecastButton" />
                     <!-- The modal lists the characters in the frozen analysis order; opening it is
                          gated on the cast being editable, which the command itself enforces. A
                          click while it is already open brings the one window forward instead of
@@ -141,7 +137,7 @@
                             Click="OnAssignVoicesClicked"
                             AutomationProperties.AutomationId="CastingAssignVoicesButton" />
                 </StackPanel>
-                <TextBlock Text="{Binding Casting.AutoCastBlockedText}" TextWrapping="Wrap" Margin="2,0,2,4"
+                <TextBlock Text="{Binding Casting.RandomizeBlockedText}" TextWrapping="Wrap" Margin="2,0,2,4"
                            AutomationProperties.AutomationId="CastingAutoCastBlocked" />
                 <!-- The speaking roles: narrator and unknown speaker first, then the ranked
                      characters behind the separation marker. Selecting a role retargets the

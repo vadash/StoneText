@@ -190,6 +190,7 @@ public sealed partial class BookWorkflow
             facts.CastingNotes.Clear();
             facts.RestoredCharacters = [];
             facts.CastingAccents = new AccentSelection(true, true, false);
+            facts.CastRound = 0;
             facts.ConversionStatus = IdleStatus();
         });
         return result;

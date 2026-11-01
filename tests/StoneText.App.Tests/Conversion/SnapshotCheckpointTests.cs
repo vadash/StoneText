@@ -33,8 +33,17 @@ public sealed class SnapshotCheckpointTests
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
         tree = ready.Tree;
         BookWorkflow workflow = ready.Workflow;
-        // The accent selection is only ever written by an automatic pass, so the pass is the seam.
-        workflow.AutoCast(new AccentSelection(Us: false, Uk: true, Other: true));
+        // The accent selection is written only by a randomize pass that changes the cast, so the
+        // pass needs a role to fill: the narrator's voice is lent to the unknown speaker, the pass
+        // records the selection, and the two manual choices are then restored.
+        CastRole narrator = workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.Narrator);
+        CastRole unknown = workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker);
+        VoiceReference narratorVoice = workflow.ReadSnapshot().Cast.StateOf(narrator)!.Assignment!.Voice;
+        VoiceReference unknownVoice = workflow.ReadSnapshot().Cast.StateOf(unknown)!.Assignment!.Voice;
+        workflow.AssignVoice(unknown, narratorVoice);
+        workflow.Randomize(new AccentSelection(Us: true, Uk: false, Other: true));
+        workflow.AssignVoice(narrator, narratorVoice);
+        workflow.AssignVoice(unknown, unknownVoice);
         // Completion clears the live import, so the facts the checkpoint froze are captured here.
         string bookStem = workflow.ReadSnapshot().Import!.BookStem;
         string firstChapterText = workflow.ReadSnapshot().Import!.Chapters[0].Text;
@@ -118,8 +127,8 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal("1", assignments[4].GetProperty("character_id").GetString());
 
         JsonElement accents = root.GetProperty("accents");
-        Assert.False(accents.GetProperty("us").GetBoolean());
-        Assert.True(accents.GetProperty("uk").GetBoolean());
+        Assert.True(accents.GetProperty("us").GetBoolean());
+        Assert.False(accents.GetProperty("uk").GetBoolean());
         Assert.True(accents.GetProperty("other").GetBoolean());
 
         JsonElement synthesis = root.GetProperty("synthesis");

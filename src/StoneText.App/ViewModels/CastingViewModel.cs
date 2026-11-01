@@ -27,13 +27,14 @@ namespace StoneText.App.ViewModels;
 /// said it. Readiness is a status read from the workflow, never a button. Preview is strictly
 /// one at a time: starting a new preview cancels the previous synthesis request and stops its
 /// playback, and a late reply from a cancelled preview neither plays nor commits anything.
-/// Preview never alters casting state. Auto cast and recast fill every character role that lacks
-/// a manual assignment through the workflow's plan, gated on the analysis being present; the
-/// standing count text shows how many characters the next pass would fill before it runs, and
-/// the blocked text lists the roles a pass could not fill with the remedies to fix them. Once a
-/// conversion exists or is starting the checkpoint froze the cast, so the screen is not editable:
-/// selection, preference, preview, refresh, casting passes, and the assignment modal change
-/// nothing while Stop still releases a running preview.
+/// Preview never alters casting state. One Randomize press re-plans every role that holds no
+/// manual choice through the workflow's round-aware plan, the narrator and unknown speaker
+/// included, and gates on the next round's plan changing something; the count text says how many
+/// roles the next press would fill or that it would change nothing, and the blocked text lists the
+/// roles a press could not fill with the remedies to fix them, standing even while the press is
+/// disabled. Once a conversion exists or is starting the checkpoint froze the cast, so the screen
+/// is not editable: selection, preference, preview, refresh, randomize, and the assignment modal
+/// change nothing while Stop still releases a running preview.
 /// </summary>
 internal sealed partial class CastingViewModel : INotifyPropertyChanged
 {
@@ -62,11 +63,12 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private bool _isAssignmentModalOpen;
     private bool _isReady;
     private string _readinessText = "";
-    private string _autoCastCountText = "";
-    private string _autoCastBlockedText = "";
+    private string _randomizeCountText = "";
+    private string _randomizeBlockedText = "";
     private string _catalogProblemText = "";
     private string _assignmentProblemText = "";
     private string _pickerTitle = "";
+    private RandomizeOffer? _randomizeOffer;
     private IReadOnlyList<CastingPickColumnViewModel> _pickerColumns = [];
     private CancellationTokenSource? _previewCancellation;
     private int _previewGeneration;
@@ -92,24 +94,16 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             () => SetAssignmentModalOpen(true),
             () => IsEditable);
         CloseAssignmentCommand = new RelayCommand(() => SetAssignmentModalOpen(false));
-        AutoCastCommand = new RelayCommand(
-            () => RunAutomaticCast(_workflow.AutoCast),
-            CanRunAutomaticCast);
-        RecastCommand = new RelayCommand(
-            () => RunAutomaticCast(_workflow.RecastAutomatic),
-            CanRunAutomaticCast);
+        RandomizeCommand = new RelayCommand(RunRandomize, CanRandomize);
         RefreshRoles();
     }
 
     /// <summary>
-    /// Automatic casting needs an analysis to plan from and an editable cast; both facts come from
-    /// one snapshot, so a command gate can never read an analysis the cast no longer belongs to.
+    /// The press is available only when it would change something: the cached offer for the next
+    /// round says it changes the cast, and the checkpoint has not frozen the screen. The offer is
+    /// null without an analysis, which is the analysis gate.
     /// </summary>
-    private bool CanRunAutomaticCast()
-    {
-        BookSnapshot book = _workflow.ReadSnapshot();
-        return book.Analysis is not null && book.IsCastEditable;
-    }
+    private bool CanRandomize() => _randomizeOffer is { Changes: true } && IsEditable;
 
     private bool HasImport => _workflow.ReadSnapshot().HasImport;
 
@@ -317,7 +311,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>The offered voices' accent filter: US and UK are on by default; the unknown-accent
-    /// bucket (everything en-US/en-GB does not map to) stays off until broadened.</summary>
+    /// bucket (everything en-US/en-GB does not map to) stays off until broadened. The same filter
+    /// chooses the next press's voices, so every edit also refreshes the offer the press shows.</summary>
     public bool IsUsAccentEnabled
     {
         get => _isUsAccentEnabled;
@@ -327,6 +322,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             _isUsAccentEnabled = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUsAccentEnabled)));
             RebuildPickerColumns();
+            SyncFromWorkflow();
         }
     }
 
@@ -339,6 +335,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             _isUkAccentEnabled = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsUkAccentEnabled)));
             RebuildPickerColumns();
+            SyncFromWorkflow();
         }
     }
 
@@ -351,6 +348,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             _isOtherAccentsEnabled = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsOtherAccentsEnabled)));
             RebuildPickerColumns();
+            SyncFromWorkflow();
         }
     }
 
@@ -408,11 +406,12 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     public ICommand RefreshCommand { get; }
 
-    /// <summary>Fills every character role without a manual assignment from the workflow's plan.</summary>
-    public ICommand AutoCastCommand { get; }
-
-    /// <summary>Replaces every automatic assignment with a fresh plan choice; manual assignments stay.</summary>
-    public ICommand RecastCommand { get; }
+    /// <summary>
+    /// One press plans every role without a manual choice and opens a new cast round. The press
+    /// stays disabled while the next round's plan would change nothing, so a disabled press never
+    /// advances the round.
+    /// </summary>
+    public ICommand RandomizeCommand { get; }
 
     public bool IsRefreshing
     {
@@ -426,27 +425,33 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         }
     }
 
-    /// <summary>How many characters the next automatic pass would fill, shown before it runs; zero means there is nothing to fill.</summary>
-    public string AutoCastCountText
+    /// <summary>
+    /// What the next press would do, shown before it runs: the roles the next round's plan would
+    /// fill, or a line saying the press would change nothing. Empty while no analysis has run.
+    /// </summary>
+    public string RandomizeCountText
     {
-        get => _autoCastCountText;
+        get => _randomizeCountText;
         private set
         {
-            if (_autoCastCountText == value) return;
-            _autoCastCountText = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AutoCastCountText)));
+            if (_randomizeCountText == value) return;
+            _randomizeCountText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RandomizeCountText)));
         }
     }
 
-    /// <summary>The roles the last automatic pass could not fill, one line each with the remedies; empty when nothing is blocked or no pass has run.</summary>
-    public string AutoCastBlockedText
+    /// <summary>
+    /// The roles the next press cannot fill, one line each with the remedies. It stands even while
+    /// the press is disabled, because the remedy is what makes the press possible again.
+    /// </summary>
+    public string RandomizeBlockedText
     {
-        get => _autoCastBlockedText;
+        get => _randomizeBlockedText;
         private set
         {
-            if (_autoCastBlockedText == value) return;
-            _autoCastBlockedText = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(AutoCastBlockedText)));
+            if (_randomizeBlockedText == value) return;
+            _randomizeBlockedText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RandomizeBlockedText)));
         }
     }
 
