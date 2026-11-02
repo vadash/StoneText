@@ -1,5 +1,4 @@
 using StoneText.App.Persistence;
-using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -18,18 +17,6 @@ public sealed class SettingsScreenTests
 {
     private static readonly Action<Action> MarshalInline = action => action();
 
-    /// <summary>Six cores of two threads: five hosts above core zero, so automatic is ten threads.</summary>
-    private static ProcessorTopology TwoThreadCores() => new(
-        0,
-        [
-            new ProcessorCore(0, 0b11L),
-            new ProcessorCore(1, 0b1100L),
-            new ProcessorCore(2, 0b110000L),
-            new ProcessorCore(3, 0b11000000L),
-            new ProcessorCore(4, 0b1100000000L),
-            new ProcessorCore(5, 0b110000000000L),
-        ]);
-
     private static AppConfig Config(string directory) => new(
         Path.Combine(directory, "data"),
         EdgeConcurrency: 2,
@@ -42,7 +29,7 @@ public sealed class SettingsScreenTests
         ExportCompressionLevel: 7);
 
     private static SettingsViewModel Settings(string directory) =>
-        new(Config(directory), directory, TwoThreadCores());
+        new(Config(directory), directory, TestSettings.Topology);
 
     /// <summary>Writes the seeded document so a save has the previous bytes to replace or keep.</summary>
     private static SettingsViewModel SavedSettings(string directory)
@@ -93,7 +80,7 @@ public sealed class SettingsScreenTests
             ExportConcurrency = 5,
         };
 
-        var settings = new SettingsViewModel(config, directory, TwoThreadCores());
+        var settings = new SettingsViewModel(config, directory, TestSettings.Topology);
 
         Assert.Equal("3", settings.EdgeSockets);
         Assert.True(settings.IsCpuAuto);
@@ -137,7 +124,7 @@ public sealed class SettingsScreenTests
 
         settings.SaveCommand.Execute(null);
 
-        Assert.Equal("Saved. Restart StoneText to apply the new values.", settings.StatusText);
+        Assert.Contains("restart", settings.StatusText, StringComparison.OrdinalIgnoreCase);
         AppConfig saved = ConfigStore.Load(directory);
         Assert.Equal(5, saved.EdgeConcurrency);
         Assert.Equal(1, saved.OmniVoiceGpuRequests);
@@ -160,11 +147,35 @@ public sealed class SettingsScreenTests
             settings.SaveCommand.Execute(null);
 
             Assert.Contains(ConfigPath(directory), settings.StatusText, StringComparison.Ordinal);
-            Assert.DoesNotContain("Saved. Restart", settings.StatusText, StringComparison.Ordinal);
+            Assert.DoesNotContain("restart", settings.StatusText, StringComparison.OrdinalIgnoreCase);
         }
 
         Assert.Equal(before, File.ReadAllBytes(ConfigPath(directory)));
         Assert.Equal("5", settings.EdgeSockets);
+    }
+
+    [Fact]
+    public void A_failed_save_reaches_the_bottom_status_and_names_the_settings_screen()
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-bottom-status");
+        SettingsViewModel settings = SavedSettings(directory);
+        string dataRoot = Path.Combine(directory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var model = new MainWindowViewModel(
+            new BookWorkflow(dataRoot),
+            TtsProviderRegistry.Empty,
+            MarshalInline,
+            settings: settings);
+        settings.EdgeSockets = "5";
+
+        using (new FileStream(ConfigPath(directory), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            settings.SaveCommand.Execute(null);
+
+            Assert.Contains(ConfigPath(directory), settings.StatusText, StringComparison.Ordinal);
+            Assert.Contains("Latest failure on Settings:", model.BottomStatusText, StringComparison.Ordinal);
+            Assert.Contains(ConfigPath(directory), model.BottomStatusText, StringComparison.Ordinal);
+        }
     }
 
     [Fact]

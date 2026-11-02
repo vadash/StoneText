@@ -14,7 +14,8 @@ namespace StoneText.App.ViewModels;
 /// surfaces the store's own message; this screen only refuses text that is not a whole number and a
 /// manual CPU budget above the automatic maximum, which the file itself cannot express.
 /// Every refusal keeps the edits and leaves the file untouched. The screen never claims a live
-/// change: a save reports the restart requirement only.
+/// change: a save reports the restart requirement only. A failed save also reaches the window's
+/// bottom line through <see cref="FailureRecorded"/>.
 /// </summary>
 internal sealed class SettingsViewModel : INotifyPropertyChanged
 {
@@ -133,6 +134,12 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         private set => Set(ref _statusText, value);
     }
 
+    /// <summary>
+    /// Raised with the same message a failed save puts on the Settings line, so the window's
+    /// bottom line names Settings when the user is looking at another screen.
+    /// </summary>
+    public event Action<string>? FailureRecorded;
+
     private void Save()
     {
         StatusText = "";
@@ -178,6 +185,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         catch (BootstrapFailedException failure)
         {
             StatusText = failure.Message;
+            FailureRecorded?.Invoke(failure.Message);
             return;
         }
 

@@ -52,6 +52,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 () => new BundledPreviewAudioDecoder(FfmpegTools.Resolve(AppContext.BaseDirectory)),
                 () => new WinmmWaveOutDevice()));
         Casting.FailureRecorded += message => NoteFailure(AppScreen.Casting, message);
+        Settings.FailureRecorded += message => NoteFailure(AppScreen.Settings, message);
         Casting.PropertyChanged += OnCastingPropertyChanged;
         ShowBookCommand = new RelayCommand(() => ShowScreen(AppScreen.Book));
         ShowReviewCommand = new RelayCommand(() => ShowScreen(AppScreen.Review));
