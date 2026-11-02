@@ -149,6 +149,88 @@ public sealed class ConfigStoreTests
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Save_then_load_round_trips_the_full_record()
+    {
+        string directory = WorkPaths.NewCaseDirectory("config-store-save");
+        AppConfig config = new(
+            Path.Combine(directory, "data"),
+            EdgeConcurrency: 3,
+            PhononCpuThreads: -1,
+            PhononGpuRequests: 4,
+            PhononDevice: PhononDevice.Cuda,
+            OmniVoiceGpuRequests: 1,
+            ExportConcurrency: 5,
+            ExportBitrateBps: 96_000,
+            ExportCompressionLevel: 3);
+
+        ConfigStore.Save(config, directory);
+
+        Assert.Equal(config, ConfigStore.Load(directory));
+    }
+
+    [Theory]
+    [InlineData("edge.concurrency", 0)]
+    [InlineData("edge.concurrency", 17)]
+    [InlineData("phonon.cpu_threads", 0)]
+    [InlineData("phonon.cpu_threads", -2)]
+    [InlineData("phonon.gpu_requests", 0)]
+    [InlineData("phonon.gpu_requests", 5)]
+    [InlineData("omnivoice.gpu_requests", 0)]
+    [InlineData("omnivoice.gpu_requests", 5)]
+    [InlineData("export.concurrency", 0)]
+    [InlineData("export.concurrency", 17)]
+    public void Save_refuses_an_out_of_range_field_by_name_without_touching_the_file(string field, int value)
+    {
+        string directory = WorkPaths.NewCaseDirectory("config-store-save-range");
+        ConfigStore.Save(ValidConfig(directory), directory);
+        string path = Path.Combine(directory, "config.json");
+        byte[] before = File.ReadAllBytes(path);
+
+        AppConfig invalid = field switch
+        {
+            "edge.concurrency" => ValidConfig(directory) with { EdgeConcurrency = value },
+            "phonon.cpu_threads" => ValidConfig(directory) with { PhononCpuThreads = value },
+            "phonon.gpu_requests" => ValidConfig(directory) with { PhononGpuRequests = value },
+            "omnivoice.gpu_requests" => ValidConfig(directory) with { OmniVoiceGpuRequests = value },
+            _ => ValidConfig(directory) with { ExportConcurrency = value },
+        };
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Save(invalid, directory));
+
+        Assert.Contains(field, error.Message, StringComparison.Ordinal);
+        Assert.Contains(path, error.Message, StringComparison.Ordinal);
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void Failed_write_surfaces_the_failure_and_leaves_the_previous_file_intact()
+    {
+        string directory = WorkPaths.NewCaseDirectory("config-store-save-io");
+        ConfigStore.Save(ValidConfig(directory), directory);
+        string path = Path.Combine(directory, "config.json");
+        byte[] before = File.ReadAllBytes(path);
+
+        using (new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(
+                () => ConfigStore.Save(ValidConfig(directory) with { EdgeConcurrency = 5 }, directory));
+            Assert.Contains(path, error.Message, StringComparison.Ordinal);
+        }
+
+        Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    private static AppConfig ValidConfig(string directory) => new(
+        Path.Combine(directory, "data"),
+        EdgeConcurrency: 2,
+        PhononCpuThreads: -1,
+        PhononGpuRequests: 2,
+        PhononDevice: PhononDevice.Cpu,
+        OmniVoiceGpuRequests: 2,
+        ExportConcurrency: 4,
+        ExportBitrateBps: 48_000,
+        ExportCompressionLevel: 7);
+
     private static string WriteConfig(
         string phonon,
         string dataRoot = "C:/stonetext-data",

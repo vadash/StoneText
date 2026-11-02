@@ -1,10 +1,11 @@
+using System.Text;
 using System.Text.Json;
 using StoneText.App.Bootstrap;
 
 namespace StoneText.App.Persistence;
 
 /// <summary>
-/// Loads and validates the executable-adjacent <c>config.json</c>. Missing or malformed JSON,
+/// Loads, validates, and saves the executable-adjacent <c>config.json</c>. Missing or malformed JSON,
 /// unknown schema, a relative root, and out-of-range values are rejected by field name with the
 /// full config path in every message; there is no fallback, no AppData path, and no hidden default,
 /// so edits apply only after a restart. Schema 3 is refused by name with the schema-4 shape; there
@@ -13,6 +14,10 @@ namespace StoneText.App.Persistence;
 /// </summary>
 public static class ConfigStore
 {
+    private const int SchemaVersion = 4;
+
+    private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = true };
+
     private const string SchemaFourShape =
         """{ "schema_version": 4, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 } }""";
 
@@ -32,6 +37,33 @@ public static class ConfigStore
             throw new BootstrapFailedException($"Configuration file could not be read: {path} ({ex.Message})");
         }
 
+        return Parse(json, path, appDirectory);
+    }
+
+    /// <summary>
+    /// Writes the record as the schema-4 document beside the executable. The document runs through
+    /// <see cref="Parse"/> before the file is touched, so a rejected value never replaces the
+    /// previous bytes. A write failure surfaces as a configuration error with the file untouched.
+    /// </summary>
+    public static void Save(AppConfig config, string appDirectory)
+    {
+        string path = Path.Combine(appDirectory, "config.json");
+        string json = Serialize(config);
+        Parse(json, path, appDirectory);
+
+        try
+        {
+            AtomicFile.WriteAllBytesAtomic(path, Encoding.UTF8.GetBytes(json + "\n"), overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new BootstrapFailedException(
+                $"{path}: the configuration file could not be written ({ex.Message})");
+        }
+    }
+
+    private static AppConfig Parse(string json, string path, string appDirectory)
+    {
         JsonDocument document;
         try
         {
@@ -76,6 +108,28 @@ public static class ConfigStore
         }
     }
 
+    private static string Serialize(AppConfig config) => JsonSerializer.Serialize(
+        new
+        {
+            schema_version = SchemaVersion,
+            data_root = config.DataRoot,
+            edge = new { concurrency = config.EdgeConcurrency },
+            phonon = new
+            {
+                device = config.PhononDevice == PhononDevice.Cuda ? "cuda" : "cpu",
+                cpu_threads = config.PhononCpuThreads,
+                gpu_requests = config.PhononGpuRequests,
+            },
+            omnivoice = new { gpu_requests = config.OmniVoiceGpuRequests },
+            export = new
+            {
+                concurrency = config.ExportConcurrency,
+                bitrate_bps = config.ExportBitrateBps,
+                compression_level = config.ExportCompressionLevel,
+            },
+        },
+        SerializerOptions);
+
     private static void RequireSchemaVersion(JsonElement root, string path)
     {
         if (!root.TryGetProperty("schema_version", out JsonElement value))
@@ -85,9 +139,9 @@ public static class ConfigStore
         if (version == 3)
             throw new BootstrapFailedException(
                 $"{path}: schema 3 is not migrated. Replace the file with schema 4: {SchemaFourShape}");
-        if (version != 4)
+        if (version != SchemaVersion)
             throw new BootstrapFailedException(
-                $"{path}: schema_version {version} is not supported; this build reads schema 4: {SchemaFourShape}");
+                $"{path}: schema_version {version} is not supported; this build reads schema {SchemaVersion}: {SchemaFourShape}");
     }
 
     private static string RequireDataRoot(JsonElement root, string path, string appDirectory)
