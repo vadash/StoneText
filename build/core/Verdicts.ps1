@@ -90,6 +90,7 @@
         exact scenario-OmniVoiceSynthesis.json that run wrote; one resident CUDA worker served the
         designed-voice cast with empty fallback rows and committed native WAV.
       - EdgePreview: LIVE recording (`-Scenario EdgePreview`, 2026-11-02): live catalog (55 rows), warm-up 0 of 355, real drop/analysis, live miss/hit/keyboard, Replace; needs publish, internet and audio, so the capture is loaded, never rerun.
+      - ThemeToggle: LIVE recording (`-Scenario ThemeToggle`, 2026-11-02, published 4.1.0 bundle): two launches on one empty data root; the toggle read Light at the first launch, Dark at the second, and `<DATA>/window.json` held `"themeMode": "light"` between them.
     The remaining three records carry no Sample or Mutation: BookAnalysis, AnalysisAssets and AnalysisInterrupt need a real BookNLP analysis.
 
     Verdict functions live under build/verdicts, one family per file; this loader

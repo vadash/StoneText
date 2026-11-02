@@ -1,0 +1,63 @@
+{
+  "ok": true,
+  "steps": [
+    {
+      "step": "first-toggle",
+      "name": "Switch to light mode",
+      "expected": "Switch to light mode"
+    },
+    {
+      "step": "first-exit",
+      "exitCode": 0
+    },
+    {
+      "step": "first-worker",
+      "ok": true,
+      "error": null,
+      "steps": [
+        {
+          "step": "toggle-name",
+          "name": "Switch to light mode",
+          "expected": "Switch to light mode"
+        },
+        {
+          "step": "toggle-switched",
+          "before": "Switch to light mode",
+          "after": "Switch to dark mode"
+        },
+        {
+          "step": "window-closed"
+        }
+      ]
+    },
+    {
+      "step": "saved-theme",
+      "present": true,
+      "themeMode": "light"
+    },
+    {
+      "step": "second-toggle",
+      "name": "Switch to dark mode",
+      "expected": "Switch to dark mode"
+    },
+    {
+      "step": "second-exit",
+      "exitCode": 0
+    },
+    {
+      "step": "second-worker",
+      "ok": true,
+      "error": null,
+      "steps": [
+        {
+          "step": "toggle-name",
+          "name": "Switch to dark mode",
+          "expected": "Switch to dark mode"
+        },
+        {
+          "step": "window-closed"
+        }
+      ]
+    }
+  ]
+}

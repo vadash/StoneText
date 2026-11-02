@@ -33,6 +33,7 @@ $script:ScenarioFiles = @(
     'ConfigFailure.ps1'
     'SecondCopy.ps1'
     'ImportInteraction.ps1'
+    'ThemeToggle.ps1'
     'BookAnalysis.ps1'
     'BundleRelocation.ps1'
     'AnalysisAssets.ps1'

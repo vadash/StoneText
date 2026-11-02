@@ -297,9 +297,19 @@ Limits for all five:
 - Audio plays on the default render device. The live service's audio content beyond the playback and format probes is not asserted.
 - Every run has a finite scenario deadline, and no run left an orphan worker or stole focus; that is a property of these five runs, not of an unbounded command.
 
+### Theme toggle recording (4.1.0, 2026-11-02, development host)
+
+Host: Windows 11 build 26100, the development host; not a clean-Windows observation. One `build/smoke/Invoke-DesktopSmoke.ps1 -Scenario ThemeToggle` run on the published 4.1.0 bundle, started from a hidden console under the scenario's 90 s deadline; it exited 0 with `Focus preserved: True` in about 17 s, and its report is the committed `build/smoke/samples/ThemeToggle.json`. Two launches shared one empty data root with no `window.json`.
+
+- The first launch's rail toggle read `Switch to light mode`; the worker invoked it and read `Switch to dark mode`.
+- The graceful close exited 0 and left `"themeMode": "light"` in `<DATA>/window.json`.
+- The second launch on the same data root read `Switch to dark mode` at startup, proving the saved Light mode was applied, then exited 0.
+- The record declares `-Sample 'ThemeToggle.json'` with `-Mutation @{ Step = 'second-toggle'; Field = 'name'; ... }`, so the verdict fails on the second launch's toggle name when the sample is corrupted.
+- Limit: no recorded run reads theme pixels, so this proves the declared mode, the toggle name, and the saved state, not the colour; the book-lock clause of U1 stays seam-owned.
+
 ## Never observed
 
-Never publishable as proven: the pinned Python patch at runtime; clean-Windows execution of any kind; big-model RAM and time at whole-book scale; clean-Windows WPF playback; strict-checkpoint big-model loading; a Phonon voice preview through the desktop player; cast persistence across restart ([#9][recovery]); and every row of [acceptance.md](acceptance.md) as a whole scenario. The v4 rows U1 to U9 are no longer on this list: the five re-recordings above observe them, each cited to its sample and, where no sample can see the rule, to the named seam test. Two clauses stay open there: no recorded run reads theme pixels (the samples' screenshots are blank), and no run or test exercises a bundle replacement against the preview cache. Live Edge synthesis is now observed once, through the live EdgePreview run's casting screen, and that single capture is loaded rather than rerun; the four fixture runs still prove the workflow, never the service.
+Never publishable as proven: the pinned Python patch at runtime; clean-Windows execution of any kind; big-model RAM and time at whole-book scale; clean-Windows WPF playback; strict-checkpoint big-model loading; a Phonon voice preview through the desktop player; cast persistence across restart ([#9][recovery]); and every row of [acceptance.md](acceptance.md) as a whole scenario. The v4 rows U1 to U9 are no longer on this list: the re-recordings above (the five v4 runs and the ThemeToggle run) observe them, each cited to its sample and, where no sample can see the rule, to the named seam test. Two clauses stay open there: no recorded run reads theme pixels (the samples' screenshots are blank), and no run or test exercises a bundle replacement against the preview cache. Live Edge synthesis is now observed once, through the live EdgePreview run's casting screen, and that single capture is loaded rather than rerun; the four fixture runs still prove the workflow, never the service.
 
 [recovery]: https://github.com/vadash/StoneText/issues/9#issuecomment-6323867066
 [gpu-benchmark]: https://github.com/vadash/StoneText/issues/98

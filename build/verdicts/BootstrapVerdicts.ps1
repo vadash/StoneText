@@ -52,3 +52,26 @@ function Invoke-ImportInteractionVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'app-exit.exitCode' `
         -Condition ($null -ne $exit -and $null -ne $exit.exitCode -and [int]$exit.exitCode -eq 0)
 }
+
+# ThemeToggle: the first launch starts Dark and its toggle names Light; the switch writes Light
+# to window.json; the second launch reads the saved mode and its toggle names Dark.
+function Invoke-ThemeToggleVerdict {
+    param($Evidence, $Failed)
+    $steps = $Evidence.steps
+    $first = Get-VerdictStep -Steps $steps -Name 'first-toggle'
+    $firstExit = Get-VerdictStep -Steps $steps -Name 'first-exit'
+    $saved = Get-VerdictStep -Steps $steps -Name 'saved-theme'
+    $second = Get-VerdictStep -Steps $steps -Name 'second-toggle'
+    $secondExit = Get-VerdictStep -Steps $steps -Name 'second-exit'
+
+    Add-VerdictFailure -Failed $Failed -Name 'first-toggle.name' `
+        -Condition ($null -ne $first -and [string]$first.name -eq 'Switch to light mode')
+    Add-VerdictFailure -Failed $Failed -Name 'first-exit.exitCode' `
+        -Condition ($null -ne $firstExit -and $null -ne $firstExit.exitCode -and [int]$firstExit.exitCode -eq 0)
+    Add-VerdictFailure -Failed $Failed -Name 'saved-theme.themeMode' `
+        -Condition ($null -ne $saved -and [string]$saved.themeMode -eq 'light')
+    Add-VerdictFailure -Failed $Failed -Name 'second-toggle.name' `
+        -Condition ($null -ne $second -and [string]$second.name -eq 'Switch to dark mode')
+    Add-VerdictFailure -Failed $Failed -Name 'second-exit.exitCode' `
+        -Condition ($null -ne $secondExit -and $null -ne $secondExit.exitCode -and [int]$secondExit.exitCode -eq 0)
+}
