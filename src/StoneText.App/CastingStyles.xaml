@@ -8,14 +8,25 @@
         <TextDecoration Location="Strikethrough" />
     </TextDecorationCollection>
 
-    <!-- Selection chrome is neutralized (no border, background, row highlight, or inner
-         scrollbar): the list reads as a plain row stack, with native selection underneath.
-         Keyboard focus is the one chrome left, and RoleListBoxItem draws it. -->
+    <!-- Selection chrome is neutralized (no background, row highlight, or inner scrollbar): the
+         list reads as a plain row stack, with native selection underneath. Keyboard focus is the
+         one chrome left: a two-pixel border, reserved always so the row does not shift when focus
+         arrives, drawn only while the row holds keyboard focus. -->
     <Style x:Key="PlainListBoxItem" TargetType="ListBoxItem">
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <ContentPresenter />
+                    <Border x:Name="PlainRowFocusRing" BorderThickness="2" BorderBrush="Transparent">
+                        <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <!-- Focus within rather than IsFocused, because the item keeps focus
+                             while the keyboard moves over the row's own children. -->
+                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                            <Setter TargetName="PlainRowFocusRing" Property="BorderBrush"
+                                    Value="{DynamicResource ThemeFocusRingBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
@@ -114,14 +125,14 @@
                          recording is being synthesized. The command's CanExecute is the only
                          enable gate, so the book lock and the one-player rule stay in one place. -->
                     <Button Content="{Binding PlayLabel}" Command="{Binding PlayCommand}"
-                            Padding="6,1" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0"
+                            Padding="8,2" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0"
                             AutomationProperties.Name="{Binding PlayAccessibleName}"
                             AutomationProperties.AutomationId="CastingRowPlay" />
                     <Button Grid.Column="1" Style="{StaticResource VoiceNameButton}"
                             Command="{Binding SelectCommand}" VerticalAlignment="Center"
                             AutomationProperties.Name="{Binding AccessibleName}"
                             AutomationProperties.AutomationId="CastingRowSelect">
-                        <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap">
+                        <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" FontSize="13">
                             <TextBlock.Style>
                                 <Style TargetType="TextBlock">
                                     <Style.Triggers>
@@ -139,7 +150,8 @@
                         </TextBlock>
                     </Button>
                 </Grid>
-                <TextBlock Text="{Binding DetailText}" TextWrapping="Wrap" Margin="0,1,0,0" />
+                <TextBlock Text="{Binding DetailText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                           FontSize="11" Foreground="{DynamicResource ThemeSecondaryTextBrush}" />
             </StackPanel>
         </Label>
     </DataTemplate>
@@ -149,7 +161,7 @@
          The rows scroll inside the column, on its own vertical bar, and never sideways. -->
     <DataTemplate x:Key="VoicePickerColumn">
         <Border BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="1"
-                Margin="2" Padding="4">
+                Margin="2" Padding="8">
             <Border.Style>
                 <Style TargetType="Border">
                     <Setter Property="Background" Value="{DynamicResource ThemeOtherProviderGroundBrush}" />
@@ -162,9 +174,10 @@
             </Border.Style>
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top">
-                    <Label Content="{Binding Title}" FontWeight="SemiBold" Padding="0"
+                    <Label Content="{Binding Title}" FontSize="12" FontWeight="SemiBold" Padding="0"
                            AutomationProperties.AutomationId="{Binding Title, StringFormat='CastingPickColumn:{0}'}" />
-                    <TextBlock Text="{Binding UnavailableReason}" TextWrapping="Wrap" Margin="0,0,0,2"
+                    <TextBlock Text="{Binding UnavailableReason}" TextWrapping="Wrap" Margin="0,0,0,4"
+                               FontSize="11" Foreground="{DynamicResource ThemeSecondaryTextBrush}"
                                Visibility="{Binding IsUnavailable, Converter={StaticResource BoolToVisibility}}"
                                AutomationProperties.AutomationId="{Binding Title, StringFormat='CastingPickColumnReason:{0}'}" />
                 </StackPanel>
