@@ -256,6 +256,28 @@ public sealed class ShellScreenTests
     }
 
     [Fact]
+    public async Task The_theme_toggle_stays_available_under_a_book_lock()
+    {
+        GatedConversion gated = GatedModel(WorkPaths.NewCaseDirectory("shell-theme-lock"));
+        gated.Model.StartConversionCommand.Execute(null);
+        await gated.Entered.Task.WaitAsync(Wait);
+        try
+        {
+            Assert.True(gated.Model.HasBookLock);
+            Assert.True(gated.Model.ToggleThemeCommand.CanExecute(null));
+            bool wasDark = gated.Model.IsDarkTheme;
+
+            gated.Model.ToggleThemeCommand.Execute(null);
+
+            Assert.Equal(!wasDark, gated.Model.IsDarkTheme);
+        }
+        finally
+        {
+            await CancelAndSettleAsync(gated);
+        }
+    }
+
+    [Fact]
     public async Task An_offered_unfinished_conversion_opens_conversion()
     {
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(
