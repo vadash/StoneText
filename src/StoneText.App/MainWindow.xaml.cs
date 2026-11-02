@@ -30,6 +30,7 @@ public partial class MainWindow : Window
         SavedWindowState? state = _placement.Load();
         _theme = state?.ThemeMode ?? AppTheme.Dark;
         Application.Current.ThemeMode = _theme == AppTheme.Light ? ThemeMode.Light : ThemeMode.Dark;
+        ThemePalette.Apply(_theme);
         InitializeComponent();
         RestorePlacement(state?.Placement);
         Title = $"StoneText {typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown"}";

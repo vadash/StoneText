@@ -7,7 +7,6 @@
     <TextDecorationCollection x:Key="ReservedStrike">
         <TextDecoration Location="Strikethrough" />
     </TextDecorationCollection>
-    <SolidColorBrush x:Key="KeyboardFocusRing" Color="#FF005A9E" />
 
     <!-- Selection chrome is neutralized (no border, background, row highlight, or inner
          scrollbar): the list reads as a plain row stack, with native selection underneath.
@@ -40,7 +39,7 @@
                              while the keyboard moves over the row's own children. -->
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="RoleRowFocusRing" Property="BorderBrush"
-                                    Value="{StaticResource KeyboardFocusRing}" />
+                                    Value="{DynamicResource ThemeFocusRingBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -71,7 +70,7 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="VoiceNameFocusRing" Property="BorderBrush"
-                                    Value="{StaticResource KeyboardFocusRing}" />
+                                    Value="{DynamicResource ThemeFocusRingBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -149,8 +148,18 @@
          header always states the title, and an unavailable provider's header states its reason.
          The rows scroll inside the column, on its own vertical bar, and never sideways. -->
     <DataTemplate x:Key="VoicePickerColumn">
-        <Border Background="{Binding Ground}" BorderBrush="#FFC8C8C8" BorderThickness="1"
+        <Border BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="1"
                 Margin="2" Padding="4">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Background" Value="{DynamicResource ThemeOtherProviderGroundBrush}" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding IsEdgeProvider}" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource ThemeEdgeGroundBrush}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top">
                     <Label Content="{Binding Title}" FontWeight="SemiBold" Padding="0"

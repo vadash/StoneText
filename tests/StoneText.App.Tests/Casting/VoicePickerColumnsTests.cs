@@ -1,4 +1,3 @@
-using System.Windows.Media;
 using StoneText.App.BookProcessing;
 using StoneText.App.Edge;
 using StoneText.App.Speech;
@@ -114,11 +113,10 @@ public sealed class VoicePickerColumnsTests
         Assert.Equal(
             ["Edge female", "Edge male"],
             casting.PickerColumns.Select(column => column.Title).ToArray());
-        // The ground is the column's provider colour, exposed as a brush so the view carries no
-        // colour logic of its own.
+        // The provider cue is a flag, so the view picks the themed ground without reading text.
         Assert.Equal(
-            ["#FFEAF3FB", "#FFEAF3FB"],
-            casting.PickerColumns.Select(column => ((SolidColorBrush)column.Ground).Color.ToString()).ToArray());
+            [true, true],
+            casting.PickerColumns.Select(column => column.IsEdgeProvider).ToArray());
         // The flat rows are the columns in order, so a caller reading either sees one offer.
         Assert.Equal(
             casting.PickerColumns.SelectMany(column => column.Rows).Select(row => row.VoiceId),
@@ -161,8 +159,8 @@ public sealed class VoicePickerColumnsTests
         Assert.Contains(thirdFemale.Rows, row => row.VoiceId == "third-female");
         Assert.DoesNotContain(thirdFemale.Rows, row => row.VoiceId == "third-male");
         Assert.Contains(thirdMale.Rows, row => row.VoiceId == "third-male");
-        // Every provider other than Edge keeps the light green ground.
-        Assert.Equal("#FFE9F5EA", ((SolidColorBrush)thirdFemale.Ground).Color.ToString());
+        // Every provider other than Edge takes the non-Edge ground.
+        Assert.False(thirdFemale.IsEdgeProvider);
 
         // A third-provider voice is selectable and lands as the narrator's manual assignment.
         CastingRowViewModel female = Row(casting, "third-female");
