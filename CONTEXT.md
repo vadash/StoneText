@@ -90,8 +90,12 @@ The counter one automatic casting pass runs under. It starts at 0, meaning no pa
 _Avoid_: Seed
 
 **Screen**:
-One of the four work areas the window's rail switches between: Book, Review, Casting, Conversion. Not a conversion stage, which is a phase of a running conversion.
+One of the four numbered work areas the window's rail switches between: Book, Review, Casting, Conversion. The rail also holds the unnumbered Settings screen, which edits the configuration the next launch reads instead of the live book. Not a conversion stage, which is a phase of a running conversion.
 _Avoid_: Stage, page, tab, wizard step
+
+**Settings screen**:
+The unnumbered rail screen that edits the five values the next launch reads: the Edge socket count, the CPU thread budget, the Phonon GPU request count, the OmniVoice GPU request count, and the export concurrency. A save writes the validated configuration and names the restart it needs; the running app keeps the old values until then. The screen never claims a live change. A refused value keeps every edit on screen and leaves the file untouched.
+_Avoid_: Preferences, options, live settings
 
 **Theme mode**:
 The window's colour scheme: dark on first start, light after the user switches with the theme toggle. It never follows the Windows theme.

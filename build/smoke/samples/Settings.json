@@ -1,0 +1,46 @@
+{
+  "ok": true,
+  "steps": [
+    {
+      "step": "app-exit",
+      "exitCode": 0
+    },
+    {
+      "step": "worker",
+      "ok": true,
+      "error": null,
+      "steps": [
+        {
+          "step": "seeded-edge",
+          "value": "2"
+        },
+        {
+          "step": "edge-edited",
+          "before": "2",
+          "after": "3",
+          "expected": "3"
+        },
+        {
+          "step": "restart-note",
+          "text": "Saved. Restart StoneText to apply the new values."
+        },
+        {
+          "step": "window-closed"
+        }
+      ]
+    },
+    {
+      "step": "seeded-edge",
+      "value": "2"
+    },
+    {
+      "step": "restart-note",
+      "text": "Saved. Restart StoneText to apply the new values."
+    },
+    {
+      "step": "saved-config",
+      "present": true,
+      "edgeConcurrency": 3
+    }
+  ]
+}
