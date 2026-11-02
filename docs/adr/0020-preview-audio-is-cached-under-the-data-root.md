@@ -17,5 +17,6 @@ book.
 
 Warm-up is a background pass that follows the conversion's synthesis groups, one provider at a time
 inside a group at that provider's request width, releasing its workers at the batch boundary and
-paused while a conversion runs; the Edge share needs the network, so a smoke proof of warm-up uses
-the fixture worker and says so.
+paused while a conversion runs, and scoped to the accent-selected voices plus the voices the cast
+holds ([ADR-0027](0027-preview-warm-up-is-scoped-by-the-accent-selection.md)); the Edge share needs
+the network, so a smoke proof of warm-up uses the fixture worker and says so.

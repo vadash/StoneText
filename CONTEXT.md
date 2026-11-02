@@ -86,8 +86,12 @@ The one user action that runs automatic casting under a new cast round. It never
 _Avoid_: Auto cast, recast
 
 **Cast round**:
-The counter one automatic casting pass runs under. It starts at 0, meaning no pass has run; Randomize opens the next round; a new import or a successful new analysis resets it to 0, and a successful analysis also clears every automatic assignment; manual choices, preference edits, and filter changes leave it alone. The same round over the same book, catalog, accent filter, and manual choices gives the same cast; a new round is a real recast. The conversion snapshot records the round.
+The counter one automatic casting pass runs under. It starts at 0, meaning no pass has run; Randomize opens the next round; a new import or a successful new analysis resets it to 0, and a successful analysis also clears every automatic assignment; manual choices, preference edits, and accent selection changes leave it alone. The same round over the same book, catalog, accent selection, and manual choices gives the same cast; a new round is a real recast. The conversion snapshot records the round.
 _Avoid_: Seed
+
+**Accent selection**:
+The set of accent buckets the user admits as candidate voices: US, UK, and every other accent. It scopes the offered voices, the automatic casting pass, and the background preview pass, it cannot change while a preview pass runs, and a conversion snapshot keeps the selection its randomize pass ran under.
+_Avoid_: Accent filter, accent toggle
 
 **Screen**:
 One of the four numbered work areas the window's rail switches between: Book, Review, Casting, Conversion. The rail also holds the unnumbered Settings screen, which edits the configuration the next launch reads instead of the live book. Not a conversion stage, which is a phase of a running conversion.
@@ -185,6 +189,17 @@ The conversion phase that removes exactly one finalized conversion's owned work 
 **Preview player**:
 The single player every voice preview goes through: it decodes the provider's file with the bundled FFmpeg into PCM mono 24 kHz 16-bit, independent of the container's extension, and writes that buffer to one Windows wave-output device. It holds no media framework and no player binary. Stopping a preview closes the device and waits for the decode child; the cached recording stays for the next play, and every failure — unreadable file, missing FFmpeg, device error — reaches the screen as that player's open-failure text.
 
+**Preview cache**:
+The derived area under the data root that holds one recording of the fixed preview sentence per catalog voice, keyed by provider, voice, catalog package revision, worker runtime revision, device mode, and the sentence. A hit plays without synthesis; a miss synthesizes on demand. An entry is a hit only when its recording is complete; an incomplete or undecodable recording is discarded and regenerated on the next request. A hit plays while the book is locked; a miss is refused while a conversion is unfinished. It is rebuildable speech, not user data and not conversion work, and needs no imported book.
+
+**Preview warm-up**:
+The background pass that fills the preview cache for the catalog voices the accent selection admits, plus every catalog voice a cast role holds, after a catalog refresh and when the casting screen opens; it follows the same synthesis groups: one provider at a time inside a group, at that provider's request width, releasing its workers at the batch boundary, and paused while a conversion runs. Only a provider whose latest catalog read succeeded is warmed; a user preview goes ahead of warm-up; a voice whose preview fails is a failed preview while the pass continues and the next pass retries it, and only a provider-level failure stops it for that pass, named once; a pass that skipped voices names them in one line.
+_Avoid_: Pre-generation, prefetch
+
+**Failed preview**:
+The state of a catalog voice whose fixed-sentence recording could not be made, from the background pass or from the user's own attempt. The voice stays listed and struck through in the error colour with the reason beside it, and it stays eligible for assignment and automatic casting, because the failure is often the service and never the catalog; its next successful recording clears the state, and the state never survives a restart.
+_Avoid_: Broken voice, unplayable voice, dead voice
+
 **Export job**:
 One chapter part encoded by one bundled FFmpeg process. The configured export concurrency bounds how many export jobs run at once, independently of synthesis concurrency.
 
@@ -194,13 +209,6 @@ The shape one batch of children is launched with: how many children, which physi
 ## Not yet in the app
 
 Terms the design already fixes for surfaces the app does not ship yet. They are recorded so the names do not drift, not because the app has them.
-
-**Preview cache**:
-The derived area under the data root that holds one recording of the fixed preview sentence per catalog voice, keyed by provider, voice, catalog package revision, worker runtime revision, device mode, and the sentence. A hit plays without synthesis; a miss synthesizes on demand. An entry is a hit only when its recording is complete; an incomplete or undecodable recording is discarded and regenerated on the next request. A hit plays while the book is locked; a miss is refused while a conversion is unfinished. It is rebuildable speech, not user data and not conversion work, and needs no imported book.
-
-**Preview warm-up**:
-The background pass that fills the preview cache for every catalog voice missing from it, after a catalog refresh and when the casting screen opens, follows the same synthesis groups: one provider at a time inside a group, at that provider's request width, releasing its workers at the batch boundary, and paused while a conversion runs. Only a provider whose latest catalog read succeeded is warmed; a provider whose synthesis fails stops for that pass after the first failure and is named once, keeping whatever landed; a user preview goes ahead of warm-up.
-_Avoid_: Pre-generation, prefetch
 
 **Custom voice**:
 A saved voice based on a user-supplied synthesis asset. Its identity stays the same when its display name changes; replacing the asset changes its content, not its identity.
