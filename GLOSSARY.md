@@ -21,8 +21,12 @@ The self-contained application folder Publish stages and verifies under the scra
 _Avoid_: Output folder, publish folder
 
 **Portable bundle**:
-The folder assembled from a verified release folder for distribution: one versioned folder whose files are hard links into the release, so it runs without a machine-wide .NET, Python, or FFmpeg install and costs no second copy on disk.
+The folder assembled from the published release folder for distribution: one versioned folder whose files are hard links into the release, so it runs without a machine-wide .NET, Python, or FFmpeg install and costs no second copy on disk.
 _Avoid_: Installer, package, output folder
+
+**Portable config**:
+The `config.json` a portable bundle ships, copied from the application's shipped sample with an empty `data_root` so the portable data folder sits beside the executable. It is not the release folder's copy.
+_Avoid_: Release config, user config
 
 **Portable data folder**:
 The `data` folder beside a portable bundle's executable, chosen by an empty `data_root` and created on first start.

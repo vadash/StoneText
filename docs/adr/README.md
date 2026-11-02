@@ -18,7 +18,7 @@ One file per decision, numbered from 0001, never renumbered and never deleted wh
 | [0012](0012-runtime-components-are-built-here-and-pinned-by-hash.md) | A runtime component with no upstream build is built by this repository's CI and pinned by hash | accepted |
 | [0013](0013-phonon-keeps-one-pinned-child-per-chunk.md) | Phonon keeps one pinned child per chunk, not a resident worker | accepted |
 | [0014](0014-cuda-providers-declare-their-own-compute-capability-floor.md) | A CUDA provider declares its own compute capability floor | accepted |
-| [0015](0015-portable-bundle-is-assembled-from-a-verified-release.md) | A portable bundle is assembled from a verified release by hard link | accepted |
+| [0015](0015-portable-bundle-is-assembled-from-a-verified-release.md) | A portable bundle is assembled from a verified release by hard link | superseded by ADR-0024 |
 | [0016](0016-custom-voices-live-under-the-data-root.md) | Custom voices live under the data root, not the application folder | accepted |
 | [0017](0017-light-look-is-fluent-pinned-light.md) | The light look is the built-in Fluent theme pinned Light | superseded by ADR-0023 |
 | [0018](0018-only-third-person-singular-pronouns-count-as-evidence.md) | Only he/him/his and she/her count as casting evidence | accepted |
@@ -27,6 +27,7 @@ One file per decision, numbered from 0001, never renumbered and never deleted wh
 | [0021](0021-randomize-fills-fallback-rows-only-when-needed.md) | Randomize is a recorded cast round that fills fallback rows only when needed | accepted |
 | [0022](0022-failed-and-destructive-actions-stay-in-the-window.md) | A failed or destructive action stays in the window | accepted |
 | [0023](0023-dark-is-the-default-theme-with-a-toggle-to-light.md) | Dark is the default theme, and a toggle selects Light | accepted |
+| [0024](0024-portable-assembly-trusts-the-release-folder.md) | Portable assembly trusts the release folder and owns its config | accepted |
 
 When a decision is replaced, set `status: superseded by ADR-NNNN` in its frontmatter. If the successor restates it in full, retire the old file and add its number and title to the table below.
 
