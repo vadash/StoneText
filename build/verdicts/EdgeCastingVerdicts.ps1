@@ -305,12 +305,15 @@ function Invoke-CastingManualVerdict {
         -Condition ($null -ne $restored -and [string]::IsNullOrWhiteSpace([string]$restored.catalogProblem))
 }
 
-# CastingAutomatic: the engine's automatic pass over the fixture catalog. The verdict observes the
-# rendered "Auto cast will fill N characters." sentence (no seam reads the announcement), the UIA
-# row and control state, and the real process tree: the announced count is positive and agrees
-# with the fills the first pass made, the blocked row stays unchosen and shows a problem, the
-# takeover row stays selectable, and the app and workers exit clean. The pass results, blocked
-# text and remedies, the narrator's relocation, and the recast's determinism belong to
+# CastingAutomatic: the engine's automatic pass over the fixture catalog on the v4 shell. The
+# verdict observes the rendered "Randomize will fill N roles." sentence (no seam reads the
+# announcement), the role rows' assignment marks and problems, the picker rows' select state, the
+# rail, and the real process tree: the sentence's count agrees with the fills the press made, the
+# pass fills the narrator and the unknown speaker as well as the characters, the blocked row stays
+# unchosen with all three remedies named, the narrator takes an automatically held voice while the
+# holder relocates still automatic, a recast opens the next round and changes the cast while the
+# manual voice stays, and the pending round's plan reproduces on a second read. The pass results,
+# the blocked text and remedies, the relocation, and the round rules belong to
 # AutomaticCastingTests.Takeover, whose pass and repeat assertions own them.
 function Invoke-CastingAutomaticVerdict {
     param($Evidence, $Failed)
@@ -321,12 +324,21 @@ function Invoke-CastingAutomaticVerdict {
     $orphans = Get-VerdictStep -Steps $steps -Name 'orphan-workers'
     $staging = Get-VerdictStep -Steps $steps -Name 'catalog-staging'
 
+    $running = Get-VerdictStep -Steps $workerSteps -Name 'worker-python-running'
+    $review = Get-VerdictStep -Steps $workerSteps -Name 'review-rows'
     $gone = Get-VerdictStep -Steps $workerSteps -Name 'worker-exited-before-casting'
+    $rail = Get-VerdictStep -Steps $workerSteps -Name 'rail'
+    $castRoles = Get-VerdictStep -Steps $workerSteps -Name 'cast-roles'
+    $catalogFresh = Get-VerdictStep -Steps $workerSteps -Name 'catalog-fresh'
     $count = Get-VerdictStep -Steps $workerSteps -Name 'count-before'
     $first = Get-VerdictStep -Steps $workerSteps -Name 'first-pass'
     $blocked = Get-VerdictStep -Steps $workerSteps -Name 'blocked-rows'
+    $wide = Get-VerdictStep -Steps $workerSteps -Name 'wide-pool'
     $takeover = Get-VerdictStep -Steps $workerSteps -Name 'takeover'
+    $recastFirst = Get-VerdictStep -Steps $workerSteps -Name 'recast-first'
+    $recastRepeat = Get-VerdictStep -Steps $workerSteps -Name 'recast-repeat'
     $workersGone = Get-VerdictStep -Steps $workerSteps -Name 'workers-gone'
+    $windowClosed = Get-VerdictStep -Steps $workerSteps -Name 'window-closed'
 
     Add-VerdictFailure -Failed $Failed -Name 'worker.ok' `
         -Condition ($null -ne $worker -and [bool]$worker.ok)
@@ -338,27 +350,116 @@ function Invoke-CastingAutomaticVerdict {
         -Condition ($null -ne $staging -and [bool]$staging.fixtureWorkerPresent)
     Add-VerdictFailure -Failed $Failed -Name 'catalog-staging.modeFilePresent' `
         -Condition ($null -ne $staging -and [bool]$staging.modeFilePresent)
+
+    # The named analysis worker, not the background warm-up's: every process the step recorded is
+    # the BookNLP worker, and it is gone before the first casting step.
+    $runningWorkers = if ($null -ne $running) { @($running.workers) } else { @() }
+    Add-VerdictFailure -Failed $Failed -Name 'worker-python-running.marker' `
+        -Condition ($runningWorkers.Count -ge 1 -and @($runningWorkers |
+                Where-Object { ([string]$_).ToLowerInvariant().Contains('workers\booknlp\worker.py') }).Count -eq $runningWorkers.Count)
     Add-VerdictFailure -Failed $Failed -Name 'worker-exited-before-casting.workerGone' `
         -Condition ($null -ne $gone -and [bool]$gone.workerGone)
+
+    $reviewNames = if ($null -ne $review) { @($review.names) } else { @() }
+    Add-VerdictFailure -Failed $Failed -Name 'review-rows.names' `
+        -Condition ($reviewNames.Count -ge 1 -and @($reviewNames | Where-Object { [string]::IsNullOrWhiteSpace([string]$_) }).Count -eq 0)
+
+    # The rail moves the one window between screens, and the UIA tree shows only the marker of the
+    # screen that is active.
+    $railEntries = if ($null -ne $rail) { @($rail.entries) } else { @() }
+    Add-VerdictFailure -Failed $Failed -Name 'rail.entries' `
+        -Condition ($railEntries.Count -eq 4)
+    Add-VerdictFailure -Failed $Failed -Name 'rail.singleScreen' `
+        -Condition ($railEntries.Count -eq 4 -and @($railEntries | Where-Object { @($_.otherScreenMarkers).Count -ne 0 }).Count -eq 0)
+    Add-VerdictFailure -Failed $Failed -Name 'rail.castingMarker' `
+        -Condition ($railEntries.Count -eq 4 -and [string]$railEntries[3].marker -eq 'CastingHeader')
+
+    $characterRoleIds = if ($null -ne $castRoles) { @($castRoles.characterRoleIds) } else { @() }
+    $characterNames = if ($null -ne $castRoles) { @($castRoles.characterNames) } else { @() }
+    Add-VerdictFailure -Failed $Failed -Name 'cast-roles.pairing' `
+        -Condition ($characterRoleIds.Count -ge 1 -and $characterRoleIds.Count -eq $characterNames.Count)
+
+    # The refresh is proven served by the fixture worker's own catalog log, and the default US+UK
+    # pool is what the picker shows afterwards.
+    $freshIds = if ($null -ne $catalogFresh) { @($catalogFresh.uiVoiceIds) } else { @() }
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-fresh.served' `
+        -Condition ($null -ne $catalogFresh -and [bool]$catalogFresh.refreshRan `
+            -and [string]$catalogFresh.catalogOutcome -match '^voices=[1-9][0-9]*$')
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-fresh.uiVoiceIds' `
+        -Condition (@($freshIds | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural' }).Count -eq 3 `
+            -and @($freshIds | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural', 'xx-XX-NoGenderNeural' }).Count -eq 0)
 
     # The standing sentence is rendered by the live WPF surface and no seam reads it, so its
     # positive count and its agreement with the first pass's fills stay here.
     Add-VerdictFailure -Failed $Failed -Name 'count-before.fillCount' `
-        -Condition ($null -ne $count -and [int]$count.fillCount -gt 0)
+        -Condition ($null -ne $count -and [int]$count.fillCount -gt 0 `
+            -and [string]$count.text -match '^Randomize will fill [1-9]\d* roles?\.$')
+    Add-VerdictFailure -Failed $Failed -Name 'first-pass.speakingAutomatic' `
+        -Condition ($null -ne $first -and [bool]$first.speakingAutomatic)
+    Add-VerdictFailure -Failed $Failed -Name 'first-pass.narratorAndUnknown' `
+        -Condition ($null -ne $first -and [bool]$first.narratorAutomatic -and [bool]$first.unknownSpeakerAutomatic)
+    Add-VerdictFailure -Failed $Failed -Name 'first-pass.noBlocked' `
+        -Condition ($null -ne $first -and [string]::IsNullOrEmpty([string]$first.blockedText))
     Add-VerdictFailure -Failed $Failed -Name 'first-pass.countConsistent' `
         -Condition ($null -ne $first -and [bool]$first.countConsistent)
 
+    Add-VerdictFailure -Failed $Failed -Name 'blocked-rows.nonEmpty' `
+        -Condition ($null -ne $blocked -and [bool]$blocked.nonEmpty)
+    Add-VerdictFailure -Failed $Failed -Name 'blocked-rows.namesCharacter' `
+        -Condition ($null -ne $blocked -and [bool]$blocked.namesCharacter)
+    Add-VerdictFailure -Failed $Failed -Name 'blocked-rows.remediesComplete' `
+        -Condition ($null -ne $blocked -and [bool]$blocked.remediesComplete)
     Add-VerdictFailure -Failed $Failed -Name 'blocked-rows.rowNotChosen' `
         -Condition ($null -ne $blocked -and [bool]$blocked.rowNotChosen)
     Add-VerdictFailure -Failed $Failed -Name 'blocked-rows.rowHasProblem' `
         -Condition ($null -ne $blocked -and [bool]$blocked.rowHasProblem)
 
-    # The narrator takes an automatically held voice, and the row must stay selectable because
-    # automatic holdings never reserve.
+    # The restored wide pool fills every speaking role automatically with no block standing.
+    $wideRoles = if ($null -ne $wide) { @($wide.roles) } else { @() }
+    $wideSpeaking = @($wideRoles | Where-Object { [string]$_.roleId -notlike '*fallback*' })
+    Add-VerdictFailure -Failed $Failed -Name 'wide-pool.clean' `
+        -Condition ($wideSpeaking.Count -ge 3 `
+            -and @($wideSpeaking | Where-Object { [string]$_.assignment -eq 'not chosen' -or [string]$_.provenance -ne 'auto' }).Count -eq 0 `
+            -and [string]::IsNullOrEmpty([string]$wide.blockedText))
+
+    # The narrator takes an automatically held voice, the row stays selectable because automatic
+    # holdings never reserve, the holder relocates still automatic, and nothing else moves.
     Add-VerdictFailure -Failed $Failed -Name 'takeover.pickerRowSelectable' `
         -Condition ($null -ne $takeover -and [bool]$takeover.pickerRowSelectable)
+    Add-VerdictFailure -Failed $Failed -Name 'takeover.holderChanged' `
+        -Condition ($null -ne $takeover -and [bool]$takeover.holderChanged)
+    Add-VerdictFailure -Failed $Failed -Name 'takeover.holderStillAutomatic' `
+        -Condition ($null -ne $takeover -and [bool]$takeover.holderStillAutomatic)
+    Add-VerdictFailure -Failed $Failed -Name 'takeover.narratorManual' `
+        -Condition ($null -ne $takeover -and [bool]$takeover.narratorManual)
+    Add-VerdictFailure -Failed $Failed -Name 'takeover.othersKept' `
+        -Condition ($null -ne $takeover -and [bool]$takeover.othersKept)
+
+    # A press after the takeover opens the next round: the cast changes, the hand-picked narrator
+    # voice stays, and the sentence the press was offered with landed exactly its fills.
+    Add-VerdictFailure -Failed $Failed -Name 'recast-first.castChanged' `
+        -Condition ($null -ne $recastFirst -and [bool]$recastFirst.castChanged -and @($recastFirst.changedRoles).Count -gt 0)
+    Add-VerdictFailure -Failed $Failed -Name 'recast-first.manualKept' `
+        -Condition ($null -ne $recastFirst -and [bool]$recastFirst.manualKept)
+    Add-VerdictFailure -Failed $Failed -Name 'recast-first.allAutomatic' `
+        -Condition ($null -ne $recastFirst -and [bool]$recastFirst.allAutomatic)
+    Add-VerdictFailure -Failed $Failed -Name 'recast-first.planReproduced' `
+        -Condition ($null -ne $recastFirst -and [bool]$recastFirst.planReproduced)
+
+    # Reading the screen never advances the round: the pending offer reproduces on a second read
+    # and the applied cast holds still.
+    Add-VerdictFailure -Failed $Failed -Name 'recast-repeat.countStable' `
+        -Condition ($null -ne $recastRepeat -and [bool]$recastRepeat.countStable)
+    Add-VerdictFailure -Failed $Failed -Name 'recast-repeat.reproducesAfterPress' `
+        -Condition ($null -ne $recastRepeat -and [bool]$recastRepeat.reproducesAfterPress)
+    Add-VerdictFailure -Failed $Failed -Name 'recast-repeat.vectorStable' `
+        -Condition ($null -ne $recastRepeat -and [bool]$recastRepeat.vectorStable)
+    Add-VerdictFailure -Failed $Failed -Name 'recast-repeat.castUnchanged' `
+        -Condition ($null -ne $recastRepeat -and [bool]$recastRepeat.castUnchanged)
 
     Add-VerdictFailure -Failed $Failed -Name 'workers-gone.workerGone' `
         -Condition ($null -ne $workersGone -and [bool]$workersGone.workerGone)
+    Add-VerdictFailure -Failed $Failed -Name 'window-closed.step' `
+        -Condition ($null -ne $windowClosed)
 }
 

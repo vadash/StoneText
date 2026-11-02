@@ -6,16 +6,15 @@
       "exitCode": 0
     },
     {
-      "ok": true,
-      "step": "worker",
       "error": null,
+      "ok": true,
       "steps": [
         {
           "step": "import-button-invoked"
         },
         {
-          "step": "book-invoked",
-          "name": null
+          "name": null,
+          "step": "book-invoked"
         },
         {
           "step": "file-dialog-accepted"
@@ -24,10 +23,14 @@
           "step": "analyze-clicked"
         },
         {
+          "workers": [
+            "23024: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\workers\\booknlp\\worker.py\""
+          ],
           "step": "worker-python-running",
-          "workers": "13500: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\workers\\booknlp\\worker.py\""
+          "marker": "workers\\booknlp\\worker.py"
         },
         {
+          "step": "review-rows",
           "names": [
             "Marcus",
             "Ella"
@@ -35,17 +38,52 @@
           "summaries": [
             "1. Marcus — 7 dialogue passages",
             "2. Ella — 6 dialogue passages"
-          ],
-          "step": "review-rows"
+          ]
         },
         {
+          "workerGone": true,
           "step": "worker-exited-before-casting",
-          "workerGone": true
+          "marker": "workers\\booknlp\\worker.py"
         },
         {
-          "characterNames": [
-            "Marcus",
-            "Ella"
+          "state": {
+            "bookStatus": "2 of 2 chapters included",
+            "reviewStatus": "2 characters",
+            "castingStatus": "Not ready",
+            "conversionStatus": "Not started",
+            "bookLocked": false,
+            "reviewLocked": false,
+            "castingLocked": false,
+            "lockReason": ""
+          },
+          "step": "rail",
+          "entries": [
+            {
+              "rail": "RailBook",
+              "marker": "ImportButton",
+              "otherScreenMarkers": []
+            },
+            {
+              "rail": "RailReview",
+              "marker": "RenameReviewButton",
+              "otherScreenMarkers": []
+            },
+            {
+              "rail": "RailConversion",
+              "marker": "StartConvertingButton",
+              "otherScreenMarkers": []
+            },
+            {
+              "rail": "RailCasting",
+              "marker": "CastingHeader",
+              "otherScreenMarkers": []
+            }
+          ]
+        },
+        {
+          "characterRoleIds": [
+            "CastingRoleRow:0",
+            "CastingRoleRow:1"
           ],
           "roleRowIds": [
             "CastingRoleRow:narrator",
@@ -55,18 +93,21 @@
             "CastingRoleRow:0",
             "CastingRoleRow:1"
           ],
-          "characterRoleIds": [
-            "CastingRoleRow:0",
-            "CastingRoleRow:1"
-          ],
-          "step": "cast-roles"
+          "step": "cast-roles",
+          "characterNames": [
+            "Marcus",
+            "Ella"
+          ]
         },
         {
-          "step": "fixture-mode-set-initial",
-          "mode": "catalog-ok"
+          "mode": "catalog-ok",
+          "step": "fixture-mode-set-initial"
         },
         {
           "readiness": "Not ready: Narrator, Unknown speaker, Marcus, Ella",
+          "catalogOutcome": "voices=6",
+          "refreshRan": true,
+          "catalogLog": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\workers\\edge\\smoke-catalog-log.txt",
           "uiVoiceIds": [
             "en-US-AriaNeural",
             "en-GB-SoniaNeural",
@@ -95,159 +136,180 @@
             "zUCxzrOrugTSis03",
             "JOW0vchyswkQUMDS",
             "dME3IWyZBvmh1n1q",
-            "Zn7g6NxLqXlJb7Qi"
+            "Zn7g6NxLqXlJb7Qi",
+            "stone-elowen",
+            "stone-maren",
+            "stone-iris",
+            "stone-tamsin",
+            "stone-edmund",
+            "stone-callum",
+            "stone-jasper",
+            "stone-silas"
           ],
           "step": "catalog-fresh"
         },
         {
-          "fillCount": 2,
-          "text": "Auto cast will fill 2 characters.",
+          "fillCount": 6,
+          "text": "Randomize will fill 6 roles.",
           "step": "count-before"
         },
         {
-          "countConsistent": true,
-          "step": "first-pass",
-          "everyCharacterAutomatic": true,
+          "promisedCount": 6,
+          "fallbacksAutomatic": true,
+          "narratorAutomatic": true,
           "roles": [
             {
               "roleId": "CastingRoleRow:narrator",
-              "assignment": "not chosen",
-              "problem": "Narrator has no voice chosen yet.",
-              "provenance": ""
+              "assignment": "YyKcxPG7iIgS3jsK (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Narrator, YyKcxPG7iIgS3jsK (phonon), auto"
             },
             {
               "roleId": "CastingRoleRow:fallback-female",
-              "assignment": "not chosen",
-              "problem": "Fallback female has no fallback voice chosen yet.",
-              "provenance": ""
+              "assignment": "NbpkqMVS3CJeq2j8 (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Fallback female, NbpkqMVS3CJeq2j8 (phonon), auto"
             },
             {
               "roleId": "CastingRoleRow:fallback-male",
-              "assignment": "not chosen",
-              "problem": "Fallback male has no fallback voice chosen yet.",
-              "provenance": ""
+              "assignment": "dME3IWyZBvmh1n1q (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Fallback male, dME3IWyZBvmh1n1q (phonon), auto"
             },
             {
               "roleId": "CastingRoleRow:unknown-speaker",
-              "assignment": "not chosen",
-              "problem": "Unknown speaker has no voice chosen yet.",
-              "provenance": ""
+              "assignment": "40QrMVgAxFiUnP9f (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Unknown speaker, 40QrMVgAxFiUnP9f (phonon), auto"
             },
             {
               "roleId": "CastingRoleRow:0",
-              "assignment": "en-GB-RyanNeural (edge)",
-              "problem": "",
-              "provenance": "automatic"
+              "assignment": "d9XCyhjo4JhkHF1d (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Marcus, d9XCyhjo4JhkHF1d (phonon), auto, Unrestricted"
             },
             {
               "roleId": "CastingRoleRow:1",
               "assignment": "en-GB-SoniaNeural (edge)",
-              "problem": "service status: Deprecated",
-              "provenance": "automatic"
+              "provenance": "auto",
+              "accessibleName": "Ella, en-GB-SoniaNeural (edge), auto, Female · from pronouns"
             }
           ],
+          "countAfterPress": "Randomize will fill 4 roles.",
+          "filledCount": 6,
+          "speakingCount": 4,
+          "fallbackCount": 2,
+          "speakingAutomatic": true,
           "blockedText": "",
-          "countText": "Auto cast will fill 2 characters.",
-          "specialRolesNotChosen": true,
-          "filledCount": 2
+          "countBeforePress": "Randomize will fill 6 roles.",
+          "step": "first-pass",
+          "unknownSpeakerAutomatic": true,
+          "countConsistent": true
         },
         {
-          "preference": "Male",
-          "blockedCharacterName": "Marcus",
           "blockedText": "Marcus: No unused voice for Marcus: the accent filter, the Male casting preference, and the voices already in the cast leave no voice. Remedies: Broaden the accent filter. Change the casting preference. Change a manual voice reservation.",
-          "step": "blocked-rows",
+          "remediesComplete": true,
           "uiVoiceIds": [
             "en-AU-NatashaNeural",
             "de-DE-KatjaNeural",
             "en-GB-SoniaNeural",
             "xx-XX-NoGenderNeural",
-            "en-GB-RyanNeural"
+            "NbpkqMVS3CJeq2j8",
+            "40QrMVgAxFiUnP9f",
+            "d9XCyhjo4JhkHF1d",
+            "YyKcxPG7iIgS3jsK",
+            "dME3IWyZBvmh1n1q"
           ],
           "roles": [
             {
               "roleId": "CastingRoleRow:narrator",
-              "assignment": "not chosen",
-              "problem": "Narrator has no voice chosen yet.",
-              "provenance": ""
+              "assignment": "xx-XX-NoGenderNeural (edge)",
+              "provenance": "auto",
+              "accessibleName": "Narrator, xx-XX-NoGenderNeural (edge), auto"
             },
             {
               "roleId": "CastingRoleRow:fallback-female",
-              "assignment": "not chosen",
-              "problem": "Fallback female has no fallback voice chosen yet.",
-              "provenance": ""
+              "assignment": "vjFyp2BcCyTlUmYb (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Fallback female, vjFyp2BcCyTlUmYb (phonon), auto"
             },
             {
               "roleId": "CastingRoleRow:fallback-male",
-              "assignment": "not chosen",
-              "problem": "Fallback male has no fallback voice chosen yet.",
-              "provenance": ""
+              "assignment": "40QrMVgAxFiUnP9f (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Fallback male, 40QrMVgAxFiUnP9f (phonon), auto"
             },
             {
               "roleId": "CastingRoleRow:unknown-speaker",
-              "assignment": "not chosen",
-              "problem": "Unknown speaker has no voice chosen yet.",
-              "provenance": ""
+              "assignment": "de-DE-KatjaNeural (edge)",
+              "provenance": "auto",
+              "accessibleName": "Unknown speaker, de-DE-KatjaNeural (edge), auto"
             },
             {
               "roleId": "CastingRoleRow:0",
               "assignment": "not chosen",
-              "problem": "No unused voice for Marcus: the accent filter, the Male casting preference, and the voices already in the cast leave no voice. Broaden the accent filter. Change the casting preference. Change a manual voice reservation.",
-              "provenance": ""
+              "provenance": "",
+              "accessibleName": "Marcus, not chosen, Male · yours"
             },
             {
               "roleId": "CastingRoleRow:1",
-              "assignment": "de-DE-KatjaNeural (edge)",
-              "problem": "",
-              "provenance": "automatic"
+              "assignment": "en-AU-NatashaNeural (edge)",
+              "provenance": "auto",
+              "accessibleName": "Ella, en-AU-NatashaNeural (edge), auto, Female · from pronouns"
             }
           ],
           "rowHasProblem": true,
-          "namesCharacter": true,
-          "rowNotChosen": true,
           "nonEmpty": true,
           "blockedRoleId": "CastingRoleRow:0",
-          "remediesComplete": true
+          "blockedCharacterName": "Marcus",
+          "preference": "Male",
+          "countBeforePress": "Randomize will fill 5 roles.",
+          "step": "blocked-rows",
+          "rowProblem": "No unused voice for Marcus: the accent filter, the Male casting preference, and the voices already in the cast leave no voice. Broaden the accent filter. Change the casting preference. Change a manual voice reservation.",
+          "rowNotChosen": true,
+          "namesCharacter": true
         },
         {
           "roles": [
             {
               "roleId": "CastingRoleRow:narrator",
-              "assignment": "not chosen",
-              "problem": "Narrator has no voice chosen yet.",
-              "provenance": ""
+              "assignment": "stone-jasper (omnivoice)",
+              "provenance": "auto",
+              "accessibleName": "Narrator, stone-jasper (omnivoice), auto"
             },
             {
               "roleId": "CastingRoleRow:fallback-female",
               "assignment": "not chosen",
-              "problem": "Fallback female has no fallback voice chosen yet.",
-              "provenance": ""
+              "provenance": "",
+              "accessibleName": "Fallback female, not chosen"
             },
             {
               "roleId": "CastingRoleRow:fallback-male",
               "assignment": "not chosen",
-              "problem": "Fallback male has no fallback voice chosen yet.",
-              "provenance": ""
+              "provenance": "",
+              "accessibleName": "Fallback male, not chosen"
             },
             {
               "roleId": "CastingRoleRow:unknown-speaker",
-              "assignment": "not chosen",
-              "problem": "Unknown speaker has no voice chosen yet.",
-              "provenance": ""
+              "assignment": "vjFyp2BcCyTlUmYb (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Unknown speaker, vjFyp2BcCyTlUmYb (phonon), auto"
             },
             {
               "roleId": "CastingRoleRow:0",
-              "assignment": "en-AU-NatashaNeural (edge)",
-              "problem": "",
-              "provenance": "automatic"
+              "assignment": "YyKcxPG7iIgS3jsK (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Marcus, YyKcxPG7iIgS3jsK (phonon), auto, Unrestricted · yours"
             },
             {
               "roleId": "CastingRoleRow:1",
-              "assignment": "de-DE-KatjaNeural (edge)",
-              "problem": "",
-              "provenance": "automatic"
+              "assignment": "4SZHfMpw-p46Ywgs (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Ella, 4SZHfMpw-p46Ywgs (phonon), auto, Female · from pronouns"
             }
           ],
-          "blockedText": "",
+          "countAfterPress": "Randomize will fill 4 roles.",
+          "countBeforePress": "Randomize will fill 4 roles.",
           "uiVoiceIds": [
             "en-US-AriaNeural",
             "en-AU-NatashaNeural",
@@ -279,208 +341,236 @@
             "zUCxzrOrugTSis03",
             "JOW0vchyswkQUMDS",
             "dME3IWyZBvmh1n1q",
-            "Zn7g6NxLqXlJb7Qi"
+            "Zn7g6NxLqXlJb7Qi",
+            "stone-elowen",
+            "stone-maren",
+            "stone-iris",
+            "stone-tamsin",
+            "stone-edmund",
+            "stone-callum",
+            "stone-jasper",
+            "stone-silas"
           ],
-          "step": "wide-pool"
+          "step": "wide-pool",
+          "blockedText": ""
         },
         {
-          "step": "takeover",
-          "rolesBefore": [
-            {
-              "roleId": "CastingRoleRow:narrator",
-              "assignment": "not chosen",
-              "problem": "Narrator has no voice chosen yet.",
-              "provenance": ""
-            },
-            {
-              "roleId": "CastingRoleRow:fallback-female",
-              "assignment": "not chosen",
-              "problem": "Fallback female has no fallback voice chosen yet.",
-              "provenance": ""
-            },
-            {
-              "roleId": "CastingRoleRow:fallback-male",
-              "assignment": "not chosen",
-              "problem": "Fallback male has no fallback voice chosen yet.",
-              "provenance": ""
-            },
-            {
-              "roleId": "CastingRoleRow:unknown-speaker",
-              "assignment": "not chosen",
-              "problem": "Unknown speaker has no voice chosen yet.",
-              "provenance": ""
-            },
-            {
-              "roleId": "CastingRoleRow:0",
-              "assignment": "en-AU-NatashaNeural (edge)",
-              "problem": "",
-              "provenance": "automatic"
-            },
-            {
-              "roleId": "CastingRoleRow:1",
-              "assignment": "de-DE-KatjaNeural (edge)",
-              "problem": "",
-              "provenance": "automatic"
-            }
-          ],
-          "narratorAssignment": "en-AU-NatashaNeural (edge)",
+          "holderBefore": "YyKcxPG7iIgS3jsK (phonon)",
           "rolesAfter": [
             {
               "roleId": "CastingRoleRow:narrator",
-              "assignment": "en-AU-NatashaNeural (edge)",
-              "problem": "",
-              "provenance": "manual"
+              "assignment": "YyKcxPG7iIgS3jsK (phonon)",
+              "provenance": "yours",
+              "accessibleName": "Narrator, YyKcxPG7iIgS3jsK (phonon), yours"
             },
             {
               "roleId": "CastingRoleRow:fallback-female",
               "assignment": "not chosen",
-              "problem": "Fallback female has no fallback voice chosen yet.",
-              "provenance": ""
+              "provenance": "",
+              "accessibleName": "Fallback female, not chosen"
             },
             {
               "roleId": "CastingRoleRow:fallback-male",
               "assignment": "not chosen",
-              "problem": "Fallback male has no fallback voice chosen yet.",
-              "provenance": ""
+              "provenance": "",
+              "accessibleName": "Fallback male, not chosen"
             },
             {
               "roleId": "CastingRoleRow:unknown-speaker",
-              "assignment": "not chosen",
-              "problem": "Unknown speaker has no voice chosen yet.",
-              "provenance": ""
+              "assignment": "vjFyp2BcCyTlUmYb (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Unknown speaker, vjFyp2BcCyTlUmYb (phonon), auto"
             },
             {
               "roleId": "CastingRoleRow:0",
-              "assignment": "en-GB-RyanNeural (edge)",
-              "problem": "",
-              "provenance": "automatic"
+              "assignment": "nGzMHMPAWGaJFHOo (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Marcus, nGzMHMPAWGaJFHOo (phonon), auto, Unrestricted · yours"
             },
             {
               "roleId": "CastingRoleRow:1",
-              "assignment": "de-DE-KatjaNeural (edge)",
-              "problem": "",
-              "provenance": "automatic"
+              "assignment": "4SZHfMpw-p46Ywgs (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Ella, 4SZHfMpw-p46Ywgs (phonon), auto, Female · from pronouns"
+            }
+          ],
+          "narratorBefore": "stone-jasper (omnivoice)",
+          "rolesBefore": [
+            {
+              "roleId": "CastingRoleRow:narrator",
+              "assignment": "stone-jasper (omnivoice)",
+              "provenance": "auto",
+              "accessibleName": "Narrator, stone-jasper (omnivoice), auto"
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-female",
+              "assignment": "not chosen",
+              "provenance": "",
+              "accessibleName": "Fallback female, not chosen"
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-male",
+              "assignment": "not chosen",
+              "provenance": "",
+              "accessibleName": "Fallback male, not chosen"
+            },
+            {
+              "roleId": "CastingRoleRow:unknown-speaker",
+              "assignment": "vjFyp2BcCyTlUmYb (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Unknown speaker, vjFyp2BcCyTlUmYb (phonon), auto"
+            },
+            {
+              "roleId": "CastingRoleRow:0",
+              "assignment": "YyKcxPG7iIgS3jsK (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Marcus, YyKcxPG7iIgS3jsK (phonon), auto, Unrestricted · yours"
+            },
+            {
+              "roleId": "CastingRoleRow:1",
+              "assignment": "4SZHfMpw-p46Ywgs (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Ella, 4SZHfMpw-p46Ywgs (phonon), auto, Female · from pronouns"
             }
           ],
           "holderRoleId": "CastingRoleRow:0",
-          "holderChanged": true,
-          "holderBefore": "en-AU-NatashaNeural (edge)",
-          "narratorBefore": "not chosen",
-          "holderStillAutomatic": true,
-          "holderAfter": "en-GB-RyanNeural (edge)",
           "pickerRowSelectable": true,
           "othersKept": true,
-          "voiceId": "en-AU-NatashaNeural"
+          "narratorProvenance": "yours",
+          "narratorAssignment": "YyKcxPG7iIgS3jsK (phonon)",
+          "holderStillAutomatic": true,
+          "voiceId": "YyKcxPG7iIgS3jsK",
+          "narratorManual": true,
+          "step": "takeover",
+          "holderChanged": true,
+          "holderAfter": "nGzMHMPAWGaJFHOo (phonon)"
         },
         {
-          "vector": "CastingRoleRow:0=en-GB-RyanNeural (edge)|automatic\nCastingRoleRow:1=de-DE-KatjaNeural (edge)|automatic\nCastingRoleRow:fallback-female=not chosen|\nCastingRoleRow:fallback-male=not chosen|\nCastingRoleRow:narrator=en-AU-NatashaNeural (edge)|manual\nCastingRoleRow:unknown-speaker=not chosen|",
-          "step": "recast-first",
+          "allAutomatic": true,
+          "changedRoles": [
+            "CastingRoleRow:unknown-speaker",
+            "CastingRoleRow:0",
+            "CastingRoleRow:1"
+          ],
+          "castChanged": true,
+          "countAfterPress": "Randomize will fill 5 roles.",
+          "vector": "CastingRoleRow:0=Zn7g6NxLqXlJb7Qi (phonon)|auto\nCastingRoleRow:1=gfP44RlHwr2kEwk7 (phonon)|auto\nCastingRoleRow:fallback-female=not chosen|\nCastingRoleRow:fallback-male=not chosen|\nCastingRoleRow:narrator=YyKcxPG7iIgS3jsK (phonon)|yours\nCastingRoleRow:unknown-speaker=y9bQqIDnyxwqK01t (phonon)|auto",
+          "promisedCount": 3,
           "manualKept": true,
           "roles": [
             {
               "roleId": "CastingRoleRow:narrator",
-              "assignment": "en-AU-NatashaNeural (edge)",
-              "problem": "",
-              "provenance": "manual"
+              "assignment": "YyKcxPG7iIgS3jsK (phonon)",
+              "provenance": "yours",
+              "accessibleName": "Narrator, YyKcxPG7iIgS3jsK (phonon), yours"
             },
             {
               "roleId": "CastingRoleRow:fallback-female",
               "assignment": "not chosen",
-              "problem": "Fallback female has no fallback voice chosen yet.",
-              "provenance": ""
+              "provenance": "",
+              "accessibleName": "Fallback female, not chosen"
             },
             {
               "roleId": "CastingRoleRow:fallback-male",
               "assignment": "not chosen",
-              "problem": "Fallback male has no fallback voice chosen yet.",
-              "provenance": ""
+              "provenance": "",
+              "accessibleName": "Fallback male, not chosen"
             },
             {
               "roleId": "CastingRoleRow:unknown-speaker",
-              "assignment": "not chosen",
-              "problem": "Unknown speaker has no voice chosen yet.",
-              "provenance": ""
+              "assignment": "y9bQqIDnyxwqK01t (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Unknown speaker, y9bQqIDnyxwqK01t (phonon), auto"
             },
             {
               "roleId": "CastingRoleRow:0",
-              "assignment": "en-GB-RyanNeural (edge)",
-              "problem": "",
-              "provenance": "automatic"
+              "assignment": "Zn7g6NxLqXlJb7Qi (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Marcus, Zn7g6NxLqXlJb7Qi (phonon), auto, Unrestricted · yours"
             },
             {
               "roleId": "CastingRoleRow:1",
-              "assignment": "de-DE-KatjaNeural (edge)",
-              "problem": "",
-              "provenance": "automatic"
+              "assignment": "gfP44RlHwr2kEwk7 (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Ella, gfP44RlHwr2kEwk7 (phonon), auto, Female · from pronouns"
             }
           ],
-          "blockedText": "",
-          "allAutomatic": true,
-          "narratorAssignment": "en-AU-NatashaNeural (edge)"
+          "countBeforePress": "Randomize will fill 3 roles.",
+          "step": "recast-first",
+          "planReproduced": true,
+          "autoRoles": 3
         },
         {
-          "repeatIdentical": true,
-          "vector": "CastingRoleRow:0=en-GB-RyanNeural (edge)|automatic\nCastingRoleRow:1=de-DE-KatjaNeural (edge)|automatic\nCastingRoleRow:fallback-female=not chosen|\nCastingRoleRow:fallback-male=not chosen|\nCastingRoleRow:narrator=en-AU-NatashaNeural (edge)|manual\nCastingRoleRow:unknown-speaker=not chosen|",
+          "reproducesAfterPress": true,
+          "countStable": true,
+          "countAfterPress": "Randomize will fill 5 roles.",
+          "pendingCount": 5,
+          "castUnchanged": true,
+          "pressAvailable": true,
+          "vectorStable": true,
+          "countReads": [
+            "Randomize will fill 5 roles.",
+            "Randomize will fill 5 roles."
+          ],
           "roles": [
             {
               "roleId": "CastingRoleRow:narrator",
-              "assignment": "en-AU-NatashaNeural (edge)",
-              "problem": "",
-              "provenance": "manual"
+              "assignment": "YyKcxPG7iIgS3jsK (phonon)",
+              "provenance": "yours",
+              "accessibleName": "Narrator, YyKcxPG7iIgS3jsK (phonon), yours"
             },
             {
               "roleId": "CastingRoleRow:fallback-female",
               "assignment": "not chosen",
-              "problem": "Fallback female has no fallback voice chosen yet.",
-              "provenance": ""
+              "provenance": "",
+              "accessibleName": "Fallback female, not chosen"
             },
             {
               "roleId": "CastingRoleRow:fallback-male",
               "assignment": "not chosen",
-              "problem": "Fallback male has no fallback voice chosen yet.",
-              "provenance": ""
+              "provenance": "",
+              "accessibleName": "Fallback male, not chosen"
             },
             {
               "roleId": "CastingRoleRow:unknown-speaker",
-              "assignment": "not chosen",
-              "problem": "Unknown speaker has no voice chosen yet.",
-              "provenance": ""
+              "assignment": "y9bQqIDnyxwqK01t (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Unknown speaker, y9bQqIDnyxwqK01t (phonon), auto"
             },
             {
               "roleId": "CastingRoleRow:0",
-              "assignment": "en-GB-RyanNeural (edge)",
-              "problem": "",
-              "provenance": "automatic"
+              "assignment": "Zn7g6NxLqXlJb7Qi (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Marcus, Zn7g6NxLqXlJb7Qi (phonon), auto, Unrestricted · yours"
             },
             {
               "roleId": "CastingRoleRow:1",
-              "assignment": "de-DE-KatjaNeural (edge)",
-              "problem": "",
-              "provenance": "automatic"
+              "assignment": "gfP44RlHwr2kEwk7 (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Ella, gfP44RlHwr2kEwk7 (phonon), auto, Female · from pronouns"
             }
           ],
+          "planReproduces": true,
           "step": "recast-repeat"
         },
         {
+          "workerGone": true,
           "step": "workers-gone",
-          "workerGone": true
+          "marker": "workers\\booknlp\\worker.py"
         },
         {
-          "appExitedWithin15s": true,
-          "windowClosedBeforeExit": false,
-          "analyzeEnabledAtClose": false,
-          "remainingWindows": [],
           "step": "window-closed"
         }
-      ]
+      ],
+      "step": "worker"
     },
     {
       "step": "orphan-workers",
       "pids": []
     },
     {
-      "fixtureWorkerPresent": true,
       "modeFilePresent": true,
+      "fixtureWorkerPresent": true,
       "step": "catalog-staging"
     }
   ]
