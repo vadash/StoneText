@@ -18,7 +18,7 @@ using Xunit;
 namespace StoneText.App.Tests.Fixtures;
 
 /// <summary>The Edge identity every scripted provider reports, so a test's scheduling
-/// assertions keep the real chunk limit and concurrency.</summary>
+/// assertions keep the real chunk limit and a lane width the test controls.</summary>
 internal static class ScriptedProviderDescriptions
 {
     /// <summary>The Edge runtime revision every scripted Edge description reports.</summary>
@@ -38,6 +38,8 @@ internal static class ScriptedProviderDescriptions
     public static TtsProviderPolicy OfflinePolicy { get; } = new(
         FailureMayBeRetried: false, MayServeAsFallback: true, RequiresFallbackVoices: false);
 
+    /// <summary>The scripted Edge description: the real identity, with a fixture width of two
+    /// lanes that a scheduling test can pin or override instead of the provider's configuration.</summary>
     public static TtsProviderDescription Edge => new(
         EdgeProvider.ProviderId,
         OnlineRequired: true,
@@ -45,7 +47,7 @@ internal static class ScriptedProviderDescriptions
         EdgeProvider.NativeFormat,
         Device: null,
         RuntimeRevision: EdgeRuntimeRevision,
-        UsableConcurrency: EdgeProvider.MaxUsableConcurrency,
+        UsableConcurrency: 2,
         SupportedControls: [],
         Available: true,
         AvailabilityReason: null,

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using StoneText.App.OmniVoice;
 using StoneText.App.Phonon;
@@ -10,7 +11,8 @@ namespace StoneText.App.Tests.OmniVoice;
 /// The staged OmniVoice runtime the provider tests drive: the pinned embeddable interpreter, the
 /// fixture worker script, the real pinned catalog, a complete model snapshot, and one scripted
 /// CUDA answer. A worker that fails once for a text marker uses the fixture log to prove which
-/// process served which chunk.
+/// process served which chunk. A delay holds every request the worker logs, so two chunks sent
+/// together overlap instead of queueing behind each other.
 /// </summary>
 internal sealed class OmniVoiceFixture
 {
@@ -18,6 +20,7 @@ internal sealed class OmniVoiceFixture
     public const string RuntimeRevision = "sha256:fixture-omnivoice-runtime";
     public const string FailMarkerVariable = "OMNIVOICE_FIXTURE_FAIL_MARKER";
     public const string LogVariable = "OMNIVOICE_FIXTURE_LOG";
+    public const string DelayVariable = "OMNIVOICE_FIXTURE_DELAY_MS";
     public const string Elowen = "stone-elowen";
 
     private OmniVoiceFixture(
@@ -28,7 +31,8 @@ internal sealed class OmniVoiceFixture
         string modelHome,
         string logPath,
         string tempDirectory,
-        string? failMarker)
+        string? failMarker,
+        int delayMs)
     {
         Root = root;
         PythonExecutable = pythonExecutable;
@@ -38,6 +42,7 @@ internal sealed class OmniVoiceFixture
         LogPath = logPath;
         TempDirectory = tempDirectory;
         FailMarker = failMarker;
+        DelayMs = delayMs;
     }
 
     public string Root { get; }
@@ -56,13 +61,17 @@ internal sealed class OmniVoiceFixture
 
     public string? FailMarker { get; }
 
+    /// <summary>How long the fixture worker holds each request before it answers.</summary>
+    public int DelayMs { get; }
+
     public string SnapshotDirectory =>
         Path.Combine(ModelHome, "hub", "models--k2-fsa--OmniVoice", "snapshots", ModelRevision);
 
     public static OmniVoiceFixture Stage(
         string caseName,
         string? failMarker = null,
-        bool stageModel = true)
+        bool stageModel = true,
+        int delayMs = 0)
     {
         (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
         string root = WorkPaths.NewCaseDirectory(caseName);
@@ -87,7 +96,8 @@ internal sealed class OmniVoiceFixture
             modelHome,
             Path.Combine(root, "fixture-worker.log"),
             temp,
-            failMarker);
+            failMarker,
+            delayMs);
     }
 
     /// <summary>The provider options this fixture stages, with its own scripted CUDA answer.</summary>
@@ -135,6 +145,8 @@ internal sealed class OmniVoiceFixture
         };
         if (FailMarker is not null)
             environment[FailMarkerVariable] = FailMarker;
+        if (DelayMs > 0)
+            environment[DelayVariable] = DelayMs.ToString(CultureInfo.InvariantCulture);
         return environment;
     }
 }

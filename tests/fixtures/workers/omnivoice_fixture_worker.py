@@ -9,12 +9,16 @@ Failure injection is one failure per distinct text: when ``OMNIVOICE_FIXTURE_FAI
 set, the first request whose text contains it answers ``error`` with the synthesis category and
 writes nothing; every later request for that text succeeds in the same process. The optional log
 at ``OMNIVOICE_FIXTURE_LOG`` records one JSON line per request, failure, and completion, which
-lets a test prove which process served a chunk and that a retry reused it.
+lets a test prove which process served a chunk and that a retry reused it. When
+``OMNIVOICE_FIXTURE_DELAY_MS`` is set, every request is held that many milliseconds after it is
+logged and before it answers, so two requests sent together stay in flight together.
 """
 
 import json
+import msvcrt
 import os
 import sys
+import time
 import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -31,6 +35,10 @@ FAIL_MARKER_ENV = "OMNIVOICE_FIXTURE_FAIL_MARKER"
 
 LOG_ENV = "OMNIVOICE_FIXTURE_LOG"
 
+DELAY_ENV = "OMNIVOICE_FIXTURE_DELAY_MS"
+
+DELAY_SECONDS = int(os.environ.get(DELAY_ENV) or "0") / 1000.0
+
 _failed_texts = set()
 
 
@@ -38,24 +46,34 @@ def log(event, request):
     path = os.environ.get(LOG_ENV)
     if not path:
         return
-    with open(path, "a", encoding="utf-8") as handle:
-        handle.write(
-            json.dumps(
-                {
-                    "event": event,
-                    "pid": os.getpid(),
-                    "text": request.get("text"),
-                    "voice": request.get("voice"),
-                    "instruct": request.get("instruct"),
-                    "hf_home": os.environ.get("HF_HOME"),
-                    "hf_hub_offline": os.environ.get("HF_HUB_OFFLINE"),
-                    "transformers_offline": os.environ.get("TRANSFORMERS_OFFLINE"),
-                    "temp": os.environ.get("TEMP"),
-                },
-                ensure_ascii=False,
-            )
-            + "\n"
+    entry = (
+        json.dumps(
+            {
+                "event": event,
+                "pid": os.getpid(),
+                "text": request.get("text"),
+                "voice": request.get("voice"),
+                "instruct": request.get("instruct"),
+                "hf_home": os.environ.get("HF_HOME"),
+                "hf_hub_offline": os.environ.get("HF_HUB_OFFLINE"),
+                "transformers_offline": os.environ.get("TRANSFORMERS_OFFLINE"),
+                "temp": os.environ.get("TEMP"),
+            },
+            ensure_ascii=False,
         )
+        + "\n"
+    )
+    # Two resident workers log at the same moment, and append mode is not atomic on Windows:
+    # the writes would overwrite each other. One locked byte makes each line whole.
+    with open(path, "a+b") as handle:
+        handle.seek(0)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+        try:
+            handle.write(entry.encode("utf-8"))
+            handle.flush()
+        finally:
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
 
 
 def write_wav(dest):
@@ -71,6 +89,8 @@ def write_wav(dest):
 def synthesize(stream, request):
     correlation_id = request["id"]
     log("request", request)
+    if DELAY_SECONDS > 0:
+        time.sleep(DELAY_SECONDS)
     marker = os.environ.get(FAIL_MARKER_ENV, "")
     text = request["text"]
     if marker and marker in text and text not in _failed_texts:

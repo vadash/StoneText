@@ -4,9 +4,9 @@ namespace StoneText.App.OmniVoice;
 
 /// <summary>
 /// Runtime wiring for the OmniVoice provider: the resident worker interpreter and script, the
-/// staged model home and snapshot revision, the pinned catalog, the child environment, the IPC
-/// time budgets, and the one bounded CUDA question. Tests stage fixture paths and a scripted
-/// probe; the application stages the bundle paths.
+/// number of resident workers, the staged model home and snapshot revision, the pinned catalog,
+/// the child environment, the IPC time budgets, and the one bounded CUDA question. Tests stage
+/// fixture paths and a scripted probe; the application stages the bundle paths.
 /// </summary>
 internal sealed record OmniVoiceProviderOptions
 {
@@ -37,6 +37,12 @@ internal sealed record OmniVoiceProviderOptions
 
     /// <summary>The one bounded CUDA question; tests script its answer.</summary>
     public IComputeCapabilityProbe CapabilityProbe { get; init; } = NvidiaSmiComputeCapabilityProbe.Instance;
+
+    /// <summary>
+    /// How many resident worker sessions the provider may run at once, one protocol conversation
+    /// each. A request takes an idle session and leaves it resident for the next request.
+    /// </summary>
+    public int WorkerCount { get; init; } = 2;
 
     public string CatalogFile =>
         CatalogPath ?? Path.Combine(Path.GetDirectoryName(WorkerScript) ?? "", "catalog.jsonl");

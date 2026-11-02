@@ -69,7 +69,9 @@ public sealed partial class OmniVoiceWorkflowTests
         string caseName, string? failMarker = null)
     {
         OmniVoiceFixture fixture = OmniVoiceFixture.Stage(caseName, failMarker);
-        var provider = new OmniVoiceProvider(fixture.Options());
+        // These proofs are about retry and identity, not width: one resident worker makes the
+        // chunk boundary and the retry's process reuse deterministic.
+        var provider = new OmniVoiceProvider(fixture.Options() with { WorkerCount = 1 });
         ReadyWorkflow ready = ReadyWorkflow.Create(
             WorkPaths.NewCaseDirectory(caseName + "-ready"),
             provider,

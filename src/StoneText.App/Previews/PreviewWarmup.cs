@@ -366,8 +366,8 @@ internal sealed class PreviewWarmup(
     }
 
     /// <summary>
-    /// A provider's lane width: its configured concurrency capped at the policy maximum, and at
-    /// least one worker so a provider that declares no capacity still warms serially.
+    /// A provider's lane width: the usable concurrency it reports, and at least one worker so a
+    /// provider that declares no capacity still warms serially.
     /// </summary>
     private int LaneWidth(string providerId) =>
         Math.Max(1, providers.Description(providerId)?.UsableConcurrency ?? 1);

@@ -97,6 +97,17 @@ public sealed class EdgeSettingsTests
         Assert.Equal(1.5, result.DurationSeconds);
     }
 
+    [Theory]
+    [InlineData(5)]
+    [InlineData(16)]
+    public void Describe_reports_the_configured_width_without_a_cap(int configured)
+    {
+        var provider = new EdgeProvider(
+            EdgeCatalogTests.Options($"describe-{configured}") with { ConfiguredConcurrency = configured });
+
+        Assert.Equal(configured, provider.Describe().UsableConcurrency);
+    }
+
     [Fact]
     public void Default_settings_synthesize_over_real_ipc_and_declare_the_native_format()
     {

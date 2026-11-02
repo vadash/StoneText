@@ -41,6 +41,38 @@ public sealed class PhononProviderTests
     }
 
     [Fact]
+    public void A_cpu_plan_describes_the_child_count_its_thread_budget_plans()
+    {
+        ProcessorTopology topology = SixCoreTopology();
+
+        TtsProviderDescription description = new PhononProvider(
+            Options(Runtime()) with { LaunchPlan = ChildLaunchPlan.ForSynthesis(topology, cpuThreads: 5) })
+            .Describe();
+
+        // Two siblings per core and a five-thread budget fit two whole cores, never a half core.
+        Assert.Equal(2, description.UsableConcurrency);
+    }
+
+    [Fact]
+    public void A_cuda_plan_describes_the_configured_gpu_request_count()
+    {
+        ProcessorTopology topology = SixCoreTopology();
+        string root = CudaRuntime();
+
+        TtsProviderDescription description = new PhononProvider(
+            Options(root) with
+            {
+                Variant = PhononRuntimeVariant.ForDevice(PhononDevice.Cuda, root),
+                LaunchPlan = ChildLaunchPlan.ForGpuRequests(topology, 3),
+            },
+            new ScriptedCapabilityProbe(
+                new ComputeCapabilityProbeResult(ComputeCapabilityProbeStatus.Reported, new Version(8, 6), "")))
+            .Describe();
+
+        Assert.Equal(3, description.UsableConcurrency);
+    }
+
+    [Fact]
     public void Describe_names_the_first_missing_runtime_asset()
     {
         string runtime = Runtime();
@@ -369,6 +401,18 @@ public sealed class PhononProviderTests
 
     private static string Destination() =>
         Path.Combine(WorkPaths.NewCaseDirectory("phonon-destination"), "chunk.wav");
+
+    /// <summary>Six physical cores of two SMT siblings each, as the launcher reads them.</summary>
+    private static ProcessorTopology SixCoreTopology() => new(
+        0,
+        [
+            new ProcessorCore(0, 0b11L),
+            new ProcessorCore(1, 0b1100L),
+            new ProcessorCore(2, 0b110000L),
+            new ProcessorCore(3, 0b11000000L),
+            new ProcessorCore(4, 0b1100000000L),
+            new ProcessorCore(5, 0b110000000000L),
+        ]);
 
     internal static PhononProviderOptions Options(string runtime) => new()
     {

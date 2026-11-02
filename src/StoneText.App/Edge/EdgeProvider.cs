@@ -23,7 +23,7 @@ public sealed record EdgeProviderOptions
         new Dictionary<string, string>();
 
     /// <summary>The configured engine concurrency (AppConfig.EdgeConcurrency); the provider
-    /// reports it capped at the policy maximum.</summary>
+    /// reports it as its usable concurrency, with no cap of its own.</summary>
     public int ConfiguredConcurrency { get; init; }
 
     public TimeSpan HandshakeTimeout { get; init; } = TimeSpan.FromSeconds(60);
@@ -48,9 +48,6 @@ public sealed class EdgeProvider : ITtsProvider
     /// <summary>The application chunk-limit policy: 2,000 Unicode characters per chunk. This is
     /// StoneText policy, not a service byte guarantee; the service may split further.</summary>
     public const int ChunkLimitCharacters = 2000;
-
-    /// <summary>The concurrency capacity the provider reports regardless of configuration.</summary>
-    public const int MaxUsableConcurrency = 2;
 
     /// <summary>The one native format Edge writes: MP3 at 24 kHz mono with the 96 kbps target.</summary>
     public static readonly TtsAudioFormat NativeFormat = new(
@@ -83,7 +80,7 @@ public sealed class EdgeProvider : ITtsProvider
             NativeFormat,
             Device: null,
             RuntimeRevision: WorkerAssets.RuntimeRevision(AppContext.BaseDirectory),
-            UsableConcurrency: Math.Min(_options.ConfiguredConcurrency, MaxUsableConcurrency),
+            UsableConcurrency: _options.ConfiguredConcurrency,
             SupportedControls: [],
             Available: reason is null,
             AvailabilityReason: reason,

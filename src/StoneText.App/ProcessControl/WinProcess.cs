@@ -15,6 +15,13 @@ public static class WinProcess
     private const uint StartfUseStdHandles = 0x00000100;
     private const uint HandleFlagInherit = 0x00000001;
 
+    /// <summary>
+    /// One spawn at a time. Handle inheritance is process-wide, so a child created while another
+    /// spawn's pipe ends are still inheritable inherits them: a dead worker then never yields EOF,
+    /// and the next Dispose blocks forever in CloseHandle behind that pending read.
+    /// </summary>
+    private static readonly object SpawnGate = new();
+
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct STARTUPINFOW
     {
@@ -186,9 +193,25 @@ public static class WinProcess
     /// the caller must assign it to a job and then call <see cref="ISuspendedChildResumer.Resume"/>
     /// before any child code runs. The affinity is set and read back while the child is still
     /// suspended, so a pin the OS refused fails the launch with the same kill-and-reap path as a
-    /// refused scheduling class. A slot with a zero mask leaves the child unpinned.
+    /// refused scheduling class. A slot with a zero mask leaves the child unpinned. Spawning runs
+    /// under the process-wide gate, so two concurrent launches never inherit each other's pipes.
     /// </summary>
     public static StartedChild StartSuspended(
+        string executable, string arguments, string? workingDirectory,
+        IReadOnlyDictionary<string, string> environment,
+        ChildLaunchAttributes attributes,
+        ChildLaunchSlot slot,
+        out ISuspendedChildResumer resume)
+    {
+        lock (SpawnGate)
+        {
+            return StartSuspendedCore(
+                executable, arguments, workingDirectory, environment, attributes, slot, out resume);
+        }
+    }
+
+    /// <summary>The spawn body; every caller holds <see cref="SpawnGate"/>.</summary>
+    private static StartedChild StartSuspendedCore(
         string executable, string arguments, string? workingDirectory,
         IReadOnlyDictionary<string, string> environment,
         ChildLaunchAttributes attributes,

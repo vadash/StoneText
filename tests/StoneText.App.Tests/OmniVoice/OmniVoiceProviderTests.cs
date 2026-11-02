@@ -20,7 +20,7 @@ namespace StoneText.App.Tests.OmniVoice;
 public sealed class OmniVoiceProviderTests
 {
     [Fact]
-    public void Describe_reports_a_local_cuda_provider_with_one_lane_and_the_declared_policy()
+    public void Describe_reports_a_local_cuda_provider_with_the_default_worker_count_and_policy()
     {
         OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-describe");
 
@@ -37,11 +37,74 @@ public sealed class OmniVoiceProviderTests
         Assert.Null(description.NativeFormat.TargetBitrateBps);
         Assert.Equal("cuda", description.Device);
         Assert.Equal(OmniVoiceFixture.RuntimeRevision, description.RuntimeRevision);
-        Assert.Equal(1, description.UsableConcurrency);
+        Assert.Equal(2, description.UsableConcurrency);
         Assert.Empty(description.SupportedControls);
         Assert.True(description.Available);
         Assert.Null(description.AvailabilityReason);
         Assert.Equal(new TtsProviderPolicy(true, false, false), description.Policy);
+    }
+
+    [Fact]
+    public void Describe_reports_the_configured_worker_count()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-describe-workers");
+
+        using var provider = new OmniVoiceProvider(fixture.Options() with { WorkerCount = 3 });
+        TtsProviderDescription description = provider.Describe();
+
+        Assert.Equal(3, description.UsableConcurrency);
+    }
+
+    [Fact]
+    public async Task Two_concurrent_chunks_run_on_separate_resident_workers()
+    {
+        // The delay holds the first request inside its worker, so a pool that serialized the two
+        // chunks would answer them from one process and the log would carry one pid.
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-concurrent", delayMs: 400);
+
+        using var provider = new OmniVoiceProvider(fixture.Options() with { WorkerCount = 2 });
+        using var start = new ManualResetEventSlim(initialState: false);
+        // Each request needs its own thread: a queued pool work item could start after the first
+        // request finished and then reuse its idle worker.
+        Task<TtsSynthesisResult> first = Task.Factory.StartNew(
+            () => Chunk(provider, fixture, "first", start),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        Task<TtsSynthesisResult> second = Task.Factory.StartNew(
+            () => Chunk(provider, fixture, "second", start),
+            CancellationToken.None,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default);
+        start.Set();
+
+        TtsSynthesisResult[] results = await Task.WhenAll(first, second);
+
+        Assert.All(results, result => Assert.Equal(0.1, result.DurationSeconds, 9));
+        int[] pids =
+        [
+            .. fixture.LogEntries()
+                .Where(entry => entry.Event == "request")
+                .Select(entry => entry.Pid)
+                .Distinct(),
+        ];
+        Assert.Equal(2, pids.Length);
+    }
+
+    [Fact]
+    public void Release_workers_disposes_the_worker_and_the_next_request_starts_a_fresh_one()
+    {
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-release");
+
+        using var provider = new OmniVoiceProvider(fixture.Options());
+        Chunk(provider, fixture, "first");
+        int firstPid = RequestPid(fixture, 0);
+        provider.ReleaseWorkers();
+        Chunk(provider, fixture, "second");
+        int secondPid = RequestPid(fixture, 1);
+
+        Assert.NotEqual(firstPid, secondPid);
+        provider.ReleaseWorkers();
     }
 
     [Fact]
@@ -340,4 +403,23 @@ public sealed class OmniVoiceProviderTests
     }
 
     private static VoiceReference Voice(string voiceId) => new("omnivoice", voiceId);
+
+    private static TtsSynthesisResult Chunk(OmniVoiceProvider provider, OmniVoiceFixture fixture, string name) =>
+        provider.Synthesize(
+            new TtsSynthesisRequest(Voice(OmniVoiceFixture.Elowen), "Hello there.", fixture.Destination(name)),
+            TtsSynthesisSettings.Default,
+            CancellationToken.None);
+
+    private static TtsSynthesisResult Chunk(
+        OmniVoiceProvider provider, OmniVoiceFixture fixture, string name, ManualResetEventSlim start)
+    {
+        start.Wait();
+        return Chunk(provider, fixture, name);
+    }
+
+    private static int RequestPid(OmniVoiceFixture fixture, int index) =>
+        fixture.LogEntries()
+            .Where(entry => entry.Event == "request")
+            .ElementAt(index)
+            .Pid;
 }

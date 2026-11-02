@@ -9,12 +9,13 @@ namespace StoneText.App.OmniVoice;
 
 /// <summary>
 /// The local OmniVoice text-to-speech provider: a CUDA-only zero-shot model serving chunks from
-/// one resident worker process. The provider is available when its staged interpreter, worker,
+/// resident worker processes. The provider is available when its staged interpreter, worker,
 /// catalog, and model snapshot are on disk and one bounded question finds a usable CUDA device;
 /// there is no compute capability floor, because the runtime selects its kernels at load time.
-/// The resident worker keeps the model loaded between chunks, so one lane of one request is the
-/// provider's whole capacity. Everything the provider can check without a worker it checks
-/// first, so a rejection never depends on the worker's wording.
+/// Each resident worker keeps the model loaded between chunks and serves one protocol
+/// conversation, and the provider runs the configured number of them at once, so a request takes
+/// an idle worker instead of queueing behind another conversation. Everything the provider can
+/// check without a worker it checks first, so a rejection never depends on the worker's wording.
 /// </summary>
 internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
 {
@@ -37,15 +38,18 @@ internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
     private readonly OmniVoiceProviderOptions _options;
     private readonly Lazy<ComputeCapabilityProbeResult> _capability;
     private readonly object _lane = new();
-    private JobObject? _job;
-    private ResidentWorkerClient? _session;
+    private readonly SemaphoreSlim _requests;
+    private readonly Queue<ResidentWorker> _idle = new();
+    private readonly List<ResidentWorker> _workers = [];
     private bool _disposed;
 
     public OmniVoiceProvider(OmniVoiceProviderOptions options)
     {
         ArgumentNullException.ThrowIfNull(options);
         ArgumentNullException.ThrowIfNull(options.CapabilityProbe);
+        ArgumentOutOfRangeException.ThrowIfLessThan(options.WorkerCount, 1);
         _options = options;
+        _requests = new SemaphoreSlim(options.WorkerCount, options.WorkerCount);
         // At most one question per provider, and only after every staged asset is present.
         _capability = new Lazy<ComputeCapabilityProbeResult>(
             () => options.CapabilityProbe.Probe(NvidiaSmiComputeCapabilityProbe.ProbeDeadline),
@@ -67,7 +71,7 @@ internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
             NativeFormat,
             Device: Device,
             RuntimeRevision: _options.RuntimeRevision,
-            UsableConcurrency: 1,
+            UsableConcurrency: _options.WorkerCount,
             SupportedControls: NoControls,
             Available: reason is null,
             AvailabilityReason: reason,
@@ -88,10 +92,11 @@ internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
     }
 
     /// <summary>
-    /// Synthesizes one text chunk through the resident worker. A foreign voice, non-default
-    /// settings, blank or oversized text, an unavailable runtime, and a voice the catalog does not
-    /// hold are rejected before a worker starts. The reported duration is measured from the file
-    /// the worker wrote, so the provider never reports a number it did not measure.
+    /// Synthesizes one text chunk through a resident worker, waiting while every configured worker
+    /// is busy. A foreign voice, non-default settings, blank or oversized text, an unavailable
+    /// runtime, and a voice the catalog does not hold are rejected before a worker starts. The
+    /// reported duration is measured from the file the worker wrote, so the provider never reports
+    /// a number it did not measure.
     /// </summary>
     public TtsSynthesisResult Synthesize(
         TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
@@ -125,37 +130,54 @@ internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
             throw new TtsFailedException(reason, TtsFailureKind.WorkerReported, TtsFailureCategory.ProviderUnavailable);
 
         cancellation.ThrowIfCancellationRequested();
+        OmniVoiceDesignRow? row = OmniVoiceCatalog.ReadRows(_options.CatalogFile)
+            .FirstOrDefault(candidate => string.Equals(
+                candidate.VoiceId, request.Voice.VoiceId, StringComparison.Ordinal));
+        if (row is null)
+        {
+            throw new TtsFailedException(
+                $"The OmniVoice catalog at {_options.CatalogFile} does not name the voice "
+                + $"'{request.Voice.VoiceId}'.",
+                TtsFailureKind.WorkerReported, TtsFailureCategory.VoiceUnusable);
+        }
         string correlationId = Guid.NewGuid().ToString("D");
         string destination = request.DestinationPath;
-        WorkerClientDone done;
-        lock (_lane)
+        string requestLine = OmniVoiceProtocol.SynthesizeRequest(
+            correlationId, row.VoiceId, request.Text, row.Design, destination);
+
+        _requests.Wait(cancellation);
+        ResidentWorker? worker = null;
+        try
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            cancellation.ThrowIfCancellationRequested();
-            OmniVoiceDesignRow? row = OmniVoiceCatalog.ReadRows(_options.CatalogFile)
-                .FirstOrDefault(candidate => string.Equals(
-                    candidate.VoiceId, request.Voice.VoiceId, StringComparison.Ordinal));
-            if (row is null)
-            {
-                throw new TtsFailedException(
-                    $"The OmniVoice catalog at {_options.CatalogFile} does not name the voice "
-                    + $"'{request.Voice.VoiceId}'.",
-                    TtsFailureKind.WorkerReported, TtsFailureCategory.VoiceUnusable);
-            }
-            string requestLine = OmniVoiceProtocol.SynthesizeRequest(
-                correlationId, row.VoiceId, request.Text, row.Design, destination);
+            worker = Rent();
+            WorkerClientDone done;
             try
             {
-                done = Session().Send(requestLine, correlationId, destination, cancellation);
+                done = worker.Client.Send(requestLine, correlationId, destination, cancellation);
             }
             catch (WorkerClientStopException stop)
             {
                 throw Translate(stop, correlationId, destination, cancellation);
             }
+            OmniVoiceProtocol.ParseDone(done.DoneLine);
+            return Complete(request, destination);
         }
+        finally
+        {
+            EndRequest(worker);
+        }
+    }
 
-        OmniVoiceProtocol.ParseDone(done.DoneLine);
-        return Complete(request, destination);
+    /// <summary>
+    /// Disposes every resident worker so the next request starts a fresh one and the model's
+    /// memory is released. The provider stays usable.
+    /// </summary>
+    public void ReleaseWorkers()
+    {
+        lock (_lane)
+        {
+            DisposeWorkers();
+        }
     }
 
     public void Dispose()
@@ -165,10 +187,58 @@ internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
             if (_disposed)
                 return;
             _disposed = true;
-            _session?.Dispose();
-            _job?.Dispose();
-            _session = null;
-            _job = null;
+            DisposeWorkers();
+            _requests.Dispose();
+        }
+    }
+
+    /// <summary>Disposes every tracked worker and empties both pool collections. Every caller
+    /// holds <see cref="_lane"/>.</summary>
+    private void DisposeWorkers()
+    {
+        foreach (ResidentWorker worker in _workers)
+            worker.Dispose();
+        _workers.Clear();
+        _idle.Clear();
+    }
+
+    /// <summary>
+    /// Takes a worker for one request: an idle one first, otherwise a new resident worker that
+    /// joins the tracked set. A new worker spawns lazily on its first send, so renting costs no
+    /// process start.
+    /// </summary>
+    private ResidentWorker Rent()
+    {
+        lock (_lane)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_idle.Count > 0)
+                return _idle.Dequeue();
+            var worker = NewWorker();
+            _workers.Add(worker);
+            return worker;
+        }
+    }
+
+    /// <summary>
+    /// Ends one request under the pool lock: the worker returns to the idle queue unless the
+    /// provider was disposed or released it meanwhile, then the request slot frees. A disposed
+    /// provider has already disposed every worker and its own semaphore.
+    /// </summary>
+    private void EndRequest(ResidentWorker? worker)
+    {
+        lock (_lane)
+        {
+            if (_disposed)
+            {
+                worker?.Dispose();
+                return;
+            }
+            if (worker is not null && _workers.Contains(worker))
+                _idle.Enqueue(worker);
+            else
+                worker?.Dispose();
+            _requests.Release();
         }
     }
 
@@ -251,17 +321,16 @@ internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
     }
 
     /// <summary>
-    /// The resident session, created on the first chunk and kept across chunks so the model's
-    /// load and VRAM reservation are paid once. The worker joins a kill-on-close job at low
-    /// priority, and the session replaces its own child after a process-level protocol fault.
+    /// One resident worker: a kill-on-close job its child joins at low priority, and the protocol
+    /// conversation over that job. The client starts the child lazily on the first send and
+    /// replaces it after a process-level protocol fault, so a retry after a worker error reuses
+    /// the same conversation.
     /// </summary>
-    private ResidentWorkerClient Session()
+    private ResidentWorker NewWorker()
     {
-        if (_session is not null)
-            return _session;
-        _job = JobObject.CreateKillOnClose();
-        _session = new ResidentWorkerClient(
-            new ProcessWorkerTransport(_job, ChildLaunchAttributes.Low),
+        var job = JobObject.CreateKillOnClose();
+        var client = new ResidentWorkerClient(
+            new ProcessWorkerTransport(job, ChildLaunchAttributes.Low),
             new OmniVoiceLaunch
             {
                 PythonExecutable = _options.PythonExecutable,
@@ -272,7 +341,7 @@ internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
             OmniVoiceProtocol.Version,
             _options.HandshakeTimeout,
             _options.TotalTimeout);
-        return _session;
+        return new ResidentWorker(job, client);
     }
 
     /// <summary>
@@ -412,4 +481,17 @@ internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
 
     /// <summary>The launch facts the resident session shares with every worker client.</summary>
     private sealed record OmniVoiceLaunch : WorkerLaunchOptions;
+
+    /// <summary>One resident worker: the kill-on-close job its children join and the protocol
+    /// conversation over it. Closing either kills the child, so both are disposed together.</summary>
+    private sealed class ResidentWorker(JobObject job, ResidentWorkerClient client) : IDisposable
+    {
+        public ResidentWorkerClient Client { get; } = client;
+
+        public void Dispose()
+        {
+            Client.Dispose();
+            job.Dispose();
+        }
+    }
 }

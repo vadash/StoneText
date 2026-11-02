@@ -14,6 +14,15 @@ public interface ITtsProvider
     TtsCatalogResult Catalog(CancellationToken cancellation);
 
     TtsSynthesisResult Synthesize(TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation);
+
+    /// <summary>
+    /// Disposes the provider's resident workers, so the next request starts a fresh one. A
+    /// provider that holds no resident workers does nothing. The provider stays usable after the
+    /// call.
+    /// </summary>
+    void ReleaseWorkers()
+    {
+    }
 }
 
 /// <summary>
@@ -187,9 +196,9 @@ public sealed record TtsProviderPolicy(
 
 /// <summary>The TTS provider description: stable id, online requirement, the application chunk
 /// limit, the native audio format the provider writes, the device the provider runs on (null when
-/// it has none), the runtime revision its synthesis identity records, usable concurrency
-/// (configured capacity capped at the policy maximum), the supported synthesis controls (none in
-/// v1), availability with a reason, and the retry and fallback facts the provider declares.
+/// it has none), the runtime revision its synthesis identity records, usable concurrency (how many
+/// requests the provider runs at once), the supported synthesis controls (none in v1),
+/// availability with a reason, and the retry and fallback facts the provider declares.
 /// <see cref="OnlineRequired"/> is a fact about network access only. <see cref="Policy"/> is the
 /// provider's own declaration of whether its failures may be retried, whether its voices may
 /// serve as a fallback voice, and whether a cast using it requires fallback voices; nothing
