@@ -15,11 +15,12 @@ internal sealed record CommittedChunk(
     VoiceReference? Voice = null);
 
 /// <summary>
-/// The bounded synthesis run over the frozen checkpoint. Each participating provider owns one lane
-/// as wide as that provider's own usable concurrency, so two providers advance at the same time and
-/// neither waits for the other's ceiling. A chunk commits only when its audio passes the native
-/// profile check. A failure or cancellation stops dispatch, signals running requests through their
-/// real cancellation token, keeps every committed chunk, and records the outcome in recovery.json.
+/// The bounded synthesis run over the frozen checkpoint. Each participating provider's chunks
+/// drain as one batch, in the dispatch group its provider declares: the online, CPU, and GPU
+/// groups advance at the same time, while inside a group one provider runs at a time, at that
+/// provider's own request width. A chunk commits only when its audio passes the native profile
+/// check. A failure or cancellation stops dispatch, signals running requests through their real
+/// cancellation token, keeps every committed chunk, and records the outcome in recovery.json.
 /// </summary>
 internal sealed partial class ConversionRun
 {
@@ -32,7 +33,7 @@ internal sealed partial class ConversionRun
     private readonly SynthesisIdentity _identity;
     private readonly Func<IReadOnlyCollection<string>, SynthesisIdentity> _currentIdentity;
     private readonly IReadOnlyCollection<string> _providerIds;
-    private readonly IReadOnlyList<SynthesisLane> _lanes;
+    private readonly IReadOnlyList<SynthesisBatch> _batches;
     private readonly CancellationTokenSource _cancellation;
     private readonly Action<CommittedChunk>? _committed;
 
@@ -63,11 +64,21 @@ internal sealed partial class ConversionRun
         _identity = identity;
         _currentIdentity = currentIdentity;
         _providerIds = [.. identity.Providers.Select(section => section.ProviderId)];
-        _lanes = identity.Lanes();
         _cancellation = cancellation;
         _committed = committed;
         SeedExisting(_recovery.Chunks);
+        _batches = BuildBatches();
     }
+
+    /// <summary>
+    /// One provider's batch: the unseeded chunks it owns, ascending, the width it runs at, and the
+    /// dispatch group it belongs to.
+    /// </summary>
+    private sealed record SynthesisBatch(
+        string ProviderId,
+        SynthesisGroup Group,
+        int Width,
+        IReadOnlyList<int> ChunkIndices);
 
     /// <summary>
     /// Seeds the validated committed chunks of a resumed conversion. A seeded index is never
@@ -102,36 +113,17 @@ internal sealed partial class ConversionRun
         using CancellationTokenRegistration registration =
             _cancellation.Token.Register(static state => ((ConversionRun)state!).RequestStop(), this);
 
-        // One position per lane, shared by that lane's workers, so a lane's width is parallelism
-        // and not a second copy of the same plan. A seeded index needs no request, and another
-        // lane's index is stepped over without being consumed, because only the lane it belongs
-        // to may claim it.
-        Task[] workers = _lanes
-            .SelectMany((lane, laneIndex) =>
-            {
-                int position = -1;
-                int Next()
-                {
-                    while (true)
-                    {
-                        int index = Interlocked.Increment(ref position);
-                        if (index >= _chunks.Count)
-                            return -1;
-                        if (_seeded.Contains(index))
-                            continue;
-                        if (LaneIndexFor(_chunks[index]) != laneIndex)
-                            continue;
-                        return index;
-                    }
-                }
-                return Enumerable.Range(0, lane.Width).Select(_ => WorkerAsync(Next));
-            })
-            .ToArray();
-        // No lane means the snapshot named no provider, which the workflow refuses before a run
+        // No batch means the snapshot named no provider, which the workflow refuses before a run
         // exists; a bare worker here would walk into another provider's chunks.
-        if (workers.Length == 0)
+        if (_identity.Providers.Count == 0)
             throw new ConversionFailedException(ConversionStage.Synthesis, "The snapshot names no provider.");
-        await Task.WhenAll(workers).ConfigureAwait(false);
+
+        // One task per non-empty group: the groups advance together, while every batch inside a
+        // group runs after the previous one finished and released its provider's workers.
+        Task[] groups = [.. Enum.GetValues<SynthesisGroup>()
+            .Where(group => _batches.Any(batch => batch.Group == group))
+            .Select(RunGroupAsync)];
+        await Task.WhenAll(groups).ConfigureAwait(false);
 
         if (_failure is not null)
         {
@@ -151,6 +143,87 @@ internal sealed partial class ConversionRun
 
         lock (_commitLock)
             return _committedChunks.OrderBy(pair => pair.Key).Select(pair => pair.Value).ToArray();
+    }
+
+    /// <summary>
+    /// Runs one group's batches in order, stopping before the next batch when the run was stopped.
+    /// </summary>
+    private async Task RunGroupAsync(SynthesisGroup group)
+    {
+        foreach (SynthesisBatch batch in _batches)
+        {
+            if (batch.Group != group)
+                continue;
+            if (StopRequested)
+                return;
+            await RunBatchAsync(batch).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// Runs one provider's batch at that provider's width and releases its resident workers before
+    /// returning, so the next batch of the group starts on a cleared provider. The release runs
+    /// even when the batch stopped on a failure or a cancellation. A fallback voice's provider is
+    /// released by its own batch, not by the group of the role that fell back.
+    /// </summary>
+    private async Task RunBatchAsync(SynthesisBatch batch)
+    {
+        int position = -1;
+        int Next()
+        {
+            int at = Interlocked.Increment(ref position);
+            return at < batch.ChunkIndices.Count ? batch.ChunkIndices[at] : -1;
+        }
+
+        try
+        {
+            Task[] workers = [.. Enumerable.Range(0, batch.Width).Select(_ => WorkerAsync(Next))];
+            await Task.WhenAll(workers).ConfigureAwait(false);
+        }
+        finally
+        {
+            _providers.Resolve(batch.ProviderId)?.ReleaseWorkers();
+        }
+    }
+
+    /// <summary>
+    /// One batch per participating provider that owns an unseeded chunk, its indices ascending.
+    /// The chunks of a provider the identity does not name, and of a role with no voice, join the
+    /// first section's batch, so the worker reports the missing voice instead of dropping the
+    /// chunk. Batches are ordered by group, then by each provider's lowest chunk index, with the
+    /// provider id as the deterministic tie-break.
+    /// </summary>
+    private IReadOnlyList<SynthesisBatch> BuildBatches()
+    {
+        if (_identity.Providers.Count == 0)
+            return [];
+        var owned = new Dictionary<string, List<int>>(StringComparer.Ordinal);
+        for (int index = 0; index < _chunks.Count; index++)
+        {
+            if (_seeded.Contains(index))
+                continue;
+            string? provider = ProviderFor(_chunks[index]);
+            string owner = provider is not null && _identity.TrySection(provider) is not null
+                ? provider
+                : _identity.Providers[0].ProviderId;
+            if (!owned.TryGetValue(owner, out List<int>? indices))
+                owned[owner] = indices = [];
+            indices.Add(index);
+        }
+
+        return
+        [
+            .. owned
+                .Select(pair =>
+                {
+                    SynthesisProviderIdentity section = _identity.Section(pair.Key);
+                    return new SynthesisBatch(
+                        pair.Key, section.Group, Math.Max(1, section.UsableConcurrency), pair.Value);
+                })
+                .OrderBy(batch => batch.Group)
+                .ThenBy(batch => batch.ChunkIndices[0])
+                .ThenBy(batch => batch.ProviderId, StringComparer.Ordinal),
+        ];
     }
 
     private async Task WorkerAsync(Func<int> next)
@@ -199,26 +272,9 @@ internal sealed partial class ConversionRun
     }
 
     /// <summary>
-    /// The lane that owns a chunk: the lane of the provider the chunk's voice names. A chunk whose
-    /// role has no voice belongs to no provider, so the first lane claims it and the worker reports
-    /// the missing voice instead of dropping the chunk silently. A provider with no lane is the
-    /// same case, because a chunk no section describes cannot be committed either.
-    /// </summary>
-    private int LaneIndexFor(SynthesisChunk chunk)
-    {
-        string? provider = ProviderFor(chunk);
-        for (int lane = 0; lane < _lanes.Count; lane++)
-        {
-            if (string.Equals(_lanes[lane].ProviderId, provider, StringComparison.Ordinal))
-                return lane;
-        }
-        return 0;
-    }
-
-    /// <summary>
-    /// The provider that owns the chunk's lane. The lane is fixed when the workers start, so it
+    /// The provider that owns the chunk's batch. The batch is fixed when the workers start, so it
     /// follows the assigned voice even after the role switched to its fallback: the chunk a worker
-    /// is already driving stays in the lane that dispatched it, and a switch never needs a second
+    /// is already driving stays in the batch that dispatched it, and a switch never needs a second
     /// cursor over the plan.
     /// </summary>
     private string? ProviderFor(SynthesisChunk chunk) =>

@@ -7,7 +7,7 @@ namespace StoneText.App.Conversion;
 /// The per-run fallback state: which reserved offline voice each role may switch to, and which
 /// roles have already switched. A role switches at most once, and only after both attempts on its
 /// online voice failed, so every later chunk of that role is voiced by the reservation the frozen
-/// checkpoint recorded. The switch is idempotent under concurrency, because the workers of one lane
+/// checkpoint recorded. The switch is idempotent under concurrency, because the workers of one batch
 /// may reach it at the same time.
 /// </summary>
 internal sealed class FallbackPlan

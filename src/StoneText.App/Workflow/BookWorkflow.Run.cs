@@ -32,8 +32,7 @@ public sealed partial class BookWorkflow
             IReadOnlyList<RecoveryChunk> seededEntries,
             IReadOnlyList<RecoveryPart> seededParts,
             bool synthesize,
-            int effectiveConcurrency,
-            bool concurrencyCapped,
+            SynthesisGroupWidths widths,
             CancellationTokenSource runCancellation,
             IProgress<ConversionProgress>? progress,
             string? recoveryPhase,
@@ -100,8 +99,8 @@ public sealed partial class BookWorkflow
             ConversionRun? run = null;
             if (synthesize)
             {
-                // A synthesis lane commits ahead of export readiness, so the stream is unbounded to
-                // keep the lanes off a slow export, and the export pump is its only reader.
+                // Synthesis commits ahead of export readiness, so the stream is unbounded to keep
+                // the batches off a slow export, and the export pump is its only reader.
                 Channel<CommittedChunk> channel = Channel.CreateUnbounded<CommittedChunk>(
                     new UnboundedChannelOptions { SingleReader = true });
                 commits = channel.Writer;
@@ -124,7 +123,7 @@ public sealed partial class BookWorkflow
                     _identitySource,
                     runCancellation,
                     committed => OnChunkCommitted(
-                        committed, tally, channel.Writer, effectiveConcurrency, concurrencyCapped, chunks.Count, progress));
+                        committed, tally, channel.Writer, widths, chunks.Count, progress));
             }
 
             if (run is null)
@@ -251,8 +250,7 @@ public sealed partial class BookWorkflow
         CommittedChunk committed,
         FallbackTally tally,
         ChannelWriter<CommittedChunk> commits,
-        int effectiveConcurrency,
-        bool concurrencyCapped,
+        SynthesisGroupWidths widths,
         int totalChunks,
         IProgress<ConversionProgress>? progress)
     {
@@ -265,8 +263,7 @@ public sealed partial class BookWorkflow
             {
                 Phase = ConversionPhase.Synthesizing,
                 Stage = ConversionStage.Synthesis,
-                EffectiveConcurrency = effectiveConcurrency,
-                ConcurrencyCapped = concurrencyCapped,
+                Widths = widths,
                 CompletedChunks = facts.ConversionStatus.CompletedChunks + 1,
                 TotalChunks = totalChunks,
                 Failure = null,
@@ -329,13 +326,12 @@ public sealed partial class BookWorkflow
             failure.PartFileName);
 
     private void SetConversionStage(
-        ConversionStage stage, int effectiveConcurrency, bool concurrencyCapped, int completed, int total) =>
+        ConversionStage stage, SynthesisGroupWidths widths, int completed, int total) =>
         UpdateConversion(status => status with
         {
             Phase = ConversionPhase.Synthesizing,
             Stage = stage,
-            EffectiveConcurrency = effectiveConcurrency,
-            ConcurrencyCapped = concurrencyCapped,
+            Widths = widths,
             CompletedChunks = completed,
             TotalChunks = total,
             Failure = null,

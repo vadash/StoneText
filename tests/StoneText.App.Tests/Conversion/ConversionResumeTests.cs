@@ -227,14 +227,15 @@ public sealed partial class ConversionResumeTests
 
         ConversionStatus status = reopened.ReadSnapshot().Conversion;
         Assert.Equal(ConversionPhase.Completed, status.Phase);
-        Assert.Equal(5, status.RequestedConcurrency);
-        // The cast holds a fallback voice from the offline provider, so its lane joins the run:
-        // the configured width is bounded by the sum of the participating lanes' own capacities.
+        // The cast holds a fallback voice from the offline provider, so its group joins the run:
+        // the online group keeps the Edge width and the CPU group holds the offline width.
+        Assert.Equal(ScriptedProviderDescriptions.Edge.UsableConcurrency, status.Widths.Online);
+        Assert.Equal(ScriptedProviderDescriptions.Wav.UsableConcurrency, status.Widths.Cpu);
+        Assert.Equal(0, status.Widths.Gpu);
         Assert.Equal(
             ScriptedProviderDescriptions.Edge.UsableConcurrency + ScriptedProviderDescriptions.Wav.UsableConcurrency,
-            status.EffectiveConcurrency);
-        Assert.True(status.ConcurrencyCapped);
-        // Every chunk belongs to the Edge lane, which still runs exactly at its own capacity.
+            status.Widths.Total);
+        // Every chunk belongs to the online batch, which still runs exactly at its own capacity.
         Assert.Equal(ScriptedProviderDescriptions.Edge.UsableConcurrency, provider.MaxInFlight);
         Assert.Equal(6, provider.Requests.Count);
         string completedNative = ConversionWorkTree.Open(completed.CopyRoot).Native;
@@ -285,6 +286,7 @@ public sealed partial class ConversionResumeTests
             bool changed = providerId == ScriptedProviderDescriptions.Edge.ProviderId;
             bool deviceChanged = field == "device"
                 && providerId == ScriptedProviderDescriptions.WavProviderId;
+            string? device = deviceChanged ? "cuda" : section["device"]?.GetValue<string>();
             return new SynthesisProviderIdentity(
                 changed && field == "provider" ? "other-provider" : providerId,
                 changed && field == "chunk-limit"
@@ -294,14 +296,15 @@ public sealed partial class ConversionResumeTests
                     ? new TtsAudioFormat("mp3", 24000, 1, targetBitrateBps: 128000)
                     : JsonSerializer.Deserialize<TtsAudioFormat>(
                         section["native_format"]!.ToJsonString(), ConversionJson.Options)!,
-                deviceChanged ? "cuda" : section["device"]?.GetValue<string>(),
+                device,
                 section["package_revision"]!.GetValue<string>(),
                 changed && field == "runtime"
                     ? "sha256:changed-runtime"
                     : section["runtime_revision"]!.GetValue<string>(),
                 changed
                     ? ScriptedProviderDescriptions.Edge.UsableConcurrency
-                    : ScriptedProviderDescriptions.Wav.UsableConcurrency);
+                    : ScriptedProviderDescriptions.Wav.UsableConcurrency,
+                SynthesisGroups.OfDevice(device));
         }
 
         var provider = new ScriptedProvider(

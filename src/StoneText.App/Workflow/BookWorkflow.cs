@@ -175,16 +175,14 @@ public sealed partial class BookWorkflow
         RefreshRecoveryOffers();
     }
 
-    private ConversionStatus IdleStatus() => new(
+    private static ConversionStatus IdleStatus() => new(
         ConversionPhase.Idle,
         Stage: null,
         0,
         0,
         0,
         0,
-        _requestedConcurrency,
-        0,
-        false,
+        SynthesisGroupWidths.None,
         Failure: null,
         0,
         []);

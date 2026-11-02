@@ -137,8 +137,8 @@ public sealed class SnapshotCheckpointTests
         JsonElement synthesis = root.GetProperty("synthesis");
         Assert.Equal(2, synthesis.GetProperty("requested_concurrency").GetInt32());
         // Two providers participate: the Edge voices every speaking role holds and the offline
-        // provider the two fallback rows hold. Each lane contributes its own width, so the run
-        // may have more requests in flight than were configured, which is not a cap.
+        // provider the two fallback rows hold. The effective width is the summed group summary,
+        // which may exceed the configured number because each group runs its own batch.
         Assert.Equal(
             ScriptedProviderDescriptions.Edge.UsableConcurrency + ScriptedProviderDescriptions.Wav.UsableConcurrency,
             synthesis.GetProperty("effective_concurrency").GetInt32());

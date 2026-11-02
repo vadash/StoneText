@@ -109,7 +109,8 @@ public sealed partial class BookWorkflow
             // conversion never starts and its stage stays null: cancellation is not a failure.
             cancellation.ThrowIfCancellationRequested();
             progress?.Report(new ConversionProgress("chunking", 0, 0));
-            SetConversionStage(ConversionStage.Chunking, effectiveConcurrency: 0, concurrencyCapped: false, completed: 0, total: 0);
+            SetConversionStage(
+                ConversionStage.Chunking, SynthesisGroupWidths.None, completed: 0, total: 0);
 
             // The identity is captured before the chunk stream because it names the providers that
             // will actually synthesize this book, and their narrowest chunk limit is the one every
@@ -122,11 +123,10 @@ public sealed partial class BookWorkflow
                 included, analysis, identity.Providers.Min(section => section.ChunkLimitCharacters));
             cancellation.ThrowIfCancellationRequested();
 
-            int effectiveConcurrency = identity.Width;
-            bool concurrencyCapped = _requestedConcurrency > effectiveConcurrency;
+            SynthesisGroupWidths widths = identity.GroupWidths;
             progress?.Report(new ConversionProgress("checkpoint", 0, chunks.Count));
             SetConversionStage(
-                ConversionStage.Checkpoint, effectiveConcurrency, concurrencyCapped, completed: 0, total: chunks.Count);
+                ConversionStage.Checkpoint, widths, completed: 0, total: chunks.Count);
 
             ConversionSnapshot snapshot = ConversionSnapshot.Create(
                 import, analysis, chunks, readiness, cast.Roles,
@@ -135,7 +135,7 @@ public sealed partial class BookWorkflow
                 cast.Round,
                 cast.Accents,
                 identity,
-                _requestedConcurrency, effectiveConcurrency, concurrencyCapped, _outputPolicy);
+                _requestedConcurrency, widths.Total, _requestedConcurrency > widths.Total, _outputPolicy);
             byte[] snapshotBytes = snapshot.Serialize();
             try
             {
@@ -164,7 +164,7 @@ public sealed partial class BookWorkflow
                     ConversionStage.Checkpoint, $"The unfinished-conversion record could not be written: {ex.Message}");
             }
 
-            SetConversionStage(ConversionStage.Synthesis, effectiveConcurrency, concurrencyCapped, completed: 0, total: chunks.Count);
+            SetConversionStage(ConversionStage.Synthesis, widths, completed: 0, total: chunks.Count);
             progress?.Report(new ConversionProgress("synthesizing", 0, chunks.Count));
 
             using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
@@ -178,8 +178,7 @@ public sealed partial class BookWorkflow
                 SeededEntries: [],
                 SeededParts: [],
                 Synthesize: true,
-                EffectiveConcurrency: effectiveConcurrency,
-                ConcurrencyCapped: concurrencyCapped,
+                Widths: widths,
                 RunCancellation: runCancellation,
                 Progress: progress,
                 RecoveryPhase: null,
@@ -216,9 +215,10 @@ public sealed partial class BookWorkflow
     /// snapshot, validating chunks, refreshing the catalog, synthesizing, exporting, or
     /// finalizing. Otherwise the snapshot restores the book, cast, accents, naming, and conversion
     /// identity; committed audio is reused only after validation against that frozen identity, and
-    /// only the missing chunks are synthesized. Changed requested concurrency is honored within the
-    /// current provider capacity while the audio identity and the frozen output policy stay the
-    /// snapshot's. Already-recorded parts are re-validated and reused; missing or incomplete
+    /// only the missing chunks are synthesized. The run's request widths are recomputed from the
+    /// current provider descriptions — the group summary is scheduling data — while the audio
+    /// identity and the frozen output policy stay the snapshot's. Already-recorded parts are
+    /// re-validated and reused; missing or incomplete
     /// parts are exported again, both metadata copies are written (or confirmed), and the work
     /// tree is then removed. A catalog failure, an unusable assigned voice, or a changed audio
     /// identity stops visibly before any request and keeps the committed chunks. Cancellation
@@ -276,8 +276,7 @@ public sealed partial class BookWorkflow
             });
 
             bool needsSynthesis = remaining.Length > 0;
-            int effectiveConcurrency;
-            bool concurrencyCapped;
+            SynthesisGroupWidths widths;
             if (needsSynthesis)
             {
                 // The catalog is a blocking worker round-trip; keep it off the caller's thread so
@@ -303,12 +302,10 @@ public sealed partial class BookWorkflow
                 }
 
                 RequireUsableVoices(remaining);
-                effectiveConcurrency = current.Width;
-                concurrencyCapped = _requestedConcurrency > effectiveConcurrency;
+                widths = current.GroupWidths;
                 SetConversionStage(
                     ConversionStage.Synthesis,
-                    effectiveConcurrency,
-                    concurrencyCapped,
+                    widths,
                     validation.Entries.Count,
                     chunks.Length);
                 progress?.Report(new ConversionProgress("synthesizing", validation.Entries.Count, chunks.Length));
@@ -318,15 +315,10 @@ public sealed partial class BookWorkflow
                 // Every chunk is already committed: nothing will be synthesized, so resume needs
                 // no network round-trip. The restored cast reads as unverified until a refresh,
                 // and the missing-voice reason is established when speech is actually resumed.
-                effectiveConcurrency = frozen.Width;
-                concurrencyCapped = _requestedConcurrency > effectiveConcurrency;
+                widths = frozen.GroupWidths;
                 // No synthesis runs, so no stage report carries these; the settled status must
-                // still name the concurrency this resume would have used.
-                UpdateConversion(status => status with
-                {
-                    EffectiveConcurrency = effectiveConcurrency,
-                    ConcurrencyCapped = concurrencyCapped,
-                });
+                // still name the widths this resume would have used.
+                UpdateConversion(status => status with { Widths = widths });
             }
 
             using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
@@ -340,8 +332,7 @@ public sealed partial class BookWorkflow
                 SeededEntries: validation.Entries,
                 SeededParts: recordedParts,
                 Synthesize: needsSynthesis,
-                EffectiveConcurrency: effectiveConcurrency,
-                ConcurrencyCapped: concurrencyCapped,
+                Widths: widths,
                 RunCancellation: runCancellation,
                 Progress: progress,
                 RecoveryPhase: record.Recovery.Phase,

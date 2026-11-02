@@ -115,14 +115,16 @@ public sealed class SynthesisRunTests
         await ready.Workflow.StartConversionAsync(CancellationToken.None);
 
         ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
-        Assert.Equal(5, status.RequestedConcurrency);
-        // Two lanes participate: the Edge lane every speaking role synthesizes through and the
-        // offline lane the two fallback rows hold. The configured width is capped at their sum,
-        // and the Edge lane — the only one with chunks — still runs at its own capacity of two.
+        // Two groups participate: the online group every speaking role synthesizes through and
+        // the CPU group the two fallback rows hold. The online group runs at its provider's
+        // capacity of two, and the fallback group owns no chunk to synthesize.
+        Assert.Equal(ScriptedProviderDescriptions.Edge.UsableConcurrency, status.Widths.Online);
+        Assert.Equal(ScriptedProviderDescriptions.Wav.UsableConcurrency, status.Widths.Cpu);
+        Assert.Equal(0, status.Widths.Gpu);
         Assert.Equal(
             ScriptedProviderDescriptions.Edge.UsableConcurrency + ScriptedProviderDescriptions.Wav.UsableConcurrency,
-            status.EffectiveConcurrency);
-        Assert.True(status.ConcurrencyCapped);
+            status.Widths.Total);
+
         Assert.Equal(ScriptedProviderDescriptions.Edge.UsableConcurrency, provider.MaxInFlight);
         Assert.Equal(8, provider.Requests.Count);
     }

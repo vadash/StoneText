@@ -121,8 +121,10 @@ public sealed record ConversionFailure(
 }
 
 /// <summary>The current conversion state the UI renders: the phase, chunk progress, the
-/// concurrency the run requested and actually used, the failure when the attempt failed, and the
-/// last discard failure. The fallback share is the number of chunks a role's reserved fallback
+/// per-group request widths the run uses, the failure when the attempt failed, and the last
+/// discard failure. The widths summarize the largest request width among each dispatch group's
+/// participating providers, so the line names how the run spreads its requests across online,
+/// CPU, and GPU work. The fallback share is the number of chunks a role's reserved fallback
 /// voice actually voiced, plus the roles those chunks belong to, so the substitution a run made
 /// stays visible after the work tree is gone. The record also carries the sentences the screen
 /// shows for the stage and for a failure, so the words live with their facts and no reader
@@ -134,9 +136,7 @@ public sealed record ConversionStatus(
     int TotalChunks,
     int CompletedParts,
     int TotalParts,
-    int RequestedConcurrency,
-    int EffectiveConcurrency,
-    bool ConcurrencyCapped,
+    SynthesisGroupWidths Widths,
     ConversionFailure? Failure,
     int FallbackChunks,
     IReadOnlyList<string> FallbackRoles)
@@ -229,12 +229,7 @@ public sealed record ConversionStatus(
                 return label + ".";
             string text = $"{label}: {CompletedChunks} of {TotalChunks} chunks committed.";
             if (Stage == ConversionStage.Synthesis)
-            {
-                text += $" {EffectiveConcurrency} synthesis request(s) in parallel";
-                text += ConcurrencyCapped
-                    ? $" (configured {RequestedConcurrency}, capped at {EffectiveConcurrency})."
-                    : ".";
-            }
+                text += $" up to {Widths.Total} requests in parallel (online {Widths.Online}, CPU {Widths.Cpu}, GPU {Widths.Gpu}).";
             if (TotalParts > 0)
                 text += $" {CompletedParts} of {TotalParts} chapter parts committed.";
             return text;

@@ -18,7 +18,7 @@ using Xunit;
 namespace StoneText.App.Tests.Fixtures;
 
 /// <summary>The Edge identity every scripted provider reports, so a test's scheduling
-/// assertions keep the real chunk limit and a lane width the test controls.</summary>
+/// assertions keep the real chunk limit and a request width the test controls.</summary>
 internal static class ScriptedProviderDescriptions
 {
     /// <summary>The Edge runtime revision every scripted Edge description reports.</summary>
@@ -39,7 +39,7 @@ internal static class ScriptedProviderDescriptions
         FailureMayBeRetried: false, MayServeAsFallback: true, RequiresFallbackVoices: false);
 
     /// <summary>The scripted Edge description: the real identity, with a fixture width of two
-    /// lanes that a scheduling test can pin or override instead of the provider's configuration.</summary>
+    /// requests that a scheduling test can pin or override instead of the provider's configuration.</summary>
     public static TtsProviderDescription Edge => new(
         EdgeProvider.ProviderId,
         OnlineRequired: true,
@@ -53,10 +53,33 @@ internal static class ScriptedProviderDescriptions
         AvailabilityReason: null,
         Policy: EdgePolicy);
 
-    /// <summary>The Edge description with the given usable concurrency, so a test can pin the lane
-    /// width its scenario depends on instead of the provider's own maximum.</summary>
+    /// <summary>The Edge description with the given usable concurrency, so a test can pin the
+    /// request width its scenario depends on instead of the provider's own maximum.</summary>
     public static TtsProviderDescription EdgeWithConcurrency(int usableConcurrency) =>
         Edge with { UsableConcurrency = usableConcurrency };
+
+    /// <summary>A local CPU provider description with a distinct id and a test-chosen request width.</summary>
+    public static TtsProviderDescription Local(string providerId, int usableConcurrency = 1) =>
+        Wav with
+        {
+            ProviderId = providerId,
+            UsableConcurrency = usableConcurrency,
+            Policy = TtsProviderPolicy.None,
+        };
+
+    /// <summary>A local CUDA provider description with a distinct id and a test-chosen request width.</summary>
+    public static TtsProviderDescription Cuda(string providerId, int usableConcurrency = 1) =>
+        Local(providerId, usableConcurrency) with { Device = SynthesisGroups.CudaDevice };
+
+    /// <summary>An online provider description with a distinct id and a test-chosen request width.</summary>
+    public static TtsProviderDescription Online(string providerId, int usableConcurrency = 1) =>
+        Edge with
+        {
+            ProviderId = providerId,
+            Device = null,
+            UsableConcurrency = usableConcurrency,
+            Policy = TtsProviderPolicy.None,
+        };
 
     /// <summary>The second wired provider: an offline provider that writes PCM WAV, so a test can
     /// prove the pipeline follows the container its provider declares rather than the MP3 one.</summary>
@@ -157,13 +180,15 @@ internal sealed class FailingCatalogProvider : ITtsProvider
 internal sealed class ScriptedProvider(
     TtsCatalogResult catalog,
     Func<TtsSynthesisRequest, TtsSynthesisSettings, CancellationToken, TtsSynthesisResult> synthesize,
-    TtsProviderDescription? description = null) : ITtsProvider
+    TtsProviderDescription? description = null,
+    Action? released = null) : ITtsProvider
 {
     private readonly List<TtsSynthesisRequest> _requests = [];
 
     private int _catalogCalls;
     private int _inFlight;
     private int _maxInFlight;
+    private int _releaseCount;
 
     public IReadOnlyList<TtsSynthesisRequest> Requests
     {
@@ -176,6 +201,9 @@ internal sealed class ScriptedProvider(
 
     public int MaxInFlight => Volatile.Read(ref _maxInFlight);
 
+    /// <summary>How often the run released this provider's resident workers.</summary>
+    public int ReleaseCount => Volatile.Read(ref _releaseCount);
+
     /// <summary>How often the catalog was read; an offline resume proves this stays zero.</summary>
     public int CatalogCalls => Volatile.Read(ref _catalogCalls);
 
@@ -185,6 +213,12 @@ internal sealed class ScriptedProvider(
     {
         Interlocked.Increment(ref _catalogCalls);
         return catalog;
+    }
+
+    public void ReleaseWorkers()
+    {
+        Interlocked.Increment(ref _releaseCount);
+        released?.Invoke();
     }
 
     public TtsSynthesisResult Synthesize(TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)

@@ -148,20 +148,28 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// The synthesis identity a resumed run must hold, rebuilt from the frozen snapshot. Each
-    /// section keeps its own provider's current usable concurrency, because capacity is scheduling
-    /// only and a resume may use a different width than the first attempt; the requested width
-    /// stands in for a provider the registry no longer holds.
+    /// section keeps its own provider's current usable concurrency and dispatch group, because
+    /// both are scheduling only and a resume may use different widths or a different group than
+    /// the first attempt; the requested width stands in for a provider the registry no longer
+    /// holds, and the frozen device mode decides its group.
     /// </summary>
     private SynthesisIdentity SnapshotIdentity(ConversionSnapshot snapshot) =>
         new(
-            [.. snapshot.Synthesis.Providers.Select(section => new SynthesisProviderIdentity(
-                section.ProviderId,
-                section.ChunkLimitCharacters,
-                section.NativeFormat,
-                section.Device,
-                section.PackageRevision,
-                section.RuntimeRevision,
-                _providers.Description(section.ProviderId)?.UsableConcurrency ?? _requestedConcurrency))]);
+            [.. snapshot.Synthesis.Providers.Select(section =>
+            {
+                TtsProviderDescription? description = _providers.Description(section.ProviderId);
+                return new SynthesisProviderIdentity(
+                    section.ProviderId,
+                    section.ChunkLimitCharacters,
+                    section.NativeFormat,
+                    section.Device,
+                    section.PackageRevision,
+                    section.RuntimeRevision,
+                    description?.UsableConcurrency ?? _requestedConcurrency,
+                    description is not null
+                        ? SynthesisGroups.Of(description)
+                        : SynthesisGroups.OfDevice(section.Device));
+            })]);
 
     private static SynthesisChunk[] SnapshotChunks(ConversionSnapshot snapshot) =>
         snapshot.Chunks

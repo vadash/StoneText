@@ -6,12 +6,13 @@ namespace StoneText.App.Conversion;
 /// <summary>
 /// One participating provider's frozen synthesis identity: the provider id, the chunk limit it
 /// reported, the native format it writes, the device mode and the catalog package revision and
-/// worker runtime revision the audio was made with, plus how many requests that provider runs at
-/// once. The device mode and the runtime revision together name the provider's runtime variant, so
-/// a book whose sections were captured on different variants never compares equal. A book may use
-/// several providers, so the identity holds one of these per provider that will actually
-/// synthesize, never one book-wide profile. The usable concurrency is scheduling only, so it never
-/// takes part in the audio identity comparison.
+/// worker runtime revision the audio was made with, how many requests that provider runs at once,
+/// and the dispatch group it belongs to. The device mode and the runtime revision together name
+/// the provider's runtime variant, so a book whose sections were captured on different variants
+/// never compares equal. A book may use several providers, so the identity holds one of these per
+/// provider that will actually synthesize, never one book-wide profile. The usable concurrency
+/// and the dispatch group are scheduling only, so they never take part in the audio identity
+/// comparison.
 /// </summary>
 internal sealed record SynthesisProviderIdentity(
     string ProviderId,
@@ -20,13 +21,8 @@ internal sealed record SynthesisProviderIdentity(
     string? Device,
     string PackageRevision,
     string RuntimeRevision,
-    int UsableConcurrency);
-
-/// <summary>
-/// One synthesis lane: a participating provider and the number of requests that provider runs at
-/// once, never below one so a lane that claims no width still advances the stream.
-/// </summary>
-internal sealed record SynthesisLane(string ProviderId, int Width);
+    int UsableConcurrency,
+    SynthesisGroup Group);
 
 /// <summary>
 /// The synthesis identity frozen with the checkpoint: one section per participating provider. A
@@ -45,9 +41,9 @@ internal sealed record SynthesisIdentity(IReadOnlyList<SynthesisProviderIdentity
     /// device mode and runtime revision of each section are the ones that provider reports, so they
     /// name its runtime variant, and an absent runtime contributes "unpublished" through the
     /// description rather than a guessed value. Each section keeps the width its own provider
-    /// reports, so one provider's ceiling never narrows another provider's lane. A participating
-    /// provider the registry does not hold stops the capture, because its section could only be
-    /// invented.
+    /// reports, so one provider's ceiling never narrows another provider's batch, and the group it
+    /// dispatches in. A participating provider the registry does not hold stops the capture,
+    /// because its section could only be invented.
     /// </summary>
     public static SynthesisIdentity Capture(
         IReadOnlyDictionary<string, string> providerRevisions,
@@ -69,21 +65,27 @@ internal sealed record SynthesisIdentity(IReadOnlyList<SynthesisProviderIdentity
                 description.Device,
                 RevisionOf(providerRevisions, providerId),
                 description.RuntimeRevision,
-                description.UsableConcurrency));
+                description.UsableConcurrency,
+                SynthesisGroups.Of(description)));
         }
         return new SynthesisIdentity(sections);
     }
 
     /// <summary>
-    /// One lane per participating provider, in section order, with the width that provider reports.
-    /// Lanes never limit each other: two providers advance at the same time, each as wide as its
-    /// own provider allows.
+    /// The largest request width among each group's participating providers, so a group with no
+    /// provider reports zero and the total is the number of requests the run may have in flight.
     /// </summary>
-    public IReadOnlyList<SynthesisLane> Lanes() =>
-        [.. Providers.Select(section => new SynthesisLane(section.ProviderId, Math.Max(1, section.UsableConcurrency)))];
+    public SynthesisGroupWidths GroupWidths => new(
+        WidthOf(SynthesisGroup.Online),
+        WidthOf(SynthesisGroup.Cpu),
+        WidthOf(SynthesisGroup.Gpu));
 
-    /// <summary>The number of requests this identity may have in flight at once, the sum of the lane widths.</summary>
-    public int Width => Lanes().Sum(lane => lane.Width);
+    private int WidthOf(SynthesisGroup group) =>
+        Providers
+            .Where(section => section.Group == group)
+            .Select(section => Math.Max(1, section.UsableConcurrency))
+            .DefaultIfEmpty(0)
+            .Max();
 
     /// <summary>The participating providers' package revisions, distinct and in section order.</summary>
     public string PackageRevision => Join(Providers.Select(section => section.PackageRevision));
@@ -106,9 +108,10 @@ internal sealed record SynthesisIdentity(IReadOnlyList<SynthesisProviderIdentity
     /// <summary>
     /// The first audio-affecting field that differs, with both values, or null when every
     /// participating section matches. The receiver is the current identity and the argument is the
-    /// frozen one, so the reported values read "was frozen, now current". Usable concurrency is
-    /// scheduling only, so a reopened conversion may change its request count, or the width a
-    /// provider allows, without changing the bytes it commits.
+    /// frozen one, so the reported values read "was frozen, now current". Usable concurrency and
+    /// the dispatch group are scheduling only, so a reopened conversion may change its request
+    /// count, the width a provider allows, or the group it dispatches in, without changing the
+    /// bytes it commits.
     /// </summary>
     public (string Field, string Expected, string Actual)? AudioDifference(SynthesisIdentity frozen)
     {

@@ -259,7 +259,10 @@ public sealed partial class ConversionViewModelTests
 
         Assert.True(model.IsConverting);
         Assert.True(model.IsBookLocked);
-        Assert.Contains("synthesis request(s) in parallel", model.ConversionStageText, StringComparison.Ordinal);
+        Assert.Contains(
+            "up to 2 requests in parallel (online 1, CPU 1, GPU 0)",
+            model.ConversionStageText,
+            StringComparison.Ordinal);
         Assert.False(model.StartConversionCommand.CanExecute(null));
         Assert.True(model.CancelConversionCommand.CanExecute(null));
 
@@ -284,7 +287,7 @@ public sealed partial class ConversionViewModelTests
     }
 
     [Fact]
-    public async Task The_stage_line_names_the_capped_concurrency_while_synthesizing()
+    public async Task The_stage_line_names_the_group_widths_while_synthesizing()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("conversion-vm-capped");
         int calls = 0;
@@ -305,17 +308,13 @@ public sealed partial class ConversionViewModelTests
         await bothRequestsEntered.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         ConversionStatus status = workflow.ReadSnapshot().Conversion;
-        Assert.Equal(5, status.RequestedConcurrency);
-        // The capped width the run reports is the sum of the participating lanes: the Edge lane
-        // every speaking role synthesizes through, plus the offline lane the fixed fallback rows
-        // hold. The stage line must name that number, the configured one, and that it was capped.
-        Assert.Equal(
-            ScriptedProviderDescriptions.Edge.UsableConcurrency + ScriptedProviderDescriptions.Wav.UsableConcurrency,
-            status.EffectiveConcurrency);
-        Assert.True(status.ConcurrencyCapped);
+        // Two groups participate: the online group every speaking role synthesizes through and
+        // the CPU group the fixed fallback rows hold. The line names each group's largest width.
+        Assert.Equal(ScriptedProviderDescriptions.Edge.UsableConcurrency, status.Widths.Online);
+        Assert.Equal(ScriptedProviderDescriptions.Wav.UsableConcurrency, status.Widths.Cpu);
+        Assert.Equal(0, status.Widths.Gpu);
         Assert.Contains(
-            $"{status.EffectiveConcurrency} synthesis request(s) in parallel "
-            + $"(configured {status.RequestedConcurrency}, capped at {status.EffectiveConcurrency}).",
+            "up to 3 requests in parallel (online 2, CPU 1, GPU 0)",
             model.ConversionStageText,
             StringComparison.Ordinal);
 

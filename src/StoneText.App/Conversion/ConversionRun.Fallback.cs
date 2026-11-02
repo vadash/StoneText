@@ -111,7 +111,7 @@ internal sealed partial class ConversionRun
 
     /// <summary>
     /// Runs one provider request off the calling worker, so a provider's own blocking work never
-    /// stalls the lane that dispatched it.
+    /// stalls the batch that dispatched it.
     /// </summary>
     private Task<TtsSynthesisResult> SynthesizeAsync(VoiceReference voice, SynthesisChunk chunk, string destination)
     {
