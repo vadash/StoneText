@@ -15,5 +15,7 @@ is not. The conversion work tree, where previews lived, exists only while a book
 deleted with the conversion, so every book paid the whole cost again — preview now needs no imported
 book.
 
-Warm-up is a background pass at each provider's own lane width, paused while a conversion runs; the
-Edge share needs the network, so a smoke proof of warm-up uses the fixture worker and says so.
+Warm-up is a background pass that follows the conversion's synthesis groups, one provider at a time
+inside a group at that provider's request width, releasing its workers at the batch boundary and
+paused while a conversion runs; the Edge share needs the network, so a smoke proof of warm-up uses
+the fixture worker and says so.

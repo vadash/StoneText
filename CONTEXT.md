@@ -125,11 +125,11 @@ A catalog voice whose voice id names one design specification: the provider's ow
 _Avoid_: Generated voice name
 
 **Synthesis group**:
-One of the three resource classes a conversion's participating providers belong to: online, CPU, or GPU. Groups synthesize at the same time, while inside one group one provider's chunks run to completion before the next provider starts, and the outgoing provider's loaded models are released at that boundary.
+One of the three resource classes a conversion's participating providers belong to: online, CPU, or GPU. Groups run concurrently, while inside one group one provider's batch runs to completion before the next provider starts, and the outgoing provider's resident workers are released at that boundary.
 _Avoid_: Pool, queue
 
-**Synthesis lane**:
-The stream of synthesis requests one synthesis group issues, as wide as the configured request width of the provider currently using it and never wider than that provider can serve.
+**Synthesis batch**:
+One provider's chunks drained as a unit inside its synthesis group, ordered by that provider's lowest chunk index at that provider's request width. When a batch ends, the outgoing provider's resident workers are released before the next batch starts.
 _Avoid_: Worker pool
 
 **Request width**:
@@ -195,7 +195,7 @@ Terms the design already fixes for surfaces the app does not ship yet. They are 
 The derived area under the data root that holds one recording of the fixed preview sentence per catalog voice, keyed by provider, voice, catalog package revision, worker runtime revision, device mode, and the sentence. A hit plays without synthesis; a miss synthesizes on demand. An entry is a hit only when its recording is complete; an incomplete or undecodable recording is discarded and regenerated on the next request. A hit plays while the book is locked; a miss is refused while a conversion is unfinished. It is rebuildable speech, not user data and not conversion work, and needs no imported book.
 
 **Preview warm-up**:
-The background pass that fills the preview cache for every catalog voice missing from it, after a catalog refresh and when the casting screen opens, at each provider's own lane width, paused while a conversion runs. Only a provider whose latest catalog read succeeded is warmed; a provider whose synthesis fails stops for that pass after the first failure and is named once, keeping whatever landed; a user preview goes ahead of warm-up.
+The background pass that fills the preview cache for every catalog voice missing from it, after a catalog refresh and when the casting screen opens, follows the same synthesis groups: one provider at a time inside a group, at that provider's request width, releasing its workers at the batch boundary, and paused while a conversion runs. Only a provider whose latest catalog read succeeded is warmed; a provider whose synthesis fails stops for that pass after the first failure and is named once, keeping whatever landed; a user preview goes ahead of warm-up.
 _Avoid_: Pre-generation, prefetch
 
 **Custom voice**:

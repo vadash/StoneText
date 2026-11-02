@@ -9,12 +9,14 @@ namespace StoneText.App.Previews;
 /// work on derived data: nothing here is book text, nothing touches a conversion's work tree, and
 /// a cache that is deleted or partly filled simply costs another pass.
 /// <para>
-/// A pass runs each provider on its own lane at that provider's usable concurrency, and each item
-/// yields to a user preview before it starts, re-checks the cache because the user may have filled
-/// it, and pauses while a conversion is in flight. A provider stops at its first non-cancellation
-/// synthesis failure, is named once, and keeps what already landed, while the other providers
-/// finish; cancellation is silent. Starting while a pass runs remembers the newest request and
-/// runs it after the current pass, because an in-flight synthesis is never cancelled.
+/// A pass runs the synthesis groups beside each other, and inside a group one provider's batch at
+/// a time at that provider's usable concurrency, releasing the outgoing provider's resident
+/// workers at the batch boundary. Each item yields to a user preview before it starts, re-checks
+/// the cache because the user may have filled it, and pauses while a conversion is in flight. A
+/// provider stops at its first non-cancellation synthesis failure, is named once, and keeps what
+/// already landed, while the other groups finish; cancellation is silent. Starting while a pass
+/// runs remembers the newest request and runs it after the current pass, because an in-flight
+/// synthesis is never cancelled.
 /// </para>
 /// </summary>
 internal sealed class PreviewWarmup(
@@ -224,35 +226,74 @@ internal sealed class PreviewWarmup(
     }
 
     /// <summary>
-    /// One pass: every provider lane runs beside the others, and each lane pulls its own items
-    /// through the shared item rule. When a lane stops on a failure the other lanes keep going.
+    /// One pass: providers are partitioned into synthesis groups by what each description declares,
+    /// with a provider the registry cannot describe in the CPU group, and every non-empty group runs
+    /// beside the others. Inside a group the providers run one batch at a time in first-item order,
+    /// which is the order of each provider's lowest item index. When a group stops on a failure the
+    /// other groups keep going.
     /// </summary>
     private async Task RunPassAsync(WarmupRequest request, CancellationToken cancellation)
     {
         if (request.Items.Count == 0)
             return;
         var order = new List<string>();
-        var lanes = new Dictionary<string, List<PreviewVoice>>(StringComparer.Ordinal);
+        var batches = new Dictionary<string, List<PreviewVoice>>(StringComparer.Ordinal);
         foreach (PreviewVoice voice in request.Items)
         {
             string providerId = voice.Voice.Provider;
-            if (!lanes.TryGetValue(providerId, out List<PreviewVoice>? lane))
+            if (!batches.TryGetValue(providerId, out List<PreviewVoice>? batch))
             {
-                lane = [];
-                lanes.Add(providerId, lane);
+                batch = [];
+                batches.Add(providerId, batch);
                 order.Add(providerId);
             }
-            lane.Add(voice);
+            batch.Add(voice);
         }
-        await Task.WhenAll(order.Select(providerId => RunLaneAsync(
-            providerId, lanes[providerId], LaneWidth(providerId), cancellation))).ConfigureAwait(false);
+        var groups = new Dictionary<SynthesisGroup, List<string>>();
+        foreach (string providerId in order)
+        {
+            SynthesisGroup group = providers.Description(providerId) is { } description
+                ? SynthesisGroups.Of(description)
+                : SynthesisGroup.Cpu;
+            if (!groups.TryGetValue(group, out List<string>? members))
+            {
+                members = [];
+                groups.Add(group, members);
+            }
+            members.Add(providerId);
+        }
+        await Task.WhenAll(groups.Values.Select(members => RunGroupAsync(members, batches, cancellation)))
+            .ConfigureAwait(false);
     }
 
     /// <summary>
-    /// One provider's lane: its own queue pulled by its own workers, so a slow provider never
-    /// holds another's entries and the provider's usable concurrency is the whole width it gets.
-    /// The first failure is claimed once, names the provider once, and stops the lane's remaining
-    /// items; the entries that already landed stay.
+    /// One synthesis group's serial batches: each provider's items drain as one batch at its width,
+    /// then its resident workers are released before the next provider's first request. The release
+    /// runs even when the batch failed or the pass was cancelled, so no group leaks a loaded model.
+    /// </summary>
+    private async Task RunGroupAsync(
+        List<string> providerIds,
+        Dictionary<string, List<PreviewVoice>> batches,
+        CancellationToken cancellation)
+    {
+        foreach (string providerId in providerIds)
+        {
+            try
+            {
+                await RunLaneAsync(providerId, batches[providerId], LaneWidth(providerId), cancellation)
+                    .ConfigureAwait(false);
+            }
+            finally
+            {
+                providers.Resolve(providerId)?.ReleaseWorkers();
+            }
+        }
+    }
+
+    /// <summary>
+    /// One provider's batch: its own queue pulled by its own workers, so the provider's usable
+    /// concurrency is the whole width it gets. The first failure is claimed once, names the provider
+    /// once, and stops the batch's remaining items; the entries that already landed stay.
     /// </summary>
     private async Task RunLaneAsync(
         string providerId,
@@ -288,7 +329,7 @@ internal sealed class PreviewWarmup(
     /// <summary>
     /// The shared item rule: yield to a user preview first, skip an entry the user just filled,
     /// pause while a conversion runs, then record the sentence. A cancellation leaves through the
-    /// token; any other failure comes back as its message so the lane can stop and name it.
+    /// token; any other failure comes back as its message so the batch can stop and name it.
     /// </summary>
     private async Task<string?> RunItemAsync(PreviewVoice voice, CancellationToken cancellation)
     {
@@ -366,8 +407,8 @@ internal sealed class PreviewWarmup(
     }
 
     /// <summary>
-    /// A provider's lane width: the usable concurrency it reports, and at least one worker so a
-    /// provider that declares no capacity still warms serially.
+    /// A provider's request width for its batch: the usable concurrency it reports, and at least
+    /// one worker so a provider that declares no capacity still warms serially.
     /// </summary>
     private int LaneWidth(string providerId) =>
         Math.Max(1, providers.Description(providerId)?.UsableConcurrency ?? 1);
@@ -395,7 +436,7 @@ internal sealed class PreviewWarmup(
     /// <summary>One pass's work: the missing entries, in catalog order.</summary>
     private sealed record WarmupRequest(IReadOnlyList<PreviewVoice> Items);
 
-    /// <summary>One provider lane's failure claim, so exactly one worker stops and reports it.</summary>
+    /// <summary>One provider batch's failure claim, so exactly one worker stops and reports it.</summary>
     private sealed class Lane
     {
         private int _failed;
