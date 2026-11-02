@@ -19,7 +19,7 @@ public partial class MainWindow : Window
 {
     private readonly BookWorkflow _workflow;
     private readonly WindowPlacementStore _placement;
-    private readonly AppTheme _theme;
+    private AppTheme _theme;
     private readonly MainWindowViewModel _model;
     private bool _drainingConversionForClose;
     private bool _drainingAnalysisForClose;
@@ -35,7 +35,12 @@ public partial class MainWindow : Window
         RestorePlacement(state?.Placement);
         Title = $"StoneText {typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown"}";
         _workflow = workflow;
-        _model = new MainWindowViewModel(workflow, providers, action => Dispatcher.Invoke(action));
+        _model = new MainWindowViewModel(
+            workflow,
+            providers,
+            action => Dispatcher.Invoke(action),
+            _theme == AppTheme.Dark,
+            ApplyTheme);
         _model.PickEpubPath = PickEpubPath;
         _model.Casting.PropertyChanged += OnCastingPropertyChanged;
         // Every failure is a non-modal line on its owning screen; the window subscribes to none of
@@ -53,6 +58,18 @@ public partial class MainWindow : Window
             HwndSource.FromHwnd(handle)?.AddHook(OnWindowMessage);
         };
         DataContext = _model;
+    }
+
+    /// <summary>
+    /// Applies the rail toggle's choice: the palette, the app mode, and the saved state right away
+    /// so the next launch opens on it. A failed save stays silent through the placement store.
+    /// </summary>
+    private void ApplyTheme(bool isDark)
+    {
+        _theme = isDark ? AppTheme.Dark : AppTheme.Light;
+        Application.Current.ThemeMode = isDark ? ThemeMode.Dark : ThemeMode.Light;
+        ThemePalette.Apply(_theme);
+        SavePlacement();
     }
 
     /// <summary>

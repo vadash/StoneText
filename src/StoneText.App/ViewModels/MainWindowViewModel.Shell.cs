@@ -112,6 +112,30 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     public ICommand ShowConversionCommand { get; }
 
+    /// <summary>Whether the window paints the dark palette; the rail toggle flips it.</summary>
+    public bool IsDarkTheme { get; private set; }
+
+    /// <summary>The toggle's label, naming the theme one click selects.</summary>
+    public string ThemeToggleText => IsDarkTheme ? "Light" : "Dark";
+
+    /// <summary>The toggle's accessible name, naming the mode one click selects.</summary>
+    public string ThemeToggleName => IsDarkTheme ? "Switch to light mode" : "Switch to dark mode";
+
+    /// <summary>
+    /// Flips the theme and hands the new value to the view's apply callback once. The command has
+    /// no enablement gate, so the theme stays reachable while the Book lock holds.
+    /// </summary>
+    public ICommand ToggleThemeCommand { get; }
+
+    private void ToggleTheme()
+    {
+        IsDarkTheme = !IsDarkTheme;
+        Raise(nameof(IsDarkTheme));
+        Raise(nameof(ThemeToggleText));
+        Raise(nameof(ThemeToggleName));
+        _applyTheme?.Invoke(IsDarkTheme);
+    }
+
     /// <summary>
     /// Moves the rail and the content to one screen. Switching to Casting runs its open trigger,
     /// so the background warm-up starts where the user's own work begins; leaving Casting stops

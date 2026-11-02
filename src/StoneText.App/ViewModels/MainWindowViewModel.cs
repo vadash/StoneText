@@ -19,14 +19,27 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 {
     private readonly BookWorkflow _workflow;
     private readonly Action<Action> _marshal;
+    private readonly Action<bool>? _applyTheme;
     private bool _importing;
     private BookState.RunScope? _analysisRun;
 
-    public MainWindowViewModel(BookWorkflow workflow, TtsProviderRegistry providers, Action<Action> marshal)
+    /// <summary>
+    /// <paramref name="isDarkTheme"/> seeds the rail toggle and <paramref name="applyTheme"/>
+    /// receives each new value; the view owns the palette, so this type never names it.
+    /// </summary>
+    public MainWindowViewModel(
+        BookWorkflow workflow,
+        TtsProviderRegistry providers,
+        Action<Action> marshal,
+        bool isDarkTheme = true,
+        Action<bool>? applyTheme = null)
     {
         _workflow = workflow;
         _providers = providers;
         _marshal = marshal;
+        _applyTheme = applyTheme;
+        IsDarkTheme = isDarkTheme;
+        ToggleThemeCommand = new RelayCommand(ToggleTheme);
         Casting = new CastingViewModel(
             workflow,
             providers,

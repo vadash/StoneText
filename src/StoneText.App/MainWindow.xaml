@@ -29,93 +29,105 @@
                  lock Book, Review, and Casting carry a Locked mark and the reason is stated once
                  below the entries, never repeated on every entry. -->
             <Border Grid.Column="0" BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,0,1,0" Padding="6">
-                <StackPanel>
-                    <Button Style="{StaticResource RailButton}" Command="{Binding ShowBookCommand}"
-                            AutomationProperties.AutomationId="RailBook">
-                        <StackPanel>
-                            <TextBlock Text="Book">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsBookActive}" Value="True">
-                                                <Setter Property="FontWeight" Value="Bold" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <TextBlock Text="{Binding BookScreenStatus}" TextWrapping="Wrap"
-                                       AutomationProperties.AutomationId="RailBookStatus" />
-                            <TextBlock Text="Locked" FontStyle="Italic" TextWrapping="Wrap"
-                                       Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
-                                       AutomationProperties.AutomationId="RailBookLock" />
-                        </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource RailButton}" Command="{Binding ShowReviewCommand}"
-                            AutomationProperties.AutomationId="RailReview">
-                        <StackPanel>
-                            <TextBlock Text="Review">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsReviewActive}" Value="True">
-                                                <Setter Property="FontWeight" Value="Bold" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <TextBlock Text="{Binding ReviewScreenStatus}" TextWrapping="Wrap"
-                                       AutomationProperties.AutomationId="RailReviewStatus" />
-                            <TextBlock Text="Locked" FontStyle="Italic" TextWrapping="Wrap"
-                                       Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
-                                       AutomationProperties.AutomationId="RailReviewLock" />
-                        </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource RailButton}" Command="{Binding ShowCastingCommand}"
-                            AutomationProperties.AutomationId="RailCasting">
-                        <StackPanel>
-                            <TextBlock Text="Casting">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsCastingActive}" Value="True">
-                                                <Setter Property="FontWeight" Value="Bold" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <TextBlock Text="{Binding CastingScreenStatus}" TextWrapping="Wrap"
-                                       AutomationProperties.AutomationId="RailCastingStatus" />
-                            <TextBlock Text="Locked" FontStyle="Italic" TextWrapping="Wrap"
-                                       Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
-                                       AutomationProperties.AutomationId="RailCastingLock" />
-                        </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource RailButton}" Command="{Binding ShowConversionCommand}"
-                            AutomationProperties.AutomationId="RailConversion">
-                        <StackPanel>
-                            <TextBlock Text="Conversion">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding IsConversionActive}" Value="True">
-                                                <Setter Property="FontWeight" Value="Bold" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <TextBlock Text="{Binding ConversionScreenStatus}" TextWrapping="Wrap"
-                                       AutomationProperties.AutomationId="RailConversionStatus" />
-                        </StackPanel>
-                    </Button>
-                    <TextBlock Text="{Binding BookLockReason}" TextWrapping="Wrap" FontWeight="SemiBold"
-                               Margin="2,8,2,0"
-                               Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
-                               AutomationProperties.AutomationId="RailLockReason" />
-                </StackPanel>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0">
+                        <Button Style="{StaticResource RailButton}" Command="{Binding ShowBookCommand}"
+                                AutomationProperties.AutomationId="RailBook">
+                            <StackPanel>
+                                <TextBlock Text="Book">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsBookActive}" Value="True">
+                                                    <Setter Property="FontWeight" Value="Bold" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Text="{Binding BookScreenStatus}" TextWrapping="Wrap"
+                                           AutomationProperties.AutomationId="RailBookStatus" />
+                                <TextBlock Text="Locked" FontStyle="Italic" TextWrapping="Wrap"
+                                           Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
+                                           AutomationProperties.AutomationId="RailBookLock" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource RailButton}" Command="{Binding ShowReviewCommand}"
+                                AutomationProperties.AutomationId="RailReview">
+                            <StackPanel>
+                                <TextBlock Text="Review">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsReviewActive}" Value="True">
+                                                    <Setter Property="FontWeight" Value="Bold" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Text="{Binding ReviewScreenStatus}" TextWrapping="Wrap"
+                                           AutomationProperties.AutomationId="RailReviewStatus" />
+                                <TextBlock Text="Locked" FontStyle="Italic" TextWrapping="Wrap"
+                                           Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
+                                           AutomationProperties.AutomationId="RailReviewLock" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource RailButton}" Command="{Binding ShowCastingCommand}"
+                                AutomationProperties.AutomationId="RailCasting">
+                            <StackPanel>
+                                <TextBlock Text="Casting">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsCastingActive}" Value="True">
+                                                    <Setter Property="FontWeight" Value="Bold" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Text="{Binding CastingScreenStatus}" TextWrapping="Wrap"
+                                           AutomationProperties.AutomationId="RailCastingStatus" />
+                                <TextBlock Text="Locked" FontStyle="Italic" TextWrapping="Wrap"
+                                           Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
+                                           AutomationProperties.AutomationId="RailCastingLock" />
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource RailButton}" Command="{Binding ShowConversionCommand}"
+                                AutomationProperties.AutomationId="RailConversion">
+                            <StackPanel>
+                                <TextBlock Text="Conversion">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding IsConversionActive}" Value="True">
+                                                    <Setter Property="FontWeight" Value="Bold" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <TextBlock Text="{Binding ConversionScreenStatus}" TextWrapping="Wrap"
+                                           AutomationProperties.AutomationId="RailConversionStatus" />
+                            </StackPanel>
+                        </Button>
+                        <TextBlock Text="{Binding BookLockReason}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                   Margin="2,8,2,0"
+                                   Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
+                                   AutomationProperties.AutomationId="RailLockReason" />
+                    </StackPanel>
+                    <!-- The theme toggle sits apart from the four screens: it changes the palette,
+                         not the active screen, and it is the last control in the rail. -->
+                    <Button Grid.Row="1" Style="{StaticResource RailButton}" Content="{Binding ThemeToggleText}"
+                            Command="{Binding ToggleThemeCommand}"
+                            AutomationProperties.AutomationId="ThemeToggle"
+                            AutomationProperties.Name="{Binding ThemeToggleName}" />
+                </Grid>
             </Border>
             <Grid Grid.Column="1" Margin="8">
                 <!-- Book: import, the drop target's result, the replace bar, inclusion, and the
