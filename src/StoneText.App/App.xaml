@@ -6,6 +6,9 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
+                <!-- The shell's typography and surfaces. Merged first so the casting picker can
+                     build on the same vocabulary. -->
+                <ResourceDictionary Source="ShellStyles.xaml" />
                 <!-- The shared casting picker and its row chrome: the casting screen renders the
                      picker once, and its automation ids are emitted from inside the template. -->
                 <ResourceDictionary Source="CastingStyles.xaml" />

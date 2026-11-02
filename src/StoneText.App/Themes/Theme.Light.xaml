@@ -6,4 +6,14 @@
     <SolidColorBrush x:Key="ThemeDividerBrush" Color="#FFC8C8C8" />
     <SolidColorBrush x:Key="ThemeEdgeGroundBrush" Color="#FFEAF3FB" />
     <SolidColorBrush x:Key="ThemeOtherProviderGroundBrush" Color="#FFE9F5EA" />
+
+    <!-- The shell's own surfaces: the rail, the primary action, muted text, and the failure ground. -->
+    <SolidColorBrush x:Key="ThemeSurfaceBrush" Color="#FFF7F7F7" />
+    <SolidColorBrush x:Key="ThemeRailActiveBrush" Color="#FFE8E8E8" />
+    <SolidColorBrush x:Key="ThemeRailHoverBrush" Color="#FFF0F0F0" />
+    <SolidColorBrush x:Key="ThemeAccentBrush" Color="#FF0F6CBD" />
+    <SolidColorBrush x:Key="ThemeOnAccentBrush" Color="#FFFFFFFF" />
+    <SolidColorBrush x:Key="ThemeSecondaryTextBrush" Color="#FF5A5A5A" />
+    <SolidColorBrush x:Key="ThemeErrorBrush" Color="#FFC42B1C" />
+    <SolidColorBrush x:Key="ThemeErrorGroundBrush" Color="#FFFDF3F2" />
 </ResourceDictionary>
