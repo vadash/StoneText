@@ -118,17 +118,30 @@ The check that every speaking role of the book project holds a voice assignment 
 A voice one of the two fallback rows holds, given by the user or by automatic casting, so a failure of a speaking role's provider does not cost that role its voice. The rows are cast roles, not a provider: exactly two exist, one female and one male, and neither is available for ordinary assignment. A fallback row may hold only a voice from a provider that declares its voices may serve as a fallback voice; automatic casting fills the female row with a female voice and the male row with a male voice, distinct from each other when two eligible voices exist. Automatic casting fills a fallback row only when the cast's providers require fallback voices; an unneeded row stays empty and reserves nothing. A chunk that still fails after its one retry is voiced by the fallback matching the role's assigned voice; nothing else triggers fallback. The run's stage line reports how many chunks were voiced by the fallback and which roles they belong to, so the substitution is never silent.
 
 **TTS provider**:
-The synthesis system that produces speech with a voice. Edge needs the network and writes MP3; Phonon runs on this machine and writes WAV; OmniVoice runs on this machine through CUDA-only zero-shot synthesis, writes WAV, and serves chunks from one resident worker on one synthesis lane, with a chunk limit of 2,000 characters. A voice's identity includes its provider, not only its name, and a role's provider is whatever voice the user gave it — neither provider is a default.
+The synthesis system that produces speech with a voice. Edge needs the network and writes MP3; Phonon runs on this machine and writes WAV; OmniVoice runs on this machine through CUDA-only zero-shot synthesis, writes WAV, serves chunks from resident workers, and has a chunk limit of 2,000 characters. A voice's identity includes its provider, not only its name, and a role's provider is whatever voice the user gave it — neither provider is a default.
 
 **Designed voice**:
 A catalog voice whose voice id names one design specification: the provider's own instruct string that the catalog row carries. Our metadata supplies the display name, gender, and accent, and synthesis sends the design string unchanged; a display name is never parsed for gender, accent, or a design. Two designed voices with the same design string remain distinct voices.
 _Avoid_: Generated voice name
 
+**Synthesis group**:
+One of the three resource classes a conversion's participating providers belong to: online, CPU, or GPU. Groups synthesize at the same time, while inside one group one provider's chunks run to completion before the next provider starts, and the outgoing provider's loaded models are released at that boundary.
+_Avoid_: Pool, queue
+
 **Synthesis lane**:
-One participating provider's stream of synthesis requests in a conversion, with the number of requests that provider runs at once. The OmniVoice resident worker holds one model on one CUDA device, so its lane has width one and its chunks run one at a time; another provider's lane never waits behind it.
+The stream of synthesis requests one synthesis group issues, as wide as the configured request width of the provider currently using it and never wider than that provider can serve.
+_Avoid_: Worker pool
+
+**Request width**:
+The number of synthesis requests one provider runs at once: its online socket count, its GPU worker count, or the child count a CPU thread budget yields.
+_Avoid_: Concurrency, threads per child
+
+**CPU thread budget**:
+The total CPU threads CPU synthesis may use in one conversion. The automatic value is every SMT sibling of every physical core except core zero, which stays free for the UI; an override is capped there and rounded down to whole cores.
+_Avoid_: CPU concurrency, worker count
 
 **Resident worker**:
-One worker process per provider that serves many chunks over the shared JSON-lines protocol, instead of one process per chunk. It starts on the first request and keeps its loaded model between chunks; a per-request failure leaves it serving, and only a process-level protocol fault replaces it. A provider's synthesis lane sequences its requests, so the shared protocol session stays one conversation at a time.
+One worker process per provider that serves many chunks over the shared JSON-lines protocol, instead of one process per chunk. It starts on the first request and keeps its loaded model between chunks; a per-request failure leaves it serving, and only a process-level protocol fault replaces it. Each worker holds one protocol conversation at a time, so a provider runs as many workers as its request width.
 
 **Provider availability**:
 The provider's own startup declaration that it can synthesize here, with one user-visible reason when it cannot. It is the staged asset check plus, for a CUDA-only provider, one bounded `nvidia-smi --query-gpu=compute_cap` question about this machine's capability; never device enumeration or a benchmark. The Phonon CUDA variant declares a compute capability 8.0 floor, and a card below it is unavailable with the floor and the value found named. The OmniVoice provider asks the same one question but declares no capability floor: any card the probe can name is accepted, because its runtime compiles kernels for that card, so only the absence of a usable CUDA device or an unreadable answer makes it unavailable, with that reason named. The catalog refresh, cast readiness, and the casting screen read this one answer; a provider that cannot run contributes no catalog records.
