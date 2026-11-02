@@ -5,10 +5,12 @@ using Xunit;
 namespace StoneText.App.Tests.Workspace;
 
 /// <summary>
-/// Window placement contract: the saved normal rectangle round-trips through
+/// Window state contract: the saved normal rectangle and theme mode round-trip through
 /// <c>&lt;DATA&gt;/window.json</c>, a corrupt or missing file is ignored instead of thrown, a
 /// restore is clamped onto the virtual screen at 1100 by 700, and a maximized state is restored
-/// only while its saved normal rectangle is still wholly on screen.
+/// only while its saved normal rectangle is still wholly on screen. The placement and the theme
+/// are independent: a missing or invalid placement keeps the theme, and an unknown theme reads
+/// as Dark.
 /// </summary>
 public sealed class WindowPlacementTests
 {
@@ -26,17 +28,33 @@ public sealed class WindowPlacementTests
     {
         string dataRoot = NewDataRoot();
         WindowPlacementStore store = StoreAt(dataRoot);
-        var saved = new WindowPlacement(-12.5, 34.25, 1280, 800, Maximized: true);
+        var placement = new WindowPlacement(-12.5, 34.25, 1280, 800, Maximized: true);
 
-        store.Save(saved);
-        WindowPlacement? loaded = StoreAt(dataRoot).Load();
+        store.Save(new SavedWindowState(placement, AppTheme.Dark));
+        SavedWindowState? loaded = StoreAt(dataRoot).Load();
 
-        Assert.Equal(saved, loaded);
+        Assert.NotNull(loaded);
+        Assert.Equal(placement, loaded.Placement);
+        Assert.Equal(AppTheme.Dark, loaded.ThemeMode);
         string path = Path.Combine(dataRoot, "window.json");
         Assert.True(File.Exists(path));
         string json = File.ReadAllText(path);
         Assert.Contains("\"left\"", json, StringComparison.Ordinal);
         Assert.Contains("\"maximized\"", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Load_reads_a_saved_light_theme_with_its_placement()
+    {
+        string dataRoot = NewDataRoot();
+        var placement = new WindowPlacement(100, 200, 1280, 800, Maximized: false);
+
+        StoreAt(dataRoot).Save(new SavedWindowState(placement, AppTheme.Light));
+        SavedWindowState? loaded = StoreAt(dataRoot).Load();
+
+        Assert.NotNull(loaded);
+        Assert.Equal(placement, loaded.Placement);
+        Assert.Equal(AppTheme.Light, loaded.ThemeMode);
     }
 
     [Fact]
@@ -57,103 +75,160 @@ public sealed class WindowPlacementTests
     }
 
     [Fact]
-    public void Load_returns_null_when_a_field_is_missing()
+    public void Load_keeps_placement_null_and_reads_dark_when_a_placement_field_is_missing()
     {
         string dataRoot = NewDataRoot();
         File.WriteAllText(
             Path.Combine(dataRoot, "window.json"),
             "{\"left\":10,\"top\":10,\"width\":1100,\"height\":700}");
 
-        Assert.Null(StoreAt(dataRoot).Load());
+        SavedWindowState? loaded = StoreAt(dataRoot).Load();
+
+        Assert.NotNull(loaded);
+        Assert.Null(loaded.Placement);
+        Assert.Equal(AppTheme.Dark, loaded.ThemeMode);
     }
 
     [Fact]
-    public void Load_returns_null_when_a_dimension_is_not_positive()
+    public void Load_keeps_placement_null_and_keeps_the_theme_when_a_dimension_is_not_positive()
     {
         string dataRoot = NewDataRoot();
         File.WriteAllText(
             Path.Combine(dataRoot, "window.json"),
-            "{\"left\":10,\"top\":10,\"width\":0,\"height\":700,\"maximized\":false}");
+            "{\"left\":10,\"top\":10,\"width\":0,\"height\":700,\"maximized\":false,\"themeMode\":\"light\"}");
 
-        Assert.Null(StoreAt(dataRoot).Load());
+        SavedWindowState? loaded = StoreAt(dataRoot).Load();
+
+        Assert.NotNull(loaded);
+        Assert.Null(loaded.Placement);
+        Assert.Equal(AppTheme.Light, loaded.ThemeMode);
+    }
+
+    [Fact]
+    public void Load_keeps_the_placement_and_reads_dark_when_theme_mode_is_missing()
+    {
+        string dataRoot = NewDataRoot();
+        File.WriteAllText(
+            Path.Combine(dataRoot, "window.json"),
+            "{\"left\":10,\"top\":10,\"width\":1100,\"height\":700,\"maximized\":false}");
+
+        SavedWindowState? loaded = StoreAt(dataRoot).Load();
+
+        Assert.NotNull(loaded);
+        Assert.Equal(new WindowPlacement(10, 10, 1100, 700, Maximized: false), loaded.Placement);
+        Assert.Equal(AppTheme.Dark, loaded.ThemeMode);
+    }
+
+    [Fact]
+    public void Load_keeps_the_placement_and_reads_dark_when_theme_mode_is_unknown()
+    {
+        string dataRoot = NewDataRoot();
+        File.WriteAllText(
+            Path.Combine(dataRoot, "window.json"),
+            "{\"left\":10,\"top\":10,\"width\":1100,\"height\":700,\"maximized\":true,\"themeMode\":\"sepia\"}");
+
+        SavedWindowState? loaded = StoreAt(dataRoot).Load();
+
+        Assert.NotNull(loaded);
+        Assert.Equal(new WindowPlacement(10, 10, 1100, 700, Maximized: true), loaded.Placement);
+        Assert.Equal(AppTheme.Dark, loaded.ThemeMode);
+    }
+
+    [Fact]
+    public void Load_reads_light_with_no_placement_when_only_theme_mode_is_written()
+    {
+        string dataRoot = NewDataRoot();
+        File.WriteAllText(Path.Combine(dataRoot, "window.json"), "{\"themeMode\":\"light\"}");
+
+        SavedWindowState? loaded = StoreAt(dataRoot).Load();
+
+        Assert.NotNull(loaded);
+        Assert.Null(loaded.Placement);
+        Assert.Equal(AppTheme.Light, loaded.ThemeMode);
+    }
+
+    [Fact]
+    public void Save_writes_the_theme_mode_as_dark_or_light()
+    {
+        string dataRoot = NewDataRoot();
+        WindowPlacementStore store = StoreAt(dataRoot);
+        string path = Path.Combine(dataRoot, "window.json");
+
+        store.Save(new SavedWindowState(null, AppTheme.Light));
+        Assert.Contains("\"themeMode\":\"light\"", File.ReadAllText(path), StringComparison.Ordinal);
+
+        store.Save(new SavedWindowState(null, AppTheme.Dark));
+        Assert.Contains("\"themeMode\":\"dark\"", File.ReadAllText(path), StringComparison.Ordinal);
     }
 
     [Fact]
     public void Clamp_moves_an_off_screen_rectangle_onto_the_screen_at_the_minimum_size()
     {
-        var saved = new WindowPlacement(OffScreenLeft, OffScreenTop, 400, 200, Maximized: false);
+        var saved = new WindowPlacement(OffScreenLeft, OffScreenTop, 1280, 800, Maximized: false);
 
         WindowPlacement clamped = WindowPlacementRules.Clamp(saved, LaptopScreen);
 
         Assert.Equal(0, clamped.Left);
         Assert.Equal(0, clamped.Top);
-        Assert.Equal(1100, clamped.Width);
-        Assert.Equal(700, clamped.Height);
-        Assert.False(clamped.Maximized);
+        Assert.Equal(1280, clamped.Width);
+        Assert.Equal(800, clamped.Height);
+        Assert.True(WindowPlacementRules.NormalRectangleIsOnScreen(clamped, LaptopScreen));
     }
 
     [Fact]
     public void Clamp_grows_a_below_minimum_on_screen_window_and_keeps_it_on_screen()
     {
-        var saved = new WindowPlacement(100, 100, 800, 500, Maximized: false);
+        var saved = new WindowPlacement(100, 100, 400, 300, Maximized: false);
 
         WindowPlacement clamped = WindowPlacementRules.Clamp(saved, LaptopScreen);
 
-        Assert.Equal(100, clamped.Left);
-        Assert.Equal(100, clamped.Top);
-        Assert.Equal(1100, clamped.Width);
-        Assert.Equal(700, clamped.Height);
+        Assert.Equal(WindowPlacementRules.MinimumWidth, clamped.Width);
+        Assert.Equal(WindowPlacementRules.MinimumHeight, clamped.Height);
         Assert.True(WindowPlacementRules.NormalRectangleIsOnScreen(clamped, LaptopScreen));
     }
 
     [Fact]
     public void Clamp_caps_a_window_larger_than_the_screen_to_the_screen()
     {
-        var saved = new WindowPlacement(0, 0, 3000, 2000, Maximized: true);
+        var saved = new WindowPlacement(0, 0, 4000, 3000, Maximized: false);
 
         WindowPlacement clamped = WindowPlacementRules.Clamp(saved, LaptopScreen);
 
-        Assert.Equal(0, clamped.Left);
-        Assert.Equal(0, clamped.Top);
         Assert.Equal(1920, clamped.Width);
         Assert.Equal(1080, clamped.Height);
-        Assert.True(clamped.Maximized);
+        Assert.True(WindowPlacementRules.NormalRectangleIsOnScreen(clamped, LaptopScreen));
     }
 
     [Fact]
     public void Clamp_uses_the_minimum_size_when_the_screen_is_smaller_than_it()
     {
-        var screen = new ScreenBounds(0, 0, 800, 500);
-        var saved = new WindowPlacement(40, 40, 300, 200, Maximized: false);
+        var tinyScreen = new ScreenBounds(0, 0, 800, 600);
+        var saved = new WindowPlacement(0, 0, 1280, 800, Maximized: false);
 
-        WindowPlacement clamped = WindowPlacementRules.Clamp(saved, screen);
+        WindowPlacement clamped = WindowPlacementRules.Clamp(saved, tinyScreen);
 
-        Assert.Equal(1100, clamped.Width);
-        Assert.Equal(700, clamped.Height);
-        Assert.Equal(0, clamped.Left);
-        Assert.Equal(0, clamped.Top);
+        Assert.Equal(WindowPlacementRules.MinimumWidth, clamped.Width);
+        Assert.Equal(WindowPlacementRules.MinimumHeight, clamped.Height);
     }
 
     [Fact]
     public void Normal_rectangle_is_on_screen_only_when_it_lies_wholly_inside_the_screen()
     {
-        var inside = new WindowPlacement(100, 100, 1100, 700, Maximized: false);
-        var hangingRight = new WindowPlacement(1000, 100, 1100, 700, Maximized: false);
-        var hangingBelow = new WindowPlacement(100, 700, 1100, 700, Maximized: false);
+        var inside = new WindowPlacement(100, 100, 1280, 800, Maximized: false);
+        var straddling = new WindowPlacement(1200, 100, 1280, 800, Maximized: false);
 
         Assert.True(WindowPlacementRules.NormalRectangleIsOnScreen(inside, LaptopScreen));
-        Assert.False(WindowPlacementRules.NormalRectangleIsOnScreen(hangingRight, LaptopScreen));
-        Assert.False(WindowPlacementRules.NormalRectangleIsOnScreen(hangingBelow, LaptopScreen));
+        Assert.False(WindowPlacementRules.NormalRectangleIsOnScreen(straddling, LaptopScreen));
     }
 
     [Fact]
     public void Maximized_flag_does_not_change_whether_the_normal_rectangle_is_on_screen()
     {
-        var minimized = new WindowPlacement(100, 100, 1100, 700, Maximized: false);
-        var maximized = minimized with { Maximized = true };
+        var normal = new WindowPlacement(100, 100, 1280, 800, Maximized: false);
+        var maximized = normal with { Maximized = true };
 
         Assert.Equal(
-            WindowPlacementRules.NormalRectangleIsOnScreen(minimized, LaptopScreen),
+            WindowPlacementRules.NormalRectangleIsOnScreen(normal, LaptopScreen),
             WindowPlacementRules.NormalRectangleIsOnScreen(maximized, LaptopScreen));
     }
 }

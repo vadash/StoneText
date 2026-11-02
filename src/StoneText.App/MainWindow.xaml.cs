@@ -19,15 +19,19 @@ public partial class MainWindow : Window
 {
     private readonly BookWorkflow _workflow;
     private readonly WindowPlacementStore _placement;
+    private readonly AppTheme _theme;
     private readonly MainWindowViewModel _model;
     private bool _drainingConversionForClose;
     private bool _drainingAnalysisForClose;
 
     public MainWindow(BookWorkflow workflow, TtsProviderRegistry providers)
     {
-        InitializeComponent();
         _placement = new WindowPlacementStore(workflow.DataRoot);
-        RestorePlacement();
+        SavedWindowState? state = _placement.Load();
+        _theme = state?.ThemeMode ?? AppTheme.Dark;
+        Application.Current.ThemeMode = _theme == AppTheme.Light ? ThemeMode.Light : ThemeMode.Dark;
+        InitializeComponent();
+        RestorePlacement(state?.Placement);
         Title = $"StoneText {typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown"}";
         _workflow = workflow;
         _model = new MainWindowViewModel(workflow, providers, action => Dispatcher.Invoke(action));
@@ -55,19 +59,18 @@ public partial class MainWindow : Window
     /// state only while that normal rectangle is still wholly on screen. With no readable saved
     /// placement the XAML's centered default stands, and a failed restore never blocks startup.
     /// </summary>
-    private void RestorePlacement()
+    private void RestorePlacement(WindowPlacement? saved)
     {
         try
         {
+            if (saved is null)
+                return;
+
             var screen = new ScreenBounds(
                 SystemParameters.VirtualScreenLeft,
                 SystemParameters.VirtualScreenTop,
                 SystemParameters.VirtualScreenWidth,
                 SystemParameters.VirtualScreenHeight);
-            WindowPlacement? saved = _placement.Load();
-            if (saved is null)
-                return;
-
             WindowPlacement placement = WindowPlacementRules.Clamp(saved, screen);
             WindowStartupLocation = WindowStartupLocation.Manual;
             Left = placement.Left;
@@ -88,9 +91,10 @@ public partial class MainWindow : Window
     {
         Rect bounds = RestoreBounds;
         bool maximized = WindowState == WindowState.Maximized;
-        _placement.Save(bounds.IsEmpty
+        WindowPlacement placement = bounds.IsEmpty
             ? new WindowPlacement(Left, Top, ActualWidth, ActualHeight, maximized)
-            : new WindowPlacement(bounds.Left, bounds.Top, bounds.Width, bounds.Height, maximized));
+            : new WindowPlacement(bounds.Left, bounds.Top, bounds.Width, bounds.Height, maximized);
+        _placement.Save(new SavedWindowState(placement, _theme));
     }
 
     /// <summary>

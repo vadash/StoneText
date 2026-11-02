@@ -1,8 +1,8 @@
-<!-- Light is pinned once at startup and never follows the Windows dark setting (ADR-0017). -->
+<!-- Dark is the startup default, and the saved mode is applied before the first render (ADR-0023). -->
 <Application x:Class="StoneText.App.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             ThemeMode="Light">
+             ThemeMode="Dark">
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>

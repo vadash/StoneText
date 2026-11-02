@@ -6,6 +6,14 @@ internal readonly record struct ScreenBounds(double Left, double Top, double Wid
 
 internal sealed record WindowPlacement(double Left, double Top, double Width, double Height, bool Maximized);
 
+internal enum AppTheme
+{
+    Dark,
+    Light,
+}
+
+internal sealed record SavedWindowState(WindowPlacement? Placement, AppTheme ThemeMode);
+
 internal static class WindowPlacementRules
 {
     public const double MinimumWidth = 1100;
@@ -48,15 +56,19 @@ internal sealed class WindowPlacementStore
 
     public WindowPlacementStore(string dataRoot) => _path = Path.Combine(dataRoot, FileName);
 
-    /// <summary>Null when the file is absent or unreadable/corrupt; a corrupt file is ignored, never thrown.</summary>
-    public WindowPlacement? Load()
+    /// <summary>
+    /// Null only when the file is absent or unreadable/corrupt; a corrupt file is ignored, never
+    /// thrown. A readable file always has a theme, and its placement is null when any placement
+    /// field is missing or invalid.
+    /// </summary>
+    public SavedWindowState? Load()
     {
         try
         {
             if (!File.Exists(_path))
                 return null;
             PlacementFile? file = JsonSerializer.Deserialize<PlacementFile>(File.ReadAllText(_path), FileFormat);
-            return file?.ToPlacement();
+            return file is null ? null : new SavedWindowState(file.ToPlacement(), file.ToTheme());
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -65,11 +77,11 @@ internal sealed class WindowPlacementStore
     }
 
     /// <summary>Atomic write to <DATA>/window.json; a write failure never escapes the close path.</summary>
-    public void Save(WindowPlacement placement)
+    public void Save(SavedWindowState state)
     {
         try
         {
-            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(PlacementFile.From(placement), FileFormat);
+            byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(PlacementFile.From(state), FileFormat);
             AtomicFile.WriteAllBytesAtomic(_path, bytes, overwrite: true);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -79,17 +91,26 @@ internal sealed class WindowPlacementStore
 
     /// <summary>
     /// The on-disk shape. Every field is nullable so an absent one is distinguishable from a
-    /// legitimate zero, and a record that cannot be read back whole is corrupt.
+    /// legitimate zero, and a placement that cannot be read back whole leaves its fields null.
     /// </summary>
     private sealed record PlacementFile(
         double? Left,
         double? Top,
         double? Width,
         double? Height,
-        bool? Maximized)
+        bool? Maximized,
+        string? ThemeMode)
     {
-        public static PlacementFile From(WindowPlacement placement) =>
-            new(placement.Left, placement.Top, placement.Width, placement.Height, placement.Maximized);
+        public static PlacementFile From(SavedWindowState state) =>
+            state.Placement is { } placement
+                ? new(
+                    placement.Left,
+                    placement.Top,
+                    placement.Width,
+                    placement.Height,
+                    placement.Maximized,
+                    ThemeText(state.ThemeMode))
+                : new(null, null, null, null, null, ThemeText(state.ThemeMode));
 
         public WindowPlacement? ToPlacement()
         {
@@ -109,5 +130,10 @@ internal sealed class WindowPlacementStore
 
             return new WindowPlacement(left, top, width, height, maximized);
         }
+
+        public AppTheme ToTheme() =>
+            string.Equals(ThemeMode, "light", StringComparison.OrdinalIgnoreCase) ? AppTheme.Light : AppTheme.Dark;
+
+        private static string ThemeText(AppTheme theme) => theme == AppTheme.Light ? "light" : "dark";
     }
 }
