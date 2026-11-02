@@ -61,7 +61,7 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 90 -WorkerFields @('
     # Real user path: click Import EPUB..., then double-click the fixture in the
     # OS file picker. UIA root-children cannot see the picker (an owned window);
     # discovery goes through Win32 and interaction through its own UIA provider.
-    $button = Wait-UiaElement -Driver $worker.Driver -Window $window -ControlType ([System.Windows.Automation.ControlType]::Button) `
+    $button = Wait-UiaElement -Driver $worker.Driver -Window $window -AutomationId 'ImportButton' `
         -Description 'the Import button in the main window'
     Invoke-UiaElement -Element $button
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'import-button-invoked' })
