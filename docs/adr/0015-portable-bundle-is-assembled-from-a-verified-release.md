@@ -13,6 +13,17 @@ folder beside the executable, created on first start; a non-empty value keeps th
 rule. The bump to 3.0.0 leaves `schema_version` at 3, because the shipped `config.json` bytes do
 not change.
 
+Two paths are the bundle's own and break the "every file is a link" rule:
+
+- `config.json` is copied, not linked. It is the one file a user edits, and a link would write that
+  edit through to the verified release, whose manifest records those bytes and whose next
+  assembly compares its totals.
+- The `data` folder ships empty. It is the installation's state: Publish never records it, and a
+  release that someone ran must not hand its library to a distributable zip.
+
+Both keep the totals comparison exact: `config.json` is one file of the same length either way, and
+an empty directory contributes no file.
+
 ## Consequences
 
 - `.work/portable` is a third work root, deleted by a default `Clear-Work.ps1` with the scratch

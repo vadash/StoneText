@@ -12,6 +12,10 @@
     where every file is a hard link into the release, so the second tree costs no copy of the bytes
     (ADR-0009 and ADR-0015). Both trees live under .work, so every link is a same-volume link.
 
+    Two paths are the bundle's own. config.json is copied rather than linked, because it is the one
+    file a user edits and a link would write that edit into the verified release. The data folder
+    ships empty, because it holds the installation's state and never the build's.
+
     The release must carry bundle-manifest.json, which Publish writes from the release's own bytes
     and verifies before it exits. This script does not re-hash those bytes; it proves that the
     release still holds exactly the files and bytes the manifest recorded, then that the portable
@@ -115,6 +119,38 @@ Invoke-Step 'clear-portable' {
 }
 Invoke-Step 'link-portable' { New-BuildHardLinkTree -Source $release -Destination $target }
 
+# config.json is the one bundle file a user edits, so a link would write that edit through to the
+# verified release: the bundle carries its own copy of the same bytes instead.
+Invoke-Step 'copy-config' {
+    $bundledConfig = Join-Path $target 'config.json'
+    $releaseConfig = Join-Path $release 'config.json'
+    if (-not (Test-Path -LiteralPath $bundledConfig -PathType Leaf)) {
+        throw "the portable bundle has no config.json: $bundledConfig"
+    }
+    Remove-Item -LiteralPath $bundledConfig -Force
+    Copy-Item -LiteralPath $releaseConfig -Destination $bundledConfig
+    $copied = Get-Item -LiteralPath $bundledConfig
+    if ($copied.LinkType -eq 'HardLink') {
+        throw "config.json is still a hard link into the release: $bundledConfig"
+    }
+    if ($copied.Length -ne (Get-Item -LiteralPath $releaseConfig).Length) {
+        throw "config.json copy differs in length from the release copy: $bundledConfig"
+    }
+}
+
+# The data folder belongs to the installation, not the build: ship it empty so the first start
+# writes into the bundle and a zip never carries the release's own runs.
+Invoke-Step 'clear-data' {
+    $dataDir = Join-Path $target 'data'
+    if (Test-Path -LiteralPath $dataDir) {
+        Remove-Item -LiteralPath $dataDir -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $dataDir | Out-Null
+    if (@(Get-ChildItem -LiteralPath $dataDir -Force).Count -ne 0) {
+        throw "the portable data folder is not empty: $dataDir"
+    }
+}
+
 $portableTree = Invoke-Step 'verify-portable' { Measure-PortableTree -Root $target }
 if ($portableTree.Files -ne $expectedFiles -or $portableTree.Bytes -ne $expectedBytes) {
     throw (('the portable bundle holds {0} files / {1} bytes, the release manifest records ' +
@@ -123,6 +159,6 @@ if ($portableTree.Files -ne $expectedFiles -or $portableTree.Bytes -ne $expected
 }
 
 Write-Host ("portable bundle: {0}" -f $target)
-Write-Host ("{0} files, {1} bytes, hard-linked from {2} in {3:N1}s: the folder copies no bytes" -f
+Write-Host ("{0} files, {1} bytes, hard-linked from {2} in {3:N1}s: the folder copies config.json only" -f
     $portableTree.Files, $portableTree.Bytes, $release, ((Get-Date) - $started).TotalSeconds)
 Write-Host 'zip the folder yourself; the archive stores one copy, so the links save disk only in place'
