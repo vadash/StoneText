@@ -24,7 +24,7 @@ Run every one from the repository root, under `pwsh` (PowerShell 7.4 or later). 
 | `build/Invoke-Checks.ps1 -Mode Verify` | self-tests, then `Invoke-Build -AppOnly`, `dotnet format --verify-no-changes`, PowerShell format and lint, the source-size gate, the fast test tier, and the line-count report | ~2 min |
 | `build/Invoke-Checks.ps1 -Mode Verify -Slow` | the same, then the slow tier | +8 test files |
 | `build/Invoke-Checks.ps1 -Mode Publish` | clears the release folder, then a self-contained `win-x64` publish, worker runtimes, FFmpeg, Phonon, bundle manifest, and re-verify every number; prints the exe path | 124–203 s warm; 19 min on this host after a release clear |
-| `build/Invoke-Portable.ps1` | check the release against its manifest totals, then hard-link it into `.work/portable/StoneText-<version>-win-x64` and prove the totals; prints the folder to zip | ~7 min for 53k files on this host |
+| `build/Invoke-Portable.ps1` | check the release against its manifest totals, then hard-link it into `.work/portable/StoneText-<version>-win-x64` and prove the totals; clears only that version folder, so an older version survives; prints the folder to zip | ~7 min for 53k files on this host |
 | `build/Invoke-Build.ps1` | download every pinned tool into `.work/cache`, then restore and build | ~3 min cold cache |
 | `build/Invoke-Build.ps1 -AppOnly` | FFmpeg and PSScriptAnalyzer only, then restore and build | seconds warm |
 | `build/Invoke-Build.ps1 -WorkerManifest` | re-derive `build/worker-manifest.json` from its pins | ~90 s |

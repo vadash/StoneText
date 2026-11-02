@@ -18,8 +18,9 @@
     tree holds exactly the same set. A re-hash would re-prove Publish's job and costs five minutes
     on this repository's disk.
 
-    It wipes .work/portable first, so a rerun rebuilds instead of merging. It never starts the
-    application and never touches the network.
+    It wipes the target version folder first, so a rerun rebuilds instead of merging, and leaves
+    another version's folder untouched. It never starts the application and never touches the
+    network.
 
     Run it from a background or hidden console so nothing steals focus. Zip the printed folder
     yourself; a zip stores one copy of the bytes, so the hard links save disk only in place.
@@ -45,6 +46,18 @@ function Measure-PortableTree {
     }
 }
 
+# A release that outgrew its manifest usually outgrew it by bytecode: a Python launch that imports
+# from the release without -B writes __pycache__ beside the vendored packages.
+function Get-BytecodeCacheCensus {
+    param([Parameter(Mandatory)] [string]$Root)
+
+    $files = @(Get-ChildItem -LiteralPath $Root -Recurse -File -Force -Filter '*.pyc')
+    [pscustomobject]@{
+        Files = $files.Count
+        Bytes = [long](($files | Measure-Object -Property Length -Sum).Sum)
+    }
+}
+
 $paths = Initialize-BuildHarness -EntryPoint 'portable'
 $repo = $paths.Repo
 
@@ -64,26 +77,48 @@ if (-not $version) {
 }
 
 $folder = 'StoneText-{0}-{1}' -f $version, [string]$publish.runtimeIdentifier
-$target = Join-Path $paths.Portable $folder
+# The clear step deletes the target recursively and the folder name comes from the manifest, so a
+# version that names a path instead of one segment is refused here rather than resolved.
+$portableRoot = [System.IO.Path]::GetFullPath($paths.Portable).TrimEnd('\')
+if ($folder -match '[\\/]') {
+    throw "the release records version '$version', which cannot name one portable folder."
+}
+$target = [System.IO.Path]::GetFullPath((Join-Path $portableRoot $folder))
+if ([System.IO.Path]::GetDirectoryName($target) -ne $portableRoot) {
+    throw "the portable target '$target' is not a direct child of $portableRoot."
+}
 # The manifest cannot record itself, so it is the one file outside the recorded totals.
 $expectedFiles = [int]$manifest.bundle.total_files + 1
 $expectedBytes = [long]$manifest.bundle.total_bytes + [long](Get-Item -LiteralPath $manifestPath).Length
 
 $releaseTree = Invoke-Step 'measure-release' { Measure-PortableTree -Root $release }
 if ($releaseTree.Files -ne $expectedFiles -or $releaseTree.Bytes -ne $expectedBytes) {
-    throw ("the release holds {0} files / {1} bytes, its manifest records {2} files / {3} bytes " +
-        'plus itself. Re-publish before assembling a portable bundle.' -f
-        $releaseTree.Files, $releaseTree.Bytes, $expectedFiles, $expectedBytes)
+    $bytecode = Get-BytecodeCacheCensus -Root $release
+    $detail = ''
+    if ($bytecode.Files -gt 0) {
+        $detail = (' It holds {0} .pyc files / {1} bytes that publish never recorded: a Python ' +
+            'launch wrote bytecode into the release. Delete its __pycache__ folders, or re-publish.') -f
+        $bytecode.Files, $bytecode.Bytes
+    }
+    throw (('the release holds {0} files / {1} bytes, its manifest records {2} files / {3} bytes ' +
+            'plus the manifest itself.{4} Re-publish before assembling a portable bundle.') -f
+        $releaseTree.Files, $releaseTree.Bytes, $expectedFiles, $expectedBytes, $detail)
 }
 
 $started = Get-Date
-Invoke-Step 'clear-portable' { Remove-BuildChildren -Root $paths.Portable }
+# Only this version is cleared: a rerun rebuilds instead of merging, and an older version folder
+# stays where its author put it.
+Invoke-Step 'clear-portable' {
+    if (Test-Path -LiteralPath $target) {
+        Remove-Item -LiteralPath $target -Recurse -Force
+    }
+}
 Invoke-Step 'link-portable' { New-BuildHardLinkTree -Source $release -Destination $target }
 
 $portableTree = Invoke-Step 'verify-portable' { Measure-PortableTree -Root $target }
 if ($portableTree.Files -ne $expectedFiles -or $portableTree.Bytes -ne $expectedBytes) {
-    throw ("the portable bundle holds {0} files / {1} bytes, the release manifest records " +
-        '{2} files / {3} bytes. The link pass dropped or added a file.' -f
+    throw (('the portable bundle holds {0} files / {1} bytes, the release manifest records ' +
+            '{2} files / {3} bytes. The link pass dropped or added a file.') -f
         $portableTree.Files, $portableTree.Bytes, $expectedFiles, $expectedBytes)
 }
 

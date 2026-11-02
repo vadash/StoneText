@@ -43,8 +43,10 @@ function Invoke-RuntimeProbe {
     Set-Content -Path $probeFile -Value $Script -Encoding UTF8
     foreach ($key in $Environment.Keys) { Set-Item -Path "env:$key" -Value $Environment[$key] }
     try {
+        # -B: the probe must not write bytecode into the tree it is measuring; a probe that ran
+        # without it turned a verified release into a release its manifest no longer describes.
         $result = Invoke-TreeProcess -FilePath (Join-Path $RuntimeDir 'python.exe') `
-            -ArgumentList @($probeFile) -DeadlineSeconds 600 `
+            -ArgumentList @('-B', $probeFile) -DeadlineSeconds 600 `
             -StdoutFile "$probeFile.out" -StderrFile "$probeFile.err"
         if ($result.ExitCode -ne 0 -or -not $result.StdOut) {
             throw "runtime probe '$ScriptName' failed (exit $($result.ExitCode)): $(Read-Log "$probeFile.err")"
