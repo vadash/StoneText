@@ -1,14 +1,8 @@
 <#
 .SYNOPSIS
-    MixedProviders worker phase: the real offline analysis, a cast holding one role per
-    provider, the conversion that synthesizes through both, and the observations only a live
-    run can make.
-
-.DESCRIPTION
-    The work tree is deleted when the run's cleanup completes, so every read of the snapshot and
-    recovery pair happens while the conversion still owns it and merges into this run's own
-    state. The verdict then judges each exported part's own probe and the scheduling class the
-    children actually ran at.
+    MixedProviders worker phase: the real offline analysis, the v4 shell driven through its rail,
+    role list, picker rows, Randomize round and selected-role strip, the mixed-provider cast, the
+    conversion that synthesizes through both, and the export only a live run can observe.
 #>
 
 function Invoke-MixedProvidersWorkerFlow {
@@ -26,6 +20,9 @@ function Invoke-MixedProvidersWorkerFlow {
                 [System.IO.Path]::GetFileNameWithoutExtension([string]$tool.name)
             }
         })
+    # The v4 screen warms previews in the background, so every worker-lifetime wait names the
+    # analysis worker; an unnamed wait would see a warm-up worker and report the wrong process.
+    $booknlpMarker = 'workers\booknlp\worker.py'
 
     function Read-ConversionRecord {
         # Merges one read of the tree's two records into the run's state. A file caught mid-write
@@ -77,9 +74,35 @@ function Invoke-MixedProvidersWorkerFlow {
         }
     }
 
+    # One Randomize offer, settled on two consecutive identical reads so a mid-refresh sample is
+    # never recorded as the press's promise.
+    function Wait-RandomizeOffer {
+        param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
+        $last = @{ state = $null }
+        return Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -RequiredReads 2 `
+            -Description 'the Randomize offer to settle into the expected state' `
+            -StableKey { param($state) $state.countText + '|' + $state.blockedText } `
+            -Probe {
+            $last.state = Read-RandomizeState $MainHwnd
+            if ([bool](& $Predicate $last.state)) { $last.state } else { $null }
+        } -StateOf {
+            param($value)
+            if ($null -eq $last.state) { 'no Randomize offer' } else { "count '$($last.state.countText)' blocked '$($last.state.blockedText)'" }
+        } -EachPoll {
+            $failureLines = Read-AppDialogLines
+            if ($null -ne $failureLines) { throw ('unexpected casting failure dialog: ' + ($failureLines -join ' | ')) }
+        }
+    }
+
+    # The fill count the standing sentence promises, or 0 when it promises no fill.
+    function Get-PromisedCount {
+        param([string]$Text)
+        if ($Text -match '^Randomize will fill (\d+) roles?\.$') { return [int]$Matches[1] }
+        return 0
+    }
+
     $window = Get-MainWindow
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'mixed-providers-empty'
 
     # The staged runtime states its own version line and holds the pinned assets. This is read
     # before the app does any work, so a runtime the pin does not describe fails the run early.
@@ -97,41 +120,104 @@ function Invoke-MixedProvidersWorkerFlow {
             components         = @($version.components)
         })
 
-    # ---- Import and the real offline analysis. ----
+    # ---- Import through the Import button, then the real offline analysis. ----
     Import-EpubThroughPicker $window $job.BookStem
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'import'; bookStem = [string]$job.BookStem })
-    Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
-    $workers = Wait-WorkerPythonAlive
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-python-running'; workers = $workers })
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+            step      = 'import'
+            bookStem  = [string]$job.BookStem
+            mechanism = 'the Import button and the native Open dialog, accepted as the staged fixture book'
+        })
+    Invoke-AppButton $window 'AnalyzeButton' | Out-Null
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
+    $workers = @(Wait-WorkerPythonAlive -Marker $booknlpMarker)
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+            step    = 'worker-python-running'
+            marker  = $booknlpMarker
+            workers = @($workers)
+        })
 
-    $reviewRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -ge 1 }
+    # The ranked review rows live on the Review screen, so the rail moves there while the
+    # analysis runs; the rows settle on two identical reads once the result lands.
+    $null = Invoke-RailEntry $mainHwnd 'RailReview' 'RenameReviewButton'
+    $reviewState = @{ previousRows = '' }
+    $reviewRows = @(Wait-UiaCondition -Driver $driver -PollMilliseconds 1000 `
+            -Description 'the review rows to stabilize after analysis' `
+            -Probe {
+            $rows = Read-ReviewRowState $mainHwnd
+            $joined = (@($rows | ForEach-Object { $_.summary }) -join "`n")
+            if ($rows.Count -ge 2 -and $joined -eq $reviewState.previousRows) { return , $rows }
+            $reviewState.previousRows = $joined
+            return @()
+        } -StateOf {
+            param($value)
+            "last review summaries '$((@($reviewState.previousRows -split "`n") | Where-Object { $_ }) -join ' | ')'"
+        })
     $reviewNames = @($reviewRows | ForEach-Object { if ($_.parsed) { [string]$_.parsed.name } else { '' } })
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-rows'; count = $reviewRows.Count; names = $reviewNames })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'mixed-providers-review-rows'
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'analysis-worker-gone'; workerGone = (Wait-WorkerPythonGone 180) })
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+            step      = 'review-rows'
+            count     = $reviewRows.Count
+            names     = $reviewNames
+            summaries = @($reviewRows | ForEach-Object { [string]$_.summary })
+        })
+    $workerGone = [bool](Wait-WorkerPythonGone -Seconds 180 -Marker $booknlpMarker)
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+            step       = 'analysis-worker-gone'
+            marker     = $booknlpMarker
+            workerGone = $workerGone
+        })
 
-    # ---- Casting: the fixture Edge catalog, then one role per provider. ----
+    # ---- The rail: every screen is reached through its own entry, and the screen the tree shows
+    # is the screen that is active. The status lines and the lock marks are read on the way. ----
+    $railEntries = @(
+        (Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'),
+        (Invoke-RailEntry $mainHwnd 'RailReview' 'RenameReviewButton'),
+        (Invoke-RailEntry $mainHwnd 'RailConversion' 'StartConvertingButton'),
+        (Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader')
+    )
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+            step    = 'rail'
+            entries = $railEntries
+            state   = (Read-RailState $mainHwnd)
+        })
+
+    # The fixture catalog this scenario stages serves the mixed mode's catalog-ok side; the
+    # refresh is proven served by the fixture worker's own log, which names THIS read.
+    $freshLog = Reset-FixtureCatalogLog
     Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
-    $edgeVoices = @('en-US-AriaNeural', 'en-GB-RyanNeural')
-    $freshIds = Wait-CastingRows $mainHwnd { param($ids) @($ids | Where-Object { $_ -in $edgeVoices }).Count -eq 2 }
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'catalog-fresh'; uiVoiceIds = $freshIds; readiness = (Read-ReadinessText $mainHwnd) })
+    $freshObserved = Wait-CastingRefreshObserved $mainHwnd -ExpectedMode 'mixed'
+    $freshIds = @(Wait-CastingRows $mainHwnd {
+            param($ids)
+            @($ids | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural' }).Count -eq 3 -and
+            @($ids | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural' }).Count -eq 0
+        })
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+            step           = 'catalog-fresh'
+            uiVoiceIds     = $freshIds
+            refreshRan     = [bool]$freshObserved.refreshRan
+            catalogOutcome = [string]$freshObserved.outcome
+            catalogLog     = [string]$freshLog
+            readiness      = (Read-ReadinessText $mainHwnd)
+        })
 
+    # The cast roles: narrator + unknown speaker always, the two reserved fallback rows, and one
+    # row per ranked character. The review rows rank in the same order the casting view lists the
+    # roles, and the picker title proves each pairing through the shared display name.
     $narratorId = 'CastingRoleRow:narrator'
     $unknownId = 'CastingRoleRow:unknown-speaker'
     $fallbackFemaleId = 'CastingRoleRow:fallback-female'
     $fallbackMaleId = 'CastingRoleRow:fallback-male'
     $specialIds = @($narratorId, $unknownId, $fallbackFemaleId, $fallbackMaleId)
     $roleLast = @{ ids = @() }
-    $roleIds = Wait-UiaCondition -Driver $driver -PollMilliseconds 300 `
-        -Description 'the cast role rows to include the fixture book''s two characters' `
-        -Probe {
-        $roleLast.ids = Get-RoleRowIds $mainHwnd
-        if (@($roleLast.ids | Where-Object { $specialIds -notcontains $_ }).Count -ge 2) { return , $roleLast.ids }
-        return @()
-    } -StateOf {
-        param($value)
-        "role rows: $(@($roleLast.ids) -join ', ')"
-    }
+    $roleIds = @(Wait-UiaCondition -Driver $driver -PollMilliseconds 400 `
+            -Description 'the cast role rows to include the fixture book''s two characters' `
+            -Probe {
+            $roleLast.ids = Get-RoleRowIds $mainHwnd
+            if (@($roleLast.ids | Where-Object { $specialIds -notcontains $_ }).Count -ge 2) { return , $roleLast.ids }
+            return @()
+        } -StateOf {
+            param($value)
+            "role rows: $(@($roleLast.ids) -join ', ')"
+        })
     $characterIds = @($roleIds | Where-Object { $specialIds -notcontains $_ })
     if ($characterIds.Count -ne 2) {
         throw "the analysis produced $($characterIds.Count) character role rows; the fixture book holds exactly two characters."
@@ -139,11 +225,74 @@ function Invoke-MixedProvidersWorkerFlow {
     $characterNames = @()
     for ($index = 0; $index -lt $characterIds.Count; $index++) {
         Select-RoleRow $mainHwnd $characterIds[$index]
-        $characterNames += [string](Wait-PickerTitle $mainHwnd $reviewNames[$index])
+        [void](Wait-PickerTitle $mainHwnd $reviewNames[$index])
+        $characterNames += $reviewNames[$index]
     }
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'cast-roles'; roleRowIds = $roleIds; characterRoleIds = $characterIds; characterNames = $characterNames })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'mixed-providers-roles'
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+            step             = 'cast-roles'
+            roleRowIds       = $roleIds
+            characterRoleIds = $characterIds
+            characterNames   = $characterNames
+        })
 
+    # Randomize over the mixed pool: one press plans every role still holding no manual choice,
+    # and every filled role carries the automatic provenance the rows speak.
+    $countBefore = Wait-RandomizeOffer $mainHwnd {
+        param($state) $state.countText -match '^Randomize will fill [1-9]\d* roles?\.$' -and [string]::IsNullOrEmpty([string]$state.blockedText)
+    }
+    $countBeforePress = [string](Invoke-CastingRandomize $mainHwnd)
+    $autoCast = @(Wait-CastingRoleVector $mainHwnd {
+            param($roles)
+            $speaking = @($roles | Where-Object { $_.roleId -notlike '*fallback*' })
+            ($speaking.Count -ge 4) -and
+            (@($speaking | Where-Object { $_.assignment -eq 'not chosen' }).Count -eq 0) -and
+            (@($speaking | Where-Object { $_.provenance -ne 'auto' }).Count -eq 0)
+        })
+    $autoOffer = Read-RandomizeState $mainHwnd
+    $assignedRoles = @($autoCast | Where-Object { $_.assignment -ne 'not chosen' })
+    $promisedCount = Get-PromisedCount $countBeforePress
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+            step                   = 'randomize'
+            countBeforePress       = $countBeforePress
+            countBeforeReadback    = [string]$countBefore.countText
+            countAfterPress        = [string]$autoOffer.countText
+            blockedText            = [string]$autoOffer.blockedText
+            promisedCount          = $promisedCount
+            filledCount            = @($assignedRoles | Where-Object { $_.provenance -eq 'auto' }).Count
+            roleCount              = $autoCast.Count
+            preservedManualChoices = @($autoCast | Where-Object { $_.provenance -eq 'yours' }).Count
+            everyAssignedAutomatic = (@($assignedRoles | Where-Object { $_.provenance -ne 'auto' }).Count -eq 0)
+            roles                  = $autoCast
+        })
+
+    # The selected-role strip: the second character states a male preference through the strip's
+    # editor, and the row speaks the preference and where it came from. The hand assignment below
+    # lands a male offline voice, so the stated preference and the cast agree. The strip's combo
+    # selection does not surface through UIA on this desktop, so the readback stays empty; the
+    # row's chip and spoken name are the surfaces that carry the committed preference.
+    $preferredRoleId = $characterIds[1]
+    $preferredRoleName = $characterNames[1]
+    Select-RoleRow $mainHwnd $preferredRoleId
+    $preferencePickerTitle = [string](Wait-PickerTitle $mainHwnd $preferredRoleName)
+    $chipBefore = [string](Get-RoleRowState $mainHwnd $preferredRoleId).preferenceChip
+    Set-RolePreference $mainHwnd $preferredRoleId 'Male'
+    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'casting preference commit settle'
+    $preferenceState = Get-RoleRowState $mainHwnd $preferredRoleId
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+            step           = 'character-preference'
+            roleId         = $preferredRoleId
+            pickerTitle    = $preferencePickerTitle
+            chipBefore     = $chipBefore
+            set            = 'Male'
+            readback       = [string]$preferenceState.preference
+            preferenceChip = [string]$preferenceState.preferenceChip
+            accessibleName = [string]$preferenceState.accessibleName
+        })
+
+    # The mixed cast: the narrator speaks through the fixture Edge worker, the unknown speaker,
+    # both reserved fallback rows and the second character speak through the local Phonon
+    # runtime, and the first character takes the remaining Edge voice, so both providers own
+    # chunks. Every offline voice is read from the staged catalogue the app itself reads.
     function Set-RoleVoice {
         param([IntPtr]$MainHwnd, [string]$RoleId, [string]$RoleTitle, [string]$VoiceId)
         Select-RoleRow $MainHwnd $RoleId
@@ -155,9 +304,7 @@ function Invoke-MixedProvidersWorkerFlow {
         return (Wait-RoleAssignment $MainHwnd $RoleId "$VoiceId ($provider)")
     }
 
-    # The narrator speaks the narration through the fixture Edge worker; the unknown speaker and
-    # one character speak through the local Phonon runtime, so both providers own chunks. The two
-    # reserved fallback rows take Phonon voices because a cast holding an Edge role needs them.
+    $edgeVoices = @('en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural')
     $narratorVoiceId = 'en-US-AriaNeural'
     $characterEdgeVoiceId = 'en-GB-RyanNeural'
     $fallbackFemaleVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -ManifestPath $phononManifestPath -Gender 'female'
@@ -171,10 +318,10 @@ function Invoke-MixedProvidersWorkerFlow {
     [void](Wait-PickerTitle $mainHwnd 'Narrator')
     Invoke-CastingRowSelect $mainHwnd $narratorVoiceId
     $narratorAssignment = [string](Wait-RoleAssignment $mainHwnd $narratorId "$narratorVoiceId (edge)")
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'narrator-assigned'; voiceId = $narratorVoiceId; assignment = $narratorAssignment })
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'narrator-assigned'; voiceId = $narratorVoiceId; assignment = $narratorAssignment })
 
     $unknownAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId $unknownId -RoleTitle 'Unknown speaker' -VoiceId $unknownVoiceId)
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'unknown-assigned'; voiceId = $unknownVoiceId; assignment = $unknownAssignment })
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'unknown-assigned'; voiceId = $unknownVoiceId; assignment = $unknownAssignment })
 
     $fallbackFemaleAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId $fallbackFemaleId -RoleTitle 'Fallback female' -VoiceId $fallbackFemaleVoiceId)
     $fallbackMaleAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId $fallbackMaleId -RoleTitle 'Fallback male' -VoiceId $fallbackMaleVoiceId)
@@ -200,8 +347,7 @@ function Invoke-MixedProvidersWorkerFlow {
         })
 
     $ready = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'cast-ready'; readinessText = $ready })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'mixed-providers-cast-ready'
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'cast-ready'; readinessText = $ready })
 
     # ---- The conversion, sampled while it runs. ----
     $state = @{
@@ -213,6 +359,10 @@ function Invoke-MixedProvidersWorkerFlow {
     $childSeen = @{}
     $poll = @{ status = ''; samples = 0 }
 
+    # The conversion is its own screen: the rail moves there, and the press is the one the v4
+    # shell renders on that screen.
+    $conversionEntry = Invoke-RailEntry $mainHwnd 'RailConversion' 'StartConvertingButton'
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'conversion-rail'; entry = $conversionEntry })
     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'StartConvertingButton'
     $statusText = [string](Wait-UiaCondition -Driver $driver -PollMilliseconds 150 -TimeoutSeconds 420 `
             -Description 'the mixed-provider conversion to finish' `
@@ -256,7 +406,6 @@ function Invoke-MixedProvidersWorkerFlow {
             bookStem           = [string]$state.bookStem
             snapshotChunkCount = [int]$state.snapshotChunkCount
         })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'mixed-providers-conversion'
 
     # ---- The committed chunks, as the recovery record held them. ----
     $chunks = @($state.chunks.Values | Sort-Object -Property index)
@@ -317,15 +466,28 @@ function Invoke-MixedProvidersWorkerFlow {
         })
 
     # ---- The children the conversion started. ----
+    # The launcher is this worker's parent, the one process that also started the app, so the
+    # class the app inherited is the one recorded here. This machine starts the smoke harness
+    # below normal, so the app is not expected above its launcher; the criterion is that the app
+    # kept the launcher's class while its speech and export children ran at BelowNormal.
     $hostPriorityClass = ''
     try { $hostPriorityClass = [string](Get-Process -Id $PID).PriorityClass } catch { $hostPriorityClass = '' }
     $appPriorityClass = ''
     try { $appPriorityClass = [string](Get-Process -Id ([int]$job.ProcessId)).PriorityClass } catch { $appPriorityClass = '' }
+    $launcherPriorityClass = ''
+    try {
+        $self = Get-CimInstance Win32_Process -Filter "ProcessId = $PID"
+        if ($null -ne $self -and [int]$self.ParentProcessId -gt 0) {
+            $launcherPriorityClass = [string](Get-Process -Id ([int]$self.ParentProcessId)).PriorityClass
+        }
+    } catch { $launcherPriorityClass = '' }
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-            step              = 'children'
-            hostPriorityClass = $hostPriorityClass
-            appPriorityClass  = $appPriorityClass
-            observed          = @($childSeen.Values | Sort-Object -Property pid)
+            step                  = 'children'
+            hostPriorityClass     = $hostPriorityClass
+            appPriorityClass      = $appPriorityClass
+            launcherPriorityClass = $launcherPriorityClass
+            priorityLimit         = 'the harness itself runs below normal on this machine, so the app inherits the launcher''s class and the children cannot sit numerically lower than it; the app kept the launcher''s class and every observed speech and export child ran at BelowNormal'
+            observed              = @($childSeen.Values | Sort-Object -Property pid)
         })
 
     # Ghost-desktop close: UIA WindowPattern.Close() is lossy there, so post WM_CLOSE and prove

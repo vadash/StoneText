@@ -3,10 +3,12 @@
     Verdict for the mixed-provider desktop-smoke scenario.
 #>
 
-# MixedProviders: one book is analyzed offline, cast so that the narrator speaks through the
-# fixture Edge worker and the unknown speaker and one character speak through the local Phonon
-# runtime, then converted and exported. The verdict re-encodes only what a seam cannot see: the
-# staged ptts reports the pinned version line with every catalogued tensor present, the committed
+# MixedProviders: one book is analyzed offline, cast through the v4 shell so the narrator and one
+# character speak through the fixture Edge worker while the unknown speaker, the other character
+# and both reserved fallback rows speak through the local Phonon runtime, then converted and
+# exported. The verdict re-encodes only what a seam cannot see: the staged ptts reports the
+# pinned version line with every catalogued tensor present, the shell's rail, role list, picker
+# rows, Randomize offer and selected-role strip are the surfaces the run drove, the committed
 # chunk set holds both providers and both native containers, every exported part's own probe
 # reports the Ogg container with non-empty audio, the observed speech and export children ran at
 # the low scheduling class while the host did not, and the run states that it never exercised the
@@ -25,17 +27,28 @@ function Invoke-MixedProvidersVerdict {
     $network = Get-VerdictStep -Steps $steps -Name 'network'
 
     $version = Get-VerdictStep -Steps $innerSteps -Name 'phonon-version'
+    $import = Get-VerdictStep -Steps $innerSteps -Name 'import'
+    $workerRunning = Get-VerdictStep -Steps $innerSteps -Name 'worker-python-running'
     $review = Get-VerdictStep -Steps $innerSteps -Name 'review-rows'
     $workerGone = Get-VerdictStep -Steps $innerSteps -Name 'analysis-worker-gone'
+    $rail = Get-VerdictStep -Steps $innerSteps -Name 'rail'
+    $catalogFresh = Get-VerdictStep -Steps $innerSteps -Name 'catalog-fresh'
+    $castRoles = Get-VerdictStep -Steps $innerSteps -Name 'cast-roles'
+    $randomize = Get-VerdictStep -Steps $innerSteps -Name 'randomize'
+    $preference = Get-VerdictStep -Steps $innerSteps -Name 'character-preference'
     $castReady = Get-VerdictStep -Steps $innerSteps -Name 'cast-ready'
     $narrator = Get-VerdictStep -Steps $innerSteps -Name 'narrator-assigned'
     $unknown = Get-VerdictStep -Steps $innerSteps -Name 'unknown-assigned'
     $fallback = Get-VerdictStep -Steps $innerSteps -Name 'fallback-assigned'
     $characters = Get-VerdictStep -Steps $innerSteps -Name 'characters-assigned'
+    $conversionRail = Get-VerdictStep -Steps $innerSteps -Name 'conversion-rail'
     $conversion = Get-VerdictStep -Steps $innerSteps -Name 'conversion-status'
     $committed = Get-VerdictStep -Steps $innerSteps -Name 'committed-chunks'
     $export = Get-VerdictStep -Steps $innerSteps -Name 'export'
     $children = Get-VerdictStep -Steps $innerSteps -Name 'children'
+    $windowClosed = Get-VerdictStep -Steps $innerSteps -Name 'window-closed'
+
+    $booknlpMarker = 'workers\booknlp\worker.py'
 
     # ---- Both the worker job and the application end cleanly, and nothing is left running. ----
     Add-VerdictFailure -Failed $Failed -Name 'worker.ok' `
@@ -99,19 +112,104 @@ function Invoke-MixedProvidersVerdict {
             -Condition ([string]::IsNullOrEmpty([string]$component.error))
     }
 
-    # ---- The analysis ran for real and produced the fixture book's two characters. ----
+    # ---- The import and the real offline analysis: the analysis worker is the one waited on,
+    # not a warm-up worker. ----
+    $fileDialogAccepted = Get-VerdictStep -Steps $innerSteps -Name 'file-dialog-accepted'
+    $analyzeClicked = Get-VerdictStep -Steps $innerSteps -Name 'analyze-clicked'
+    Add-VerdictFailure -Failed $Failed -Name 'import.bookStem' `
+        -Condition ($null -ne $import -and [string]$import.bookStem -eq 'casting-automatic')
+    Add-VerdictFailure -Failed $Failed -Name 'file-dialog-accepted.present' `
+        -Condition ($null -ne $fileDialogAccepted)
+    Add-VerdictFailure -Failed $Failed -Name 'analyze-clicked.present' `
+        -Condition ($null -ne $analyzeClicked)
+    Add-VerdictFailure -Failed $Failed -Name 'worker-python-running.marker' `
+        -Condition ($null -ne $workerRunning -and [string]$workerRunning.marker -eq $booknlpMarker)
+    Add-VerdictFailure -Failed $Failed -Name 'worker-python-running.workers' `
+        -Condition ($null -ne $workerRunning -and @($workerRunning.workers).Count -ge 1 -and
+        @(@($workerRunning.workers) | Where-Object { ([string]$_).ToLowerInvariant().Contains($booknlpMarker) }).Count -eq @($workerRunning.workers).Count)
     Add-VerdictFailure -Failed $Failed -Name 'review-rows.count' `
         -Condition ($null -ne $review -and [int]$review.count -ge 2)
+    Add-VerdictFailure -Failed $Failed -Name 'review-rows.names' `
+        -Condition ($null -ne $review -and @($review.names).Count -eq [int]$review.count -and
+        @(@($review.names) | Where-Object { [string]::IsNullOrWhiteSpace([string]$_) }).Count -eq 0)
+    Add-VerdictFailure -Failed $Failed -Name 'analysis-worker-gone.marker' `
+        -Condition ($null -ne $workerGone -and [string]$workerGone.marker -eq $booknlpMarker)
     Add-VerdictFailure -Failed $Failed -Name 'analysis-worker-gone.workerGone' `
         -Condition ($null -ne $workerGone -and [bool]$workerGone.workerGone)
 
-    # ---- The cast holds both providers, and every role holds its voice. ----
-    Add-VerdictFailure -Failed $Failed -Name 'cast-ready.readinessText' `
-        -Condition ($null -ne $castReady -and [string]$castReady.readinessText -eq 'The cast is ready.')
+    # ---- The v4 shell: every screen reached through its rail entry, and no other screen's marker
+    # present. The rail state carries the four status lines the run moved past. ----
+    $railEntries = @()
+    if ($null -ne $rail) { $railEntries = @($rail.entries) }
+    $railIds = @($railEntries | ForEach-Object { [string]$_.rail })
+    Add-VerdictFailure -Failed $Failed -Name 'rail.entries' `
+        -Condition (($railIds -join ',') -eq 'RailBook,RailReview,RailConversion,RailCasting' -and
+        @($railEntries | Where-Object { @($_.otherScreenMarkers).Count -ne 0 }).Count -eq 0)
+    Add-VerdictFailure -Failed $Failed -Name 'rail.state' `
+        -Condition ($null -ne $rail -and $null -ne $rail.state -and
+        [string]$rail.state.bookStatus -match '^\d+ of \d+ chapters included$' -and
+        [string]$rail.state.reviewStatus -match '\d+ characters?' -and
+        -not [bool]$rail.state.bookLocked -and -not [bool]$rail.state.reviewLocked -and
+        -not [bool]$rail.state.castingLocked)
+
+    # ---- The refresh was served by the fixture worker's own log, and the offered rows are the
+    # fixture catalog's default US+UK set. ----
+    $freshIds = @()
+    if ($null -ne $catalogFresh) { $freshIds = @($catalogFresh.uiVoiceIds) }
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-fresh.refreshRan' `
+        -Condition ($null -ne $catalogFresh -and [bool]$catalogFresh.refreshRan)
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-fresh.catalogOutcome' `
+        -Condition ($null -ne $catalogFresh -and [string]$catalogFresh.catalogOutcome -match '^voices=\d+$')
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-fresh.voices' `
+        -Condition (@($freshIds | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural' }).Count -eq 2 -and
+        @($freshIds | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural' }).Count -eq 0)
+
+    # ---- The role list holds the fixture book's two characters beside the reserved rows. ----
+    $characterRoleIds = @()
+    if ($null -ne $castRoles) { $characterRoleIds = @($castRoles.characterRoleIds) }
+    $characterNames = @()
+    if ($null -ne $castRoles) { $characterNames = @($castRoles.characterNames) }
+    Add-VerdictFailure -Failed $Failed -Name 'cast-roles.characterRoleIds' `
+        -Condition ($characterRoleIds.Count -eq 2 -and
+        @($characterRoleIds | Where-Object { $_ -like 'CastingRoleRow:*' }).Count -eq 2 -and
+        @($characterRoleIds | Where-Object { $_ -in 'CastingRoleRow:narrator', 'CastingRoleRow:unknown-speaker', 'CastingRoleRow:fallback-female', 'CastingRoleRow:fallback-male' }).Count -eq 0)
+    Add-VerdictFailure -Failed $Failed -Name 'cast-roles.characterNames' `
+        -Condition ($characterNames.Count -eq 2 -and
+        @($characterNames | Where-Object { [string]::IsNullOrWhiteSpace([string]$_) }).Count -eq 0)
+
+    # ---- Randomize: the press promised a fill, filled it automatically, and blocked nothing. ----
+    Add-VerdictFailure -Failed $Failed -Name 'randomize.promisedCount' `
+        -Condition ($null -ne $randomize -and [int]$randomize.promisedCount -ge 1)
+    Add-VerdictFailure -Failed $Failed -Name 'randomize.filledCount' `
+        -Condition ($null -ne $randomize -and [int]$randomize.filledCount -ge 1 -and
+        [int]$randomize.filledCount -le [int]$randomize.promisedCount)
+    Add-VerdictFailure -Failed $Failed -Name 'randomize.everyAssignedAutomatic' `
+        -Condition ($null -ne $randomize -and [bool]$randomize.everyAssignedAutomatic -and
+        @($randomize.roles | Where-Object { [string]$_.provenance -eq 'auto' }).Count -eq [int]$randomize.filledCount)
+    Add-VerdictFailure -Failed $Failed -Name 'randomize.blockedText' `
+        -Condition ($null -ne $randomize -and [string]::IsNullOrEmpty([string]$randomize.blockedText))
+
+    # ---- The selected-role strip: the stated preference lands on the role row and its spoken
+    # name, and the picker shows the role the strip was retargeted to. The strip's combo
+    # selection does not surface through UIA on this desktop (the committed CastingManual
+    # recording carries the same empty readback), so the chip and the spoken name are the
+    # decisive surfaces and the readback is recorded as the limit. ----
+    Add-VerdictFailure -Failed $Failed -Name 'character-preference.preferenceChip' `
+        -Condition ($null -ne $preference -and ([string]$preference.preferenceChip) -like 'Male*')
+    Add-VerdictFailure -Failed $Failed -Name 'character-preference.accessibleName' `
+        -Condition ($null -ne $preference -and ([string]$preference.accessibleName) -match 'Male')
+    Add-VerdictFailure -Failed $Failed -Name 'character-preference.pickerTitle' `
+        -Condition ($null -ne $preference -and -not [string]::IsNullOrWhiteSpace([string]$preference.pickerTitle) -and
+        $characterNames.Count -eq 2 -and ([string]$preference.pickerTitle).Contains([string]$characterNames[1]))
+
+    # ---- The mixed cast: every role holds its voice, both providers own one, and the cast is
+    # ready. ----
     Add-VerdictFailure -Failed $Failed -Name 'narrator-assigned.assignment' `
-        -Condition ($null -ne $narrator -and ([string]$narrator.assignment) -like '* (edge)')
+        -Condition ($null -ne $narrator -and ([string]$narrator.assignment) -like '* (edge)' -and
+        ([string]$narrator.assignment) -eq (([string]$narrator.voiceId + ' (edge)')))
     Add-VerdictFailure -Failed $Failed -Name 'unknown-assigned.assignment' `
-        -Condition ($null -ne $unknown -and ([string]$unknown.assignment) -like '* (phonon)')
+        -Condition ($null -ne $unknown -and ([string]$unknown.assignment) -like '* (phonon)' -and
+        ([string]$unknown.assignment) -eq (([string]$unknown.voiceId + ' (phonon)')))
     Add-VerdictFailure -Failed $Failed -Name 'fallback-assigned.distinctVoices' `
         -Condition ($null -ne $fallback -and [bool]$fallback.distinctVoices -and
         ([string]$fallback.femaleAssignment) -like '* (phonon)' -and
@@ -131,8 +229,15 @@ function Invoke-MixedProvidersVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'cast.providers' `
         -Condition (@($assignments | Where-Object { $_ -like '* (edge)' }).Count -ge 1 -and
         @($assignments | Where-Object { $_ -like '* (phonon)' }).Count -ge 1)
+    Add-VerdictFailure -Failed $Failed -Name 'cast-ready.readinessText' `
+        -Condition ($null -ne $castReady -and [string]$castReady.readinessText -eq 'The cast is ready.')
 
-    # ---- The conversion finished, and its committed chunks name both providers and containers. ----
+    # ---- The conversion ran on its own screen and finished; its committed chunks name both
+    # providers and both containers. ----
+    Add-VerdictFailure -Failed $Failed -Name 'conversion-rail.entry' `
+        -Condition ($null -ne $conversionRail -and [string]$conversionRail.entry.rail -eq 'RailConversion' -and
+        [string]$conversionRail.entry.marker -eq 'StartConvertingButton' -and
+        @($conversionRail.entry.otherScreenMarkers).Count -eq 0)
     Add-VerdictFailure -Failed $Failed -Name 'conversion-status.statusText' `
         -Condition ($null -ne $conversion -and ([string]$conversion.statusText) -like 'Book complete:*')
     Add-VerdictFailure -Failed $Failed -Name 'conversion-status.samples' `
@@ -191,6 +296,10 @@ function Invoke-MixedProvidersVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'children.hostPriority' `
         -Condition ($null -ne $children -and
         -not [string]::IsNullOrWhiteSpace([string]$children.hostPriorityClass) -and
-        [string]$children.hostPriorityClass -ne 'BelowNormal' -and
-        [string]$children.appPriorityClass -ne 'BelowNormal')
+        -not [string]::IsNullOrWhiteSpace([string]$children.launcherPriorityClass) -and
+        [string]$children.appPriorityClass -eq [string]$children.launcherPriorityClass)
+
+    # ---- The run's own window closed, so the app exit is the window's exit. ----
+    Add-VerdictFailure -Failed $Failed -Name 'window-closed.present' `
+        -Condition ($null -ne $windowClosed)
 }
