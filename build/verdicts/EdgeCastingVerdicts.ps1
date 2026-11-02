@@ -63,16 +63,22 @@ function Invoke-EdgePreviewVerdict {
         -Condition ($null -ne $gone -and [bool]$gone.workerGone)
 }
 
-# CastingManual: the fixture-staged manual casting flow. It observes only what a seam cannot see:
-# the fixture staging, the real process tree and app exit, the modal the real WPF surface closed,
-# the UIA-disabled reserved row, the rendered readiness verdict, the screen's catalog problem
-# line that names a provider a partial refresh could not reach, and the fixture worker's own
-# catalog log across an outage and a recovery. The seams own the rest: CastRolePickerTests owns
-# the default US+UK pool, the accent filter, and the struck reserved row; CastStateTests owns
-# partial readiness, manual provenance, the reservation, and the held catalog across a failed
-# refresh; VoicePickerColumnsTests owns the modal's frozen row order, its retarget, and the
-# per-column hiding; FallbackReadinessTests owns the gendered fallback voices;
-# CastingWorkflowTests owns the refresh outage that keeps the last catalog visible.
+# CastingManual: the fixture-staged manual casting flow over the v4 shell. It observes only what
+# a seam cannot see: the fixture staging, the real process tree and app exit, the rail that moves
+# the one window between screens, the drop that is an import, the Replace bar that stands in front
+# of a book that already holds work, the rendered role vector across two Randomize rounds and a
+# manual choice, the preview cache hit/miss/stop sequence and the live region that speaks it, the
+# keyboard path through a picker column, the spoken names of the role, picker, and live-region
+# elements, the UIA-disabled reserved row, the rendered readiness verdict, the name and accent
+# filter sweeps, the screen's catalog problem line that names a provider a partial refresh could
+# not reach, and the fixture worker's own catalog log across an outage and a recovery. The seams
+# own the rest: CastRolePickerTests owns the default US+UK pool, the accent filter, the struck
+# reserved row, and the keyboard column rule; CastStateTests owns partial readiness, manual
+# provenance, the reservation, and the held catalog across a failed refresh; CastingWorkflowTests
+# owns the randomize round, its manual-choice rule, and the refresh outage that keeps the last
+# catalog visible; PreviewAuditionTests owns the hit/miss/stop and lock rules; PreviewWarmupTests
+# owns the pass's provider lanes; MainWindowViewModelTests owns the import gate and the Replace
+# staging decision.
 function Invoke-CastingManualVerdict {
     param($Evidence, $Failed)
     $steps = $Evidence.steps
@@ -82,10 +88,31 @@ function Invoke-CastingManualVerdict {
     $orphans = Get-VerdictStep -Steps $steps -Name 'orphan-workers'
     $staging = Get-VerdictStep -Steps $steps -Name 'catalog-staging'
 
+    $rail = Get-VerdictStep -Steps $workerSteps -Name 'rail'
+    $dropImport = Get-VerdictStep -Steps $workerSteps -Name 'drop-import'
+    $dropMechanism = Get-VerdictStep -Steps $workerSteps -Name 'drop-mechanism'
+    $dropRefused = Get-VerdictStep -Steps $workerSteps -Name 'drop-refused'
+    $replaceStaged = Get-VerdictStep -Steps $workerSteps -Name 'replace-staged'
+    $replaceDismissed = Get-VerdictStep -Steps $workerSteps -Name 'replace-dismissed'
+    $replaceAccepted = Get-VerdictStep -Steps $workerSteps -Name 'replace-accepted'
     $gone = Get-VerdictStep -Steps $workerSteps -Name 'worker-exited-before-casting'
-    $modal = Get-VerdictStep -Steps $workerSteps -Name 'modal-assignment'
+    $randomizeFirst = Get-VerdictStep -Steps $workerSteps -Name 'randomize-first'
+    $randomizeSecond = Get-VerdictStep -Steps $workerSteps -Name 'randomize-second'
+    $randomizeManual = Get-VerdictStep -Steps $workerSteps -Name 'randomize-preserves-manual'
+    $previewHit = Get-VerdictStep -Steps $workerSteps -Name 'preview-hit'
+    $previewMiss = Get-VerdictStep -Steps $workerSteps -Name 'preview-miss'
+    $previewStop = Get-VerdictStep -Steps $workerSteps -Name 'preview-stop'
+    $warmup = Get-VerdictStep -Steps $workerSteps -Name 'warmup'
+    $keyboard = Get-VerdictStep -Steps $workerSteps -Name 'keyboard'
+    $accessible = Get-VerdictStep -Steps $workerSteps -Name 'accessible-names'
+    $accessibleAuto = Get-VerdictStep -Steps $workerSteps -Name 'accessible-auto'
     $reservation = Get-VerdictStep -Steps $workerSteps -Name 'reservation-attempt'
+    $clean = Get-VerdictStep -Steps $workerSteps -Name 'reservation-clean-state'
     $firstReady = Get-VerdictStep -Steps $workerSteps -Name 'first-ready'
+    $ukOff = Get-VerdictStep -Steps $workerSteps -Name 'filter-uk-off'
+    $ukOn = Get-VerdictStep -Steps $workerSteps -Name 'filter-uk-on'
+    $otherOff = Get-VerdictStep -Steps $workerSteps -Name 'filter-other-off'
+    $nameFiltered = Get-VerdictStep -Steps $workerSteps -Name 'filter-name'
     $outage = Get-VerdictStep -Steps $workerSteps -Name 'catalog-outage-held'
     $restored = Get-VerdictStep -Steps $workerSteps -Name 'catalog-restored-held'
 
@@ -101,20 +128,162 @@ function Invoke-CastingManualVerdict {
         -Condition ($null -ne $staging -and [bool]$staging.fixtureWorkerPresent)
     Add-VerdictFailure -Failed $Failed -Name 'catalog-staging.modeFilePresent' `
         -Condition ($null -ne $staging -and [bool]$staging.modeFilePresent)
-
-    Add-VerdictFailure -Failed $Failed -Name 'modal-assignment.closed' `
-        -Condition ($null -ne $modal -and [bool]$modal.closed)
     Add-VerdictFailure -Failed $Failed -Name 'worker-exited-before-casting.workerGone' `
         -Condition ($null -ne $gone -and [bool]$gone.workerGone)
 
-    # The fallback row reads crossed out and its select control UIA-disabled for another role.
-    # The state that produces that rendering belongs to CastStateTests and CastRolePickerTests.
+    # The rail: every screen reached through its own entry, and the UIA tree showing only that
+    # screen's marker afterwards. All four status lines are rendered and the casting line reports
+    # the readiness gate as a word.
+    $railEntries = if ($null -ne $rail) { @($rail.entries) } else { @() }
+    Add-VerdictFailure -Failed $Failed -Name 'rail.entries' `
+        -Condition ($railEntries.Count -eq 4)
+    Add-VerdictFailure -Failed $Failed -Name 'rail.singleScreen' `
+        -Condition ($railEntries.Count -eq 4 -and @($railEntries | Where-Object { @($_.otherScreenMarkers).Count -ne 0 }).Count -eq 0)
+    Add-VerdictFailure -Failed $Failed -Name 'rail.castingMarker' `
+        -Condition ($railEntries.Count -eq 4 -and [string]$railEntries[3].marker -eq 'CastingHeader')
+    Add-VerdictFailure -Failed $Failed -Name 'rail.statusLines' `
+        -Condition ($null -ne $rail -and -not [string]::IsNullOrWhiteSpace([string]$rail.state.bookStatus) `
+            -and -not [string]::IsNullOrWhiteSpace([string]$rail.state.reviewStatus) `
+            -and @('Ready', 'Not ready') -contains [string]$rail.state.castingStatus `
+            -and -not [string]::IsNullOrWhiteSpace([string]$rail.state.conversionStatus))
+    Add-VerdictFailure -Failed $Failed -Name 'rail.noGhostLock' `
+        -Condition ($null -ne $rail -and -not [bool]$rail.state.bookLocked -and -not [bool]$rail.state.castingLocked)
+
+    # A drop with nothing in the way is an import: the Book line counts chapters, the Analyze gate
+    # opens, and no failure line stands.
+    Add-VerdictFailure -Failed $Failed -Name 'drop-import.mechanism' `
+        -Condition ($null -ne $dropImport -and [string]$dropImport.mechanism -match '^WM_DROPFILES')
+    Add-VerdictFailure -Failed $Failed -Name 'drop-import.bookStatus' `
+        -Condition ($null -ne $dropImport -and [string]$dropImport.bookStatus -match '^\d+ of \d+ chapters included$')
+    Add-VerdictFailure -Failed $Failed -Name 'drop-import.analyzeEnabled' `
+        -Condition ($null -ne $dropImport -and [bool]$dropImport.analyzeEnabled)
+    Add-VerdictFailure -Failed $Failed -Name 'drop-import.noFailureLine' `
+        -Condition ($null -ne $dropImport -and [string]::IsNullOrEmpty([string]$dropImport.failureText))
+    Add-VerdictFailure -Failed $Failed -Name 'drop-mechanism.mechanism' `
+        -Condition ($null -ne $dropMechanism -and [string]$dropMechanism.mechanism -match 'WM_DROPFILES')
+    Add-VerdictFailure -Failed $Failed -Name 'drop-mechanism.rejected' `
+        -Condition ($null -ne $dropMechanism -and -not [string]::IsNullOrWhiteSpace([string]$dropMechanism.rejected))
+
+    # A drop while the analysis runs names the gate that held and changes nothing: no Replace bar,
+    # the analysis still running, the Analyze gate still closed.
+    Add-VerdictFailure -Failed $Failed -Name 'drop-refused.namesGate' `
+        -Condition ($null -ne $dropRefused -and [string]$dropRefused.refusalText -match 'analysis')
+    Add-VerdictFailure -Failed $Failed -Name 'drop-refused.nothingChanged' `
+        -Condition ($null -ne $dropRefused -and [bool]$dropRefused.analysisRunning -and [bool]$dropRefused.analyzeStillGated `
+            -and -not [bool]$dropRefused.replaceBarPresent)
+
+    # The Replace bar stands in front of a book that holds a cast: both entries stage it, Not now
+    # clears only the bar, and Replace clears the bar with the work it replaced.
+    Add-VerdictFailure -Failed $Failed -Name 'replace-staged.namesBothBooks' `
+        -Condition ($null -ne $replaceStaged -and [bool]$replaceStaged.namesLiveBook -and [bool]$replaceStaged.namesStagedBook)
+    Add-VerdictFailure -Failed $Failed -Name 'replace-staged.castKept' `
+        -Condition ($null -ne $replaceStaged -and [bool]$replaceStaged.castUnchanged)
+    Add-VerdictFailure -Failed $Failed -Name 'replace-dismissed.barClearedOnly' `
+        -Condition ($null -ne $replaceDismissed -and [bool]$replaceDismissed.barCleared -and [bool]$replaceDismissed.castUnchanged)
+    Add-VerdictFailure -Failed $Failed -Name 'replace-accepted.workReset' `
+        -Condition ($null -ne $replaceAccepted -and [bool]$replaceAccepted.barCleared -and [bool]$replaceAccepted.characterRowsGone `
+            -and [bool]$replaceAccepted.castReset -and [bool]$replaceAccepted.analyzeEnabled)
+
+    # One press fills every role without a manual choice (provenance "auto"), and the press states
+    # what it would do before it runs. A second press opens the next round and changes the cast.
+    Add-VerdictFailure -Failed $Failed -Name 'randomize-first.everyRoleFilled' `
+        -Condition ($null -ne $randomizeFirst -and [int]$randomizeFirst.roleCount -ge 3 `
+            -and [int]$randomizeFirst.rolesFilled -eq [int]$randomizeFirst.roleCount)
+    Add-VerdictFailure -Failed $Failed -Name 'randomize-first.autoProvenance' `
+        -Condition ($null -ne $randomizeFirst -and @($randomizeFirst.provenances | Where-Object { $_ -and $_ -ne 'auto' }).Count -eq 0 `
+            -and @($randomizeFirst.provenances | Where-Object { $_ -eq 'auto' }).Count -ge 3)
+    Add-VerdictFailure -Failed $Failed -Name 'randomize-first.countText' `
+        -Condition ($null -ne $randomizeFirst -and [string]$randomizeFirst.countBeforePress -match '^Randomize will fill [1-9]\d* roles?\.$')
+    Add-VerdictFailure -Failed $Failed -Name 'randomize-second.changedCast' `
+        -Condition ($null -ne $randomizeSecond -and [bool]$randomizeSecond.castChanged -and @($randomizeSecond.changedRoles).Count -gt 0)
+
+    # A manual choice never moves: the narrator keeps the voice taken by hand, with its "yours"
+    # mark, while the press fills the roles that still hold no manual choice.
+    Add-VerdictFailure -Failed $Failed -Name 'randomize-preserves-manual.kept' `
+        -Condition ($null -ne $randomizeManual -and [bool]$randomizeManual.keptManualChoice `
+            -and [bool]$randomizeManual.manualProvenanceHeld -and [string]$randomizeManual.manualAssignment -eq 'en-US-AriaNeural (edge)')
+    Add-VerdictFailure -Failed $Failed -Name 'randomize-preserves-manual.othersMoved' `
+        -Condition ($null -ne $randomizeManual -and @($randomizeManual.otherRolesMoved).Count -gt 0)
+
+    # The warm-up pass reports its own progress while it fills the preview cache.
+    Add-VerdictFailure -Failed $Failed -Name 'warmup.progressText' `
+        -Condition ($null -ne $warmup -and [string]$warmup.progressText -match 'Preparing previews: \d+ of [1-9]\d*\.' `
+            -and [int]$warmup.total -gt 0 -and [int]$warmup.completed -ge 0)
+
+    # Preview: a miss shows Preparing and then plays, a press on the playing voice stops it, and a
+    # second press on the same voice is a hit that plays without Preparing.
+    $missLabels = if ($null -ne $previewMiss) { @($previewMiss.labels) } else { @() }
+    $missPreparingIndex = -1
+    $missStopIndex = -1
+    for ($index = 0; $index -lt $missLabels.Count; $index++) {
+        if ([string]$missLabels[$index] -eq 'Preparing' -and $missPreparingIndex -lt 0) { $missPreparingIndex = $index }
+        if ([string]$missLabels[$index] -eq 'Stop' -and $missStopIndex -lt 0) { $missStopIndex = $index }
+    }
+    Add-VerdictFailure -Failed $Failed -Name 'preview-miss.preparingThenPlay' `
+        -Condition ($null -ne $previewMiss -and [bool]$previewMiss.preparingObserved -and [bool]$previewMiss.playingObserved `
+            -and $missPreparingIndex -ge 0 -and $missStopIndex -gt $missPreparingIndex)
+    Add-VerdictFailure -Failed $Failed -Name 'preview-stop.stopped' `
+        -Condition ($null -ne $previewStop -and [string]$previewStop.playingBefore -eq 'Stop' -and [bool]$previewStop.stopped)
+    Add-VerdictFailure -Failed $Failed -Name 'preview-hit.noPreparing' `
+        -Condition ($null -ne $previewHit -and [bool]$previewHit.playingObserved -and -not [bool]$previewHit.preparingObserved)
+
+    # The keyboard path: Down moves focus inside the column, Space starts and stops the focused
+    # row's preview, and Enter takes that voice for the active role.
+    Add-VerdictFailure -Failed $Failed -Name 'keyboard.arrowMovedFocus' `
+        -Condition ($null -ne $keyboard -and -not [string]::IsNullOrWhiteSpace([string]$keyboard.focusedAfterDown) `
+            -and [string]$keyboard.focusedAfterDown -ne [string]$keyboard.focusedFirst)
+    Add-VerdictFailure -Failed $Failed -Name 'keyboard.spacePlayedAndStopped' `
+        -Condition ($null -ne $keyboard -and @($keyboard.spacePlayLabels) -contains 'Stop' `
+            -and @($keyboard.spaceStopLabels) -contains 'Play')
+    Add-VerdictFailure -Failed $Failed -Name 'keyboard.enterAssigned' `
+        -Condition ($null -ne $keyboard -and [string]$keyboard.assignmentAfterEnter -eq ('{0} (edge)' -f [string]$keyboard.focusedAfterDown))
+
+    # The names the screen speaks: a role's name carries its assignment mark and preference
+    # source, a picker row's name names its holder, and the live region carries the announcement.
+    $accessibleRoles = if ($null -ne $accessible) { @($accessible.roles) } else { @() }
+    $accessibleSpeaking = @($accessibleRoles | Where-Object { [string]$_.roleId -notlike '*fallback*' })
+    Add-VerdictFailure -Failed $Failed -Name 'accessible-names.roles' `
+        -Condition ($accessibleSpeaking.Count -ge 3 -and @($accessibleSpeaking | Where-Object { [string]$_.accessibleName -notmatch 'yours|auto' }).Count -eq 0)
+    # The automatic pass's mark was read while it owned the roles; by the end every role is a
+    # hand assignment, so its spoken "yours" is the other half of the mark.
+    $autoRoles = if ($null -ne $accessibleAuto) { @($accessibleAuto.roles) } else { @() }
+    Add-VerdictFailure -Failed $Failed -Name 'accessible-names.provenanceMarks' `
+        -Condition (@($autoRoles | Where-Object { [string]$_.accessibleName -match 'auto' }).Count -ge 1 `
+            -and @($accessibleRoles | Where-Object { [string]$_.accessibleName -match 'yours' }).Count -ge 1)
+    Add-VerdictFailure -Failed $Failed -Name 'accessible-names.preferenceSource' `
+        -Condition (@($accessibleRoles | Where-Object { [string]$_.accessibleName -match 'Female \u00b7 yours' }).Count -ge 1)
+    Add-VerdictFailure -Failed $Failed -Name 'accessible-names.holderRow' `
+        -Condition ($null -ne $accessible -and [string]$accessible.holderRow.accessibleName -match 'held by ')
+    Add-VerdictFailure -Failed $Failed -Name 'accessible-names.currentChoiceRow' `
+        -Condition ($null -ne $accessible -and [bool]$accessible.currentChoiceRow.currentChoice)
+    Add-VerdictFailure -Failed $Failed -Name 'accessible-names.liveRegion' `
+        -Condition ($null -ne $accessible -and -not [string]::IsNullOrWhiteSpace([string]$accessible.liveRegion))
+
+    # The fallback row reads refused and its select control UIA-disabled for another role, and the
+    # state that produces it belongs to CastStateTests and CastRolePickerTests.
     $reservationState = if ($null -ne $reservation) { $reservation.state } else { $null }
-    Add-VerdictFailure -Failed $Failed -Name 'reservation-attempt.state.checkboxDisabled' `
-        -Condition ($null -ne $reservationState -and [bool]$reservationState.checkboxDisabled)
+    Add-VerdictFailure -Failed $Failed -Name 'reservation-attempt.state.selectDisabled' `
+        -Condition ($null -ne $reservationState -and [bool]$reservationState.selectDisabled)
+    Add-VerdictFailure -Failed $Failed -Name 'reservation-attempt.state.invokeThrew' `
+        -Condition ($null -ne $reservationState -and [bool]$reservationState.invokeThrew)
+    Add-VerdictFailure -Failed $Failed -Name 'reservation-clean-state.attemptedStillDisabled' `
+        -Condition ($null -ne $clean -and [bool]$clean.attemptedStillDisabled)
 
     Add-VerdictFailure -Failed $Failed -Name 'first-ready.readinessText' `
         -Condition ($null -ne $firstReady -and [string]$firstReady.readinessText -eq 'The cast is ready.')
+
+    # The accent filter governs offered rows only: the UK shutdown hides the unowned deprecated
+    # voice and keeps the held one; the return restores it; the Other shutdown keeps the held
+    # out-of-filter voice and the role's assignment.
+    Add-VerdictFailure -Failed $Failed -Name 'filter-uk-off.soniaHidden' `
+        -Condition ($null -ne $ukOff -and [bool]$ukOff.soniaHidden -and [bool]$ukOff.ryanKeptVisible -and [bool]$ukOff.readinessUnchanged)
+    Add-VerdictFailure -Failed $Failed -Name 'filter-uk-on.soniaRestored' `
+        -Condition ($null -ne $ukOn -and [bool]$ukOn.soniaRestored -and [bool]$ukOn.ownChoiceStillChecked)
+    Add-VerdictFailure -Failed $Failed -Name 'filter-other-off.heldRowKept' `
+        -Condition ($null -ne $otherOff -and [bool]$otherOff.heldRowKept -and [bool]$otherOff.assignmentRetained -and [bool]$otherOff.readinessUnchanged)
+    Add-VerdictFailure -Failed $Failed -Name 'filter-name.narrowedAndCleared' `
+        -Condition ($null -ne $nameFiltered -and [bool]$nameFiltered.ownChoiceKept -and [bool]$nameFiltered.filterCleared `
+            -and @($nameFiltered.filteredIds) -contains 'en-GB-RyanNeural')
 
     # The outage and the recovery are proven served, not clicked into nothing, by the fixture
     # worker's own catalog log: the outage must name the provider refusal, the recovery a
@@ -126,6 +295,8 @@ function Invoke-CastingManualVerdict {
         -Condition ($null -ne $outage -and [string]$outage.catalogOutcome -eq 'error=provider_unavailable')
     Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.catalogProblemNamesProvider' `
         -Condition ($null -ne $outage -and [string]$outage.catalogProblem -match 'edge')
+    Add-VerdictFailure -Failed $Failed -Name 'catalog-outage-held.readinessHeld' `
+        -Condition ($null -ne $outage -and [string]$outage.readinessText -eq 'The cast is ready.')
     Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.refreshRan' `
         -Condition ($null -ne $restored -and [bool]$restored.refreshRan)
     Add-VerdictFailure -Failed $Failed -Name 'catalog-restored-held.catalogOutcome' `

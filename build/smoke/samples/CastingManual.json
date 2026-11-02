@@ -6,32 +6,52 @@
       "exitCode": 0
     },
     {
-      "ok": true,
-      "step": "worker",
       "error": null,
+      "step": "worker",
+      "ok": true,
       "steps": [
         {
-          "step": "import-button-invoked"
+          "step": "warmup",
+          "surface": "BottomStatusLine while the startup catalog read's pass fills the preview cache",
+          "samples": [
+            "Not ready: Narrator, Unknown speaker  Providers: edge, phonon, omnivoice  Preparing previews: 0 of 38."
+          ],
+          "completed": 0,
+          "progressText": "Not ready: Narrator, Unknown speaker  Providers: edge, phonon, omnivoice  Preparing previews: 0 of 38.",
+          "total": 38
         },
         {
-          "name": "alice-tome1.epub",
-          "step": "book-invoked"
+          "step": "drop-import",
+          "mechanism": "WM_DROPFILES",
+          "failureText": "",
+          "analyzeEnabled": true,
+          "droppedPath": "C:\\projects\\_hobby\\StoneText\\tests\\fixtures\\epub\\alice-tome1.epub",
+          "bookStatus": "2 of 2 chapters included"
         },
         {
-          "step": "file-dialog-accepted"
-        },
-        {
-          "text": "Not ready: Narrator, Unknown speaker",
-          "step": "readiness-before-analysis"
+          "rejected": "OLE IDropTarget delivery: the window lives on a per-run ghost desktop with no cursor, no activation, and no input-desktop access, so no drag can be started against it and its registered target is not reachable across processes",
+          "mechanism": "WM_DROPFILES: a DROPFILES block allocated inside the app process, delivered to the window with SendMessageTimeout; the window accepts files (DragAcceptFiles), its handler reads the dropped paths, releases only a shell-supplied block (a harness-owned block is marked through the message and released by its sender), and calls the same MainWindowViewModel.DropAsync gate as the OLE OnWindowDrop path",
+          "step": "drop-mechanism"
         },
         {
           "step": "analyze-clicked"
         },
         {
-          "workers": "3816: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-app\\workers\\booknlp\\worker.py\"",
-          "step": "worker-python-running"
+          "step": "worker-python-running",
+          "workers": "22872: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-app\\workers\\booknlp\\worker.py\""
         },
         {
+          "mechanism": "WM_DROPFILES",
+          "analyzeStillGated": true,
+          "step": "drop-refused",
+          "droppedPath": "C:\\projects\\_hobby\\StoneText\\tests\\fixtures\\epub\\casting-automatic.epub",
+          "bookStatus": "2 of 2 chapters included",
+          "refusalText": "Import refused: an analysis is running; wait for it to finish or cancel it.",
+          "replaceBarPresent": false,
+          "analysisRunning": true
+        },
+        {
+          "step": "review-rows",
           "rows": [
             "1. Alice — 48 dialogue passages — aliases: poor Alice, Poor Alice",
             "2. Unknown (0) — 17 dialogue passages",
@@ -46,27 +66,61 @@
             "11. Unknown (65) — 1 dialogue passage",
             "12. Unknown (66) — 1 dialogue passage",
             "13. a farmer — 1 dialogue passage"
-          ],
-          "step": "review-rows"
+          ]
         },
         {
-          "count": 13,
-          "step": "review-row-state"
+          "step": "review-row-state",
+          "count": 13
         },
         {
           "step": "merge-gates",
-          "renameEnabled": false,
-          "mergeEnabled": true
+          "mergeEnabled": true,
+          "renameEnabled": false
         },
         {
-          "step": "review-merged",
           "rowsBefore": 13,
+          "rowsAfter": 1,
           "survivorId": "0",
-          "rowsAfter": 1
+          "step": "review-merged"
         },
         {
           "workerGone": true,
           "step": "worker-exited-before-casting"
+        },
+        {
+          "entries": [
+            {
+              "rail": "RailBook",
+              "marker": "ImportButton",
+              "otherScreenMarkers": []
+            },
+            {
+              "rail": "RailReview",
+              "marker": "RenameReviewButton",
+              "otherScreenMarkers": []
+            },
+            {
+              "rail": "RailConversion",
+              "marker": "StartConvertingButton",
+              "otherScreenMarkers": []
+            },
+            {
+              "rail": "RailCasting",
+              "marker": "CastingHeader",
+              "otherScreenMarkers": []
+            }
+          ],
+          "step": "rail",
+          "state": {
+            "bookStatus": "2 of 2 chapters included",
+            "reviewStatus": "1 characters",
+            "castingStatus": "Not ready",
+            "conversionStatus": "Not started",
+            "bookLocked": false,
+            "reviewLocked": false,
+            "castingLocked": false,
+            "lockReason": ""
+          }
         },
         {
           "characterName": "Unknown (0)",
@@ -85,12 +139,11 @@
           "step": "readiness-before-catalog"
         },
         {
-          "mode": "catalog-ok",
-          "step": "fixture-mode-set-initial"
+          "step": "fixture-mode-set-initial",
+          "mode": "catalog-ok"
         },
         {
           "step": "catalog-fresh",
-          "readiness": "Not ready: Narrator, Unknown speaker, Unknown (0)",
           "uiVoiceIds": [
             "en-US-AriaNeural",
             "en-GB-SoniaNeural",
@@ -119,33 +172,246 @@
             "zUCxzrOrugTSis03",
             "JOW0vchyswkQUMDS",
             "dME3IWyZBvmh1n1q",
-            "Zn7g6NxLqXlJb7Qi"
-          ]
-        },
-        {
-          "castCharacterName": "Unknown (0)",
-          "closed": true,
-          "pickerTitleAfter": "Assign a voice — Unknown (0)",
-          "pickerTitleBefore": "Assign a voice — Narrator",
-          "step": "modal-assignment",
-          "castCharacterRowId": "CastingModalRow:0",
-          "rowTexts": [
-            "Unknown (0)",
-            "not chosen",
-            "Unknown (0) has no voice chosen yet.",
-            "Assign"
+            "Zn7g6NxLqXlJb7Qi",
+            "stone-elowen",
+            "stone-maren",
+            "stone-iris",
+            "stone-tamsin",
+            "stone-edmund",
+            "stone-callum",
+            "stone-jasper",
+            "stone-silas"
           ],
-          "rowIds": [
-            "CastingModalRow:0"
+          "catalogLog": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-app\\workers\\edge\\smoke-catalog-log.txt",
+          "readiness": "Not ready: Narrator, Unknown speaker, Unknown (0)",
+          "refreshRan": true,
+          "catalogOutcome": "voices=6"
+        },
+        {
+          "surface": "BottomStatusLine after the catalog refresh started its pass",
+          "progress": "Providers: edge, phonon, omnivoice  Preparing previews: 8 of 38.  Latest failure on Book: Import refused: an analysis is running; wait for it to finish or cancel it.",
+          "step": "warmup-refresh"
+        },
+        {
+          "step": "accessible-auto",
+          "roles": [
+            {
+              "roleId": "CastingRoleRow:narrator",
+              "accessibleName": "Narrator, YyKcxPG7iIgS3jsK (phonon), auto"
+            },
+            {
+              "roleId": "CastingRoleRow:unknown-speaker",
+              "accessibleName": "Unknown speaker, 40QrMVgAxFiUnP9f (phonon), auto"
+            },
+            {
+              "roleId": "CastingRoleRow:0",
+              "accessibleName": "Unknown (0), d9XCyhjo4JhkHF1d (phonon), auto, Unrestricted"
+            }
           ]
         },
         {
-          "title": "Assign a voice — Narrator",
-          "step": "narrator-picker"
+          "countBeforePress": "Randomize will fill 3 roles.",
+          "blockedText": "",
+          "countAfterPress": "Randomize will fill 3 roles.",
+          "step": "randomize-first",
+          "roles": [
+            {
+              "roleId": "CastingRoleRow:narrator",
+              "assignment": "YyKcxPG7iIgS3jsK (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Narrator, YyKcxPG7iIgS3jsK (phonon), auto"
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-female",
+              "assignment": "not chosen",
+              "provenance": "",
+              "accessibleName": "Fallback female, not chosen"
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-male",
+              "assignment": "not chosen",
+              "provenance": "",
+              "accessibleName": "Fallback male, not chosen"
+            },
+            {
+              "roleId": "CastingRoleRow:unknown-speaker",
+              "assignment": "40QrMVgAxFiUnP9f (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Unknown speaker, 40QrMVgAxFiUnP9f (phonon), auto"
+            },
+            {
+              "roleId": "CastingRoleRow:0",
+              "assignment": "d9XCyhjo4JhkHF1d (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Unknown (0), d9XCyhjo4JhkHF1d (phonon), auto, Unrestricted"
+            }
+          ],
+          "rolesFilled": 3,
+          "provenances": [
+            "auto",
+            "",
+            "",
+            "auto",
+            "auto"
+          ],
+          "roleCount": 3
         },
         {
-          "assignment": "en-US-AriaNeural (edge)",
-          "step": "narrator-assigned"
+          "step": "randomize-second",
+          "changedRoles": [
+            "CastingRoleRow:narrator",
+            "CastingRoleRow:unknown-speaker",
+            "CastingRoleRow:0"
+          ],
+          "castChanged": true,
+          "countBeforePress": "Randomize will fill 3 roles.",
+          "countAfterPress": "Randomize will fill 3 roles.",
+          "roles": [
+            {
+              "roleId": "CastingRoleRow:narrator",
+              "assignment": "bXwrkHhURL1VFJdG (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Narrator, bXwrkHhURL1VFJdG (phonon), auto"
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-female",
+              "assignment": "not chosen",
+              "provenance": "",
+              "accessibleName": "Fallback female, not chosen"
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-male",
+              "assignment": "not chosen",
+              "provenance": "",
+              "accessibleName": "Fallback male, not chosen"
+            },
+            {
+              "roleId": "CastingRoleRow:unknown-speaker",
+              "assignment": "dME3IWyZBvmh1n1q (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Unknown speaker, dME3IWyZBvmh1n1q (phonon), auto"
+            },
+            {
+              "roleId": "CastingRoleRow:0",
+              "assignment": "JOW0vchyswkQUMDS (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Unknown (0), JOW0vchyswkQUMDS (phonon), auto, Unrestricted"
+            }
+          ]
+        },
+        {
+          "otherRolesMoved": [
+            "CastingRoleRow:fallback-female",
+            "CastingRoleRow:fallback-male",
+            "CastingRoleRow:unknown-speaker",
+            "CastingRoleRow:0"
+          ],
+          "countAfterPress": "Randomize will fill 4 roles.",
+          "manualRole": "CastingRoleRow:narrator",
+          "step": "randomize-preserves-manual",
+          "manualProvenance": "yours",
+          "manualAssignment": "en-US-AriaNeural (edge)",
+          "pickerTitle": "Assign a voice — Narrator",
+          "countBeforePress": "Randomize will fill 4 roles.",
+          "roles": [
+            {
+              "roleId": "CastingRoleRow:narrator",
+              "assignment": "en-US-AriaNeural (edge)",
+              "provenance": "yours",
+              "accessibleName": "Narrator, en-US-AriaNeural (edge), yours"
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-female",
+              "assignment": "vjFyp2BcCyTlUmYb (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Fallback female, vjFyp2BcCyTlUmYb (phonon), auto"
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-male",
+              "assignment": "qIxlZ7Ei8KvWlyQH (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Fallback male, qIxlZ7Ei8KvWlyQH (phonon), auto"
+            },
+            {
+              "roleId": "CastingRoleRow:unknown-speaker",
+              "assignment": "vjFyp2BcCyTlUmYb (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Unknown speaker, vjFyp2BcCyTlUmYb (phonon), auto"
+            },
+            {
+              "roleId": "CastingRoleRow:0",
+              "assignment": "YyKcxPG7iIgS3jsK (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Unknown (0), YyKcxPG7iIgS3jsK (phonon), auto, Unrestricted"
+            }
+          ],
+          "keptManualChoice": true,
+          "manualProvenanceHeld": true
+        },
+        {
+          "step": "fixture-mode-set-mixed",
+          "mode": "mixed"
+        },
+        {
+          "activeRole": "CastingRoleRow:0",
+          "spacePlayLabels": [
+            "Preparing",
+            "Stop"
+          ],
+          "step": "keyboard",
+          "focusedFirst": "en-AU-NatashaNeural",
+          "liveRegion": "Voice ready: de-DE-KatjaNeural.",
+          "pickerTitle": "Assign a voice — Unknown (0)",
+          "assignmentAfterEnter": "de-DE-KatjaNeural (edge)",
+          "focusedAfterDown": "de-DE-KatjaNeural",
+          "spaceStopLabels": [
+            "Play"
+          ],
+          "fixtureSynthLog": [
+            "774ce5ce622b517fe2b12c60d3e189e52900bb35a0ddc709b702122d9158358b"
+          ]
+        },
+        {
+          "step": "preview-miss",
+          "voiceId": "en-GB-RyanNeural",
+          "preparingObserved": true,
+          "liveRegion": "Voice ready: en-GB-RyanNeural.",
+          "labels": [
+            "Preparing",
+            "Stop"
+          ],
+          "fixtureSynthLog": [
+            "a58134b91bbaaf22411feb38df6008f0754279ff6f7709822d79a2803c6ee5b5"
+          ],
+          "playingObserved": true
+        },
+        {
+          "step": "preview-stop",
+          "voiceId": "en-GB-RyanNeural",
+          "liveBeforeStop": "Voice ready: en-GB-RyanNeural.",
+          "labels": [
+            "Play"
+          ],
+          "playingBefore": "Stop",
+          "liveAfterStop": "Voice ready: en-GB-RyanNeural.",
+          "stopped": true
+        },
+        {
+          "voiceId": "en-GB-RyanNeural",
+          "playingObserved": true,
+          "labels": [
+            "Stop"
+          ],
+          "step": "preview-hit",
+          "preparingObserved": false
+        },
+        {
+          "step": "character-preference",
+          "pickerTitle": "Assign a voice — Unknown (0)",
+          "readback": "",
+          "set": "Female",
+          "preferenceChip": "Female · yours",
+          "chipBefore": "Unrestricted"
         },
         {
           "title": "Assign a voice — Unknown speaker",
@@ -156,51 +422,87 @@
           "step": "unknown-assigned"
         },
         {
-          "femaleVoiceId": "NbpkqMVS3CJeq2j8",
-          "distinctVoices": true,
-          "femaleAssignment": "NbpkqMVS3CJeq2j8 (phonon)",
           "step": "fallback-assigned",
           "maleVoiceId": "LMDIYE0Oa377Qh6Z",
-          "maleAssignment": "LMDIYE0Oa377Qh6Z (phonon)"
+          "femaleVoiceId": "NbpkqMVS3CJeq2j8",
+          "maleAssignment": "LMDIYE0Oa377Qh6Z (phonon)",
+          "distinctVoices": true,
+          "femaleAssignment": "NbpkqMVS3CJeq2j8 (phonon)"
         },
         {
+          "step": "reservation-attempt",
           "state": {
             "voiceId": "NbpkqMVS3CJeq2j8",
-            "checkboxPresent": true,
-            "checkboxDisabled": true,
-            "toggleThrew": true,
-            "toggleError": "MethodInvocationException: Exception calling \"Toggle\" with \"0\" argument(s): \"Unrecognized error.\"",
-            "containerSelectAttempted": false,
+            "accessibleName": "Zoey, US accent, held by Fallback female, The voice phonon/NbpkqMVS3CJeq2j8 is reserved for the Fallback female role.",
+            "selectPresent": true,
+            "selectDisabled": true,
+            "invokeThrew": true,
+            "invokeError": "RuntimeException: element is disabled: AutomationId=CastingRowSelect, Name=Zoey, US accent, held by Fallback female, The voice phonon/NbpkqMVS3CJeq2j8 is reserved for the Fallback female role., ControlType=ControlType.Button, enabled=False, offscreen=False",
             "ownerVoiceId": "NbpkqMVS3CJeq2j8",
             "attemptedStillUnchecked": true,
             "assignmentUnchanged": true,
             "attemptedUncheckedAfterRoleRoundTrip": true,
             "ownerCheckedAfterRoleRoundTrip": true,
             "attemptedStillDisabled": true
-          },
-          "step": "reservation-attempt"
+          }
         },
         {
-          "attemptedStillDisabled": true,
-          "step": "reservation-clean-state",
           "attemptedUnchecked": true,
-          "ownerChecked": true
+          "ownerChecked": true,
+          "step": "reservation-clean-state",
+          "attemptedStillDisabled": true
         },
         {
-          "title": "Assign a voice — Unknown (0)",
-          "step": "character-picker"
+          "step": "first-ready",
+          "readinessText": "The cast is ready."
         },
         {
-          "step": "character-preference",
-          "readback": "Female",
-          "set": "Female"
+          "step": "accessible-names",
+          "currentChoiceRow": {
+            "voiceId": "en-US-AriaNeural",
+            "currentChoice": true,
+            "accessibleName": "Microsoft Aria Online (Natural) - English (United States), US accent, current choice"
+          },
+          "readiness": "The cast is ready.",
+          "liveRegion": "Voice ready: en-GB-RyanNeural.",
+          "roles": [
+            {
+              "roleId": "CastingRoleRow:narrator",
+              "accessibleName": "Narrator, en-US-AriaNeural (edge), yours",
+              "provenance": "yours"
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-female",
+              "accessibleName": "Fallback female, NbpkqMVS3CJeq2j8 (phonon), yours",
+              "provenance": "yours"
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-male",
+              "accessibleName": "Fallback male, LMDIYE0Oa377Qh6Z (phonon), yours",
+              "provenance": "yours"
+            },
+            {
+              "roleId": "CastingRoleRow:unknown-speaker",
+              "accessibleName": "Unknown speaker, en-GB-RyanNeural (edge), yours",
+              "provenance": "yours"
+            },
+            {
+              "roleId": "CastingRoleRow:0",
+              "accessibleName": "Unknown (0), de-DE-KatjaNeural (edge), yours, Female · yours",
+              "provenance": "yours"
+            }
+          ],
+          "holderRow": {
+            "selectEnabled": true,
+            "voiceId": "de-DE-KatjaNeural (edge)",
+            "accessibleName": "Microsoft Katja Online (Natural) - German (Germany), unknown accent, held by Unknown (0)"
+          }
         },
         {
           "uiVoiceIds": [
             "en-US-AriaNeural",
             "en-AU-NatashaNeural",
             "de-DE-KatjaNeural",
-            "en-GB-SoniaNeural",
             "xx-XX-NoGenderNeural",
             "en-GB-RyanNeural",
             "NbpkqMVS3CJeq2j8",
@@ -209,65 +511,23 @@
             "4SZHfMpw-p46Ywgs",
             "bXwrkHhURL1VFJdG",
             "nGzMHMPAWGaJFHOo",
-            "6PWnV0Nq4wu7RVBT",
-            "GgfEkEJtxZR7gnpy",
-            "uem82D50GRv2Dwma",
-            "y9bQqIDnyxwqK01t",
-            "gDT1nz7Ie36ZhL-C",
-            "m9MxpY6IUGXtWp76",
-            "gfP44RlHwr2kEwk7",
             "LMDIYE0Oa377Qh6Z",
             "40QrMVgAxFiUnP9f",
             "0zLApsZfVLLNaEGl",
             "_6Aslh2DxfmnRLmP",
             "qIxlZ7Ei8KvWlyQH",
             "d9XCyhjo4JhkHF1d",
-            "X6NceqF285Gr04gb",
-            "YyKcxPG7iIgS3jsK",
-            "zUCxzrOrugTSis03",
-            "JOW0vchyswkQUMDS",
-            "dME3IWyZBvmh1n1q",
-            "Zn7g6NxLqXlJb7Qi"
+            "stone-maren",
+            "stone-tamsin",
+            "stone-callum",
+            "stone-silas"
           ],
-          "step": "filter-other-on"
-        },
-        {
-          "assignment": "en-AU-NatashaNeural (edge)",
-          "step": "character-assigned"
-        },
-        {
-          "readinessText": "The cast is ready.",
-          "step": "first-ready"
-        },
-        {
+          "ryanKeptVisible": true,
           "soniaHidden": true,
           "step": "filter-uk-off",
-          "ryanKeptVisible": true,
-          "readinessUnchanged": true,
-          "uiVoiceIds": [
-            "en-US-AriaNeural",
-            "en-AU-NatashaNeural",
-            "de-DE-KatjaNeural",
-            "xx-XX-NoGenderNeural",
-            "en-GB-RyanNeural",
-            "NbpkqMVS3CJeq2j8",
-            "NIWIOv5vTi5eRMj8",
-            "vjFyp2BcCyTlUmYb",
-            "4SZHfMpw-p46Ywgs",
-            "bXwrkHhURL1VFJdG",
-            "nGzMHMPAWGaJFHOo",
-            "LMDIYE0Oa377Qh6Z",
-            "40QrMVgAxFiUnP9f",
-            "0zLApsZfVLLNaEGl",
-            "_6Aslh2DxfmnRLmP",
-            "qIxlZ7Ei8KvWlyQH",
-            "d9XCyhjo4JhkHF1d"
-          ]
+          "readinessUnchanged": true
         },
         {
-          "soniaRestored": true,
-          "step": "filter-uk-on",
-          "ownChoiceStillChecked": true,
           "uiVoiceIds": [
             "en-US-AriaNeural",
             "en-AU-NatashaNeural",
@@ -299,17 +559,25 @@
             "zUCxzrOrugTSis03",
             "JOW0vchyswkQUMDS",
             "dME3IWyZBvmh1n1q",
-            "Zn7g6NxLqXlJb7Qi"
-          ]
+            "Zn7g6NxLqXlJb7Qi",
+            "stone-elowen",
+            "stone-maren",
+            "stone-iris",
+            "stone-tamsin",
+            "stone-edmund",
+            "stone-callum",
+            "stone-jasper",
+            "stone-silas"
+          ],
+          "soniaRestored": true,
+          "step": "filter-uk-on",
+          "ownChoiceStillChecked": true
         },
         {
           "step": "filter-other-off",
-          "assignmentRetained": true,
-          "ownChoiceKept": true,
-          "readinessUnchanged": true,
           "uiVoiceIds": [
             "en-US-AriaNeural",
-            "en-AU-NatashaNeural",
+            "de-DE-KatjaNeural",
             "en-GB-SoniaNeural",
             "en-GB-RyanNeural",
             "NbpkqMVS3CJeq2j8",
@@ -336,25 +604,147 @@
             "zUCxzrOrugTSis03",
             "JOW0vchyswkQUMDS",
             "dME3IWyZBvmh1n1q",
-            "Zn7g6NxLqXlJb7Qi"
+            "Zn7g6NxLqXlJb7Qi",
+            "stone-elowen",
+            "stone-maren",
+            "stone-iris",
+            "stone-tamsin",
+            "stone-edmund",
+            "stone-callum",
+            "stone-jasper",
+            "stone-silas"
+          ],
+          "ownChoiceKept": true,
+          "assignmentRetained": true,
+          "heldRowKept": true,
+          "readinessUnchanged": true
+        },
+        {
+          "step": "filter-name",
+          "filterCleared": true,
+          "filterText": "Ryan",
+          "ownChoiceKept": true,
+          "filteredIds": [
+            "en-US-AriaNeural",
+            "de-DE-KatjaNeural",
+            "en-GB-RyanNeural",
+            "NbpkqMVS3CJeq2j8",
+            "LMDIYE0Oa377Qh6Z"
+          ],
+          "clearedIds": [
+            "en-US-AriaNeural",
+            "de-DE-KatjaNeural",
+            "en-GB-SoniaNeural",
+            "en-GB-RyanNeural",
+            "NbpkqMVS3CJeq2j8",
+            "NIWIOv5vTi5eRMj8",
+            "vjFyp2BcCyTlUmYb",
+            "4SZHfMpw-p46Ywgs",
+            "bXwrkHhURL1VFJdG",
+            "nGzMHMPAWGaJFHOo",
+            "6PWnV0Nq4wu7RVBT",
+            "GgfEkEJtxZR7gnpy",
+            "uem82D50GRv2Dwma",
+            "y9bQqIDnyxwqK01t",
+            "gDT1nz7Ie36ZhL-C",
+            "m9MxpY6IUGXtWp76",
+            "gfP44RlHwr2kEwk7",
+            "LMDIYE0Oa377Qh6Z",
+            "40QrMVgAxFiUnP9f",
+            "0zLApsZfVLLNaEGl",
+            "_6Aslh2DxfmnRLmP",
+            "qIxlZ7Ei8KvWlyQH",
+            "d9XCyhjo4JhkHF1d",
+            "X6NceqF285Gr04gb",
+            "YyKcxPG7iIgS3jsK",
+            "zUCxzrOrugTSis03",
+            "JOW0vchyswkQUMDS",
+            "dME3IWyZBvmh1n1q",
+            "Zn7g6NxLqXlJb7Qi",
+            "stone-elowen",
+            "stone-maren",
+            "stone-iris",
+            "stone-tamsin",
+            "stone-edmund",
+            "stone-callum",
+            "stone-jasper",
+            "stone-silas"
           ]
         },
         {
-          "mode": "catalog-outage",
-          "step": "fixture-mode-set-outage"
+          "step": "fixture-mode-set-outage",
+          "mode": "catalog-outage"
         },
         {
+          "assignments": {
+            "narrator": "en-US-AriaNeural (edge)",
+            "unknown": "en-GB-RyanNeural (edge)",
+            "character": "de-DE-KatjaNeural (edge)"
+          },
+          "readinessText": "The cast is ready.",
           "step": "catalog-outage-held",
+          "uiVoiceIds": [
+            "en-US-AriaNeural",
+            "de-DE-KatjaNeural",
+            "en-GB-SoniaNeural",
+            "en-GB-RyanNeural",
+            "NbpkqMVS3CJeq2j8",
+            "NIWIOv5vTi5eRMj8",
+            "vjFyp2BcCyTlUmYb",
+            "4SZHfMpw-p46Ywgs",
+            "bXwrkHhURL1VFJdG",
+            "nGzMHMPAWGaJFHOo",
+            "6PWnV0Nq4wu7RVBT",
+            "GgfEkEJtxZR7gnpy",
+            "uem82D50GRv2Dwma",
+            "y9bQqIDnyxwqK01t",
+            "gDT1nz7Ie36ZhL-C",
+            "m9MxpY6IUGXtWp76",
+            "gfP44RlHwr2kEwk7",
+            "LMDIYE0Oa377Qh6Z",
+            "40QrMVgAxFiUnP9f",
+            "0zLApsZfVLLNaEGl",
+            "_6Aslh2DxfmnRLmP",
+            "qIxlZ7Ei8KvWlyQH",
+            "d9XCyhjo4JhkHF1d",
+            "X6NceqF285Gr04gb",
+            "YyKcxPG7iIgS3jsK",
+            "zUCxzrOrugTSis03",
+            "JOW0vchyswkQUMDS",
+            "dME3IWyZBvmh1n1q",
+            "Zn7g6NxLqXlJb7Qi",
+            "stone-elowen",
+            "stone-maren",
+            "stone-iris",
+            "stone-tamsin",
+            "stone-edmund",
+            "stone-callum",
+            "stone-jasper",
+            "stone-silas"
+          ],
           "catalogProblem": "edge: Edge provider unavailable: fixture canned outage: the voice list endpoint was unreachable. Worker stderr tail: fixture edge worker dispatcher: mode catalog-outage | fixture edge worker diagnostic: mode catalog-outage | fixture edge worker diagnostic: synthesize mode catalog-outage",
+          "catalogOutcome": "error=provider_unavailable",
           "refreshRan": true,
+          "catalogLog": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-app\\workers\\edge\\smoke-catalog-log.txt",
           "catalogLines": [
             "catalog-outage error=provider_unavailable"
-          ],
+          ]
+        },
+        {
+          "step": "fixture-mode-set-restored",
+          "mode": "catalog-ok"
+        },
+        {
+          "assignments": {
+            "narrator": "en-US-AriaNeural (edge)",
+            "unknown": "en-GB-RyanNeural (edge)",
+            "character": "de-DE-KatjaNeural (edge)"
+          },
           "readinessText": "The cast is ready.",
-          "catalogOutcome": "error=provider_unavailable",
+          "step": "catalog-restored-held",
           "uiVoiceIds": [
             "en-US-AriaNeural",
-            "en-AU-NatashaNeural",
+            "de-DE-KatjaNeural",
             "en-GB-SoniaNeural",
             "en-GB-RyanNeural",
             "NbpkqMVS3CJeq2j8",
@@ -381,66 +771,75 @@
             "zUCxzrOrugTSis03",
             "JOW0vchyswkQUMDS",
             "dME3IWyZBvmh1n1q",
-            "Zn7g6NxLqXlJb7Qi"
+            "Zn7g6NxLqXlJb7Qi",
+            "stone-elowen",
+            "stone-maren",
+            "stone-iris",
+            "stone-tamsin",
+            "stone-edmund",
+            "stone-callum",
+            "stone-jasper",
+            "stone-silas"
           ],
-          "assignments": {
-            "narrator": "en-US-AriaNeural (edge)",
-            "unknown": "en-GB-RyanNeural (edge)",
-            "character": "en-AU-NatashaNeural (edge)"
-          },
-          "catalogLog": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-app\\workers\\edge\\smoke-catalog-log.txt"
-        },
-        {
-          "mode": "catalog-ok",
-          "step": "fixture-mode-set-restored"
-        },
-        {
-          "step": "catalog-restored-held",
           "catalogProblem": "",
+          "catalogOutcome": "voices=6",
           "refreshRan": true,
-          "preferenceReadback": "Female",
+          "preferenceReadback": "",
+          "catalogLog": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-app\\workers\\edge\\smoke-catalog-log.txt",
           "catalogLines": [
             "catalog-ok voices=6"
+          ]
+        },
+        {
+          "step": "replace-import-button-invoked"
+        },
+        {
+          "name": "casting-automatic.epub",
+          "step": "replace-book-invoked"
+        },
+        {
+          "step": "replace-dialog-accepted"
+        },
+        {
+          "step": "replace-staged",
+          "barText": "Replace \"alice-tome1.epub\" with \"casting-automatic.epub\"? Replacing clears the analysis and cast of \"alice-tome1.epub\".",
+          "entry": "Import button through the OS picker",
+          "castUnchanged": true,
+          "namesStagedBook": true,
+          "reviewStatus": "1 characters",
+          "namesLiveBook": true
+        },
+        {
+          "reviewStatus": "1 characters",
+          "castUnchanged": true,
+          "step": "replace-dismissed",
+          "barCleared": true,
+          "barText": ""
+        },
+        {
+          "step": "replace-restaged-by-drop",
+          "mechanism": "WM_DROPFILES",
+          "barText": "Replace \"alice-tome1.epub\" with \"casting-automatic.epub\"? Replacing clears the analysis and cast of \"alice-tome1.epub\".",
+          "namesStagedBook": true,
+          "castUnchanged": true,
+          "namesLiveBook": true
+        },
+        {
+          "readiness": "Not ready: Narrator, Unknown speaker",
+          "step": "replace-accepted",
+          "analyzeEnabled": true,
+          "characterRowsGone": true,
+          "reviewStatus": "No characters",
+          "castReset": true,
+          "entry": "Replace button",
+          "roleRowIds": [
+            "CastingRoleRow:narrator",
+            "CastingRoleRow:fallback-female",
+            "CastingRoleRow:fallback-male",
+            "CastingRoleRow:unknown-speaker"
           ],
-          "readinessText": "The cast is ready.",
-          "catalogOutcome": "voices=6",
-          "uiVoiceIds": [
-            "en-US-AriaNeural",
-            "en-AU-NatashaNeural",
-            "en-GB-SoniaNeural",
-            "en-GB-RyanNeural",
-            "NbpkqMVS3CJeq2j8",
-            "NIWIOv5vTi5eRMj8",
-            "vjFyp2BcCyTlUmYb",
-            "4SZHfMpw-p46Ywgs",
-            "bXwrkHhURL1VFJdG",
-            "nGzMHMPAWGaJFHOo",
-            "6PWnV0Nq4wu7RVBT",
-            "GgfEkEJtxZR7gnpy",
-            "uem82D50GRv2Dwma",
-            "y9bQqIDnyxwqK01t",
-            "gDT1nz7Ie36ZhL-C",
-            "m9MxpY6IUGXtWp76",
-            "gfP44RlHwr2kEwk7",
-            "LMDIYE0Oa377Qh6Z",
-            "40QrMVgAxFiUnP9f",
-            "0zLApsZfVLLNaEGl",
-            "_6Aslh2DxfmnRLmP",
-            "qIxlZ7Ei8KvWlyQH",
-            "d9XCyhjo4JhkHF1d",
-            "X6NceqF285Gr04gb",
-            "YyKcxPG7iIgS3jsK",
-            "zUCxzrOrugTSis03",
-            "JOW0vchyswkQUMDS",
-            "dME3IWyZBvmh1n1q",
-            "Zn7g6NxLqXlJb7Qi"
-          ],
-          "assignments": {
-            "narrator": "en-US-AriaNeural (edge)",
-            "unknown": "en-GB-RyanNeural (edge)",
-            "character": "en-AU-NatashaNeural (edge)"
-          },
-          "catalogLog": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-app\\workers\\edge\\smoke-catalog-log.txt"
+          "bookStatus": "2 of 2 chapters included",
+          "barCleared": true
         },
         {
           "step": "window-closed"
@@ -452,8 +851,8 @@
       "step": "orphan-workers"
     },
     {
-      "step": "catalog-staging",
       "modeFilePresent": true,
+      "step": "catalog-staging",
       "fixtureWorkerPresent": true
     }
   ]

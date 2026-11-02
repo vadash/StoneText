@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
-    Casting row, role, filter, readiness, and preference helpers, grouped in one part because
-    their waits call each other and every one re-walks the live UIA tree.
+    Casting row, role, filter, readiness, preference, and catalog helpers, grouped in one part
+    because their waits call each other and every one re-walks the live UIA tree.
 #>
 
 # Casting-phase UIA helpers, shared by the CastingManual, CastingAutomatic, and EdgePreview
@@ -133,6 +133,9 @@ function Get-RoleRowIds {
     return , $ids
 }
 
+# The one spoken name a role row carries, its assignment line, and the readiness problem the row
+# reports through HelpText. A role row has no problem text block of its own in the v4 shell: the
+# problem is the label's help text, and the spoken name is the label's automation name.
 function Get-RoleRowState {
     param([IntPtr]$MainHwnd, [string]$RoleAutoId)
     $row = Find-ElementById $MainHwnd $RoleAutoId
@@ -140,23 +143,39 @@ function Get-RoleRowState {
     $assignCondition = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRoleAssignment')
     $assign = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $assignCondition)
-    $problemCondition = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRoleProblem')
-    $problem = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $problemCondition)
-    $comboCondition = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRolePreference')
-    $combo = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $comboCondition)
+    $provCondition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRoleProvenance')
+    $prov = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $provCondition)
+    $chipCondition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRolePreferenceChip')
+    $chip = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $chipCondition)
     $preference = ''
-    if ($null -ne $combo) {
-        try {
-            $selection = $combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
-            if ($selection.Count -ge 1) { $preference = [string]$selection[0].Current.Name }
-        } catch { $preference = '' }
+    $selected = $false
+    try {
+        $selected = [bool]($row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected)
+    } catch {
+        $selected = $false
+    }
+    if ($selected) {
+        # The preference editor lives on the selected-role strip, never on the row.
+        $combo = Find-ElementById $MainHwnd 'CastingSelectedRolePreference'
+        if ($null -ne $combo) {
+            try {
+                $selection = $combo.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection()
+                if ($selection.Count -ge 1) { $preference = [string]$selection[0].Current.Name }
+            } catch {
+                $preference = ''
+            }
+        }
     }
     return [ordered]@{
-        assignment = $(if ($null -ne $assign) { [string]$assign.Current.Name } else { '' })
-        problem    = $(if ($null -ne $problem) { [string]$problem.Current.Name } else { '' })
-        preference = $preference
+        assignment     = $(if ($null -ne $assign) { [string]$assign.Current.Name } else { '' })
+        provenance     = $(if ($null -ne $prov) { [string]$prov.Current.Name } else { '' })
+        preferenceChip = $(if ($null -ne $chip) { [string]$chip.Current.Name } else { '' })
+        problem        = [string]$row.Current.HelpText
+        accessibleName = [string]$row.Current.Name
+        selected       = $selected
+        preference     = $preference
     }
 }
 
@@ -199,19 +218,30 @@ function Wait-PickerTitle {
     }
 }
 
+# One picker row as the shell renders it: the row's spoken name carries its accent, its holder,
+# and the current-choice mark; the select control is the name button, and the play control is the
+# small button beside it.
 function Get-CastingRowState {
     param([IntPtr]$MainHwnd, [string]$VoiceId)
     $row = Find-ElementById $MainHwnd "CastingRow:$VoiceId"
     if ($null -eq $row) { return $null }
     $selectCondition = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowSelect')
-    $checkbox = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
+    $select = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
+    $playCondition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowPlay')
+    $play = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $playCondition)
+    $name = [string]$row.Current.Name
     return [ordered]@{
-        present         = $true
-        rowName         = [string]$row.Current.Name
-        checkboxPresent = ($null -ne $checkbox)
-        checkboxEnabled = ($null -ne $checkbox -and $checkbox.Current.IsEnabled)
-        checked         = ($null -ne $checkbox -and (Get-UiaToggleState -Element $checkbox) -eq 'On')
+        present        = $true
+        accessibleName = $name
+        selectPresent  = ($null -ne $select)
+        selectEnabled  = ($null -ne $select -and $select.Current.IsEnabled)
+        playPresent    = ($null -ne $play)
+        playEnabled    = ($null -ne $play -and $play.Current.IsEnabled)
+        playName       = $(if ($null -ne $play) { [string]$play.Current.Name } else { '' })
+        currentChoice  = $name.Contains('current choice')
+        heldByOther    = $name.Contains('held by ')
     }
 }
 
@@ -220,45 +250,37 @@ function Invoke-CastingRowSelect {
     $row = Wait-ElementById $MainHwnd "CastingRow:$VoiceId"
     $selectCondition = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowSelect')
-    $checkbox = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
-    if ($null -eq $checkbox) { throw "select control not found in casting row $VoiceId" }
-    if (-not $checkbox.Current.IsEnabled) { throw "select control is disabled for casting row $VoiceId" }
-    [void](Set-UiaToggle -Element $checkbox -Want $true)
+    $control = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
+    if ($null -eq $control) { throw "select control not found in casting row $VoiceId" }
+    if (-not $control.Current.IsEnabled) { throw "select control is disabled for casting row $VoiceId" }
+    Invoke-UiaElement -Element $control
 }
 
-# The reserved-voice refusal has two surfaces: the disabled select control, and
-# the view model's restore when a container-level selection still slips
-# through. Both attempts and the post-state are recorded.
+# The reserved-voice refusal has one v4 surface: the row's select control is disabled and the
+# row's spoken name states whose reservation refused it. The attempt records both plus whether
+# the disabled control refused the invoke.
 function Invoke-ReservedRowSelect {
     param([IntPtr]$MainHwnd, [string]$VoiceId)
     $row = Wait-ElementById $MainHwnd "CastingRow:$VoiceId"
     $selectCondition = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowSelect')
-    $checkbox = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
+    $control = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $selectCondition)
     $result = [ordered]@{
-        voiceId                  = $VoiceId
-        checkboxPresent          = ($null -ne $checkbox)
-        checkboxDisabled         = ($null -ne $checkbox -and -not $checkbox.Current.IsEnabled)
-        toggleThrew              = $false
-        toggleError              = ''
-        containerSelectAttempted = $false
+        voiceId        = $VoiceId
+        accessibleName = [string]$row.Current.Name
+        selectPresent  = ($null -ne $control)
+        selectDisabled = ($null -ne $control -and -not $control.Current.IsEnabled)
+        invokeThrew    = $false
+        invokeError    = ''
     }
-    if ($null -eq $checkbox) { return $result }
+    if ($null -eq $control) { return $result }
     try {
-        [void](Set-UiaToggle -Element $checkbox -Want $true)
-        Wait-UiaSettle -Driver $driver -Milliseconds 400 -Reason 'reserved-voice toggle settle'
+        Invoke-UiaElement -Element $control
+        Wait-UiaSettle -Driver $driver -Milliseconds 400 -Reason 'reserved-voice invoke settle'
     } catch {
-        $result.toggleThrew = $true
-        $result.toggleError = $_.Exception.GetType().Name + ': ' + [string]$_.Exception.Message
+        $result.invokeThrew = $true
+        $result.invokeError = $_.Exception.GetType().Name + ': ' + [string]$_.Exception.Message
     }
-    try {
-        Select-UiaItem -Element $row -ClimbParent
-        $result.containerSelectAttempted = $true
-    } catch {
-        # The refusal is the observed result: the attempt records only that it threw.
-        Write-Verbose "row select refused: $($_.Exception.Message)"
-    }
-    Wait-UiaSettle -Driver $driver -Milliseconds 600 -Reason 'reserved-voice restore settle'
     return $result
 }
 
@@ -279,60 +301,28 @@ function Read-ReadinessText {
     return [string]$element.Current.Name
 }
 
-# The assignment modal is a second top-level window of the same process over the same view
-# model: it lists the characters in the frozen analysis order, and one row's Assign button
-# retargets the main picker and closes the window. Every read and click below is scoped to
-# the modal's own handle, never to the main window's tree.
-function Open-CastingModal {
-    param([IntPtr]$MainHwnd, [int]$Seconds = 20)
-    Invoke-ButtonById $MainHwnd 'CastingAssignVoicesButton'
-    return Wait-UiaWindow -Driver $driver -Name 'Assign voices' -TimeoutSeconds $Seconds
+# The screen's own report of the providers that contributed nothing on the last refresh.
+function Read-CastingCatalogProblem {
+    param([IntPtr]$MainHwnd)
+    $element = Find-ElementById $MainHwnd 'CastingCatalogProblem'
+    if ($null -eq $element) { return '' }
+    return [string]$element.Current.Name
 }
 
-# Row order is the tree order FindAll reports, which is the ItemsControl's item order.
-function Get-CastingModalRowIds {
-    param([IntPtr]$ModalHwnd)
-    $live = [System.Windows.Automation.AutomationElement]::FromHandle($ModalHwnd)
-    $ids = @()
-    if ($null -eq $live) { return , $ids }
-    foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-        $id = [string]$element.Current.AutomationId
-        if ($id -like 'CastingModalRow:*') { $ids += $id }
+# A partial refresh names its failed provider here instead of raising a dialog, so the notice is
+# observed as UIA text; an app dialog while waiting is still a failure.
+function Wait-CastingCatalogProblem {
+    param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
+    $last = @{ text = '' }
+    return Wait-UiaCondition -Driver $driver -PollMilliseconds 300 `
+        -Description 'the catalog problem line to reach the expected state' `
+        -Probe {
+        $last.text = Read-CastingCatalogProblem $MainHwnd
+        if (& $Predicate $last.text) { $last.text } else { $null }
+    } -StateOf {
+        param($value)
+        "catalog problem line '$($last.text)'"
     }
-    return , $ids
-}
-
-# One row's visible lines: the display name, then the assignment text (or "not chosen"), then
-# the provider and any readiness problem, in template order.
-function Get-CastingModalRowTexts {
-    param([IntPtr]$ModalHwnd, [string]$RowAutoId)
-    $row = Find-ElementById $ModalHwnd $RowAutoId
-    if ($null -eq $row) { return , @() }
-    $textCondition = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
-    $texts = @()
-    foreach ($element in $row.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) {
-        $text = [string]$element.Current.Name
-        if ($text.Length -gt 0) { $texts += $text }
-    }
-    return , $texts
-}
-
-function Invoke-CastingModalAssign {
-    param([IntPtr]$ModalHwnd, [string]$RowAutoId)
-    $row = Wait-ElementById $ModalHwnd $RowAutoId
-    $assignCondition = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingModalAssign')
-    $button = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $assignCondition)
-    if ($null -eq $button) { throw "assign button not found in modal row $RowAutoId" }
-    Invoke-UiaElement -Element $button
-}
-
-function Wait-CastingModalClosed {
-    param([IntPtr]$ModalHwnd, [int]$Seconds = 20)
-    $closed = Wait-UiaWindowClosed -Driver $driver -WindowHandle $ModalHwnd -TimeoutSeconds $Seconds -Optional `
-        -Description 'the Assign voices window to close after an assignment'
-    return ($null -ne $closed)
 }
 
 function Wait-ReadinessText {
@@ -352,49 +342,19 @@ function Wait-ReadinessText {
     }
 }
 
-# The screen's own report of the providers that contributed nothing on the last refresh.
-function Read-CastingCatalogProblem {
-    param([IntPtr]$MainHwnd)
-    $element = Find-ElementById $MainHwnd 'CastingCatalogProblem'
-    if ($null -eq $element) { return '' }
-    return [string]$element.Current.Name
-}
-
-# A partial refresh names its failed provider here instead of raising a dialog, so the notice
-# is observed as UIA text; a dialog while waiting is still a failure.
-function Wait-CastingCatalogProblem {
-    param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
-    $last = @{ text = '' }
-    return Wait-UiaCondition -Driver $driver -PollMilliseconds 200 `
-        -Description 'the casting catalog problem notice to reach the expected state' `
-        -Probe {
-        $last.text = Read-CastingCatalogProblem $MainHwnd
-        if (& $Predicate $last.text) { $last.text } else { $null }
-    } -StateOf {
-        param($value)
-        "catalog problem '$($last.text)'"
-    } -EachPoll {
-        $failureLines = Read-AppDialogLines
-        if ($null -ne $failureLines) { throw ('unexpected failure dialog while waiting on the catalog problem: ' + ($failureLines -join ' | ')) }
-    }
-}
-
-# The character's preference editor: expand the row's combo, pick by name,
-# collapse. The popup realizes its items only while expanded.
+# The character's preference editor is the selected-role strip's combo: selecting the role first
+# retargets the strip, then the popup's items are realized only while it is expanded.
 function Set-RolePreference {
     param([IntPtr]$MainHwnd, [string]$RoleAutoId, [string]$Choice)
-    $row = Wait-ElementById $MainHwnd $RoleAutoId
-    $comboCondition = New-Object System.Windows.Automation.PropertyCondition(
-        [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRolePreference')
-    $combo = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $comboCondition)
-    if ($null -eq $combo) { throw "preference combo not found in $RoleAutoId" }
+    Select-RoleRow $MainHwnd $RoleAutoId
+    $combo = Wait-ElementById $MainHwnd 'CastingSelectedRolePreference' -Seconds 10
     Set-UiaExpanded -Element $combo
     Wait-UiaSettle -Driver $driver -Milliseconds 400 -Reason 'preference popup realization settle'
     try {
         $nameCondition = New-Object System.Windows.Automation.PropertyCondition(
             [System.Windows.Automation.AutomationElement]::NameProperty, $Choice)
         $item = $combo.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $nameCondition)
-        if ($null -eq $item) { throw "preference choice '$Choice' not offered in $RoleAutoId" }
+        if ($null -eq $item) { throw "preference choice '$Choice' not offered in the strip for $RoleAutoId" }
         Select-UiaItem -Element $item
     } finally {
         Wait-UiaSettle -Driver $driver -Milliseconds 300 -Reason 'preference collapse settle'

@@ -53,8 +53,27 @@ function Invoke-OkButton {
     return $true
 }
 
+# The window's own title carries the shipped version ("StoneText 4.0.0"), and the process also
+# owns unrelated top-level windows on its desktop (the UAC input-indicator overlays sit under the
+# same pid), so the main window is the process's one top-level window whose name starts with the
+# product name and whose control type is a window.
 function Get-MainWindow {
-    return Wait-UiaWindow -Driver $driver -Name 'StoneText'
+    return Wait-UiaCondition -Driver $driver `
+        -Description "the application's main window of process $($job.ProcessId)" -Probe {
+        $root = [System.Windows.Automation.AutomationElement]::RootElement
+        $pidCondition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::ProcessIdProperty, [int]$job.ProcessId)
+        foreach ($candidate in $root.FindAll([System.Windows.Automation.TreeScope]::Children, $pidCondition)) {
+            if ($candidate.Current.Name -like 'StoneText*' -and
+                $candidate.Current.ControlType -eq [System.Windows.Automation.ControlType]::Window) {
+                return $candidate
+            }
+        }
+        return $null
+    } -StateOf {
+        param($value)
+        'the application main window is not in the UIA tree'
+    }
 }
 
 function Invoke-AppButton {

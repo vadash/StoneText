@@ -1,8 +1,9 @@
 <#
 .SYNOPSIS
-    CastingManual worker phase: the real offline analysis, the manual cast through the
-    picker and the assignment modal, the accent filter sweeps, and the catalog outage
-    refresh, all observed through UI Automation on the scenario's ghost desktop.
+    CastingManual worker phase: the real offline analysis, the v4 casting screen driven through
+    its rail, role list, picker, selected-role strip, and name filter, the Randomize rounds, the
+    preview cache hit and miss, the keyboard path, the fixture catalog outage and recovery, and
+    the Replace bar, all observed through UI Automation on the scenario's ghost desktop.
 #>
 
 function Invoke-CastingManualWorkerFlow {
@@ -10,26 +11,104 @@ function Invoke-CastingManualWorkerFlow {
     $job = $worker.Job
     $driver = $worker.Driver
     $steps = $worker.Steps
-    # The casting-phase UIA helpers (Find-ElementById through Set-FixtureMode) stay
-    # at harness worker scope, shared with the CastingAutomatic scenario.
+    # The casting-phase UIA helpers (Find-ElementById through Set-FixtureSynthesisMode) stay
+    # at harness worker scope, shared with the CastingAutomatic and EdgePreview scenarios.
 
+    # The committed fixture books are the dropped files; the staged copy under the launch folder
+    # is the same pinned bytes the parent verified.
+    $bookPath = Join-Path $worker.Repo 'tests/fixtures/epub/alice-tome1.epub'
+    $replacementPath = Join-Path $worker.Repo 'tests/fixtures/epub/casting-automatic.epub'
+
+    # No screenshots: PrintWindow hands this process's device context to the window's process,
+    # which cannot be drawn into, and the ghost desktop's frames are blank by design anyway
+    # (docs/history.md), so the UIA reads below are this scenario's evidence of record.
     $window = Get-MainWindow
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-main-empty'
-    Import-EpubThroughPicker $window $job.BookStem
 
-    # Narrator and unknown speaker exist before any analysis; no character yet.
-    $readyBefore = Wait-ReadinessText $mainHwnd { param($text) $text -like 'Not ready:*' }
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'readiness-before-analysis'; text = $readyBefore })
+    # The warm-up pass starts with the window's own startup catalog read, so its progress line is
+    # observed before anything else touches the book. The samples are consecutive reads of the
+    # window's one bottom line while the pass owns the preview cache.
+    $warmupText = Wait-WarmupProgress $mainHwnd -Seconds 180
+    $warmupSamples = New-Object System.Collections.Generic.List[string]
+    $warmupSamples.Add($warmupText)
+    for ($sample = 0; $sample -lt 2; $sample++) {
+        Start-Sleep -Milliseconds 900
+        $next = Read-BottomStatusText $mainHwnd
+        if ($next -match 'Preparing previews: \d+ of \d+\.' -and -not $warmupSamples.Contains($next)) { $warmupSamples.Add($next) }
+    }
+    # The startup pass fills a fresh cache for every provider whose read succeeded; that is minutes
+    # of synthesis, and the scenario needs only the progress line, not the completed pass. The pass
+    # keeps running at low priority while the book is dropped and analyzed.
+    $warmupMatch = [regex]::Match($warmupText, 'Preparing previews: (\d+) of (\d+)\.')
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step         = 'warmup'
+            progressText = $warmupText
+            completed    = [int]$warmupMatch.Groups[1].Value
+            total        = [int]$warmupMatch.Groups[2].Value
+            samples      = @($warmupSamples)
+            surface      = 'BottomStatusLine while the startup catalog read''s pass fills the preview cache'
+        })
+
+    # The whole window is the drop target: one .epub, no lock, no analysis, nothing importing.
+    $dropOutcome = Send-FileDrop $mainHwnd $bookPath
+    $bookStatus = Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -TimeoutSeconds 120 `
+        -Description 'the dropped book to import and the Book line to count its chapters' `
+        -Probe {
+        $status = Read-ElementName $mainHwnd 'RailBookStatus'
+        if ($status -match '^\d+ of \d+ chapters included$') { $status } else { $null }
+    } -StateOf {
+        param($value)
+        "book status '$(Read-ElementName $mainHwnd 'RailBookStatus')'"
+    }
+    $analyzeButton = Find-ElementById $mainHwnd 'AnalyzeButton'
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step           = 'drop-import'
+            mechanism      = $dropOutcome
+            droppedPath    = $bookPath
+            bookStatus     = $bookStatus
+            analyzeEnabled = ($null -ne $analyzeButton -and $analyzeButton.Current.IsEnabled)
+            failureText    = (Read-ImportFailureText $mainHwnd)
+        })
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step      = 'drop-mechanism'
+            mechanism = 'WM_DROPFILES: a DROPFILES block allocated inside the app process, delivered to the window with SendMessageTimeout; the window accepts files (DragAcceptFiles), its handler reads the dropped paths, releases only a shell-supplied block (a harness-owned block is marked through the message and released by its sender), and calls the same MainWindowViewModel.DropAsync gate as the OLE OnWindowDrop path'
+            rejected  = 'OLE IDropTarget delivery: the window lives on a per-run ghost desktop with no cursor, no activation, and no input-desktop access, so no drag can be started against it and its registered target is not reachable across processes'
+        })
 
     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
-    $workers = Wait-WorkerPythonAlive
+    $workers = Wait-WorkerPythonAlive -Marker 'workers\booknlp\worker.py'
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-python-running'; workers = $workers })
 
-    # Wait for the ranked review to stabilize (two identical reads), then merge
-    # every character row into one so the cast is completable with the fixture's
-    # five assignable voices regardless of how many rows the model ranked.
+    # A drop during the analysis is refused by the gate that holds and changes nothing: the
+    # refusal line names the analysis, the live book and its in-flight run stay exactly as they were.
+    $refusedOutcome = Send-FileDrop $mainHwnd $replacementPath
+    $refusalText = Wait-UiaCondition -Driver $driver -PollMilliseconds 200 -TimeoutSeconds 15 `
+        -Description 'the drop refusal to name the analysis gate' -Probe {
+        $text = Read-ImportFailureText $mainHwnd
+        if ($text -match 'Import refused' -and $text -match 'analysis') { $text } else { $null }
+    } -StateOf {
+        param($value)
+        "failure line '$(Read-ImportFailureText $mainHwnd)'"
+    }
+    $cancelButton = Find-ElementById $mainHwnd 'CancelAnalysisButton'
+    $analyzeDuringRefusal = Find-ElementById $mainHwnd 'AnalyzeButton'
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step              = 'drop-refused'
+            mechanism         = $refusedOutcome
+            droppedPath       = $replacementPath
+            refusalText       = $refusalText
+            analysisRunning   = ($null -ne $cancelButton -and $cancelButton.Current.IsEnabled)
+            analyzeStillGated = ($null -ne $analyzeDuringRefusal -and -not $analyzeDuringRefusal.Current.IsEnabled)
+            bookStatus        = (Read-ElementName $mainHwnd 'RailBookStatus')
+            replaceBarPresent = ($null -ne (Find-ElementById $mainHwnd 'ReplaceBarText'))
+        })
+
+    # The review rows live on the Review screen, so the rail moves there once the analysis has
+    # settled. Wait for the ranked rows to stabilize (two identical reads), then merge every
+    # character row into one so the cast is completable with the fixture's five assignable voices
+    # regardless of how many rows the model ranked.
+    $null = Invoke-RailEntry $mainHwnd 'RailReview' 'RenameReviewButton'
     $reviewState = @{ previousRows = '' }
     $rows = Wait-UiaCondition -Driver $driver -PollMilliseconds 3000 `
         -Description 'the review rows to stabilize after analysis' `
@@ -45,7 +124,6 @@ function Invoke-CastingManualWorkerFlow {
         "last review rows '$((@($reviewState.previousRows -split "`n") | Where-Object { $_ }) -join ' | ')'"
     }
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-rows'; rows = $rows })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-review-rows'
 
     $analysisRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -ge 1 }
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-row-state'; count = $analysisRows.Count })
@@ -63,13 +141,29 @@ function Invoke-CastingManualWorkerFlow {
             rowsAfter  = $mergedRows.Count
             survivorId = $(if ($mergedRows.Count -ge 1) { [string]$mergedRows[0].characterId } else { '' })
         })
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-exited-before-casting'; workerGone = (Wait-WorkerPythonGone 90) })
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-exited-before-casting'; workerGone = (Wait-WorkerPythonGone -Seconds 60 -Marker 'workers\booknlp\worker.py') })
+
+    # The rail: every screen is reached through its own entry, and the screen the tree shows is
+    # the screen that is active. The status lines and the lock mark are read on the way.
+    $railEntries = @(
+        (Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'),
+        (Invoke-RailEntry $mainHwnd 'RailReview' 'RenameReviewButton'),
+        (Invoke-RailEntry $mainHwnd 'RailConversion' 'StartConvertingButton'),
+        (Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader')
+    )
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step    = 'rail'
+            entries = $railEntries
+            state   = (Read-RailState $mainHwnd)
+        })
 
     # The cast: narrator + unknown speaker always, the two reserved fallback rows, then the
     # merged survivor as the only character role.
     $narratorId = 'CastingRoleRow:narrator'
     $unknownId = 'CastingRoleRow:unknown-speaker'
-    $nonCharacterRoleIds = @($narratorId, $unknownId, 'CastingRoleRow:fallback-female', 'CastingRoleRow:fallback-male')
+    $fallbackFemaleId = 'CastingRoleRow:fallback-female'
+    $fallbackMaleId = 'CastingRoleRow:fallback-male'
+    $nonCharacterRoleIds = @($narratorId, $unknownId, $fallbackFemaleId, $fallbackMaleId)
     $roleLast = @{ ids = @() }
     $roleIds = Wait-UiaCondition -Driver $driver -PollMilliseconds 400 `
         -Description 'the cast role rows to include one character' `
@@ -83,75 +177,74 @@ function Invoke-CastingManualWorkerFlow {
         "role rows: $(@($roleLast.ids) -join ', ')"
     }
     $characterId = @($roleIds | Where-Object { $_ -notin $nonCharacterRoleIds })[0]
-    # The role row's label text does not surface as a UIA Name; the merged
-    # survivor's display name is the same workflow value the picker title shows.
+    # The role row's label text does not surface as a UIA Name; the merged survivor's display name
+    # is the same workflow value the picker title shows.
     $characterName = if ($mergedRows.Count -ge 1 -and $mergedRows[0].parsed) { [string]$mergedRows[0].parsed.name } else { '' }
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'cast-roles'; roleRowIds = $roleIds; characterRowId = $characterId; characterName = $characterName })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-roles'
 
     $readyNoCatalog = Read-ReadinessText $mainHwnd
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'readiness-before-catalog'; text = $readyNoCatalog })
 
     Set-FixtureMode 'catalog-ok' -StepName 'fixture-mode-set-initial'
+    # The startup read already filled this catalog, so the refresh's own served request is what
+    # proves this press read again: the log is truncated first and the wait looks for THIS line.
+    $freshLog = Reset-FixtureCatalogLog
     Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
+    $freshObserved = Wait-CastingRefreshObserved $mainHwnd -ExpectedMode 'catalog-ok'
     $freshIds = Wait-CastingRows $mainHwnd { param($ids) @($ids | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural' }).Count -eq 3 -and @($ids | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural', 'xx-XX-NoGenderNeural' }).Count -eq 0 }
     Add-EvidenceStep -Steps $steps -Step (@{
-            step       = 'catalog-fresh'
-            uiVoiceIds = $freshIds
-            readiness  = (Read-ReadinessText $mainHwnd)
+            step           = 'catalog-fresh'
+            uiVoiceIds     = $freshIds
+            refreshRan     = [bool]$freshObserved.refreshRan
+            catalogOutcome = [string]$freshObserved.outcome
+            catalogLog     = [string]$freshLog
+            readiness      = (Read-ReadinessText $mainHwnd)
         })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-catalog-fresh'
 
-    # The assignment modal is the character list over the same view model: the merged
-    # character appears as one row in the frozen order, and that row's Assign button makes
-    # the character the picker's target and closes the window. The voice itself still lands
-    # through the picker, never through the modal. The modal is opened while the picker is
-    # still on the narrator, so the retarget is visible in the title.
-    $characterModalId = 'CastingModalRow:' + $characterId.Substring('CastingRoleRow:'.Length)
-    $pickerElementBefore = Find-ElementById $mainHwnd 'CastingPickerTitle'
-    $pickerBeforeModal = if ($null -ne $pickerElementBefore) { [string]$pickerElementBefore.Current.Name } else { '' }
-    $modal = Open-CastingModal $mainHwnd
-    $modalHwnd = [IntPtr]$modal.Current.NativeWindowHandle
-    [void](Wait-ElementById $modalHwnd $characterModalId -Seconds 15)
-    $modalRowIds = Get-CastingModalRowIds $modalHwnd
-    $modalRowTexts = Get-CastingModalRowTexts $modalHwnd $characterModalId
-    Save-UiaScreenshot -Driver $driver -Element $modal -Name 'casting-modal-rows'
-    Invoke-CastingModalAssign $modalHwnd $characterModalId
-    $modalClosed = Wait-CastingModalClosed $modalHwnd
-    $pickerAfterModal = Wait-PickerTitle $mainHwnd $characterName
+    # The refresh started a new warm-up pass; it runs at low priority while the cast is driven,
+    # and a user preview goes ahead of it, so the casts below need no idle cache.
     Add-EvidenceStep -Steps $steps -Step (@{
-            step               = 'modal-assignment'
-            rowIds             = $modalRowIds
-            castCharacterRowId = $characterModalId
-            castCharacterName  = $characterName
-            rowTexts           = $modalRowTexts
-            closed             = $modalClosed
-            pickerTitleBefore  = $pickerBeforeModal
-            pickerTitleAfter   = $pickerAfterModal
+            step     = 'warmup-refresh'
+            progress = (Read-BottomStatusText $mainHwnd)
+            surface  = 'BottomStatusLine after the catalog refresh started its pass'
         })
 
-    # Narrator takes the US voice.
-    Select-RoleRow $mainHwnd $narratorId
-    $pickerTitle = Wait-PickerTitle $mainHwnd 'Narrator'
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'narrator-picker'; title = $pickerTitle })
-    Invoke-CastingRowSelect $mainHwnd 'en-US-AriaNeural'
-    $narratorAssignment = Wait-RoleAssignment $mainHwnd $narratorId 'en-US-AriaNeural (edge)'
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'narrator-assigned'; assignment = $narratorAssignment })
+    Invoke-CastingRandomizeProof -MainHwnd $mainHwnd -Steps $steps -NarratorId $narratorId
 
-    # Unknown speaker takes the UK male voice.
+    Invoke-CastingKeyboardProof -MainHwnd $mainHwnd -Steps $steps -RoleId $characterId -RoleName $characterName
+
+    Invoke-CastingPreviewProof -MainHwnd $mainHwnd -Steps $steps
+
+    # The selected-role strip's preference editor commits through the workflow: the chip and the
+    # row's spoken name both carry the shown preference and where it came from.
+    $characterPickerTitle = Wait-PickerTitle $mainHwnd $characterName
+    $chipBefore = [string](Get-RoleRowState $mainHwnd $characterId).preferenceChip
+    # Two commits, so the edit is a real change whatever the evidence suggested: the first moves
+    # the value away from the current one, the second lands the wanted value as the user's own.
+    Set-RolePreference $mainHwnd $characterId 'Unrestricted'
+    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'casting preference commit settle'
+    Set-RolePreference $mainHwnd $characterId 'Female'
+    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'casting preference commit settle'
+    $preferenceState = Get-RoleRowState $mainHwnd $characterId
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step           = 'character-preference'
+            chipBefore     = $chipBefore
+            set            = 'Female'
+            readback       = [string]$preferenceState.preference
+            preferenceChip = [string]$preferenceState.preferenceChip
+            pickerTitle    = $characterPickerTitle
+        })
+
+    # The manual cast completes: the unknown speaker takes the UK male voice and both reserved
+    # fallback rows take the offline voice each one reserves, read from the staged runtime the app
+    # itself reads, so the scenario names no voice id of its own.
     Select-RoleRow $mainHwnd $unknownId
-    $pickerTitle = Wait-PickerTitle $mainHwnd 'Unknown speaker'
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'unknown-picker'; title = $pickerTitle })
+    $unknownPickerTitle = Wait-PickerTitle $mainHwnd 'Unknown speaker'
     Invoke-CastingRowSelect $mainHwnd 'en-GB-RyanNeural'
     $unknownAssignment = Wait-RoleAssignment $mainHwnd $unknownId 'en-GB-RyanNeural (edge)'
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'unknown-picker'; title = $unknownPickerTitle })
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'unknown-assigned'; assignment = $unknownAssignment })
 
-    # The two reserved fallback rows take the offline voice each one reserves: the first English
-    # Phonon catalogue row of the row's gender, read from the staged runtime the app itself reads,
-    # so the scenario names no voice id of its own. Readiness counts the fallback rows like any
-    # other role, so the cast cannot read ready until they hold theirs.
-    $fallbackFemaleId = 'CastingRoleRow:fallback-female'
-    $fallbackMaleId = 'CastingRoleRow:fallback-male'
     $fallbackFemaleVoiceId = Get-PhononFallbackVoiceId -AppDir $job.AppDir `
         -ManifestPath (Join-Path $worker.Repo 'build/phonon-manifest.json') -Gender 'female'
     $fallbackMaleVoiceId = Get-PhononFallbackVoiceId -AppDir $job.AppDir `
@@ -174,23 +267,19 @@ function Invoke-CastingManualWorkerFlow {
         })
 
     # Reservation: a fallback row's voice is the one hold the picker refuses. With the unknown
-    # speaker active, the female fallback's Phonon voice reads crossed out and its select control
-    # disabled, and the container-level attempt still moves the list selection without moving the
-    # assignment. Both the refusal and the post-state are recorded.
+    # speaker active, the female fallback's voice reads struck with its select control disabled,
+    # and the row's spoken name states the reservation that refuses it.
     Select-RoleRow $mainHwnd $unknownId
     Wait-PickerTitle $mainHwnd 'Unknown speaker' | Out-Null
     $reservation = Invoke-ReservedRowSelect $mainHwnd $fallbackFemaleVoiceId
     $attemptedAfter = Get-CastingRowState $mainHwnd $fallbackFemaleVoiceId
     $unknownAfter = Get-RoleRowState $mainHwnd $unknownId
     $reservation.ownerVoiceId = $fallbackFemaleVoiceId
-    $reservation.attemptedStillUnchecked = -not [bool]$attemptedAfter.checked
+    $reservation.attemptedStillUnchecked = -not [bool]$attemptedAfter.currentChoice
     $reservation.assignmentUnchanged = ([string]$unknownAfter.assignment -eq 'en-GB-RyanNeural (edge)')
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'reservation-attempt'; state = $reservation })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-reserved-crossing'
 
-    # The workflow refuses this select attempt, and the follow-up reads prove the
-    # assignment and the checkboxes did not move. A role-switch round trip rebuilds
-    # the picker rows, so the post-round-trip checkbox states are the honest
+    # A role-switch round trip rebuilds the picker rows, so the post-round-trip state is the honest
     # per-role view; both readings are recorded.
     Select-RoleRow $mainHwnd $narratorId
     Wait-PickerTitle $mainHwnd 'Narrator' | Out-Null
@@ -200,9 +289,9 @@ function Invoke-CastingManualWorkerFlow {
     Select-RoleRow $mainHwnd $fallbackFemaleId
     Wait-PickerTitle $mainHwnd 'Fallback female' | Out-Null
     $ownerClean = Get-CastingRowState $mainHwnd $fallbackFemaleVoiceId
-    $reservation.attemptedUncheckedAfterRoleRoundTrip = -not [bool]$attemptedClean.checked
-    $reservation.ownerCheckedAfterRoleRoundTrip = [bool]$ownerClean.checked
-    $reservation.attemptedStillDisabled = -not [bool]$attemptedClean.checkboxEnabled
+    $reservation.attemptedUncheckedAfterRoleRoundTrip = -not [bool]$attemptedClean.currentChoice
+    $reservation.ownerCheckedAfterRoleRoundTrip = [bool]$ownerClean.currentChoice
+    $reservation.attemptedStillDisabled = -not [bool]$attemptedClean.selectEnabled
     Add-EvidenceStep -Steps $steps -Step (@{
             step                   = 'reservation-clean-state'
             attemptedUnchecked     = $reservation.attemptedUncheckedAfterRoleRoundTrip
@@ -210,32 +299,15 @@ function Invoke-CastingManualWorkerFlow {
             attemptedStillDisabled = $reservation.attemptedStillDisabled
         })
 
-    # Character role: set the casting preference, then take an Other-accent voice,
-    # which requires broadening the default US+UK filter first.
-    Select-RoleRow $mainHwnd $characterId
-    $pickerTitle = Wait-PickerTitle $mainHwnd $characterName
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'character-picker'; title = $pickerTitle })
-    Set-RolePreference $mainHwnd $characterId 'Female'
-    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'casting preference commit settle'
-    $preferenceSet = ([string](Get-RoleRowState $mainHwnd $characterId).preference)
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'character-preference'; set = 'Female'; readback = $preferenceSet })
-
-    Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $true
-    $otherOnIds = Wait-CastingRows $mainHwnd { param($ids) @($ids | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural', 'xx-XX-NoGenderNeural' }).Count -eq 3 }
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'filter-other-on'; uiVoiceIds = $otherOnIds })
-    Invoke-CastingRowSelect $mainHwnd 'en-AU-NatashaNeural'
-    $characterAssignment = Wait-RoleAssignment $mainHwnd $characterId 'en-AU-NatashaNeural (edge)'
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'character-assigned'; assignment = $characterAssignment })
-
     # All roles hold distinct voices against a fresh catalog: the cast is ready.
     $readyFirst = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'first-ready'; readinessText = $readyFirst })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-ready-first'
+
+    Read-CastingAccessibleProof -MainHwnd $mainHwnd -Steps $steps -NarratorId $narratorId -RoleId $characterId
 
     # Narrowing the filter hides only unowned off-filter rows: the UK shutdown drops the unowned
     # deprecated Sonia but keeps the UK voice another role holds, and the readiness verdict is
-    # untouched. The reserved fallback voice is out of this filter's reach (it is US), so its
-    # refusal is proved by the reservation step instead.
+    # untouched.
     Set-FilterToggle $mainHwnd 'CastingFilterUkAccent' $false
     $ukOffIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -notcontains 'en-GB-SoniaNeural') -and @($ids -contains 'en-GB-RyanNeural') -and @($ids -contains 'en-US-AriaNeural') }
     $ryanUkOff = Get-CastingRowState $mainHwnd 'en-GB-RyanNeural'
@@ -249,37 +321,56 @@ function Invoke-CastingManualWorkerFlow {
         })
     Set-FilterToggle $mainHwnd 'CastingFilterUkAccent' $true
     $ukOnIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -contains 'en-GB-SoniaNeural') }
-    $ukOnNatasha = Get-CastingRowState $mainHwnd 'en-AU-NatashaNeural'
+    $ukOnAria = Get-CastingRowState $mainHwnd 'en-US-AriaNeural'
     Add-EvidenceStep -Steps $steps -Step (@{
             step                  = 'filter-uk-on'
             uiVoiceIds            = $ukOnIds
             soniaRestored         = (@($ukOnIds) -contains 'en-GB-SoniaNeural')
-            ownChoiceStillChecked = [bool]$ukOnNatasha.checked
+            ownChoiceStillChecked = [bool]$ukOnAria.currentChoice
         })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-filter-uk-off'
 
-    # Out-of-filter saved choice: switching Other accents off hides the unowned
-    # off-filter voices but keeps the character's own choice selected and counted.
+    # Out-of-filter saved choices: switching Other accents off hides the unowned off-filter voices
+    # but keeps every voice a role holds, however its accent is filtered.
+    $characterAssignmentBeforeOther = [string](Get-RoleRowState $mainHwnd $characterId).assignment
     Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $false
-    $otherOffIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -notcontains 'de-DE-KatjaNeural') -and @($ids -notcontains 'xx-XX-NoGenderNeural') -and @($ids -contains 'en-AU-NatashaNeural') }
-    $natashaOtherOff = Get-CastingRowState $mainHwnd 'en-AU-NatashaNeural'
+    # The character holds the keyboard-assigned Katja (other accent, kept), while Natasha and the
+    # unknown-gender voice are unowned and leave the offered rows.
+    $otherOffIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -notcontains 'xx-XX-NoGenderNeural') -and @($ids -notcontains 'en-AU-NatashaNeural') -and @($ids -contains 'de-DE-KatjaNeural') }
+    $katjaOtherOff = Get-CastingRowState $mainHwnd 'de-DE-KatjaNeural'
+    $ariaOtherOff = Get-CastingRowState $mainHwnd 'en-US-AriaNeural'
     $characterOtherOff = Get-RoleRowState $mainHwnd $characterId
     $readinessOtherOff = Read-ReadinessText $mainHwnd
     Add-EvidenceStep -Steps $steps -Step (@{
             step               = 'filter-other-off'
             uiVoiceIds         = $otherOffIds
-            ownChoiceKept      = [bool]$natashaOtherOff.checked
-            assignmentRetained = ([string]$characterOtherOff.assignment -eq 'en-AU-NatashaNeural (edge)')
+            heldRowKept        = ([bool]$katjaOtherOff.present -and [bool]$katjaOtherOff.heldByOther)
+            ownChoiceKept      = [bool]$ariaOtherOff.currentChoice
+            assignmentRetained = ([string]$characterOtherOff.assignment -eq $characterAssignmentBeforeOther)
             readinessUnchanged = ($readinessOtherOff -eq 'The cast is ready.')
         })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-filter-other-off'
+
+    # The name filter narrows the offered rows to a name or accent substring, keeps the active
+    # role's own choice and every held voice, and clears on its own button.
+    Select-RoleRow $mainHwnd $fallbackFemaleId
+    Wait-PickerTitle $mainHwnd 'Fallback female' | Out-Null
+    Set-CastingNameFilter $mainHwnd 'Ryan'
+    $nameFilteredIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -contains 'en-GB-RyanNeural') -and @($ids -notcontains 'en-GB-SoniaNeural') -and @($ids -contains $fallbackFemaleVoiceId) }
+    $filterBoxText = Read-CastingNameFilter $mainHwnd
+    Clear-CastingNameFilter $mainHwnd
+    $nameClearedIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -contains 'en-US-AriaNeural') -and @($ids -contains 'en-GB-SoniaNeural') }
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step          = 'filter-name'
+            filterText    = $filterBoxText
+            filteredIds   = $nameFilteredIds
+            ownChoiceKept = (@($nameFilteredIds) -contains $fallbackFemaleVoiceId)
+            clearedIds    = $nameClearedIds
+            filterCleared = ((Read-CastingNameFilter $mainHwnd) -eq '')
+        })
 
     # Outage with a catalog already held: the failed read changes nothing to the held catalog,
     # every assignment stays, and readiness stays complete because readiness is judged by what
-    # the catalog lists, never by how recently it was read. The screen names the failed provider
-    # in its catalog problem notice and no dialog appears (the refresh wait treats one as a
-    # failure); the fixture worker's catalog log is the proof the read happened, and the notice
-    # is the screen surface that reports it.
+    # the catalog lists, never by how recently it was read. The fixture worker's catalog log is
+    # the proof the read happened, and the notice is the screen surface that reports it.
     Set-FixtureMode 'catalog-outage' -StepName 'fixture-mode-set-outage'
     $outageLog = Reset-FixtureCatalogLog
     Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
@@ -302,11 +393,9 @@ function Invoke-CastingManualWorkerFlow {
             assignments    = $outageAssignments
             uiVoiceIds     = $outageRows
         })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-catalog-outage-held'
 
     # Recovery: catalog-ok again. The read lands, the held catalog is replaced by an identical
     # one, and nothing in the cast moves — same assignments, same readiness, same preference.
-    # The log line names the voice count this read actually served.
     Set-FixtureMode 'catalog-ok' -StepName 'fixture-mode-set-restored'
     $restoredLog = Reset-FixtureCatalogLog
     Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
@@ -331,7 +420,9 @@ function Invoke-CastingManualWorkerFlow {
             uiVoiceIds         = $restoredIds
             preferenceReadback = $preferenceFinal
         })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'casting-ready-final'
+
+    Invoke-CastingReplaceProof -Window $window -MainHwnd $mainHwnd -Steps $steps `
+        -ReplacementPath $replacementPath -NonCharacterRoleIds $nonCharacterRoleIds
 
     # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/history.md),
     # so post WM_CLOSE and prove the window gone; the parent's exit code is the proof.

@@ -1,9 +1,12 @@
 using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using Microsoft.Win32;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
@@ -35,6 +38,15 @@ public partial class MainWindow : Window
         // The one automatic catalog read, after the provider availability check the registry
         // already made at startup, so warm-up fills the cache while the user imports and analyzes.
         Loaded += (_, _) => _model.Start();
+        // A file drop reaches a window either as an OLE drop (AllowDrop) or as the shell's
+        // classic WM_DROPFILES message, depending on which drag the source runs; both are the
+        // user dropping an EPUB, so both entries reach the one import request.
+        SourceInitialized += (_, _) =>
+        {
+            IntPtr handle = new WindowInteropHelper(this).Handle;
+            DragAcceptFiles(handle, true);
+            HwndSource.FromHwnd(handle)?.AddHook(OnWindowMessage);
+        };
         DataContext = _model;
     }
 
@@ -180,6 +192,58 @@ public partial class MainWindow : Window
         if (e.Data.GetData(DataFormats.FileDrop) is string[] paths)
             await _model.DropAsync(paths);
     }
+
+    /// <summary>
+    /// The shell's classic file-drop message, carrying the same payload an OLE drop does: the
+    /// dropped paths are read into strings, the shell's block is released, and the request runs
+    /// through the one import entry. The message is handled here so the window procedure never
+    /// sees a payload it would forward to a default handler this window does not have.
+    /// </summary>
+    private IntPtr OnWindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (message != WM_DROPFILES)
+            return IntPtr.Zero;
+        handled = true;
+        try
+        {
+            uint count = DragQueryFileW(wParam, 0xFFFFFFFF, null, 0);
+            var paths = new List<string>((int)count);
+            for (uint index = 0; index < count; index++)
+            {
+                uint length = DragQueryFileW(wParam, index, null, 0);
+                if (length == 0)
+                    continue;
+                var buffer = new StringBuilder((int)length + 1);
+                if (DragQueryFileW(wParam, index, buffer, (uint)buffer.Capacity) == 0)
+                    continue;
+                paths.Add(buffer.ToString());
+            }
+            if (paths.Count > 0)
+                _ = _model.DropAsync(paths);
+        }
+        finally
+        {
+            // A shell-sent message carries a block the receiver releases with DragFinish. A sender
+            // that allocated the block in this process's own address space marks the unused lParam
+            // and releases it itself: DragFinish on that pointer frees memory this process never
+            // allocated, which corrupts the heap. The marker is what keeps the two apart.
+            if (lParam != HarnessBlock)
+                DragFinish(wParam);
+        }
+        return IntPtr.Zero;
+    }
+
+    private const int WM_DROPFILES = 0x0233;
+    private static readonly IntPtr HarnessBlock = 0x53544F4E;
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern void DragAcceptFiles(IntPtr hwnd, bool accept);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern uint DragQueryFileW(IntPtr hDrop, uint fileIndex, StringBuilder? fileName, uint cch);
+
+    [DllImport("shell32.dll")]
+    private static extern void DragFinish(IntPtr hDrop);
 
     /// <summary>Selection is the view's, so the view requeries the parameter-driven command gates.</summary>
     private void OnReviewListSelectionChanged(object sender, SelectionChangedEventArgs e) =>

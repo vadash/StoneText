@@ -24,6 +24,9 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
             'ReviewRows.ps1',
             'Close.ps1',
             'Casting.ps1',
+            'CastingShell.ps1',
+            'CastingProof.ps1',
+            'DragDrop.ps1',
             'WorkerFixture.ps1',
             'Providers.ps1'
         ))) { . $part }
@@ -41,9 +44,14 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
 #                    Get-DesignedVoiceId, Wait-CastingRows, Get-RoleRowIds,
 #                    Get-RoleRowState, Wait-RoleAssignment, Select-RoleRow, Wait-PickerTitle,
 #                    Get-CastingRowState, Invoke-CastingRowSelect, Invoke-ReservedRowSelect,
-#                    Set-FilterToggle, Read-ReadinessText, Open-CastingModal,
-#                    Get-CastingModalRowIds, Get-CastingModalRowTexts, Invoke-CastingModalAssign,
-#                    Wait-CastingModalClosed, Wait-ReadinessText, Set-RolePreference
+#                    Set-FilterToggle, Read-ReadinessText, Wait-CastingCatalogProblem,
+#                    Wait-ReadinessText, Set-RolePreference
+# CastingShell.ps1   the rail, bottom line, live region, Replace bar, Randomize, preview label,
+#                    warm-up, name filter, and keyboard-focus reads
+# CastingProof.ps1   Import-BookThroughPicker, Invoke-CastingRandomizeProof,
+#                    Invoke-CastingKeyboardProof, Invoke-CastingPreviewProof,
+#                    Read-CastingAccessibleProof, Invoke-CastingReplaceProof
+# DragDrop.ps1       Send-FileDrop, Send-WindowKey
 # WorkerFixture.ps1  Set-FixtureMode, Get-FixtureCatalogLogPath, Reset-FixtureCatalogLog,
 #                    Read-FixtureCatalogLog, Wait-CastingRefreshObserved, Invoke-EdgeCatalogProbe
 # Providers.ps1      Invoke-SmokeBoundedTool, Invoke-SmokePttsVersionProbe,

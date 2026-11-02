@@ -47,12 +47,17 @@ function Wait-EdgeCheckboxes {
 }
 
 function Wait-WorkerPythonAlive {
+    # The v4 screen warms previews in the background, so the app owns live python workers beside
+    # the one the caller waits for. A caller that names a command-line marker sees only its worker.
+    param([string]$Marker = '')
     $prefix = ''
     if ($job.AppDir) { $prefix = $job.AppDir.TrimEnd('\').ToLowerInvariant() }
+    $markerText = $Marker.ToLowerInvariant()
     return Wait-UiaCondition -Driver $driver -Description 'a BookNLP worker python process' -PollMilliseconds 500 `
         -Probe {
         $workers = @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object {
-                -not $prefix -or ($_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains($prefix))
+                $command = if ($_.CommandLine) { $_.CommandLine.ToLowerInvariant() } else { '' }
+                (-not $prefix -or $command.Contains($prefix)) -and (-not $markerText -or $command.Contains($markerText))
             })
         if ($workers.Count -eq 0) { return @() }
         return @($workers | ForEach-Object { "{0}: {1}" -f $_.ProcessId, $_.CommandLine })
@@ -63,13 +68,15 @@ function Wait-WorkerPythonAlive {
 }
 
 function Wait-WorkerPythonGone {
-    param([int]$Seconds = 60)
+    param([int]$Seconds = 60, [string]$Marker = '')
     $prefix = ''
     if ($job.AppDir) { $prefix = $job.AppDir.TrimEnd('\').ToLowerInvariant() }
+    $markerText = $Marker.ToLowerInvariant()
     $gone = Wait-UiaCondition -Driver $driver -Description 'the worker python processes to exit' `
         -TimeoutSeconds $Seconds -Optional -PollMilliseconds 500 -Probe {
         $remaining = @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object {
-                -not $prefix -or ($_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains($prefix))
+                $command = if ($_.CommandLine) { $_.CommandLine.ToLowerInvariant() } else { '' }
+                (-not $prefix -or $command.Contains($prefix)) -and (-not $markerText -or $command.Contains($markerText))
             })
         $remaining.Count -eq 0
     } -StateOf {
