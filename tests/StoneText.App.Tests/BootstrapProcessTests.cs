@@ -64,7 +64,7 @@ public sealed class BootstrapProcessTests : IDisposable
     [Fact]
     public async Task Wrong_schema_version_is_rejected_by_field()
     {
-        BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(CreateDataRoot("schema")).Replace("\"schema_version\": 3", "\"schema_version\": 1", StringComparison.Ordinal));
+        BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(CreateDataRoot("schema")).Replace("\"schema_version\": 4", "\"schema_version\": 1", StringComparison.Ordinal));
 
         await AssertBootstrapFailsAsync(
             null,
@@ -76,7 +76,7 @@ public sealed class BootstrapProcessTests : IDisposable
     public async Task Missing_phonon_device_is_rejected_by_field()
     {
         BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(CreateDataRoot("phonon-device-missing"))
-            .Replace(", \"device\": \"cpu\"", "", StringComparison.Ordinal));
+            .Replace("\"device\": \"cpu\", ", "", StringComparison.Ordinal));
 
         await AssertBootstrapFailsAsync(
             null,
@@ -133,17 +133,17 @@ public sealed class BootstrapProcessTests : IDisposable
 
     [Theory]
     [InlineData("0")]
-    [InlineData("-1")]
+    [InlineData("-2")]
     [InlineData("2.5")]
     [InlineData("\"3\"")]
-    public async Task Invalid_phonon_concurrency_is_rejected_by_field(string value)
+    public async Task Invalid_phonon_cpu_threads_is_rejected_by_field(string value)
     {
-        BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(CreateDataRoot("phonon-concurrency"))
-            .Replace("\"concurrency\": 3", $"\"concurrency\": {value}", StringComparison.Ordinal));
+        BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(CreateDataRoot("phonon-cpu-threads"))
+            .Replace("\"cpu_threads\": 3", $"\"cpu_threads\": {value}", StringComparison.Ordinal));
 
         await AssertBootstrapFailsAsync(
             null,
-            message => Assert.Contains("phonon.concurrency", message, StringComparison.Ordinal));
+            message => Assert.Contains("phonon.cpu_threads", message, StringComparison.Ordinal));
     }
 
     [Fact]

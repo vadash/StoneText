@@ -3,6 +3,7 @@ using StoneText.App.Bootstrap;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
 using StoneText.App.OmniVoice;
+using StoneText.App.Persistence;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
@@ -41,8 +42,8 @@ public partial class App : Application
 
         // The provider set is assembled once here and handed to both the workflow and the window,
         // so the workflow and the casting previews resolve the same providers by their ids.
-        // Phonon is local, so its plan is pinned from the startup topology: the children it may run
-        // are the cores the plan leaves free, and each child is pinned to one of them.
+        // Phonon is local, so its plan is pinned from the startup topology: the device chooses the
+        // CPU thread budget plan or the GPU request plan, and each child is pinned to one core.
         PhononRuntimeVariant variant = PhononRuntimeVariant.ForDevice(
             _bootstrap.Config.PhononDevice,
             Path.Combine(AppContext.BaseDirectory, "runtime", "phonon"));
@@ -57,13 +58,16 @@ public partial class App : Application
             ModelHome = Path.Combine(AppContext.BaseDirectory, "models", "huggingface"),
             ModelRevision = omniVoiceRuntime.ModelRevision,
             RuntimeRevision = omniVoiceRuntime.RuntimeRevision,
+            WorkerCount = _bootstrap.Config.OmniVoiceGpuRequests,
         });
         var providers = new TtsProviderRegistry(
             edgeProvider,
             new PhononProvider(new PhononProviderOptions
             {
                 Variant = variant,
-                LaunchPlan = ChildLaunchPlan.ForSynthesis(_bootstrap.Topology, _bootstrap.Config.PhononConcurrency),
+                LaunchPlan = _bootstrap.Config.PhononDevice == PhononDevice.Cuda
+                    ? ChildLaunchPlan.ForGpuRequests(_bootstrap.Topology, _bootstrap.Config.PhononGpuRequests)
+                    : ChildLaunchPlan.ForSynthesis(_bootstrap.Topology, _bootstrap.Config.PhononCpuThreads),
                 Deadline = TimeSpan.FromMinutes(10),
             }),
             omniVoiceProvider);

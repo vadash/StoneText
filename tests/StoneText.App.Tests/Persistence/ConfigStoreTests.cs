@@ -6,15 +6,17 @@ using Xunit;
 namespace StoneText.App.Tests.Persistence;
 
 /// <summary>
-/// The config.json field contract: a missing or unknown phonon.device fails bootstrap by name,
-/// and both supported runtime variants load.
+/// The config.json field contract at schema 4: both phonon device shapes load, every request
+/// width is bounded, and the shipped sample loads with the documented values.
 /// </summary>
 public sealed class ConfigStoreTests
 {
+    private const string DefaultPhonon = """{ "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }""";
+
     [Fact]
     public void Missing_phonon_device_is_rejected_by_field()
     {
-        string directory = WriteConfig("""{ "concurrency": 4 }""");
+        string directory = WriteConfig("""{ "cpu_threads": -1, "gpu_requests": 2 }""");
 
         BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
 
@@ -25,7 +27,7 @@ public sealed class ConfigStoreTests
     [Fact]
     public void Unknown_phonon_device_is_rejected_by_field()
     {
-        string directory = WriteConfig("""{ "concurrency": 4, "device": "vulkan" }""");
+        string directory = WriteConfig("""{ "device": "vulkan", "cpu_threads": -1, "gpu_requests": 2 }""");
 
         BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
 
@@ -34,32 +36,100 @@ public sealed class ConfigStoreTests
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void Cpu_phonon_device_loads_with_all_fields()
+    [Theory]
+    [InlineData("""{ "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }""", PhononDevice.Cpu)]
+    [InlineData("""{ "device": "cuda", "cpu_threads": -1, "gpu_requests": 2 }""", PhononDevice.Cuda)]
+    public void Phonon_device_shape_loads_with_all_fields(string phonon, PhononDevice expectedDevice)
     {
-        string directory = WriteConfig("""{ "concurrency": 4, "device": "cpu" }""");
+        string directory = WriteConfig(phonon);
 
         AppConfig config = ConfigStore.Load(directory);
 
         Assert.Equal(
-            new AppConfig("C:/stonetext-data", 2, 4, PhononDevice.Cpu, 4, 48000, 7),
+            new AppConfig("C:/stonetext-data", 2, -1, 2, expectedDevice, 2, 4, 48000, 7),
             config);
     }
 
     [Fact]
-    public void Cuda_phonon_device_loads()
+    public void Cpu_threads_minus_one_parses_as_automatic()
     {
-        string directory = WriteConfig("""{ "concurrency": 4, "device": "cuda" }""");
+        string directory = WriteConfig(DefaultPhonon);
 
         AppConfig config = ConfigStore.Load(directory);
 
-        Assert.Equal(PhononDevice.Cuda, config.PhononDevice);
+        Assert.Equal(-1, config.PhononCpuThreads);
+    }
+
+    [Theory]
+    [InlineData("edge", """{ "concurrency": 0 }""", "edge.concurrency")]
+    [InlineData("edge", """{ "concurrency": 17 }""", "edge.concurrency")]
+    [InlineData("phonon", """{ "device": "cpu", "cpu_threads": 0, "gpu_requests": 2 }""", "phonon.cpu_threads")]
+    [InlineData("phonon", """{ "device": "cpu", "cpu_threads": -2, "gpu_requests": 2 }""", "phonon.cpu_threads")]
+    [InlineData("phonon", """{ "device": "cpu", "cpu_threads": -1, "gpu_requests": 0 }""", "phonon.gpu_requests")]
+    [InlineData("phonon", """{ "device": "cpu", "cpu_threads": -1, "gpu_requests": 5 }""", "phonon.gpu_requests")]
+    [InlineData("omnivoice", """{ "gpu_requests": 0 }""", "omnivoice.gpu_requests")]
+    [InlineData("omnivoice", """{ "gpu_requests": 5 }""", "omnivoice.gpu_requests")]
+    [InlineData("export", """{ "concurrency": 0, "bitrate_bps": 48000, "compression_level": 7 }""", "export.concurrency")]
+    [InlineData("export", """{ "concurrency": 17, "bitrate_bps": 48000, "compression_level": 7 }""", "export.concurrency")]
+    public void Out_of_range_width_is_rejected_by_field(string section, string body, string field)
+    {
+        string directory = section switch
+        {
+            "edge" => WriteConfig(DefaultPhonon, edge: body),
+            "phonon" => WriteConfig(body),
+            "omnivoice" => WriteConfig(DefaultPhonon, omniVoice: body),
+            _ => WriteConfig(DefaultPhonon, export: body),
+        };
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains(field, error.Message, StringComparison.Ordinal);
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Shipped_sample_is_schema_4_and_loads()
+    {
+        string directory = WorkPaths.NewCaseDirectory("config-store-sample");
+        File.Copy(
+            Path.Combine(WorkPaths.RepoRoot, "src", "StoneText.App", "config.json"),
+            Path.Combine(directory, "config.json"));
+
+        AppConfig config = ConfigStore.Load(directory);
+
+        Assert.Equal(
+            new AppConfig(Path.Combine(directory, "data"), 10, -1, 2, PhononDevice.Cpu, 2, 4, 48000, 7),
+            config);
+    }
+
+    [Fact]
+    public void Schema_three_is_refused_by_name_with_the_new_shape()
+    {
+        string directory = WriteConfig(DefaultPhonon, schemaVersion: 3);
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
+        Assert.Contains("schema 3", error.Message, StringComparison.Ordinal);
+        Assert.Contains("cpu_threads", error.Message, StringComparison.Ordinal);
+        Assert.Contains("gpu_requests", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Unknown_schema_is_refused()
+    {
+        string directory = WriteConfig(DefaultPhonon, schemaVersion: 7);
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
+        Assert.Contains("7", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
     public void Empty_data_root_uses_the_data_folder_beside_the_application()
     {
-        string directory = WriteConfig("""{ "concurrency": 4, "device": "cpu" }""", dataRoot: "");
+        string directory = WriteConfig(DefaultPhonon, dataRoot: "");
 
         AppConfig config = ConfigStore.Load(directory);
 
@@ -71,7 +141,7 @@ public sealed class ConfigStoreTests
     [Fact]
     public void Relative_data_root_is_rejected()
     {
-        string directory = WriteConfig("""{ "concurrency": 4, "device": "cpu" }""", dataRoot: "data");
+        string directory = WriteConfig(DefaultPhonon, dataRoot: "data");
 
         BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
 
@@ -79,18 +149,25 @@ public sealed class ConfigStoreTests
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
     }
 
-    private static string WriteConfig(string phonon, string dataRoot = "C:/stonetext-data")
+    private static string WriteConfig(
+        string phonon,
+        string dataRoot = "C:/stonetext-data",
+        int schemaVersion = 4,
+        string edge = """{ "concurrency": 2 }""",
+        string omniVoice = """{ "gpu_requests": 2 }""",
+        string export = """{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }""")
     {
         string directory = WorkPaths.NewCaseDirectory("config-store");
         File.WriteAllText(
             Path.Combine(directory, "config.json"),
             $$"""
             {
-              "schema_version": 3,
+              "schema_version": {{schemaVersion}},
               "data_root": "{{dataRoot}}",
-              "edge": { "concurrency": 2 },
+              "edge": {{edge}},
               "phonon": {{phonon}},
-              "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }
+              "omnivoice": {{omniVoice}},
+              "export": {{export}}
             }
             """);
         return directory;

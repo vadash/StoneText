@@ -4,8 +4,10 @@ namespace StoneText.App.Persistence;
 public sealed record AppConfig(
     string DataRoot,
     int EdgeConcurrency,
-    int PhononConcurrency,
+    int PhononCpuThreads,
+    int PhononGpuRequests,
     PhononDevice PhononDevice,
+    int OmniVoiceGpuRequests,
     int ExportConcurrency,
     int ExportBitrateBps,
     int ExportCompressionLevel);

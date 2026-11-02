@@ -7,11 +7,15 @@ namespace StoneText.App.Persistence;
 /// Loads and validates the executable-adjacent <c>config.json</c>. Missing or malformed JSON,
 /// unknown schema, a relative root, and out-of-range values are rejected by field name with the
 /// full config path in every message; there is no fallback, no AppData path, and no hidden default,
-/// so edits apply only after a restart. The one default is the portable one: an empty
-/// <c>data_root</c> means the <c>data</c> folder beside the executable.
+/// so edits apply only after a restart. Schema 3 is refused by name with the schema-4 shape; there
+/// is no migration. The one default is the portable one: an empty <c>data_root</c> means the
+/// <c>data</c> folder beside the executable.
 /// </summary>
 public static class ConfigStore
 {
+    private const string SchemaFourShape =
+        """{ "schema_version": 4, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 } }""";
+
     public static AppConfig Load(string appDirectory)
     {
         string path = Path.Combine(appDirectory, "config.json");
@@ -50,14 +54,25 @@ public static class ConfigStore
 
             RequireSchemaVersion(root, path);
             string dataRoot = RequireDataRoot(root, path, appDirectory);
-            int edgeConcurrency = RequireInteger(root, path, "edge", "concurrency", 1, int.MaxValue);
-            int phononConcurrency = RequireInteger(root, path, "phonon", "concurrency", 1, int.MaxValue);
+            int edgeConcurrency = RequireInteger(root, path, "edge", "concurrency", 1, 16);
+            int phononCpuThreads = RequireCpuThreads(root, path);
+            int phononGpuRequests = RequireInteger(root, path, "phonon", "gpu_requests", 1, 4);
             PhononDevice phononDevice = RequirePhononDevice(root, path);
-            int exportConcurrency = RequireInteger(root, path, "export", "concurrency", 1, int.MaxValue);
+            int omniVoiceGpuRequests = RequireInteger(root, path, "omnivoice", "gpu_requests", 1, 4);
+            int exportConcurrency = RequireInteger(root, path, "export", "concurrency", 1, 16);
             int bitrate = RequireInteger(root, path, "export", "bitrate_bps", 500, 256_000);
             int compression = RequireInteger(root, path, "export", "compression_level", 0, 10);
 
-            return new AppConfig(dataRoot, edgeConcurrency, phononConcurrency, phononDevice, exportConcurrency, bitrate, compression);
+            return new AppConfig(
+                dataRoot,
+                edgeConcurrency,
+                phononCpuThreads,
+                phononGpuRequests,
+                phononDevice,
+                omniVoiceGpuRequests,
+                exportConcurrency,
+                bitrate,
+                compression);
         }
     }
 
@@ -65,8 +80,14 @@ public static class ConfigStore
     {
         if (!root.TryGetProperty("schema_version", out JsonElement value))
             throw new BootstrapFailedException($"{path}: schema_version is required.");
-        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int version) || version != 3)
-            throw new BootstrapFailedException($"{path}: schema_version must be 3.");
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int version))
+            throw new BootstrapFailedException($"{path}: schema_version must be an integer, not {value.GetRawText()}.");
+        if (version == 3)
+            throw new BootstrapFailedException(
+                $"{path}: schema 3 is not migrated. Replace the file with schema 4: {SchemaFourShape}");
+        if (version != 4)
+            throw new BootstrapFailedException(
+                $"{path}: schema_version {version} is not supported; this build reads schema 4: {SchemaFourShape}");
     }
 
     private static string RequireDataRoot(JsonElement root, string path, string appDirectory)
@@ -108,10 +129,14 @@ public static class ConfigStore
         return dataRoot;
     }
 
+    private static JsonElement Section(JsonElement root, string path, string section) =>
+        root.TryGetProperty(section, out JsonElement element) && element.ValueKind == JsonValueKind.Object
+            ? element
+            : throw new BootstrapFailedException($"{path}: section '{section}' is missing or is not an object.");
+
     private static PhononDevice RequirePhononDevice(JsonElement root, string path)
     {
-        // Load reads phonon.concurrency first, so the section exists and is an object here.
-        JsonElement section = root.GetProperty("phonon");
+        JsonElement section = Section(root, path, "phonon");
         string? raw = section.TryGetProperty("device", out JsonElement value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
@@ -127,10 +152,23 @@ public static class ConfigStore
         };
     }
 
+    private static int RequireCpuThreads(JsonElement root, string path)
+    {
+        JsonElement section = Section(root, path, "phonon");
+        if (!section.TryGetProperty("cpu_threads", out JsonElement value)
+            || value.ValueKind != JsonValueKind.Number
+            || !value.TryGetInt32(out int threads)
+            || (threads != -1 && threads < 1))
+        {
+            throw new BootstrapFailedException(
+                $"{path}: phonon.cpu_threads must be -1 (automatic) or a positive integer.");
+        }
+        return threads;
+    }
+
     private static int RequireInteger(JsonElement root, string path, string section, string field, int minimum, int maximum)
     {
-        if (!root.TryGetProperty(section, out JsonElement sectionElement) || sectionElement.ValueKind != JsonValueKind.Object)
-            throw new BootstrapFailedException($"{path}: section '{section}' is missing or is not an object.");
+        JsonElement sectionElement = Section(root, path, section);
         if (!sectionElement.TryGetProperty(field, out JsonElement value))
             throw Fail(path, section, field, minimum, maximum);
         // JsonElement.TryGetInt32 rejects non-integral numbers ("2.5", "2e0") and JSON strings,
@@ -142,8 +180,6 @@ public static class ConfigStore
         return number;
 
         static BootstrapFailedException Fail(string path, string section, string field, int minimum, int maximum) =>
-            maximum == int.MaxValue
-                ? new BootstrapFailedException($"{path}: {section}.{field} must be a positive integer.")
-                : new BootstrapFailedException($"{path}: {section}.{field} must be an integer between {minimum} and {maximum}.");
+            new($"{path}: {section}.{field} must be an integer between {minimum} and {maximum}.");
     }
 }
