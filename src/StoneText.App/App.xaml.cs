@@ -82,7 +82,8 @@ public partial class App : Application
             outputPolicy,
             _bootstrap.Config.EdgeConcurrency,
             _bootstrap.Config.ExportConcurrency);
-        var window = new MainWindow(workflow, providers);
+        // The Settings screen edits the record loaded above; it never reads config.json itself.
+        var window = new MainWindow(workflow, providers, _bootstrap.Config, _bootstrap.Topology);
         window.Show();
     }
 

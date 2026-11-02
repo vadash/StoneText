@@ -26,6 +26,7 @@ public sealed class ThemeToggleTests
             new BookWorkflow(dataRoot),
             TtsProviderRegistry.Empty,
             MarshalInline,
+            TestSettings.For(dataRoot),
             isDarkTheme,
             applyTheme);
     }

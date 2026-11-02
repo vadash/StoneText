@@ -28,7 +28,7 @@ public sealed class CastSnapshotRaceTests
         var provider = new ScriptedProvider(
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
-        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline);
+        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot));
         return (ready, model, provider);
     }
 

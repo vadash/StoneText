@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using Microsoft.Win32;
 using StoneText.App.Persistence;
+using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
@@ -24,7 +25,11 @@ public partial class MainWindow : Window
     private bool _drainingConversionForClose;
     private bool _drainingAnalysisForClose;
 
-    public MainWindow(BookWorkflow workflow, TtsProviderRegistry providers)
+    public MainWindow(
+        BookWorkflow workflow,
+        TtsProviderRegistry providers,
+        AppConfig config,
+        ProcessorTopology topology)
     {
         _placement = new WindowPlacementStore(workflow.DataRoot);
         SavedWindowState? state = _placement.Load();
@@ -39,6 +44,7 @@ public partial class MainWindow : Window
             workflow,
             providers,
             action => Dispatcher.Invoke(action),
+            new SettingsViewModel(config, AppContext.BaseDirectory, topology),
             _theme == AppTheme.Dark,
             ApplyTheme);
         _model.PickEpubPath = PickEpubPath;

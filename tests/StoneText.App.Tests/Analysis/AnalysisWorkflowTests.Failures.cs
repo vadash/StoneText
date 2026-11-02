@@ -136,7 +136,7 @@ public sealed partial class AnalysisWorkflowTests
         Directory.CreateDirectory(dataRoot);
         string epub = AttributionEpub(caseDirectory);
         var workflow = NewWorkflow(dataRoot);
-        var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
+        var model = new MainWindowViewModel(workflow, TestSettings.For(workflow.DataRoot), action => action()) { PickEpubPath = () => epub };
         await model.ImportAsync();
         workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
 
@@ -167,7 +167,7 @@ public sealed partial class AnalysisWorkflowTests
             }, token);
             throw new InvalidOperationException("unreachable");
         });
-        var failingModel = new MainWindowViewModel(failingWorkflow, action => action());
+        var failingModel = new MainWindowViewModel(failingWorkflow, TestSettings.For(failingWorkflow.DataRoot), action => action());
         failingModel.AnalysisFailed += message => visible = message;
         await failingModel.ImportPathAsync(epub);
         failingWorkflow.SetChapterIncluded(failingWorkflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
@@ -191,7 +191,7 @@ public sealed partial class AnalysisWorkflowTests
         // new conversion, never on the spent one.
         var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"),
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
-        var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
+        var model = new MainWindowViewModel(workflow, TestSettings.For(workflow.DataRoot), action => action()) { PickEpubPath = () => epub };
 
         // No import yet: nothing to analyze.
         Assert.False(model.AnalyzeCommand.CanExecute(null));
@@ -233,7 +233,7 @@ public sealed partial class AnalysisWorkflowTests
                 Thread.Sleep(10);
             throw new AnalysisFailedException("Analysis was cancelled; no result was committed.", AnalysisFailureKind.Cancelled);
         });
-        var model = new MainWindowViewModel(workflow, action => action()) { PickEpubPath = () => epub };
+        var model = new MainWindowViewModel(workflow, TestSettings.For(workflow.DataRoot), action => action()) { PickEpubPath = () => epub };
         string? visible = null;
         model.AnalysisFailed += message => visible = message;
         int settled = 0;

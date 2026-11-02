@@ -26,11 +26,14 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <summary>
     /// <paramref name="isDarkTheme"/> seeds the rail toggle and <paramref name="applyTheme"/>
     /// receives each new value; the view owns the palette, so this type never names it.
+    /// <paramref name="settings"/> is built from the config record already loaded at startup, so
+    /// this type never reads the config file.
     /// </summary>
     public MainWindowViewModel(
         BookWorkflow workflow,
         TtsProviderRegistry providers,
         Action<Action> marshal,
+        SettingsViewModel settings,
         bool isDarkTheme = true,
         Action<bool>? applyTheme = null)
     {
@@ -38,6 +41,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         _providers = providers;
         _marshal = marshal;
         _applyTheme = applyTheme;
+        Settings = settings;
         IsDarkTheme = isDarkTheme;
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
         Casting = new CastingViewModel(
@@ -53,6 +57,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         ShowReviewCommand = new RelayCommand(() => ShowScreen(AppScreen.Review));
         ShowCastingCommand = new RelayCommand(() => ShowScreen(AppScreen.Casting));
         ShowConversionCommand = new RelayCommand(() => ShowScreen(AppScreen.Conversion));
+        ShowSettingsCommand = new RelayCommand(() => ShowScreen(AppScreen.Settings));
         ImportCommand = new RelayCommand(
             () => _ = ImportAsync(), () => !_importing && CanImport);
         ReplaceCommand = new RelayCommand(() => _ = ReplaceAsync(), () => IsReplaceStaged && CanImport);
@@ -120,10 +125,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// casting operation that needs one fails visibly through the normal provider contract instead
     /// of silently pretending to work.
     /// </summary>
-    public MainWindowViewModel(BookWorkflow workflow, Action<Action> marshal)
-        : this(workflow, TtsProviderRegistry.Empty, marshal)
+    public MainWindowViewModel(BookWorkflow workflow, SettingsViewModel settings, Action<Action> marshal)
+        : this(workflow, TtsProviderRegistry.Empty, marshal, settings)
     {
     }
+
+    /// <summary>The settings screen; it saves through the store and never re-reads the file.</summary>
+    public SettingsViewModel Settings { get; }
 
     /// <summary>The casting screen; it works on the live import because previews go to its preview area.</summary>
     public CastingViewModel Casting { get; }

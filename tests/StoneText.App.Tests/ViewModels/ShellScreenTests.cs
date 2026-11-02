@@ -43,7 +43,7 @@ public sealed class ShellScreenTests
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var provider = GatedProvider(entered, release);
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, requestedConcurrency: 1);
-        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline);
+        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot));
         return new GatedConversion(ready.Workflow, model, entered, release);
     }
 
@@ -77,7 +77,7 @@ public sealed class ShellScreenTests
             .Build(caseDirectory, "ready.epub");
         workflow.Import(epub);
         canned = ReadyBook.AnalysisForChapters(workflow.ReadSnapshot().Import!.Chapters);
-        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline);
+        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot));
         return new GatedConversion(workflow, model, entered, release);
     }
 
@@ -110,7 +110,7 @@ public sealed class ShellScreenTests
     public void A_blank_book_opens_on_book_with_a_status_line_per_screen()
     {
         var workflow = new BookWorkflow(NewDataRoot(WorkPaths.NewCaseDirectory("shell-blank")));
-        var model = new MainWindowViewModel(workflow, MarshalInline);
+        var model = new MainWindowViewModel(workflow, TestSettings.For(workflow.DataRoot), MarshalInline);
 
         Assert.Equal(AppScreen.Book, model.ActiveScreen);
         Assert.True(model.IsBookActive);
@@ -132,7 +132,7 @@ public sealed class ShellScreenTests
         string caseDirectory = WorkPaths.NewCaseDirectory("shell-imported");
         string epub = TwoChapterEpub(caseDirectory);
         var workflow = new BookWorkflow(NewDataRoot(caseDirectory));
-        var model = new MainWindowViewModel(workflow, MarshalInline);
+        var model = new MainWindowViewModel(workflow, TestSettings.For(workflow.DataRoot), MarshalInline);
 
         await model.DropAsync([epub]);
 
@@ -194,7 +194,7 @@ public sealed class ShellScreenTests
     public void A_name_filter_survives_leaving_and_returning_to_casting()
     {
         var workflow = new BookWorkflow(NewDataRoot(WorkPaths.NewCaseDirectory("shell-name-filter")));
-        var model = new MainWindowViewModel(workflow, MarshalInline);
+        var model = new MainWindowViewModel(workflow, TestSettings.For(workflow.DataRoot), MarshalInline);
         model.Casting.NameFilter = "Aria";
 
         model.ShowReviewCommand.Execute(null);
@@ -213,7 +213,7 @@ public sealed class ShellScreenTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("shell-bottom");
         var workflow = new BookWorkflow(NewDataRoot(caseDirectory));
-        var model = new MainWindowViewModel(workflow, MarshalInline);
+        var model = new MainWindowViewModel(workflow, TestSettings.For(workflow.DataRoot), MarshalInline);
         string textFile = Path.Combine(caseDirectory, "notes.txt");
         File.WriteAllText(textFile, "Plain text is not a book.");
 
@@ -282,7 +282,7 @@ public sealed class ShellScreenTests
     {
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(
             WorkPaths.NewCaseDirectory("shell-recovery"), commits: 1);
-        var model = new MainWindowViewModel(ready.Workflow, MarshalInline);
+        var model = new MainWindowViewModel(ready.Workflow, TestSettings.For(ready.Workflow.DataRoot), MarshalInline);
 
         Assert.True(model.IsRecoveryOffered);
         Assert.Equal(AppScreen.Conversion, model.ActiveScreen);

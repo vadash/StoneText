@@ -34,7 +34,7 @@ public sealed class ConversionLockNoticeTests
             },
             ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, requestedConcurrency: 1);
-        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline);
+        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot));
 
         Task run = model.StartConversionAsync();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(20));

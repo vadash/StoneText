@@ -121,6 +121,23 @@
                                            AutomationProperties.AutomationId="RailConversionStatus" />
                             </Grid>
                         </Button>
+                        <!-- Settings sits apart from the four numbered steps: it changes the
+                             configuration the next launch reads, not the book, so it carries no
+                             step number and the separator marks that difference. -->
+                        <Border Height="1" Margin="2,10,2,6"
+                                Background="{DynamicResource ThemeDividerBrush}" />
+                        <Button Style="{StaticResource RailButton}" Command="{Binding ShowSettingsCommand}"
+                                Tag="{Binding IsSettingsActive}"
+                                AutomationProperties.AutomationId="Settings">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="1" Text="Settings" FontSize="13"
+                                           FontWeight="SemiBold" TextWrapping="Wrap" />
+                            </Grid>
+                        </Button>
                         <Border Style="{StaticResource NoticeBorder}"
                                 Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Text="{Binding BookLockReason}" TextWrapping="Wrap"
@@ -624,6 +641,68 @@
                             <TextBlock Text="{Binding ConversionLockedText}" TextWrapping="Wrap" FontWeight="SemiBold"
                                        AutomationProperties.AutomationId="ConversionLockedNotice" />
                         </Border>
+                    </StackPanel>
+                </ScrollViewer>
+                <!-- Settings: the five tunable values, saved through the same validated document
+                     the next launch reads. The screen never claims a live change; a save names the
+                     restart, and a refusal keeps every edit on screen. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              Visibility="{Binding IsSettingsActive, Converter={StaticResource BoolToVisibility}}">
+                    <StackPanel>
+                        <TextBlock Text="Settings" Style="{StaticResource PageTitle}" />
+                        <TextBlock Text="These values are read at startup. Saving writes config.json; nothing changes until StoneText restarts."
+                                   Style="{StaticResource PagePurpose}" />
+
+                        <StackPanel Margin="0,12,0,0">
+                            <TextBlock Text="Edge sockets" Style="{StaticResource FieldLabel}" />
+                            <TextBox Width="120" HorizontalAlignment="Left"
+                                     Text="{Binding Settings.EdgeSockets, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.AutomationId="SettingsEdgeSockets" />
+                        </StackPanel>
+
+                        <StackPanel Margin="0,12,0,0">
+                            <TextBlock Text="CPU thread budget" Style="{StaticResource FieldLabel}" />
+                            <StackPanel Orientation="Horizontal">
+                                <CheckBox Content="Auto" VerticalAlignment="Center" Margin="0,0,10,0"
+                                          IsChecked="{Binding Settings.IsCpuAuto, Mode=TwoWay}"
+                                          AutomationProperties.AutomationId="SettingsCpuAuto" />
+                                <TextBox Width="90" VerticalAlignment="Center"
+                                         IsEnabled="{Binding Settings.IsCpuManual}"
+                                         Text="{Binding Settings.CpuThreads, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.AutomationId="SettingsCpuThreads" />
+                            </StackPanel>
+                            <TextBlock Text="{Binding Settings.CpuPlanText}" Style="{StaticResource MetaText}"
+                                       Margin="0,4,0,0" TextWrapping="Wrap"
+                                       AutomationProperties.AutomationId="SettingsCpuPlan" />
+                        </StackPanel>
+
+                        <StackPanel Margin="0,12,0,0">
+                            <TextBlock Text="Phonon GPU requests" Style="{StaticResource FieldLabel}" />
+                            <TextBox Width="120" HorizontalAlignment="Left"
+                                     Text="{Binding Settings.PhononGpuRequests, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.AutomationId="SettingsPhononGpu" />
+                        </StackPanel>
+
+                        <StackPanel Margin="0,12,0,0">
+                            <TextBlock Text="OmniVoice GPU requests" Style="{StaticResource FieldLabel}" />
+                            <TextBox Width="120" HorizontalAlignment="Left"
+                                     Text="{Binding Settings.OmniVoiceGpuRequests, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.AutomationId="SettingsOmniVoiceGpu" />
+                        </StackPanel>
+
+                        <StackPanel Margin="0,12,0,0">
+                            <TextBlock Text="Export concurrency" Style="{StaticResource FieldLabel}" />
+                            <TextBox Width="120" HorizontalAlignment="Left"
+                                     Text="{Binding Settings.ExportConcurrency, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.AutomationId="SettingsExportConcurrency" />
+                        </StackPanel>
+
+                        <Button Content="Save settings" Style="{StaticResource PrimaryButton}"
+                                HorizontalAlignment="Left" Margin="0,16,0,0"
+                                Command="{Binding Settings.SaveCommand}"
+                                AutomationProperties.AutomationId="SettingsSave" />
+                        <TextBlock Text="{Binding Settings.StatusText}" TextWrapping="Wrap" Margin="0,10,0,0"
+                                   AutomationProperties.AutomationId="SettingsStatus" />
                     </StackPanel>
                 </ScrollViewer>
             </Grid>

@@ -28,7 +28,7 @@ public sealed class ConversionGateTests
     {
         ScriptedProvider provider = Provider();
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, assignVoices: assignVoices);
-        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline);
+        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot));
         return (ready.Workflow, model, provider);
     }
 
@@ -65,7 +65,7 @@ public sealed class ConversionGateTests
     public async Task A_fresh_workflow_names_the_missing_provider_last_and_disables_the_command()
     {
         var workflow = new BookWorkflow(WorkPaths.NewCaseDirectory("conversion-gate-no-provider"));
-        var model = new MainWindowViewModel(workflow, MarshalInline);
+        var model = new MainWindowViewModel(workflow, TestSettings.For(workflow.DataRoot), MarshalInline);
 
         ConversionStart gate = workflow.StartGate(importing: false);
 
@@ -127,7 +127,10 @@ public sealed class ConversionGateTests
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(
             WorkPaths.NewCaseDirectory("conversion-gate-locked"), commits: 1);
         var model = new MainWindowViewModel(
-            ready.Workflow, new TtsProviderRegistry(Provider()), MarshalInline);
+            ready.Workflow,
+            new TtsProviderRegistry(Provider()),
+            MarshalInline,
+            TestSettings.For(ready.Workflow.DataRoot));
 
         ConversionStart gate = ready.Workflow.StartGate(importing: false);
 
