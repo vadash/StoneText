@@ -93,6 +93,14 @@ _Avoid_: Seed
 One of the four work areas the window's rail switches between: Book, Review, Casting, Conversion. Not a conversion stage, which is a phase of a running conversion.
 _Avoid_: Stage, page, tab, wizard step
 
+**Theme mode**:
+The window's colour scheme: dark on first start, light after the user switches with the theme toggle. It never follows the Windows theme.
+_Avoid_: Dark mode, light mode, system theme, OS theme
+
+**Theme toggle**:
+The rail control that switches the window between dark and light. It names the mode the click switches to, and it stays available while the book is locked.
+_Avoid_: Dark-mode button, theme switch
+
 **Casting preference**:
 A character's male, female, or unrestricted voice preference for automatic casting. It is not a claim about the character's gender identity. It carries a source, the evidence suggestion or the user's own choice, and the screen shows its source; no source is shown when the evidence suggests no family.
 
