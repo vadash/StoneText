@@ -111,6 +111,7 @@ function Invoke-ConversionRecoveryWorkerFlow {
         foreach ($row in $reviewRows) { Set-ReviewRowSelected $mainHwnd $row.rowId $true }
         [void](Wait-EditButtonState $mainHwnd $false $true)
         Invoke-AppButton $window 'MergeReviewButton'
+        Invoke-AppButton $window 'ConfirmMergeButton'
         $mergedRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -eq 1 }
         $characterName = if ($mergedRows[0].parsed) { [string]$mergedRows[0].parsed.name } else { '' }
         Add-EvidenceStep -Steps $steps -Step ([ordered]@{

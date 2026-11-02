@@ -133,6 +133,7 @@ function Invoke-CastingManualWorkerFlow {
         $gates = Wait-EditButtonState $mainHwnd $false $true
         Add-EvidenceStep -Steps $steps -Step (@{ step = 'merge-gates'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
         Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'MergeReviewButton'
+        Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'ConfirmMergeButton'
         $mergedRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -eq 1 }
     }
     Add-EvidenceStep -Steps $steps -Step (@{

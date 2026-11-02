@@ -8,13 +8,6 @@
         PreviewDragOver="OnWindowDragOver"
         PreviewDrop="OnWindowDrop"
         AutomationProperties.AutomationId="DropTarget">
-    <Window.Resources>
-        <Style x:Key="RailButton" TargetType="Button">
-            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-            <Setter Property="Padding" Value="8,6" />
-            <Setter Property="Margin" Value="0,0,0,2" />
-        </Style>
-    </Window.Resources>
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="*" />
@@ -25,7 +18,7 @@
                 <ColumnDefinition Width="240" />
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
-            <!-- The rail: one entry per screen, each with its own status line. Under the Book
+            <!-- The rail: one entry per step, each with its own status line. Under the Book
                  lock Book, Review, and Casting carry a Locked mark and the reason is stated once
                  below the entries, never repeated on every entry. -->
             <Border Grid.Column="0" BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,0,1,0" Padding="6">
@@ -35,132 +28,195 @@
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <StackPanel Grid.Row="0">
+                        <TextBlock Text="StoneText" FontSize="16" FontWeight="SemiBold" Margin="2,4,2,0" />
+                        <TextBlock Text="Book to audiobook" Style="{StaticResource MetaText}" Margin="2,0,2,12" />
                         <Button Style="{StaticResource RailButton}" Command="{Binding ShowBookCommand}"
+                                Tag="{Binding IsBookActive}"
                                 AutomationProperties.AutomationId="RailBook">
-                            <StackPanel>
-                                <TextBlock Text="Book">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsBookActive}" Value="True">
-                                                    <Setter Property="FontWeight" Value="Bold" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <TextBlock Text="{Binding BookScreenStatus}" TextWrapping="Wrap"
-                                           AutomationProperties.AutomationId="RailBookStatus" />
-                                <TextBlock Text="Locked" FontStyle="Italic" TextWrapping="Wrap"
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="1" Style="{StaticResource MetaText}" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" Text="Book" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="0" Grid.Column="2" Text="Locked" FontStyle="Italic"
+                                           Style="{StaticResource MetaText}" Margin="6,0,0,0"
                                            Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
                                            AutomationProperties.AutomationId="RailBookLock" />
-                            </StackPanel>
+                                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding BookScreenStatus}"
+                                           Style="{StaticResource MetaText}" Margin="0,2,0,0"
+                                           AutomationProperties.AutomationId="RailBookStatus" />
+                            </Grid>
                         </Button>
                         <Button Style="{StaticResource RailButton}" Command="{Binding ShowReviewCommand}"
+                                Tag="{Binding IsReviewActive}"
                                 AutomationProperties.AutomationId="RailReview">
-                            <StackPanel>
-                                <TextBlock Text="Review">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsReviewActive}" Value="True">
-                                                    <Setter Property="FontWeight" Value="Bold" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <TextBlock Text="{Binding ReviewScreenStatus}" TextWrapping="Wrap"
-                                           AutomationProperties.AutomationId="RailReviewStatus" />
-                                <TextBlock Text="Locked" FontStyle="Italic" TextWrapping="Wrap"
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="2" Style="{StaticResource MetaText}" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" Text="Review" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="0" Grid.Column="2" Text="Locked" FontStyle="Italic"
+                                           Style="{StaticResource MetaText}" Margin="6,0,0,0"
                                            Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
                                            AutomationProperties.AutomationId="RailReviewLock" />
-                            </StackPanel>
+                                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding ReviewScreenStatus}"
+                                           Style="{StaticResource MetaText}" Margin="0,2,0,0"
+                                           AutomationProperties.AutomationId="RailReviewStatus" />
+                            </Grid>
                         </Button>
                         <Button Style="{StaticResource RailButton}" Command="{Binding ShowCastingCommand}"
+                                Tag="{Binding IsCastingActive}"
                                 AutomationProperties.AutomationId="RailCasting">
-                            <StackPanel>
-                                <TextBlock Text="Casting">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsCastingActive}" Value="True">
-                                                    <Setter Property="FontWeight" Value="Bold" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <TextBlock Text="{Binding CastingScreenStatus}" TextWrapping="Wrap"
-                                           AutomationProperties.AutomationId="RailCastingStatus" />
-                                <TextBlock Text="Locked" FontStyle="Italic" TextWrapping="Wrap"
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="3" Style="{StaticResource MetaText}" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" Text="Casting" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="0" Grid.Column="2" Text="Locked" FontStyle="Italic"
+                                           Style="{StaticResource MetaText}" Margin="6,0,0,0"
                                            Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
                                            AutomationProperties.AutomationId="RailCastingLock" />
-                            </StackPanel>
+                                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding CastingScreenStatus}"
+                                           Style="{StaticResource MetaText}" Margin="0,2,0,0"
+                                           AutomationProperties.AutomationId="RailCastingStatus" />
+                            </Grid>
                         </Button>
                         <Button Style="{StaticResource RailButton}" Command="{Binding ShowConversionCommand}"
+                                Tag="{Binding IsConversionActive}"
                                 AutomationProperties.AutomationId="RailConversion">
-                            <StackPanel>
-                                <TextBlock Text="Conversion">
-                                    <TextBlock.Style>
-                                        <Style TargetType="TextBlock">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding IsConversionActive}" Value="True">
-                                                    <Setter Property="FontWeight" Value="Bold" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </TextBlock.Style>
-                                </TextBlock>
-                                <TextBlock Text="{Binding ConversionScreenStatus}" TextWrapping="Wrap"
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="4" Style="{StaticResource MetaText}" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" Text="Conversion" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ConversionScreenStatus}"
+                                           Style="{StaticResource MetaText}" Margin="0,2,0,0"
                                            AutomationProperties.AutomationId="RailConversionStatus" />
-                            </StackPanel>
+                            </Grid>
                         </Button>
-                        <TextBlock Text="{Binding BookLockReason}" TextWrapping="Wrap" FontWeight="SemiBold"
-                                   Margin="2,8,2,0"
-                                   Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
-                                   AutomationProperties.AutomationId="RailLockReason" />
+                        <Border Style="{StaticResource NoticeBorder}"
+                                Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding BookLockReason}" TextWrapping="Wrap"
+                                       AutomationProperties.AutomationId="RailLockReason" />
+                        </Border>
                     </StackPanel>
                     <!-- The theme toggle sits apart from the four screens: it changes the palette,
                          not the active screen, and it is the last control in the rail. -->
-                    <Button Grid.Row="1" Style="{StaticResource RailButton}" Content="{Binding ThemeToggleText}"
-                            Command="{Binding ToggleThemeCommand}"
-                            AutomationProperties.AutomationId="ThemeToggle"
-                            AutomationProperties.Name="{Binding ThemeToggleName}" />
+                    <StackPanel Grid.Row="1">
+                        <TextBlock Text="Theme" Style="{StaticResource MetaText}" Margin="2,8,2,2" />
+                        <Button Style="{StaticResource RailButton}" Content="{Binding ThemeToggleText}"
+                                Command="{Binding ToggleThemeCommand}"
+                                AutomationProperties.AutomationId="ThemeToggle"
+                                AutomationProperties.Name="{Binding ThemeToggleName}" />
+                    </StackPanel>
                 </Grid>
             </Border>
-            <Grid Grid.Column="1" Margin="8">
+            <Grid Grid.Column="1" Margin="20">
                 <!-- Book: import, the drop target's result, the replace bar, inclusion, and the
                      analysis progress. Its failure line owns every import and analysis failure. -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               Visibility="{Binding IsBookActive, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel>
-                        <StackPanel Orientation="Horizontal">
-                            <Button Content="Import EPUB…" AutomationProperties.AutomationId="ImportButton" Command="{Binding ImportCommand}" Padding="16,4" />
-                            <Button Content="Analyze" AutomationProperties.AutomationId="AnalyzeButton" Command="{Binding AnalyzeCommand}" Padding="16,4" Margin="16,0,0,0" />
-                            <Button Content="Cancel analysis" AutomationProperties.AutomationId="CancelAnalysisButton" Command="{Binding CancelAnalysisCommand}" Padding="16,4" Margin="16,0,0,0" />
-                        </StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Step 1 of 4" Style="{StaticResource StepLabel}" />
+                                <TextBlock Text="Book" Style="{StaticResource PageTitle}" />
+                                <TextBlock Text="Import an EPUB and choose which chapters to narrate."
+                                           Style="{StaticResource PagePurpose}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                        VerticalAlignment="Bottom" Margin="0,0,0,16">
+                                <Button Content="Analyze" Style="{StaticResource PrimaryButton}"
+                                        Command="{Binding AnalyzeCommand}"
+                                        AutomationProperties.AutomationId="AnalyzeButton" />
+                                <Button Content="Import EPUB…" Command="{Binding ImportCommand}" Padding="16,6"
+                                        Margin="8,0,0,0"
+                                        AutomationProperties.AutomationId="ImportButton" />
+                                <Button Content="Cancel analysis" Command="{Binding CancelAnalysisCommand}"
+                                        Padding="16,6" Margin="8,0,0,0"
+                                        Visibility="{Binding IsAnalyzing, Converter={StaticResource BoolToVisibility}}"
+                                        AutomationProperties.AutomationId="CancelAnalysisButton" />
+                            </StackPanel>
+                        </Grid>
+                        <Border>
+                            <Border.Style>
+                                <Style TargetType="Border" BasedOn="{StaticResource EmptyStateBorder}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasBook}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <TextBlock Text="No book yet" Style="{StaticResource EmptyStateTitle}" />
+                                <TextBlock Text="Drop an EPUB anywhere in this window, or choose a file. StoneText analyzes it to find characters and dialogue."
+                                           Style="{StaticResource EmptyStateBody}" />
+                                <Button Content="Choose an EPUB…" Style="{StaticResource PrimaryButton}"
+                                        Command="{Binding ImportCommand}" HorizontalAlignment="Left"
+                                        Margin="0,0,0,8" />
+                                <TextBlock Text="1 Import · 2 Analyze and review · 3 Cast and convert"
+                                           Style="{StaticResource MetaText}" />
+                            </StackPanel>
+                        </Border>
                         <!-- The Book failure line: an import refusal or failure, or a failed or
                              cancelled analysis, in the window and never a dialog. -->
-                        <TextBlock Text="{Binding BookFailureText}" TextWrapping="Wrap" Margin="2,8,2,0"
-                                   Visibility="{Binding HasBookFailure, Converter={StaticResource BoolToVisibility}}"
-                                   AutomationProperties.AutomationId="ImportFailure" />
+                        <Border Style="{StaticResource FailureBorder}"
+                                Visibility="{Binding HasBookFailure, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding BookFailureText}" Style="{StaticResource FailureText}"
+                                       AutomationProperties.AutomationId="ImportFailure" />
+                        </Border>
                         <!-- The Replace bar: an import request against a book that already holds
                              analysis or a cast waits here instead of clearing that work. In the
                              window, never a dialog. Its AutomationIds sit on the peer-bearing line
                              and buttons, because plain panels have no UIA peer. -->
-                        <StackPanel Margin="2,8,2,0"
-                                    Visibility="{Binding IsReplaceStaged, Converter={StaticResource BoolToVisibility}}">
-                            <TextBlock Text="{Binding ReplaceBarText}" TextWrapping="Wrap" Margin="0,0,0,4"
-                                       AutomationProperties.AutomationId="ReplaceBarText" />
-                            <StackPanel Orientation="Horizontal">
-                                <Button Content="Replace" AutomationProperties.AutomationId="ReplaceButton"
-                                        Command="{Binding ReplaceCommand}" Padding="16,4" />
-                                <Button Content="Not now" AutomationProperties.AutomationId="ReplaceDismissButton"
-                                        Command="{Binding DismissReplaceCommand}" Padding="16,4" Margin="16,0,0,0" />
+                        <Border Style="{StaticResource NoticeBorder}"
+                                Visibility="{Binding IsReplaceStaged, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding ReplaceBarText}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                           AutomationProperties.AutomationId="ReplaceBarText" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Replace" AutomationProperties.AutomationId="ReplaceButton"
+                                            Command="{Binding ReplaceCommand}" Padding="16,6" />
+                                    <Button Content="Not now" AutomationProperties.AutomationId="ReplaceDismissButton"
+                                            Command="{Binding DismissReplaceCommand}" Padding="16,6" Margin="8,0,0,0" />
+                                </StackPanel>
                             </StackPanel>
-                        </StackPanel>
-                        <ItemsControl ItemsSource="{Binding Rows}" Margin="0,8,0,0">
+                        </Border>
+                        <TextBlock Text="Chapters" Style="{StaticResource SectionTitle}"
+                                   Visibility="{Binding HasBook, Converter={StaticResource BoolToVisibility}}" />
+                        <ItemsControl ItemsSource="{Binding Rows}" Margin="0,0,0,0">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <CheckBox IsChecked="{Binding Included, Mode=TwoWay}"
@@ -170,23 +226,89 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                         <!-- Coarse worker phase progress: proof of life while the big model works. -->
-                        <ProgressBar Minimum="0" Maximum="100" Height="16" Margin="2,12,2,2"
-                                     Value="{Binding AnalysisPercent, Mode=OneWay}"
-                                     AutomationProperties.AutomationId="AnalysisProgressBar" />
-                        <TextBlock Text="{Binding AnalysisStage}" Margin="2,2,2,0" />
+                        <StackPanel Margin="0,12,0,0"
+                                    Visibility="{Binding IsAnalyzing, Converter={StaticResource BoolToVisibility}}">
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding AnalysisStage}" TextWrapping="Wrap" />
+                                <TextBlock Grid.Column="1" Text="{Binding AnalysisPercent, StringFormat={}{0}%}"
+                                           Style="{StaticResource MetaText}" Margin="8,0,0,0" />
+                            </Grid>
+                            <ProgressBar Minimum="0" Maximum="100" Height="16"
+                                         Value="{Binding AnalysisPercent, Mode=OneWay}"
+                                         AutomationProperties.AutomationId="AnalysisProgressBar" />
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
                 <!-- Review: the analysis rows with their explicit rename/merge commands. -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               Visibility="{Binding IsReviewActive, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Step 2 of 4" Style="{StaticResource StepLabel}" />
+                                <TextBlock Text="Review" Style="{StaticResource PageTitle}" />
+                                <TextBlock Text="Check the characters the analysis found. Rename or merge them before casting."
+                                           Style="{StaticResource PagePurpose}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                        VerticalAlignment="Bottom" Margin="0,0,0,16">
+                                <Button Content="Continue to casting" Style="{StaticResource PrimaryButton}"
+                                        Command="{Binding ShowCastingCommand}"
+                                        Visibility="{Binding HasReviewRows, Converter={StaticResource BoolToVisibility}}" />
+                            </StackPanel>
+                        </Grid>
                         <StackPanel Orientation="Horizontal">
-                            <Button Content="Rename selected" AutomationProperties.AutomationId="RenameReviewButton" Command="{Binding RenameCommand}"
-                                    CommandParameter="{Binding SelectedItems, ElementName=ReviewList}" Padding="16,4" />
-                            <Button Content="Merge selected" AutomationProperties.AutomationId="MergeReviewButton" Command="{Binding MergeCommand}"
-                                    CommandParameter="{Binding SelectedItems, ElementName=ReviewList}" Padding="16,4" Margin="16,0,0,0" />
+                            <Button Content="Rename selected" AutomationProperties.AutomationId="RenameReviewButton"
+                                    Command="{Binding RenameCommand}"
+                                    CommandParameter="{Binding SelectedItems, ElementName=ReviewList}" Padding="16,6" />
+                            <Button Content="Merge selected" AutomationProperties.AutomationId="MergeReviewButton"
+                                    Style="{StaticResource DangerButton}"
+                                    Command="{Binding StageMergeCommand}"
+                                    CommandParameter="{Binding SelectedItems, ElementName=ReviewList}"
+                                    Margin="8,0,0,0" />
                         </StackPanel>
-                        <TextBlock Text="{Binding AttributionLimitation}" Margin="2,8,2,4" TextWrapping="Wrap"
+                        <Border Style="{StaticResource NoticeBorder}"
+                                Visibility="{Binding IsMergeStaged, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding MergePromptText}" TextWrapping="Wrap" Margin="0,0,0,8" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Confirm merge" Style="{StaticResource DangerButton}"
+                                            Command="{Binding ConfirmMergeCommand}"
+                                            AutomationProperties.AutomationId="ConfirmMergeButton" />
+                                    <Button Content="Not now" Command="{Binding DismissMergeCommand}"
+                                            Padding="16,6" Margin="8,0,0,0"
+                                            AutomationProperties.AutomationId="DismissMergeButton" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border>
+                            <Border.Style>
+                                <Style TargetType="Border" BasedOn="{StaticResource EmptyStateBorder}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasReviewRows}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <TextBlock Text="No characters to review" Style="{StaticResource EmptyStateTitle}" />
+                                <TextBlock Text="Import a book on the Book screen and analyze it first."
+                                           Style="{StaticResource EmptyStateBody}" />
+                                <Button Content="Go to Book" Style="{StaticResource PrimaryButton}"
+                                        Command="{Binding ShowBookCommand}" HorizontalAlignment="Left" />
+                            </StackPanel>
+                        </Border>
+                        <TextBlock Text="{Binding AttributionLimitation}" Style="{StaticResource BodyMuted}"
+                                   Margin="0,8,0,8"
                                    AutomationProperties.AutomationId="AttributionLimitation" />
                         <ListBox x:Name="ReviewList" ItemsSource="{Binding ReviewRows}" SelectionMode="Extended"
                                  BorderThickness="0" Background="Transparent" Padding="0"
@@ -234,25 +356,42 @@
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <StackPanel>
-                        <TextBlock Text="Casting" FontSize="16" FontWeight="Bold" Margin="0,0,0,4"
-                                   AutomationProperties.AutomationId="CastingHeader" />
-                        <Button Content="Refresh voices" Command="{Binding Casting.RefreshCommand}" Padding="16,4"
-                                IsEnabled="{Binding Casting.IsEditable}"
-                                HorizontalAlignment="Left" Margin="2,0,2,4"
-                                AutomationProperties.AutomationId="CastingRefreshButton" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Step 3 of 4" Style="{StaticResource StepLabel}" />
+                                <TextBlock Text="Casting" Style="{StaticResource PageTitle}"
+                                           AutomationProperties.AutomationId="CastingHeader" />
+                                <TextBlock Text="Give every character a voice."
+                                           Style="{StaticResource PagePurpose}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                        VerticalAlignment="Bottom" Margin="0,0,0,16">
+                                <Button Content="Continue to conversion" Style="{StaticResource PrimaryButton}"
+                                        Command="{Binding ShowConversionCommand}"
+                                        IsEnabled="{Binding Casting.IsReady}" />
+                            </StackPanel>
+                        </Grid>
                         <!-- Readiness is a status read from the workflow, never a button. -->
-                        <TextBlock Text="{Binding Casting.ReadinessText}" FontWeight="SemiBold" Margin="2,0,2,4"
+                        <TextBlock Text="{Binding Casting.ReadinessText}" FontWeight="SemiBold" Margin="2,0,2,6"
                                    AutomationProperties.AutomationId="CastingReadiness" />
-                        <!-- The last refresh's provider problems; empty when every provider's catalog arrived. -->
-                        <TextBlock Text="{Binding Casting.CatalogProblemText}" TextWrapping="Wrap" Margin="2,0,2,4"
-                                   AutomationProperties.AutomationId="CastingCatalogProblem" />
                         <!-- The Casting failure line: a failed preview, warm-up provider, catalog
                              read, or refused assignment, in the window and never a dialog. -->
-                        <TextBlock Text="{Binding Casting.CastingFailureText}" TextWrapping="Wrap" Margin="2,0,2,4"
-                                   Visibility="{Binding Casting.HasCastingFailure, Converter={StaticResource BoolToVisibility}}"
-                                   AutomationProperties.AutomationId="CastingFailure" />
+                        <Border Style="{StaticResource FailureBorder}"
+                                Margin="0,0,0,8"
+                                Visibility="{Binding Casting.HasCastingFailure, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding Casting.CastingFailureText}" Style="{StaticResource FailureText}"
+                                       AutomationProperties.AutomationId="CastingFailure" />
+                        </Border>
+                        <!-- The last refresh's provider problems; empty when every provider's catalog arrived. -->
+                        <TextBlock Text="{Binding Casting.CatalogProblemText}" Style="{StaticResource BodyMuted}"
+                                   Margin="2,0,2,6"
+                                   AutomationProperties.AutomationId="CastingCatalogProblem" />
                         <!-- The accent filter governs the offered picker rows only; US + UK are the default. -->
-                        <StackPanel Orientation="Horizontal" Margin="2,0,2,4">
+                        <StackPanel Orientation="Horizontal" Margin="2,0,2,6">
                             <CheckBox Content="US accent" Margin="0,0,12,0"
                                       IsChecked="{Binding Casting.IsUsAccentEnabled, Mode=TwoWay}"
                                       IsEnabled="{Binding Casting.IsEditable}"
@@ -261,15 +400,13 @@
                                       IsChecked="{Binding Casting.IsUkAccentEnabled, Mode=TwoWay}"
                                       IsEnabled="{Binding Casting.IsEditable}"
                                       AutomationProperties.AutomationId="CastingFilterUkAccent" />
-                            <CheckBox Content="Other accents"
+                            <CheckBox Content="Other accents" Margin="0,0,16,0"
                                       IsChecked="{Binding Casting.IsOtherAccentsEnabled, Mode=TwoWay}"
                                       IsEnabled="{Binding Casting.IsEditable}"
                                       AutomationProperties.AutomationId="CastingFilterOtherAccents" />
-                        </StackPanel>
-                        <!-- The name filter matches the display name or the accent label and stays
-                             until the user clears it. -->
-                        <StackPanel Orientation="Horizontal" Margin="2,0,2,4">
-                            <TextBlock Text="Name" VerticalAlignment="Center" Margin="0,0,6,0" />
+                            <!-- The name filter matches the display name or the accent label and stays
+                                 until the user clears it. -->
+                            <TextBlock Text="Name" Style="{StaticResource FieldLabel}" />
                             <TextBox Width="200" VerticalAlignment="Center"
                                      Text="{Binding Casting.NameFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                      IsEnabled="{Binding Casting.IsEditable}"
@@ -278,16 +415,22 @@
                                     Padding="10,2" Margin="6,0,0,0" VerticalAlignment="Center"
                                     AutomationProperties.AutomationId="CastingNameFilterClear" />
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="2,0,2,4">
-                            <Button Content="Randomize" Command="{Binding Casting.RandomizeCommand}" Padding="16,4"
+                        <StackPanel Orientation="Horizontal" Margin="2,0,2,6">
+                            <Button Content="Refresh voices" Command="{Binding Casting.RefreshCommand}" Padding="16,6"
+                                    IsEnabled="{Binding Casting.IsEditable}"
+                                    AutomationProperties.AutomationId="CastingRefreshButton" />
+                            <Button Content="Randomize" Command="{Binding Casting.RandomizeCommand}" Padding="16,6"
+                                    Margin="8,0,0,0"
                                     AutomationProperties.AutomationId="CastingRandomizeButton" />
-                            <TextBlock Text="{Binding Casting.RandomizeCountText}" VerticalAlignment="Center" Margin="8,0,0,0"
+                            <TextBlock Text="{Binding Casting.RandomizeCountText}" Style="{StaticResource MetaText}"
+                                       VerticalAlignment="Center" Margin="8,0,0,0"
                                        AutomationProperties.AutomationId="CastingAutoCastCount" />
                         </StackPanel>
-                        <TextBlock Text="{Binding Casting.RandomizeBlockedText}" TextWrapping="Wrap" Margin="2,0,2,4"
+                        <TextBlock Text="{Binding Casting.RandomizeBlockedText}" Style="{StaticResource BodyMuted}"
+                                   HorizontalAlignment="Stretch" Margin="2,0,2,6"
                                    AutomationProperties.AutomationId="CastingAutoCastBlocked" />
                     </StackPanel>
-                    <Grid Grid.Row="1" Margin="0,4,0,0">
+                    <Grid Grid.Row="1" Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="260" />
                             <ColumnDefinition Width="*" />
@@ -297,59 +440,67 @@
                              picker to it, and a voice click assigns to it. Without a book the list
                              shows only its prompt and the picker still offers the catalog. -->
                         <Grid Grid.Column="0" Margin="0,0,8,0">
-                            <TextBlock Text="{Binding Casting.RoleListPromptText}" TextWrapping="Wrap" Margin="2"
-                                       Visibility="{Binding Casting.ShowRoleListPrompt, Converter={StaticResource BoolToVisibility}}"
-                                       AutomationProperties.AutomationId="CastingRoleListPrompt" />
-                            <ListBox ItemsSource="{Binding Casting.RoleRows}" SelectionMode="Single"
-                                     BorderThickness="0" Background="Transparent" Padding="0"
-                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                     ItemContainerStyle="{StaticResource RoleListBoxItem}"
-                                     SelectedItem="{Binding Casting.SelectedRoleRow, Mode=TwoWay}">
-                                <ListBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <!-- Label, not StackPanel: the role AutomationId needs a UIA peer. -->
-                                        <Label Margin="2" AutomationProperties.AutomationId="{Binding RoleAutomationId}"
-                                               ToolTip="{Binding ProblemText}"
-                                               AutomationProperties.Name="{Binding AccessibleName}"
-                                               AutomationProperties.HelpText="{Binding ProblemText}">
-                                            <StackPanel>
-                                                <!-- The narrator/unknown-speaker separation from the character list. -->
-                                                <Label Content="Characters" FontWeight="SemiBold" Margin="0,8,0,0"
-                                                       Visibility="{Binding IsFirstCharacter, Converter={StaticResource BoolToVisibility}}"
-                                                       AutomationProperties.AutomationId="CastingCharacterRoleSeparator" />
-                                                <!-- Line one: the role and its assignment mark. -->
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
-                                                               TextWrapping="Wrap" VerticalAlignment="Center" />
-                                                    <TextBlock Grid.Column="1" Text="{Binding ProvenanceText}"
-                                                               VerticalAlignment="Center" Margin="6,0,0,0" Opacity="0.8"
-                                                               Visibility="{Binding HasAssignmentMark, Converter={StaticResource BoolToVisibility}}"
-                                                               AutomationProperties.AutomationId="CastingRoleProvenance" />
-                                                </Grid>
-                                                <!-- Line two: the held voice and the read-only preference chip. -->
-                                                <Grid>
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*" />
-                                                        <ColumnDefinition Width="Auto" />
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Text="{Binding AssignmentText}" VerticalAlignment="Center"
-                                                               TextWrapping="Wrap"
-                                                               AutomationProperties.AutomationId="CastingRoleAssignment" />
-                                                    <TextBlock Grid.Column="1" Text="{Binding PreferenceChipText}"
-                                                               VerticalAlignment="Center" Margin="6,0,0,0" Opacity="0.8"
-                                                               Visibility="{Binding IsCharacter, Converter={StaticResource BoolToVisibility}}"
-                                                               AutomationProperties.AutomationId="CastingRolePreferenceChip" />
-                                                </Grid>
-                                            </StackPanel>
-                                        </Label>
-                                    </DataTemplate>
-                                </ListBox.ItemTemplate>
-                            </ListBox>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="Roles" Style="{StaticResource SectionTitle}"
+                                       Margin="2,0,2,8" />
+                            <Grid Grid.Row="1">
+                                <TextBlock Text="{Binding Casting.RoleListPromptText}" TextWrapping="Wrap" Margin="2"
+                                           Visibility="{Binding Casting.ShowRoleListPrompt, Converter={StaticResource BoolToVisibility}}"
+                                           AutomationProperties.AutomationId="CastingRoleListPrompt" />
+                                <ListBox ItemsSource="{Binding Casting.RoleRows}" SelectionMode="Single"
+                                         BorderThickness="0" Background="Transparent" Padding="0"
+                                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                         ItemContainerStyle="{StaticResource RoleListBoxItem}"
+                                         SelectedItem="{Binding Casting.SelectedRoleRow, Mode=TwoWay}">
+                                    <ListBox.ItemTemplate>
+                                        <DataTemplate>
+                                            <!-- Label, not StackPanel: the role AutomationId needs a UIA peer. -->
+                                            <Label Margin="2" AutomationProperties.AutomationId="{Binding RoleAutomationId}"
+                                                   ToolTip="{Binding ProblemText}"
+                                                   AutomationProperties.Name="{Binding AccessibleName}"
+                                                   AutomationProperties.HelpText="{Binding ProblemText}">
+                                                <StackPanel>
+                                                    <!-- The narrator/unknown-speaker separation from the character list. -->
+                                                    <Label Content="Characters" FontWeight="SemiBold" Margin="0,8,0,0"
+                                                           Visibility="{Binding IsFirstCharacter, Converter={StaticResource BoolToVisibility}}"
+                                                           AutomationProperties.AutomationId="CastingCharacterRoleSeparator" />
+                                                    <!-- Line one: the role and its assignment mark. -->
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
+                                                                   TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                        <TextBlock Grid.Column="1" Text="{Binding ProvenanceText}"
+                                                                   VerticalAlignment="Center" Margin="6,0,0,0" Opacity="0.8"
+                                                                   Visibility="{Binding HasAssignmentMark, Converter={StaticResource BoolToVisibility}}"
+                                                                   AutomationProperties.AutomationId="CastingRoleProvenance" />
+                                                    </Grid>
+                                                    <!-- Line two: the held voice and the read-only preference chip. -->
+                                                    <Grid>
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <TextBlock Text="{Binding AssignmentText}" VerticalAlignment="Center"
+                                                                   TextWrapping="Wrap"
+                                                                   AutomationProperties.AutomationId="CastingRoleAssignment" />
+                                                        <TextBlock Grid.Column="1" Text="{Binding PreferenceChipText}"
+                                                                   VerticalAlignment="Center" Margin="6,0,0,0" Opacity="0.8"
+                                                                   Visibility="{Binding IsCharacter, Converter={StaticResource BoolToVisibility}}"
+                                                                   AutomationProperties.AutomationId="CastingRolePreferenceChip" />
+                                                    </Grid>
+                                                </StackPanel>
+                                            </Label>
+                                        </DataTemplate>
+                                    </ListBox.ItemTemplate>
+                                </ListBox>
+                            </Grid>
                         </Grid>
                         <Grid Grid.Column="1">
                             <Grid.RowDefinitions>
@@ -403,34 +554,76 @@
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               Visibility="{Binding IsConversionActive, Converter={StaticResource BoolToVisibility}}">
                     <StackPanel>
-                        <StackPanel Orientation="Horizontal">
-                            <Button Content="Start converting" AutomationProperties.AutomationId="StartConvertingButton"
-                                    Command="{Binding StartConversionCommand}" Padding="16,4" />
-                            <Button Content="Cancel converting" AutomationProperties.AutomationId="CancelConversionButton"
-                                    Command="{Binding CancelConversionCommand}" Padding="16,4" Margin="16,0,0,0" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Step 4 of 4" Style="{StaticResource StepLabel}" />
+                                <TextBlock Text="Conversion" Style="{StaticResource PageTitle}" />
+                                <TextBlock Text="Synthesize the cast and export the audiobook."
+                                           Style="{StaticResource PagePurpose}" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                        VerticalAlignment="Bottom" Margin="0,0,0,16">
+                                <Button Content="Start converting" Style="{StaticResource PrimaryButton}"
+                                        AutomationProperties.AutomationId="StartConvertingButton"
+                                        Command="{Binding StartConversionCommand}" />
+                                <Button Content="Cancel converting" Padding="16,6" Margin="8,0,0,0"
+                                        AutomationProperties.AutomationId="CancelConversionButton"
+                                        Command="{Binding CancelConversionCommand}"
+                                        Visibility="{Binding IsConverting, Converter={StaticResource BoolToVisibility}}" />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock Text="Starting freezes the book and cast until the conversion finishes."
+                                   Style="{StaticResource BodyMuted}" Margin="0,0,0,8" />
+                        <Border Style="{StaticResource NoticeBorder}"
+                                Visibility="{Binding IsRecoveryOffered, Converter={StaticResource BoolToVisibility}}">
+                            <StackPanel>
+                                <TextBlock Text="{Binding RecoveryNoticeText}" TextWrapping="Wrap" Margin="0,0,0,8"
+                                           AutomationProperties.AutomationId="ConversionRecoveryNotice" />
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="Resume unfinished conversion"
+                                            Style="{StaticResource PrimaryButton}"
+                                            AutomationProperties.AutomationId="ResumeConversionButton"
+                                            Command="{Binding ResumeConversionCommand}" />
+                                    <Button Content="Discard unfinished conversion"
+                                            Style="{StaticResource DangerButton}"
+                                            AutomationProperties.AutomationId="DiscardConversionButton"
+                                            Command="{Binding DiscardConversionCommand}" Margin="8,0,0,0" />
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                        <!-- The stage line stays in the tree after a run stops, so the last stage
+                             and its counts remain readable; only live progress is hidden. -->
+                        <StackPanel Margin="0,8,0,0">
+                            <Grid Margin="0,0,0,4">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding ConversionStageText}" TextWrapping="Wrap"
+                                           AutomationProperties.AutomationId="ConversionStatus" />
+                                <TextBlock Grid.Column="1" Text="{Binding ConversionProgressPercent, StringFormat={}{0}%}"
+                                           Style="{StaticResource MetaText}" Margin="8,0,0,0"
+                                           Visibility="{Binding IsConverting, Converter={StaticResource BoolToVisibility}}" />
+                            </Grid>
+                            <ProgressBar Minimum="0" Maximum="100" Height="16"
+                                         Value="{Binding ConversionProgressPercent, Mode=OneWay}"
+                                         Visibility="{Binding IsConverting, Converter={StaticResource BoolToVisibility}}"
+                                         AutomationProperties.AutomationId="ConversionProgressBar" />
                         </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,4,0,0"
-                                    Visibility="{Binding IsRecoveryOffered, Converter={StaticResource BoolToVisibility}}">
-                            <Button Content="Resume unfinished conversion"
-                                    AutomationProperties.AutomationId="ResumeConversionButton"
-                                    Command="{Binding ResumeConversionCommand}" Padding="16,4" />
-                            <Button Content="Discard unfinished conversion"
-                                    AutomationProperties.AutomationId="DiscardConversionButton"
-                                    Command="{Binding DiscardConversionCommand}" Padding="16,4" Margin="16,0,0,0" />
-                        </StackPanel>
-                        <TextBlock Text="{Binding RecoveryNoticeText}" TextWrapping="Wrap" Margin="2,4,2,0"
-                                   Visibility="{Binding IsRecoveryOffered, Converter={StaticResource BoolToVisibility}}"
-                                   AutomationProperties.AutomationId="ConversionRecoveryNotice" />
-                        <ProgressBar Minimum="0" Maximum="100" Height="16" Margin="0,8,0,2"
-                                     Value="{Binding ConversionProgressPercent, Mode=OneWay}"
-                                     AutomationProperties.AutomationId="ConversionProgressBar" />
-                        <TextBlock Text="{Binding ConversionStageText}" TextWrapping="Wrap" Margin="2,2,2,0"
-                                   AutomationProperties.AutomationId="ConversionStatus" />
-                        <TextBlock Text="{Binding ConversionFailureText}" TextWrapping="Wrap" Margin="2,2,2,0"
-                                   AutomationProperties.AutomationId="ConversionFailure" />
-                        <TextBlock Text="{Binding ConversionLockedText}" TextWrapping="Wrap" FontWeight="SemiBold" Margin="2,4,2,0"
-                                   Visibility="{Binding IsBookLocked, Converter={StaticResource BoolToVisibility}}"
-                                   AutomationProperties.AutomationId="ConversionLockedNotice" />
+                        <Border Style="{StaticResource FailureBorder}"
+                                Visibility="{Binding HasConversionFailure, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding ConversionFailureText}" Style="{StaticResource FailureText}"
+                                       AutomationProperties.AutomationId="ConversionFailure" />
+                        </Border>
+                        <Border Style="{StaticResource NoticeBorder}"
+                                Visibility="{Binding IsBookLocked, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding ConversionLockedText}" TextWrapping="Wrap" FontWeight="SemiBold"
+                                       AutomationProperties.AutomationId="ConversionLockedNotice" />
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>
@@ -439,7 +632,7 @@
              availability, catalog and warm-up progress, and the latest failure's screen. -->
         <Border Grid.Row="1" BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,1,0,0" Padding="8,4">
             <Grid>
-                <TextBlock Text="{Binding BottomStatusText}" TextWrapping="Wrap"
+                <TextBlock Text="{Binding BottomStatusText}" Style="{StaticResource MetaText}"
                            AutomationProperties.AutomationId="BottomStatusLine" />
                 <!-- The window's one live region: the Casting screen's announcement sentence is
                      set as this element's name and the element raises the live-region event, so a
