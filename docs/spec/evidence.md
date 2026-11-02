@@ -305,7 +305,7 @@ Host: Windows 11 build 26100, the development host; not a clean-Windows observat
 - The graceful close exited 0 and left `"themeMode": "light"` in `<DATA>/window.json`.
 - The second launch on the same data root read `Switch to dark mode` at startup, proving the saved Light mode was applied, then exited 0.
 - The record declares `-Sample 'ThemeToggle.json'` with `-Mutation @{ Step = 'second-toggle'; Field = 'name'; ... }`, so the verdict fails on the second launch's toggle name when the sample is corrupted.
-- Limit: no recorded run reads theme pixels, so this proves the declared mode, the toggle name, and the saved state, not the colour. The book-lock clause of U1 is seam-owned by `The_theme_toggle_stays_available_under_a_book_lock` ([ShellScreenTests.cs](../../tests/StoneText.App.Tests/ViewModels/ShellScreenTests.cs)).
+- Limit: no recorded run reads theme pixels, so this proves the declared mode, the toggle name, and the saved state, not the colour. The book-lock clause of U1 is seam-owned by `The_theme_toggle_stays_available_under_a_book_lock` ([ShellScreenTests.cs](../../tests/StoneText.App.Tests/ViewModels/ShellScreenTests.cs)). The Windows theme and Windows high contrast were not varied on this host, so both remain declared by ADR-0023 rather than observed.
 
 ## Never observed
 
