@@ -145,6 +145,8 @@ internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
         string requestLine = OmniVoiceProtocol.SynthesizeRequest(
             correlationId, row.VoiceId, request.Text, row.Design, destination);
 
+        // Acquired before the try: a cancelled or disposed wait never owns a permit, so the
+        // single release in EndRequest exactly matches a successful acquisition.
         _requests.Wait(cancellation);
         ResidentWorker? worker = null;
         try
