@@ -1,8 +1,8 @@
 <#
 .SYNOPSIS
-    The ConversionRecovery worker flow: phase 'start' drives an ordinary import into an
-    interrupted conversion; every other phase drives the launch offer, Resume, the blocked
-    cleanup, the export, the discard, and a new import.
+    The ConversionRecovery worker flow: phase 'start' drives an ordinary import through the v4
+    shell into an interrupted conversion; every other phase drives the launch offer, the locked
+    shell, Resume, the blocked cleanup, the export, the discard, and a new import.
 #>
 
 <#
@@ -15,123 +15,243 @@
 function Invoke-ConversionRecoveryWorkerFlow {
     param($worker)
     $job = $worker.Job
+    $driver = $worker.Driver
     $steps = $worker.Steps
     $edgeWorkerDir = Join-Path $job.AppDir 'workers/edge'
     $workParent = Join-Path $job.DataRoot 'work'
+    # The v4 screen warms previews in the background, so every worker-lifetime wait names the
+    # worker it means: the analysis worker here, and the fixture Edge one-shot workers after the
+    # kill in the parent flow. An unnamed wait would see a warm-up worker and report it instead.
+    $booknlpMarker = 'workers\booknlp\worker.py'
 
-    function Get-FileFacts {
-        param([string]$Path)
-        if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) {
-            return [ordered]@{ exists = $false; bytes = [long]0; sha256 = ''; mtimeUtc = '' }
-        }
-        $item = Get-Item -LiteralPath $Path
-        return [ordered]@{
-            exists   = $true
-            bytes    = [long]$item.Length
-            sha256   = Get-BuildSha256 $Path
-            mtimeUtc = $item.LastWriteTimeUtc.ToString('o')
-        }
-    }
     function Test-IsEnabled {
         param([IntPtr]$MainHwnd, [string]$Id)
         $element = Find-ElementById $MainHwnd $Id
         if ($null -eq $element) { return $false }
         return [bool]$element.Current.IsEnabled
     }
-    function Assert-NoFailureDialog {
+    # The v4 shell reports every failure as a line on its owning screen, so a dialog is always
+    # something the smoke did not anticipate; the conversion failure line is read as evidence.
+    function Read-FailureText { param([IntPtr]$MainHwnd) return (Read-ElementName $MainHwnd 'ConversionFailure') }
+    function Assert-NoAppDialog {
         $lines = Read-AppDialogLines
         if ($null -ne $lines) { throw ('unexpected failure dialog: ' + ($lines -join ' | ')) }
+    }
+    function Assert-NoConversionFailure {
+        param([IntPtr]$MainHwnd)
+        $text = Read-FailureText $MainHwnd
+        if (-not [string]::IsNullOrWhiteSpace($text)) {
+            throw ('the conversion reported a failure while it should have been running: ' + $text)
+        }
+    }
+    # One Randomize offer, settled on two identical reads, so a mid-refresh sample is never
+    # recorded as the press's promise.
+    function Wait-RandomizeOffer {
+        param([IntPtr]$MainHwnd, [scriptblock]$Predicate)
+        $last = @{ state = $null }
+        return Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -RequiredReads 2 `
+            -Description 'the Randomize offer to settle into the expected state' `
+            -StableKey { param($state) $state.countText + '|' + $state.blockedText } `
+            -Probe {
+            $last.state = Read-RandomizeState $MainHwnd
+            if ([bool](& $Predicate $last.state)) { $last.state } else { $null }
+        } -StateOf {
+            param($value)
+            if ($null -eq $last.state) { 'no Randomize offer' } else { "count '$($last.state.countText)' blocked '$($last.state.blockedText)'" }
+        } -EachPoll { Assert-NoAppDialog }
+    }
+    function Get-PromisedCount {
+        param([string]$Text)
+        if ($Text -match '^Randomize will fill (\d+) roles?\.$') { return [int]$Matches[1] }
+        return 0
     }
 
     $window = Get-MainWindow
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
 
     if ([string]$job.Phase -eq 'start') {
-        # ---- Phase 1: an ordinary book becomes an interrupted conversion. ----
-        Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'recovery-start-empty'
+        # ---- Phase 1: an ordinary book becomes an interrupted conversion through the rail. ----
         Import-EpubThroughPicker $window $job.BookStem
-
-        $readyBefore = Wait-ReadinessText $mainHwnd { param($text) $text -like 'Not ready:*' }
-        Add-EvidenceStep -Steps $steps -Step (@{ step = 'readiness-before-analysis'; text = $readyBefore })
-
-        Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
-        $workers = Wait-WorkerPythonAlive
-        Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-python-running'; workers = $workers })
-
-        $analysisRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -ge 1 }
-        Add-EvidenceStep -Steps $steps -Step @{ step = 'review-rows'; count = $analysisRows.Count }
-        Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'recovery-review-rows'
-        # One character role is enough to freeze the cast: merge every ranked row into one.
-        if ($analysisRows.Count -ge 2) {
-            foreach ($row in $analysisRows) { Set-ReviewRowSelected $mainHwnd $row.rowId $true }
-            # With every row selected the merge gate opens and rename stays closed: rename
-            # needs exactly one selected row.
-            [void](Wait-EditButtonState $mainHwnd $false $true)
-            Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'MergeReviewButton'
-            $analysisRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -eq 1 }
-            Add-EvidenceStep -Steps $steps -Step @{ step = 'review-merged'; rowsAfter = $analysisRows.Count }
-        }
-        Add-EvidenceStep -Steps $steps -Step (@{ step = 'analysis-worker-gone'; workerGone = (Wait-WorkerPythonGone 180) })
-
-        # Fixture catalog (mixed mode serves catalog-ok), then one voice per role.
-        Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
-        $freshIds = Wait-CastingRows $mainHwnd { param($ids) @($ids | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural' }).Count -eq 2 }
-        Add-EvidenceStep -Steps $steps -Step (@{ step = 'catalog-fresh'; uiVoiceIds = $freshIds })
-
-        $roleLast = @{ ids = @() }
-        $roleIds = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 400 `
-            -Description 'the narrator, unknown-speaker, and character role rows' `
+        $bookStatus = Wait-UiaCondition -Driver $driver -PollMilliseconds 200 -TimeoutSeconds 30 `
+            -Description 'the imported book to reach the Book rail status' `
             -Probe {
-            $roleLast.ids = Get-RoleRowIds $mainHwnd
-            if ($roleLast.ids.Count -ge 3) { return , $roleLast.ids }
-            return @()
-        } -StateOf {
-            param($value)
-            "role rows: $(@($roleLast.ids) -join ', ')"
-        }
+            $text = Read-ElementName $mainHwnd 'RailBookStatus'
+            if ($text -match '^\d+ of \d+ chapters included$') { return $text }
+            return $null
+        } -StateOf { param($value) "book rail status '$($value)'" }
+
+        # Readiness lives on the Casting screen: the rail takes the run there before any analysis.
+        $readinessEntry = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
+        $readyBefore = Wait-ReadinessText $mainHwnd { param($text) $text -like 'Not ready:*' }
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+                step = 'readiness-before-analysis'; text = $readyBefore; bookStatus = $bookStatus; rail = $readinessEntry 
+            })
+
+        # The analysis command lives on the Book screen.
+        $null = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
+        Invoke-AppButton $window 'AnalyzeButton' | Out-Null
+        Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
+        $workers = @(Wait-WorkerPythonAlive -Marker $booknlpMarker)
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+                step = 'worker-python-running'; marker = $booknlpMarker; workers = @($workers) 
+            })
+
+        # The ranked rows live on the Review screen; the rail moves there while the analysis runs.
+        $reviewEntry = Invoke-RailEntry $mainHwnd 'RailReview' 'RenameReviewButton'
+        $reviewRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -ge 2 }
+        $reviewNames = @($reviewRows | ForEach-Object { if ($_.parsed) { [string]$_.parsed.name } else { '' } })
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+                step = 'review-rows'; count = $reviewRows.Count; names = $reviewNames
+                summaries = @($reviewRows | ForEach-Object { [string]$_.summary }); rail = $reviewEntry 
+            })
+
+        # One character role keeps the fixture catalog's three default US+UK voices enough for the
+        # cast, and merging is a Review command this run drives with every row selected: merge
+        # opens and rename stays closed, because rename needs exactly one selected row.
+        foreach ($row in $reviewRows) { Set-ReviewRowSelected $mainHwnd $row.rowId $true }
+        [void](Wait-EditButtonState $mainHwnd $false $true)
+        Invoke-AppButton $window 'MergeReviewButton'
+        $mergedRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -eq 1 }
+        $characterName = if ($mergedRows[0].parsed) { [string]$mergedRows[0].parsed.name } else { '' }
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+                step = 'review-merged'; rowsBefore = $reviewRows.Count; rowsAfter = $mergedRows.Count; mergedName = $characterName 
+            })
+        $workerGone = [bool](Wait-WorkerPythonGone -Seconds 180 -Marker $booknlpMarker)
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+                step = 'analysis-worker-gone'; marker = $booknlpMarker; workerGone = $workerGone 
+            })
+
+        # The rail: every screen is reached through its own entry, and the screen the tree shows
+        # is the screen that is active. The status lines and the lock marks are read on the way.
+        $railEntries = @(
+            (Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'),
+            (Invoke-RailEntry $mainHwnd 'RailReview' 'RenameReviewButton'),
+            (Invoke-RailEntry $mainHwnd 'RailConversion' 'StartConvertingButton'),
+            (Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader')
+        )
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+                step = 'rail'; entries = $railEntries; state = (Read-RailState $mainHwnd) 
+            })
+
+        # Fixture catalog (mixed mode serves catalog-ok), proven by the fixture worker's own log.
+        $freshLog = Reset-FixtureCatalogLog
+        Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
+        $freshObserved = Wait-CastingRefreshObserved $mainHwnd -ExpectedMode 'mixed'
+        $freshIds = @(Wait-CastingRows $mainHwnd {
+                param($ids)
+                @($ids | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural' }).Count -eq 3 -and
+                @($ids | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural' }).Count -eq 0
+            })
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+                step = 'catalog-fresh'; uiVoiceIds = $freshIds; refreshRan = [bool]$freshObserved.refreshRan
+                catalogOutcome = [string]$freshObserved.outcome; catalogLog = [string]$freshLog
+                readiness = (Read-ReadinessText $mainHwnd) 
+            })
+
+        # The role list: narrator, unknown speaker, both reserved fallback rows, and the one merged
+        # character. Selecting each row retargets the shared picker, whose title proves the row.
         $narratorId = 'CastingRoleRow:narrator'
         $unknownId = 'CastingRoleRow:unknown-speaker'
-        $characterId = @($roleIds | Where-Object { $_ -ne $narratorId -and $_ -ne $unknownId })[0]
-        Add-EvidenceStep -Steps $steps -Step (@{ step = 'cast-roles'; roleRowIds = $roleIds; characterRowId = $characterId })
+        $fallbackFemaleId = 'CastingRoleRow:fallback-female'
+        $fallbackMaleId = 'CastingRoleRow:fallback-male'
+        $fixedRoleIds = @($narratorId, $unknownId, $fallbackFemaleId, $fallbackMaleId)
+        $roleLast = @{ ids = @() }
+        $roleIds = @(Wait-UiaCondition -Driver $driver -PollMilliseconds 400 `
+                -Description 'the four fixed role rows and the merged character row' `
+                -Probe {
+                $roleLast.ids = Get-RoleRowIds $mainHwnd
+                $characters = @($roleLast.ids | Where-Object { $fixedRoleIds -notcontains $_ })
+                if (@($fixedRoleIds | Where-Object { $roleLast.ids -notcontains $_ }).Count -eq 0 -and $characters.Count -ge 1) {
+                    return , $roleLast.ids
+                }
+                return @()
+            } -StateOf { param($value) "role rows: $(@($roleLast.ids) -join ', ')" })
+        $characterIds = @($roleIds | Where-Object { $fixedRoleIds -notcontains $_ })
+        if ($characterIds.Count -ne 1) {
+            throw "the merged review produced $($characterIds.Count) character role rows; this scenario needs exactly one."
+        }
+        $characterId = $characterIds[0]
+        $pickerTitles = [ordered]@{}
+        foreach ($pair in @(
+                @($narratorId, 'Narrator'), @($unknownId, 'Unknown speaker'),
+                @($fallbackFemaleId, 'Fallback female'), @($fallbackMaleId, 'Fallback male'),
+                @($characterId, $characterName))) {
+            Select-RoleRow $mainHwnd $pair[0]
+            $pickerTitles[$pair[0]] = [string](Wait-PickerTitle $mainHwnd $pair[1])
+        }
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+                step = 'cast-roles'; roleRowIds = $roleIds; characterRoleIds = $characterIds
+                characterNames = @($characterName); pickerTitles = $pickerTitles 
+            })
 
-        Select-RoleRow $mainHwnd $narratorId
-        Wait-PickerTitle $mainHwnd 'Narrator' | Out-Null
-        Invoke-CastingRowSelect $mainHwnd 'en-US-AriaNeural'
-        $narratorAssignment = Wait-RoleAssignment $mainHwnd $narratorId 'en-US-AriaNeural (edge)'
-        Add-EvidenceStep -Steps $steps -Step (@{ step = 'narrator-assigned'; assignment = $narratorAssignment })
+        # The three speaking roles take the fixture catalog's default US+UK voices; the reserved
+        # fallback rows are what Randomize fills below.
+        function Set-RoleVoice {
+            param([string]$RoleId, [string]$RoleTitle, [string]$VoiceId)
+            Select-RoleRow $mainHwnd $RoleId
+            [void](Wait-PickerTitle $mainHwnd $RoleTitle)
+            Invoke-CastingRowSelect $mainHwnd $VoiceId
+            return [string](Wait-RoleAssignment $mainHwnd $RoleId "$VoiceId (edge)")
+        }
 
-        Select-RoleRow $mainHwnd $unknownId
-        Wait-PickerTitle $mainHwnd 'Unknown speaker' | Out-Null
-        Invoke-CastingRowSelect $mainHwnd 'en-GB-RyanNeural'
-        $unknownAssignment = Wait-RoleAssignment $mainHwnd $unknownId 'en-GB-RyanNeural (edge)'
-        Add-EvidenceStep -Steps $steps -Step (@{ step = 'unknown-assigned'; assignment = $unknownAssignment })
-
-        # The character takes the other-accent voice, so the filter widens first. The picker
-        # rows themselves prove the role is active: the fixture catalog only offers Natasha
-        # once the row set for the selected role renders.
+        $narratorAssignment = Set-RoleVoice -RoleId $narratorId -RoleTitle 'Narrator' -VoiceId 'en-US-AriaNeural'
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'narrator-assigned'; roleId = $narratorId; voiceId = 'en-US-AriaNeural'; assignment = $narratorAssignment })
+        $unknownAssignment = Set-RoleVoice -RoleId $unknownId -RoleTitle 'Unknown speaker' -VoiceId 'en-GB-RyanNeural'
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'unknown-assigned'; roleId = $unknownId; voiceId = 'en-GB-RyanNeural'; assignment = $unknownAssignment })
+        # The default US+UK set's third fixture voice is the Deprecated Sonia row, which the
+        # picker offers but refuses to assign; the character takes the available Australia voice,
+        # so the filter widens first. The row itself proves the role is active, because the picker
+        # only renders Natasha once the selected role is retargeted and Other accents is on.
         Select-RoleRow $mainHwnd $characterId
+        [void](Wait-PickerTitle $mainHwnd $characterName)
         Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $true
         Wait-CastingRows $mainHwnd { param($ids) @($ids -contains 'en-AU-NatashaNeural') } | Out-Null
         Invoke-CastingRowSelect $mainHwnd 'en-AU-NatashaNeural'
-        $characterAssignment = Wait-RoleAssignment $mainHwnd $characterId 'en-AU-NatashaNeural (edge)'
-        Add-EvidenceStep -Steps $steps -Step (@{ step = 'character-assigned'; assignment = $characterAssignment })
+        $characterAssignment = [string](Wait-RoleAssignment $mainHwnd $characterId 'en-AU-NatashaNeural (edge)')
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'character-assigned'; roleId = $characterId; voiceId = 'en-AU-NatashaNeural'; assignment = $characterAssignment })
+
+        # Randomize fills only the roles still holding no manual choice: both reserved fallback
+        # rows, which the Edge assignment makes readiness require. Manual choices stay put.
+        $countBefore = Wait-RandomizeOffer $mainHwnd {
+            param($state) $state.countText -match '^Randomize will fill [1-9]\d* roles?\.$' -and [string]::IsNullOrEmpty([string]$state.blockedText)
+        }
+        $countBeforePress = [string](Invoke-CastingRandomize $mainHwnd)
+        $autoCast = @(Wait-CastingRoleVector $mainHwnd {
+                param($roles)
+                $fallbacks = @($roles | Where-Object { $_.roleId -like '*fallback*' })
+                ($fallbacks.Count -eq 2) -and
+                (@($fallbacks | Where-Object { $_.assignment -eq 'not chosen' -or $_.provenance -ne 'auto' }).Count -eq 0) -and
+                (@($roles | Where-Object { $_.assignment -eq 'not chosen' }).Count -eq 0)
+            })
+        $autoOffer = Read-RandomizeState $mainHwnd
+        $fallbackRows = @($autoCast | Where-Object { $_.roleId -like '*fallback*' -and $_.provenance -eq 'auto' })
+        $manualRoles = @($autoCast | Where-Object { $_.provenance -eq 'yours' })
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+                step = 'randomize'; countBeforePress = $countBeforePress
+                countBeforeReadback = [string]$countBefore.countText; countAfterPress = [string]$autoOffer.countText
+                blockedText = [string]$autoOffer.blockedText; promisedCount = (Get-PromisedCount $countBeforePress)
+                filledCount = $fallbackRows.Count; roleCount = $autoCast.Count; preservedManualChoices = $manualRoles.Count
+                fallbackAssignments = @($fallbackRows | ForEach-Object { [string]$_.assignment }); roles = $autoCast 
+            })
 
         $ready = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
-        Add-EvidenceStep -Steps $steps -Step (@{ step = 'cast-ready'; readinessText = $ready })
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'cast-ready'; readinessText = $ready })
 
         # Slow synthesis with a 4s delay, so the kill lands mid-synthesis.
         Set-Content -Path (Join-Path $edgeWorkerDir 'smoke-synth-mode.txt') -Value 'synthesize-slow' -Encoding Ascii
         Set-Content -Path (Join-Path $edgeWorkerDir 'smoke-synth-delay-ms.txt') -Value '4000' -Encoding Ascii
         Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-                step    = 'synth-controls'
-                mode    = (Get-Content (Join-Path $edgeWorkerDir 'smoke-synth-mode.txt') -Raw).Trim()
-                delayMs = (Get-Content (Join-Path $edgeWorkerDir 'smoke-synth-delay-ms.txt') -Raw).Trim()
+                step = 'synth-controls'; mode = (Get-Content (Join-Path $edgeWorkerDir 'smoke-synth-mode.txt') -Raw).Trim()
+                delayMs = (Get-Content (Join-Path $edgeWorkerDir 'smoke-synth-delay-ms.txt') -Raw).Trim() 
             })
 
-        Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'StartConvertingButton'
+        # Start is its own screen in the v4 shell: the rail moves there first.
+        $conversionEntry = Invoke-RailEntry $mainHwnd 'RailConversion' 'StartConvertingButton'
+        Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'conversion-rail'; entry = $conversionEntry })
+        Invoke-AppButton $window 'StartConvertingButton'
         $observed = @{ status = ''; committed = 0 }
-        $mid = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 400 -TimeoutSeconds 120 `
-            -Description 'two committed chunks with the status line synthesizing' `
+        $mid = Wait-UiaCondition -Driver $driver -PollMilliseconds 400 -TimeoutSeconds 120 `
+            -Description 'three committed chunks with the status line synthesizing' `
             -Probe {
             $trees = @(Get-ConversionTree $workParent)
             if ($trees.Count -ne 1) { return $null }
@@ -151,50 +271,65 @@ function Invoke-ConversionRecoveryWorkerFlow {
                 return [ordered]@{ statusText = $observed.status; committedCount = $ids.Count; committedIds = $ids }
             }
             return $null
-        } -StateOf {
-            param($value)
-            "committed $($observed.committed) chunk(s), status '$($observed.status)'"
-        } -EachPoll { Assert-NoFailureDialog }
+        } -StateOf { param($value) "committed $($observed.committed) chunk(s), status '$($observed.status)'" } `
+            -EachPoll { Assert-NoConversionFailure $mainHwnd }
         Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-                step           = 'mid-synthesis'
-                statusText     = [string]$mid.statusText
-                committedCount = [int]$mid.committedCount
-                committedIds   = @($mid.committedIds)
+                step = 'mid-synthesis'; statusText = [string]$mid.statusText
+                committedCount = [int]$mid.committedCount; committedIds = @($mid.committedIds) 
             })
 
         # Kill the whole application process: the interruption the offer recovers from.
         [System.Diagnostics.Process]::GetProcessById([int]$job.ProcessId).Kill()
         Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-                step           = 'kill'
-                killed         = $true
-                committedCount = [int]$mid.committedCount
-                committedIds   = @($mid.committedIds)
-                statusText     = [string]$mid.statusText
+                step = 'kill'; killed = $true; committedCount = [int]$mid.committedCount
+                committedIds = @($mid.committedIds); statusText = [string]$mid.statusText 
             })
         return
     }
 
-    # ---- Phase 2: the launch offer, Resume, Discard, and a new book. ----
+    # ---- Phase 2: the launch offer on the Conversion screen, the locked shell, Resume, Discard,
+    # ---- and a new book. ----
     $notice = Wait-ElementById $mainHwnd 'ConversionRecoveryNotice' -Seconds 60
     $noticeText = [string]$notice.Current.Name
+    $launchRailState = Read-RailState $mainHwnd
+
+    # The launch proves the Conversion screen through its own marker, the offer's controls, and
+    # the lock's one reason line; Book, Review, and Casting stay readable under the lock.
+    $conversionEntry = Invoke-RailEntry $mainHwnd 'RailConversion' 'StartConvertingButton'
     $resumePresent = $null -ne (Find-ElementById $mainHwnd 'ResumeConversionButton')
     $discardPresent = $null -ne (Find-ElementById $mainHwnd 'DiscardConversionButton')
+    $lockedNotice = Read-ElementName $mainHwnd 'ConversionLockedNotice'
+    $bookEntry = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
+    $importEnabledAtLaunch = Test-IsEnabled $mainHwnd 'ImportButton'
+    $bookFailure = Read-ImportFailureText $mainHwnd
+    $reviewEntry = Invoke-RailEntry $mainHwnd 'RailReview' 'RenameReviewButton'
+    # Both reads return an array through the unary comma, so they are assigned directly: an @()
+    # around them would wrap the array itself and turn "no rows" into one empty element.
+    $lockedReviewRows = Read-ReviewRowState $mainHwnd
+    $castingEntry = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
+    $lockedRoleIds = Get-RoleRowIds $mainHwnd
+    $lockedRoleListPrompt = Read-ElementName $mainHwnd 'CastingRoleListPrompt'
+    $lockedReadiness = Read-ReadinessText $mainHwnd
+    $returnEntry = Invoke-RailEntry $mainHwnd 'RailConversion' 'StartConvertingButton'
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+            step = 'recovery-lock'; conversionEntry = $conversionEntry; notice = $noticeText
+            resumeButtonPresent = $resumePresent; discardButtonPresent = $discardPresent; lockedNotice = $lockedNotice
+            railState = $launchRailState; bookEntry = $bookEntry; importEnabled = $importEnabledAtLaunch
+            bookFailure = $bookFailure; reviewEntry = $reviewEntry; reviewRowCount = $lockedReviewRows.Count
+            castingEntry = $castingEntry; roleRowIds = $lockedRoleIds; roleListPrompt = $lockedRoleListPrompt
+            readinessText = $lockedReadiness; returnEntry = $returnEntry 
+        })
+
     $treesBeforeResume = @(Get-ConversionTree $workParent)
     if ($treesBeforeResume.Count -ne 1) {
         throw "Expected exactly one unfinished conversion work tree at launch; found $($treesBeforeResume.Count): $(@($treesBeforeResume | ForEach-Object Name) -join ', ')."
     }
     $workTreeName = [string]$treesBeforeResume[0].Name
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-            step                 = 'offer-shown'
-            notice               = $noticeText
-            noticeNamesBook      = $noticeText.Contains($job.BookStem + '.epub')
-            importEnabled        = (Test-IsEnabled $mainHwnd 'ImportButton')
-            resumeButtonPresent  = $resumePresent
-            discardButtonPresent = $discardPresent
-            workTreeName         = $workTreeName
-            workTreeCount        = $treesBeforeResume.Count
+            step = 'offer-shown'; notice = $noticeText; noticeNamesBook = $noticeText.Contains($job.BookStem + '.epub')
+            importEnabled = $importEnabledAtLaunch; resumeButtonPresent = $resumePresent
+            discardButtonPresent = $discardPresent; workTreeName = $workTreeName; workTreeCount = $treesBeforeResume.Count 
         })
-    Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'recovery-offer'
 
     # Initial chunk sets: which chunks must be regenerated and which must be reused. The
     # fixture's synth log, below, is what proves the resume asked for exactly the first set.
@@ -214,141 +349,73 @@ function Invoke-ConversionRecoveryWorkerFlow {
     $lockStream = [System.IO.File]::Open($lockPath, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)
 
     Invoke-ButtonById $mainHwnd 'ResumeConversionButton'
-    # The cleanup failure is an expected outcome of this run, not an unexpected failure: it
-    # raises one dialog naming the reason. Dismiss it in each poll and keep its text as
-    # evidence, so the probe can still read the settled status line.
-    $cleanupDialog = @{ lines = @(); seen = $false }
-    $pending = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 400 -TimeoutSeconds 300 `
+    $complete = Wait-UiaCondition -Driver $driver -PollMilliseconds 400 -TimeoutSeconds 300 `
         -Description 'the resumed conversion to report cleanup pending' `
         -Probe {
         $status = Read-ConversionStatus $mainHwnd
         if ($status -like 'Cleanup pending:*') { return $status }
         return $null
-    } -StateOf {
-        param($value)
-        "status line: '$(Read-ConversionStatus $mainHwnd)'"
-    } -EachPoll {
-        $lines = Read-AppDialogLines
-        if ($null -ne $lines) {
-            $cleanupDialog.lines = @($lines)
-            $cleanupDialog.seen = $true
-            $dialogHwnd = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
-            if ($dialogHwnd -ne [IntPtr]::Zero) {
-                [void][StoneTextSmoke.DialogNative]::PostMessageW($dialogHwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-            }
-        }
-    }
-    $complete = $pending
-    # The dialog can arrive on the same tick as the settled line, after the last poll. Dismiss
-    # whatever is still up and record it, so the offer and discard steps below run on an
-    # unblocked window.
-    for ($attempt = 0; $attempt -lt 40; $attempt++) {
-        $lines = Read-AppDialogLines
-        if ($null -eq $lines) { break }
-        $cleanupDialog.lines = @($lines)
-        $cleanupDialog.seen = $true
-        $dialogHwnd = [StoneTextSmoke.DialogNative]::MessageBoxOfPid([uint32]$job.ProcessId, 'StoneText')
-        if ($dialogHwnd -ne [IntPtr]::Zero) {
-            [void][StoneTextSmoke.DialogNative]::PostMessageW($dialogHwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
-        }
-        Start-Sleep -Milliseconds 250
-    }
+    } -StateOf { param($value) "status line: '$(Read-ConversionStatus $mainHwnd)'" } `
+        -EachPoll { Assert-NoAppDialog }
+    $failureText = Read-FailureText $mainHwnd
+    $lockedNoticePending = Read-ElementName $mainHwnd 'ConversionLockedNotice'
     $recovery = Get-Content -LiteralPath (Join-Path $treesBeforeResume[0].FullName 'recovery.json') -Raw | ConvertFrom-Json
     $snapshot = Get-Content -LiteralPath (Join-Path $treesBeforeResume[0].FullName 'snapshot.json') -Raw | ConvertFrom-Json
     $committedAfter = @($recovery.chunks | Sort-Object chunk_index | ForEach-Object { [string]$_.chunk_id })
     $snapshotIds = @($snapshot.chunks | Sort-Object index | ForEach-Object { [string]$_.chunk_id })
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-            step               = 'resume-complete'
-            statusText         = [string]$complete
-            recoveryChunkCount = $committedAfter.Count
-            snapshotChunkCount = $snapshotIds.Count
-            failureStage       = if ($null -ne $recovery.failure) { [string]$recovery.failure.stage } else { '' }
-            failureReason      = if ($null -ne $recovery.failure) { [string]$recovery.failure.reason } else { '' }
-            partCount          = @($recovery.parts).Count
-            cleanupDialogSeen  = [bool]$cleanupDialog.seen
-            cleanupDialogLines = @($cleanupDialog.lines)
+            step = 'resume-complete'; statusText = [string]$complete
+            recoveryChunkCount = $committedAfter.Count; snapshotChunkCount = $snapshotIds.Count
+            failureStage  = if ($null -ne $recovery.failure) { [string]$recovery.failure.stage } else { '' }
+            failureReason = if ($null -ne $recovery.failure) { [string]$recovery.failure.reason } else { '' }
+            failureText = $failureText; partCount = @($recovery.parts).Count 
         })
 
     # The pending state must keep blocking: the work tree is still there, the offer still
-    # stands, and no other book can start.
+    # stands, and the shell still holds the lock and refuses another conversion.
     $pendingTreePresent = Test-Path -LiteralPath $treesBeforeResume[0].FullName
     $pendingNotice = Find-ElementById $mainHwnd 'ConversionRecoveryNotice'
+    $startEnabled = Test-IsEnabled $mainHwnd 'StartConvertingButton'
+    $pendingRailState = Read-RailState $mainHwnd
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-            step            = 'cleanup-blocked'
-            workTreePresent = [bool]$pendingTreePresent
-            noticePresent   = ($null -ne $pendingNotice)
-            noticeText      = if ($null -ne $pendingNotice) { [string]$pendingNotice.Current.Name } else { '' }
-            importEnabled   = (Test-IsEnabled $mainHwnd 'ImportButton')
-            resumePresent   = ($null -ne (Find-ElementById $mainHwnd 'ResumeConversionButton'))
-            discardPresent  = ($null -ne (Find-ElementById $mainHwnd 'DiscardConversionButton'))
+            step = 'cleanup-blocked'; workTreePresent = [bool]$pendingTreePresent
+            noticePresent  = ($null -ne $pendingNotice)
+            noticeText     = if ($null -ne $pendingNotice) { [string]$pendingNotice.Current.Name } else { '' }
+            lockedNotice = $lockedNoticePending; startEnabled = $startEnabled; railState = $pendingRailState
+            resumePresent  = ($null -ne (Find-ElementById $mainHwnd 'ResumeConversionButton'))
+            discardPresent = ($null -ne (Find-ElementById $mainHwnd 'DiscardConversionButton')) 
         })
     # Release the handle so the discard's own cleanup can finish.
     $lockStream.Dispose()
 
-    # ---- Export evidence: the resumed run finished synthesis and exported the book's
-    # ---- ready chapters through the bundled FFmpeg. Probe the produced parts directly.
+    # ---- Export evidence: the resumed run finished synthesis and exported the book's ready
+    # ---- chapters through the bundled FFmpeg. Every part is decoded by the bundled FFprobe
+    # ---- through the bounded child runner, so the probe has its own deadline.
     $bookFolder = Join-Path $job.DataRoot (Join-Path 'books' ([string]$snapshot.book.book_stem + '--' + [string]$snapshot.conversion_id))
-    $ffprobePath = Join-Path $job.AppDir 'runtime/ffmpeg/ffprobe.exe'
-    $ffprobePresent = Test-Path -LiteralPath $ffprobePath
     $partFiles = @()
     if (Test-Path -LiteralPath $bookFolder) {
         $partFiles = @(Get-ChildItem -LiteralPath $bookFolder -File -Filter '*.opus' | Sort-Object Name)
     }
-    $probedParts = @()
-    foreach ($file in $partFiles) {
-        $probe = [ordered]@{
-            fileName = $file.Name; probeOk = $false; codec = ''; container = ''
-            channels = 0; sampleRate = 0; durationSeconds = 0.0; title = ''; track = ''; tagNames = @()
-        }
-        if ($ffprobePresent) {
-            try {
-                $raw = & $ffprobePath -hide_banner -v error `
-                    -show_entries 'stream=codec_name,channels,sample_rate,duration:stream_tags' `
-                    -show_entries 'format=format_name' -of json $file.FullName
-                $document = ((@($raw) -join "`n") | ConvertFrom-Json)
-                $stream = @($document.streams)[0]
-                $tags = @($stream.tags.PSObject.Properties)
-                $probe.codec = [string]$stream.codec_name
-                $probe.container = [string]$document.format.format_name
-                $probe.channels = [int]$stream.channels
-                $probe.sampleRate = [int]$stream.sample_rate
-                $probe.durationSeconds = [double]$stream.duration
-                $probe.title = [string]$stream.tags.title
-                $probe.track = [string]$stream.tags.track
-                $probe.tagNames = @($tags | ForEach-Object { [string]$_.Name })
-                $probe.probeOk = $true
-            } catch {
-                $probe.error = [string]$_.Exception.Message
-            }
-        }
-        $probedParts += $probe
-    }
+    $probedParts = @(foreach ($file in $partFiles) { Get-SmokeOpusPartProbe -AppDir $job.AppDir -PartPath $file.FullName })
     $tempLeftovers = @()
     if (Test-Path -LiteralPath $bookFolder) {
         $tempLeftovers = @(Get-ChildItem -LiteralPath $bookFolder -File -Filter '*.tmp' -ErrorAction SilentlyContinue)
     }
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-            step               = 'export'
-            statusText         = [string]$complete
-            bookFolder         = $bookFolder
+            step = 'export'; statusText = [string]$complete; bookFolder = $bookFolder
             bookFolderPresent  = (Test-Path -LiteralPath $bookFolder)
-            ffprobePath        = $ffprobePath
-            ffprobePresent     = $ffprobePresent
-            partFileNames      = @($partFiles | ForEach-Object { [string]$_.Name })
-            parts              = @($probedParts)
+            partFileNames = @($partFiles | ForEach-Object { [string]$_.Name }); parts = @($probedParts)
             recoveryPartCount  = @($recovery.parts).Count
             nativeChunkCount   = @(Get-ChildItem -LiteralPath $nativeDir -File -Filter '*.mp3' -ErrorAction SilentlyContinue).Count
             snapshotChunkCount = $snapshotIds.Count
             tempFiles          = @($tempLeftovers | ForEach-Object { [string]$_.Name })
+            ffprobePresent     = (@($probedParts | Where-Object { [bool]$_.ffprobePresent }).Count -eq @($probedParts).Count) 
         })
 
-    # ---- Finalization's own artifacts — both metadata copies, their byte identity, the
-    # ---- parsed record, and the retained native chunks — are proven at the finalization and
-    # ---- recovery seams (FinalizationWorkflowTests, FinalizationRecoveryTests,
-    # ---- ConversionRecoveryTests). Only the export path and the work tree this live run
-    # ---- leaves behind are observed here.
-    Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'recovery-resumed'
-
+    # ---- Finalization's own artifacts — both metadata copies, their byte identity, the parsed
+    # ---- record, and the retained native chunks — are proven at the finalization and recovery
+    # ---- seams (FinalizationWorkflowTests, FinalizationRecoveryTests, ConversionRecoveryTests).
+    # ---- Only the export path and the work tree this live run leaves behind are observed here.
     # The fixture's synth log names exactly the chunks the resume asked it to speak.
     $logPath = Join-Path $edgeWorkerDir 'smoke-synth-log.txt'
     $logLines = @()
@@ -356,49 +423,46 @@ function Invoke-ConversionRecoveryWorkerFlow {
         $logLines = @(Get-Content -LiteralPath $logPath | Where-Object { $_.Trim().Length -gt 0 } | ForEach-Object { $_.Trim() })
     }
     $expectedIds = @(@($damagedIds) + @($missingIds) | Sort-Object -Unique)
+    # The same log also records the background warm-up's preview recordings, named by their
+    # preview-cache hash. The chunk-shaped lines are the conversion's own requests, so those are
+    # the ids compared with the damaged+missing set; the raw lines stay recorded for honesty.
+    $chunkLogLines = @($logLines | Where-Object { $_ -match '^chunk-\d+$' } | Sort-Object -Unique)
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-            step        = 'synth-log'
-            lines       = @($logLines)
-            expectedIds = $expectedIds
-            intactIds   = $intactIds
+            step = 'synth-log'; marker = 'workers\edge\worker.py'; lines = @($logLines)
+            requestedIds = @($chunkLogLines); expectedIds = $expectedIds; intactIds = $intactIds 
         })
 
     # Discard removes exactly this conversion's work tree and nothing else.
     Invoke-ButtonById $mainHwnd 'DiscardConversionButton'
-    $discardObserved = @{ noticeGone = $false; workTreeGone = $false; importEnabled = $false }
-    $discarded = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 400 -TimeoutSeconds 60 `
-        -Description 'the offer to clear and the import button to enable after discard' `
+    $discardObserved = @{ noticeGone = $false; workTreeGone = $false }
+    $discarded = Wait-UiaCondition -Driver $driver -PollMilliseconds 400 -TimeoutSeconds 60 `
+        -Description 'the offer to clear and the work tree to be removed after discard' `
         -Probe {
         $discardObserved.noticeGone = $null -eq (Find-ElementById $mainHwnd 'ConversionRecoveryNotice')
         $discardObserved.workTreeGone = -not (Test-Path -LiteralPath $treesBeforeResume[0].FullName)
-        $discardObserved.importEnabled = Test-IsEnabled $mainHwnd 'ImportButton'
-        if ($discardObserved.noticeGone -and $discardObserved.workTreeGone -and $discardObserved.importEnabled) {
-            return [ordered]@{
-                noticeGone    = $discardObserved.noticeGone
-                workTreeGone  = $discardObserved.workTreeGone
-                importEnabled = $discardObserved.importEnabled
-            }
+        if ($discardObserved.noticeGone -and $discardObserved.workTreeGone) {
+            return [ordered]@{ noticeGone = $discardObserved.noticeGone; workTreeGone = $discardObserved.workTreeGone }
         }
         return $null
     } -StateOf {
         param($value)
-        "noticeGone=$($discardObserved.noticeGone), workTreeGone=$($discardObserved.workTreeGone), importEnabled=$($discardObserved.importEnabled)"
-    } -EachPoll { Assert-NoFailureDialog }
+        "noticeGone=$($discardObserved.noticeGone), workTreeGone=$($discardObserved.workTreeGone)"
+    } -EachPoll { Assert-NoAppDialog }
+    # The import gate is the Book screen's own control, so the run reads it there.
+    $bookAfterDiscard = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
+    $importEnabledAfterDiscard = Test-IsEnabled $mainHwnd 'ImportButton'
     $protectedAfter = @(foreach ($relative in @(@([string]$job.ProtectedPaths) -split ',' | Where-Object { $_ })) {
-            $facts = Get-FileFacts (Join-Path $job.DataRoot $relative)
-            [ordered]@{ relative = $relative; exists = $facts.exists; bytes = $facts.bytes }
+            $path = Join-Path $job.DataRoot $relative
+            $item = if (Test-Path -LiteralPath $path -PathType Leaf) { Get-Item -LiteralPath $path } else { $null }
+            [ordered]@{ relative = $relative; exists = ($null -ne $item); bytes = if ($null -ne $item) { [long]$item.Length } else { [long]0 } }
         })
     $treesAfterDiscard = @(Get-ConversionTree $workParent)
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-            step               = 'discard'
-            workTreeGone       = [bool]$discarded.workTreeGone
-            noticeGone         = [bool]$discarded.noticeGone
-            importEnabled      = [bool]$discarded.importEnabled
-            workTreeName       = $workTreeName
-            protectedPaths     = $protectedAfter
-            remainingWorkTrees = @($treesAfterDiscard | ForEach-Object { [string]$_.Name })
+            step = 'discard'; workTreeGone = [bool]$discarded.workTreeGone; noticeGone = [bool]$discarded.noticeGone
+            importEnabled = $importEnabledAfterDiscard; workTreeName = $workTreeName
+            protectedPaths = $protectedAfter
+            remainingWorkTrees = @($treesAfterDiscard | ForEach-Object { [string]$_.Name }); rail = $bookAfterDiscard 
         })
-    Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'recovery-discarded'
 
     # The source EPUB survived: a brand-new book import works after the discard.
     Import-EpubThroughPicker $window $job.BookStem
@@ -406,7 +470,7 @@ function Invoke-ConversionRecoveryWorkerFlow {
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
     $chapterRowPattern = '^\d+: '
     $seen = @{ count = 0; names = @() }
-    $null = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 400 -TimeoutSeconds 60 `
+    $null = Wait-UiaCondition -Driver $driver -PollMilliseconds 400 -TimeoutSeconds 60 `
         -Description 'at least one chapter row after the new import' `
         -Probe {
         $live = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
@@ -417,17 +481,11 @@ function Invoke-ConversionRecoveryWorkerFlow {
         $seen.names = @($found | ForEach-Object { $_.Current.Name })
         if ($found.Count -ge 1) { return , $found }
         return @()
-    } -StateOf {
-        param($value)
-        "chapter row count $($seen.count)"
-    } -EachPoll { Assert-NoFailureDialog }
+    } -StateOf { param($value) "chapter row count $($seen.count)" } -EachPoll { Assert-NoAppDialog }
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
-            step      = 'post-import'
-            rows      = [int]$seen.count
-            names     = @($seen.names)
-            workTrees = @(Get-ChildItem -LiteralPath $workParent -Directory -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name })
+            step = 'post-import'; rows = [int]$seen.count; names = @($seen.names)
+            workTrees = @(Get-ChildItem -LiteralPath $workParent -Directory -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name }) 
         })
-    Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'recovery-post-import'
 
     # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/history.md), so post
     # WM_CLOSE and prove the window gone; the parent's exit code is the proof.

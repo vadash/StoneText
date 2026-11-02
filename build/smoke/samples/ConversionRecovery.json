@@ -1,407 +1,654 @@
-﻿{
-    "ok":  true,
-    "steps":  [
-                  {
-                      "step":  "killed-app-exit",
-                      "exitCode":  -1,
-                      "killed":  true
-                  },
-                  {
-                      "step":  "straggler-workers",
-                      "pidsAfterKill":  [
-
-                                        ],
-                      "settledSeconds":  0.04
-                  },
-                  {
-                      "ok":  true,
-                      "step":  "worker-start",
-                      "error":  null,
-                      "steps":  [
-                                    {
-                                        "step":  "import-button-invoked"
-                                    },
-                                    {
-                                        "name":  null,
-                                        "step":  "book-invoked"
-                                    },
-                                    {
-                                        "step":  "file-dialog-accepted"
-                                    },
-                                    {
-                                        "text":  "Not ready: Narrator, Unknown speaker",
-                                        "step":  "readiness-before-analysis"
-                                    },
-                                    {
-                                        "workers":  "16196: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\workers\\booknlp\\worker.py\"",
-                                        "step":  "worker-python-running"
-                                    },
-                                    {
-                                        "count":  2,
-                                        "step":  "review-rows"
-                                    },
-                                    {
-                                        "rowsAfter":  1,
-                                        "step":  "review-merged"
-                                    },
-                                    {
-                                        "workerGone":  true,
-                                        "step":  "analysis-worker-gone"
-                                    },
-                                    {
-                                        "uiVoiceIds":  [
-                                                           "en-GB-RyanNeural",
-                                                           "en-US-AriaNeural",
-                                                           "en-GB-SoniaNeural"
-                                                       ],
-                                        "step":  "catalog-fresh"
-                                    },
-                                    {
-                                        "step":  "cast-roles",
-                                        "roleRowIds":  [
-                                                           "CastingRoleRow:narrator",
-                                                           "CastingRoleRow:unknown-speaker",
-                                                           "CastingRoleRow:0"
-                                                       ],
-                                        "characterRowId":  "CastingRoleRow:0"
-                                    },
-                                    {
-                                        "assignment":  "en-US-AriaNeural (edge)",
-                                        "step":  "narrator-assigned"
-                                    },
-                                    {
-                                        "assignment":  "en-GB-RyanNeural (edge)",
-                                        "step":  "unknown-assigned"
-                                    },
-                                    {
-                                        "assignment":  "en-AU-NatashaNeural (edge)",
-                                        "step":  "character-assigned"
-                                    },
-                                    {
-                                        "readinessText":  "The cast is ready.",
-                                        "step":  "cast-ready"
-                                    },
-                                    {
-                                        "step":  "synth-controls",
-                                        "mode":  "synthesize-slow",
-                                        "delayMs":  "4000"
-                                    },
-                                    {
-                                        "step":  "mid-synthesis",
-                                        "statusText":  "Synthesizing speech: 4 of 23 chunks committed. 2 synthesis request(s) in parallel. 0 of 2 chapter parts committed.",
-                                        "committedCount":  4,
-                                        "committedIds":  [
-                                                             "chunk-000000",
-                                                             "chunk-000001",
-                                                             "chunk-000002",
-                                                             "chunk-000003"
-                                                         ]
-                                    },
-                                    {
-                                        "step":  "kill",
-                                        "killed":  true,
-                                        "committedCount":  4,
-                                        "committedIds":  [
-                                                             "chunk-000000",
-                                                             "chunk-000001",
-                                                             "chunk-000002",
-                                                             "chunk-000003"
-                                                         ],
-                                        "statusText":  "Synthesizing speech: 4 of 23 chunks committed. 2 synthesis request(s) in parallel. 0 of 2 chapter parts committed."
-                                    }
-                                ]
-                  },
-                  {
-                      "step":  "damage",
-                      "conversionId":  "5420e929-8860-4bf6-8eac-38e934e50e7a",
-                      "workTreeName":  "5420e929-8860-4bf6-8eac-38e934e50e7a",
-                      "totalChunks":  23,
-                      "committedAtKill":  4,
-                      "damagedIds":  [
-                                         "chunk-000000",
-                                         "chunk-000001"
-                                     ],
-                      "missingIds":  [
-                                         "chunk-000004",
-                                         "chunk-000005",
-                                         "chunk-000006",
-                                         "chunk-000007",
-                                         "chunk-000008",
-                                         "chunk-000009",
-                                         "chunk-000010",
-                                         "chunk-000011",
-                                         "chunk-000012",
-                                         "chunk-000013",
-                                         "chunk-000014",
-                                         "chunk-000015",
-                                         "chunk-000016",
-                                         "chunk-000017",
-                                         "chunk-000018",
-                                         "chunk-000019",
-                                         "chunk-000020",
-                                         "chunk-000021",
-                                         "chunk-000022"
-                                     ]
-                  },
-                  {
-                      "ok":  true,
-                      "step":  "worker-recover",
-                      "error":  null,
-                      "steps":  [
-                                    {
-                                        "step":  "offer-shown",
-                                        "notice":  "Unfinished conversion: \"casting-automatic.epub\" — 4 of 23 chunks committed. Resume continues only the missing chunks; Discard deletes only this conversion\u0027s working data.",
-                                        "noticeNamesBook":  true,
-                                        "importEnabled":  false,
-                                        "resumeButtonPresent":  true,
-                                        "discardButtonPresent":  true,
-                                        "workTreeName":  "5420e929-8860-4bf6-8eac-38e934e50e7a",
-                                        "workTreeCount":  1
-                                    },
-                                    {
-                                        "step":  "resume-complete",
-                                        "statusText":  "Cleanup pending: the book\u0027s final audio and both metadata copies are saved, but its working data could not be removed. Resume cleanup or discard the working data before starting another book.",
-                                        "recoveryChunkCount":  23,
-                                        "snapshotChunkCount":  23,
-                                        "failureStage":  "cleanup",
-                                        "failureReason":  "The unfinished conversion remains and still blocks a new book; its working data could not be deleted: The process cannot access the file \u0027cleanup-lock.bin\u0027 because it is being used by another process.",
-                                        "partCount":  2,
-                                        "cleanupDialogSeen":  true,
-                                        "cleanupDialogLines":  [
-                                                                   "Cleanup failed — The unfinished conversion remains and still blocks a new book; its working data could not be deleted: The process cannot access the file \u0027cleanup-lock.bin\u0027 because it is being used by another process."
-                                                               ]
-                                    },
-                                    {
-                                        "step":  "cleanup-blocked",
-                                        "workTreePresent":  true,
-                                        "noticePresent":  true,
-                                        "noticeText":  "Unfinished conversion: \"casting-automatic.epub\" — finalized; only cleanup remains. Cleanup could not finish: The unfinished conversion remains and still blocks a new book; its working data could not be deleted: The process cannot access the file \u0027cleanup-lock.bin\u0027 because it is being used by another process. Resume removes only this conversion\u0027s remaining working data, never the final audio or either metadata copy; Discard deletes only this conversion\u0027s working data.",
-                                        "importEnabled":  false,
-                                        "resumePresent":  true,
-                                        "discardPresent":  true
-                                    },
-                                    {
-                                        "step":  "export",
-                                        "statusText":  "Cleanup pending: the book\u0027s final audio and both metadata copies are saved, but its working data could not be removed. Resume cleanup or discard the working data before starting another book.",
-                                        "bookFolder":  "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-data\\books\\casting-automatic--5420e929-8860-4bf6-8eac-38e934e50e7a",
-                                        "bookFolderPresent":  true,
-                                        "ffprobePath":  "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\runtime\\ffmpeg\\ffprobe.exe",
-                                        "ffprobePresent":  true,
-                                        "partFileNames":  [
-                                                              "000100.opus",
-                                                              "000200.opus"
-                                                          ],
-                                        "parts":  [
-                                                      {
-                                                          "fileName":  "000100.opus",
-                                                          "probeOk":  true,
-                                                          "codec":  "opus",
-                                                          "container":  "ogg",
-                                                          "channels":  1,
-                                                          "sampleRate":  48000,
-                                                          "durationSeconds":  19.6625,
-                                                          "title":  "000100",
-                                                          "track":  "1",
-                                                          "tagNames":  [
-                                                                           "encoder",
-                                                                           "title",
-                                                                           "track"
-                                                                       ]
-                                                      },
-                                                      {
-                                                          "fileName":  "000200.opus",
-                                                          "probeOk":  true,
-                                                          "codec":  "opus",
-                                                          "container":  "ogg",
-                                                          "channels":  1,
-                                                          "sampleRate":  48000,
-                                                          "durationSeconds":  15.1265,
-                                                          "title":  "000200",
-                                                          "track":  "2",
-                                                          "tagNames":  [
-                                                                           "encoder",
-                                                                           "title",
-                                                                           "track"
-                                                                       ]
-                                                      }
-                                                  ],
-                                        "recoveryPartCount":  2,
-                                        "nativeChunkCount":  23,
-                                        "snapshotChunkCount":  23,
-                                        "tempFiles":  [
-
-                                                      ]
-                                    },
-                                    {
-                                        "step":  "synth-log",
-                                        "lines":  [
-                                                      "chunk-000001",
-                                                      "chunk-000000",
-                                                      "chunk-000004",
-                                                      "chunk-000005",
-                                                      "chunk-000006",
-                                                      "chunk-000007",
-                                                      "chunk-000008",
-                                                      "chunk-000009",
-                                                      "chunk-000010",
-                                                      "chunk-000011",
-                                                      "chunk-000012",
-                                                      "chunk-000013",
-                                                      "chunk-000014",
-                                                      "chunk-000015",
-                                                      "chunk-000017",
-                                                      "chunk-000016",
-                                                      "chunk-000018",
-                                                      "chunk-000019",
-                                                      "chunk-000020",
-                                                      "chunk-000021",
-                                                      "chunk-000022"
-                                                  ],
-                                        "expectedIds":  [
-                                                            "chunk-000000",
-                                                            "chunk-000001",
-                                                            "chunk-000004",
-                                                            "chunk-000005",
-                                                            "chunk-000006",
-                                                            "chunk-000007",
-                                                            "chunk-000008",
-                                                            "chunk-000009",
-                                                            "chunk-000010",
-                                                            "chunk-000011",
-                                                            "chunk-000012",
-                                                            "chunk-000013",
-                                                            "chunk-000014",
-                                                            "chunk-000015",
-                                                            "chunk-000016",
-                                                            "chunk-000017",
-                                                            "chunk-000018",
-                                                            "chunk-000019",
-                                                            "chunk-000020",
-                                                            "chunk-000021",
-                                                            "chunk-000022"
-                                                        ],
-                                        "intactIds":  [
-                                                          "chunk-000002",
-                                                          "chunk-000003"
-                                                      ]
-                                    },
-                                    {
-                                        "step":  "discard",
-                                        "workTreeGone":  true,
-                                        "noticeGone":  true,
-                                        "importEnabled":  true,
-                                        "workTreeName":  "5420e929-8860-4bf6-8eac-38e934e50e7a",
-                                        "protectedPaths":  [
-                                                               {
-                                                                   "relative":  "custom-voices/pack.bin",
-                                                                   "exists":  true,
-                                                                   "bytes":  52
-                                                               },
-                                                               {
-                                                                   "relative":  "work/keep-out/notes.txt",
-                                                                   "exists":  true,
-                                                                   "bytes":  53
-                                                               },
-                                                               {
-                                                                   "relative":  "output/recovery-book--x/audio.opus",
-                                                                   "exists":  true,
-                                                                   "bytes":  64
-                                                               },
-                                                               {
-                                                                   "relative":  "output/recovery-book--x.json",
-                                                                   "exists":  true,
-                                                                   "bytes":  58
-                                                               }
-                                                           ],
-                                        "remainingWorkTrees":  [
-
-                                                               ]
-                                    },
-                                    {
-                                        "step":  "import-button-invoked"
-                                    },
-                                    {
-                                        "name":  null,
-                                        "step":  "book-invoked"
-                                    },
-                                    {
-                                        "step":  "file-dialog-accepted"
-                                    },
-                                    {
-                                        "step":  "post-import",
-                                        "rows":  2,
-                                        "names":  [
-                                                      "1: Text/ch01.xhtml",
-                                                      "2: Text/ch02.xhtml"
-                                                  ],
-                                        "workTrees":  [
-                                                          "8463201c-db0a-4496-afeb-474e76f2cffc",
-                                                          "keep-out"
-                                                      ]
-                                    },
-                                    {
-                                        "step":  "window-closed"
-                                    }
-                                ]
-                  },
-                  {
-                      "exitCode":  0,
-                      "step":  "app-exit"
-                  },
-                  {
-                      "paths":  [
-                                    {
-                                        "relative":  "custom-voices/pack.bin",
-                                        "exists":  true,
-                                        "bytes":  52,
-                                        "sha256":  "da218dc29f9534b69787ba20d36028f74f5c5cf1f47c6f4d39dec7fba842e74a",
-                                        "matchesSeed":  true
-                                    },
-                                    {
-                                        "relative":  "work/keep-out/notes.txt",
-                                        "exists":  true,
-                                        "bytes":  53,
-                                        "sha256":  "d7a9dc13150db0bc2ceed77406b1e91c844070b2b9e4b9fbe8c5ba0428e88950",
-                                        "matchesSeed":  true
-                                    },
-                                    {
-                                        "relative":  "output/recovery-book--x/audio.opus",
-                                        "exists":  true,
-                                        "bytes":  64,
-                                        "sha256":  "eca42eed3a5006008be3041545cc93168dff2dc96c966bbc873526225889cc0c",
-                                        "matchesSeed":  true
-                                    },
-                                    {
-                                        "relative":  "output/recovery-book--x.json",
-                                        "exists":  true,
-                                        "bytes":  58,
-                                        "sha256":  "8cab597e598d9665549b53b193e011f37a24d8f0319aa8ca9153ffd9275541ff",
-                                        "matchesSeed":  true
-                                    }
-                                ],
-                      "step":  "protected-after"
-                  },
-                  {
-                      "pids":  [
-
-                               ],
-                      "step":  "orphan-workers"
-                  },
-                  {
-                      "step":  "catalog-staging",
-                      "fixtureWorkerPresent":  true,
-                      "modeFilePresent":  true,
-                      "synthModeFilePresent":  true,
-                      "mode":  "mixed",
-                      "synthModeFile":  "synthesize-mp3",
-                      "synthDelayMs":  "0"
-                  },
-                  {
-                      "step":  "work-tree",
-                      "abandonedTreePresent":  false,
-                      "remainingWorkTrees":  [
-
-                                             ]
-                  }
-              ]
+{
+  "ok": true,
+  "steps": [
+    {
+      "step": "killed-app-exit",
+      "exitCode": -1,
+      "killed": true
+    },
+    {
+      "steps": [
+        {
+          "step": "import-button-invoked"
+        },
+        {
+          "step": "book-invoked",
+          "name": null
+        },
+        {
+          "step": "file-dialog-accepted"
+        },
+        {
+          "step": "readiness-before-analysis",
+          "text": "Not ready: Narrator, Unknown speaker",
+          "bookStatus": "2 of 2 chapters included",
+          "rail": {
+            "rail": "RailCasting",
+            "marker": "CastingHeader",
+            "otherScreenMarkers": []
+          }
+        },
+        {
+          "step": "analyze-clicked"
+        },
+        {
+          "step": "worker-python-running",
+          "marker": "workers\\booknlp\\worker.py",
+          "workers": [
+            "17320: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\workers\\booknlp\\worker.py\""
+          ]
+        },
+        {
+          "step": "review-rows",
+          "count": 2,
+          "names": [
+            "Marcus",
+            "Ella"
+          ],
+          "summaries": [
+            "1. Marcus — 7 dialogue passages",
+            "2. Ella — 6 dialogue passages"
+          ],
+          "rail": {
+            "rail": "RailReview",
+            "marker": "RenameReviewButton",
+            "otherScreenMarkers": []
+          }
+        },
+        {
+          "step": "review-merged",
+          "rowsBefore": 2,
+          "rowsAfter": 1,
+          "mergedName": "Marcus"
+        },
+        {
+          "step": "analysis-worker-gone",
+          "marker": "workers\\booknlp\\worker.py",
+          "workerGone": true
+        },
+        {
+          "step": "rail",
+          "entries": [
+            {
+              "rail": "RailBook",
+              "marker": "ImportButton",
+              "otherScreenMarkers": []
+            },
+            {
+              "rail": "RailReview",
+              "marker": "RenameReviewButton",
+              "otherScreenMarkers": []
+            },
+            {
+              "rail": "RailConversion",
+              "marker": "StartConvertingButton",
+              "otherScreenMarkers": []
+            },
+            {
+              "rail": "RailCasting",
+              "marker": "CastingHeader",
+              "otherScreenMarkers": []
+            }
+          ],
+          "state": {
+            "bookStatus": "2 of 2 chapters included",
+            "reviewStatus": "1 characters",
+            "castingStatus": "Not ready",
+            "conversionStatus": "Not started",
+            "bookLocked": false,
+            "reviewLocked": false,
+            "castingLocked": false,
+            "lockReason": ""
+          }
+        },
+        {
+          "step": "catalog-fresh",
+          "uiVoiceIds": [
+            "en-US-AriaNeural",
+            "en-GB-SoniaNeural",
+            "en-GB-RyanNeural",
+            "NbpkqMVS3CJeq2j8",
+            "NIWIOv5vTi5eRMj8",
+            "vjFyp2BcCyTlUmYb",
+            "4SZHfMpw-p46Ywgs",
+            "bXwrkHhURL1VFJdG",
+            "nGzMHMPAWGaJFHOo",
+            "6PWnV0Nq4wu7RVBT",
+            "GgfEkEJtxZR7gnpy",
+            "uem82D50GRv2Dwma",
+            "y9bQqIDnyxwqK01t",
+            "gDT1nz7Ie36ZhL-C",
+            "m9MxpY6IUGXtWp76",
+            "gfP44RlHwr2kEwk7",
+            "LMDIYE0Oa377Qh6Z",
+            "40QrMVgAxFiUnP9f",
+            "0zLApsZfVLLNaEGl",
+            "_6Aslh2DxfmnRLmP",
+            "qIxlZ7Ei8KvWlyQH",
+            "d9XCyhjo4JhkHF1d",
+            "X6NceqF285Gr04gb",
+            "YyKcxPG7iIgS3jsK",
+            "zUCxzrOrugTSis03",
+            "JOW0vchyswkQUMDS",
+            "dME3IWyZBvmh1n1q",
+            "Zn7g6NxLqXlJb7Qi",
+            "stone-elowen",
+            "stone-maren",
+            "stone-iris",
+            "stone-tamsin",
+            "stone-edmund",
+            "stone-callum",
+            "stone-jasper",
+            "stone-silas"
+          ],
+          "refreshRan": true,
+          "catalogOutcome": "voices=6",
+          "catalogLog": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-app\\workers\\edge\\smoke-catalog-log.txt",
+          "readiness": "Not ready: Narrator, Unknown speaker, Marcus"
+        },
+        {
+          "step": "cast-roles",
+          "roleRowIds": [
+            "CastingRoleRow:narrator",
+            "CastingRoleRow:fallback-female",
+            "CastingRoleRow:fallback-male",
+            "CastingRoleRow:unknown-speaker",
+            "CastingRoleRow:0"
+          ],
+          "characterRoleIds": [
+            "CastingRoleRow:0"
+          ],
+          "characterNames": [
+            "Marcus"
+          ],
+          "pickerTitles": {
+            "CastingRoleRow:narrator": "Assign a voice — Narrator",
+            "CastingRoleRow:unknown-speaker": "Assign a voice — Unknown speaker",
+            "CastingRoleRow:fallback-female": "Assign a voice — Fallback female",
+            "CastingRoleRow:fallback-male": "Assign a voice — Fallback male",
+            "CastingRoleRow:0": "Assign a voice — Marcus"
+          }
+        },
+        {
+          "step": "narrator-assigned",
+          "roleId": "CastingRoleRow:narrator",
+          "voiceId": "en-US-AriaNeural",
+          "assignment": "en-US-AriaNeural (edge)"
+        },
+        {
+          "step": "unknown-assigned",
+          "roleId": "CastingRoleRow:unknown-speaker",
+          "voiceId": "en-GB-RyanNeural",
+          "assignment": "en-GB-RyanNeural (edge)"
+        },
+        {
+          "step": "character-assigned",
+          "roleId": "CastingRoleRow:0",
+          "voiceId": "en-AU-NatashaNeural",
+          "assignment": "en-AU-NatashaNeural (edge)"
+        },
+        {
+          "step": "randomize",
+          "countBeforePress": "Randomize will fill 2 roles.",
+          "countBeforeReadback": "Randomize will fill 2 roles.",
+          "countAfterPress": "Randomize will fill 2 roles.",
+          "blockedText": "",
+          "promisedCount": 2,
+          "filledCount": 2,
+          "roleCount": 5,
+          "preservedManualChoices": 3,
+          "fallbackAssignments": [
+            "NbpkqMVS3CJeq2j8 (phonon)",
+            "dME3IWyZBvmh1n1q (phonon)"
+          ],
+          "roles": [
+            {
+              "roleId": "CastingRoleRow:narrator",
+              "assignment": "en-US-AriaNeural (edge)",
+              "provenance": "yours",
+              "accessibleName": "Narrator, en-US-AriaNeural (edge), yours"
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-female",
+              "assignment": "NbpkqMVS3CJeq2j8 (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Fallback female, NbpkqMVS3CJeq2j8 (phonon), auto"
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-male",
+              "assignment": "dME3IWyZBvmh1n1q (phonon)",
+              "provenance": "auto",
+              "accessibleName": "Fallback male, dME3IWyZBvmh1n1q (phonon), auto"
+            },
+            {
+              "roleId": "CastingRoleRow:unknown-speaker",
+              "assignment": "en-GB-RyanNeural (edge)",
+              "provenance": "yours",
+              "accessibleName": "Unknown speaker, en-GB-RyanNeural (edge), yours"
+            },
+            {
+              "roleId": "CastingRoleRow:0",
+              "assignment": "en-AU-NatashaNeural (edge)",
+              "provenance": "yours",
+              "accessibleName": "Marcus, en-AU-NatashaNeural (edge), yours, Unrestricted"
+            }
+          ]
+        },
+        {
+          "step": "cast-ready",
+          "readinessText": "The cast is ready."
+        },
+        {
+          "step": "synth-controls",
+          "mode": "synthesize-slow",
+          "delayMs": "4000"
+        },
+        {
+          "step": "conversion-rail",
+          "entry": {
+            "rail": "RailConversion",
+            "marker": "StartConvertingButton",
+            "otherScreenMarkers": []
+          }
+        },
+        {
+          "step": "mid-synthesis",
+          "statusText": "Synthesizing speech: 3 of 23 chunks committed. 6 synthesis request(s) in parallel. 0 of 2 chapter parts committed.",
+          "committedCount": 3,
+          "committedIds": [
+            "chunk-000000",
+            "chunk-000001",
+            "chunk-000002"
+          ]
+        },
+        {
+          "step": "kill",
+          "killed": true,
+          "committedCount": 3,
+          "committedIds": [
+            "chunk-000000",
+            "chunk-000001",
+            "chunk-000002"
+          ],
+          "statusText": "Synthesizing speech: 3 of 23 chunks committed. 6 synthesis request(s) in parallel. 0 of 2 chapter parts committed."
+        }
+      ],
+      "error": null,
+      "ok": true,
+      "step": "worker-start"
+    },
+    {
+      "step": "app-exit",
+      "exitCode": 0
+    },
+    {
+      "steps": [
+        {
+          "step": "recovery-lock",
+          "conversionEntry": {
+            "rail": "RailConversion",
+            "marker": "StartConvertingButton",
+            "otherScreenMarkers": []
+          },
+          "notice": "Unfinished conversion: \"casting-automatic.epub\" — 3 of 23 chunks committed. Resume continues only the missing chunks; Discard deletes only this conversion's working data.",
+          "resumeButtonPresent": true,
+          "discardButtonPresent": true,
+          "lockedNotice": "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen.",
+          "railState": {
+            "bookStatus": "No book imported",
+            "reviewStatus": "No characters",
+            "castingStatus": "Not ready",
+            "conversionStatus": "Not started",
+            "bookLocked": true,
+            "reviewLocked": true,
+            "castingLocked": true,
+            "lockReason": "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen."
+          },
+          "bookEntry": {
+            "rail": "RailBook",
+            "marker": "ImportButton",
+            "otherScreenMarkers": []
+          },
+          "importEnabled": false,
+          "bookFailure": "",
+          "reviewEntry": {
+            "rail": "RailReview",
+            "marker": "RenameReviewButton",
+            "otherScreenMarkers": []
+          },
+          "reviewRowCount": 0,
+          "castingEntry": {
+            "rail": "RailCasting",
+            "marker": "CastingHeader",
+            "otherScreenMarkers": []
+          },
+          "roleRowIds": [],
+          "roleListPrompt": "Import a book to cast",
+          "readinessText": "Not ready: Narrator, Unknown speaker",
+          "returnEntry": {
+            "rail": "RailConversion",
+            "marker": "StartConvertingButton",
+            "otherScreenMarkers": []
+          }
+        },
+        {
+          "step": "offer-shown",
+          "notice": "Unfinished conversion: \"casting-automatic.epub\" — 3 of 23 chunks committed. Resume continues only the missing chunks; Discard deletes only this conversion's working data.",
+          "noticeNamesBook": true,
+          "importEnabled": false,
+          "resumeButtonPresent": true,
+          "discardButtonPresent": true,
+          "workTreeName": "a628622d-d84b-4bc0-9cab-0b2305fee62f",
+          "workTreeCount": 1
+        },
+        {
+          "step": "resume-complete",
+          "statusText": "Cleanup pending: the book's final audio and both metadata copies are saved, but its working data could not be removed. Resume cleanup or discard the working data before starting another book.",
+          "recoveryChunkCount": 23,
+          "snapshotChunkCount": 23,
+          "failureStage": "cleanup",
+          "failureReason": "The unfinished conversion remains and still blocks a new book; its working data could not be deleted: The process cannot access the file 'cleanup-lock.bin' because it is being used by another process.",
+          "failureText": "Cleanup failed — The unfinished conversion remains and still blocks a new book; its working data could not be deleted: The process cannot access the file 'cleanup-lock.bin' because it is being used by another process.",
+          "partCount": 2
+        },
+        {
+          "step": "cleanup-blocked",
+          "workTreePresent": true,
+          "noticePresent": true,
+          "noticeText": "Unfinished conversion: \"casting-automatic.epub\" — finalized; only cleanup remains. Cleanup could not finish: The unfinished conversion remains and still blocks a new book; its working data could not be deleted: The process cannot access the file 'cleanup-lock.bin' because it is being used by another process. Resume removes only this conversion's remaining working data, never the final audio or either metadata copy; Discard deletes only this conversion's working data.",
+          "lockedNotice": "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen.",
+          "startEnabled": false,
+          "railState": {
+            "bookStatus": "2 of 2 chapters included",
+            "reviewStatus": "No characters",
+            "castingStatus": "Ready",
+            "conversionStatus": "Cleanup pending",
+            "bookLocked": true,
+            "reviewLocked": true,
+            "castingLocked": true,
+            "lockReason": "An unfinished conversion exists. Resume it or discard its working data before starting another book; the book and its cast stay frozen."
+          },
+          "resumePresent": true,
+          "discardPresent": true
+        },
+        {
+          "step": "export",
+          "statusText": "Cleanup pending: the book's final audio and both metadata copies are saved, but its working data could not be removed. Resume cleanup or discard the working data before starting another book.",
+          "bookFolder": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\recovery-data\\books\\casting-automatic--a628622d-d84b-4bc0-9cab-0b2305fee62f",
+          "bookFolderPresent": true,
+          "partFileNames": [
+            "000100.opus",
+            "000200.opus"
+          ],
+          "parts": [
+            {
+              "fileName": "000100.opus",
+              "ffprobePresent": true,
+              "probeOk": true,
+              "codec": "opus",
+              "container": "ogg",
+              "channels": 1,
+              "sampleRate": 48000,
+              "durationSeconds": 19.6625,
+              "error": ""
+            },
+            {
+              "fileName": "000200.opus",
+              "ffprobePresent": true,
+              "probeOk": true,
+              "codec": "opus",
+              "container": "ogg",
+              "channels": 1,
+              "sampleRate": 48000,
+              "durationSeconds": 15.1265,
+              "error": ""
+            }
+          ],
+          "recoveryPartCount": 2,
+          "nativeChunkCount": 23,
+          "snapshotChunkCount": 23,
+          "tempFiles": [],
+          "ffprobePresent": true
+        },
+        {
+          "step": "synth-log",
+          "marker": "workers\\edge\\worker.py",
+          "lines": [
+            "chunk-000000",
+            "chunk-000001",
+            "chunk-000003",
+            "chunk-000004",
+            "chunk-000005",
+            "chunk-000006",
+            "chunk-000007",
+            "chunk-000008",
+            "chunk-000009",
+            "chunk-000010",
+            "chunk-000011",
+            "chunk-000012",
+            "chunk-000013",
+            "chunk-000014",
+            "chunk-000016",
+            "chunk-000015",
+            "chunk-000017",
+            "chunk-000018",
+            "chunk-000019",
+            "chunk-000020",
+            "chunk-000021",
+            "chunk-000022"
+          ],
+          "requestedIds": [
+            "chunk-000000",
+            "chunk-000001",
+            "chunk-000003",
+            "chunk-000004",
+            "chunk-000005",
+            "chunk-000006",
+            "chunk-000007",
+            "chunk-000008",
+            "chunk-000009",
+            "chunk-000010",
+            "chunk-000011",
+            "chunk-000012",
+            "chunk-000013",
+            "chunk-000014",
+            "chunk-000015",
+            "chunk-000016",
+            "chunk-000017",
+            "chunk-000018",
+            "chunk-000019",
+            "chunk-000020",
+            "chunk-000021",
+            "chunk-000022"
+          ],
+          "expectedIds": [
+            "chunk-000000",
+            "chunk-000001",
+            "chunk-000003",
+            "chunk-000004",
+            "chunk-000005",
+            "chunk-000006",
+            "chunk-000007",
+            "chunk-000008",
+            "chunk-000009",
+            "chunk-000010",
+            "chunk-000011",
+            "chunk-000012",
+            "chunk-000013",
+            "chunk-000014",
+            "chunk-000015",
+            "chunk-000016",
+            "chunk-000017",
+            "chunk-000018",
+            "chunk-000019",
+            "chunk-000020",
+            "chunk-000021",
+            "chunk-000022"
+          ],
+          "intactIds": [
+            "chunk-000002"
+          ]
+        },
+        {
+          "step": "discard",
+          "workTreeGone": true,
+          "noticeGone": true,
+          "importEnabled": true,
+          "workTreeName": "a628622d-d84b-4bc0-9cab-0b2305fee62f",
+          "protectedPaths": [
+            {
+              "relative": "custom-voices/pack.bin",
+              "exists": true,
+              "bytes": 52
+            },
+            {
+              "relative": "work/keep-out/notes.txt",
+              "exists": true,
+              "bytes": 53
+            },
+            {
+              "relative": "output/recovery-book--x/audio.opus",
+              "exists": true,
+              "bytes": 64
+            },
+            {
+              "relative": "output/recovery-book--x.json",
+              "exists": true,
+              "bytes": 58
+            }
+          ],
+          "remainingWorkTrees": [],
+          "rail": {
+            "rail": "RailBook",
+            "marker": "ImportButton",
+            "otherScreenMarkers": []
+          }
+        },
+        {
+          "step": "import-button-invoked"
+        },
+        {
+          "step": "book-invoked",
+          "name": "casting-automatic.epub"
+        },
+        {
+          "step": "file-dialog-accepted"
+        },
+        {
+          "step": "post-import",
+          "rows": 2,
+          "names": [
+            "1: Text/ch01.xhtml",
+            "2: Text/ch02.xhtml"
+          ],
+          "workTrees": [
+            "6e7eb14e-786b-4603-b48d-530051ede1ff",
+            "keep-out"
+          ]
+        },
+        {
+          "step": "window-closed"
+        }
+      ],
+      "error": null,
+      "ok": true,
+      "step": "worker-recover"
+    },
+    {
+      "step": "straggler-workers",
+      "marker": "workers\\edge\\worker.py",
+      "pidsAfterKill": [],
+      "pidsRemaining": [],
+      "settled": true,
+      "settledSeconds": 0.05
+    },
+    {
+      "step": "damage",
+      "conversionId": "a628622d-d84b-4bc0-9cab-0b2305fee62f",
+      "workTreeName": "a628622d-d84b-4bc0-9cab-0b2305fee62f",
+      "totalChunks": 23,
+      "committedAtKill": 3,
+      "damagedIds": [
+        "chunk-000000",
+        "chunk-000001"
+      ],
+      "intactIds": [
+        "chunk-000002"
+      ],
+      "missingIds": [
+        "chunk-000003",
+        "chunk-000004",
+        "chunk-000005",
+        "chunk-000006",
+        "chunk-000007",
+        "chunk-000008",
+        "chunk-000009",
+        "chunk-000010",
+        "chunk-000011",
+        "chunk-000012",
+        "chunk-000013",
+        "chunk-000014",
+        "chunk-000015",
+        "chunk-000016",
+        "chunk-000017",
+        "chunk-000018",
+        "chunk-000019",
+        "chunk-000020",
+        "chunk-000021",
+        "chunk-000022"
+      ]
+    },
+    {
+      "step": "protected-after",
+      "paths": [
+        {
+          "relative": "custom-voices/pack.bin",
+          "exists": true,
+          "bytes": 52,
+          "sha256": "da218dc29f9534b69787ba20d36028f74f5c5cf1f47c6f4d39dec7fba842e74a",
+          "matchesSeed": true
+        },
+        {
+          "relative": "work/keep-out/notes.txt",
+          "exists": true,
+          "bytes": 53,
+          "sha256": "d7a9dc13150db0bc2ceed77406b1e91c844070b2b9e4b9fbe8c5ba0428e88950",
+          "matchesSeed": true
+        },
+        {
+          "relative": "output/recovery-book--x/audio.opus",
+          "exists": true,
+          "bytes": 64,
+          "sha256": "eca42eed3a5006008be3041545cc93168dff2dc96c966bbc873526225889cc0c",
+          "matchesSeed": true
+        },
+        {
+          "relative": "output/recovery-book--x.json",
+          "exists": true,
+          "bytes": 58,
+          "sha256": "8cab597e598d9665549b53b193e011f37a24d8f0319aa8ca9153ffd9275541ff",
+          "matchesSeed": true
+        }
+      ]
+    },
+    {
+      "step": "orphan-workers",
+      "pids": []
+    },
+    {
+      "step": "catalog-staging",
+      "fixtureWorkerPresent": true,
+      "modeFilePresent": true,
+      "synthModeFilePresent": true,
+      "mode": "mixed",
+      "synthModeFile": "synthesize-mp3",
+      "synthDelayMs": "0",
+      "liveServiceExercised": false
+    },
+    {
+      "step": "work-tree",
+      "abandonedTreePresent": false,
+      "remainingWorkTrees": []
+    }
+  ]
 }
