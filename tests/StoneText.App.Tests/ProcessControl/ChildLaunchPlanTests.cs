@@ -89,30 +89,26 @@ public sealed class ChildLaunchPlanTests
     }
 
     [Fact]
-    public void A_synthesis_plan_caps_its_width_at_the_configured_concurrency()
+    public void Automatic_synthesis_plans_every_core_but_zero_on_six_two_thread_cores()
     {
-        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(TwoThreadsPerCore(6), configuredConcurrency: 4);
+        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(
+            TwoThreadsPerCore(6), ChildLaunchPlan.AutomaticThreadBudget);
 
         Assert.Equal(ChildLaunchKind.PinnedSynthesis, plan.Kind);
-        Assert.Equal(4, plan.ChildCount);
-        Assert.Equal([0xCL, 0x30L, 0xC0L, 0x300L], plan.Slots.Select(slot => slot.AffinityMask));
-        Assert.All(plan.Slots, slot => Assert.Equal(2, slot.ThreadCount));
-    }
-
-    [Fact]
-    public void A_synthesis_plan_wider_than_the_machine_stops_at_physical_cores_minus_one()
-    {
-        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(TwoThreadsPerCore(6), configuredConcurrency: 99);
-
         Assert.Equal(5, plan.ChildCount);
         Assert.Equal([0xCL, 0x30L, 0xC0L, 0x300L, 0xC00L], plan.Slots.Select(slot => slot.AffinityMask));
         Assert.All(plan.Slots, slot => Assert.Equal(2, slot.ThreadCount));
+        // Core zero is not in the plan: it stays free for the UI.
+        Assert.DoesNotContain(0x3L, plan.Slots.Select(slot => slot.AffinityMask));
+        Assert.Equal(ChildCpuPriority.BelowNormal, plan.Attributes.Cpu);
+        Assert.Equal(ChildIoPriority.VeryLow, plan.Attributes.Io);
     }
 
     [Fact]
-    public void A_synthesis_plan_on_one_logical_processor_per_core_uses_one_thread_per_child()
+    public void Automatic_synthesis_plans_four_children_on_five_single_thread_cores()
     {
-        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(OneThreadPerCore(5), configuredConcurrency: 99);
+        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(
+            OneThreadPerCore(5), ChildLaunchPlan.AutomaticThreadBudget);
 
         Assert.Equal(4, plan.ChildCount);
         Assert.All(plan.Slots, slot => Assert.Equal(1, slot.ThreadCount));
@@ -120,23 +116,83 @@ public sealed class ChildLaunchPlanTests
     }
 
     [Fact]
-    public void A_synthesis_plan_on_a_single_core_machine_still_plans_one_child()
+    public void A_thread_budget_of_five_plans_two_children_on_six_two_thread_cores()
     {
-        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(OneThreadPerCore(1), configuredConcurrency: 3);
+        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(TwoThreadsPerCore(6), cpuThreads: 5);
+
+        // Two whole cores: the third would take the running total to six threads, over budget.
+        Assert.Equal(2, plan.ChildCount);
+        Assert.Equal([0xCL, 0x30L], plan.Slots.Select(slot => slot.AffinityMask));
+        Assert.All(plan.Slots, slot => Assert.Equal(2, slot.ThreadCount));
+    }
+
+    [Fact]
+    public void A_thread_budget_above_automatic_stops_at_every_core_but_zero()
+    {
+        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(TwoThreadsPerCore(6), cpuThreads: 99);
+
+        Assert.Equal(5, plan.ChildCount);
+        Assert.Equal([0xCL, 0x30L, 0xC0L, 0x300L, 0xC00L], plan.Slots.Select(slot => slot.AffinityMask));
+        Assert.All(plan.Slots, slot => Assert.Equal(2, slot.ThreadCount));
+    }
+
+    [Fact]
+    public void A_thread_budget_of_one_still_plans_one_child()
+    {
+        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(TwoThreadsPerCore(6), cpuThreads: 1);
+
+        Assert.Equal(1, plan.ChildCount);
+        Assert.Equal(0xCL, plan.Slots[0].AffinityMask);
+        Assert.Equal(2, plan.Slots[0].ThreadCount);
+    }
+
+    [Fact]
+    public void Automatic_synthesis_on_a_single_core_machine_plans_that_core()
+    {
+        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(
+            OneThreadPerCore(1), ChildLaunchPlan.AutomaticThreadBudget);
 
         Assert.Equal(1, plan.ChildCount);
         Assert.Equal(0x1L, plan.Slots[0].AffinityMask);
         Assert.Equal(1, plan.Slots[0].ThreadCount);
     }
 
-    [Fact]
-    public void A_synthesis_plan_below_one_configured_child_still_plans_one()
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-2)]
+    public void A_thread_budget_below_automatic_is_refused(int cpuThreads)
     {
-        ChildLaunchPlan plan = ChildLaunchPlan.ForSynthesis(TwoThreadsPerCore(6), configuredConcurrency: 0);
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => ChildLaunchPlan.ForSynthesis(TwoThreadsPerCore(6), cpuThreads));
+    }
 
-        Assert.Equal(1, plan.ChildCount);
-        Assert.Equal(0xCL, plan.Slots[0].AffinityMask);
-        Assert.Equal(2, plan.Slots[0].ThreadCount);
+    [Fact]
+    public void Gpu_requests_plan_that_many_pinned_children()
+    {
+        ChildLaunchPlan plan = ChildLaunchPlan.ForGpuRequests(TwoThreadsPerCore(6), gpuRequests: 2);
+
+        Assert.Equal(ChildLaunchKind.PinnedSynthesis, plan.Kind);
+        Assert.Equal(2, plan.ChildCount);
+        Assert.Equal([0xCL, 0x30L], plan.Slots.Select(slot => slot.AffinityMask));
+        Assert.All(plan.Slots, slot => Assert.Equal(2, slot.ThreadCount));
+        Assert.Equal(ChildCpuPriority.BelowNormal, plan.Attributes.Cpu);
+        Assert.Equal(ChildIoPriority.VeryLow, plan.Attributes.Io);
+    }
+
+    [Fact]
+    public void Gpu_requests_never_exceed_the_cores_above_zero()
+    {
+        ChildLaunchPlan plan = ChildLaunchPlan.ForGpuRequests(TwoThreadsPerCore(6), gpuRequests: 99);
+
+        Assert.Equal(5, plan.ChildCount);
+        Assert.DoesNotContain(0x3L, plan.Slots.Select(slot => slot.AffinityMask));
+    }
+
+    [Fact]
+    public void Zero_gpu_requests_are_refused()
+    {
+        Assert.Throws<ArgumentOutOfRangeException>(
+            () => ChildLaunchPlan.ForGpuRequests(TwoThreadsPerCore(6), gpuRequests: 0));
     }
 
     /// <summary>Six cores of two threads: masks 0x3, 0xC, 0x30 and so on, as Windows enumerates SMT.</summary>

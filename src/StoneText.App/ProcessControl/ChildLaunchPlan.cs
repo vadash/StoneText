@@ -31,6 +31,11 @@ public sealed record ChildLaunchPlan(
     public int ChildCount => Slots.Count;
 
     /// <summary>
+    /// A synthesis thread budget of every SMT sibling of every physical core except core zero.
+    /// </summary>
+    public const int AutomaticThreadBudget = -1;
+
+    /// <summary>
     /// Plans one batch. <paramref name="width"/> is the batch's configured concurrency: it caps
     /// the child count and never creates more children than the topology can host.
     /// </summary>
@@ -61,20 +66,54 @@ public sealed record ChildLaunchPlan(
     }
 
     /// <summary>
-    /// Plans a pinned synthesis batch from the machine's topology and the configured concurrency.
-    /// The configured concurrency caps the width, and core zero stays free for the UI, so a value
-    /// above the machine's capacity gives one child per remaining physical core and no more.
-    /// A topology with one logical processor per core therefore falls back to one thread per
-    /// child, which is all such a machine has to give each one.
+    /// Plans a pinned synthesis batch from the machine's topology and a total thread budget.
+    /// <see cref="AutomaticThreadBudget"/> uses every sibling of every physical core except core
+    /// zero. A positive budget is floored to whole cores inside that same set: the first core is
+    /// always planned, then the next only while the cores' threads stay within the budget, so an
+    /// override never plans more children than automatic does. Core zero stays free for the UI;
+    /// a machine with a single core has nothing to give up and plans that one core.
     /// </summary>
-    public static ChildLaunchPlan ForSynthesis(ProcessorTopology topology, int configuredConcurrency)
+    public static ChildLaunchPlan ForSynthesis(ProcessorTopology topology, int cpuThreads)
     {
         ArgumentNullException.ThrowIfNull(topology);
+        if (cpuThreads != AutomaticThreadBudget)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(cpuThreads, 1);
+        }
 
-        // A machine that reports a single core has nothing to give up for the UI, so the width
-        // floor keeps that one core in the plan instead of launching nothing.
-        int width = Math.Max(
-            1, Math.Min(configuredConcurrency, Math.Max(1, topology.PhysicalCoreCount - 1)));
-        return For(topology, width, ChildLaunchKind.PinnedSynthesis);
+        // The same set of hosts For pins to: every core but zero, or the only core there is.
+        IReadOnlyList<ProcessorCore> hosts = topology.Cores.Count > 1
+            ? [.. topology.Cores.Skip(1)]
+            : topology.Cores;
+
+        if (cpuThreads == AutomaticThreadBudget)
+        {
+            return For(topology, hosts.Count, ChildLaunchKind.PinnedSynthesis);
+        }
+
+        // Whole cores only: the first core is planned whatever its thread count, because a plan
+        // with no child has nothing to launch.
+        int children = 0;
+        int threads = 0;
+        foreach (ProcessorCore core in hosts)
+        {
+            if (children > 0 && threads + core.ThreadCount > cpuThreads)
+            {
+                break;
+            }
+
+            children++;
+            threads += core.ThreadCount;
+        }
+
+        return For(topology, children, ChildLaunchKind.PinnedSynthesis);
     }
+
+    /// <summary>
+    /// Plans a pinned batch of <paramref name="gpuRequests"/> children, one per physical core above
+    /// core zero, each pinned to that core's whole sibling mask with one thread per sibling. Core
+    /// zero stays free for the UI, so a request wider than the machine stops at its capacity.
+    /// </summary>
+    public static ChildLaunchPlan ForGpuRequests(ProcessorTopology topology, int gpuRequests) =>
+        For(topology, gpuRequests, ChildLaunchKind.PinnedSynthesis);
 }

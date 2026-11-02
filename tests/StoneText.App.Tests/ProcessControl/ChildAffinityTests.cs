@@ -58,7 +58,7 @@ public sealed class ChildAffinityTests
     {
         string comspec = Environment.GetEnvironmentVariable("COMSPEC")
             ?? throw new InvalidOperationException("COMSPEC is required to start a child.");
-        ChildLaunchSlot slot = ChildLaunchPlan.ForSynthesis(ProcessorTopology.Read(), configuredConcurrency: 1).Slots[0];
+        ChildLaunchSlot slot = ChildLaunchPlan.ForSynthesis(ProcessorTopology.Read(), cpuThreads: 1).Slots[0];
         Assert.NotEqual(0, slot.AffinityMask);
 
         using WinProcess.StartedChild child = WinProcess.StartSuspended(
