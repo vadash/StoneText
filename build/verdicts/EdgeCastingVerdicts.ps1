@@ -13,54 +13,88 @@
     EdgeNativeAudioContractTests owns, so no criterion here restates it.
 #>
 
-# EdgePreview: the live Edge catalog, the synthesis cancellation seen against the real worker
-# process tree, the committed preview file and its byte count, the machine's audio render device,
-# and the reclaimed process tree. The live service and a render device are prerequisites: their
-# absence is a failing criterion, never a silent pass. The cancellation's nothing-committed rule
-# is EdgeCancellationTests'; the release of a previous preview file and the player's open, play,
-# close and failure sentences are WaveOutPreviewPlayerTests' and WinmmWaveOutDeviceTests'; the MP3
-# profile and the file's frame measurement are EdgeNativeAudioContractTests'.
+# EdgePreview: the one live-service scenario on the v4 shell. It observes what no seam can: the
+# live catalog the startup read and the post-import refresh rendered (rows, voice ids, revision),
+# the render device, the warm-up pass's line, a real drop, the Replace bar in front of a cast, a
+# live miss that shows Preparing then plays, a stop, the cached replay, the keyboard path, the
+# spoken role/picker/live-region names, the worker lifetimes, and the live MP3's bytes. The live
+# service and a render device are failing prerequisites when absent, never a silent pass. The MP3
+# profile is EdgeNativeAudioContractTests'; the hit/miss/stop rules PreviewAuditionTests'; the
+# caching and warm-up rules PreviewCacheTests' and PreviewWarmupTests'; the Replace and import
+# gates MainWindowViewModelTests'; the keyboard column rule VoicePickerColumnsTests'.
 function Invoke-EdgePreviewVerdict {
     param($Evidence, $Failed)
     $steps = $Evidence.steps
     $worker = Get-VerdictStep -Steps $steps -Name 'worker'
     $workerSteps = if ($null -ne $worker) { $worker.steps } else { $null }
-    $exit = Get-VerdictStep -Steps $steps -Name 'app-exit'
+    $top = @{}
+    foreach ($name in @('app-exit', 'orphan-workers', 'live-catalog')) { $top[$name] = Get-VerdictStep -Steps $steps -Name $name }
+    $inner = @{}
+    foreach ($name in @('media-device', 'warmup', 'rail', 'drop-import', 'drop-mechanism', 'worker-exited-before-casting', 'randomize-auto', 'replace-staged', 'replace-dismissed', 'replace-restaged-by-drop', 'replace-accepted', 'preview-miss', 'preview-stop', 'preview-hit', 'keyboard', 'accessible-names', 'workers-gone', 'format-probe')) {
+        $inner[$name] = Get-VerdictStep -Steps $workerSteps -Name $name
+    }
 
-    $catalog = Get-VerdictStep -Steps $workerSteps -Name 'live-catalog'
-    $device = Get-VerdictStep -Steps $workerSteps -Name 'media-device'
-    $cancel = Get-VerdictStep -Steps $workerSteps -Name 'cancel-preview'
-    $release = Get-VerdictStep -Steps $workerSteps -Name 'release-previous-preview'
-    $mp3 = Get-VerdictStep -Steps $workerSteps -Name 'preview-b-playback'
-    $gone = Get-VerdictStep -Steps $workerSteps -Name 'workers-gone'
+    # The derived reads: the miss label order, the rail entries, and the spoken roles.
+    $missLabels = if ($null -ne $inner['preview-miss']) { @($inner['preview-miss'].labels) } else { @() }
+    $preparingIndex = -1; $stopIndex = -1
+    for ($index = 0; $index -lt $missLabels.Count; $index++) {
+        if ([string]$missLabels[$index] -eq 'Preparing' -and $preparingIndex -lt 0) { $preparingIndex = $index }
+        if ([string]$missLabels[$index] -eq 'Stop' -and $stopIndex -lt 0) { $stopIndex = $index }
+    }
+    $railEntries = if ($null -ne $inner['rail']) { @($inner['rail'].entries) } else { @() }
+    $roles = if ($null -ne $inner['accessible-names']) { @($inner['accessible-names'].roles) } else { @() }
+    $markedRoles = @($roles | Where-Object { [string]$_.provenance -ne '' })
 
-    Add-VerdictFailure -Failed $Failed -Name 'worker.ok' `
-        -Condition ($null -ne $worker -and [bool]$worker.ok)
-    Add-VerdictFailure -Failed $Failed -Name 'app-exit.exitCode' `
-        -Condition ($null -ne $exit -and $null -ne $exit.exitCode -and [int]$exit.exitCode -eq 0)
-    Add-VerdictFailure -Failed $Failed -Name 'live-catalog.uiRowCount' `
-        -Condition ($null -ne $catalog -and [int]$catalog.uiRowCount -gt 0)
-    Add-VerdictFailure -Failed $Failed -Name 'live-catalog.workerVoiceCount' `
-        -Condition ($null -ne $catalog -and [int]$catalog.workerVoiceCount -gt 0)
-    Add-VerdictFailure -Failed $Failed -Name 'live-catalog.sourceRevision' `
-        -Condition ($null -ne $catalog -and -not [string]::IsNullOrWhiteSpace([string]$catalog.sourceRevision))
-    Add-VerdictFailure -Failed $Failed -Name 'media-device.renderDevicePresent' `
-        -Condition ($null -ne $device -and [bool]$device.renderDevicePresent)
-
-    Add-VerdictFailure -Failed $Failed -Name 'cancel-preview.aWorkerSeen' `
-        -Condition ($null -ne $cancel -and [bool]$cancel.aWorkerSeen)
-    Add-VerdictFailure -Failed $Failed -Name 'cancel-preview.aWorkerExited' `
-        -Condition ($null -ne $cancel -and [bool]$cancel.aWorkerExited)
-    Add-VerdictFailure -Failed $Failed -Name 'cancel-preview.bCommitted' `
-        -Condition ($null -ne $cancel -and [bool]$cancel.bCommitted)
-
-    Add-VerdictFailure -Failed $Failed -Name 'release-previous-preview.newFileCommitted' `
-        -Condition ($null -ne $release -and [bool]$release.newFileCommitted)
-    Add-VerdictFailure -Failed $Failed -Name 'preview-b-playback.bytes' `
-        -Condition ($null -ne $mp3 -and [long]$mp3.bytes -gt 0)
-
-    Add-VerdictFailure -Failed $Failed -Name 'workers-gone.workerGone' `
-        -Condition ($null -ne $gone -and [bool]$gone.workerGone)
+    # Every criterion, one per line; all of them are collected, none short-circuits.
+    $checks = [ordered]@{
+        'worker.ok'                               = ($null -ne $worker -and [bool]$worker.ok)
+        'app-exit.exitCode'                       = ($null -ne $top['app-exit'] -and $null -ne $top['app-exit'].exitCode -and [int]$top['app-exit'].exitCode -eq 0)
+        'orphan-workers.pids'                     = ($null -ne $top['orphan-workers'] -and $null -ne $top['orphan-workers'].pids -and @($top['orphan-workers'].pids).Count -eq 0)
+        'live-catalog.uiRowCount'                 = ($null -ne $top['live-catalog'] -and [int]$top['live-catalog'].uiRowCount -gt 0)
+        'live-catalog.uiVoiceIds'                 = ($null -ne $top['live-catalog'] -and @($top['live-catalog'].uiVoiceIds).Count -gt 0)
+        'live-catalog.sourceRevision'             = ($null -ne $top['live-catalog'] -and -not [string]::IsNullOrWhiteSpace([string]$top['live-catalog'].sourceRevision))
+        'live-catalog.renderDevicePresent'        = ($null -ne $top['live-catalog'] -and [bool]$top['live-catalog'].renderDevicePresent)
+        'live-catalog.fixtureWorkerAbsent'        = ($null -ne $top['live-catalog'] -and -not [bool]$top['live-catalog'].fixtureWorkerPresent)
+        'live-catalog.mechanism'                  = ($null -ne $top['live-catalog'] -and [string]$top['live-catalog'].mechanism -match 'live Edge')
+        'live-catalog.noCatalogProblem'           = ($null -ne $top['live-catalog'] -and [string]::IsNullOrWhiteSpace([string]$top['live-catalog'].catalogProblem))
+        'media-device.renderDevicePresent'        = ($null -ne $inner['media-device'] -and [bool]$inner['media-device'].renderDevicePresent)
+        'warmup.progressText'                     = ($null -ne $inner['warmup'] -and [string]$inner['warmup'].progressText -match 'Preparing previews: \d+ of [1-9]\d*\.' -and [int]$inner['warmup'].total -gt 0 -and [int]$inner['warmup'].completed -ge 0)
+        'rail.entries'                            = ($railEntries.Count -eq 4)
+        'rail.singleScreen'                       = ($railEntries.Count -eq 4 -and @($railEntries | Where-Object { @($_.otherScreenMarkers).Count -ne 0 }).Count -eq 0)
+        'rail.castingMarker'                      = ($railEntries.Count -eq 4 -and [string]$railEntries[3].marker -eq 'CastingHeader')
+        'rail.statusLines'                        = ($null -ne $inner['rail'] -and -not [string]::IsNullOrWhiteSpace([string]$inner['rail'].state.bookStatus) -and -not [string]::IsNullOrWhiteSpace([string]$inner['rail'].state.reviewStatus) -and @('Ready', 'Not ready') -contains [string]$inner['rail'].state.castingStatus -and -not [string]::IsNullOrWhiteSpace([string]$inner['rail'].state.conversionStatus))
+        'rail.noGhostLock'                        = ($null -ne $inner['rail'] -and -not [bool]$inner['rail'].state.bookLocked -and -not [bool]$inner['rail'].state.castingLocked)
+        'drop-import.mechanism'                   = ($null -ne $inner['drop-import'] -and [string]$inner['drop-import'].mechanism -match '^WM_DROPFILES')
+        'drop-import.bookStatus'                  = ($null -ne $inner['drop-import'] -and [string]$inner['drop-import'].bookStatus -match '^\d+ of \d+ chapters included$')
+        'drop-import.analyzeEnabled'              = ($null -ne $inner['drop-import'] -and [bool]$inner['drop-import'].analyzeEnabled)
+        'drop-import.noFailureLine'               = ($null -ne $inner['drop-import'] -and [string]::IsNullOrEmpty([string]$inner['drop-import'].failureText))
+        'drop-mechanism.mechanism'                = ($null -ne $inner['drop-mechanism'] -and [string]$inner['drop-mechanism'].mechanism -match 'WM_DROPFILES')
+        'drop-mechanism.rejected'                 = ($null -ne $inner['drop-mechanism'] -and -not [string]::IsNullOrWhiteSpace([string]$inner['drop-mechanism'].rejected))
+        'worker-exited-before-casting.workerGone' = ($null -ne $inner['worker-exited-before-casting'] -and [bool]$inner['worker-exited-before-casting'].workerGone)
+        'randomize-auto.countText'                = ($null -ne $inner['randomize-auto'] -and [string]$inner['randomize-auto'].countBeforePress -match '^Randomize will fill [1-9]\d* roles?\.$')
+        'randomize-auto.autoRoles'                = ($null -ne $inner['randomize-auto'] -and [int]$inner['randomize-auto'].autoRoles -ge 1)
+        'replace-staged.namesBothBooks'           = ($null -ne $inner['replace-staged'] -and [bool]$inner['replace-staged'].namesLiveBook -and [bool]$inner['replace-staged'].namesStagedBook)
+        'replace-staged.castKept'                 = ($null -ne $inner['replace-staged'] -and [bool]$inner['replace-staged'].castUnchanged)
+        'replace-dismissed.barClearedOnly'        = ($null -ne $inner['replace-dismissed'] -and [bool]$inner['replace-dismissed'].barCleared -and [bool]$inner['replace-dismissed'].castUnchanged)
+        'replace-restaged-by-drop.castKept'       = ($null -ne $inner['replace-restaged-by-drop'] -and [bool]$inner['replace-restaged-by-drop'].castUnchanged -and [bool]$inner['replace-restaged-by-drop'].namesStagedBook)
+        'replace-accepted.workReset'              = ($null -ne $inner['replace-accepted'] -and [bool]$inner['replace-accepted'].barCleared -and [bool]$inner['replace-accepted'].characterRowsGone -and [bool]$inner['replace-accepted'].castReset -and [bool]$inner['replace-accepted'].analyzeEnabled)
+        'preview-miss.preparingThenPlay'          = ($null -ne $inner['preview-miss'] -and [bool]$inner['preview-miss'].preparingObserved -and [bool]$inner['preview-miss'].playingObserved -and $preparingIndex -ge 0 -and $stopIndex -gt $preparingIndex)
+        'preview-miss.voiceId'                    = ($null -ne $inner['preview-miss'] -and -not [string]::IsNullOrWhiteSpace([string]$inner['preview-miss'].voiceId) -and @($inner['preview-miss'].attempts).Count -ge 1)
+        'preview-stop.stopped'                    = ($null -ne $inner['preview-stop'] -and [string]$inner['preview-stop'].playingBefore -eq 'Stop' -and [bool]$inner['preview-stop'].stopped)
+        'preview-hit.noPreparing'                 = ($null -ne $inner['preview-hit'] -and [bool]$inner['preview-hit'].playingObserved -and -not [bool]$inner['preview-hit'].preparingObserved)
+        'keyboard.arrowMovedFocus'                = ($null -ne $inner['keyboard'] -and -not [string]::IsNullOrWhiteSpace([string]$inner['keyboard'].focusedAfterDown) -and [string]$inner['keyboard'].focusedAfterDown -ne [string]$inner['keyboard'].focusedFirst)
+        'keyboard.spacePlayedAndStopped'          = ($null -ne $inner['keyboard'] -and @($inner['keyboard'].spacePlayLabels) -contains 'Stop' -and @($inner['keyboard'].spaceStopLabels) -contains 'Play')
+        'keyboard.enterAssigned'                  = ($null -ne $inner['keyboard'] -and [string]$inner['keyboard'].assignmentAfterEnter -eq ('{0} (edge)' -f [string]$inner['keyboard'].focusedAfterDown))
+        'accessible-names.roles'                  = ($markedRoles.Count -ge 3 -and @($markedRoles | Where-Object { [string]$_.accessibleName -notmatch 'auto|yours' }).Count -eq 0)
+        'accessible-names.provenanceMarks'        = (@($markedRoles | Where-Object { [string]$_.accessibleName -match 'auto' }).Count -ge 1 -and @($markedRoles | Where-Object { [string]$_.accessibleName -match 'yours' }).Count -ge 1)
+        'accessible-names.preferenceSource'       = (@($roles | Where-Object { [string]$_.accessibleName -match '\u00b7 (yours|from pronouns)' }).Count -ge 1)
+        'accessible-names.holderRow'              = ($null -ne $inner['accessible-names'] -and [string]$inner['accessible-names'].holderRow.accessibleName -match 'held by ')
+        'accessible-names.currentChoiceRow'       = ($null -ne $inner['accessible-names'] -and [bool]$inner['accessible-names'].currentChoiceRow.currentChoice)
+        'accessible-names.liveRegion'             = ($null -ne $inner['accessible-names'] -and -not [string]::IsNullOrWhiteSpace([string]$inner['accessible-names'].liveRegion))
+        'workers-gone.workerGone'                 = ($null -ne $inner['workers-gone'] -and [bool]$inner['workers-gone'].workerGone)
+        'format-probe.bytes'                      = ($null -ne $inner['format-probe'] -and [long]$inner['format-probe'].bytes -gt 0)
+    }
+    foreach ($criterion in $checks.Keys) { Add-VerdictFailure -Failed $Failed -Name $criterion -Condition ([bool]$checks[$criterion]) }
 }
 
 # CastingManual: the fixture-staged manual casting flow over the v4 shell. It observes only what

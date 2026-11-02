@@ -1,14 +1,14 @@
 <#
 .SYNOPSIS
-    EdgePreview: the live Edge TTS catalog, previews, cancellation, the production preview
-    player's decoded playback, and MP3 output on the scenario's per-run ghost desktop.
+    EdgePreview: the live Edge TTS catalog, the warm-up pass, a real live preview miss/stop/hit,
+    the v4 shell driven around them, and the production audio probes.
 #>
 
 $null = Assert-SmokeFlowParts -Name 'EdgePreview'
 
 New-SmokeScenario -Name 'EdgePreview' -OptIn -TimeoutSeconds 600 `
     -WorkerFields @('AppDir', 'DataRoot', 'BookStem') `
-    -Description 'Drives the real Edge TTS catalog, audible previews, cancellation, decoded playback, and MP3 output (needs internet and audio).' `
+    -Description 'Drives the real Edge TTS service end to end on the v4 shell: catalog, warm-up, a live preview miss/stop/hit, keyboard, spoken names, and the Replace bar (needs internet and audio).' `
     -Prepare {
     param($smoke)
     Invoke-SmokeFlowPhase -Name 'EdgePreview' -Phase Prepare -Smoke $smoke
@@ -21,8 +21,9 @@ New-SmokeScenario -Name 'EdgePreview' -OptIn -TimeoutSeconds 600 `
     param($worker)
     Invoke-SmokeFlowPhase -Name 'EdgePreview' -Phase WorkerFlow -Worker $worker
 } `
-    -Verdict 'Invoke-EdgePreviewVerdict'
+    -Verdict 'Invoke-EdgePreviewVerdict' -Sample 'EdgePreview.json' `
+    -Mutation @{ Step = 'live-catalog'; Field = 'uiRowCount'; Value = 0; Criterion = 'live-catalog.uiRowCount' }
 
-# Prepare.ps1     fixture staging: the app copy, the data root, the fixture tome
-# ParentFlow.ps1  app launch, worker job, and the evidence report
-# WorkerFlow.ps1  live catalog, previews, cancellation, release, format probe, PCM playback
+# Prepare.ps1     fixture staging: the app copy, the data root, the tiny dialogue and the second book
+# ParentFlow.ps1  app launch, worker job, the record's live-catalog step, and the evidence report
+# WorkerFlow.ps1  warm-up, drop, real analysis, randomize, live previews, keyboard, names, Replace

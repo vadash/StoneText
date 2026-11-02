@@ -1,9 +1,8 @@
 <#
 .SYNOPSIS
-    EdgePreview worker phase: the live Edge TTS catalog, MP3 previews and their
-    cancellation, the close-before-delete release, and the production preview player
-    decoding the committed fixture through the bundled FFmpeg and playing it on the
-    wave-output device, all observed through UI Automation.
+    EdgePreview worker phase: the live Edge catalog, the warm-up line, a real drop, the offline
+    analysis, the Randomize and manual rounds, a live preview miss/stop/hit, the keyboard path,
+    the spoken names, the Replace bar, and the production audio probes, observed through UIA.
 #>
 
 function Invoke-EdgePreviewWorkerFlow {
@@ -11,189 +10,445 @@ function Invoke-EdgePreviewWorkerFlow {
     $job = $worker.Job
     $driver = $worker.Driver
     $steps = $worker.Steps
-    # Opt-in live-service scenario: real catalog fetch, real MP3 previews of the
-    # fixed preview sentence, real synthesis cancellation, the close-before-delete
-    # file release, the production player decoding and playing the committed fixture,
-    # and the committed 24 kHz/96 kbps mono MP3 probed by frame-walk arithmetic.
-
-    function Get-PreviewFileNames {
-        param([string]$Directory)
-        if (-not (Test-Path $Directory)) { return @() }
-        return @(Get-ChildItem $Directory -File -ErrorAction SilentlyContinue | ForEach-Object Name)
-    }
-
-    function Find-CastingRow {
-        param([IntPtr]$MainHwnd, [string]$VoiceId)
-        return Find-ElementById $MainHwnd "CastingRow:$VoiceId"
-    }
-
-    function Invoke-CastingRowPlay {
-        param([IntPtr]$MainHwnd, [string]$VoiceId)
-        $row = Find-CastingRow $MainHwnd $VoiceId
-        if ($null -eq $row) { throw "casting row not found: $VoiceId" }
-        $playCondition = New-Object System.Windows.Automation.PropertyCondition(
-            [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CastingRowPlay')
-        $play = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $playCondition)
-        if ($null -eq $play) { throw "play button not found in casting row $VoiceId" }
-        if (-not $play.Current.IsEnabled) { throw "play button disabled for casting row $VoiceId" }
-        Invoke-UiaElement -Element $play
-    }
-
-    function Wait-ProcessIdsGone {
-        param([int[]]$Ids, [int]$Seconds = 60)
-        $gone = Wait-UiaCondition -Driver $driver -Description "processes $($Ids -join ', ') to exit" `
-            -TimeoutSeconds $Seconds -Optional -Probe {
-            @($Ids | Where-Object { Get-Process -Id $_ -ErrorAction SilentlyContinue }).Count -eq 0
-        } -StateOf {
-            param($value)
-            if ($value) { 'processes gone' } else { 'processes still alive' }
-        }
-        return ($null -ne $gone)
-    }
-
-    # Edge workers only: a BookNLP analysis worker (started by a stray Analyze
-    # activation) also runs python.exe under the app directory, so the preview
-    # phases match on the worker script path, never on the app directory alone.
-    function Get-EdgeWorkerProcesses {
-        return @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object {
-                $_.CommandLine -and $_.CommandLine.ToLowerInvariant().Contains('workers\edge\worker.py')
-            })
-    }
-
-    # The one-shot preview worker lives only a few seconds, so the sighting poll uses
-    # Get-Process (millisecond snapshots); a WMI Win32_Process query is seconds late on
-    # its first call and can miss the whole lifetime. Sampling starts immediately after
-    # the click, so the replacement click lands while the worker is still mid-flight.
-    function Wait-EdgeWorkerAlive {
-        param([string]$AppDir, [int]$Seconds = 30)
-        return Wait-UiaCondition -Driver $driver -Description 'an edge worker python process' `
-            -TimeoutSeconds $Seconds -PollMilliseconds 100 -Probe {
-            $workers = @(Get-Process python -ErrorAction SilentlyContinue | Where-Object {
-                    $_.Path -and $_.Path -like "$AppDir*"
-                })
-            if ($workers.Count -eq 0) { return @() }
-            return @($workers | ForEach-Object { "{0}: {1}" -f $_.Id, $_.Path })
-        } -StateOf {
-            param($value)
-            if ($null -eq $value) { 'no edge worker process' } else { "$($value.Count) edge worker processes" }
-        } -EachPoll {
-            # A failed spawn surfaces as the app's preview-failure dialog; waiting on
-            # past it would burn the whole phase deadline, so fail with its real text.
-            $failureLines = Read-AppDialogLines
-            if ($null -ne $failureLines) { throw ('preview failure dialog before any worker appeared: ' + ($failureLines -join ' | ')) }
-        }
-    }
-
-    function Wait-EdgeWorkerGone {
-        param([int]$Seconds = 90)
-        $gone = Wait-UiaCondition -Driver $driver -Description 'the edge worker processes to exit' `
-            -TimeoutSeconds $Seconds -Optional -PollMilliseconds 500 -Probe {
-            (Get-EdgeWorkerProcesses).Count -eq 0
-        } -StateOf {
-            param($value)
-            if ($value) { 'no edge worker process' } else { 'edge worker process running' }
-        }
-        return ($null -ne $gone)
-    }
-
+    # The one live-service scenario: its catalog, warm-up, miss, and keyboard previews are the
+    # real Edge TTS service, and its app copy stages no fixture worker. The analysis is the real
+    # bundled BookNLP worker over the tiny dialogue, which supplies a character for the preference.
+    $booknlpMarker = 'workers\booknlp\worker.py'
+    $edgeMarker = 'workers\edge\worker.py'
+    $bookPath = Join-Path $worker.Repo 'tests/fixtures/epub/casting-automatic.epub'
+    $replacementPath = Join-Path $worker.Repo 'tests/fixtures/epub/alice-tome1.epub'
     $window = Get-MainWindow
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
-    Save-UiaScreenshot -Driver $driver -Element $window -Name 'edge-preview-main-window'
-    Import-EpubThroughPicker $window $job.BookStem
 
-    $renderDevicePresent = [StoneTextSmoke.AudioMeter]::HasRenderDevice()
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'media-device'; renderDevicePresent = $renderDevicePresent })
+    # One live preview attempt: playing ends at Stop, a hit shows no Preparing, and a refused
+    # request returns Preparing to Play with the screen's own failure sentence. A refusal is
+    # neither a hit nor a miss.
+    function Wait-EdgePreviewAttempt {
+        param([IntPtr]$MainHwnd, [string]$VoiceId, [int]$Seconds = 90)
+        $labels = New-Object System.Collections.Generic.List[string]
+        $failure = ''
+        $deadline = (Get-Date).AddSeconds($Seconds)
+        while ((Get-Date) -lt $deadline) {
+            $state = Get-CastingRowState $MainHwnd $VoiceId
+            $label = if ($null -ne $state) { (([string]$state.playName) -split ' ', 2)[0] } else { '' }
+            if ($labels.Count -eq 0 -or $labels[$labels.Count - 1] -ne $label) { $labels.Add($label) }
+            if ($label -eq 'Stop') { return [ordered]@{ labels = @($labels); outcome = 'playing'; failure = '' } }
+            $failure = Read-ElementName $MainHwnd 'CastingFailure'
+            if (($labels -contains 'Preparing') -and $label -eq 'Play' -and $failure.Length -gt 0) {
+                return [ordered]@{ labels = @($labels); outcome = 'failed'; failure = $failure }
+            }
+            Start-Sleep -Milliseconds 120
+        }
+        return [ordered]@{ labels = @($labels); outcome = 'timeout'; failure = $failure }
+    }
 
-    # (a) Live catalog through the application's real provider path: one refresh,
-    # then the rendered rows are the normalized catalog records.
-    Invoke-ButtonById $mainHwnd 'CastingRefreshButton' -Seconds 60
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'casting-refresh-clicked' })
-    $uiVoiceIds = Wait-CastingRows $mainHwnd { param($ids) $true }
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'edge-preview-casting-rows'
-
-    $catalogProbe = Invoke-EdgeCatalogProbe -AppDir $job.AppDir
+    # One Down press inside the picker column: focus must land on a different row.
+    function Move-PickerFocus {
+        param([IntPtr]$MainHwnd, [string]$Previous)
+        Send-WindowKey $MainHwnd -Key 'Down'
+        $moved = Wait-UiaCondition -Driver $driver -PollMilliseconds 200 -TimeoutSeconds 10 -Optional `
+            -Description 'the Down key to move keyboard focus to another picker row' -Probe {
+            $focus = Get-PickerFocusVoiceId $MainHwnd
+            if ($focus -and $focus -ne $Previous) { $focus } else { $null }
+        } -StateOf { param($value) "focused picker row '$(Get-PickerFocusVoiceId $MainHwnd)'" }
+        if ($null -eq $moved) { throw 'the Down key did not move keyboard focus inside the picker column.' }
+        return [string]$moved
+    }
+    # The warm-up pass starts with the window's startup catalog read; its line is observed, never
+    # waited out.
+    $warmupText = Wait-WarmupProgress $mainHwnd -Seconds 180
+    $warmupSamples = New-Object System.Collections.Generic.List[string]
+    $warmupSamples.Add($warmupText)
+    for ($sample = 0; $sample -lt 2; $sample++) {
+        Start-Sleep -Milliseconds 900
+        $next = Read-BottomStatusText $mainHwnd
+        if ($next -match 'Preparing previews: \d+ of \d+\.' -and -not $warmupSamples.Contains($next)) { $warmupSamples.Add($next) }
+    }
+    $warmupMatch = [regex]::Match($warmupText, 'Preparing previews: (\d+) of (\d+)\.')
     Add-EvidenceStep -Steps $steps -Step (@{
-            step                 = 'live-catalog'
-            uiRowCount           = $uiVoiceIds.Count
-            uiVoiceIds           = @($uiVoiceIds | Select-Object -First 20)
-            workerVoiceCount     = $catalogProbe.voiceCount
-            workerAvailableCount = $catalogProbe.availableCount
-            sourceRevision       = $catalogProbe.sourceRevision
+            step = 'warmup'; progressText = $warmupText; samples = @($warmupSamples); waitsOutPass = $false
+            completed = [int]$warmupMatch.Groups[1].Value; total = [int]$warmupMatch.Groups[2].Value
+            surface = 'BottomStatusLine while the startup catalog read''s live pass fills the preview cache'
+        })
+    # A drop with nothing in the way is an import: the Book line counts chapters.
+    $dropOutcome = Send-FileDrop $mainHwnd $bookPath
+    $bookStatus = Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -TimeoutSeconds 120 `
+        -Description 'the dropped book to import and the Book line to count its chapters' `
+        -Probe {
+        $status = Read-ElementName $mainHwnd 'RailBookStatus'
+        if ($status -match '^\d+ of \d+ chapters included$') { $status } else { $null }
+    } -StateOf { param($value) "book status '$(Read-ElementName $mainHwnd 'RailBookStatus')'" }
+    $analyzeButton = Find-ElementById $mainHwnd 'AnalyzeButton'
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'drop-import'; mechanism = $dropOutcome; droppedPath = $bookPath; bookStatus = $bookStatus
+            analyzeEnabled = ($null -ne $analyzeButton -and $analyzeButton.Current.IsEnabled)
+            failureText    = (Read-ImportFailureText $mainHwnd)
+        })
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step      = 'drop-mechanism'
+            mechanism = 'WM_DROPFILES: a DROPFILES block allocated inside the app process, delivered to the window with SendMessageTimeout; the window accepts files (DragAcceptFiles), its handler reads the dropped paths, and calls the same MainWindowViewModel.DropAsync gate as the OLE OnWindowDrop path'
+            rejected  = 'OLE IDropTarget delivery: the window lives on a per-run ghost desktop with no cursor, no activation, and no input-desktop access, so no drag can be started against it'
+        })
+    Invoke-AppButton $window 'AnalyzeButton' | Out-Null
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'analyze-clicked' })
+    $workers = @(Wait-WorkerPythonAlive -Marker $booknlpMarker)
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-python-running'; marker = $booknlpMarker; workers = @($workers) })
+
+    # The ranked review rows stabilize on two identical reads; they name the character roles.
+    $null = Invoke-RailEntry $mainHwnd 'RailReview' 'RenameReviewButton'
+    $reviewState = @{ previousRows = '' }
+    $reviewRows = @(Wait-UiaCondition -Driver $driver -PollMilliseconds 1000 `
+            -Description 'the review rows to stabilize after analysis' `
+            -Probe {
+            $rows = Read-ReviewRowState $mainHwnd
+            $joined = (@($rows | ForEach-Object { $_.summary }) -join "`n")
+            if ($rows.Count -ge 1 -and $joined -eq $reviewState.previousRows) { return , $rows }
+            $reviewState.previousRows = $joined
+            return @()
+        } -StateOf {
+            param($value)
+            "last review summaries '$((@($reviewState.previousRows -split "`n") | Where-Object { $_ }) -join ' | ')'"
+        })
+    $reviewNames = @($reviewRows | ForEach-Object { if ($_.parsed) { [string]$_.parsed.name } else { '' } })
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'review-rows'; names = $reviewNames; summaries = @($reviewRows | ForEach-Object { $_.summary })
+        })
+    $analysisWorkerGone = [bool](Wait-WorkerPythonGone -Seconds 90 -Marker $booknlpMarker)
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'worker-exited-before-casting'; marker = $booknlpMarker; workerGone = $analysisWorkerGone })
+
+    # The rail: every screen reached through its own entry, and the screen the tree shows is the
+    # screen that is active.
+    $railEntries = @(
+        (Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'),
+        (Invoke-RailEntry $mainHwnd 'RailReview' 'RenameReviewButton'),
+        (Invoke-RailEntry $mainHwnd 'RailConversion' 'StartConvertingButton'),
+        (Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader')
+    )
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'rail'; entries = $railEntries; state = (Read-RailState $mainHwnd) })
+
+    # A fresh import clears the held catalog with the cast it judged, so the screen's own refresh
+    # is the read this recording uses; the startup read is the only other catalog request.
+    Invoke-ButtonById $mainHwnd 'CastingRefreshButton' -Seconds 60
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'catalog-refresh-clicked'; surface = 'CastingRefreshButton'
+            reason = 'a fresh import clears the held catalog, so the screen re-reads the live service for this book'
+        })
+    $narratorId = 'CastingRoleRow:narrator'
+    $unknownId = 'CastingRoleRow:unknown-speaker'
+    $nonCharacterRoleIds = @($narratorId, $unknownId, 'CastingRoleRow:fallback-female', 'CastingRoleRow:fallback-male')
+    $characterLast = @{ ids = @() }
+    $roleIds = @(Wait-UiaCondition -Driver $driver -PollMilliseconds 400 `
+            -Description 'the cast role rows to include the analyzed characters' `
+            -Probe {
+            $characterLast.ids = Get-RoleRowIds $mainHwnd
+            if (@($characterLast.ids | Where-Object { $_ -notin $nonCharacterRoleIds }).Count -ge 1) { return , $characterLast.ids }
+            return @()
+        } -StateOf { param($value) "role rows: $(@($characterLast.ids) -join ', ')" })
+    $characterIds = @($roleIds | Where-Object { $_ -notin $nonCharacterRoleIds })
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'cast-roles'; roleRowIds = $roleIds
+            characterRoleIds = $characterIds; characterNames = $reviewNames
         })
 
-    $preferred = @('en-US-GuyNeural', 'en-US-AriaNeural', 'en-US-JennyNeural')
-    $pool = @($preferred | Where-Object { $catalogProbe.availableShortNames -contains $_ })
-    foreach ($candidate in $catalogProbe.availableShortNames) {
-        if ($pool.Count -ge 3) { break }
-        if ($pool -notcontains $candidate) { $pool += $candidate }
+    # The live catalog read: the startup read and the one post-import refresh rendered these rows;
+    # the revision comes from the staged runtime's metadata, not a second service request.
+    $catalogIds = @(Wait-CastingRows $mainHwnd { param($ids) $ids.Count -gt 0 })
+    $revisionSource = @'
+import importlib.metadata, json
+print(json.dumps({"sourceRevision": "edge-tts %s" % importlib.metadata.version("edge-tts")}))
+'@
+    $revisionProbe = Invoke-RuntimeProbe -RuntimeDir (Join-Path $job.AppDir 'runtime/edge') `
+        -Script $revisionSource -ScriptName 'edge-source-revision'
+    $renderDevicePresent = [StoneTextSmoke.AudioMeter]::HasRenderDevice()
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'media-device'; renderDevicePresent = $renderDevicePresent
+            probe = 'StoneTextSmoke.AudioMeter.HasRenderDevice (winmm wave-out device count)'
+        })
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'catalog-read'; uiRowCount = $catalogIds.Count; uiVoiceIds = @($catalogIds | Select-Object -First 20)
+            sourceRevision       = [string]$revisionProbe.sourceRevision
+            sourceRevisionSource = 'the staged runtime/edge interpreter''s edge-tts package metadata: the exact string the live worker reports as its catalog source revision'
+            catalogProblem = (Read-CastingCatalogProblem $mainHwnd); readiness = (Read-ReadinessText $mainHwnd)
+            refreshPressed       = $true
+            requests             = 'two app-owned reads: the automatic startup read (cleared by the fresh import) and this one refresh; no worker-protocol probe is sent and the run never loops the service'
+            warmupAfterRefresh   = (Read-BottomStatusText $mainHwnd)
+        })
+
+    # One Randomize press plans the speaking roles with automatic provenance: the "auto" half of
+    # the spoken mark, while the manual narrator assignment below is "yours".
+    $countBeforePress = [string](Invoke-CastingRandomize $mainHwnd)
+    $autoCast = @(Wait-CastingRoleVector $mainHwnd {
+            param($roles)
+            $speaking = @($roles | Where-Object { $_.roleId -notlike '*fallback*' })
+            (@($speaking | Where-Object { $_.assignment -ne 'not chosen' }).Count -ge 1) -and
+            (@($speaking | Where-Object { $_.provenance -eq 'auto' }).Count -ge 1)
+        })
+    $autoState = Read-RandomizeState $mainHwnd
+    $autoRoles = @($autoCast | Where-Object { $_.provenance -eq 'auto' })
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'randomize-auto'; countBeforePress = $countBeforePress; countAfterPress = [string]$autoState.countText
+            blockedText = [string]$autoState.blockedText; autoRoles = $autoRoles.Count; roles = $autoCast
+        })
+    # A cast exists: the narrator takes a distinct US voice by hand, read from the live rows.
+    $assignedBefore = @($autoCast | ForEach-Object { ([string]$_.assignment) -replace '\s+\([^)]+\)$', '' })
+    $manualVoiceId = @($catalogIds | Where-Object { $_ -match '^en-US-' -and $assignedBefore -notcontains $_ })[0]
+    if (-not $manualVoiceId) { throw 'the live catalog offered no unassigned en-US row for the narrator.' }
+    Select-RoleRow $mainHwnd $narratorId
+    $narratorPickerTitle = Wait-PickerTitle $mainHwnd 'Narrator'
+    Invoke-CastingRowSelect $mainHwnd $manualVoiceId
+    $narratorAssignment = Wait-RoleAssignment $mainHwnd $narratorId "$manualVoiceId (edge)"
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'narrator-assigned'; pickerTitle = $narratorPickerTitle; roleId = $narratorId
+            voiceId = $manualVoiceId; assignment = $narratorAssignment
+            entry = 'picker select control on the narrator''s active column'
+        })
+    # The preference editor is a character's alone; two commits make the edit a real change and
+    # land the wanted value as the user's own.
+    $characterId = $characterIds[0]
+    $chipBefore = [string](Get-RoleRowState $mainHwnd $characterId).preferenceChip
+    Set-RolePreference $mainHwnd $characterId 'Unrestricted'
+    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'casting preference commit settle'
+    Set-RolePreference $mainHwnd $characterId 'Female'
+    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'casting preference commit settle'
+    $preferenceState = Get-RoleRowState $mainHwnd $characterId
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'character-preference'; roleId = $characterId; chipBefore = $chipBefore; set = 'Female'
+            readback = [string]$preferenceState.preference; preferenceChip = [string]$preferenceState.preferenceChip
+        })
+
+    # The spoken names: role rows carry their marks and a character its preference source, picker
+    # rows name the holder, and the live region carries the last announcement.
+    Select-RoleRow $mainHwnd $narratorId
+    $accessiblePickerTitle = Wait-PickerTitle $mainHwnd 'Narrator'
+    $roleNames = @()
+    foreach ($roleId in (Get-RoleRowIds $mainHwnd)) {
+        $state = Get-RoleRowState $mainHwnd $roleId
+        if ($null -eq $state) { continue }
+        $roleNames += [ordered]@{
+            roleId = $roleId; assignment = [string]$state.assignment; provenance = [string]$state.provenance
+            preferenceChip = [string]$state.preferenceChip; accessibleName = [string]$state.accessibleName
+        }
     }
-    if ($pool.Count -lt 3) { throw 'catalog has fewer than three available voices for the preview phases.' }
-    $voiceA = $pool[0]
-    $voiceB = $pool[1]
-    $voiceC = $pool[2]
+    $characterVoiceId = ([string](Get-RoleRowState $mainHwnd $characterId).assignment) -replace '\s+\([^)]+\)$', ''
+    $holderRow = Get-CastingRowState $mainHwnd $characterVoiceId
+    $narratorVoiceId = ([string](Get-RoleRowState $mainHwnd $narratorId).assignment) -replace '\s+\([^)]+\)$', ''
+    $currentChoiceRow = Get-CastingRowState $mainHwnd $narratorVoiceId
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'accessible-names'; pickerTitle = $accessiblePickerTitle; roles = $roleNames; holderRoleId = $characterId
+            holderRow        = @{
+                voiceId        = $characterVoiceId
+                accessibleName = $(if ($null -ne $holderRow) { [string]$holderRow.accessibleName } else { '' })
+                selectEnabled  = $(if ($null -ne $holderRow) { [bool]$holderRow.selectEnabled } else { $false })
+            }
+            currentChoiceRow = @{
+                voiceId        = $narratorVoiceId
+                accessibleName = $(if ($null -ne $currentChoiceRow) { [string]$currentChoiceRow.accessibleName } else { '' })
+                currentChoice  = $(if ($null -ne $currentChoiceRow) { [bool]$currentChoiceRow.currentChoice } else { $false })
+            }
+            liveRegion = (Read-LiveRegionName $mainHwnd); readiness = (Read-ReadinessText $mainHwnd)
+        })
 
-    $workRoot = @(Get-ChildItem (Join-Path $job.DataRoot 'work') -Directory)[0].FullName
-    $previewDir = Join-Path $workRoot 'preview'
+    # Preview: the warm-up walks the catalog in service order, so the voices listed last are the
+    # ones it has not reached. The first candidate showing Preparing is the miss; a hit is
+    # stopped and the next tried, and a refused request is recorded and skipped.
+    Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $true
+    $wideIds = @(Wait-CastingRows $mainHwnd {
+            param($ids) @($ids | Where-Object { $_ -notmatch '^en-' }).Count -ge 1
+        })
+    $candidates = @($wideIds | Sort-Object | Select-Object -Last 8)
+    $attempts = @()
+    $missVoiceId = ''
+    $missLabels = @()
+    foreach ($candidate in $candidates) {
+        Invoke-CastingRowPlay $mainHwnd $candidate
+        $attempt = Wait-EdgePreviewAttempt $mainHwnd $candidate
+        $prepared = @($attempt.labels) -contains 'Preparing'
+        $attempts += [ordered]@{
+            voiceId = $candidate; labels = @($attempt.labels); outcome = [string]$attempt.outcome
+            preparing = $prepared; failure = [string]$attempt.failure
+        }
+        if ([string]$attempt.outcome -eq 'playing') {
+            if ($prepared) { $missVoiceId = $candidate; $missLabels = @($attempt.labels); break }
+            Invoke-CastingRowPlay $mainHwnd $candidate
+            $null = Watch-CastingRowPlay $mainHwnd $candidate {
+                param($state) $null -ne $state -and $state.playName -like 'Play *'
+            } -TimeoutSeconds 30
+        }
+    }
+    if (-not $missVoiceId) { throw "no uncached voice among the last candidates [$($candidates -join ', ')]: every pick was a cache hit or a refused request." }
+    $liveAfterMiss = Read-LiveRegionName $mainHwnd
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'preview-miss'; voiceId = $missVoiceId; labels = @($missLabels); attempts = $attempts
+            preparingObserved = (@($missLabels) -contains 'Preparing'); playingObserved = (@($missLabels) -contains 'Stop')
+            firstPickWasHit = ([string]$attempts[0].outcome -eq 'playing' -and -not [bool]$attempts[0].preparing)
+            liveRegion = $liveAfterMiss; sentence = 'The quick brown fox jumps over the lazy dog.'
+        })
+    $labelBeforeStop = Get-CastingRowPlayLabel $mainHwnd $missVoiceId
+    if ($labelBeforeStop -ne 'Stop') { throw "the preview was not playing when the stop press was sent (label '$labelBeforeStop')." }
+    $liveBeforeStop = Read-LiveRegionName $mainHwnd
+    Invoke-CastingRowPlay $mainHwnd $missVoiceId
+    $stopLabels = Watch-CastingRowPlay $mainHwnd $missVoiceId {
+        param($state) $null -ne $state -and $state.playName -like 'Play *'
+    } -TimeoutSeconds 30
+    $liveAfterStop = Read-LiveRegionName $mainHwnd
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'preview-stop'; voiceId = $missVoiceId; playingBefore = $labelBeforeStop
+            labels = @($stopLabels); stopped = (@($stopLabels) -contains 'Play')
+            liveBeforeStop = $liveBeforeStop; liveAfterStop = $liveAfterStop
+        })
+    Invoke-CastingRowPlay $mainHwnd $missVoiceId
+    $hitLabels = Watch-CastingRowPlay $mainHwnd $missVoiceId {
+        param($state) $null -ne $state -and $state.playName -like 'Stop *'
+    } -TimeoutSeconds 30
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'preview-hit'; voiceId = $missVoiceId; labels = @($hitLabels); cache = 'the miss''s committed entry replayed'
+            preparingObserved = (@($hitLabels) -contains 'Preparing'); playingObserved = (@($hitLabels) -contains 'Stop')
+        })
+    Invoke-CastingRowPlay $mainHwnd $missVoiceId
+    $null = Watch-CastingRowPlay $mainHwnd $missVoiceId {
+        param($state) $null -ne $state -and $state.playName -like 'Play *'
+    } -TimeoutSeconds 30
 
-    # (c1) Real cancellation: click A, prove A's one-shot worker is live, then click
-    # B immediately so A's in-flight synthesis is cancelled through the provider's
-    # real async path.
-    Invoke-CastingRowPlay $mainHwnd $voiceA
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'preview-a-clicked'; voiceId = $voiceA })
-    $workersA = Wait-EdgeWorkerAlive -AppDir $job.AppDir
-    $aPids = @($workersA | ForEach-Object { [int]($_ -replace ':.*', '') })
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'preview-a-worker-running'; workers = $workersA })
-    $namesWhenCancelQueued = Get-PreviewFileNames $previewDir
-    Invoke-CastingRowPlay $mainHwnd $voiceB
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'preview-b-clicked-immediately'; voiceId = $voiceB })
+    # Keyboard: the arrows move inside the column, Space plays/stops the focused row, and Enter
+    # takes that voice for the active role. Focus starts on the cached miss voice.
+    Select-RoleRow $mainHwnd $narratorId
+    $keyboardPickerTitle = Wait-PickerTitle $mainHwnd 'Narrator'
+    $focusFirst = Set-CastingRowFocus $mainHwnd $missVoiceId
+    $previousFocus = $focusFirst
+    $focusedVoiceId = ''
+    $assignable = $false
+    $focusAttempts = @()
+    for ($press = 0; $press -lt 5; $press++) {
+        $focusedVoiceId = Move-PickerFocus $mainHwnd $previousFocus
+        $previousFocus = $focusedVoiceId
+        $focusedState = Get-CastingRowState $mainHwnd $focusedVoiceId
+        $assignable = ($null -ne $focusedState -and [bool]$focusedState.selectEnabled)
+        $focusAttempts += [ordered]@{ voiceId = $focusedVoiceId; selectEnabled = $assignable }
+        if ($assignable) { break }
+    }
+    if (-not $assignable) { throw "no assignable picker row was reached from '$focusFirst' with Down." }
+    # The focused voice's request is live: a refused voice cannot prove Space, so the move and the
+    # press repeat until one plays; every press is recorded.
+    $spacePlayLabels = @()
+    $spaceAttempts = @()
+    while ($spaceAttempts.Count -lt 4) {
+        Send-WindowKey $mainHwnd -Key 'Space'
+        $attempt = Wait-EdgePreviewAttempt $mainHwnd $focusedVoiceId
+        $spaceAttempts += [ordered]@{
+            voiceId = $focusedVoiceId; labels = @($attempt.labels)
+            outcome = [string]$attempt.outcome; failure = [string]$attempt.failure
+        }
+        if ([string]$attempt.outcome -eq 'playing') { $spacePlayLabels = @($attempt.labels); break }
+        $focusedVoiceId = Move-PickerFocus $mainHwnd $previousFocus
+        $previousFocus = $focusedVoiceId
+        $focusedState = Get-CastingRowState $mainHwnd $focusedVoiceId
+        $assignable = ($null -ne $focusedState -and [bool]$focusedState.selectEnabled)
+        $focusAttempts += [ordered]@{ voiceId = $focusedVoiceId; selectEnabled = $assignable }
+        if (-not $assignable) { throw "the focused row '$focusedVoiceId' cannot be assigned." }
+    }
+    if ($spacePlayLabels.Count -eq 0) { throw 'no focused picker row played on Space.' }
+    $liveAfterSpace = Read-LiveRegionName $mainHwnd
+    Send-WindowKey $mainHwnd -Key 'Space'
+    $spaceStopLabels = Watch-CastingRowPlay $mainHwnd $focusedVoiceId {
+        param($state) $null -ne $state -and $state.playName -like 'Play *'
+    } -TimeoutSeconds 30
+    Send-WindowKey $mainHwnd -Key 'Enter'
+    $keyboardAssignment = Wait-RoleAssignment $mainHwnd $narratorId "$focusedVoiceId (edge)"
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'keyboard'; activeRole = $narratorId; pickerTitle = $keyboardPickerTitle
+            focusedFirst = $focusFirst; focusAttempts = $focusAttempts; focusedAfterDown = $focusedVoiceId
+            spaceAttempts = $spaceAttempts; spacePlayLabels = @($spacePlayLabels)
+            spaceStopLabels = @($spaceStopLabels); liveRegion = $liveAfterSpace
+            assignmentAfterEnter = $keyboardAssignment
+        })
 
-    $bFile = $null
-    $namesAfterBCancelSettled = $null
-    $commitState = @{ namesAfterBCancelSettled = $null }
-    $bFile = Wait-UiaCondition -Driver $driver -TimeoutSeconds 120 -PollMilliseconds 100 `
-        -Description "the preview B ($voiceB) MP3 commit" `
+    # The Replace bar: with a cast in place, both the Import button and a drop stage the bar
+    # instead of clearing the work; it names both books and nothing clears until Replace runs.
+    $castKeyBefore = Get-CastingRoleVectorKey (Get-CastingRoleVector $mainHwnd)
+    $null = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
+    Import-BookThroughPicker $window 'alice-tome1' 'replace'
+    $stagedText = Wait-ReplaceBarText $mainHwnd { param($text) $text -match 'Replace ".*" with "alice-tome1\.epub"' }
+    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
+    $castKeyAfterStaging = Get-CastingRoleVectorKey (Get-CastingRoleVector $mainHwnd)
+    $null = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'replace-staged'; entry = 'Import button through the OS picker'; barText = $stagedText
+            namesLiveBook   = ($stagedText -match 'casting-automatic\.epub')
+            namesStagedBook = ($stagedText -match 'alice-tome1\.epub')
+            bookStatus = (Read-ElementName $mainHwnd 'RailBookStatus'); reviewStatus = (Read-ElementName $mainHwnd 'RailReviewStatus')
+            castUnchanged   = ($castKeyAfterStaging -eq $castKeyBefore)
+        })
+    Invoke-ButtonById $mainHwnd 'ReplaceDismissButton'
+    $barGone = Wait-UiaCondition -Driver $driver -PollMilliseconds 200 -TimeoutSeconds 10 `
+        -Description 'the Replace bar to clear after Not now' -Probe {
+        [string]::IsNullOrEmpty((Read-ReplaceBarText $mainHwnd))
+    } -StateOf { param($value) "replace bar '$(Read-ReplaceBarText $mainHwnd)'" }
+    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
+    $castKeyAfterDismiss = Get-CastingRoleVectorKey (Get-CastingRoleVector $mainHwnd)
+    $null = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'replace-dismissed'; barCleared = [bool]$barGone; barText = (Read-ReplaceBarText $mainHwnd)
+            bookStatus = (Read-ElementName $mainHwnd 'RailBookStatus'); reviewStatus = (Read-ElementName $mainHwnd 'RailReviewStatus')
+            castUnchanged = ($castKeyAfterDismiss -eq $castKeyBefore)
+        })
+    $restageOutcome = Send-FileDrop $mainHwnd $replacementPath
+    $restagedText = Wait-ReplaceBarText $mainHwnd { param($text) $text -match 'Replace ".*" with "alice-tome1\.epub"' }
+    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
+    $castKeyAfterDrop = Get-CastingRoleVectorKey (Get-CastingRoleVector $mainHwnd)
+    $null = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'replace-restaged-by-drop'; mechanism = $restageOutcome; barText = $restagedText
+            namesLiveBook   = ($restagedText -match 'casting-automatic\.epub')
+            namesStagedBook = ($restagedText -match 'alice-tome1\.epub')
+            castUnchanged   = ($castKeyAfterDrop -eq $castKeyBefore)
+        })
+    # Replace imports the staged book: the bar clears, the analysis and cast reset, and the
+    # Analyze gate opens again for the new book.
+    Invoke-ButtonById $mainHwnd 'ReplaceButton'
+    $replacedStatus = Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -TimeoutSeconds 120 `
+        -Description 'the replaced book to import and the Review screen to hold no characters' `
         -Probe {
-        if ($null -eq $commitState.namesAfterBCancelSettled) { $commitState.namesAfterBCancelSettled = Get-PreviewFileNames $previewDir }
-        $committed = @(Get-ChildItem $previewDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "preview-*-$voiceB.mp3" })
-        if ($committed.Count -ge 1) { return $committed[0] }
-        return $null
+        $status = Read-ElementName $mainHwnd 'RailReviewStatus'
+        $book = Read-ElementName $mainHwnd 'RailBookStatus'
+        if ($status -eq 'No characters' -and [string]::IsNullOrEmpty((Read-ReplaceBarText $mainHwnd)) -and $book -match '^\d+ of \d+ chapters included$') {
+            [ordered]@{ bookStatus = $book; reviewStatus = $status }
+        } else {
+            $null
+        }
     } -StateOf {
         param($value)
-        if ($null -eq $value) { 'no committed MP3' } else { "committed $($value.Name)" }
-    } -EachPoll {
-        $failureLines = Read-AppDialogLines
-        if ($null -ne $failureLines) { throw ('preview failure dialog: ' + ($failureLines -join ' | ')) }
+        "book '$(Read-ElementName $mainHwnd 'RailBookStatus')', review '$(Read-ElementName $mainHwnd 'RailReviewStatus')', bar '$(Read-ReplaceBarText $mainHwnd)'"
     }
-    $namesAfterBCancelSettled = $commitState.namesAfterBCancelSettled
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'edge-preview-playing'
+    $analyzeAfterReplace = Find-ElementById $mainHwnd 'AnalyzeButton'
+    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
+    $rolesAfterReplace = Get-RoleRowIds $mainHwnd
     Add-EvidenceStep -Steps $steps -Step (@{
-            step    = 'preview-b-playback'
-            voiceId = $voiceB
-            file    = $bFile.Name
-            bytes   = $bFile.Length
+            step = 'replace-accepted'; entry = 'Replace button'; barCleared = [string]::IsNullOrEmpty((Read-ReplaceBarText $mainHwnd))
+            bookStatus = [string]$replacedStatus.bookStatus; reviewStatus = [string]$replacedStatus.reviewStatus
+            analyzeEnabled    = ($null -ne $analyzeAfterReplace -and $analyzeAfterReplace.Current.IsEnabled)
+            readiness = (Read-ReadinessText $mainHwnd); roleRowIds = $rolesAfterReplace
+            characterRowsGone = (@($rolesAfterReplace | Where-Object { $_ -notin $nonCharacterRoleIds }).Count -eq 0)
+            castReset         = (@($rolesAfterReplace | ForEach-Object { (Get-RoleRowState $mainHwnd $_).assignment } | Where-Object { $_ -ne 'not chosen' }).Count -eq 0)
         })
 
-    $aWorkerExited = Wait-ProcessIdsGone $aPids 90
-    $aNamesLeft = @(Get-PreviewFileNames $previewDir | Where-Object { $_ -like "preview-*-$voiceA*" })
-    Add-EvidenceStep -Steps $steps -Step (@{
-            step                        = 'cancel-preview'
-            voiceId                     = $voiceA
-            aWorkerPids                 = $aPids
-            aWorkerSeen                 = $true
-            aCommittedBeforeCancelClick = ((@($namesWhenCancelQueued | Where-Object { $_ -like "preview-*-$voiceA.mp3" })).Count -gt 0)
-            aPartOrOutputLeft           = ($aNamesLeft.Count -gt 0)
-            aNamesLeft                  = $aNamesLeft
-            aWorkerExited               = $aWorkerExited
-            bVoiceId                    = $voiceB
-            bCommitted                  = $true
-            filesWhenCancelQueued       = $namesWhenCancelQueued
-            filesAfterBCancelSettled    = $namesAfterBCancelSettled
-        })
+    # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/history.md), so the
+    # helper posts WM_CLOSE; the parent's exit code is the process proof.
+    Close-AppWindow $window
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
+    # The one-shot edge worker: after the window closed its pass is cancelled, so this is the
+    # no-orphan proof for that worker.
+    $edgeWorkersGone = [bool](Wait-WorkerPythonGone -Seconds 60 -Marker $edgeMarker)
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'workers-gone'; marker = $edgeMarker; workerGone = $edgeWorkersGone })
 
-    # (e) The committed output format: MP3 frame walk through the production
-    # measurement code (worker.measure_mp3) plus a first-header parse, and exact
-    # size/duration arithmetic. The later export slice stages the pinned bundled FFmpeg;
-    # arrives with the Opus export slice, so the probe method is stated honestly.
+    # The live MP3 the miss committed, measured by the production frame walk through the staged
+    # runtime; the profile is EdgeNativeAudioContractTests' contract, so this records no policy.
+    $previewRoot = Join-Path $job.DataRoot 'previews/edge'
+    $mp3 = $null
+    if (Test-Path $previewRoot) {
+        $mp3 = @(Get-ChildItem $previewRoot -Filter *.mp3 -File -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTimeUtc -Descending) | Select-Object -First 1
+    }
+    if ($null -eq $mp3) { throw "no committed preview MP3 under $previewRoot." }
     $formatProbeSource = @'
 import json, os, sys
 sys.path.insert(0, os.environ["SMOKE_WORKER_DIR"])
@@ -201,103 +456,21 @@ import worker
 path = os.environ["SMOKE_MP3"]
 frames, duration = worker.measure_mp3(path)
 size = os.path.getsize(path)
-header = {}
-with open(path, "rb") as audio:
-    data = audio.read(64 * 1024)
-for index in range(len(data) - 4):
-    if data[index] == 0xFF and (data[index + 1] & 0xE0) == 0xE0:
-        b1, b2, b3 = data[index + 1], data[index + 2], data[index + 3]
-        version = worker.MPEG_VERSION_BITS.get(str((b1 >> 3) & 0x03))
-        layer = (b1 >> 1) & 0x03
-        rate_index = (b2 >> 2) & 0x03
-        if version and layer == 1 and rate_index != 3:
-            header = {
-                "mpegVersion": version,
-                "bitrateBps": worker.MPEG_BITRATE_KBPS["1" if version == "1" else "2"][b2 >> 4] * 1000,
-                "sampleRateHz": worker.MPEG_SAMPLE_RATES[version][rate_index],
-                "channelMode": "mono" if ((b3 >> 6) & 0x03) == 3 else "stereo",
-            }
-        break
-print(json.dumps({
-    "bytes": size,
-    "frames": frames,
-    "durationSeconds": round(duration, 3),
-    "arithmeticBitrateBps": int(size * 8 / duration) if duration > 0 else 0,
-    "header": header,
-}))
+print(json.dumps({"bytes": size, "frames": frames, "durationSeconds": round(duration, 3),
+                  "arithmeticBitrateBps": int(size * 8 / duration) if duration > 0 else 0}))
 '@
     $formatProbe = Invoke-RuntimeProbe -RuntimeDir (Join-Path $job.AppDir 'runtime/edge') `
         -Script $formatProbeSource -ScriptName 'edge-format' `
-        -Environment @{
-        SMOKE_WORKER_DIR = (Join-Path $job.AppDir 'workers/edge')
-        SMOKE_MP3        = $bFile.FullName
-    }
+        -Environment @{ SMOKE_WORKER_DIR = (Join-Path $job.AppDir 'workers/edge'); SMOKE_MP3 = $mp3.FullName }
     Add-EvidenceStep -Steps $steps -Step (@{
-            step                 = 'format-probe'
-            method               = 'MP3 frame walk (worker.measure_mp3) plus first-header parse through the staged runtime/edge interpreter; bitrate from exact size/duration arithmetic'
-            ffprobeStaged        = (Test-Path (Join-Path $job.AppDir 'runtime/ffmpeg/ffprobe.exe'))
-            file                 = $bFile.Name
-            bytes                = [long]$formatProbe.bytes
-            frames               = [int]$formatProbe.frames
-            durationSeconds      = [double]$formatProbe.durationSeconds
-            arithmeticBitrateBps = [int]$formatProbe.arithmeticBitrateBps
-            headerBitrateBps     = [int]$formatProbe.header.bitrateBps
-            headerSampleRateHz   = [int]$formatProbe.header.sampleRateHz
-            headerChannelMode    = [string]$formatProbe.header.channelMode
-            headerMpegVersion    = [string]$formatProbe.header.mpegVersion
+            step = 'format-probe'; file = $mp3.Name; bytes = [long]$formatProbe.bytes; frames = [int]$formatProbe.frames
+            method    = 'MP3 frame walk (worker.measure_mp3) through the staged runtime/edge interpreter; bitrate from exact size/duration arithmetic'
+            selection = 'newest committed MP3 in the live preview cache of this run'
+            durationSeconds = [double]$formatProbe.durationSeconds; arithmeticBitrateBps = [int]$formatProbe.arithmeticBitrateBps
         })
 
-    # (c2) Close-before-delete file release: B is playing; clicking C stops it,
-    # closes the player so the file is released, deletes it, then commits C.
-    $namesBeforeC = Get-PreviewFileNames $previewDir
-    $bPresentBeforeC = ((@($namesBeforeC | Where-Object { $_ -like "preview-*-$voiceB.mp3" })).Count -gt 0)
-    Invoke-CastingRowPlay $mainHwnd $voiceC
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'preview-c-clicked'; voiceId = $voiceC; filesBefore = $namesBeforeC })
-    $cFile = $null
-    $bGone = $false
-    $releaseState = @{ bGone = $false }
-    $cFile = Wait-UiaCondition -Driver $driver -TimeoutSeconds 180 -PollMilliseconds 100 `
-        -Description "preview C ($voiceC) to commit after preview B is released" `
-        -Probe {
-        $lateA = @(Get-PreviewFileNames $previewDir | Where-Object { $_ -like "preview-*-$voiceA.mp3" })
-        if ($lateA.Count -gt 0) { throw "late commit of cancelled preview A: $($lateA -join ', ')" }
-        $names = Get-PreviewFileNames $previewDir
-        if ((@($names | Where-Object { $_ -like "preview-*-$voiceB.mp3" })).Count -eq 0) { $releaseState.bGone = $true }
-        $committed = @(Get-ChildItem $previewDir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -like "preview-*-$voiceC.mp3" })
-        if ($committed.Count -ge 1 -and $releaseState.bGone) { return $committed[0] }
-        return $null
-    } -StateOf {
-        param($value)
-        if ($null -eq $value) { "no C commit yet, previous file deleted=$($releaseState.bGone)" } else { "committed $($value.Name)" }
-    } -EachPoll {
-        $failureLines = Read-AppDialogLines
-        if ($null -ne $failureLines) { throw ('preview failure dialog: ' + ($failureLines -join ' | ')) }
-    }
-    $bGone = $releaseState.bGone
-    Add-EvidenceStep -Steps $steps -Step (@{
-            step                = 'release-previous-preview'
-            previousVoiceId     = $voiceB
-            previousFilePresent = $bPresentBeforeC
-            previousFileDeleted = $bGone
-            newVoiceId          = $voiceC
-            newFileCommitted    = $true
-            newFileBytes        = $cFile.Length
-            filesAfter          = (Get-PreviewFileNames $previewDir)
-        })
-
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'workers-gone'; workerGone = (Wait-EdgeWorkerGone 90) })
-
-    # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/history.md),
-    # so post WM_CLOSE and prove the window gone; the parent's exit code is the proof.
-    Close-AppWindow $window
-    Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
-
-    # (d) The production preview path hosted headlessly: the published StoneText.dll's own
-    # WaveOutPreviewPlayer decodes the committed 24 kHz mono 16-bit fixture through the bundled
-    # FFmpeg and writes it to the Windows wave-output device. `winmm-playback` drives the device
-    # directly, so a machine with no device is reported as a device failure rather than mistaken
-    # for a decode failure; `pcm-playback` proves the player reports no failure and leaves the
-    # file deletable.
+    # The production preview player hosted headlessly: the published StoneText.App player decodes
+    # the committed WAV fixture through the bundled FFmpeg and writes it to the wave-out device.
     $previewFixture = Join-Path $worker.Repo 'tests/fixtures/audio/preview-fixture.wav'
     if (-not (Test-Path $previewFixture)) { throw "committed WAV fixture missing: $previewFixture" }
     $previewCopy = Join-Path $worker.SmokeTemp "preview-fixture-$PID.wav"
@@ -309,22 +482,18 @@ print(json.dumps({
         $previewCopyReleased = (-not (Test-Path $previewCopy))
     }
     Add-EvidenceStep -Steps $steps -Step (@{
-            step           = 'winmm-playback'
-            deviceCount    = $probe.DeviceCount
-            bufferAccepted = $probe.BufferAccepted
-            deviceFailure  = [string]$probe.DeviceFailure
-            deviceHost     = 'published StoneText.App.Audio.WinmmWaveOutDevice (production) hosted by the smoke worker'
-            fixture        = 'tests/fixtures/audio/preview-fixture.wav (24 kHz mono 16-bit PCM), copied into the smoke temp'
+            step = 'winmm-playback'; deviceCount = $probe.DeviceCount; bufferAccepted = $probe.BufferAccepted
+            deviceFailure = [string]$probe.DeviceFailure
+            deviceHost    = 'published StoneText.App.Audio.WinmmWaveOutDevice (production) hosted by the smoke worker'
+            fixture       = 'tests/fixtures/audio/preview-fixture.wav (24 kHz mono 16-bit PCM), copied into the smoke temp'
         })
     Add-EvidenceStep -Steps $steps -Step (@{
-            step                   = 'pcm-playback'
-            deviceCount            = $probe.DeviceCount
-            renderDevicePresent    = $renderDevicePresent
-            openedWithoutFailure   = $probe.OpenedWithoutFailure
-            failureMessage         = [string]$probe.FailureMessage
+            step = 'pcm-playback'; deviceCount = $probe.DeviceCount; renderDevicePresent = $renderDevicePresent
+            openedWithoutFailure = $probe.OpenedWithoutFailure; failureMessage = [string]$probe.FailureMessage
             copyReleasedAfterClose = $previewCopyReleased
             playerHost             = 'published StoneText.App.Audio.WaveOutPreviewPlayer (production) hosted by the smoke worker'
             decode                 = 'bundled FFmpeg through the application''s own tool runner, to 24000 Hz mono 16-bit PCM'
             fixture                = 'tests/fixtures/audio/preview-fixture.wav (24 kHz mono 16-bit PCM), copied into the smoke temp'
+            audibility             = 'audio plays on the default render device; the ghost desktop hides windows and input, not sound'
         })
 }

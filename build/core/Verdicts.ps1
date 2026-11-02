@@ -89,10 +89,8 @@
       - OmniVoiceSynthesis: LIVE recording (`-Scenario OmniVoiceSynthesis`, 2026-10-31): the
         exact scenario-OmniVoiceSynthesis.json that run wrote; one resident CUDA worker served the
         designed-voice cast with empty fallback rows and committed native WAV.
-
-    The remaining four records carry no Sample or Mutation because no live recording exists here:
-    BookAnalysis, AnalysisAssets, AnalysisInterrupt and EdgePreview need a publish tree and a real
-    BookNLP analysis (EdgePreview also a live service and audio device); recording one is that pair.
+      - EdgePreview: LIVE recording (`-Scenario EdgePreview`, 2026-11-02): live catalog (55 rows), warm-up 0 of 355, real drop/analysis, live miss/hit/keyboard, Replace; needs publish, internet and audio, so the capture is loaded, never rerun.
+    The remaining three records carry no Sample or Mutation: BookAnalysis, AnalysisAssets and AnalysisInterrupt need a real BookNLP analysis.
 
     Verdict functions live under build/verdicts, one family per file; this loader
     dot-sources every *.ps1 there (sorted by name), so a desktop-free machine can load
