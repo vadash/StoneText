@@ -1,16 +1,24 @@
----
-status: accepted
-date: 2026-10-31
----
-
 # Phonon keeps one pinned child per chunk, not a resident worker
 
-Phonon keeps one `ptts` process per chunk (`src/StoneText.App/Phonon/PhononChild.cs:11`). The width stays the configured `phonon.concurrency` capped by topology and the machine's remaining physical cores (`src/StoneText.App/ProcessControl/ChildLaunchPlan.cs:77`), the child stays pinned to one physical core's siblings with the planned thread count and below-normal priority (`src/StoneText.App/ProcessControl/ChildLaunchPlan.cs:54`), and it is launched suspended with the scheduling read-back before its first instruction (`src/StoneText.App/Phonon/PhononChild.cs:11`).
+Phonon keeps one `ptts` process per chunk (`PhononChild.cs`), launched suspended with its scheduling
+read back before its first instruction. The width is the configured `phonon.concurrency` capped by
+topology and the machine's remaining physical cores; each child is pinned to one physical core's
+siblings at the planned thread count and below-normal priority (`ChildLaunchPlan.cs`).
 
-The measured reason is that residency cannot move the numbers that matter. Per-chunk process start plus model load — launch to exit minus `ptts`'s own generate seconds, at width 1 — is 0.125–0.144 s on CPU and 0.460–1.513 s on CUDA (`docs/spec/evidence.md:249`), against whole-chunk wall times at width 1 of 6.847–19.566 s on CPU and 3.685–9.833 s on CUDA (the width-1 chunk rows in the same section). A resident worker could save at most that startup per chunk, so its ceiling is under one percent of CPU wall time and roughly six percent of a CUDA chunk at the closest reading of context and model start, 0.46 s. It could not change a twenty-hour book's projection by a figure a user can see: the whole-run rates in the aggregate table (`docs/spec/evidence.md:240`) are CPU width 1 5.644 audio-s per wall-s (3.54 h), CPU width 4 13.962 (1.43 h), CUDA width 1 11.693 (1.71 h) and CUDA width 4 11.954 (1.67 h) over 72,000 s of audio (`docs/spec/evidence.md:183`).
+Residency cannot pay. Per-chunk start plus model load is 0.125–0.144 s on CPU and 0.460–1.513 s on
+CUDA against whole-chunk walls of 6.847–19.566 s and 3.685–9.833 s, so a resident worker could save
+under one percent of CPU wall time and at most about six percent of a CUDA chunk. The tool reason
+decides it independently: `ptts` has no server, batch or stdin mode — one positional TEXT and one
+`-o` output — so a resident shape would need a protocol added to a component this repository only
+builds and pins by hash. OmniVoice's resident client speaks a different tool's versioned JSON-lines
+protocol and does not transfer to Phonon.
 
-The tool reason decides it independently of the timings. `ptts` has no server, batch or stdin mode: `ptts.exe --help` on both staged variants shows one positional TEXT and one `-o` output, so a resident shape would need a protocol or a batch mode that upstream does not have, added to a component this repository only builds and pins by hash (`docs/adr/0012-runtime-components-are-built-here-and-pinned-by-hash.md`). The resident worker the codebase already carries is OmniVoice's, a different tool that speaks its own versioned JSON-lines protocol over one long-lived session (`src/StoneText.App/WorkerClient/ResidentWorkerClient.cs:8`), so neither that client nor its protocol transfers to Phonon. Between keeping the child as it is, which costs nothing and is already measured, and adding a protocol to a pinned upstream component to recover under one percent of CPU wall time, keeping the child is cheaper by every measure.
+What would reopen it: a measured startup share large enough to matter — in practice the CUDA figure
+past a tenth of a chunk's generation time — or an upstream `ptts` release that gains a batch or
+protocol mode. Until then no resident Phonon worker is built.
 
-What would reopen it: a measured startup share large enough to matter — in practice the CUDA figure growing past a tenth of a chunk's generation time — or an upstream `ptts` release that gains a batch or protocol mode. Until one of those appears no resident Phonon worker is built, and the follow-up ticket R6 anticipates is not opened, because the resident shape did not win the comparison it was meant to settle.
-
-The same run settles the GPU consequence. At the configured concurrency the CPU path is faster than the CUDA path, 1.43 h against 1.67 h for a twenty-hour book, because the card serializes children: four CPU children are 2.47× one child while four CUDA children are 1.02× one, and each CUDA child's own RTF degrades from 0.074 to 0.320 (`docs/spec/evidence.md:247`). The CUDA device mode is therefore a single-child-speed win — 1.71 h against 3.54 h at width 1 — and not a throughput win. This record does not decide the product's selector; the numbers say the selector is not justified at the configured concurrency, and `docs/spec/v3.md` keeps it unshipped for that reason.
+The same run makes CUDA a single-child-speed win, not a throughput win: at the configured concurrency
+a twenty-hour book takes 1.43 h on CPU against 1.67 h on CUDA, because four CPU children are 2.47×
+one child while four CUDA children are 1.02× and each CUDA child's RTF degrades from 0.074 to 0.320.
+At width 1 CUDA is 1.71 h against 3.54 h, so a GPU selector is not justified at the configured
+concurrency.

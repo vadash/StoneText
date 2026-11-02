@@ -1,6 +1,6 @@
 # Triage Labels
 
-Map each canonical role to the label used in this repo's tracker.
+A skill that names a role means its tracker label; the tracker-label column is where the vocabulary changes.
 
 | Canonical role | Tracker label | Meaning |
 | --- | --- | --- |
@@ -9,6 +9,3 @@ Map each canonical role to the label used in this repo's tracker.
 | `ready-for-agent` | `ready-for-agent` | Fully specified and ready for an AFK agent |
 | `ready-for-human` | `ready-for-human` | Requires human implementation |
 | `wontfix` | `wontfix` | Will not be actioned |
-
-When a skill names a role, use its tracker label.
-Edit the tracker-label column to change the vocabulary.

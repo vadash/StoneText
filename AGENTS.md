@@ -1,6 +1,6 @@
 # StoneText
 
-An audiobook app: C# WPF on .NET 10, with pinned CPython workers for BookNLP and Edge TTS. [docs/spec/v1.md](docs/spec/v1.md) states the product and [CONTEXT.md](CONTEXT.md) the vocabulary; neither is required before a code edit.
+An audiobook app: C# WPF on .NET 10, with pinned CPython workers for BookNLP and Edge TTS. [CONTEXT.md](CONTEXT.md) holds the vocabulary; it is not required before a code edit.
 
 ## Containment
 

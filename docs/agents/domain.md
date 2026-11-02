@@ -1,45 +1,9 @@
 # Domain Docs
 
-## Layout: single-context
+Single context, both at the repo root: `CONTEXT.md` is the glossary and `docs/adr/` the decision records. Read the ones relevant to the area before exploring; proceed silently when they do not exist and never propose creating them upfront. `/domain-modeling`, reached through `/grill-with-docs` and `/improve-codebase-architecture`, creates them as terms or decisions resolve.
 
-- Root `CONTEXT.md`: domain glossary and context.
-- Root `docs/adr/`: architecture decision records.
+Use glossary terms in issue titles, proposals, hypotheses, and test names; a needed concept that is missing is a term to reconsider or a gap to note for `/domain-modeling`.
 
-## Before exploring
+Surface a conflict with an existing ADR by naming the ADR and why its decision should be reopened. Offer an ADR only for a real trade-off that is hard to reverse and surprising without context; code moves alone belong in the commit message.
 
-Read `CONTEXT.md` and ADRs relevant to the area being explored.
-
-If these files do not exist, proceed silently. Do not propose creating
-them upfront. `/domain-modeling`, reached through `/grill-with-docs`
-and `/improve-codebase-architecture`, creates them when terms or decisions
-are resolved.
-
-## Vocabulary
-
-Use the glossary's terms in issue titles, proposals, hypotheses, and
-test names. If a needed concept is missing, reconsider the term or note
-the gap for `/domain-modeling`.
-
-## ADR conflicts
-
-Surface any conflict with an existing ADR. Name the ADR and explain
-why the decision should be reopened.
-
-## Writing ADRs
-
-Offer an ADR only for a real trade-off that is hard to reverse and
-surprising without context. Code moves alone belong in the commit message.
-
-Use a title and one to three sentences. Add Decision, Considered Options,
-or Consequences sections only when they add information. Include only
-alternatives a future reader would plausibly propose.
-
-For retained superseded ADRs, use
-`status: superseded by ADR-NNNN` frontmatter.
-If the successor fully restates the decision, retire the old file and
-record its number and title in the retired table in `docs/adr/README.md`.
-Retired numbers are never reused. The next number is one past the highest
-number used in a file or the retired table.
-
-See the domain-modeling skill's `ADR-FORMAT.md` for the full format and
-retirement rules.
+An ADR is a title that states the decision plus one to three sentences, with no frontmatter and no section headings; record an alternative only when a future reader would plausibly propose it. Accepted is the default and git history is the date. A superseded record is its title plus one line after it naming its successor `ADR-NNNN` and what changed; once the successor restates the decision, delete the record and move its number and title under Retired in `docs/adr/README.md`. Retired numbers are never reused, and the next number is one past the highest in use.

@@ -176,7 +176,7 @@ The shape one batch of children is launched with: how many children, which physi
 
 ## Not yet in the app
 
-Terms the design already fixes for surfaces the app does not ship yet. They are recorded so the names do not drift, not because the app has them; see [the v4 spec](docs/spec/v4.md) and [the v5 draft](docs/spec/v5.md).
+Terms the design already fixes for surfaces the app does not ship yet. They are recorded so the names do not drift, not because the app has them.
 
 **Preview cache**:
 The derived area under the data root that holds one recording of the fixed preview sentence per catalog voice, keyed by provider, voice, catalog package revision, worker runtime revision, device mode, and the sentence. A hit plays without synthesis; a miss synthesizes on demand. An entry is a hit only when its recording is complete; an incomplete or undecodable recording is discarded and regenerated on the next request. A hit plays while the book is locked; a miss is refused while a conversion is unfinished. It is rebuildable speech, not user data and not conversion work, and needs no imported book.
