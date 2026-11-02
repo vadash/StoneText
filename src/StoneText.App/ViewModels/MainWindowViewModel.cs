@@ -61,6 +61,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         CancelAnalysisCommand = new RelayCommand(() => _workflow.CancelAnalysis(), () => IsAnalyzing);
         RenameCommand = new RelayCommand(RenameSelected, parameter => CanEditReview && SelectedRows(parameter).Count() == 1);
         MergeCommand = new RelayCommand(MergeSelected, parameter => CanEditReview && SelectedRows(parameter).Count() >= 2);
+        StageMergeCommand = new RelayCommand(StageMerge, parameter => CanEditReview && SelectedRows(parameter).Count() >= 2);
+        ConfirmMergeCommand = new RelayCommand(ConfirmMerge, () => IsMergeStaged && CanEditReview);
+        DismissMergeCommand = new RelayCommand(DismissMerge, () => IsMergeStaged);
         StartConversionCommand = new RelayCommand(
             () =>
             {
@@ -214,6 +217,15 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public ICommand RenameCommand { get; }
 
     public ICommand MergeCommand { get; }
+
+    /// <summary>Stages the selected rows for the merge prompt; it never merges by itself.</summary>
+    public ICommand StageMergeCommand { get; }
+
+    /// <summary>Merges the rows captured at staging time, once, then clears the prompt.</summary>
+    public ICommand ConfirmMergeCommand { get; }
+
+    /// <summary>Drops the staged merge and keeps every row exactly as it stands.</summary>
+    public ICommand DismissMergeCommand { get; }
 
     /// <summary>True while an analysis run owns the worker; gates Analyze and enables Cancel.</summary>
     public bool IsAnalyzing => _workflow.ReadSnapshot().AnalysisInFlight;

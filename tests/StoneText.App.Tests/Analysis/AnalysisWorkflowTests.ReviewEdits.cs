@@ -171,4 +171,61 @@ public sealed partial class AnalysisWorkflowTests
         Assert.False(doneModel.RenameCommand.CanExecute(both));
         Assert.True(doneModel.MergeCommand.CanExecute(both));
     }
+
+    [Fact]
+    public async Task Stage_merge_prompts_without_changing_rows_and_confirm_merges_the_stored_ids_once()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-vm-merge-staging");
+        var (workflow, model) = await AnalyzedReviewModelAsync(caseDirectory);
+        CharacterReviewRowViewModel[] selection = [model.ReviewRows[1], model.ReviewRows[2]];
+
+        model.StageMergeCommand.Execute(selection);
+
+        // Staging captures the selection and asks; the rows, the analysis, and the cast stand.
+        Assert.True(model.IsMergeStaged);
+        Assert.Equal("Merge 2 characters? A merged row cannot be split apart.", model.MergePromptText);
+        Assert.Equal(["Tom", "Anna", "Annamary"], model.ReviewRows.Select(review => review.Name).ToArray());
+        Assert.Equal(3, workflow.ReadSnapshot().Analysis!.Characters.Count);
+
+        model.ConfirmMergeCommand.Execute(null);
+
+        Assert.False(model.IsMergeStaged);
+        Assert.Equal("", model.MergePromptText);
+        Assert.Equal(2, model.ReviewRows.Count);
+        Assert.Equal(["12", "15"], model.ReviewRows[0].OriginalIds);
+        Assert.Equal(2, workflow.ReadSnapshot().Analysis!.Characters.Count);
+
+        // Confirming again has nothing staged left to merge.
+        model.ConfirmMergeCommand.Execute(null);
+        Assert.Equal(2, model.ReviewRows.Count);
+        Assert.Equal(2, workflow.ReadSnapshot().Analysis!.Characters.Count);
+    }
+
+    [Fact]
+    public async Task Dismiss_merge_keeps_the_rows_and_leaving_review_clears_the_prompt()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-vm-merge-dismiss");
+        var (workflow, model) = await AnalyzedReviewModelAsync(caseDirectory);
+        CharacterReviewRowViewModel[] selection = [model.ReviewRows[1], model.ReviewRows[2]];
+
+        // Leaving Review drops whatever was staged there.
+        model.ShowReviewCommand.Execute(null);
+        model.StageMergeCommand.Execute(selection);
+        Assert.True(model.IsMergeStaged);
+        model.ShowBookCommand.Execute(null);
+        Assert.False(model.IsMergeStaged);
+        Assert.Equal("", model.MergePromptText);
+
+        // Dismissing the prompt keeps every row and the analysis exactly as they stand.
+        model.ShowReviewCommand.Execute(null);
+        model.StageMergeCommand.Execute(selection);
+        Assert.True(model.ConfirmMergeCommand.CanExecute(null));
+        model.DismissMergeCommand.Execute(null);
+
+        Assert.False(model.IsMergeStaged);
+        Assert.Equal("", model.MergePromptText);
+        Assert.False(model.ConfirmMergeCommand.CanExecute(null));
+        Assert.Equal(["Tom", "Anna", "Annamary"], model.ReviewRows.Select(review => review.Name).ToArray());
+        Assert.Equal(3, workflow.ReadSnapshot().Analysis!.Characters.Count);
+    }
 }

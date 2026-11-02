@@ -343,6 +343,72 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         ReplaceReviewRows(_workflow.ReadSnapshot().Analysis);
     }
 
+    private string[]? _stagedMergeIds;
+
+    /// <summary>
+    /// True while a merge selection waits for confirmation: staging stores the row identities and
+    /// shows the prompt, but nothing reaches the workflow until Confirm runs.
+    /// </summary>
+    public bool IsMergeStaged => _stagedMergeIds is not null;
+
+    private string _mergePromptText = "";
+
+    /// <summary>
+    /// The prompt's one line, naming how many characters the stored selection would merge and the
+    /// one-way consequence. Empty while nothing is staged.
+    /// </summary>
+    public string MergePromptText
+    {
+        get => _mergePromptText;
+        private set
+        {
+            if (_mergePromptText == value) return;
+            _mergePromptText = value;
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(MergePromptText)));
+        }
+    }
+
+    /// <summary>
+    /// Stores the selected row identities and asks for confirmation. The rows, the analysis, and
+    /// the cast are untouched until <see cref="ConfirmMergeCommand"/> runs.
+    /// </summary>
+    private void StageMerge(object? parameter)
+    {
+        string[] characterIds = SelectedRows(parameter).Select(row => row.CharacterId).ToArray();
+        if (characterIds.Length < 2)
+            return;
+        _stagedMergeIds = characterIds;
+        MergePromptText = $"Merge {characterIds.Length} characters? A merged row cannot be split apart.";
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsMergeStaged)));
+        CommandManager.InvalidateRequerySuggested();
+    }
+
+    /// <summary>
+    /// Merges exactly the identities captured when staging happened and rebuilds the review, which
+    /// also clears the prompt. A second confirm has nothing left to merge.
+    /// </summary>
+    private void ConfirmMerge()
+    {
+        if (_stagedMergeIds is not { } characterIds)
+            return;
+        _workflow.MergeCharacters(characterIds);
+        ReplaceReviewRows(_workflow.ReadSnapshot().Analysis);
+    }
+
+    /// <summary>Drops the staged merge and keeps every row, the analysis, and the cast as they stand.</summary>
+    private void DismissMerge() => ClearMergeStaging();
+
+    /// <summary>Clears the stored selection and prompt, publishing both bindings.</summary>
+    private void ClearMergeStaging()
+    {
+        if (_stagedMergeIds is null && _mergePromptText.Length == 0)
+            return;
+        _stagedMergeIds = null;
+        MergePromptText = "";
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsMergeStaged)));
+        CommandManager.InvalidateRequerySuggested();
+    }
+
     /// <summary>
     /// The rename/merge commands receive the view's selected review rows as their command
     /// parameter (an IList of row view models); anything else reads as no selection.
@@ -379,11 +445,18 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
     }
 
+    /// <summary>Whether the analysis published review rows to show.</summary>
+    public bool HasReviewRows => ReviewRows.Count > 0;
+
     private void ReplaceReviewRows(AnalysisResult? result)
     {
+        // Rebuilding the rows invalidates any staged merge: the stored identities may no longer
+        // name the same rows after a rename, merge, import, or discard.
+        ClearMergeStaging();
         ReviewRows.Clear();
         if (result is null)
         {
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasReviewRows)));
             SyncShellStatus();
             return;
         }
@@ -393,6 +466,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         // The cast roles follow the live analysis: new, renamed, and merged rows replace the
         // role list; assignments and readiness re-read from the workflow.
         Casting.RefreshRoles();
+        PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasReviewRows)));
         SyncShellStatus();
     }
 }

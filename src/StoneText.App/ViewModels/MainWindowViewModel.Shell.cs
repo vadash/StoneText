@@ -71,6 +71,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             $"No rail status is defined for {_workflow.ReadSnapshot().Conversion.Phase}."),
     };
 
+    /// <summary>Whether a book is imported; the Book screen's empty state is its inverse.</summary>
+    public bool HasBook => _workflow.ReadSnapshot().HasImport;
+
     /// <summary>Whether the rail marks Book, Review, and Casting with the lock.</summary>
     public bool HasBookLock => _workflow.ReadSnapshot().IsBookLocked;
 
@@ -148,6 +151,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         AppScreen previous = ActiveScreen;
         if (previous == AppScreen.Casting && screen != AppScreen.Casting)
             Casting.NotifyCastingClosed();
+        if (previous == AppScreen.Review && screen != AppScreen.Review)
+            ClearMergeStaging();
         ActiveScreen = screen;
         RaiseActiveScreen();
         if (screen == AppScreen.Casting)
@@ -175,6 +180,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Raise(nameof(ReviewScreenStatus));
         Raise(nameof(CastingScreenStatus));
         Raise(nameof(ConversionScreenStatus));
+        Raise(nameof(HasBook));
         Raise(nameof(HasBookLock));
         Raise(nameof(BookLockReason));
         Raise(nameof(BottomStatusText));

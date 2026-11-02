@@ -70,9 +70,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             if (_conversionFailureText == value) return;
             _conversionFailureText = value;
             PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionFailureText)));
+            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(HasConversionFailure)));
             NoteFailure(AppScreen.Conversion, value);
         }
     }
+
+    /// <summary>Whether the settled conversion recorded a failure line.</summary>
+    public bool HasConversionFailure => _conversionFailureText.Length > 0;
 
     /// <summary>
     /// Raised on the marshal context exactly once when a conversion attempt settles failed, with
