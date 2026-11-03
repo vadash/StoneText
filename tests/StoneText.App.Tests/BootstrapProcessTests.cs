@@ -99,7 +99,9 @@ public sealed class BootstrapProcessTests : IDisposable
     [Fact]
     public async Task Unset_data_root_is_rejected_by_field()
     {
-        BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(""));
+        // An empty value is the portable data folder, so "unset" means the property is absent.
+        BootstrapHelpers.WriteConfig(
+            BootstrapHelpers.ValidConfig("").Replace("\"data_root\": \"\",", "", StringComparison.Ordinal));
 
         await AssertBootstrapFailsAsync(
             null,
