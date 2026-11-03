@@ -32,15 +32,16 @@ function Get-RuntimeIsolationEnvironment {
 }
 
 function Write-AppConfig {
-    param([string]$AppDir, [string]$DataRoot, [string]$PhononDevice = 'cpu')
+    param([string]$AppDir, [string]$DataRoot, [string]$PhononDevice = 'cpu', [string]$LogLevel = 'error')
     @"
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "data_root": "$($DataRoot.Replace('\', '/'))",
   "edge": { "concurrency": 2 },
   "phonon": { "device": "$PhononDevice", "cpu_threads": 4, "gpu_requests": 2 },
   "omnivoice": { "gpu_requests": 2 },
-  "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }
+  "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 },
+  "log": { "level": "$LogLevel" }
 }
 "@ | Set-Content -Path (Join-Path $AppDir 'config.json') -Encoding UTF8
 }

@@ -9,12 +9,13 @@ internal static class BootstrapHelpers
     internal static string ValidConfig(string dataRoot) =>
         $$"""
         {
-          "schema_version": 4,
+          "schema_version": 5,
           "data_root": "{{dataRoot.Replace('\\', '/')}}",
           "edge": { "concurrency": 2 },
           "phonon": { "device": "cpu", "cpu_threads": 3, "gpu_requests": 2 },
           "omnivoice": { "gpu_requests": 2 },
-          "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }
+          "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 },
+          "log": { "level": "error" }
         }
         """;
 

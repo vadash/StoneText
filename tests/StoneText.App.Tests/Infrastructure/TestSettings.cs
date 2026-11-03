@@ -32,7 +32,8 @@ internal static class TestSettings
             OmniVoiceGpuRequests: 2,
             ExportConcurrency: 4,
             ExportBitrateBps: 48_000,
-            ExportCompressionLevel: 7),
+            ExportCompressionLevel: 7,
+            LogLevelSetting.Error),
         appDirectory,
         Topology);
 }

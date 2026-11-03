@@ -6,8 +6,9 @@ using Xunit;
 namespace StoneText.App.Tests.Persistence;
 
 /// <summary>
-/// The config.json field contract at schema 4: both phonon device shapes load, every request
-/// width is bounded, and the shipped sample loads with the documented values.
+/// The config.json field contract at schema 5: both phonon device shapes load, every request
+/// width is bounded, the log level is required, and the shipped sample loads with the
+/// documented values.
 /// </summary>
 public sealed class ConfigStoreTests
 {
@@ -46,7 +47,7 @@ public sealed class ConfigStoreTests
         AppConfig config = ConfigStore.Load(directory);
 
         Assert.Equal(
-            new AppConfig("C:/stonetext-data", 2, -1, 2, expectedDevice, 2, 4, 48000, 7),
+            new AppConfig("C:/stonetext-data", 2, -1, 2, expectedDevice, 2, 4, 48000, 7, LogLevelSetting.Error),
             config);
     }
 
@@ -88,7 +89,7 @@ public sealed class ConfigStoreTests
     }
 
     [Fact]
-    public void Shipped_sample_is_schema_4_and_loads()
+    public void Shipped_sample_is_schema_5_and_loads()
     {
         string directory = WorkPaths.NewCaseDirectory("config-store-sample");
         File.Copy(
@@ -98,21 +99,55 @@ public sealed class ConfigStoreTests
         AppConfig config = ConfigStore.Load(directory);
 
         Assert.Equal(
-            new AppConfig(Path.Combine(directory, "data"), 10, -1, 2, PhononDevice.Cpu, 2, 4, 48000, 7),
+            new AppConfig(
+                Path.Combine(directory, "data"), 10, -1, 2, PhononDevice.Cpu, 2, 4, 48000, 7, LogLevelSetting.Error),
             config);
     }
 
     [Fact]
-    public void Schema_three_is_refused_by_name_with_the_new_shape()
+    public void Schema_four_is_refused_by_name_with_the_new_shape()
     {
-        string directory = WriteConfig(DefaultPhonon, schemaVersion: 3);
+        string directory = WriteConfig(DefaultPhonon, schemaVersion: 4);
 
         BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
 
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
-        Assert.Contains("schema 3", error.Message, StringComparison.Ordinal);
-        Assert.Contains("cpu_threads", error.Message, StringComparison.Ordinal);
-        Assert.Contains("gpu_requests", error.Message, StringComparison.Ordinal);
+        Assert.Contains("schema 4", error.Message, StringComparison.Ordinal);
+        Assert.Contains("log.level", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Missing_log_level_is_rejected_by_field()
+    {
+        string directory = WriteConfig(DefaultPhonon, log: """{ }""");
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
+        Assert.Contains("log.level", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Missing_log_section_is_rejected_by_field()
+    {
+        string directory = WriteConfig(DefaultPhonon, log: null);
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
+        Assert.Contains("log.level", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Unknown_log_level_is_rejected_by_field()
+    {
+        string directory = WriteConfig(DefaultPhonon, log: """{ "level": "verbose" }""");
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
+        Assert.Contains("log.level", error.Message, StringComparison.Ordinal);
+        Assert.Contains("verbose", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -162,11 +197,14 @@ public sealed class ConfigStoreTests
             OmniVoiceGpuRequests: 1,
             ExportConcurrency: 5,
             ExportBitrateBps: 96_000,
-            ExportCompressionLevel: 3);
+            ExportCompressionLevel: 3,
+            LogLevel: LogLevelSetting.Debug);
 
         ConfigStore.Save(config, directory);
+        AppConfig loaded = ConfigStore.Load(directory);
 
-        Assert.Equal(config, ConfigStore.Load(directory));
+        Assert.Equal(config, loaded);
+        Assert.Equal(LogLevelSetting.Debug, loaded.LogLevel);
     }
 
     [Theory]
@@ -229,17 +267,20 @@ public sealed class ConfigStoreTests
         OmniVoiceGpuRequests: 2,
         ExportConcurrency: 4,
         ExportBitrateBps: 48_000,
-        ExportCompressionLevel: 7);
+        ExportCompressionLevel: 7,
+        LogLevel: LogLevelSetting.Error);
 
     private static string WriteConfig(
         string phonon,
         string dataRoot = "C:/stonetext-data",
-        int schemaVersion = 4,
+        int schemaVersion = 5,
         string edge = """{ "concurrency": 2 }""",
         string omniVoice = """{ "gpu_requests": 2 }""",
-        string export = """{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }""")
+        string export = """{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }""",
+        string? log = """{ "level": "error" }""")
     {
         string directory = WorkPaths.NewCaseDirectory("config-store");
+        string logSuffix = log is null ? "" : $",\n  \"log\": {log}";
         File.WriteAllText(
             Path.Combine(directory, "config.json"),
             $$"""
@@ -249,7 +290,7 @@ public sealed class ConfigStoreTests
               "edge": {{edge}},
               "phonon": {{phonon}},
               "omnivoice": {{omniVoice}},
-              "export": {{export}}
+              "export": {{export}}{{logSuffix}}
             }
             """);
         return directory;

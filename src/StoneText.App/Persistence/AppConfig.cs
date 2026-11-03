@@ -10,4 +10,5 @@ public sealed record AppConfig(
     int OmniVoiceGpuRequests,
     int ExportConcurrency,
     int ExportBitrateBps,
-    int ExportCompressionLevel);
+    int ExportCompressionLevel,
+    LogLevelSetting LogLevel);

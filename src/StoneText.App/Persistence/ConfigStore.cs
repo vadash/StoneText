@@ -8,18 +8,18 @@ namespace StoneText.App.Persistence;
 /// Loads, validates, and saves the executable-adjacent <c>config.json</c>. Missing or malformed JSON,
 /// unknown schema, a relative root, and out-of-range values are rejected by field name with the
 /// full config path in every message; there is no fallback, no AppData path, and no hidden default,
-/// so edits apply only after a restart. Schema 3 is refused by name with the schema-4 shape; there
-/// is no migration. The one default is the portable one: an empty <c>data_root</c> means the
-/// <c>data</c> folder beside the executable.
+/// so edits apply only after a restart. Schema 3 and schema 4 are refused by name with the schema-5
+/// shape; there is no migration. The one default is the portable one: an empty <c>data_root</c>
+/// means the <c>data</c> folder beside the executable.
 /// </summary>
 public static class ConfigStore
 {
-    private const int SchemaVersion = 4;
+    private const int SchemaVersion = 5;
 
     private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = true };
 
-    private const string SchemaFourShape =
-        """{ "schema_version": 4, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 } }""";
+    private const string SchemaFiveShape =
+        """{ "schema_version": 5, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }, "log": { "level": "error" } }""";
 
     public static AppConfig Load(string appDirectory)
     {
@@ -41,7 +41,7 @@ public static class ConfigStore
     }
 
     /// <summary>
-    /// Writes the record as the schema-4 document beside the executable. The document runs through
+    /// Writes the record as the schema-5 document beside the executable. The document runs through
     /// <see cref="Parse"/> before the file is touched, so a rejected value never replaces the
     /// previous bytes. A write failure surfaces as a configuration error with the file untouched.
     /// </summary>
@@ -94,6 +94,7 @@ public static class ConfigStore
             int exportConcurrency = RequireInteger(root, path, "export", "concurrency", 1, 16);
             int bitrate = RequireInteger(root, path, "export", "bitrate_bps", 500, 256_000);
             int compression = RequireInteger(root, path, "export", "compression_level", 0, 10);
+            LogLevelSetting logLevel = RequireLogLevel(root, path);
 
             return new AppConfig(
                 dataRoot,
@@ -104,7 +105,8 @@ public static class ConfigStore
                 omniVoiceGpuRequests,
                 exportConcurrency,
                 bitrate,
-                compression);
+                compression,
+                logLevel);
         }
     }
 
@@ -127,8 +129,18 @@ public static class ConfigStore
                 bitrate_bps = config.ExportBitrateBps,
                 compression_level = config.ExportCompressionLevel,
             },
+            log = new { level = LogLevelName(config.LogLevel) },
         },
         SerializerOptions);
+
+    private static string LogLevelName(LogLevelSetting level) => level switch
+    {
+        LogLevelSetting.Error => "error",
+        LogLevelSetting.Warning => "warning",
+        LogLevelSetting.Info => "info",
+        LogLevelSetting.Debug => "debug",
+        _ => throw new ArgumentOutOfRangeException(nameof(level), level, "log.level is not a supported level."),
+    };
 
     private static void RequireSchemaVersion(JsonElement root, string path)
     {
@@ -136,12 +148,12 @@ public static class ConfigStore
             throw new BootstrapFailedException($"{path}: schema_version is required.");
         if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int version))
             throw new BootstrapFailedException($"{path}: schema_version must be an integer, not {value.GetRawText()}.");
-        if (version == 3)
+        if (version == 4)
             throw new BootstrapFailedException(
-                $"{path}: schema 3 is not migrated. Replace the file with schema 4: {SchemaFourShape}");
+                $"{path}: schema 4 is not migrated. Add the required log.level and set schema_version to 5: {SchemaFiveShape}");
         if (version != SchemaVersion)
             throw new BootstrapFailedException(
-                $"{path}: schema_version {version} is not supported; this build reads schema {SchemaVersion}: {SchemaFourShape}");
+                $"{path}: schema_version {version} is not supported; this build reads schema {SchemaVersion}: {SchemaFiveShape}");
     }
 
     private static string RequireDataRoot(JsonElement root, string path, string appDirectory)
@@ -218,6 +230,29 @@ public static class ConfigStore
                 $"{path}: phonon.cpu_threads must be -1 (automatic) or a positive integer.");
         }
         return threads;
+    }
+
+    private static LogLevelSetting RequireLogLevel(JsonElement root, string path)
+    {
+        string? raw = root.TryGetProperty("log", out JsonElement section)
+            && section.ValueKind == JsonValueKind.Object
+            && section.TryGetProperty("level", out JsonElement value)
+            && value.ValueKind == JsonValueKind.String
+                ? value.GetString()
+                : null;
+        if (raw is null)
+            throw new BootstrapFailedException(
+                $"{path}: log.level is not set. Set log.level to 'error', 'warning', 'info', or 'debug' and restart.");
+
+        return raw switch
+        {
+            "error" => LogLevelSetting.Error,
+            "warning" => LogLevelSetting.Warning,
+            "info" => LogLevelSetting.Info,
+            "debug" => LogLevelSetting.Debug,
+            _ => throw new BootstrapFailedException(
+                $"{path}: log.level must be 'error', 'warning', 'info', or 'debug', not '{raw}'."),
+        };
     }
 
     private static int RequireInteger(JsonElement root, string path, string section, string field, int minimum, int maximum)

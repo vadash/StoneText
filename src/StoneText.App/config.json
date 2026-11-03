@@ -1,8 +1,9 @@
 {
-  "schema_version": 4,
+  "schema_version": 5,
   "data_root": "",
   "edge": { "concurrency": 10 },
   "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 },
   "omnivoice": { "gpu_requests": 2 },
-  "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }
+  "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 },
+  "log": { "level": "error" }
 }

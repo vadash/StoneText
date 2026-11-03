@@ -26,7 +26,8 @@ public sealed class SettingsScreenTests
         OmniVoiceGpuRequests: 2,
         ExportConcurrency: 4,
         ExportBitrateBps: 48_000,
-        ExportCompressionLevel: 7);
+        ExportCompressionLevel: 7,
+        LogLevelSetting.Error);
 
     private static SettingsViewModel Settings(string directory) =>
         new(Config(directory), directory, TestSettings.Topology);
