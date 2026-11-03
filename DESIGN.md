@@ -269,9 +269,9 @@ the group reads as one stack.
 - **Header band:** provider tint (`ThemeEdgeBandBrush` / `ThemeOtherProviderBandBrush`) with the
   provider name, the gender, and the group's voice count at 12px SemiBold; a 1px divider under it.
 - **Ground:** female sections on `ThemeSurfaceBrush`, male sections on `ThemeZebraBrush`.
-- **Rows:** one line each — Play, name, then the accent in muted ink, right-aligned. A refusal reason
-  replaces the accent text, so no state is colour-only. The whole row is the select control: the
-  Play button is the only part that does not assign.
+- **Rows:** one line each — the name with the accent in muted ink right-aligned beside it, then Play.
+  A refusal reason replaces the accent text, so no state is colour-only. The name is its own select
+  control beside Play, so a refused voice disables only the name and Play stays live.
 - **Selected voice:** the accent fill, white bold text, and a 2px accent-line edge inside the row.
   When the picker loses focus the fill drops to `ThemeInertSelectionBrush` and the edge stays.
 

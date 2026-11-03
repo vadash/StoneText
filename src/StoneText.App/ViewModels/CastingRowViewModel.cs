@@ -295,14 +295,6 @@ internal sealed class CastingRowViewModel(
     /// <summary>Takes this voice for the assignment target, which moves it from any ordinary holder.</summary>
     public System.Windows.Input.ICommand SelectCommand { get; } = new RelayCommand(() => select(), canSelect);
 
-    /// <summary>
-    /// The row surface's select control. Unlike <see cref="SelectCommand"/> it stays executable
-    /// when the shared answer refuses the take, because the surface wraps the row's Play control
-    /// and a disabled surface would disable Play with it; a refused press reports the reason
-    /// through the same take path. Keyboard takes keep using the gated select command.
-    /// </summary>
-    public System.Windows.Input.ICommand RowSelectCommand { get; } = new RelayCommand(() => select());
-
     private void RaiseChanged(string name) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
