@@ -3,6 +3,7 @@ using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
 using Xunit;
 
 namespace StoneText.App.Tests.Previews;
@@ -27,6 +28,7 @@ public sealed class PreviewWarmupTests
     private static readonly VoiceReference ThirdFallback = new("phonon", "fallback-extra");
 
     private const string PackageRevision = "pkg-1";
+    private static readonly AccentSelection DefaultAccents = new(Us: true, Uk: true, Other: false);
 
     [Fact]
     public async Task Only_the_providers_whose_read_succeeded_are_filled()
@@ -41,7 +43,9 @@ public sealed class PreviewWarmupTests
         warmup.Start(
             Catalog(Aria, Ryan, FemaleFallback, MaleFallback),
             ["edge"],
-            Revisions("edge", "phonon"));
+            Revisions("edge", "phonon"),
+            DefaultAccents,
+            []);
 
         await warmup.WaitForIdleAsync();
 
@@ -54,6 +58,47 @@ public sealed class PreviewWarmupTests
         Assert.True(File.Exists(EntryPath(dataRoot, edge, Aria)));
         Assert.True(File.Exists(EntryPath(dataRoot, edge, Ryan)));
         Assert.False(Directory.Exists(Path.Combine(dataRoot, "previews", "phonon")));
+    }
+
+    [Fact]
+    public async Task Only_accent_allowed_and_cast_held_voices_are_warmed()
+    {
+        string dataRoot = DataRoot("warmup-scope");
+        ScriptedProvider edge = EdgeProvider();
+        TtsProviderRegistry providers = Registry(edge);
+        PreviewWarmup warmup = Warmup(Store(dataRoot, providers), providers, new PreviewWorkPriority());
+        // A recording from a broader pass survives the narrowed selection, because narrowing never
+        // deletes derived speech.
+        string cached = EntryPath(dataRoot, edge, Ryan);
+        Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
+        File.WriteAllBytes(cached, [9, 9, 9]);
+
+        warmup.Start(
+            CatalogWithAccents(
+                (Aria, VoiceAccent.Us),
+                (Ryan, VoiceAccent.Uk),
+                (Sonia, VoiceAccent.Uk),
+                (Guy, VoiceAccent.Unknown)),
+            ["edge"],
+            Revisions("edge"),
+            new AccentSelection(Us: true, Uk: false, Other: false),
+            [Guy, Aria]);
+
+        await warmup.WaitForIdleAsync();
+
+        // Aria is admitted and held, so the hold never makes her a second item; Guy is held
+        // although his accent is excluded; both UK voices are neither admitted nor held.
+        Assert.Equal(2, warmup.Total);
+        Assert.Equal(2, warmup.Completed);
+        Assert.Equal(2, edge.Requests.Count);
+        Assert.Contains(edge.Requests, request => request.Voice == Aria);
+        Assert.Contains(edge.Requests, request => request.Voice == Guy);
+        Assert.DoesNotContain(edge.Requests, request => request.Voice == Ryan);
+        Assert.DoesNotContain(edge.Requests, request => request.Voice == Sonia);
+        Assert.True(File.Exists(EntryPath(dataRoot, edge, Aria)));
+        Assert.True(File.Exists(EntryPath(dataRoot, edge, Guy)));
+        Assert.False(File.Exists(EntryPath(dataRoot, edge, Sonia)));
+        Assert.Equal([9, 9, 9], File.ReadAllBytes(cached));
     }
 
     [Fact]
@@ -85,7 +130,9 @@ public sealed class PreviewWarmupTests
         warmup.Start(
             Catalog(Aria, Ryan, Sonia, Guy, Jenny, Libby),
             ["edge"],
-            Revisions("edge"));
+            Revisions("edge"),
+            DefaultAccents,
+            []);
 
         // Two workers are in flight and both are held: the lane never runs wider than its width.
         await secondEntered.Task;
@@ -123,7 +170,7 @@ public sealed class PreviewWarmupTests
                 return idle.Task.WaitAsync(cancellation);
             });
 
-        warmup.Start(Catalog(Aria), ["edge"], Revisions("edge"));
+        warmup.Start(Catalog(Aria), ["edge"], Revisions("edge"), DefaultAccents, []);
 
         await waiting.Task;
         Assert.Empty(edge.Requests);
@@ -189,7 +236,7 @@ public sealed class PreviewWarmupTests
         using (priority.BeginUser())
         {
             Assert.True(priority.IsUserActive);
-            warmup.Start(catalog, ["edge"], Revisions("edge"));
+            warmup.Start(catalog, ["edge"], Revisions("edge"), DefaultAccents, []);
             Assert.True(warmup.IsRunning);
         }
 
@@ -234,7 +281,9 @@ public sealed class PreviewWarmupTests
         warmup.Start(
             Catalog(Aria, Ryan, Sonia, FemaleFallback, MaleFallback, ThirdFallback),
             ["edge", "phonon"],
-            Revisions("edge", "phonon"));
+            Revisions("edge", "phonon"),
+            DefaultAccents,
+            []);
 
         await warmup.WaitForIdleAsync();
 
@@ -263,7 +312,7 @@ public sealed class PreviewWarmupTests
         TtsProviderRegistry providers = Registry(provider);
         PreviewWarmup warmup = Warmup(Store(dataRoot, providers), providers, new PreviewWorkPriority());
 
-        warmup.Start(Catalog(Aria), ["edge"], Revisions("edge"));
+        warmup.Start(Catalog(Aria), ["edge"], Revisions("edge"), DefaultAccents, []);
         await provider.Entered;
 
         warmup.Stop();
@@ -292,12 +341,12 @@ public sealed class PreviewWarmupTests
         TtsProviderRegistry providers = Registry(edge);
         PreviewWarmup warmup = Warmup(Store(dataRoot, providers), providers, new PreviewWorkPriority());
 
-        warmup.Start(Catalog(Aria), ["edge"], Revisions("edge"));
+        warmup.Start(Catalog(Aria), ["edge"], Revisions("edge"), DefaultAccents, []);
         await entered.Task;
         Assert.True(warmup.IsRunning);
 
         // The newest request waits for the pass in flight rather than cancelling its synthesis.
-        warmup.Start(Catalog(Ryan, Sonia), ["edge"], Revisions("edge"));
+        warmup.Start(Catalog(Ryan, Sonia), ["edge"], Revisions("edge"), DefaultAccents, []);
         release.TrySetResult();
         await warmup.WaitForIdleAsync();
 
@@ -347,15 +396,18 @@ public sealed class PreviewWarmupTests
         return warmup;
     }
 
-    private static TtsCatalogResult Catalog(params VoiceReference[] voices) => new(
+    private static TtsCatalogResult Catalog(params VoiceReference[] voices) =>
+        CatalogWithAccents([.. voices.Select(voice => (voice, VoiceAccent.Us))]);
+
+    private static TtsCatalogResult CatalogWithAccents(params (VoiceReference Voice, VoiceAccent Accent)[] voices) => new(
         [
-            .. voices.Select(voice => new VoiceCatalogRecord(
-                voice,
+            .. voices.Select(entry => new VoiceCatalogRecord(
+                entry.Voice,
                 BuiltIn: true,
-                voice.VoiceId,
+                entry.Voice.VoiceId,
                 Description: null,
                 VoiceGender.Female,
-                VoiceAccent.Us,
+                entry.Accent,
                 SourceRevision: "fixture-catalog-1",
                 Available: true,
                 ProblemReason: null)),

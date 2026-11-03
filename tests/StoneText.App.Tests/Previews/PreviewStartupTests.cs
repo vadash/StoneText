@@ -100,6 +100,72 @@ public sealed class PreviewStartupTests
     }
 
     [Fact]
+    public async Task A_held_voice_is_warmed_even_when_the_accent_selection_excludes_it()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("held-warmup");
+        VoiceReference inuk = new("edge", "iu-Cans-CA-SiqiniqNeural");
+        ScriptedProvider provider = ProviderWithAccents((Aria, VoiceAccent.Us), (inuk, VoiceAccent.Unknown));
+        BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
+        var casting = new CastingViewModel(
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+
+        await casting.StartupRefreshAsync();
+        await casting.WaitForWarmupAsync();
+
+        // The default selection admits US and UK; the unknown accent is not warmed while unheld.
+        Assert.Single(provider.Requests);
+        Assert.Equal(1, EntryFiles(workflow.DataRoot, "edge"));
+
+        CastRole narrator = workflow.ReadSnapshot().Cast.Roles
+            .Single(role => role.Kind == CastRoleKind.Narrator);
+        workflow.AssignVoice(narrator, inuk);
+
+        casting.NotifyCastingOpened();
+        await casting.WaitForWarmupAsync();
+
+        // The hold outranks the accent selection, so the voice's audition is ready for its role.
+        Assert.Equal(2, provider.Requests.Count);
+        Assert.Contains(provider.Requests, request => request.Voice == inuk);
+        Assert.Equal(2, EntryFiles(workflow.DataRoot, "edge"));
+    }
+
+    [Fact]
+    public async Task A_running_pass_keeps_the_selection_it_started_with()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("sampled-warmup");
+        VoiceReference ryan = new("edge", "en-GB-RyanNeural");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ScriptedProvider provider = new(
+            CatalogWithAccents((Aria, VoiceAccent.Us), (ryan, VoiceAccent.Uk)),
+            (request, settings, cancellation) =>
+            {
+                if (request.Voice == Aria)
+                {
+                    entered.TrySetResult();
+                    release.Task.Wait(cancellation);
+                }
+                return ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10)(request, settings, cancellation);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
+        var casting = new CastingViewModel(
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+
+        await casting.StartupRefreshAsync();
+        await entered.Task;
+
+        // The pass already took US and UK; narrowing while it runs must not rewrite its work.
+        casting.IsUkAccentEnabled = false;
+        release.TrySetResult();
+        await casting.WaitForWarmupAsync();
+
+        Assert.Equal(2, provider.Requests.Count);
+        Assert.Contains(provider.Requests, request => request.Voice == ryan);
+        Assert.Equal(2, EntryFiles(workflow.DataRoot, "edge"));
+    }
+
+    [Fact]
     public async Task Opening_casting_after_a_refresh_where_every_provider_failed_warms_nothing()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("failed-refresh-warmup");
@@ -179,23 +245,29 @@ public sealed class PreviewStartupTests
 
     private static void MarshalInline(Action action) => action();
 
-    private static ScriptedProvider Provider(params VoiceReference[] voices) => new(
-        new TtsCatalogResult(
-            [
-                .. voices.Select(voice => new VoiceCatalogRecord(
-                    voice,
-                    BuiltIn: true,
-                    voice.VoiceId,
-                    Description: null,
-                    VoiceGender.Female,
-                    VoiceAccent.Us,
-                    SourceRevision: "fixture-catalog-1",
-                    Available: true,
-                    ProblemReason: null)),
-            ],
-            "fixture-catalog-1",
-            DateTimeOffset.UnixEpoch),
-        ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10));
+    private static ScriptedProvider Provider(params VoiceReference[] voices) =>
+        ProviderWithAccents([.. voices.Select(voice => (voice, VoiceAccent.Us))]);
+
+    private static ScriptedProvider ProviderWithAccents(
+        params (VoiceReference Voice, VoiceAccent Accent)[] voices) =>
+        new(CatalogWithAccents(voices), ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10));
+
+    private static TtsCatalogResult CatalogWithAccents(
+        params (VoiceReference Voice, VoiceAccent Accent)[] voices) => new(
+        [
+            .. voices.Select(entry => new VoiceCatalogRecord(
+                entry.Voice,
+                BuiltIn: true,
+                entry.Voice.VoiceId,
+                Description: null,
+                VoiceGender.Female,
+                entry.Accent,
+                SourceRevision: "fixture-catalog-1",
+                Available: true,
+                ProblemReason: null)),
+        ],
+        "fixture-catalog-1",
+        DateTimeOffset.UnixEpoch);
 
     private static BookWorkflow Workflow(string dataRoot, ITtsProvider provider)
     {

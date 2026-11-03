@@ -3,6 +3,7 @@ using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
 using Xunit;
 
 namespace StoneText.App.Tests.Previews;
@@ -15,6 +16,7 @@ namespace StoneText.App.Tests.Previews;
 public sealed class PreviewWarmupGroupTests
 {
     private const string PackageRevision = "pkg-1";
+    private static readonly AccentSelection DefaultAccents = new(Us: true, Uk: true, Other: false);
 
     [Fact]
     public async Task Cuda_providers_share_one_batch_at_a_time_and_release_at_the_boundary()
@@ -31,7 +33,12 @@ public sealed class PreviewWarmupGroupTests
         VoiceReference b1 = new("cuda-b", "b-1");
         VoiceReference b2 = new("cuda-b", "b-2");
 
-        warmup.Start(Catalog(a1, a2, a3, b1, b2), ["cuda-a", "cuda-b"], Revisions("cuda-a", "cuda-b"));
+        warmup.Start(
+            Catalog(a1, a2, a3, b1, b2),
+            ["cuda-a", "cuda-b"],
+            Revisions("cuda-a", "cuda-b"),
+            DefaultAccents,
+            []);
 
         await warmup.WaitForIdleAsync();
 
@@ -76,7 +83,9 @@ public sealed class PreviewWarmupGroupTests
         warmup.Start(
             Catalog(onlineVoice, cudaVoice),
             ["online-a", "cuda-a"],
-            Revisions("online-a", "cuda-a"));
+            Revisions("online-a", "cuda-a"),
+            DefaultAccents,
+            []);
 
         await warmup.WaitForIdleAsync();
 
@@ -99,7 +108,7 @@ public sealed class PreviewWarmupGroupTests
         VoiceReference first = new("cuda-a", "a-1");
         VoiceReference second = new("cuda-a", "a-2");
 
-        warmup.Start(Catalog(first, second), ["cuda-a"], Revisions("cuda-a"));
+        warmup.Start(Catalog(first, second), ["cuda-a"], Revisions("cuda-a"), DefaultAccents, []);
 
         await warmup.WaitForIdleAsync();
 

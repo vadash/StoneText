@@ -94,8 +94,27 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         StartWarmup(source);
     }
 
-    private void StartWarmup(WarmupSource source) =>
-        _warmup.Start(source.Catalog, source.SucceededProviderIds, source.ProviderRevisions);
+    /// <summary>
+    /// Starts one pass with the scope read at this moment: the screen's accent selection and every
+    /// voice a cast role holds. A toggle while the pass runs therefore never rewrites the work it
+    /// already queued, and a held voice keeps its audition even when its accent is excluded.
+    /// </summary>
+    private void StartWarmup(WarmupSource source)
+    {
+        AccentSelection accents = new(_isUsAccentEnabled, _isUkAccentEnabled, _isOtherAccentsEnabled);
+        IReadOnlyCollection<VoiceReference> held =
+        [
+            .. _workflow.ReadSnapshot().Cast.RoleStates
+                .Select(state => state.Assignment?.Voice)
+                .OfType<VoiceReference>(),
+        ];
+        _warmup.Start(
+            source.Catalog,
+            source.SucceededProviderIds,
+            source.ProviderRevisions,
+            accents,
+            held);
+    }
 
     /// <summary>Republishes the pass status; raised on the marshal context, which is where the screen lives.</summary>
     private void SyncWarmupState()

@@ -1,13 +1,15 @@
 using StoneText.App.Conversion;
 using StoneText.App.Speech;
+using StoneText.App.Workflow;
 
 namespace StoneText.App.Previews;
 
 /// <summary>
-/// The background warm-up over the preview cache: it fills every missing entry for the providers
-/// whose latest catalog read succeeded, so a click is a hit instead of a recording. It is derived
-/// work on derived data: nothing here is book text, nothing touches a conversion's work tree, and
-/// a cache that is deleted or partly filled simply costs another pass.
+/// The background warm-up over the preview cache: it fills the missing entries the accent
+/// selection admits plus the ones a cast role holds, for the providers whose latest catalog read
+/// succeeded, so a click is a hit instead of a recording. It is derived work on derived data:
+/// nothing here is book text, nothing touches a conversion's work tree, and a cache that is
+/// deleted or partly filled simply costs another pass.
 /// <para>
 /// A pass runs the synthesis groups beside each other, and inside a group one provider's batch at
 /// a time at that provider's usable concurrency, releasing the outgoing provider's resident
@@ -81,16 +83,20 @@ internal sealed class PreviewWarmup(
     }
 
     /// <summary>
-    /// Starts one pass over the missing entries of the providers whose latest read succeeded. A
-    /// pass already running keeps its in-flight synthesis: the newest request waits for it and
-    /// then runs, so calling this on every refresh never leaves a provider half warmed.
+    /// Starts one pass over the missing entries the accent selection admits, plus every missing
+    /// entry a cast role holds, of the providers whose latest read succeeded. The selection and
+    /// the held voices are read from the arguments once, so a pass keeps the scope it started
+    /// with. A pass already running keeps its in-flight synthesis: the newest request waits for it
+    /// and then runs, so calling this on every refresh never leaves a provider half warmed.
     /// </summary>
     public void Start(
         TtsCatalogResult? catalog,
         IReadOnlyList<string> succeededProviderIds,
-        IReadOnlyDictionary<string, string> providerRevisions)
+        IReadOnlyDictionary<string, string> providerRevisions,
+        AccentSelection accents,
+        IReadOnlyCollection<VoiceReference> heldVoices)
     {
-        WarmupRequest request = Build(catalog, succeededProviderIds, providerRevisions);
+        WarmupRequest request = Build(catalog, succeededProviderIds, providerRevisions, accents, heldVoices);
         bool started;
         lock (_gate)
         {
@@ -363,18 +369,21 @@ internal sealed class PreviewWarmup(
 
     /// <summary>
     /// The work one pass covers: catalog records of the providers whose latest read succeeded,
-    /// whose provider can run and whose record is available, one per voice, with the cache entry
-    /// that identity names. An entry the cache already holds is not work, and a duplicate voice
-    /// across records is recorded once.
+    /// whose provider can run and whose record is available, that the accent selection admits or
+    /// a cast role holds, one per voice, with the cache entry that identity names. An entry the
+    /// cache already holds is not work, and a duplicate voice across records is recorded once.
     /// </summary>
     private WarmupRequest Build(
         TtsCatalogResult? catalog,
         IReadOnlyList<string> succeededProviderIds,
-        IReadOnlyDictionary<string, string> providerRevisions)
+        IReadOnlyDictionary<string, string> providerRevisions,
+        AccentSelection accents,
+        IReadOnlyCollection<VoiceReference> heldVoices)
     {
         if (catalog is null)
             return new WarmupRequest([]);
         var succeeded = new HashSet<string>(succeededProviderIds, StringComparer.Ordinal);
+        var held = heldVoices.ToHashSet();
         var seen = new HashSet<VoiceReference>();
         var items = new List<PreviewVoice>();
         foreach (VoiceCatalogRecord record in catalog.Records)
@@ -383,6 +392,8 @@ internal sealed class PreviewWarmup(
             if (!succeeded.Contains(providerId) || !record.Available)
                 continue;
             if (providers.Description(providerId) is not { Available: true })
+                continue;
+            if (!accents.Allows(record.Accent) && !held.Contains(record.Reference))
                 continue;
             if (!seen.Add(record.Reference))
                 continue;
