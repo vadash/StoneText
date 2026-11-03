@@ -5,11 +5,11 @@ namespace StoneText.App.ViewModels;
 
 /// <summary>
 /// One voice row of the picker: the normalized catalog voice with its accent, availability with
-/// a problem reason, and the strike state the view reads. Availability is a catalog display fact
-/// about whether the voice still exists. Whether the voice may go to the active role is not the
-/// row's decision: <see cref="RefusalReason"/> carries the shared assignability answer, so a row
-/// cannot look assignable and then revert after the click. The row carries no casting policy; it
-/// mirrors one cast snapshot.
+/// a problem reason, the session's failed-preview mark, and the strike state the view reads.
+/// Availability is a catalog display fact about whether the voice still exists. Whether the voice
+/// may go to the active role is not the row's decision: <see cref="RefusalReason"/> carries the
+/// shared assignability answer, so a row cannot look assignable and then revert after the click.
+/// The row carries no casting policy; it mirrors one cast snapshot.
 /// </summary>
 internal sealed class CastingRowViewModel(
     VoiceReference reference,
@@ -32,6 +32,7 @@ internal sealed class CastingRowViewModel(
     private bool _isPreparing;
     private bool _isPlaying;
     private string _filterNoteText = "";
+    private string? _previewFailureReason;
 
     /// <summary>The provider-qualified identity; display names and labels are never identity.</summary>
     public VoiceReference Reference { get; } = reference;
@@ -78,15 +79,54 @@ internal sealed class CastingRowViewModel(
     }
 
     /// <summary>
+    /// True when this voice's last preview synthesis failed during the session. The failure marks
+    /// the row only: it never changes availability, selectability, or what the cast may take.
+    /// </summary>
+    public bool HasPreviewFailure => _previewFailureReason is not null;
+
+    /// <summary>The failed preview's second line, "Preview failed: &lt;reason&gt;", or empty when none failed.</summary>
+    public string PreviewFailureText =>
+        _previewFailureReason is { } reason ? $"Preview failed: {reason}" : "";
+
+    /// <summary>
+    /// Marks one failed synthesis of this voice's fixed sentence for the session. The row stays
+    /// listed and selectable; its next successful preview clears the mark.
+    /// </summary>
+    public void MarkPreviewFailed(string reason)
+    {
+        if (_previewFailureReason == reason) return;
+        _previewFailureReason = reason;
+        RaisePreviewFailureChanged();
+    }
+
+    /// <summary>Clears the failed-preview mark after this voice's next successful preview.</summary>
+    public void ClearPreviewFailure()
+    {
+        if (_previewFailureReason is null) return;
+        _previewFailureReason = null;
+        RaisePreviewFailureChanged();
+    }
+
+    private void RaisePreviewFailureChanged()
+    {
+        RaiseChanged(nameof(HasPreviewFailure));
+        RaiseChanged(nameof(PreviewFailureText));
+        RaiseChanged(nameof(DetailText));
+        RefreshAccessibleName();
+    }
+
+    /// <summary>
     /// The row's second line: the accent, then the reason it cannot be used when one exists,
-    /// otherwise the reason the name filter kept it. Two lines carry the audible facts the name
-    /// alone never shows.
+    /// otherwise a failed preview, then the reason the name filter kept it. Two lines carry the
+    /// audible facts the name alone never shows.
     /// </summary>
     public string DetailText => ProblemText.Length > 0
         ? $"{AccentLabel} — {ProblemText}"
-        : FilterNoteText.Length > 0
-            ? $"{AccentLabel} — {FilterNoteText}"
-            : AccentLabel;
+        : PreviewFailureText.Length > 0
+            ? $"{AccentLabel} — {PreviewFailureText}"
+            : FilterNoteText.Length > 0
+                ? $"{AccentLabel} — {FilterNoteText}"
+                : AccentLabel;
 
     /// <summary>
     /// Whether the assignment target may take this voice: the catalog still carries it, the
@@ -157,6 +197,8 @@ internal sealed class CastingRowViewModel(
             parts.Add(refusal);
         if (ProblemText.Length > 0)
             parts.Add(ProblemText);
+        if (PreviewFailureText.Length > 0)
+            parts.Add(PreviewFailureText);
         return string.Join(", ", parts);
     }
 

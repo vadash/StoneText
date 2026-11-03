@@ -14,7 +14,8 @@ namespace StoneText.App.Tests.Previews;
 /// renamed into place, the committed entry is what plays, a second identical click is a hit with
 /// no synthesis, Preparing marks a gated synthesis, a decode failure evicts the entry so the next
 /// click synthesizes again, and under the book lock a hit plays while a miss is refused with the
-/// lock's reason and synthesizes nothing.
+/// lock's reason and synthesizes nothing. A failed synthesis raises the voice and its reason beside
+/// the failure line; cancellation and a lock refusal raise no such event.
 /// </summary>
 public sealed class PreviewAuditionTests
 {
@@ -108,6 +109,60 @@ public sealed class PreviewAuditionTests
     }
 
     [Fact]
+    public async Task A_failed_synthesis_raises_the_voice_and_reason_once_alongside_the_failure_line()
+    {
+        string dataRoot = DataRoot("audition-synthesis-failed");
+        const string Reason = "The service rejected the request.";
+        var provider = new ScriptedProvider(
+            EmptyCatalog(),
+            (_, _, _) => throw new TtsFailedException(
+                Reason, TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest));
+        var player = new ScriptedPreviewPlayer();
+        var failures = new List<string>();
+        var synthesisFailures = new List<(VoiceReference Voice, string Reason)>();
+        PreviewAudition audition = Audition(
+            dataRoot,
+            provider,
+            player,
+            failed: failures.Add,
+            synthesisFailed: (voice, reason) => synthesisFailures.Add((voice, reason)));
+
+        await audition.PlayAsync(Aria);
+
+        Assert.Equal((Aria, Reason), Assert.Single(synthesisFailures));
+        Assert.Equal([$"Voice preview failed: {Reason}"], failures);
+        Assert.Null(audition.Playing);
+        Assert.Null(audition.Preparing);
+    }
+
+    [Fact]
+    public async Task A_cancelled_miss_raises_no_synthesis_failure()
+    {
+        string dataRoot = DataRoot("audition-synthesis-cancelled");
+        var provider = new GatedProvider();
+        var player = new ScriptedPreviewPlayer();
+        var failures = new List<string>();
+        var synthesisFailures = new List<(VoiceReference Voice, string Reason)>();
+        PreviewAudition audition = Audition(
+            dataRoot,
+            provider,
+            player,
+            failed: failures.Add,
+            synthesisFailed: (voice, reason) => synthesisFailures.Add((voice, reason)));
+
+        Task play = audition.PlayAsync(Aria);
+        await provider.Entered;
+        audition.Stop();
+        provider.Release();
+        await play;
+
+        // The synthesis answered after the stop, so it was cancelled before the commit: a
+        // cancellation is its own outcome and never a failed preview.
+        Assert.Empty(synthesisFailures);
+        Assert.Empty(failures);
+    }
+
+    [Fact]
     public async Task A_playback_failure_reports_one_line_and_clears_playing_without_evicting_the_entry()
     {
         string dataRoot = DataRoot("audition-open-failed");
@@ -146,8 +201,15 @@ public sealed class PreviewAuditionTests
             ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10));
         var player = new ScriptedPreviewPlayer();
         var failures = new List<string>();
+        var synthesisFailures = new List<(VoiceReference Voice, string Reason)>();
         BookLock? bookLock = null;
-        PreviewAudition audition = Audition(dataRoot, provider, player, () => bookLock, failures.Add);
+        PreviewAudition audition = Audition(
+            dataRoot,
+            provider,
+            player,
+            () => bookLock,
+            failures.Add,
+            (voice, reason) => synthesisFailures.Add((voice, reason)));
 
         // Record Aria while the book is unlocked, so the locked click below is a hit.
         await audition.PlayAsync(Aria);
@@ -168,6 +230,8 @@ public sealed class PreviewAuditionTests
         Assert.Equal(2, player.OpenedPaths.Count);
         Assert.Null(audition.Preparing);
         Assert.Equal(["Previews are paused while a conversion is unfinished."], failures);
+        // A refusal is not a failed synthesis, so it never marks the voice.
+        Assert.Empty(synthesisFailures);
     }
 
     private static string DataRoot(string label)
@@ -182,7 +246,8 @@ public sealed class PreviewAuditionTests
         ITtsProvider provider,
         ScriptedPreviewPlayer player,
         Func<BookLock?>? bookLock = null,
-        Action<string>? failed = null)
+        Action<string>? failed = null,
+        Action<VoiceReference, string>? synthesisFailed = null)
     {
         var providers = new TtsProviderRegistry(provider);
         var priority = new PreviewWorkPriority();
@@ -196,6 +261,8 @@ public sealed class PreviewAuditionTests
             action => action());
         if (failed is not null)
             audition.Failed += failed;
+        if (synthesisFailed is not null)
+            audition.SynthesisFailed += synthesisFailed;
         return audition;
     }
 

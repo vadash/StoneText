@@ -19,6 +19,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private VoiceReference? _lastPreparing;
     private VoiceReference? _lastPlaying;
 
+    // The session's failed previews, keyed by voice, so a rebuild keeps the mark on the row.
+    private readonly Dictionary<VoiceReference, string> _previewFailures = new();
+
     /// <summary>
     /// The screen's one live-region sentence: what the window's single live element speaks. It is
     /// empty until the screen announces something, and each announcement publishes the sentence
@@ -63,6 +66,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             row.IsPreparing = preparing == row.Reference;
             row.IsPlaying = playing == row.Reference;
         }
+        // Reaching Playing is a successful preview, so that voice's failed mark is spent.
+        if (playing is not null)
+            ClearVoiceFailure(playing);
         CommandManager.InvalidateRequerySuggested();
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreparingVoice)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PlayingVoice)));
@@ -73,6 +79,35 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             Announce($"Preparing voice {preparing.VoiceId}.");
         else if (playing is not null && playing != previousPlaying)
             Announce($"Voice ready: {playing.VoiceId}.");
+    }
+
+    /// <summary>
+    /// Marks a failed synthesis of one voice's fixed sentence for the session: the map keeps the
+    /// reason for rows a rebuild creates, and every row already on screen carries it now. The mark
+    /// is display state only, so selectability and availability never change.
+    /// </summary>
+    private void MarkVoiceFailed(VoiceReference voice, string reason)
+    {
+        if (string.IsNullOrEmpty(reason))
+            return;
+        _previewFailures[voice] = reason;
+        foreach (CastingRowViewModel row in Rows)
+        {
+            if (row.Reference == voice)
+                row.MarkPreviewFailed(reason);
+        }
+    }
+
+    /// <summary>Clears one voice's failed mark after its next successful preview.</summary>
+    private void ClearVoiceFailure(VoiceReference voice)
+    {
+        if (!_previewFailures.Remove(voice))
+            return;
+        foreach (CastingRowViewModel row in Rows)
+        {
+            if (row.Reference == voice)
+                row.ClearPreviewFailure();
+        }
     }
 
     /// <summary>

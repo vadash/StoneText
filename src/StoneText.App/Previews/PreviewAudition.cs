@@ -12,8 +12,10 @@ namespace StoneText.App.Previews;
 /// cancel the pending synthesis and close the player, and a late reply neither plays nor reports.
 /// A decode failure of the entry this audition opened evicts it first, so the next click records
 /// it again, then reports the player's failure. Cancellation is its own outcome and never a
-/// failure line. A miss owns the preview work gate for its whole synthesis, so the background
-/// warm-up starts no item beside the user's click.
+/// failure line; a failed synthesis of the user's miss also raises that voice with its reason, so
+/// the screen marks the voice without reading the line, while cancellation, a lock refusal, and a
+/// playback failure raise only their own outcome. A miss owns the preview work gate for its whole
+/// synthesis, so the background warm-up starts no item beside the user's click.
 /// </summary>
 internal sealed class PreviewAudition
 {
@@ -55,6 +57,14 @@ internal sealed class PreviewAudition
 
     /// <summary>Raised on the marshal context with a user-visible failure line.</summary>
     public event Action<string>? Failed;
+
+    /// <summary>
+    /// Raised on the marshal context when a user's missed preview fails to synthesize, carrying the
+    /// voice and the synthesizer's reason. It is the structured twin of the line above, so a screen
+    /// marks the voice without reading the line. Cancellation, a book-lock refusal, and a playback
+    /// failure never raise it.
+    /// </summary>
+    public event Action<VoiceReference, string>? SynthesisFailed;
 
     /// <summary>Raised on the marshal context whenever the preparing, playing, or opened state moved.</summary>
     public event Action? StateChanged;
@@ -143,7 +153,10 @@ internal sealed class PreviewAudition
                 _marshal(() =>
                 {
                     if (IsCurrent(generation))
+                    {
+                        SynthesisFailed?.Invoke(voice, failure.Message);
                         Failed?.Invoke($"Voice preview failed: {failure.Message}");
+                    }
                 });
             }
         }

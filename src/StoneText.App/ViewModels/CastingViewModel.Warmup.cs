@@ -72,6 +72,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             ReportFailure(message);
             PreviewFailed?.Invoke(message);
         };
+        warmup.VoiceFailed += MarkVoiceFailed;
+        warmup.VoiceSucceeded += ClearVoiceFailure;
+        // The pass names every voice it skipped in one line, so the failure line never repeats a
+        // per-voice reason the row already carries.
+        warmup.VoicesSkipped += ReportFailure;
         warmup.ProgressChanged += SyncWarmupState;
         return warmup;
     }
@@ -120,6 +125,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private void SyncWarmupState()
     {
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsWarmingUp)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsAccentSelectionEditable)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(WarmupProgressText)));
     }
 

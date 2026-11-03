@@ -166,6 +166,110 @@ public sealed class PreviewStartupTests
     }
 
     [Fact]
+    public async Task A_running_pass_blocks_the_accent_selection_until_the_pass_is_idle()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("warmup-accent-lock");
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        ScriptedProvider provider = new(
+            CatalogWithAccents((Aria, VoiceAccent.Us)),
+            (request, settings, cancellation) =>
+            {
+                entered.TrySetResult();
+                release.Task.Wait(cancellation);
+                return ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10)(request, settings, cancellation);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
+        var casting = new CastingViewModel(
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+
+        await casting.StartupRefreshAsync();
+        await entered.Task.WaitAsync(Wait);
+
+        // The pass owns the accent selection while it runs, but the cast is still editable and the
+        // name filter still narrows the rows the pass does not rewrite.
+        Assert.True(casting.IsWarmingUp);
+        Assert.True(casting.IsEditable);
+        Assert.False(casting.IsAccentSelectionEditable);
+
+        release.TrySetResult();
+        await casting.WaitForWarmupAsync();
+
+        Assert.False(casting.IsWarmingUp);
+        Assert.True(casting.IsAccentSelectionEditable);
+    }
+
+    [Fact]
+    public async Task A_warmup_failure_marks_the_row_and_the_pass_reports_one_skipped_line()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("warmup-row-failure");
+        int rejected = 0;
+        ScriptedProvider provider = new(
+            CatalogWithAccents((Aria, VoiceAccent.Us), (Ryan, VoiceAccent.Uk)),
+            (request, settings, cancellation) =>
+            {
+                if (request.Voice == Ryan && Interlocked.Exchange(ref rejected, 1) == 0)
+                {
+                    throw new TtsFailedException(
+                        "The service rejected the request.",
+                        TtsFailureKind.WorkerReported,
+                        TtsFailureCategory.InvalidRequest);
+                }
+                return ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10)(request, settings, cancellation);
+            },
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
+        var casting = new CastingViewModel(
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+
+        await casting.RefreshAsync();
+        await casting.WaitForWarmupAsync();
+
+        CastingRowViewModel ryan = Row(casting, Ryan);
+        Assert.True(ryan.HasPreviewFailure);
+        Assert.Contains("Preview failed: The service rejected the request.", ryan.DetailText);
+        Assert.Contains("Preview failed: The service rejected the request.", ryan.AccessibleName);
+        Assert.True(ryan.IsSelectable);
+        // The pass reports its skipped voices once, by voice, and never with the per-voice reason
+        // that belongs on the row.
+        Assert.Contains(Ryan.VoiceId, casting.CastingFailureText);
+        Assert.DoesNotContain("The service rejected the request.", casting.CastingFailureText);
+        Assert.DoesNotContain(Environment.NewLine, casting.CastingFailureText);
+
+        // The healed provider records the voice on the next pass, which clears the session mark.
+        await casting.RefreshAsync();
+        await casting.WaitForWarmupAsync();
+
+        ryan = Row(casting, Ryan);
+        Assert.False(ryan.HasPreviewFailure);
+        Assert.DoesNotContain("Preview failed", ryan.DetailText);
+    }
+
+    [Fact]
+    public async Task A_provider_failure_reports_the_provider_line_and_no_skipped_line()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("warmup-provider-line");
+        ScriptedProvider provider = new(
+            CatalogWithAccents((Aria, VoiceAccent.Us), (Ryan, VoiceAccent.Uk)),
+            (_, _, _) => throw new TtsFailedException(
+                "The Edge service is unreachable.",
+                TtsFailureKind.WorkerReported,
+                TtsFailureCategory.ProviderUnavailable),
+            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
+        BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
+        var casting = new CastingViewModel(
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+
+        await casting.StartupRefreshAsync();
+        await casting.WaitForWarmupAsync();
+
+        Assert.Contains("Preview warm-up stopped for edge", casting.CastingFailureText);
+        Assert.DoesNotContain("skipped", casting.CastingFailureText, StringComparison.OrdinalIgnoreCase);
+        Assert.All(casting.Rows, row => Assert.False(row.HasPreviewFailure));
+    }
+
+    [Fact]
     public async Task Opening_casting_after_a_refresh_where_every_provider_failed_warms_nothing()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("failed-refresh-warmup");
@@ -243,7 +347,26 @@ public sealed class PreviewStartupTests
         Assert.False(casting.IsWarmingUp);
     }
 
+    private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
+
     private static void MarshalInline(Action action) => action();
+
+    private static CastingRowViewModel Row(CastingViewModel casting, VoiceReference voice) =>
+        casting.Rows.Single(row => row.VoiceId == voice.VoiceId);
+
+    /// <summary>
+    /// An imported book with an editable cast, so the picker's rows are selectable and a refresh
+    /// starts the warm-up the screen reports failures on.
+    /// </summary>
+    private static BookWorkflow ImportedWorkflow(string caseDirectory, ITtsProvider provider)
+    {
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        BookWorkflow workflow = Workflow(dataRoot, provider);
+        workflow.Import(EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
+            .Build(caseDirectory, "warmup.epub"));
+        return workflow;
+    }
 
     private static ScriptedProvider Provider(params VoiceReference[] voices) =>
         ProviderWithAccents([.. voices.Select(voice => (voice, VoiceAccent.Us))]);

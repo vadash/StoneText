@@ -228,6 +228,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             canSelect: () => row.IsSelectable && IsEditable);
         row.IsPreparing = _audition.IsPreparing(row.Reference);
         row.IsPlaying = _audition.Playing == row.Reference;
+        if (_previewFailures.TryGetValue(record.Reference, out string? failure))
+            row.MarkPreviewFailed(failure);
         return row;
     }
 

@@ -411,15 +411,15 @@
                         <StackPanel Orientation="Horizontal" Margin="2,0,2,6">
                             <CheckBox Content="US accent" Margin="0,0,12,0"
                                       IsChecked="{Binding Casting.IsUsAccentEnabled, Mode=TwoWay}"
-                                      IsEnabled="{Binding Casting.IsEditable}"
+                                      IsEnabled="{Binding Casting.IsAccentSelectionEditable}"
                                       AutomationProperties.AutomationId="CastingFilterUsAccent" />
                             <CheckBox Content="UK accent" Margin="0,0,12,0"
                                       IsChecked="{Binding Casting.IsUkAccentEnabled, Mode=TwoWay}"
-                                      IsEnabled="{Binding Casting.IsEditable}"
+                                      IsEnabled="{Binding Casting.IsAccentSelectionEditable}"
                                       AutomationProperties.AutomationId="CastingFilterUkAccent" />
                             <CheckBox Content="Other accents" Margin="0,0,16,0"
                                       IsChecked="{Binding Casting.IsOtherAccentsEnabled, Mode=TwoWay}"
-                                      IsEnabled="{Binding Casting.IsEditable}"
+                                      IsEnabled="{Binding Casting.IsAccentSelectionEditable}"
                                       AutomationProperties.AutomationId="CastingFilterOtherAccents" />
                             <!-- The name filter matches the display name or the accent label and stays
                                  until the user clears it. -->

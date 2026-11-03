@@ -119,6 +119,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             // rebuild must publish it whenever the conversion state moved. The import facts are
             // computed reads too, and the role prompt follows them.
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsEditable)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsAccentSelectionEditable)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasImport)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ShowRoleListPrompt)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RoleListPromptText)));

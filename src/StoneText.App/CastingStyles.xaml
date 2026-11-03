@@ -140,6 +140,11 @@
                                         <DataTrigger Binding="{Binding IsHeldByOther}" Value="True">
                                             <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
                                         </DataTrigger>
+                                        <!-- A failed preview strikes the name in the error colour. -->
+                                        <DataTrigger Binding="{Binding HasPreviewFailure}" Value="True">
+                                            <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource ThemeErrorBrush}" />
+                                        </DataTrigger>
                                         <!-- The active role's own choice stays visibly marked. -->
                                         <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
                                             <Setter Property="FontWeight" Value="Bold" />

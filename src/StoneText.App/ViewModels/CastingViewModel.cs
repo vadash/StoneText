@@ -35,9 +35,12 @@ namespace StoneText.App.ViewModels;
 /// pending synthesis, a hit plays at once even while the book is locked, a miss under the lock is
 /// refused with the lock's reason and never synthesizes, a late reply neither plays nor reports,
 /// and an entry that fails to decode is evicted so the next click records it again.
-/// Preview never alters casting state. The background warm-up fills the derived preview cache
-/// for the providers whose latest catalog read succeeded, after the startup refresh, after
-/// every later refresh, and when Casting opens; it pauses while a conversion runs and yields
+/// A failed synthesis of one voice's fixed sentence marks that voice's row with its reason for
+/// the session only; the row stays listed and assignable, and the voice's next successful
+/// preview clears the mark. Preview never alters casting state. The background warm-up fills
+/// the derived preview cache for the providers whose latest catalog read succeeded, after the
+/// startup refresh, after every later refresh, and when Casting opens; it pauses while a
+/// conversion runs and yields
 /// to the user's own preview, and it is cancelled and reaped when the window closes. One
 /// Randomize press re-plans every role that holds no manual choice through the workflow's
 /// round-aware plan, the narrator and unknown speaker included, and gates on the next round's
@@ -107,6 +110,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             ReportFailure(message);
             PreviewFailed?.Invoke(message);
         };
+        _audition.SynthesisFailed += MarkVoiceFailed;
         _audition.StateChanged += SyncPreviewState;
         RefreshCommand = new RelayCommand(
             () => _ = RefreshAsync(),
@@ -128,6 +132,12 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// screen refuses every change instead of surfacing the workflow's lock as an error.
     /// </summary>
     public bool IsEditable => _workflow.ReadSnapshot().IsCastEditable;
+
+    /// <summary>
+    /// Whether the accent checkboxes accept a change: the cast is editable and no warm-up pass
+    /// owns the accent selection while it runs. The name filter and Randomize keep their own gates.
+    /// </summary>
+    public bool IsAccentSelectionEditable => IsEditable && !IsWarmingUp;
 
     /// <summary>The speaking roles: narrator and unknown speaker first, then the ranked characters.</summary>
     public ObservableCollection<CastRoleRowViewModel> RoleRows { get; } = [];

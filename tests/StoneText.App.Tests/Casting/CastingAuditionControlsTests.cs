@@ -13,8 +13,9 @@ namespace StoneText.App.Tests.Casting;
 /// <summary>
 /// The audition controls over the casting screen: Play becomes Stop while one voice plays, another
 /// selection stops the player and lands the assignment, a gated synthesis shows Preparing until
-/// another selection cancels it, leaving Casting stops the player, and the role row carries the
-/// assignment mark and the preference chip the selected-role strip shows.
+/// another selection cancels it, a failed synthesis marks its row until the next successful
+/// preview, leaving Casting stops the player, and the role row carries the assignment mark and the
+/// preference chip the selected-role strip shows.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class CastingAuditionControlsTests
@@ -173,6 +174,41 @@ public sealed class CastingAuditionControlsTests
         Assert.True(aria.IsPlaying);
         Assert.Equal("Stop", aria.PlayLabel);
         Assert.True(aria.PlayCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task A_user_preview_failure_marks_the_row_and_a_later_success_clears_it()
+    {
+        int attempts = 0;
+        string reason = "The service rejected the request.";
+        (CastingViewModel casting, _, _) = NewScreen(
+            "audition-controls-failure-mark",
+            EdgeRegistry((request, settings, cancellation) =>
+            {
+                if (Interlocked.Increment(ref attempts) == 1)
+                {
+                    throw new TtsFailedException(
+                        reason, TtsFailureKind.WorkerReported, TtsFailureCategory.InvalidRequest);
+                }
+                return WriteReply(request, settings, cancellation);
+            }));
+        CastingRowViewModel aria = Row(casting, Aria.VoiceId);
+
+        await casting.TogglePreviewAsync(aria);
+
+        Assert.True(aria.HasPreviewFailure);
+        // The event's reason reaches the row unchanged; nothing is parsed out of the failure line.
+        Assert.Equal($"Preview failed: {reason}", aria.PreviewFailureText);
+        Assert.Contains($"Preview failed: {reason}", aria.DetailText);
+        Assert.True(aria.IsSelectable);
+        Assert.True(casting.HasCastingFailure);
+
+        // The next successful recording reaches Playing, which spends the mark.
+        await casting.TogglePreviewAsync(aria);
+
+        Assert.Equal(Aria, casting.PlayingVoice);
+        Assert.False(aria.HasPreviewFailure);
+        Assert.DoesNotContain("Preview failed", aria.DetailText);
     }
 
     [Fact]
