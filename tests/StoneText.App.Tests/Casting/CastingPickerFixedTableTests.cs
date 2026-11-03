@@ -186,4 +186,71 @@ public sealed class CastingPickerFixedTableTests
         Assert.DoesNotContain(casting.Rows, row => row.Reference == Sonia);
         Assert.Equal(Aria, workflow.ReadSnapshot().Cast.StateOf(RoleRow(casting, CastRoleKind.Narrator).Role)?.Assignment!.Voice);
     }
+
+    [Fact]
+    public async Task A_click_on_a_reserved_voice_the_catalog_lost_reports_the_catalog_reason()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("picker-mark-precedence");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var offline = new MutableCatalogProvider(ScriptedProviderDescriptions.FallbackVoices());
+        var providers = new TtsProviderRegistry(
+            new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")), offline);
+        var workflow = new BookWorkflow(
+            dataRoot, () => Guid.NewGuid().ToString("D"),
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            providers);
+        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"));
+        workflow.Analyze();
+        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer());
+        await casting.RefreshAsync();
+        casting.StopWarmup();
+
+        // The fallback female row takes its voice while the service still lists it.
+        VoiceReference fallbackVoice = new(ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.FemaleFallbackVoice);
+        casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.FallbackFemale);
+        casting.SelectedRow = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
+        Assert.Equal("", casting.AssignmentProblemText);
+
+        // The service drops it, and the next catalog read lands the unusable fact.
+        offline.MarkUnavailable(fallbackVoice, "The service no longer offers this voice.");
+        await casting.RefreshAsync();
+        casting.StopWarmup();
+
+        casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.Character, "3");
+        CastingRowViewModel lost = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
+        Assert.Equal(VoiceMarkKind.Unavailable, lost.MarkKind);
+        Assert.True(lost.IsStruck);
+
+        // Unavailable outranks reserved, so the click reports the catalog's own reason even though
+        // the reservation would also refuse the voice.
+        casting.SelectedRow = lost;
+        Assert.Contains("no longer offers", casting.AssignmentProblemText, StringComparison.Ordinal);
+        Assert.DoesNotContain("reserved for", casting.AssignmentProblemText, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// An offline provider whose catalog the test can change between reads, so a voice one role
+    /// already holds can become unusable at the service without a new import.
+    /// </summary>
+    private sealed class MutableCatalogProvider(TtsCatalogResult catalog) : ITtsProvider
+    {
+        private TtsCatalogResult _catalog = catalog;
+
+        public void MarkUnavailable(VoiceReference voice, string reason) =>
+            _catalog = _catalog with
+            {
+                Records = [.. _catalog.Records.Select(record => record.Reference == voice
+                    ? record with { Available = false, ProblemReason = reason }
+                    : record)],
+            };
+
+        public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Wav;
+
+        public TtsCatalogResult Catalog(CancellationToken cancellation) => _catalog;
+
+        public TtsSynthesisResult Synthesize(
+            TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation) =>
+            throw new NotSupportedException("A casting test never synthesizes.");
+    }
 }

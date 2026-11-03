@@ -212,7 +212,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             }
             if (value is not null && !value.IsSelectable)
             {
-                AssignmentProblemText = value.RefusalReason ?? value.MarkReason ?? "";
+                AssignmentProblemText = value.MarkReason ?? value.RefusalReason ?? "";
                 RestoreSelection();
                 return;
             }
@@ -270,7 +270,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             return;
         if (!row.IsSelectable)
         {
-            AssignmentProblemText = row.RefusalReason ?? row.MarkReason ?? "";
+            AssignmentProblemText = row.MarkReason ?? row.RefusalReason ?? "";
             return;
         }
         if (!TryAssign(_selectedRoleRow.Role, row.Reference))
