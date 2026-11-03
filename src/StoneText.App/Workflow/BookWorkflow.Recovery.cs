@@ -42,11 +42,13 @@ public sealed partial class BookWorkflow
         }
         catch (ConversionCleanupException failure)
         {
+            Log.Error(failure, "Discarding the unfinished conversion failed at {Stage}.", ConversionStage.Cleanup);
             RecordDiscardFailure(ConversionFailureKind.DiscardReported, failure.Message);
             throw;
         }
         catch (Exception unexpected)
         {
+            Log.Error(unexpected, "Discarding the unfinished conversion failed at {Stage}.", ConversionStage.Cleanup);
             RecordDiscardFailure(ConversionFailureKind.DiscardStopped, unexpected.Message);
             throw;
         }

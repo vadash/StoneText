@@ -1,3 +1,4 @@
+using Serilog;
 using StoneText.App.Speech;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
@@ -19,6 +20,8 @@ namespace StoneText.App.Previews;
 /// </summary>
 internal sealed class PreviewAudition
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<PreviewAudition>();
+
     private readonly object _gate = new();
 
     private readonly PreviewStore _store;
@@ -222,6 +225,7 @@ internal sealed class PreviewAudition
         _marshal(() =>
         {
             string? failure;
+            Exception? playbackFailure = null;
             lock (_gate)
             {
                 if (_generation != generation)
@@ -240,11 +244,12 @@ internal sealed class PreviewAudition
                     _playing = null;
                     _openedPath = null;
                     failure = exception.Message;
+                    playbackFailure = exception;
                 }
             }
             StateChanged?.Invoke();
             if (failure is not null)
-                Failed?.Invoke($"Voice preview playback failed: {failure}");
+                ReportPlaybackFailure(failure, playbackFailure);
         });
     }
 
@@ -266,7 +271,7 @@ internal sealed class PreviewAudition
         _marshal(() =>
         {
             StateChanged?.Invoke();
-            Failed?.Invoke($"Voice preview playback failed: {message}");
+            ReportPlaybackFailure(message);
         });
     }
 
@@ -293,8 +298,19 @@ internal sealed class PreviewAudition
         {
             if (cleared)
                 StateChanged?.Invoke();
-            Failed?.Invoke($"Voice preview playback failed: {message}");
+            ReportPlaybackFailure(message);
         });
+    }
+
+    /// <summary>
+    /// Reports one preview that could not play, once, on the marshal context: the screen records
+    /// the same line the log carries. The player's failure is never retried here, because a
+    /// preview is derived work and the next click starts it again.
+    /// </summary>
+    private void ReportPlaybackFailure(string reason, Exception? failure = null)
+    {
+        Log.Warning(failure, "Voice preview playback failed: {Reason}", reason);
+        Failed?.Invoke($"Voice preview playback failed: {reason}");
     }
 
     /// <summary>The refusal line for a locked book, one per lock kind so a new kind can never render empty text.</summary>

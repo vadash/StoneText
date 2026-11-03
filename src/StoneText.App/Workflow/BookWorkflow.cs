@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using Serilog;
 using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
@@ -99,6 +100,8 @@ public sealed partial class BookWorkflow
     private readonly Func<IOpusPartEncoder> _exportEncoderFactory;
     private readonly Func<IReadOnlyCollection<string>, SynthesisIdentity> _identitySource;
     private readonly BookState _state;
+
+    private static readonly ILogger Log = Serilog.Log.ForContext<BookWorkflow>();
 
     /// <summary>
     /// The DATA root this workflow was built for: the parent of the conversion work trees, the

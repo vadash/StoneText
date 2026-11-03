@@ -307,6 +307,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     private void SetConversionFailure(ConversionFailedException failure)
     {
+        Log.Error(failure, "Conversion failed at {Stage}.", failure.Stage);
         if (failure.Stage == ConversionStage.Cleanup)
         {
             SetConversionPhase(ConversionPhase.CleanupPending, failure.Stage, ToFailure(failure));
@@ -353,21 +354,29 @@ public sealed partial class BookWorkflow
     /// settle sync shows the same text the screen receives. The caller rethrows into the settle
     /// path. The failure names the phase's stage, and synthesis when no stage was reached.
     /// </summary>
-    private void SetUnexpectedConversionFailure(ConversionFailureKind kind, Exception unexpected) =>
-        UpdateConversion(status => status with
+    private void SetUnexpectedConversionFailure(ConversionFailureKind kind, Exception unexpected)
+    {
+        ConversionStage stage = ConversionStage.Synthesis;
+        UpdateConversion(status =>
         {
-            Phase = ConversionPhase.Failed,
-            DiscardFailure = null,
-            Failure = new ConversionFailure(
-                status.Stage ?? ConversionStage.Synthesis,
-                ChunkIndex: null,
-                ChunkId: null,
-                Role: null,
-                Reason: unexpected.Message)
+            stage = status.Stage ?? ConversionStage.Synthesis;
+            return status with
             {
-                Kind = kind,
-            },
+                Phase = ConversionPhase.Failed,
+                DiscardFailure = null,
+                Failure = new ConversionFailure(
+                    stage,
+                    ChunkIndex: null,
+                    ChunkId: null,
+                    Role: null,
+                    Reason: unexpected.Message)
+                {
+                    Kind = kind,
+                },
+            };
         });
+        Log.Error(unexpected, "Conversion failed at {Stage}.", stage);
+    }
 
     /// <summary>
     /// Records a discard failure in its own slot, without changing the phase: the unfinished

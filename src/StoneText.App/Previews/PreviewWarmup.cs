@@ -349,6 +349,7 @@ internal sealed partial class PreviewWarmup(
                 if (!lane.Fail())
                     return;
                 string message = $"Preview warm-up stopped for {providerId}: {outcome.Message}";
+                Log.Warning("Preview warm-up stopped for {Provider} after {Completed} of {Total} previews: {Reason}", providerId, Completed, Total, outcome.Message);
                 marshal(() => ProviderFailed?.Invoke(message));
                 return;
             }
@@ -365,6 +366,7 @@ internal sealed partial class PreviewWarmup(
         if (skippedVoiceIds.Length == 0)
             return;
         string line = $"Preview warm-up skipped {string.Join(", ", skippedVoiceIds)} for {providerId}.";
+        Log.Warning("Preview warm-up skipped {Count} previews for {Provider}.", skippedVoiceIds.Length, providerId);
         marshal(() => VoicesSkipped?.Invoke(line));
     }
 

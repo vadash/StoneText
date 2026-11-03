@@ -225,10 +225,12 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
         catch (ImportFailedException failure)
         {
+            Log.Error(failure, "Import failed.");
             _marshal(() => BookFailureText = failure.Message);
         }
         catch (Exception unexpected)
         {
+            Log.Error(unexpected, "Import failed.");
             _marshal(() => BookFailureText = $"Import failed: {unexpected.Message}");
         }
         finally
@@ -279,6 +281,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
         catch (AnalysisFailedException failure)
         {
+            if (failure.Kind != AnalysisFailureKind.Cancelled)
+                Log.Error(failure, "Analysis failed.");
             _marshal(() =>
             {
                 SetBookFailureText(failure.Message, noteLatest: failure.Kind != AnalysisFailureKind.Cancelled);
@@ -298,6 +302,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
         catch (Exception unexpected)
         {
+            Log.Error(unexpected, "Analysis failed.");
             _marshal(() =>
             {
                 BookFailureText = $"Analysis failed: {unexpected.Message}";

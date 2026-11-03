@@ -49,6 +49,11 @@ public sealed partial class BookWorkflow
             }
             catch (TtsFailedException failure)
             {
+                Log.Warning(
+                    failure,
+                    "Voice catalog refresh failed for {Provider}: {Reason}",
+                    description.ProviderId,
+                    failure.Message);
                 problems.Add($"{description.ProviderId}: {failure.Message}");
                 outcomes.Add(new ProviderRead(description.ProviderId, Fresh: null, KeepPreviousRows: true));
             }

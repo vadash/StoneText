@@ -1,3 +1,5 @@
+using Serilog;
+
 namespace StoneText.App.Previews;
 
 /// <summary>
@@ -6,6 +8,8 @@ namespace StoneText.App.Previews;
 /// </summary>
 internal sealed partial class PreviewWarmup
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<PreviewWarmup>();
+
     /// <summary>One pass's work: the missing entries, in catalog order.</summary>
     private sealed record WarmupRequest(IReadOnlyList<PreviewVoice> Items);
 

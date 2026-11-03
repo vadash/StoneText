@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
+using Serilog;
 using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
@@ -17,6 +18,8 @@ namespace StoneText.App.ViewModels;
 /// </summary>
 internal sealed partial class MainWindowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<MainWindowViewModel>();
+
     private readonly BookWorkflow _workflow;
     private readonly Action<Action> _marshal;
     private readonly Action<bool>? _applyTheme;
