@@ -33,7 +33,9 @@ public sealed partial class CastRolePickerTests
 
         casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.Character, "3");
         CastingRowViewModel reserved = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
-        Assert.True(reserved.IsHeldByOther);
+        Assert.Equal(VoiceMarkKind.Reserved, reserved.MarkKind);
+        Assert.True(reserved.IsStruck);
+        Assert.Equal("in use", reserved.MarkText);
         Assert.Contains(
             $"The voice phonon/{ScriptedProviderDescriptions.FemaleFallbackVoice} is reserved for the Fallback female role.",
             reserved.RefusalReason,

@@ -1,15 +1,17 @@
 using System.ComponentModel;
 using StoneText.App.Speech;
+using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
 
 /// <summary>
 /// One voice row of the picker: the normalized catalog voice with its accent, availability with
-/// a problem reason, the session's failed-preview mark, and the strike state the view reads.
-/// Availability is a catalog display fact about whether the voice still exists. Whether the voice
-/// may go to the active role is not the row's decision: <see cref="RefusalReason"/> carries the
-/// shared assignability answer, so a row cannot look assignable and then revert after the click.
-/// The row carries no casting policy; it mirrors one cast snapshot.
+/// a problem reason, the session's failed-preview mark, and the one mark the selected role gives
+/// it. Availability is a catalog display fact about whether the voice still exists. Whether the
+/// voice may go to the active role is not the row's decision: <see cref="Mark"/> and
+/// <see cref="RefusalReason"/> carry the shared assignability answer, so a row cannot look
+/// assignable and then revert after the click. The row carries no casting policy; it mirrors one
+/// cast snapshot and restates its mark when the selected role changes.
 /// </summary>
 internal sealed class CastingRowViewModel(
     VoiceReference reference,
@@ -23,15 +25,13 @@ internal sealed class CastingRowViewModel(
     Action select,
     Func<bool> canSelect) : INotifyPropertyChanged
 {
-    private bool _isHeldByOther;
-    private string _heldByText = "";
+    private VoiceMark _mark = VoiceMark.Eligible;
     private string? _accessibleName;
     private string? _refusalReason;
     private bool _isSelectable;
     private bool _isCurrentChoice;
     private bool _isPreparing;
     private bool _isPlaying;
-    private string _filterNoteText = "";
     private string? _previewFailureReason;
 
     /// <summary>The provider-qualified identity; display names and labels are never identity.</summary>
@@ -62,20 +62,54 @@ internal sealed class CastingRowViewModel(
     public string ProblemText => problemReason ?? "";
 
     /// <summary>
-    /// The user-visible reason the name filter kept this row although its name does not match, or
-    /// empty when the row matches or the filter is clear. A kept held voice names its holder, so
-    /// the row explains why it stays in a filtered column.
+    /// The selected role's one mark for this voice. The row holds no casting policy: the mark is
+    /// the shared answer's kind, the holder it names, and the reason the tooltip and the spoken
+    /// name carry.
     /// </summary>
-    public string FilterNoteText
+    public VoiceMark Mark => _mark;
+
+    public VoiceMarkKind MarkKind => _mark.Kind;
+
+    /// <summary>True when a fallback row holds the voice, so the name reads struck and the take is refused.</summary>
+    public bool IsReserved => _mark.Kind == VoiceMarkKind.Reserved;
+
+    /// <summary>True when the voice lies outside the active fallback row's gender rule.</summary>
+    public bool IsOutOfScope => _mark.Kind == VoiceMarkKind.OutOfScope;
+
+    /// <summary>True when the name reads struck because the voice cannot be picked.</summary>
+    public bool IsStruck => _mark.IsStruck;
+
+    /// <summary>True when the row reads on disabled ink because it is not this role's business.</summary>
+    public bool IsDimmed => _mark.IsDimmed;
+
+    /// <summary>The one middle-slot mark, "in use" or "in use · holder", or empty when there is none.</summary>
+    public string MarkText => _mark.Text;
+
+    public bool HasMark => MarkText.Length > 0;
+
+    /// <summary>The display name of the holder a held or reserved voice names, or empty.</summary>
+    public string HolderText => _mark.Holder ?? "";
+
+    /// <summary>The mark's user-visible reason, or null when the mark carries none.</summary>
+    public string? MarkReason => _mark.Reason;
+
+    /// <summary>Restates the row's one mark; a role change reaches the fixed row through this.</summary>
+    public void SetMark(VoiceMark mark)
     {
-        get => _filterNoteText;
-        set
-        {
-            if (_filterNoteText == value) return;
-            _filterNoteText = value;
-            RaiseChanged(nameof(FilterNoteText));
-            RaiseChanged(nameof(DetailText));
-        }
+        if (_mark == mark) return;
+        _mark = mark;
+        RaiseChanged(nameof(Mark));
+        RaiseChanged(nameof(MarkKind));
+        RaiseChanged(nameof(IsReserved));
+        RaiseChanged(nameof(IsOutOfScope));
+        RaiseChanged(nameof(IsStruck));
+        RaiseChanged(nameof(IsDimmed));
+        RaiseChanged(nameof(MarkText));
+        RaiseChanged(nameof(HasMark));
+        RaiseChanged(nameof(HolderText));
+        RaiseChanged(nameof(MarkReason));
+        RaiseChanged(nameof(DetailText));
+        RefreshAccessibleName();
     }
 
     /// <summary>
@@ -116,17 +150,24 @@ internal sealed class CastingRowViewModel(
     }
 
     /// <summary>
-    /// The row's second line: the accent, then the reason it cannot be used when one exists,
-    /// otherwise a failed preview, then the reason the name filter kept it. Two lines carry the
-    /// audible facts the name alone never shows.
+    /// The row's tooltip and help text: the accent, then the mark's reason, otherwise the
+    /// catalog's own problem, then a failed preview. The full refusal reason lives here once
+    /// per row instead of being repeated as every row's visible text.
     /// </summary>
-    public string DetailText => ProblemText.Length > 0
-        ? $"{AccentLabel} — {ProblemText}"
-        : PreviewFailureText.Length > 0
-            ? $"{AccentLabel} — {PreviewFailureText}"
-            : FilterNoteText.Length > 0
-                ? $"{AccentLabel} — {FilterNoteText}"
-                : AccentLabel;
+    public string DetailText
+    {
+        get
+        {
+            List<string> parts = [AccentLabel];
+            if (MarkReason is { Length: > 0 } reason)
+                parts.Add(reason);
+            else if (ProblemText.Length > 0)
+                parts.Add(ProblemText);
+            if (PreviewFailureText.Length > 0)
+                parts.Add(PreviewFailureText);
+            return string.Join(" — ", parts);
+        }
+    }
 
     /// <summary>
     /// Whether the assignment target may take this voice: the catalog still carries it, the
@@ -147,39 +188,6 @@ internal sealed class CastingRowViewModel(
     }
 
     /// <summary>
-    /// True when any other role holds this voice, whatever the provenance of that hold; the row
-    /// reads crossed out and selecting it moves the voice.
-    /// </summary>
-    public bool IsHeldByOther
-    {
-        get => _isHeldByOther;
-        set
-        {
-            if (_isHeldByOther == value) return;
-            _isHeldByOther = value;
-            RaiseChanged(nameof(IsHeldByOther));
-            RefreshAccessibleName();
-        }
-    }
-
-    /// <summary>
-    /// The display name of the other role that holds this voice, or empty when no other role
-    /// holds it. The screen sets it with <see cref="IsHeldByOther"/>, so a spoken row names the
-    /// holder that the strike-through only draws.
-    /// </summary>
-    public string HeldByText
-    {
-        get => _heldByText;
-        set
-        {
-            if (_heldByText == value) return;
-            _heldByText = value;
-            RaiseChanged(nameof(HeldByText));
-            RefreshAccessibleName();
-        }
-    }
-
-    /// <summary>
     /// The row's one spoken name: the voice and its accent, who holds it, whether it is the
     /// active role's choice, and why it cannot be taken. Assistive technology reads the state
     /// that the strike-through and the bold choice mark only draw.
@@ -189,13 +197,13 @@ internal sealed class CastingRowViewModel(
     private string BuildAccessibleName()
     {
         List<string> parts = [DisplayName, AccentLabel];
-        if (_heldByText.Length > 0)
-            parts.Add($"held by {_heldByText}");
+        if (MarkKind == VoiceMarkKind.Held && HolderText.Length > 0)
+            parts.Add($"held by {HolderText}");
         if (IsCurrentChoice)
             parts.Add("current choice");
-        if (RefusalReason is { Length: > 0 } refusal)
-            parts.Add(refusal);
-        if (ProblemText.Length > 0)
+        if (MarkReason is { Length: > 0 } reason)
+            parts.Add(reason);
+        if (ProblemText.Length > 0 && ProblemText != MarkReason)
             parts.Add(ProblemText);
         if (PreviewFailureText.Length > 0)
             parts.Add(PreviewFailureText);
@@ -212,13 +220,6 @@ internal sealed class CastingRowViewModel(
     }
 
     /// <summary>
-    /// The one line's trailing text: the accent, or the shared answer's refusal reason when there
-    /// is one. The reason replaces the accent instead of following it, so a refused row states why
-    /// in words and no state is carried by colour alone.
-    /// </summary>
-    public string TrailingText => RefusalReason is { Length: > 0 } refusal ? refusal : AccentLabel;
-
-    /// <summary>
     /// The shared assignability answer's user-visible reason this voice may not go to the active
     /// role, or null when it may. The row holds no policy of its own: the value is the same answer
     /// the assignment guard throws. A null reason alone does not make the row selectable, because
@@ -232,7 +233,6 @@ internal sealed class CastingRowViewModel(
             if (_refusalReason == value) return;
             _refusalReason = value;
             RaiseChanged(nameof(RefusalReason));
-            RaiseChanged(nameof(TrailingText));
             RefreshAccessibleName();
         }
     }

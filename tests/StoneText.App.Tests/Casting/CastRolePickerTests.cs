@@ -178,7 +178,9 @@ public sealed partial class CastRolePickerTests
         casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.UnknownSpeaker);
         CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
         // Held by an ordinary role: marked in use in text, still selectable, and still previewable.
-        Assert.True(aria.IsHeldByOther);
+        Assert.Equal(VoiceMarkKind.Held, aria.MarkKind);
+        Assert.Equal("in use · Narrator", aria.MarkText);
+        Assert.False(aria.IsStruck);
         Assert.Null(aria.RefusalReason);
         Assert.True(aria.IsSelectable);
         Assert.True(aria.PlayCommand.CanExecute(null));
@@ -195,7 +197,8 @@ public sealed partial class CastRolePickerTests
 
         casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.Narrator);
         CastingRowViewModel nowHeldByOther = Row(casting, "en-US-AriaNeural");
-        Assert.True(nowHeldByOther.IsHeldByOther);
+        Assert.Equal(VoiceMarkKind.Held, nowHeldByOther.MarkKind);
+        Assert.Equal("in use · Unknown speaker", nowHeldByOther.MarkText);
         Assert.True(nowHeldByOther.IsSelectable);
         Assert.True(nowHeldByOther.PlayCommand.CanExecute(null));
     }
@@ -245,7 +248,7 @@ public sealed partial class CastRolePickerTests
     }
 
     [Fact]
-    public async Task Narrowing_the_filter_keeps_an_out_of_filter_saved_choice_selected_and_counting()
+    public async Task Narrowing_the_accent_filter_hides_an_out_of_filter_choice_and_the_title_names_it()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-narrow-filter");
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
@@ -259,13 +262,15 @@ public sealed partial class CastRolePickerTests
 
         casting.IsOtherAccentsEnabled = false;
 
-        // The out-of-filter choice stays visible, selected, available, and counted toward
-        // readiness; the filter governs the offered rows only.
-        CastingRowViewModel natasha = Row(casting, "en-AU-NatashaNeural");
-        Assert.Same(natasha, casting.SelectedRow);
-        Assert.True(natasha.IsCurrentChoice);
-        Assert.True(natasha.IsAvailable);
+        // The filter governs the offer alone: the row is gone, the cast keeps its assignment and
+        // its readiness, and the title names the voice the picker no longer shows.
+        Assert.DoesNotContain(casting.Rows, row => row.VoiceId == "en-AU-NatashaNeural");
+        Assert.Null(casting.SelectedRow);
+        Assert.Equal(
+            new VoiceReference("edge", "en-AU-NatashaNeural"),
+            workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice);
         Assert.DoesNotContain(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => problem.Role.Kind == CastRoleKind.Narrator);
+        Assert.Contains("· holds Natasha", casting.PickerTitle, StringComparison.Ordinal);
         Assert.DoesNotContain(casting.Rows, row => row.VoiceId == "de-DE-KatjaNeural");
     }
 

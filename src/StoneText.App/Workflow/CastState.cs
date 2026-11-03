@@ -193,6 +193,42 @@ public sealed record CatalogRead(
 internal sealed record VoiceRefusal(string Reason, string? ParameterName);
 
 /// <summary>
+/// The one state a picker row shows for the selected role: eligible, held by another role,
+/// reserved for a fallback row, outside a fallback role's scope, or unusable because the catalog
+/// no longer carries it. The mark is a display fact about a fixed row, never a reason to remove
+/// the row, and it says nothing about the row's own preview.
+/// </summary>
+internal enum VoiceMarkKind
+{
+    Eligible,
+    Held,
+    Reserved,
+    OutOfScope,
+    Unavailable,
+}
+
+/// <summary>
+/// One picker row's mark for the selected role: the kind, the holder a held or reserved voice
+/// names, and the user-visible reason the mark carries. A strike means the voice cannot be
+/// picked; the dimmed state means it is not this role's business.
+/// </summary>
+internal sealed record VoiceMark(VoiceMarkKind Kind, string? Holder, string? Reason)
+{
+    internal static VoiceMark Eligible { get; } = new(VoiceMarkKind.Eligible, null, null);
+
+    internal bool IsStruck => Kind is VoiceMarkKind.Reserved or VoiceMarkKind.Unavailable;
+
+    internal bool IsDimmed => Kind == VoiceMarkKind.OutOfScope;
+
+    internal string Text => Kind switch
+    {
+        VoiceMarkKind.Held => Holder is { Length: > 0 } holder ? $"in use · {holder}" : "in use",
+        VoiceMarkKind.Reserved => "in use",
+        _ => "",
+    };
+}
+
+/// <summary>
 /// The one voice-assignability decision the cast shares: whether a voice may go to a role, and
 /// the user-visible reason when it may not. The assignment guard refuses with this answer, and
 /// the casting picker marks a row selectable by the same answer, so a row can never look
@@ -253,6 +289,55 @@ internal static class VoiceAssignability
         }
         return null;
     }
+
+    /// <summary>
+    /// The one mark the picker shows for this voice and role: unavailable before reserved,
+    /// reserved before out-of-scope, out-of-scope before held, and eligible otherwise. The role
+    /// decision comes from <see cref="Refusal"/>, so a row can never be struck for one reason and
+    /// selectable for another; a catalog record's own availability is added here as the display
+    /// fact it is. The holder name is the role a taken voice reads in use against.
+    /// </summary>
+    internal static VoiceMark Mark(
+        CastRole forRole,
+        VoiceReference voice,
+        CastSnapshot snapshot,
+        TtsProviderRegistry providers)
+    {
+        VoiceRefusal? refusal = Refusal(forRole, voice, snapshot, providers);
+        if (snapshot.StateOf(forRole) is null || providers.Description(voice.Provider) is { Available: false })
+            return new VoiceMark(VoiceMarkKind.Unavailable, null, refusal?.Reason);
+        VoiceCatalogRecord? record = snapshot.Catalog?.Records
+            .FirstOrDefault(candidate => candidate.Reference == voice);
+        if (record is not { Available: true })
+        {
+            return new VoiceMark(
+                VoiceMarkKind.Unavailable,
+                null,
+                record?.ProblemReason ?? "The voice is no longer in the service catalog.");
+        }
+        if (FallbackOwnerOf(snapshot.RoleStates, voice, forRole) is { } fallbackOwner)
+            return new VoiceMark(VoiceMarkKind.Reserved, fallbackOwner.DisplayName, refusal?.Reason);
+        if (IsFallbackRole(forRole) && !IsFallbackVoice(forRole.Kind, voice, snapshot.Catalog, providers))
+            return new VoiceMark(VoiceMarkKind.OutOfScope, null, refusal?.Reason);
+        if (snapshot.HeldByOther(voice, forRole))
+        {
+            string? holder = snapshot.RoleStates.FirstOrDefault(state =>
+                state.Role.RoleKey != forRole.RoleKey && state.Assignment?.Voice == voice)?.Role.DisplayName;
+            return new VoiceMark(VoiceMarkKind.Held, holder, null);
+        }
+        return VoiceMark.Eligible;
+    }
+
+    /// <summary>
+    /// The role-wide rule a fallback row states once above the columns, or empty for every other
+    /// role. It is one line, never repeated on the rows it refuses.
+    /// </summary>
+    internal static string ScopeText(CastRole? role) => role?.Kind switch
+    {
+        CastRoleKind.FallbackFemale => "Only a female fallback voice can be picked.",
+        CastRoleKind.FallbackMale => "Only a male fallback voice can be picked.",
+        _ => "",
+    };
 
     /// <summary>
     /// The fallback role other than the given one that holds the voice, or null when none does.

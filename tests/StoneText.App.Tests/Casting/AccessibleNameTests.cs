@@ -98,17 +98,20 @@ public sealed class AccessibleNameTests
         casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.Character, "3");
 
         CastingRowViewModel held = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
-        // The reserved voice keeps its row, previews, and reports its holder; only the take is refused.
+        // The reserved voice keeps its row, previews, and carries the reservation reason; only
+        // the take is refused.
         Assert.Contains(held, casting.Rows);
-        Assert.True(held.IsHeldByOther);
-        Assert.Equal("Fallback female", held.HeldByText);
+        Assert.Equal(VoiceMarkKind.Reserved, held.MarkKind);
+        Assert.Equal("in use", held.MarkText);
+        Assert.Equal("Fallback female", held.HolderText);
+        Assert.True(held.IsReserved);
+        Assert.True(held.IsStruck);
         Assert.False(held.IsSelectable);
-        Assert.Contains("held by Fallback female", held.AccessibleName, StringComparison.Ordinal);
-        Assert.Contains("held by ", held.AccessibleName, StringComparison.Ordinal);
+        Assert.Contains("reserved for the Fallback female role", held.AccessibleName, StringComparison.Ordinal);
 
         CastingRowViewModel unheld = Row(casting, Aria.VoiceId);
-        Assert.Equal("", unheld.HeldByText);
-        Assert.DoesNotContain("held by", unheld.AccessibleName, StringComparison.Ordinal);
+        Assert.Equal("", unheld.HolderText);
+        Assert.DoesNotContain("reserved for", unheld.AccessibleName, StringComparison.Ordinal);
     }
 
     [Fact]

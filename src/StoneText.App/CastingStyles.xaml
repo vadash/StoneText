@@ -174,17 +174,15 @@
         </Setter>
     </Style>
 
-    <!-- One voice row: the Label carries the row's UIA identity and its keep-in-view hooks, one
-         line below it holds the select control and the Play control side by side. The border under
-         the Label carries the current choice: the accent fill, the 2-pixel accent-line edge, and an
-         on-accent bold name, dropping to the inert fill while the picker has no keyboard focus.
-         Both rest values live in the Border's Style, never as attributes on the Border, because a
-         local value beats a style or trigger setter and would swallow the selection. The edge width
-         is local and constant, so selecting a row never shifts the column. -->
+    <!-- One voice row: the Label carries the row's UIA identity, one line holds the select
+         control and the Play control side by side, and every mark is restated in place when the
+         selected role changes. The border under the Label carries the current choice: the accent
+         fill, the 2-pixel accent-line edge, and an on-accent bold name. Both rest values live in
+         the Border's Style, never as attributes on the Border, because a local value beats a
+         style or trigger setter and would swallow the selection. The edge width is local and
+         constant, so selecting a row never shifts the column. -->
     <DataTemplate x:Key="VoicePickerRow">
         <Label Padding="0"
-               Loaded="OnVoicePickerRowLoaded" Unloaded="OnVoicePickerRowUnloaded"
-               DataContextChanged="OnVoicePickerRowDataContextChanged"
                ToolTip="{Binding DetailText}"
                HorizontalContentAlignment="Stretch"
                AutomationProperties.AutomationId="{Binding RowAutomationId}"
@@ -193,13 +191,13 @@
             <Label.Style>
                 <Style TargetType="Label">
                     <Style.Triggers>
-                        <!-- An unavailable voice takes no mouse or keyboard interaction; Play is
-                             disabled by its own command with it. A row the shared answer refuses
-                             stays interactive: it stays visible and previewable, and only its
-                             select control is disabled, so the refusal is a visible state. -->
+                        <!-- An unavailable voice keeps its row and its tooltip reachable but takes
+                             no keyboard focus; Play is disabled by its own command with it. A row
+                             the shared answer refuses stays interactive: it stays visible and
+                             previewable, and only its select control is disabled, so the refusal
+                             is a visible state. -->
                         <DataTrigger Binding="{Binding IsAvailable}" Value="False">
                             <Setter Property="Focusable" Value="False" />
-                            <Setter Property="IsHitTestVisible" Value="False" />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
@@ -259,21 +257,31 @@
                                                 <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
                                                 <Setter Property="Foreground" Value="{DynamicResource ThemeErrorBrush}" />
                                             </DataTrigger>
+                                            <!-- A struck mark means the voice cannot be picked: a
+                                                 fallback reservation or an unusable catalog record.
+                                                 The strike alone states it, with no extra colour. -->
+                                            <DataTrigger Binding="{Binding IsStruck}" Value="True">
+                                                <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
+                                            </DataTrigger>
+                                            <!-- Out of a fallback role's scope reads on disabled ink:
+                                                 the row is not this role's business, not a failure. -->
+                                            <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                                                <Setter Property="Foreground" Value="{DynamicResource ThemeDisabledTextBrush}" />
+                                            </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
                                 </TextBlock.Style>
                             </TextBlock>
-                            <!-- A voice another role holds stays listed, previewable, and marked:
-                                 the tag states the hold in text, never a strike, so the row keeps
-                                 reading like an ordinary voice and the spoken name names the
-                                 holder. -->
-                            <TextBlock Grid.Column="1" Text="in use" Margin="6,0,0,0" FontSize="11"
+                            <!-- A held voice reads in use with its holder; a reservation reads in
+                                 use under the strike. The mark is one short tag, never a sentence,
+                                 so a role-wide refusal is stated once above the columns. -->
+                            <TextBlock Grid.Column="1" Text="{Binding MarkText}" Margin="6,0,0,0" FontSize="11"
                                        TextWrapping="NoWrap" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource ThemeFaintTextBrush}"
-                                       Visibility="{Binding IsHeldByOther, Converter={StaticResource BoolToVisibility}}" />
-                            <!-- The accent, right-aligned in muted ink; a refusal reason replaces it
-                                 so the row never carries a state by colour alone. -->
-                            <TextBlock Grid.Column="2" Text="{Binding TrailingText}" Margin="6,0,0,0"
+                                       Foreground="{DynamicResource ThemeSecondaryTextBrush}"
+                                       Visibility="{Binding HasMark, Converter={StaticResource BoolToVisibility}}" />
+                            <!-- The accent is always the row's trailing text; a refusal reason lives
+                                 in the tooltip and under the picker, never on every row. -->
+                            <TextBlock Grid.Column="2" Text="{Binding AccentLabel}" Margin="6,0,0,0"
                                        TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                        FontSize="11" VerticalAlignment="Center"
                                        Foreground="{DynamicResource ThemeSecondaryTextBrush}" />

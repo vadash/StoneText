@@ -14,7 +14,7 @@ namespace StoneText.App.Tests.Casting;
 /// order, each split into a female section above a male section, with an unavailable provider's
 /// column disabled in place; no-book audition rows without a role; and the name filter, which
 /// matches case-insensitively on the display name or the accent label, persists across role
-/// selection, and keeps the active role's own choice and every held voice visible with a reason.
+/// selection, and narrows the offer alone so a hidden assignment stands and the title names it.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class CastingPickerDensityTests
@@ -180,7 +180,8 @@ public sealed class CastingPickerDensityTests
         Assert.Equal("audition-female", row.VoiceId);
         Assert.False(row.IsSelectable);
         Assert.False(row.IsCurrentChoice);
-        Assert.False(row.IsHeldByOther);
+        Assert.Equal(VoiceMarkKind.Eligible, row.MarkKind);
+        Assert.Equal("", row.MarkText);
         Assert.True(row.PlayCommand.CanExecute(null));
 
         // The preview needs no book: the audition synthesized and the player opened the entry.
@@ -240,11 +241,11 @@ public sealed class CastingPickerDensityTests
 
         Assert.Equal("alpha", casting.NameFilter);
         Assert.Equal(["alpha-voice"], casting.Rows.Select(row => row.VoiceId).ToArray());
-        Assert.Equal($"Assign a voice — {target.DisplayName}", casting.PickerTitle);
+        Assert.Equal($"Assign a voice — {target.DisplayName} · no voice", casting.PickerTitle);
     }
 
     [Fact]
-    public async Task The_name_filter_keeps_the_selected_roles_own_choice_with_its_reason()
+    public async Task The_name_filter_hides_the_selected_roles_own_choice_and_the_title_names_it()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-density-kept-own-choice");
         var providers = new TtsProviderRegistry(ThreeVoiceProvider());
@@ -258,17 +259,19 @@ public sealed class CastingPickerDensityTests
 
         casting.NameFilter = "beta";
 
-        CastingRowViewModel kept = Row(casting, "alpha-voice");
-        Assert.Contains(kept, casting.Rows);
-        Assert.False(kept.IsHeldByOther);
-        Assert.Equal("Kept because it is the selected role's voice.", kept.FilterNoteText);
-        Assert.Equal("US accent — Kept because it is the selected role's voice.", kept.DetailText);
+        // The filter narrows the offer alone: the current voice is gone from the table, its
+        // assignment stands, and the title names what the table no longer shows.
+        Assert.DoesNotContain(casting.Rows, row => row.VoiceId == "alpha-voice");
+        Assert.Equal(
+            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, "alpha-voice"),
+            workflow.ReadSnapshot().Cast.StateOf(casting.RoleRows[0].Role)?.Assignment!.Voice);
+        Assert.Contains("· holds Alpha", casting.PickerTitle, StringComparison.Ordinal);
         Assert.Contains(Row(casting, "beta-voice"), casting.Rows);
         Assert.DoesNotContain(casting.Rows, row => row.VoiceId == "gamma-voice");
     }
 
     [Fact]
-    public async Task The_name_filter_keeps_a_held_voice_and_names_its_holder()
+    public async Task The_name_filter_hides_a_held_voice_without_touching_its_holder()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-density-kept-held-voice");
         var providers = new TtsProviderRegistry(ThreeVoiceProvider());
@@ -285,17 +288,12 @@ public sealed class CastingPickerDensityTests
         Retarget(casting, CastRoleKind.UnknownSpeaker);
         casting.NameFilter = "beta";
 
-        CastingRowViewModel held = Row(casting, "alpha-voice");
-        Assert.True(held.IsHeldByOther);
-        Assert.Equal(
-            $"Held by {narrator.DisplayName}; kept despite the name filter.",
-            held.FilterNoteText);
-        Assert.Equal(
-            $"US accent — Held by {narrator.DisplayName}; kept despite the name filter.",
-            held.DetailText);
-        // The filter is a display narrowing only: the narrator still holds the voice.
+        Assert.DoesNotContain(casting.Rows, row => row.VoiceId == "alpha-voice");
+        // The filter is a display narrowing only: the narrator still holds the voice, and the
+        // selected role's title says it holds no voice of its own.
         Assert.Equal(
             new VoiceReference(ScriptedProviderDescriptions.WavProviderId, "alpha-voice"),
             workflow.ReadSnapshot().Cast.StateOf(narrator.Role)?.Assignment!.Voice);
+        Assert.Contains("· no voice", casting.PickerTitle, StringComparison.Ordinal);
     }
 }

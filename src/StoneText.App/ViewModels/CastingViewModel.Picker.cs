@@ -38,8 +38,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// <summary>
     /// The picker's name filter, bound TwoWay to the filter box. It matches case-insensitively on
     /// the voice's display name or its accent label, trimmed, and an empty filter matches every
-    /// voice. It narrows the offer only: the active role's own choice and every held voice stay
-    /// visible. It persists until the user clears it, so a new import never rewrites it.
+    /// voice. It narrows the offer alone, so a held or current voice it excludes leaves the table
+    /// while the assignment stands and the title names it. It persists until the user clears it,
+    /// so a new import never rewrites it.
     /// </summary>
     public string NameFilter
     {
@@ -102,19 +103,18 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 _selectedRoleRow =
                     RoleRows.FirstOrDefault(row => row.Kind == kind && row.Role.CharacterId == characterId)
                     ?? RoleRows.FirstOrDefault();
-                PickerTitle = _selectedRoleRow is null ? "" : $"Assign a voice — {_selectedRoleRow.DisplayName}";
             }
             else
             {
                 RoleRows.Clear();
                 _selectedRoleRow = null;
-                PickerTitle = "";
             }
             RebuildPickerColumnsCore(snapshot);
             SyncFromSnapshotCore(snapshot);
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasSelectedRole)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelectedRolePreferenceEditable)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
             // The lock is a computed read: the screen binds IsEditable on the controls, so the
             // rebuild must publish it whenever the conversion state moved. The import facts are
             // computed reads too, and the role prompt follows them.
@@ -374,9 +374,50 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             : snapshot.StateOf(activeRole)?.Assignment;
         foreach (CastingRowViewModel row in Rows)
         {
-            SyncHoldFlags(row, snapshot, activeRole);
+            SyncRowMark(row, snapshot, activeRole);
             row.IsCurrentChoice = activeAssignment is not null && activeAssignment.Voice == row.Reference;
-            row.FilterNoteText = FilterNoteFor(row, snapshot, activeRole);
+        }
+        RefreshPickerTitle(snapshot);
+    }
+
+    /// <summary>
+    /// Names the selected role and its current voice in the picker title, and states a fallback
+    /// role's scope once above the columns. The title is the only place the current voice is
+    /// named when a filter hides its row, so the table itself never moves to find it.
+    /// </summary>
+    private void RefreshPickerTitle(CastSnapshot snapshot)
+    {
+        if (_selectedRoleRow is null)
+        {
+            PickerTitle = "";
+            PickerScopeText = "";
+            return;
+        }
+        CastAssignment? assignment = snapshot.StateOf(_selectedRoleRow.Role)?.Assignment;
+        PickerTitle = assignment is null
+            ? $"Assign a voice — {_selectedRoleRow.DisplayName} · no voice"
+            : $"Assign a voice — {_selectedRoleRow.DisplayName} · holds {CatalogRecordOf(snapshot, assignment.Voice)?.DisplayName ?? assignment.Voice.VoiceId}";
+        PickerScopeText = VoiceAssignability.ScopeText(_selectedRoleRow.Role);
+    }
+
+    private string _pickerScopeText = "";
+
+    /// <summary>
+    /// The muted role-wide line above the columns while a fallback row is selected: the
+    /// gender rule that refuses every other voice, stated once instead of on every row.
+    /// </summary>
+    public string PickerScopeText
+    {
+        get => _pickerScopeText;
+        private set
+        {
+            if (_pickerScopeText == value) return;
+            _pickerScopeText = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PickerScopeText)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasPickerScope)));
         }
     }
+
+    /// <summary>Whether the picker states a role-wide scope line above its columns.</summary>
+    public bool HasPickerScope => _pickerScopeText.Length > 0;
 }

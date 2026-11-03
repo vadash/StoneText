@@ -219,14 +219,12 @@ public sealed class VoicePickerColumnsTests
 
         casting.IsOtherAccentsEnabled = false;
 
-        // The filter only narrows what is offered: the saved choice keeps its column place, stays
-        // selected, and the workflow's assignment is untouched by the filter.
+        // The filter only narrows what is offered: the row is hidden, the workflow's assignment
+        // is untouched, and the title names the voice the expanded filter used to show.
         Assert.DoesNotContain(OfferedRows(casting),
             row => row.VoiceId == "en-AU-NatashaNeural");
-        CastingRowViewModel katja = Row(casting, "de-DE-KatjaNeural");
-        Assert.Contains(katja, casting.PickerColumns[0].Female.Rows);
-        Assert.True(katja.IsCurrentChoice);
-        Assert.Same(katja, casting.SelectedRow);
+        Assert.DoesNotContain(casting.Rows, row => row.VoiceId == "de-DE-KatjaNeural");
+        Assert.Contains("· holds Katja", casting.PickerTitle, StringComparison.Ordinal);
         Assert.Equal(
             new VoiceReference("edge", "de-DE-KatjaNeural"),
             workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice);

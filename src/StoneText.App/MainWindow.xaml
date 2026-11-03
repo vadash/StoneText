@@ -543,6 +543,7 @@
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
                             </Grid.RowDefinitions>
                             <!-- The selected role's editable preference, its source, and the reset.
@@ -576,9 +577,15 @@
                             <TextBlock Grid.Row="1" Text="{Binding Casting.PickerTitle}" FontWeight="SemiBold"
                                        Margin="2,0,2,4"
                                        AutomationProperties.AutomationId="CastingPickerTitle" />
+                            <!-- A fallback row's gender rule is stated once, above the columns,
+                                 never repeated on every row it refuses. -->
+                            <TextBlock Grid.Row="2" Text="{Binding Casting.PickerScopeText}" Style="{StaticResource BodyMuted}"
+                                       Margin="2,0,2,4"
+                                       Visibility="{Binding Casting.HasPickerScope, Converter={StaticResource BoolToVisibility}}"
+                                       AutomationProperties.AutomationId="CastingPickerScope" />
                             <!-- The one shared picker template: three provider columns under one
                                  vertical scroll, with one player and no second window. -->
-                            <ContentControl Grid.Row="2" Content="{Binding Casting}"
+                            <ContentControl Grid.Row="3" Content="{Binding Casting}"
                                             ContentTemplate="{StaticResource VoicePicker}"
                                             HorizontalContentAlignment="Stretch"
                                             VerticalContentAlignment="Stretch" />

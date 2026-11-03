@@ -23,9 +23,10 @@ namespace StoneText.App.ViewModels;
 /// voice from that role, which the workflow performs by moving an automatic holder and leaving a
 /// manual holder visibly unassigned. A voice a fallback row holds is tagged in use and refused,
 /// because the two fallback rows reserve their voices. The picker is the screen's whole assignment
-/// surface: a role selection retargets it, and a voice pick lands on the active role. The filter
-/// governs offered rows only: the role's own choice and every held voice stay visible, and a
-/// choice the catalog dropped or marked unusable stays shown with its reason, never erased. A
+/// surface: a role selection restates each fixed row's one mark without moving the table, and a
+/// voice pick lands on the active role. The filter governs offered rows only, so a choice it
+/// hides leaves the table while the assignment stands and the title names it; an unusable catalog
+/// record stays struck with its reason. A
 /// refresh that fails keeps the catalog the workflow already holds and the picker simply shows it
 /// again, because the cast is judged by what the catalog says about a voice, never by how recently
 /// it said it. Readiness is a status read from the workflow, never a button. Preview plays the
@@ -166,8 +167,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     public ObservableCollection<CastingRowViewModel> Rows { get; } = [];
 
     /// <summary>
-    /// The active role row, bound TwoWay to the role list's native selection: picking a role
-    /// retargets the picker to that role.
+    /// The active role row, bound TwoWay to the role list's native selection. Picking a role
+    /// restates every fixed row's mark and the title in place: the offer is never rebuilt and the
+    /// picker's scroll offset never moves. The selection follows the new role's current voice.
     /// </summary>
     public CastRoleRowViewModel? SelectedRoleRow
     {
@@ -180,9 +182,10 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasSelectedRole)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelectedRolePreferenceEditable)));
-            PickerTitle = value is null ? "" : $"Assign a voice — {value.DisplayName}";
             AssignmentProblemText = "";
-            RebuildPickerColumns();
+            SyncFromWorkflow();
+            _selectedRow = Rows.FirstOrDefault(row => row.IsCurrentChoice);
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRow)));
         }
     }
 
@@ -209,7 +212,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             }
             if (value is not null && !value.IsSelectable)
             {
-                AssignmentProblemText = value.RefusalReason ?? "";
+                AssignmentProblemText = value.RefusalReason ?? value.MarkReason ?? "";
                 RestoreSelection();
                 return;
             }
@@ -267,7 +270,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             return;
         if (!row.IsSelectable)
         {
-            AssignmentProblemText = row.RefusalReason ?? "";
+            AssignmentProblemText = row.RefusalReason ?? row.MarkReason ?? "";
             return;
         }
         if (!TryAssign(_selectedRoleRow.Role, row.Reference))

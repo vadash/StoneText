@@ -14,7 +14,8 @@ namespace StoneText.App.Tests.Casting;
 /// voice into the provider's preview cache folder and only the committed entry is played;
 /// exactly one preview runs at a time, a replaced preview's synthesis is really cancelled and
 /// its late reply neither plays nor commits, and stopping retains the recording; a saved choice
-/// the catalog dropped or marked unusable stays selected, visible, and blocked; a refresh outage
+/// the catalog dropped leaves the table while its title names it, and one the catalog marked
+/// unusable stays struck and blocked; a refresh outage
 /// keeps the catalog the workflow already held, with no freshness verdict to report; rows carry
 /// the gender the view groups on.
 /// </summary>
@@ -186,17 +187,15 @@ public sealed class CastingWorkflowTests
         Assert.Equal([entry], Directory.GetFiles(providerFolder));
     }
 
-    [Theory]
-    [InlineData("en-US-GoneNeural")] // dropped from the service catalog entirely
-    [InlineData("en-GB-SoniaNeural")] // still returned, marked unusable
-    public async Task A_saved_choice_the_catalog_dropped_or_marked_unusable_stays_selected_visible_and_blocked(string voiceId)
+    [Fact]
+    public async Task A_saved_choice_the_catalog_dropped_leaves_the_table_and_the_title_names_it()
     {
-        string caseDirectory = WorkPaths.NewCaseDirectory($"casting-retention-{voiceId}");
+        string caseDirectory = WorkPaths.NewCaseDirectory("casting-retention-dropped");
         var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         // The narrator holds the choice before the picker ever refreshes; assignments are the
-        // workflow's, so retention follows them.
-        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], new VoiceReference("edge", voiceId));
+        // workflow's, so the row leaves the table while the assignment stands.
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], new VoiceReference("edge", "en-US-GoneNeural"));
         var casting = new CastingViewModel(
             workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
 
@@ -204,15 +203,39 @@ public sealed class CastingWorkflowTests
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
 
-        CastingRowViewModel retained = Row(casting, voiceId);
-        // The retained row is the selection, stays visible in the flat rows, and new use of it
-        // is blocked: an unavailable voice's play control is disabled, so the picker never
-        // records a preview for it.
-        Assert.Same(retained, casting.SelectedRow);
-        Assert.False(retained.IsAvailable);
-        Assert.False(string.IsNullOrEmpty(retained.ProblemText));
-        Assert.Contains(retained, casting.Rows);
-        Assert.False(retained.PlayCommand.CanExecute(null));
+        Assert.DoesNotContain(casting.Rows, row => row.VoiceId == "en-US-GoneNeural");
+        Assert.Null(casting.SelectedRow);
+        Assert.Contains("· holds en-US-GoneNeural", casting.PickerTitle, StringComparison.Ordinal);
+        Assert.Equal(
+            new VoiceReference("edge", "en-US-GoneNeural"),
+            workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice);
+    }
+
+    [Fact]
+    public async Task A_saved_choice_marked_unusable_stays_struck_and_blocked_on_its_row()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("casting-retention-unusable");
+        var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"));
+        BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], new VoiceReference("edge", "en-GB-SoniaNeural"));
+        var casting = new CastingViewModel(
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+
+        await casting.RefreshAsync();
+        // The derived warm-up this read starts is stopped, so no pass outlives the test.
+        casting.StopWarmup();
+
+        CastingRowViewModel unusable = Row(casting, "en-GB-SoniaNeural");
+        // The row stays in the fixed table, selected and struck, with its reason in the tooltip;
+        // only its take and its play control are disabled.
+        Assert.Same(unusable, casting.SelectedRow);
+        Assert.Equal(VoiceMarkKind.Unavailable, unusable.MarkKind);
+        Assert.True(unusable.IsStruck);
+        Assert.False(unusable.IsSelectable);
+        Assert.Contains("· holds Sonia", casting.PickerTitle, StringComparison.Ordinal);
+        Assert.False(string.IsNullOrEmpty(unusable.MarkReason));
+        Assert.Contains(unusable.MarkReason!, unusable.DetailText, StringComparison.Ordinal);
+        Assert.False(unusable.PlayCommand.CanExecute(null));
     }
 
     [Fact]

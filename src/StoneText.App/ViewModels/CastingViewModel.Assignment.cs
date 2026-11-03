@@ -21,17 +21,13 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         _providerIds ??= [.. _providers.Descriptions.Select(description => description.ProviderId)];
 
     /// <summary>
-    /// Rebuilds the picker columns from one cast snapshot's catalog and roles. The columns are
-    /// derived from the registry's captured descriptions: one column per provider, in registry
-    /// order, so an unavailable provider keeps its disabled column. Each column carries a female
-    /// section above a male section. The accent selection and the name filter narrow every
-    /// section, while the active role's own choice and every voice another role holds stay
-    /// visible even out of filter. A needed voice the catalog no longer lists stays as a retained
-    /// row with its reason, never erased. The active role's current choice is the selection.
-    /// Without an active role the same catalog rows are offered for audition only: they carry no
-    /// current choice and no hold, and they are never selectable, because a click has no role to
-    /// assign to. The snapshot's roles are matched by identity, so a role the snapshot does not
-    /// hold is simply never rendered.
+    /// Rebuilds the picker's one voice offer from one cast snapshot's catalog: every column's
+    /// female and male sections are the catalog records narrowed by the accent selection and the
+    /// name filter alone, so a role change never changes the rows. Each row then carries the
+    /// selected role's mark, and the role's current choice is the selection. Without an active
+    /// role the same rows are offered for audition only: no mark, no choice, never selectable.
+    /// The snapshot's roles are matched by identity, so a role the snapshot does not hold is
+    /// simply never rendered.
     /// </summary>
     private void RebuildPickerColumns() => RebuildPickerColumns(_workflow.ReadSnapshot().Cast);
 
@@ -65,55 +61,23 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         {
             AccentSelection accentSelection = AccentSelection;
             VoiceReference? ownChoice = activeState?.Assignment?.Voice;
-            var listed = new HashSet<VoiceReference>();
             foreach (VoiceCatalogRecord record in catalog.Records)
             {
                 if (ColumnOf(record.Reference.Provider) is not { } index || !available[index])
                     continue;
-                listed.Add(record.Reference);
+                if (!accentSelection.Allows(record.Accent))
+                    continue;
                 CastingRowViewModel row = CreateRow(record);
-                SyncHoldFlags(row, snapshot, activeRole);
+                if (!NameMatches(row))
+                    continue;
+                SyncRowMark(row, snapshot, activeRole);
                 row.IsCurrentChoice = ownChoice == record.Reference;
-                row.FilterNoteText = FilterNoteFor(row, snapshot, activeRole);
-                // A kept row is the active role's own choice or another role's held voice, so both
-                // filters leave it visible however they are set.
-                bool kept = row.IsCurrentChoice || row.IsHeldByOther;
-                if (!accentSelection.Allows(row.Accent) && !kept)
-                    continue;
-                if (!NameMatches(row) && !kept)
-                    continue;
                 if (record.Gender == VoiceGender.Unknown)
                     unknownGender[index].Add(row);
                 else if (record.Gender == VoiceGender.Male)
                     male[index].Add(row);
                 else
                     female[index].Add(row);
-            }
-            // Voices the catalog dropped keep their place: the active role's own choice and any
-            // other role's held voice stay visible with the reason new use is blocked.
-            if (activeRole is not null)
-            {
-                foreach (CastRoleState holder in snapshot.RoleStates)
-                {
-                    VoiceReference? voice = holder.Assignment?.Voice;
-                    if (voice is null || listed.Contains(voice))
-                        continue;
-                    // A voice whose provider has no column, or whose provider cannot run, is not
-                    // offered at all: the provider's declaration outranks the catalog wording, and
-                    // its reason reaches the user through the catalog notice and cast readiness.
-                    if (ColumnOf(voice.Provider) is not { } index || !available[index])
-                        continue;
-                    bool own = holder.Role.RoleKey == activeRole.RoleKey;
-                    string reason = own
-                        ? "The saved voice is no longer in the service catalog."
-                        : $"{voice.VoiceId} is held by {holder.Role.DisplayName} and is no longer in the service catalog.";
-                    CastingRowViewModel retained = CreateRetainedRow(voice, reason);
-                    retained.IsCurrentChoice = own;
-                    SyncHoldFlags(retained, snapshot, activeRole);
-                    // A retained row carries no catalog gender, so it follows the unknown-gender
-                    // voices of its provider's female section.
-                    unknownGender[index].Add(retained);
-                }
             }
         }
 
@@ -141,24 +105,21 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Mirrors one snapshot's assignability onto a row: the shared answer supplies the refusal
-    /// reason, the hold flag supplies the strike, whatever the holder's provenance, and the
-    /// catalog's availability plus the refusal decide selectability. Without an active role the
-    /// row is audition only, so it holds no state and is never selectable.
+    /// Restates one row's mark and selectability from one snapshot: the shared answer supplies
+    /// the mark kind, the holder, the reason, and the refusal, while the catalog's own
+    /// availability is the row's display fact. Without an active role the row is audition only,
+    /// so it carries no mark and is never selectable.
     /// </summary>
-    private void SyncHoldFlags(CastingRowViewModel row, CastSnapshot snapshot, CastRole? activeRole)
+    private void SyncRowMark(CastingRowViewModel row, CastSnapshot snapshot, CastRole? activeRole)
     {
         if (activeRole is null)
         {
-            row.HeldByText = "";
-            row.IsHeldByOther = false;
+            row.SetMark(VoiceMark.Eligible);
             row.RefusalReason = null;
             row.IsSelectable = false;
             return;
         }
-        bool heldByOther = snapshot.HeldByOther(row.Reference, activeRole);
-        row.HeldByText = heldByOther ? HolderName(snapshot, activeRole, row.Reference) ?? "" : "";
-        row.IsHeldByOther = heldByOther;
+        row.SetMark(VoiceAssignability.Mark(activeRole, row.Reference, snapshot, _providers));
         row.RefusalReason = VoiceAssignability.Refusal(activeRole, row.Reference, snapshot, _providers)?.Reason;
         row.IsSelectable = row.IsAvailable && row.RefusalReason is null;
     }
@@ -174,29 +135,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             || row.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase)
             || row.AccentLabel.Contains(filter, StringComparison.OrdinalIgnoreCase);
     }
-
-    /// <summary>
-    /// The reason a row stayed visible although the name filter excludes it, or empty when it
-    /// matches. The active role's own choice outranks a hold, so a row kept for both reasons
-    /// reports the stronger one.
-    /// </summary>
-    private string FilterNoteFor(CastingRowViewModel row, CastSnapshot snapshot, CastRole? activeRole)
-    {
-        if (NameMatches(row))
-            return "";
-        if (row.IsCurrentChoice)
-            return "Kept because it is the selected role's voice.";
-        if (row.IsHeldByOther
-            && activeRole is not null
-            && HolderName(snapshot, activeRole, row.Reference) is { } holder)
-            return $"Held by {holder}; kept despite the name filter.";
-        return "";
-    }
-
-    private static string? HolderName(CastSnapshot snapshot, CastRole activeRole, VoiceReference voice) =>
-        snapshot.RoleStates
-            .FirstOrDefault(state => state.Role.RoleKey != activeRole.RoleKey && state.Assignment?.Voice == voice)
-            ?.Role.DisplayName;
 
     /// <summary>The provider's column, or null when the registry has no column for its id.</summary>
     private int? ColumnOf(string provider)
@@ -230,22 +168,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         row.IsPlaying = _audition.Playing == row.Reference;
         if (_previewFailures.TryGetValue(record.Reference, out string? failure))
             row.MarkPreviewFailed(failure);
-        return row;
-    }
-
-    private CastingRowViewModel CreateRetainedRow(VoiceReference voice, string reason)
-    {
-        // The row commands reference the row itself; the lambdas run only after assignment.
-        CastingRowViewModel row = null!;
-        row = new CastingRowViewModel(
-            voice, voice.VoiceId, VoiceGender.Unknown, VoiceAccent.Unknown,
-            isAvailable: false, problemReason: reason,
-            play: () => _ = TogglePreviewAsync(row),
-            canPlay: () => row.IsPlaying || (row.IsAvailable && !_audition.IsPreparing(row.Reference)),
-            select: () => AssignToActiveRole(row),
-            canSelect: () => row.IsSelectable && IsEditable);
-        row.IsPreparing = _audition.IsPreparing(row.Reference);
-        row.IsPlaying = _audition.Playing == row.Reference;
         return row;
     }
 

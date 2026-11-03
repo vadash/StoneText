@@ -149,7 +149,7 @@ internal sealed partial class PreviewWarmup(
             pump = _pump;
             cancellation = _cancellation;
         }
-        cancellation?.Cancel();
+        try { cancellation?.Cancel(); } catch (ObjectDisposedException) { }
         if (pump is not null)
         {
             try
