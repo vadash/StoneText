@@ -71,8 +71,8 @@ internal static class AutomaticCasting
                 blocked.Add(new AutoCastBlock(
                     role,
                     HeldVoice(assignments, role),
-                    $"No unused voice for {role.DisplayName}: the accent filter, the {PreferenceName(role.Preference)} casting preference, and the voices already in the cast leave no voice.",
-                    ["Broaden the accent filter.", "Change the casting preference.", "Change a manual voice reservation."]));
+                    $"No unused voice for {role.DisplayName}: the accent selection, the {PreferenceName(role.Preference)} casting preference, and the voices already in the cast leave no voice.",
+                    ["Broaden the accent selection.", "Change the casting preference.", "Change a manual voice reservation."]));
                 continue;
             }
 
@@ -87,7 +87,7 @@ internal static class AutomaticCasting
     /// <summary>
     /// Plans the fallback rows a pass must fill, in cast order. A fallback pool holds the catalog
     /// records whose gender is the row's gender and whose provider declares that its voices may
-    /// serve as fallback voices. The accent filter does not apply, and no ordinary role's voice is
+    /// serve as fallback voices. The accent selection does not apply, and no ordinary role's voice is
     /// excluded, because a reservation is never checked for distinctness against a speaking role.
     /// The second row leaves out the first row's fresh choice whenever that still leaves it a
     /// voice, so the two reservations differ when the pools allow it. A null catalog blocks every

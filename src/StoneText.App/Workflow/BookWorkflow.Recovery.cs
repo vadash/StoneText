@@ -90,7 +90,7 @@ public sealed partial class BookWorkflow
                         : VoiceProvenance.Automatic);
             }
             facts.CastingNotes.Clear();
-            facts.CastingAccents = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);
+            facts.AccentSelection = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);
             facts.CastRound = snapshot.CastRound;
             facts.ConversionSynthesisSettled = false;
             facts.ConversionStatus = IdleStatus() with
@@ -119,7 +119,7 @@ public sealed partial class BookWorkflow
         facts.Assignments.Clear();
         facts.CastingNotes.Clear();
         facts.RestoredCharacters = [];
-        facts.CastingAccents = new AccentSelection(Us: true, Uk: true, Other: false);
+        facts.AccentSelection = new AccentSelection(Us: true, Uk: true, Other: false);
         facts.CastRound = 0;
         facts.ConversionSynthesisSettled = false;
         facts.ConversionStarted = false;

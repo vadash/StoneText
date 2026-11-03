@@ -407,7 +407,7 @@
                         <TextBlock Text="{Binding Casting.CatalogProblemText}" Style="{StaticResource BodyMuted}"
                                    Margin="2,0,2,6"
                                    AutomationProperties.AutomationId="CastingCatalogProblem" />
-                        <!-- The accent filter governs the offered picker rows only; US + UK are the default. -->
+                        <!-- The accent selection governs the offered picker rows only; US + UK are the default. -->
                         <StackPanel Orientation="Horizontal" Margin="2,0,2,6">
                             <CheckBox Content="US accent" Margin="0,0,12,0"
                                       IsChecked="{Binding Casting.IsUsAccentEnabled, Mode=TwoWay}"

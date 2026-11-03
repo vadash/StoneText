@@ -284,7 +284,7 @@ internal sealed class BookFacts
     // participating provider's synthesis section records its own package revision rather than the
     // concatenation the published catalog carries. Guarded by the gate.
     internal readonly Dictionary<string, string> CatalogRevisions = new(StringComparer.Ordinal);
-    internal AccentSelection CastingAccents = new(Us: true, Uk: true, Other: false);
+    internal AccentSelection AccentSelection = new(Us: true, Uk: true, Other: false);
 
     // The cast round the last changing randomize pass recorded. It starts at 0, meaning no pass
     // has run, and it is an input to every plan, so the same round reproduces the same cast while

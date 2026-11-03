@@ -6,7 +6,7 @@ using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
 
-/// <summary>The derived voice picker, its accent filter, and the shared assignability answer.</summary>
+/// <summary>The derived voice picker, its accent selection, and the shared assignability answer.</summary>
 internal sealed partial class CastingViewModel : INotifyPropertyChanged
 {
     private (string Provider, VoiceGender Gender)[]? _columnKeys;
@@ -32,7 +32,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// Rebuilds the picker columns from one cast snapshot's catalog and roles. The columns are
     /// derived from the registry's captured descriptions: one female and one male column per
     /// provider, in registry order, so an unavailable provider keeps its disabled columns. The
-    /// accent filter and the name filter narrow every column, while the active role's own choice
+    /// accent selection and the name filter narrow every column, while the active role's own choice
     /// and every voice another role holds stay visible even out of filter. A needed voice the
     /// catalog no longer lists stays as a retained row with its reason, never erased. The active
     /// role's current choice is the selection. Without an active role the same catalog rows are
@@ -69,7 +69,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         var unknownGender = keys.Select(_ => new List<CastingRowViewModel>()).ToArray();
         if (catalog is not null)
         {
-            AccentSelection accentFilter = AccentFilter;
+            AccentSelection accentSelection = AccentSelection;
             VoiceReference? ownChoice = activeState?.Assignment?.Voice;
             var listed = new HashSet<VoiceReference>();
             foreach (VoiceCatalogRecord record in catalog.Records)
@@ -84,7 +84,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 // A kept row is the active role's own choice or another role's held voice, so both
                 // filters leave it visible however they are set.
                 bool kept = row.IsCurrentChoice || row.IsHeldByOther;
-                if (!accentFilter.Allows(row.Accent) && !kept)
+                if (!accentSelection.Allows(row.Accent) && !kept)
                     continue;
                 if (!NameMatches(row) && !kept)
                     continue;
@@ -209,7 +209,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         return null;
     }
 
-    private AccentSelection AccentFilter =>
+    private AccentSelection AccentSelection =>
         new(_isUsAccentEnabled, _isUkAccentEnabled, _isOtherAccentsEnabled);
 
     private CastingRowViewModel CreateRow(VoiceCatalogRecord record)

@@ -41,7 +41,7 @@ internal sealed class CastingRowViewModel(
     /// <summary>The voice's gender; the column it appears in is the one thing it decides.</summary>
     public VoiceGender Gender { get; } = gender;
 
-    /// <summary>The normalized accent; the picker's accent filter reads this, never names or descriptions.</summary>
+    /// <summary>The normalized accent; the picker's accent selection reads this, never names or descriptions.</summary>
     public VoiceAccent Accent { get; } = accent;
 
     public string DisplayName { get; } = displayName;

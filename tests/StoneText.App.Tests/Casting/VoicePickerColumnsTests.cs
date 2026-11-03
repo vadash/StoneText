@@ -13,7 +13,7 @@ namespace StoneText.App.Tests.Casting;
 /// <summary>
 /// The derived voice picker at the ViewModel seam over the real fixture workers: the columns
 /// follow the registry's available providers in order, female then male, on the provider's ground;
-/// the accent filter narrows every column and never rewrites an assignment; and a third provider's
+/// the accent selection narrows every column and never rewrites an assignment; and a third provider's
 /// voices select and preview like the wired ones.
 /// </summary>
 [Collection("WorkerProcesses")]

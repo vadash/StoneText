@@ -27,7 +27,7 @@ public sealed partial class BookWorkflow
             if (!bundle.Changes)
                 return bundle.Result;
 
-            facts.CastingAccents = accents;
+            facts.AccentSelection = accents;
             Apply(facts, bundle.Speakers);
             Apply(facts, bundle.Fallbacks);
             var filledFallbackKeys = bundle.Fallbacks.Filled

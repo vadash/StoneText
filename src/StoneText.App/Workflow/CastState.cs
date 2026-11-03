@@ -50,8 +50,8 @@ public enum VoiceProvenance
     Automatic,
 }
 
-/// <summary>The accent filter a randomize pass offers voices from: US, UK, and the remaining
-/// unknown-accent bucket. Mirrors the casting screen's filter flags.</summary>
+/// <summary>The accent selection a randomize pass offers voices from: US, UK, and the remaining
+/// unknown-accent bucket. Mirrors the casting screen's three flags.</summary>
 public sealed record AccentSelection(bool Us, bool Uk, bool Other)
 {
     /// <summary>Whether this selection allows a voice of this accent. An accent that is neither

@@ -33,7 +33,7 @@ public sealed partial class AutomaticCastingTests
         CastRoleState abel = Assert.IsType<CastRoleState>(workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "1")));
         Assert.Null(abel.Assignment);
         Assert.Contains("the voices already in the cast leave no voice", abel.Problem, StringComparison.Ordinal);
-        Assert.Contains("Broaden the accent filter.", abel.Problem, StringComparison.Ordinal);
+        Assert.Contains("Broaden the accent selection.", abel.Problem, StringComparison.Ordinal);
         Assert.Contains("Change the casting preference.", abel.Problem, StringComparison.Ordinal);
         Assert.Contains("Change a manual voice reservation.", abel.Problem, StringComparison.Ordinal);
         AssertNoVoiceAppearsTwice(workflow);

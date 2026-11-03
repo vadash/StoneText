@@ -16,7 +16,7 @@ namespace StoneText.App.ViewModels;
 /// voice picker to it, and a picker voice click takes that voice for it. The picker carries one
 /// female and one male column per provider, in registry order, each on the provider's ground,
 /// whether or not the provider can run; an unavailable provider's two columns stay disabled with
-/// its reason. The columns are narrowed by the accent filter (US + UK on by default, unknown
+/// its reason. The columns are narrowed by the accent selection (US + UK on by default, unknown
 /// accents off until broadened) and by the name filter, which matches the display name or the
 /// accent label. Without an import the role list prompts for one and the picker still offers the
 /// catalog for audition. A voice another role holds reads crossed out; selecting it takes the
@@ -267,8 +267,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         SyncFromWorkflow();
     }
 
-    /// <summary>The offered voices' accent filter: US and UK are on by default; the unknown-accent
-    /// bucket (everything en-US/en-GB does not map to) stays off until broadened. The same filter
+    /// <summary>The offered voices' accent selection: US and UK are on by default; the unknown-accent
+    /// bucket (everything en-US/en-GB does not map to) stays off until broadened. The same selection
     /// chooses the next press's voices, so every edit also refreshes the offer the press shows.</summary>
     public bool IsUsAccentEnabled
     {

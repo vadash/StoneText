@@ -222,9 +222,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// A fresh import owns a new conversion whose preview area starts empty and whose cast and
-    /// catalog the workflow already reset; the screen follows: default accent filters, no picker
-    /// rows, and the narrator active again. The name filter is the user's own narrowing and stays
-    /// until they clear it, so an import never rewrites it.
+    /// catalog the workflow already reset; the screen follows: the default accent selection,
+    /// no picker rows, and the narrator active again. The name filter is the user's own
+    /// narrowing and stays until they clear it, so an import never rewrites it.
     /// </summary>
     public void ResetForNewImport()
     {
@@ -282,7 +282,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     private void RunRandomize()
     {
-        _workflow.Randomize(AccentFilter);
+        _workflow.Randomize(AccentSelection);
         SyncFromWorkflow();
     }
 
@@ -348,7 +348,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         ReadinessText = readiness.Complete
             ? "The cast is ready."
             : "Not ready: " + string.Join(", ", readiness.Problems.Select(problem => problem.Role.DisplayName));
-        RandomizeOffer? offer = _workflow.PreviewRandomize(AccentFilter);
+        RandomizeOffer? offer = _workflow.PreviewRandomize(AccentSelection);
         _randomizeOffer = offer;
         RandomizeCountText = offer is null
             ? ""
