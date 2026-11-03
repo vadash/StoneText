@@ -209,6 +209,14 @@ One chapter part encoded by one bundled FFmpeg process. The configured export co
 **Child launch plan**:
 The shape one batch of children is launched with: how many children, which physical core and how many threads each may use, and the CPU priority class and IO priority they start at. It is derived from the processor topology the app reads once at startup and the batch's width — core zero stays free for the UI, and one thread is planned per SMT sibling — never from a live re-read while children run. The low class is already what every TTS and FFmpeg child gets and the BookNLP analysis worker is not planned by it and keeps the normal class; the Phonon provider consumes the pinning half.
 
+**Log file**:
+One day's diagnostic record of the failures the app recorded or died of, kept for seven days in a `logs` folder under the data root. It is a diagnostic, never user data, and nothing in the app reads it back.
+_Avoid_: Trace, dump, history
+
+**Log level**:
+The lowest severity one launch admits into its log file: error, warning, info, or debug. The configuration names it at launch, and the running app never changes it.
+_Avoid_: Verbosity, log mode
+
 ## Not yet in the app
 
 Terms the design already fixes for surfaces the app does not ship yet. They are recorded so the names do not drift, not because the app has them.
