@@ -4,7 +4,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <!-- The one application version: the assembly, the bundle manifest, the window title, and the
          portable bundle's folder name all derive from it. -->
-    <Version>4.4.0</Version>
+    <Version>4.5.0</Version>
     <!-- The commit is not part of the product version: the window title and the portable folder
          name carry the numeric version, never a +<sha> suffix. -->
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
