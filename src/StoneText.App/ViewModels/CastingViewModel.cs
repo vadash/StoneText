@@ -19,9 +19,9 @@ namespace StoneText.App.ViewModels;
 /// reason. The columns are narrowed by the accent selection (US + UK on by default, unknown
 /// accents off until broadened) and by the name filter, which matches the display name or the
 /// accent label. Without an import the role list prompts for one and the picker still offers the
-/// catalog for audition. A voice another role holds reads crossed out; selecting it takes the
+/// catalog for audition. A voice another role holds reads with an in use tag; selecting it takes the
 /// voice from that role, which the workflow performs by moving an automatic holder and leaving a
-/// manual holder visibly unassigned. A voice a fallback row holds is struck through and refused,
+/// manual holder visibly unassigned. A voice a fallback row holds is tagged in use and refused,
 /// because the two fallback rows reserve their voices. The picker is the screen's whole assignment
 /// surface: a role selection retargets it, and a voice pick lands on the active role. The filter
 /// governs offered rows only: the role's own choice and every held voice stay visible, and a

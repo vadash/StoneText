@@ -266,8 +266,11 @@ the group reads as one stack.
 - **Disabled:** the disabled fill and disabled ink, so the value stays readable.
 
 ### Voice Group
-- **Header band:** provider tint (`ThemeEdgeBandBrush` / `ThemeOtherProviderBandBrush`) with the
-  provider name, the gender, and the group's voice count at 12px SemiBold; a 1px divider under it.
+- **Provider band:** provider tint (`ThemeEdgeBandBrush` / `ThemeOtherProviderBandBrush`) with the
+  provider name at 12px SemiBold and a 2px rule in the same tint above it; the provider's reason line
+  sits under the name when it is unavailable. One band per provider column.
+- **Section header:** the gender word and the group's voice count at 11px, on the section ground,
+  with a 1px divider under it.
 - **Ground:** female sections on `ThemeSurfaceBrush`, male sections on `ThemeZebraBrush`.
 - **Rows:** one line each — the name with the accent in muted ink right-aligned beside it, then Play.
   A refusal reason replaces the accent text, so no state is colour-only. The name is its own select

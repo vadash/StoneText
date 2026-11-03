@@ -309,8 +309,8 @@
     </DataTemplate>
 
     <!-- One gender section: the gender word and the section's voice count on the section ground,
-         a hairline under the header, then the rows, and a closing hairline that keeps the six
-         groups reading as bands. The female section stands on the surface step and the male
+         a hairline under the header, then the rows, and a closing hairline that keeps every
+         group reading as a band. The female section stands on the surface step and the male
          section on the zebra step, one neutral ramp apart. Each section owns the rows' key
          handling, so the arrows move within the section the keyboard is in. -->
     <DataTemplate x:Key="VoicePickerSection">
