@@ -97,6 +97,18 @@ _Avoid_: Accent filter, accent toggle
 One of the four numbered work areas the window's rail switches between: Book, Review, Casting, Conversion. The rail also holds the unnumbered Settings screen, which edits the configuration the next launch reads instead of the live book. Not a conversion stage, which is a phase of a running conversion.
 _Avoid_: Stage, page, tab, wizard step
 
+**Selected role**:
+The cast role the casting picker is serving. Exactly one role is selected while the casting screen is open, and the role list draws it as a filled rectangle.
+_Avoid_: Current choice, active role
+
+**Current voice**:
+The voice assignment of the selected role, drawn in the picker as the one selected voice row and changed by choosing another voice. It shows an assignment; it is not one.
+_Avoid_: Current choice, highlighted voice
+
+**Voice group**:
+The voices one provider offers for one gender: one section of the casting picker. The picker shows a provider column per provider, each holding a female voice group above a male one.
+_Avoid_: Column, bucket, accent group
+
 **Settings screen**:
 The unnumbered rail screen that edits the five values the next launch reads: the Edge socket count, the CPU thread budget, the Phonon GPU request count, the OmniVoice GPU request count, and the export concurrency. A save writes the validated configuration and names the restart it needs; the running app keeps the old values until then. The screen never claims a live change. A refused value keeps every edit on screen and leaves the file untouched.
 _Avoid_: Preferences, options, live settings
