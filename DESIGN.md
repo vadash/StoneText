@@ -17,7 +17,7 @@ colors:
   control-border: "#d0d0d0"
   disabled: "#e6e6e6"
   disabled-ink: "#5f5f5f"
-  current-choice-ground: "#eaf4ff"
+  current-choice-ground: "#d3e7fd"
   current-choice-border: "#0f6cbd"
   edge-ground: "#eaf3fb"
   other-provider-ground: "#e9f5ea"
@@ -38,7 +38,7 @@ colors:
   control-border-dark: "#4d4d4d"
   disabled-dark: "#2b2b2b"
   disabled-ink-dark: "#a6a6a6"
-  current-choice-ground-dark: "#14324a"
+  current-choice-ground-dark: "#1a4468"
   current-choice-border-dark: "#4cc2ff"
   edge-ground-dark: "#17303f"
   other-provider-ground-dark: "#173324"
@@ -149,6 +149,7 @@ The system is flat by design. Depth is tonal: a provider column is tinted at res
 - One accent, used for the primary action, the active step, and the current choice.
 - Dark is the startup theme; light is a complete second palette, not a filter.
 - Flat surfaces with 1px dividers, 4–8px corners, and short, direct copy.
+- Selection is a drawn rectangle: a filled ground plus a 2px accent outline that stays for as long as the row is selected, independent of keyboard focus.
 - Provider identity is colour plus name: Edge is blue, other providers are green.
 - Every state that matters is text or a border, never colour alone.
 
@@ -171,10 +172,10 @@ The palette is a Microsoft Fluent blue on near-neutral paper, with a green groun
 - **Control Border** (`#d0d0d0` / `#4d4d4d`): one-pixel outlines.
 - **Disabled Fill** (`#e6e6e6` / `#2b2b2b`), **Disabled Ink** (`#6b6b6b` / `#9a9a9a`): a disabled control still reads.
 - **Divider** (`#c8c8c8` / `#3a3a3a`): rail edge, section rules, card outlines.
-- **Current Choice Ground** (`#eaf4ff` / `#14324a`) and **Current Choice Border** (`#0f6cbd` / `#4cc2ff`): the one voice that belongs to the selected role.
+- **Current Choice Ground** (`#d3e7fd` / `#1a4468`) and **Current Choice Border** (`#0f6cbd` / `#4cc2ff`): the selected role row and the one voice that belongs to that role. The ground is deliberately darker than the provider grounds so the rectangle reads as a selection, not as a provider tint, and secondary text still clears 4.5:1 on it.
 
 ### Named Rules
-**The One Accent Rule.** Workshop Blue marks the primary action, the active step, and the selected voice. It never fills a card, a header, or more than a thin border. Its rarity is what makes the current choice legible.
+**The One Accent Rule.** Workshop Blue marks the primary action, the active step, the selected role, and its current voice. It never fills a card, a header, or more than a thin border. Its rarity is what makes the current choice legible.
 
 **The Provider Ground Rule.** A picker column's ground is a provider fact, not decoration. Edge columns are blue-tinted; every other provider is green-tinted. No column may use the accent as its ground.
 
@@ -203,7 +204,7 @@ The Casting screen is intentionally bounded rather than page-scrolling: a 260px 
 
 ## Elevation & Depth
 
-There are no shadows. A card is a 1px divider on the page ground; a notice is a 6px-radius outline; a failure is a 3px red left rule on a tinted ground. The current choice is the only element that gets a second outline, and it is reserved in both rest and selected state so the row never shifts. This is a flat, tonal system and must stay flat.
+There are no shadows. A card is a 1px divider on the page ground; a notice is a 6px-radius outline; a failure is a 3px red left rule on a tinted ground. The selected role and its current voice are the only elements that get a second outline, and each reserves it in both rest and selected state so the row never shifts. This is a flat, tonal system and must stay flat.
 
 ### Named Rules
 **The Flat-By-Default Rule.** Surfaces are flat at rest. A border, tint, or 2px ring appears only to state a selection, a provider, or a failure.
@@ -235,7 +236,7 @@ Controls and text fields use 4px corners. Notices and rail items use 6px. Empty-
 ### Role Row
 - **Content:** role name and provenance on line one; the assignment and preference chip on line two.
 - **Assignment:** `[F] Phonon-Lena` — the metadata gender tag, the provider's product name, and the catalog display name. The voice id is identity, never display text.
-- **Selection:** the native ListBox selection plus the rail-style accent rule; the row is never given its own checkbox.
+- **Selection:** a filled rectangle — the current-choice ground plus a 2px current-choice border with 4px corners — drawn for the whole time the role is selected, so it survives the click that moves focus into the picker. Keyboard focus brightens the same outline instead of replacing it. Hover is a control-hover wash underneath the selection. The row is never given its own checkbox.
 
 ### Rail
 - **Style:** transparent at rest, 6px corners, 3px left rule, 12px by 8px padding.
@@ -250,6 +251,7 @@ Controls and text fields use 4px corners. Notices and rail items use 6px. Empty-
 - **Do** keep disabled text at the disabled-ink value on the disabled fill.
 - **Do** show a role's voice as `[F] Phonon-Lena`, using the catalog display name and metadata gender.
 - **Do** keep the catalog across an import and across a fresh launch; a voice list describes the providers, not the book.
+- **Do** draw the selected role as a filled, 2px-outlined rectangle that stays visible while the picker holds focus.
 - **Do** highlight the selected role's picker cell with the current-choice ground and border, and scroll it into view.
 
 ### Don't:

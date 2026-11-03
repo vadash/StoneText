@@ -23,7 +23,7 @@
     <SolidColorBrush x:Key="ThemeControlBorderBrush" Color="#FFD0D0D0" />
     <SolidColorBrush x:Key="ThemeDisabledBrush" Color="#FFE6E6E6" />
     <SolidColorBrush x:Key="ThemeDisabledTextBrush" Color="#FF5F5F5F" />
-    <SolidColorBrush x:Key="ThemeCurrentChoiceGroundBrush" Color="#FFEAF4FF" />
+    <SolidColorBrush x:Key="ThemeCurrentChoiceGroundBrush" Color="#FFD3E7FD" />
     <SolidColorBrush x:Key="ThemeCurrentChoiceBorderBrush" Color="#FF0F6CBD" />
     <SolidColorBrush x:Key="ThemeErrorBrush" Color="#FFC42B1C" />
     <SolidColorBrush x:Key="ThemeErrorGroundBrush" Color="#FFFDF3F2" />

@@ -73,7 +73,7 @@
       "refersTo": "picker-row-current",
       "description": "The selected role's own voice: tinted ground, 2px accent border, bold name.",
       "html": "<div class=\"ds-voice-current\"><button class=\"ds-voice-play\">Play</button><div><strong>Ava</strong><small>US accent</small></div></div>",
-      "css": ".ds-voice-current { display: flex; gap: 6px; align-items: flex-start; background: #eaf4ff; border: 2px solid #0f6cbd; border-radius: 4px; padding: 4px 3px; } .ds-voice-current strong { font: 600 13px 'Segoe UI', sans-serif; color: #1b1b1b; } .ds-voice-current small { display: block; color: #5a5a5a; font: 400 11px 'Segoe UI', sans-serif; } .ds-voice-play { background: #ffffff; color: #1b1b1b; border: 1px solid #d0d0d0; border-radius: 4px; padding: 2px 8px; font: 400 11px 'Segoe UI', sans-serif; }"
+      "css": ".ds-voice-current { display: flex; gap: 6px; align-items: flex-start; background: #d3e7fd; border: 2px solid #0f6cbd; border-radius: 4px; padding: 4px 3px; } .ds-voice-current strong { font: 600 13px 'Segoe UI', sans-serif; color: #1b1b1b; } .ds-voice-current small { display: block; color: #5a5a5a; font: 400 11px 'Segoe UI', sans-serif; } .ds-voice-play { background: #ffffff; color: #1b1b1b; border: 1px solid #d0d0d0; border-radius: 4px; padding: 2px 8px; font: 400 11px 'Segoe UI', sans-serif; }"
     },
     {
       "name": "Empty State Card",
@@ -91,11 +91,12 @@
       "One accent, used for the primary action, the active step, and the current choice.",
       "Dark is the startup theme; light is a complete second palette, not a filter.",
       "Flat surfaces with 1px dividers, 4–8px corners, and short, direct copy.",
+      "Selection is a drawn rectangle: a filled ground plus a 2px accent outline that stays for as long as the row is selected, independent of keyboard focus.",
       "Provider identity is colour plus name: Edge is blue, other providers are green.",
       "Every state that matters is text or a border, never colour alone."
     ],
     "rules": [
-      { "name": "The One Accent Rule", "body": "Workshop Blue marks the primary action, the active step, and the selected voice. It never fills a card, a header, or more than a thin border. Its rarity is what makes the current choice legible.", "section": "colors" },
+      { "name": "The One Accent Rule", "body": "Workshop Blue marks the primary action, the active step, the selected role, and its current voice. It never fills a card, a header, or more than a thin border. Its rarity is what makes the current choice legible.", "section": "colors" },
       { "name": "The Provider Ground Rule", "body": "A picker column's ground is a provider fact, not decoration. Edge columns are blue-tinted; every other provider is green-tinted. No column may use the accent as its ground.", "section": "colors" },
       { "name": "The No Display Face Rule", "body": "A second typeface is never introduced for product UI. Personality lives in spacing, borders, and copy.", "section": "typography" },
       { "name": "The Flat-By-Default Rule", "body": "Surfaces are flat at rest. A border, tint, or 2px ring appears only to state a selection, a provider, or a failure.", "section": "elevation" }
@@ -106,6 +107,7 @@
       "Do keep disabled text at the disabled-ink value on the disabled fill.",
       "Do show a role's voice as [F] Phonon-Lena, using the catalog display name and metadata gender.",
       "Do keep the catalog across an import and across a fresh launch; a voice list describes the providers, not the book.",
+      "Do draw the selected role as a filled, 2px-outlined rectangle that stays visible while the picker holds focus.",
       "Do highlight the selected role's picker cell with the current-choice ground and border, and scroll it into view."
     ],
     "donts": [

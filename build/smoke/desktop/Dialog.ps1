@@ -53,7 +53,7 @@ function Invoke-OkButton {
     return $true
 }
 
-# The window's own title carries the shipped version ("StoneText 4.3.0"), and the process also
+# The window's own title carries the shipped version ("StoneText 4.2.1"), and the process also
 # owns unrelated top-level windows on its desktop (the UAC input-indicator overlays sit under the
 # same pid), so the main window is the process's one top-level window whose name starts with the
 # product name and whose control type is a window.

@@ -33,8 +33,11 @@
     </Style>
 
     <!-- The role list's item chrome: the same plain row, with its content stretched so a wrapped
-         role line uses the column's whole width. The border is always 2 pixels wide with a
-         transparent brush, so showing focus never moves the row. -->
+         role line uses the column's whole width. The selected role is drawn as a filled rectangle
+         with a 2-pixel accent outline, because selection must stay legible after focus moves to the
+         picker: the row keeps the outline for as long as it is selected, and keyboard focus only
+         brightens the same outline. The outline is reserved at every state, so selecting a row
+         never moves the stack. -->
     <Style x:Key="RoleListBoxItem" TargetType="ListBoxItem" BasedOn="{StaticResource PlainListBoxItem}">
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <!-- The item a screen reader lands on carries the row's spoken name, not only its child Label. -->
@@ -42,14 +45,26 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
-                    <Border x:Name="RoleRowFocusRing" BorderThickness="2" BorderBrush="Transparent">
+                    <Border x:Name="RoleRowChrome" BorderThickness="2" BorderBrush="Transparent"
+                            Background="Transparent" CornerRadius="4">
                         <ContentPresenter />
                     </Border>
                     <ControlTemplate.Triggers>
+                        <!-- Hover precedes selection so the tint never hides the selected row. -->
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="RoleRowChrome" Property="Background"
+                                    Value="{DynamicResource ThemeControlHoverBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsSelected" Value="True">
+                            <Setter TargetName="RoleRowChrome" Property="Background"
+                                    Value="{DynamicResource ThemeCurrentChoiceGroundBrush}" />
+                            <Setter TargetName="RoleRowChrome" Property="BorderBrush"
+                                    Value="{DynamicResource ThemeCurrentChoiceBorderBrush}" />
+                        </Trigger>
                         <!-- Focus within rather than IsFocused, because the item keeps focus
                              while the keyboard moves over the row's own children. -->
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
-                            <Setter TargetName="RoleRowFocusRing" Property="BorderBrush"
+                            <Setter TargetName="RoleRowChrome" Property="BorderBrush"
                                     Value="{DynamicResource ThemeFocusRingBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
