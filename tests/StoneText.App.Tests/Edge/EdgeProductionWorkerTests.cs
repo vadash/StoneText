@@ -83,6 +83,61 @@ public sealed class EdgeProductionWorkerTests
         Assert.False(File.Exists(destination + ".part"));
     }
 
+    [Fact]
+    public void Production_worker_normalizes_script_subtag_voice_names_for_edge_tts()
+    {
+        (string python, string worker, _) = EdgeRuntimeFixture.EnsureStaged();
+        string scripts = Path.GetDirectoryName(worker)!;
+        // The probe imports the staged production module and lets the vendored package
+        // construct a request for each mapped name; Communicate validates the voice without
+        // contacting the service, so the proof needs no network.
+        const string probe = """
+            import json, sys
+            sys.path.insert(0, sys.argv[1])
+            import edge_tts
+            import worker
+            names = [
+                "iu-Cans-CA-SiqiniqNeural",
+                "iu-Cans-CA-TaqqiqNeural",
+                "iu-Latn-CA-SiqiniqNeural",
+                "iu-Latn-CA-TaqqiqNeural",
+            ]
+            mapped = {name: worker.normalize_voice_name(name) for name in names}
+            accepted = {}
+            for name, full in mapped.items():
+                try:
+                    edge_tts.Communicate("probe", full)
+                    accepted[name] = True
+                except Exception:
+                    accepted[name] = False
+            print(json.dumps({
+                "siqiniq": mapped["iu-Cans-CA-SiqiniqNeural"],
+                "accepted": accepted,
+                "unchanged": worker.normalize_voice_name("en-US-AriaNeural"),
+            }))
+            """;
+        string caseDirectory = WorkPaths.NewCaseDirectory("edge-voice-normalize");
+        string probeFile = Path.Combine(caseDirectory, "probe.py");
+        File.WriteAllText(probeFile, probe, new UTF8Encoding(false));
+
+        (string stdout, int exitCode) = RunCaptured(python, $"-I -X utf8 \"{probeFile}\" \"{scripts}\"", caseDirectory);
+
+        Assert.Equal(0, exitCode);
+        var probeInfo = JsonSerializer.Deserialize<JsonElement>(stdout.Trim());
+        Assert.Equal(
+            "Microsoft Server Speech Text to Speech Voice (iu-Cans-CA, SiqiniqNeural)",
+            probeInfo.GetProperty("siqiniq").GetString());
+        foreach (string name in new[]
+        {
+            "iu-Cans-CA-SiqiniqNeural",
+            "iu-Cans-CA-TaqqiqNeural",
+            "iu-Latn-CA-SiqiniqNeural",
+            "iu-Latn-CA-TaqqiqNeural",
+        })
+            Assert.True(probeInfo.GetProperty("accepted").GetProperty(name).GetBoolean(), $"{name} must be accepted by edge-tts");
+        Assert.Equal("en-US-AriaNeural", probeInfo.GetProperty("unchanged").GetString());
+    }
+
     private static (string StdOut, int ExitCode) RunCaptured(string executable, string arguments, string workingDirectory)
     {
         using var job = JobObject.CreateKillOnClose();

@@ -15,6 +15,7 @@ import asyncio
 import json
 import os
 import queue
+import re
 import sys
 import tempfile
 import threading
@@ -28,6 +29,9 @@ from protocol import ProtocolError, ProtocolStream, parse_request, redirect_stdo
 # characters. The client rejects over-limit text already; the worker repeats the check as the
 # trust boundary.
 MAX_TEXT_CHARS = 2000
+
+# Short voice names carrying a four-letter script subtag, such as iu-Cans-CA-SiqiniqNeural.
+SHORT_VOICE_NAME_WITH_SCRIPT = re.compile(r"^([a-z]{2,3})-([A-Za-z]{4})-([A-Z]{2})-(.+Neural)$")
 
 
 class OperationFailure(Exception):
@@ -177,6 +181,27 @@ def discard_quietly(path):
         pass
 
 
+def normalize_voice_name(voice):
+    """Returns the full Microsoft voice name for a short name with a script subtag.
+
+    edge-tts 7.3.1 converts a short voice name to the full form with a regex that admits
+    only a two-letter region subtag, so iu-Cans-CA-SiqiniqNeural fails as an invalid voice
+    before any request leaves the machine (ADR-0028). The worker performs the conversion for
+    script-subtag names itself. Every other name, including a name already in the full form,
+    passes through unchanged, so the package keeps handling the names it already accepts.
+    """
+    match = SHORT_VOICE_NAME_WITH_SCRIPT.match(voice)
+    if match is None:
+        return voice
+    language, script, region, name = match.groups()
+    return "Microsoft Server Speech Text to Speech Voice (%s-%s-%s, %s)" % (
+        language,
+        script,
+        region,
+        name,
+    )
+
+
 async def run_catalog(correlation_id, protocol_stream):
     import edge_tts
 
@@ -216,7 +241,7 @@ async def run_synthesize(request, correlation_id, protocol_stream):
         raise OperationFailure("local_output", "could not open the output file: %s" % error) from None
     try:
         try:
-            communicate = edge_tts.Communicate(text, voice)
+            communicate = edge_tts.Communicate(text, normalize_voice_name(voice))
             # The async stream is the real cancellation path: task.cancel() interrupts the
             # websocket read here. asyncio.CancelledError is not an Exception subclass, so it
             # passes this handler untouched. The sync save()/run() wrappers leave an
