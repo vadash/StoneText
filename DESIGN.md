@@ -272,8 +272,10 @@ the group reads as one stack.
   with a 1px divider under it.
 - **Ground:** female sections on `ThemeSurfaceBrush`, male sections on `ThemeZebraBrush`.
 - **Rows:** one line each — the name with the accent in muted ink right-aligned beside it, then Play.
-  A refusal reason replaces the accent text, so no state is colour-only. The name is its own select
-  control beside Play, so a refused voice disables only the name and Play stays live.
+  The row set is the same for every role; a role change restates each row's mark and moves nothing.
+  A role-wide rule is stated once, above the columns, never repeated on every row it refuses, and a
+  refused row's own reason is stated once, under the picker, on the click that asks for it. The name
+  is its own select control beside Play, so a refused voice disables only the name and Play stays live.
 - **Selected voice:** the accent fill, white bold text, and a 2px accent-line edge inside the row.
   The fill and the edge stay for as long as the row is the current voice, whether or not the picker
   holds focus.
@@ -304,7 +306,7 @@ the group reads as one stack.
 - **Do** keep disabled text at the disabled-ink value on the disabled fill.
 - **Do** show a role's voice as `[F] Edge-Ava`, using the catalog display name and metadata gender.
 - **Do** draw the selected role and its current voice with the same rectangle.
-- **Do** scroll the current voice into view when the selected role changes.
+- **Do** keep the picker's scroll position across a role change; the picker title names the role's current voice, so the table never moves to find it.
 - **Do** keep the catalog across an import and across a fresh launch.
 
 ### Don't:

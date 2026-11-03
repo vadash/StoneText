@@ -102,15 +102,27 @@ The cast role the casting picker is serving. Exactly one role is selected while 
 _Avoid_: Current choice, active role
 
 **Current voice**:
-The voice assignment of the selected role, drawn in the picker as the one selected voice row and changed by choosing another voice. It shows an assignment; it is not one.
+The voice assignment of the selected role, drawn in the picker as the one selected voice row and changed by choosing another voice. The picker's title names it, so the user can find it while a filter hides it. It shows an assignment; it is not one.
 _Avoid_: Current choice, highlighted voice
+
+**Voice offer**:
+The catalog rows the casting picker shows, narrowed by the accent selection and the name filter alone. Every role is served by the same offer, so a role change restates the rows' marks and never reorders, hides, or re-scrolls them.
+_Avoid_: Voice list, voice table, filtered rows
+
+**Voice mark**:
+The one state a picker row shows for the selected role: eligible, held by another role, reserved, refused for that role, or unavailable. It is a mark on a fixed row, never a reason to remove the row.
+_Avoid_: Row state, badge, highlight
+
+**Held voice**:
+A catalog voice that some role's voice assignment names. Another role may take it: a manual holder becomes unassigned and an automatic holder is moved to another voice. Its row reads in use and names the holder.
+_Avoid_: Taken voice, duplicate voice
 
 **Voice group**:
 The voices one provider offers for one gender: one section of the casting picker. The picker shows a provider column per provider, each holding a female voice group above a male one.
 _Avoid_: Column, bucket, accent group
 
 **Settings screen**:
-The unnumbered rail screen that edits the five values the next launch reads: the Edge socket count, the CPU thread budget, the Phonon GPU request count, the OmniVoice GPU request count, and the export concurrency. A save writes the validated configuration and names the restart it needs; the running app keeps the old values until then. The screen never claims a live change. A refused value keeps every edit on screen and leaves the file untouched.
+The unnumbered rail screen that edits the five values the next launch reads: the Edge socket count, the CPU thread budget, the Phonon GPU request count, the OmniVoice GPU request count, and the export concurrency. Each field writes the validated configuration when it commits — lost focus, Enter, or at once for the CPU automatic toggle — so no save action exists and leaving the screen loses no edit. It names the restart the written values need, because the running app keeps the old values until then, and it never claims a live change. A refused value keeps its text on screen while the file keeps the last value that passed.
 _Avoid_: Preferences, options, live settings
 
 **Theme mode**:
@@ -129,7 +141,7 @@ The male, female, or unrestricted preference that a character's BookNLP referent
 _Avoid_: Gender classifier
 
 **Reserved voice**:
-A voice chosen by the user for the narrator, the unknown speaker, or a character. It is unavailable for assignment to another role, whether that assignment is manual or by automatic casting.
+A voice a fallback row holds. The fallback path depends on it, so no other role may take it, whether by a user's choice or by automatic casting, and its row reads in use and is struck.
 
 **Cast readiness**:
 The check that every speaking role of the book project holds a voice assignment that is available in the current voice catalog and distinct from every other role's. A cast containing a role whose provider declares that a cast using it requires fallback voices also needs both fallback rows filled, because a failure in that cast must fall back to one of them; a cast whose providers declare no such requirement needs neither. The two fallback rows are exempt from the distinctness check, since both may share one fallback voice. An incomplete readiness names the deficient roles. A stale catalog still counts as available: a voice that worked keeps working, and only a voice the catalog no longer carries blocks. A role holding a voice from a provider that declared itself unavailable is not ready, and the role's problem carries that provider's own declared reason.
