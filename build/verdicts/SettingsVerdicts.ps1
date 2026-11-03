@@ -7,8 +7,8 @@
     name to $Failed, and never throws on a missing step.
 #>
 
-# Settings: the screen seeded Edge sockets from config.json (2), the save wrote the edited value
-# (3) to the same file, the status line named the restart, and the app exited cleanly.
+# Settings: the screen seeded Edge sockets from config.json (2), the field commit wrote the edited
+# value (3) to the same file, the status line named the restart, and the app exited cleanly.
 function Invoke-SettingsVerdict {
     param($Evidence, $Failed)
     $steps = $Evidence.steps

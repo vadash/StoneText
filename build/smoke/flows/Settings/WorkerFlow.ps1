@@ -1,7 +1,8 @@
 <#
 .SYNOPSIS
-    Settings worker phase: opens the rail Settings screen, reads the seeded Edge sockets, saves
-    3, reads the restart line, and closes the window through WM_CLOSE.
+    Settings worker phase: opens the rail Settings screen, reads the seeded Edge sockets, edits 3,
+    commits by moving focus off the field, reads the restart line, and closes the window through
+    WM_CLOSE.
 #>
 
 function Read-SettingsValue {
@@ -15,12 +16,12 @@ function Read-SettingsValue {
     }
 }
 
-# The status line carries the save's one sentence; a refusal also lands here, so the wait keeps
+# The status line carries the commit's one sentence; a refusal also lands here, so the wait keeps
 # the last text for the evidence trail instead of throwing on a refusal.
-function Read-SettingsStatusWhenSaved {
+function Read-SettingsStatusWhenCommitted {
     param([IntPtr]$MainHwnd, [int]$Seconds = 20)
     $last = @{ text = '' }
-    $saved = Wait-UiaCondition -Driver $driver -PollMilliseconds 200 -TimeoutSeconds $Seconds -Optional `
+    $committed = Wait-UiaCondition -Driver $driver -PollMilliseconds 200 -TimeoutSeconds $Seconds -Optional `
         -Description 'the Settings status line to name the restart requirement' -Probe {
         $last.text = Read-ElementName $MainHwnd 'SettingsStatus'
         if ($last.text -match 'Restart StoneText') { $last.text } else { $null }
@@ -28,7 +29,7 @@ function Read-SettingsStatusWhenSaved {
         param($value)
         "settings status '$($last.text)'"
     }
-    if ($null -ne $saved) { return [string]$saved }
+    if ($null -ne $committed) { return [string]$committed }
     return [string]$last.text
 }
 
@@ -45,14 +46,17 @@ function Invoke-SettingsWorkerFlow {
     Add-EvidenceStep -Steps $worker.Steps -Step ([ordered]@{ step = 'seeded-edge'; value = $seeded })
 
     $edgeBox = Wait-ElementById $mainHwnd 'SettingsEdgeSockets'
+    $edgeBox.SetFocus()
     Set-UiaValue -Element $edgeBox -Value '3'
     $edited = Read-SettingsValue $mainHwnd 'SettingsEdgeSockets'
     Add-EvidenceStep -Steps $worker.Steps -Step ([ordered]@{
             step = 'edge-edited'; before = $seeded; after = $edited; expected = '3'
         })
 
-    Invoke-ButtonById $mainHwnd 'SettingsSave'
-    $status = Read-SettingsStatusWhenSaved -MainHwnd $mainHwnd
+    # Moving focus the way a user does commits the field; there is no save control to press.
+    $nextField = Wait-ElementById $mainHwnd 'SettingsPhononGpu'
+    $nextField.SetFocus()
+    $status = Read-SettingsStatusWhenCommitted -MainHwnd $mainHwnd
     Add-EvidenceStep -Steps $worker.Steps -Step ([ordered]@{ step = 'restart-note'; text = $status })
 
     Close-AppWindow $window

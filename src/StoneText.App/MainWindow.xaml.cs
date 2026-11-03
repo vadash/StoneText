@@ -277,6 +277,24 @@ public partial class MainWindow : Window
     private void OnReviewListSelectionChanged(object sender, SelectionChangedEventArgs e) =>
         CommandManager.InvalidateRequerySuggested();
 
+    /// <summary>
+    /// A Settings field commits when it loses focus. The text binding updates the view model on each
+    /// keystroke, so the commit here reads the edit the user left behind.
+    /// </summary>
+    private void OnSettingsFieldCommit(object sender, RoutedEventArgs e) => _model.Settings.Commit();
+
+    /// <summary>
+    /// Enter commits the same document as lost focus, so a keyboard user does not have to leave the
+    /// field before the edit reaches the file.
+    /// </summary>
+    private void OnSettingsFieldKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+        _model.Settings.Commit();
+        e.Handled = true;
+    }
+
     private string? PickEpubPath()
     {
         var dialog = new OpenFileDialog

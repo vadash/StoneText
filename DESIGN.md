@@ -254,7 +254,7 @@ the group reads as one stack.
 - **Primary:** the accent fill with on-accent white text; hover and pressed step the same hue down.
   Disabled uses the disabled fill and disabled ink; white text on a pale fill is forbidden.
 - **Secondary:** control fill, ink text, control border; hover and pressed step the control ramp.
-  Every non-primary action — Refresh voices, Randomize, Clear, Settings save —uses this style.
+  Every non-primary action — Refresh voices, Randomize, Clear — uses this style.
 - **Danger:** transparent fill, danger ink and border; hover uses the danger ground.
 - **Focus:** a 2px `ThemeAccentLineBrush` ring outside the border, visible only for keyboard focus.
 

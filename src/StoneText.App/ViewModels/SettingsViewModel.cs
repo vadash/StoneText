@@ -1,6 +1,5 @@
 using System.ComponentModel;
 using System.Globalization;
-using System.Windows.Input;
 using StoneText.App.Bootstrap;
 using StoneText.App.Persistence;
 using StoneText.App.ProcessControl;
@@ -9,20 +8,22 @@ namespace StoneText.App.ViewModels;
 
 /// <summary>
 /// The Settings screen: the five tunable config values edited as text, the automatic CPU budget
-/// resolved through the same launch plan the app uses, and a save that writes the validated
-/// document through <see cref="ConfigStore"/>. The store owns every range rule, so a rejected value
+/// resolved through the same launch plan the app uses, and a commit that writes the validated
+/// document through <see cref="ConfigStore"/>. The view commits on lost focus, on Enter, and at
+/// once when the automatic CPU toggle changes. The store owns every range rule, so a rejected value
 /// surfaces the store's own message; this screen only refuses text that is not a whole number and a
 /// manual CPU budget above the automatic maximum, which the file itself cannot express.
-/// Every refusal keeps the edits and leaves the file untouched. The screen never claims a live
-/// change: a save reports the restart requirement only. A failed save also reaches the window's
-/// bottom line through <see cref="FailureRecorded"/>.
+/// Every refusal keeps the edits and leaves the file untouched. A commit that matches the running
+/// document writes nothing and clears the line, so a mere focus change leaves no trace. The screen
+/// never claims a live change: a write reports the restart requirement only. A failed write also
+/// reaches the window's bottom line through <see cref="FailureRecorded"/>.
 /// </summary>
 internal sealed class SettingsViewModel : INotifyPropertyChanged
 {
     /// <summary>The one success wording: the file is written, the running app still uses the old values.</summary>
     internal const string RestartRequirement = "Saved. Restart StoneText to apply the new values.";
 
-    private readonly AppConfig _config;
+    private AppConfig _config;
     private readonly string _appDirectory;
     private readonly ProcessorTopology _topology;
     private readonly int _automaticThreads;
@@ -51,10 +52,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _phononGpuRequests = Text(config.PhononGpuRequests);
         _omniVoiceGpuRequests = Text(config.OmniVoiceGpuRequests);
         _exportConcurrency = Text(config.ExportConcurrency);
-        SaveCommand = new RelayCommand(Save);
     }
-
-    public ICommand SaveCommand { get; }
 
     public string EdgeSockets
     {
@@ -62,7 +60,10 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         set => Set(ref _edgeSockets, value);
     }
 
-    /// <summary>True while the disk value is automatic; the text then only shows the resolved count.</summary>
+    /// <summary>
+    /// True while the disk value is automatic; the text then only shows the resolved count. The
+    /// toggle commits at once, because it is the one control whose change is already a whole value.
+    /// </summary>
     public bool IsCpuAuto
     {
         get => _isCpuAuto;
@@ -73,6 +74,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             Raise(nameof(IsCpuManual));
             Raise(nameof(CpuPlanThreads));
             Raise(nameof(CpuPlanText));
+            Commit();
         }
     }
 
@@ -127,7 +129,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         set => Set(ref _exportConcurrency, value);
     }
 
-    /// <summary>The one line: a save's restart requirement or a refusal's reason, never both.</summary>
+    /// <summary>The one line: a write's restart requirement or a refusal's reason, never both.</summary>
     public string StatusText
     {
         get => _statusText;
@@ -135,48 +137,23 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Raised with the same message a failed save puts on the Settings line, so the window's
+    /// Raised with the same message a failed write puts on the Settings line, so the window's
     /// bottom line names Settings when the user is looking at another screen.
     /// </summary>
     public event Action<string>? FailureRecorded;
 
-    private void Save()
+    /// <summary>
+    /// Writes the five edited values as one validated document. The view calls this when a field
+    /// loses focus, on Enter, and from the CPU toggle. A draft equal to the running document is not
+    /// written and clears the line, so focus movement alone never touches the file. A refusal keeps
+    /// every edit and leaves the file at the last value that passed.
+    /// </summary>
+    public void Commit()
     {
-        StatusText = "";
-        if (!TryRead(EdgeSockets, "Edge sockets", out int edge))
+        if (!TryBuildDraft(out AppConfig draft))
             return;
-        int cpuThreads;
-        if (_isCpuAuto)
-        {
-            cpuThreads = ChildLaunchPlan.AutomaticThreadBudget;
-        }
-        else if (!TryRead(CpuThreads, "CPU thread budget", out cpuThreads))
-        {
+        if (draft == _config)
             return;
-        }
-
-        if (!TryRead(PhononGpuRequests, "Phonon GPU requests", out int phononGpu)
-            || !TryRead(OmniVoiceGpuRequests, "OmniVoice GPU requests", out int omniVoiceGpu)
-            || !TryRead(ExportConcurrency, "Export concurrency", out int export))
-        {
-            return;
-        }
-
-        if (!_isCpuAuto && cpuThreads > _automaticThreads)
-        {
-            StatusText =
-                $"CPU thread budget must not be more than the automatic maximum of {_automaticThreads} threads. Nothing was saved.";
-            return;
-        }
-
-        AppConfig draft = _config with
-        {
-            EdgeConcurrency = edge,
-            PhononCpuThreads = cpuThreads,
-            PhononGpuRequests = phononGpu,
-            OmniVoiceGpuRequests = omniVoiceGpu,
-            ExportConcurrency = export,
-        };
 
         try
         {
@@ -189,7 +166,49 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             return;
         }
 
+        _config = draft;
         StatusText = RestartRequirement;
+    }
+
+    private bool TryBuildDraft(out AppConfig draft)
+    {
+        draft = _config;
+        StatusText = "";
+        if (!TryRead(EdgeSockets, "Edge sockets", out int edge))
+            return false;
+        int cpuThreads;
+        if (_isCpuAuto)
+        {
+            cpuThreads = ChildLaunchPlan.AutomaticThreadBudget;
+        }
+        else if (!TryRead(CpuThreads, "CPU thread budget", out cpuThreads))
+        {
+            return false;
+        }
+
+        if (!TryRead(PhononGpuRequests, "Phonon GPU requests", out int phononGpu)
+            || !TryRead(OmniVoiceGpuRequests, "OmniVoice GPU requests", out int omniVoiceGpu)
+            || !TryRead(ExportConcurrency, "Export concurrency", out int export))
+        {
+            return false;
+        }
+
+        if (!_isCpuAuto && cpuThreads > _automaticThreads)
+        {
+            StatusText =
+                $"CPU thread budget must not be more than the automatic maximum of {_automaticThreads} threads. Nothing was saved.";
+            return false;
+        }
+
+        draft = _config with
+        {
+            EdgeConcurrency = edge,
+            PhononCpuThreads = cpuThreads,
+            PhononGpuRequests = phononGpu,
+            OmniVoiceGpuRequests = omniVoiceGpu,
+            ExportConcurrency = export,
+        };
+        return true;
     }
 
     private bool TryRead(string text, string label, out int value)

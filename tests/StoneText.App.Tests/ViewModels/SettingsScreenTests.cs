@@ -9,9 +9,9 @@ namespace StoneText.App.Tests.ViewModels;
 
 /// <summary>
 /// The Settings screen at the ViewModel seam: the rail entry, the five rows seeded from the loaded
-/// config, the automatic CPU budget resolved through the same launch plan the app uses, a save
+/// config, the automatic CPU budget resolved through the same launch plan the app uses, a commit
 /// that writes the validated document and names the restart, and every refusal keeping the edits
-/// while the file stays untouched.
+/// while the file stays untouched. A commit with no change writes nothing.
 /// </summary>
 public sealed class SettingsScreenTests
 {
@@ -32,7 +32,7 @@ public sealed class SettingsScreenTests
     private static SettingsViewModel Settings(string directory) =>
         new(Config(directory), directory, TestSettings.Topology);
 
-    /// <summary>Writes the seeded document so a save has the previous bytes to replace or keep.</summary>
+    /// <summary>Writes the seeded document so a commit has the previous bytes to replace or keep.</summary>
     private static SettingsViewModel SavedSettings(string directory)
     {
         ConfigStore.Save(Config(directory), directory);
@@ -116,36 +116,44 @@ public sealed class SettingsScreenTests
     }
 
     [Fact]
-    public void Save_writes_the_file_and_states_the_restart_requirement()
+    public void Commit_writes_all_five_values_and_states_the_restart_requirement()
     {
-        string directory = WorkPaths.NewCaseDirectory("settings-save");
+        string directory = WorkPaths.NewCaseDirectory("settings-commit");
         SettingsViewModel settings = SavedSettings(directory);
         settings.EdgeSockets = "5";
+        settings.IsCpuAuto = false;
+        settings.CpuThreads = "6";
+        settings.PhononGpuRequests = "3";
         settings.OmniVoiceGpuRequests = "1";
+        settings.ExportConcurrency = "5";
 
-        settings.SaveCommand.Execute(null);
+        settings.Commit();
 
-        Assert.Contains("restart", settings.StatusText, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(SettingsViewModel.RestartRequirement, settings.StatusText);
         AppConfig saved = ConfigStore.Load(directory);
         Assert.Equal(5, saved.EdgeConcurrency);
+        Assert.Equal(6, saved.PhononCpuThreads);
+        Assert.Equal(3, saved.PhononGpuRequests);
         Assert.Equal(1, saved.OmniVoiceGpuRequests);
+        Assert.Equal(5, saved.ExportConcurrency);
         Assert.Equal(Config(directory).DataRoot, saved.DataRoot);
         Assert.Equal(Config(directory).PhononDevice, saved.PhononDevice);
         Assert.Equal(48_000, saved.ExportBitrateBps);
         Assert.Equal(7, saved.ExportCompressionLevel);
+        Assert.Equal(LogLevelSetting.Error, saved.LogLevel);
     }
 
     [Fact]
-    public void A_failed_write_keeps_the_file_and_the_edits_and_shows_the_reason()
+    public void A_failed_commit_keeps_the_file_and_the_edits_and_shows_the_reason()
     {
-        string directory = WorkPaths.NewCaseDirectory("settings-save-io");
+        string directory = WorkPaths.NewCaseDirectory("settings-commit-io");
         SettingsViewModel settings = SavedSettings(directory);
         byte[] before = File.ReadAllBytes(ConfigPath(directory));
         settings.EdgeSockets = "5";
 
         using (new FileStream(ConfigPath(directory), FileMode.Open, FileAccess.Read, FileShare.None))
         {
-            settings.SaveCommand.Execute(null);
+            settings.Commit();
 
             Assert.Contains(ConfigPath(directory), settings.StatusText, StringComparison.Ordinal);
             Assert.DoesNotContain("restart", settings.StatusText, StringComparison.OrdinalIgnoreCase);
@@ -156,7 +164,7 @@ public sealed class SettingsScreenTests
     }
 
     [Fact]
-    public void A_failed_save_reaches_the_bottom_status_and_names_the_settings_screen()
+    public void A_failed_commit_reaches_the_bottom_status_and_names_the_settings_screen()
     {
         string directory = WorkPaths.NewCaseDirectory("settings-bottom-status");
         SettingsViewModel settings = SavedSettings(directory);
@@ -171,7 +179,7 @@ public sealed class SettingsScreenTests
 
         using (new FileStream(ConfigPath(directory), FileMode.Open, FileAccess.Read, FileShare.None))
         {
-            settings.SaveCommand.Execute(null);
+            settings.Commit();
 
             Assert.Contains(ConfigPath(directory), settings.StatusText, StringComparison.Ordinal);
             Assert.Contains("Latest failure on Settings:", model.BottomStatusText, StringComparison.Ordinal);
@@ -187,7 +195,7 @@ public sealed class SettingsScreenTests
         byte[] before = File.ReadAllBytes(ConfigPath(directory));
         settings.EdgeSockets = "17";
 
-        settings.SaveCommand.Execute(null);
+        settings.Commit();
 
         Assert.Contains("edge.concurrency must be an integer between 1 and 16", settings.StatusText, StringComparison.Ordinal);
         Assert.Contains(ConfigPath(directory), settings.StatusText, StringComparison.Ordinal);
@@ -196,18 +204,20 @@ public sealed class SettingsScreenTests
     }
 
     [Fact]
-    public void A_manual_cpu_budget_above_the_automatic_maximum_is_refused_by_the_maximum()
+    public void A_manual_cpu_budget_above_the_automatic_maximum_keeps_the_last_value_that_passed()
     {
         string directory = WorkPaths.NewCaseDirectory("settings-cpu-max");
         SettingsViewModel settings = SavedSettings(directory);
-        byte[] before = File.ReadAllBytes(ConfigPath(directory));
         settings.IsCpuAuto = false;
+        Assert.Equal(10, ConfigStore.Load(directory).PhononCpuThreads);
+        byte[] afterToggle = File.ReadAllBytes(ConfigPath(directory));
         settings.CpuThreads = "12";
 
-        settings.SaveCommand.Execute(null);
+        settings.Commit();
 
         Assert.Contains("automatic maximum of 10", settings.StatusText, StringComparison.Ordinal);
-        Assert.Equal(before, File.ReadAllBytes(ConfigPath(directory)));
+        Assert.Equal(afterToggle, File.ReadAllBytes(ConfigPath(directory)));
+        Assert.Equal(10, ConfigStore.Load(directory).PhononCpuThreads);
         Assert.Equal("12", settings.CpuThreads);
     }
 
@@ -219,10 +229,45 @@ public sealed class SettingsScreenTests
         byte[] before = File.ReadAllBytes(ConfigPath(directory));
         settings.PhononGpuRequests = "two";
 
-        settings.SaveCommand.Execute(null);
+        settings.Commit();
 
         Assert.Contains("Phonon GPU requests must be a whole number", settings.StatusText, StringComparison.Ordinal);
         Assert.Equal(before, File.ReadAllBytes(ConfigPath(directory)));
         Assert.Equal("two", settings.PhononGpuRequests);
+    }
+
+    [Fact]
+    public void A_commit_with_no_change_writes_nothing_and_leaves_the_line_empty()
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-unchanged");
+        SettingsViewModel settings = SavedSettings(directory);
+        string path = ConfigPath(directory);
+        File.SetLastWriteTimeUtc(path, new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        DateTime written = File.GetLastWriteTimeUtc(path);
+        byte[] before = File.ReadAllBytes(path);
+
+        settings.Commit();
+
+        Assert.Equal("", settings.StatusText);
+        Assert.Equal(before, File.ReadAllBytes(path));
+        Assert.Equal(written, File.GetLastWriteTimeUtc(path));
+    }
+
+    [Fact]
+    public void A_commit_after_a_saved_change_compares_against_the_running_document()
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-running-document");
+        SettingsViewModel settings = SavedSettings(directory);
+        settings.EdgeSockets = "5";
+        settings.Commit();
+        string path = ConfigPath(directory);
+        DateTime written = File.GetLastWriteTimeUtc(path);
+        byte[] saved = File.ReadAllBytes(path);
+
+        settings.Commit();
+
+        Assert.Equal("", settings.StatusText);
+        Assert.Equal(saved, File.ReadAllBytes(path));
+        Assert.Equal(written, File.GetLastWriteTimeUtc(path));
     }
 }
