@@ -4,7 +4,7 @@ An audiobook app: C# WPF on .NET 10, with pinned CPython workers for BookNLP and
 
 ## Containment
 
-Every agent-created build, test, research, and prototype artifact goes under `.work/`. It is the single build and probe location, git-ignored, and it has three roots: `.work/cache` survives a clear, `.work/scratch` is disposable, and `.work/portable` holds the assembled portable bundle that a clear deletes with the scratch root because one publish rebuilds it.
+Every agent-created build, test, research, and prototype artifact goes under `.work/`. It is the single build and probe location, git-ignored, and it has three roots: `.work/cache` survives a clear, `.work/scratch` is disposable, and `.work/portable` holds the assembled portable bundle — throwaway, deleted with the scratch root on a clear, regenerated rather than edited. Only `build/Invoke-Portable.ps1` rebuilds it, from the release that `-Mode Publish` stages; publishing alone never assembles it.
 
 Every entry point loads `build/BuildHarness.ps1`, which redirects the tool caches, homes, and temp into those roots before any child runs and gives each entry point its own temp directory. Run entry points through it; do not set cache or temp paths by hand, and do not install a global tool, change a global toolchain default, or build outside the repository to work around a missing one. A tool that cannot stay contained is a prerequisite to report, not an exception to make.
 
