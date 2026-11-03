@@ -4,7 +4,7 @@ description: A four-step audiobook workshop for one book at a time.
 colors:
   page-dark: "#141414"
   surface-dark: "#1c1c1c"
-  zebra-dark: "#242424"
+  zebra-dark: "#2c2c2c"
   rail-dark: "#101010"
   ink-dark: "#f2f2f2"
   ink-muted-dark: "#a8a8a8"
@@ -29,7 +29,7 @@ colors:
   danger-ground-dark: "#3a1d1d"
   page-light: "#ffffff"
   surface-light: "#ffffff"
-  zebra-light: "#f2f6fa"
+  zebra-light: "#dfe8f2"
   rail-light: "#f7f7f7"
   ink-light: "#1b1b1b"
   ink-muted-light: "#5a5a5a"
@@ -150,7 +150,7 @@ focus ring). Everything else is a neutral step. A colour that is not in the toke
 |---|---|---|---|
 | `ThemePageBrush` | `#141414` | `#ffffff` | window ground, the work area |
 | `ThemeSurfaceBrush` | `#1c1c1c` | `#ffffff` | cards, empty-state blocks, the female voice group |
-| `ThemeZebraBrush` | `#242424` | `#f2f6fa` | the male voice group ground |
+| `ThemeZebraBrush` | `#2c2c2c` | `#dfe8f2` | the male voice group ground |
 | `ThemeRailBrush` | `#101010` | `#f7f7f7` | the 240px rail |
 | `ThemeTextBrush` | `#f2f2f2` | `#1b1b1b` | primary text |
 | `ThemeSecondaryTextBrush` | `#a8a8a8` | `#5a5a5a` | purpose lines, accents, provenance, counts |
@@ -168,7 +168,6 @@ focus ring). Everything else is a neutral step. A colour that is not in the toke
 | `ThemeDisabledBrush` | `#232323` | `#e6e6e6` | disabled fill |
 | `ThemeDisabledTextBrush` | `#8a8a8a` | `#5f5f5f` | disabled text |
 | `ThemeHoverWashBrush` | `#14ffffff` | `#0d000000` | row hover, drawn under a selection |
-| `ThemeInertSelectionBrush` | `#2e2e2e` | `#eef1f4` | a selected row while its list is inactive |
 | `ThemeEdgeBandBrush` | `#17303f` | `#eaf3fb` | the Edge provider header band |
 | `ThemeOtherProviderBandBrush` | `#173324` | `#e9f5ea` | every other provider's header band |
 | `ThemeErrorBrush` | `#ff99a4` | `#c42b1c` | failure text and icon-free rule |
@@ -177,8 +176,8 @@ focus ring). Everything else is a neutral step. A colour that is not in the toke
 ### Measured pairs
 
 Dark: white on accent `5.14:1`; accent against the page `3.49:1`; ink on surface `14.89:1`; muted on
-surface `7.01:1`; muted on zebra `6.53:1`; accent line against the page `8.94:1`; failure text on the
-page `8.83:1`. Light: white on accent `5.38:1`; ink on zebra `16.16:1`; muted on zebra `6.47:1`.
+surface `7.01:1`; muted on zebra `5.87:1`; accent line against the page `8.94:1`; failure text on the
+page `8.83:1`. Light: white on accent `5.38:1`; ink on zebra `13.91:1`; muted on zebra `5.57:1`.
 Dividers sit at `1.42:1` dark and `1.45:1` light: they separate, they never carry meaning.
 
 ### Named Rules
@@ -276,7 +275,8 @@ the group reads as one stack.
   A refusal reason replaces the accent text, so no state is colour-only. The name is its own select
   control beside Play, so a refused voice disables only the name and Play stays live.
 - **Selected voice:** the accent fill, white bold text, and a 2px accent-line edge inside the row.
-  When the picker loses focus the fill drops to `ThemeInertSelectionBrush` and the edge stays.
+  The fill and the edge stay for as long as the row is the current voice, whether or not the picker
+  holds focus.
 
 ### Role Row
 - **Content:** role name and provenance on line one; the assignment and the casting-preference chip on

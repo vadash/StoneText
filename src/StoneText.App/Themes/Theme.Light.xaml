@@ -5,7 +5,7 @@
          colour literal and every key here matches a row of DESIGN.md's token table. -->
     <SolidColorBrush x:Key="ThemePageBrush" Color="#FFFFFFFF" />
     <SolidColorBrush x:Key="ThemeSurfaceBrush" Color="#FFFFFFFF" />
-    <SolidColorBrush x:Key="ThemeZebraBrush" Color="#FFF2F6FA" />
+    <SolidColorBrush x:Key="ThemeZebraBrush" Color="#FFDFE8F2" />
     <SolidColorBrush x:Key="ThemeRailBrush" Color="#FFF7F7F7" />
     <SolidColorBrush x:Key="ThemeTextBrush" Color="#FF1B1B1B" />
     <SolidColorBrush x:Key="ThemeSecondaryTextBrush" Color="#FF5A5A5A" />
@@ -23,7 +23,6 @@
     <SolidColorBrush x:Key="ThemeDisabledBrush" Color="#FFE6E6E6" />
     <SolidColorBrush x:Key="ThemeDisabledTextBrush" Color="#FF5F5F5F" />
     <SolidColorBrush x:Key="ThemeHoverWashBrush" Color="#0D000000" />
-    <SolidColorBrush x:Key="ThemeInertSelectionBrush" Color="#FFEEF1F4" />
     <SolidColorBrush x:Key="ThemeEdgeBandBrush" Color="#FFEAF3FB" />
     <SolidColorBrush x:Key="ThemeOtherProviderBandBrush" Color="#FFE9F5EA" />
     <SolidColorBrush x:Key="ThemeErrorBrush" Color="#FFC42B1C" />

@@ -214,19 +214,8 @@
                                 <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
                                 <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentLineBrush}" />
                             </DataTrigger>
-                            <!-- The shared picker is the third ItemsControl above a row: the row's
-                                 own section, the column's two sections, and the picker itself. Its
-                                 keyboard focus, not this row's, decides whether the accent fill is
-                                 earned. -->
-                            <MultiDataTrigger>
-                                <MultiDataTrigger.Conditions>
-                                    <Condition Binding="{Binding IsCurrentChoice}" Value="True" />
-                                    <Condition Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource FindAncestor, AncestorType=ItemsControl, AncestorLevel=3}}"
-                                               Value="False" />
-                                </MultiDataTrigger.Conditions>
-                                <Setter Property="Background" Value="{DynamicResource ThemeInertSelectionBrush}" />
-                                <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentLineBrush}" />
-                            </MultiDataTrigger>
+                            <!-- The selection is the role's rectangle, not a focus ornament: it
+                                 holds its fill and edge whether or not the picker has focus. -->
                         </Style.Triggers>
                     </Style>
                 </Border.Style>
@@ -259,16 +248,11 @@
                                             <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
                                                 <Setter Property="FontWeight" Value="Bold" />
                                             </DataTrigger>
-                                            <!-- White only while the accent fill is earned; the inert
-                                                 step leaves the name on the ordinary ink. -->
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding IsCurrentChoice}" Value="True" />
-                                                    <Condition Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource FindAncestor, AncestorType=ItemsControl, AncestorLevel=3}}"
-                                                               Value="True" />
-                                                </MultiDataTrigger.Conditions>
+                                            <!-- The current voice reads on-accent for as long as it
+                                                 is the current voice. -->
+                                            <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
                                                 <Setter Property="Foreground" Value="{DynamicResource ThemeOnAccentBrush}" />
-                                            </MultiDataTrigger>
+                                            </DataTrigger>
                                             <!-- A failed preview strikes the name in the error colour;
                                                  failure wins over selection so red keeps one meaning. -->
                                             <DataTrigger Binding="{Binding HasPreviewFailure}" Value="True">
