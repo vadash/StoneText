@@ -61,6 +61,10 @@
                                     Value="{DynamicResource ThemeAccentBrush}" />
                             <Setter TargetName="RoleRowChrome" Property="BorderBrush"
                                     Value="{DynamicResource ThemeAccentLineBrush}" />
+                            <!-- The role's own text lines inherit this, so the selected row reads
+                                 as one filled rectangle rather than a fill under dark ink. -->
+                            <Setter Property="Foreground"
+                                    Value="{DynamicResource ThemeOnAccentBrush}" />
                         </Trigger>
                         <!-- Focus within rather than IsFocused, because the item keeps focus
                              while the keyboard moves over the row's own children. -->
