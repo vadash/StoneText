@@ -379,7 +379,10 @@ public sealed partial class CastRolePickerTests
 
         Assert.Equal(4, casting.RoleRows.Count);
         Assert.All(workflow.ReadSnapshot().Cast.RoleStates, state => Assert.Null(state.Assignment));
-        Assert.Empty(casting.Rows);
+        // The catalog survives the import, so the picker keeps its rows; only the active choice
+        // and the accent broadening return to their defaults.
+        Assert.NotEmpty(casting.Rows);
+        Assert.All(casting.Rows, row => Assert.False(row.IsCurrentChoice));
         Assert.False(casting.IsOtherAccentsEnabled);
         Assert.Same(casting.RoleRows[0], casting.SelectedRoleRow);
         Assert.False(casting.IsReady);

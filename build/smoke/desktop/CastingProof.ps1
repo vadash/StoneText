@@ -121,12 +121,13 @@ function Invoke-CastingRandomizeProof {
     $narratorPickerTitle = Wait-PickerTitle $MainHwnd 'Narrator'
     Invoke-CastingRowSelect $MainHwnd 'en-US-AriaNeural'
     $narratorState = Get-RoleRowState $MainHwnd $NarratorId
+    $manualAssignment = Get-EdgeAssignmentLabel -VoiceId 'en-US-AriaNeural' -Gender 'F'
     $manualCast = Get-CastingRoleVector $MainHwnd
     $countBeforeManual = Invoke-CastingRandomize $MainHwnd
     $preservedCast = Wait-CastingRoleVector $MainHwnd {
         param($roles)
         $narrator = @($roles | Where-Object { $_.roleId -eq 'CastingRoleRow:narrator' })[0]
-        $narrator.assignment -eq 'en-US-AriaNeural (edge)' -and $narrator.provenance -eq 'yours'
+        $narrator.assignment -eq $manualAssignment -and $narrator.provenance -eq 'yours'
     }
     $movedRoles = @()
     foreach ($role in $preservedCast) {
@@ -142,11 +143,29 @@ function Invoke-CastingRandomizeProof {
             manualProvenance     = [string]$narratorState.provenance
             countBeforePress     = $countBeforeManual
             countAfterPress      = $preservedState.countText
-            keptManualChoice     = ((@($preservedCast | Where-Object { $_.roleId -eq $NarratorId })[0].assignment) -eq 'en-US-AriaNeural (edge)')
+            keptManualChoice     = ((@($preservedCast | Where-Object { $_.roleId -eq $NarratorId })[0].assignment) -eq $manualAssignment)
             manualProvenanceHeld = ((@($preservedCast | Where-Object { $_.roleId -eq $NarratorId })[0].provenance) -eq 'yours')
             otherRolesMoved      = @($movedRoles | Where-Object { $_ -ne $NarratorId })
             roles                = $preservedCast
         })
+}
+
+#
+# Select-UnassignedEdgeVoice
+#
+function Select-UnassignedEdgeVoice {
+    param([IntPtr]$MainHwnd, [string[]]$CatalogIds, $Roles)
+    # The cast's own rendered labels name the voices randomize already took, so a candidate is
+    # free only when no role assignment ends with its display name. The live catalog has no
+    # voice-to-gender map here; the match only needs the persona the picker row shows.
+    $assignedLabels = @($Roles | ForEach-Object { [string]$_.assignment })
+    foreach ($candidate in @($CatalogIds | Where-Object { $_ -match '^en-US-' })) {
+        $displayName = Get-PickerDisplayName $MainHwnd $candidate
+        if ($displayName -and @($assignedLabels | Where-Object { $_ -like "*Edge-$displayName" }).Count -eq 0) {
+            return [pscustomobject]@{ VoiceId = $candidate; DisplayName = $displayName }
+        }
+    }
+    return $null
 }
 
 #
@@ -179,7 +198,8 @@ function Invoke-CastingKeyboardProof {
     Send-WindowKey $MainHwnd -Key 'Space'
     $spaceStopLabels = Watch-CastingRowPlay $MainHwnd $focusedVoiceId { param($state) $null -ne $state -and $state.playName -like 'Play *' } -TimeoutSeconds 30
     Send-WindowKey $MainHwnd -Key 'Enter'
-    $keyboardAssignment = Wait-RoleAssignment $MainHwnd $RoleId "$focusedVoiceId (edge)"
+    $keyboardDisplayName = Get-PickerDisplayName $MainHwnd $focusedVoiceId
+    $keyboardAssignment = Wait-RoleAssignmentLike $MainHwnd $RoleId "*Edge-$keyboardDisplayName"
     Add-EvidenceStep -Steps $Steps -Step (@{
             step                 = 'keyboard'
             activeRole           = $RoleId
@@ -192,6 +212,7 @@ function Invoke-CastingKeyboardProof {
             assignmentAfterEnter = $keyboardAssignment
             fixtureSynthLog      = @(Read-FixtureCatalogLog -Path $keyboardSynthLog)
         })
+    return $focusedVoiceId
 }
 
 #
@@ -256,7 +277,7 @@ function Invoke-CastingPreviewProof {
 # Read-CastingAccessibleProof
 #
 function Read-CastingAccessibleProof {
-    param([IntPtr]$MainHwnd, $Steps, [string]$NarratorId, [string]$RoleId)
+    param([IntPtr]$MainHwnd, $Steps, [string]$NarratorId, [string]$RoleId, [string]$CharacterVoiceId)
     # The accessible names the screen speaks: each role row's name carries its assignment, how
     # that assignment was chosen, and the character's preference with its source; a picker row's
     # name names the role that holds the voice; the window's one live region carries the readiness
@@ -268,12 +289,12 @@ function Read-CastingAccessibleProof {
         $state = Get-RoleRowState $MainHwnd $roleId
         $roleNames += [ordered]@{ roleId = $roleId; accessibleName = [string]$state.accessibleName; provenance = [string]$state.provenance }
     }
-    $characterVoiceRow = Get-CastingRowState $MainHwnd ([string](Get-RoleRowState $MainHwnd $RoleId).assignment -replace '\s+\([^)]+\)$', '')
+    $characterVoiceRow = Get-CastingRowState $MainHwnd $CharacterVoiceId
     $narratorVoiceRow = Get-CastingRowState $MainHwnd 'en-US-AriaNeural'
     Add-EvidenceStep -Steps $Steps -Step (@{
             step             = 'accessible-names'
             roles            = $roleNames
-            holderRow        = @{ voiceId = [string](Get-RoleRowState $MainHwnd $RoleId).assignment; accessibleName = [string]$characterVoiceRow.accessibleName; selectEnabled = [bool]$characterVoiceRow.selectEnabled }
+            holderRow        = @{ voiceId = $CharacterVoiceId; accessibleName = [string]$characterVoiceRow.accessibleName; selectEnabled = [bool]$characterVoiceRow.selectEnabled }
             currentChoiceRow = @{ voiceId = 'en-US-AriaNeural'; accessibleName = [string]$narratorVoiceRow.accessibleName; currentChoice = [bool]$narratorVoiceRow.currentChoice }
             liveRegion       = (Read-LiveRegionName $MainHwnd)
             readiness        = (Read-ReadinessText $MainHwnd)

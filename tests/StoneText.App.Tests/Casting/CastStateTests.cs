@@ -453,9 +453,9 @@ public sealed class CastStateTests
 
         workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "cast-again.epub"));
 
-        // The fresh conversion starts from an empty cast and no catalog, like the analysis state:
-        // the four fixed rows remain and nothing holds a voice.
-        Assert.Null(workflow.ReadSnapshot().Catalog);
+        // The fresh conversion starts from an empty cast, while the voice catalog stays: it
+        // describes the providers, not the book, so the picker keeps its rows across the import.
+        Assert.NotNull(workflow.ReadSnapshot().Catalog);
         Assert.Equal(4, workflow.ReadSnapshot().Cast.Roles.Count);
         Assert.All(workflow.ReadSnapshot().Cast.RoleStates, state => Assert.Null(state.Assignment));
         Assert.All(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => Assert.Equal(CastProblemKind.Unassigned, problem.Kind));

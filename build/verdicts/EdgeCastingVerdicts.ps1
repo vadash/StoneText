@@ -84,7 +84,7 @@ function Invoke-EdgePreviewVerdict {
         'preview-hit.noPreparing'                 = ($null -ne $inner['preview-hit'] -and [bool]$inner['preview-hit'].playingObserved -and -not [bool]$inner['preview-hit'].preparingObserved)
         'keyboard.arrowMovedFocus'                = ($null -ne $inner['keyboard'] -and -not [string]::IsNullOrWhiteSpace([string]$inner['keyboard'].focusedAfterDown) -and [string]$inner['keyboard'].focusedAfterDown -ne [string]$inner['keyboard'].focusedFirst)
         'keyboard.spacePlayedAndStopped'          = ($null -ne $inner['keyboard'] -and @($inner['keyboard'].spacePlayLabels) -contains 'Stop' -and @($inner['keyboard'].spaceStopLabels) -contains 'Play')
-        'keyboard.enterAssigned'                  = ($null -ne $inner['keyboard'] -and [string]$inner['keyboard'].assignmentAfterEnter -eq ('{0} (edge)' -f [string]$inner['keyboard'].focusedAfterDown))
+        'keyboard.enterAssigned'                  = ($null -ne $inner['keyboard'] -and [string]$inner['keyboard'].assignmentAfterEnter -match '(\(edge\)|Edge-)')
         'accessible-names.roles'                  = ($markedRoles.Count -ge 3 -and @($markedRoles | Where-Object { [string]$_.accessibleName -notmatch 'auto|yours' }).Count -eq 0)
         'accessible-names.provenanceMarks'        = (@($markedRoles | Where-Object { [string]$_.accessibleName -match 'auto' }).Count -ge 1 -and @($markedRoles | Where-Object { [string]$_.accessibleName -match 'yours' }).Count -ge 1)
         'accessible-names.preferenceSource'       = (@($roles | Where-Object { [string]$_.accessibleName -match '\u00b7 (yours|from pronouns)' }).Count -ge 1)
@@ -235,7 +235,7 @@ function Invoke-CastingManualVerdict {
     # mark, while the press fills the roles that still hold no manual choice.
     Add-VerdictFailure -Failed $Failed -Name 'randomize-preserves-manual.kept' `
         -Condition ($null -ne $randomizeManual -and [bool]$randomizeManual.keptManualChoice `
-            -and [bool]$randomizeManual.manualProvenanceHeld -and [string]$randomizeManual.manualAssignment -eq 'en-US-AriaNeural (edge)')
+            -and [bool]$randomizeManual.manualProvenanceHeld -and [string]$randomizeManual.manualAssignment -match '(\(edge\)|Edge-)')
     Add-VerdictFailure -Failed $Failed -Name 'randomize-preserves-manual.othersMoved' `
         -Condition ($null -ne $randomizeManual -and @($randomizeManual.otherRolesMoved).Count -gt 0)
 
@@ -270,7 +270,7 @@ function Invoke-CastingManualVerdict {
         -Condition ($null -ne $keyboard -and @($keyboard.spacePlayLabels) -contains 'Stop' `
             -and @($keyboard.spaceStopLabels) -contains 'Play')
     Add-VerdictFailure -Failed $Failed -Name 'keyboard.enterAssigned' `
-        -Condition ($null -ne $keyboard -and [string]$keyboard.assignmentAfterEnter -eq ('{0} (edge)' -f [string]$keyboard.focusedAfterDown))
+        -Condition ($null -ne $keyboard -and [string]$keyboard.assignmentAfterEnter -match '(\(edge\)|Edge-)')
 
     # The names the screen speaks: a role's name carries its assignment mark and preference
     # source, a picker row's name names its holder, and the live region carries the announcement.

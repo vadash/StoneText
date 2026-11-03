@@ -91,7 +91,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                     CastRole role = state.Role;
                     bool isCharacter = role.Kind == CastRoleKind.Character;
                     RoleRows.Add(new CastRoleRowViewModel(
-                        role, state.Assignment, state.Problem,
+                        role, state.Assignment, CatalogRecordOf(snapshot, state.Assignment?.Voice), state.Problem,
                         isCharacter && firstCharacter,
                         (row, preference) => SetPreference(row, preference),
                         ResetPreference,
@@ -316,6 +316,12 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     private void SyncFromWorkflow() => SyncFromSnapshot(_workflow.ReadSnapshot().Cast);
 
+    /// <summary>The catalog row a held voice names, or null when the held catalog no longer lists it.</summary>
+    private static VoiceCatalogRecord? CatalogRecordOf(CastSnapshot snapshot, VoiceReference? voice) =>
+        voice is null
+            ? null
+            : snapshot.Catalog?.Records.FirstOrDefault(record => record.Reference == voice);
+
     /// <summary>
     /// Re-syncs every mirrored value from one cast snapshot, so the rows, the readiness status,
     /// and the picker flags all describe the same state of the book. Rows are matched to roles by
@@ -343,7 +349,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         foreach (CastRoleRowViewModel row in RoleRows)
         {
             CastRoleState? state = snapshot.StateOf(row.Role);
-            row.Sync(state?.Assignment, state?.Problem);
+            row.Sync(state?.Assignment, CatalogRecordOf(snapshot, state?.Assignment?.Voice), state?.Problem);
         }
         IsReady = readiness.Complete;
         ReadinessText = readiness.Complete

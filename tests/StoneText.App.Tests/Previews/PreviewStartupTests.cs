@@ -291,9 +291,9 @@ public sealed class PreviewStartupTests
         string missing = Directory.GetFiles(ProviderFolder(workflow.DataRoot, "edge"))[0];
         File.Delete(missing);
 
-        // The import clears the workflow's catalog, and the next read fails for every provider, so
-        // the newest read returned no catalog at all: nothing is eligible for warm-up, and opening
-        // Casting must not fall back to the providers the earlier read named.
+        // A fresh import keeps the voice catalog, so the next read that fails for every provider
+        // leaves the held catalog in place while naming no succeeded provider: nothing new is
+        // eligible for warm-up, and opening Casting must not fall back to the earlier read.
         workflow.Import(EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
             .Build(caseDirectory, "startup.epub"));
@@ -303,7 +303,7 @@ public sealed class PreviewStartupTests
         casting.NotifyCastingOpened();
         await casting.WaitForWarmupAsync();
 
-        Assert.Null(workflow.ReadSnapshot().Catalog);
+        Assert.NotNull(workflow.ReadSnapshot().Catalog);
         Assert.Equal(2, warm.Requests.Count);
         Assert.False(File.Exists(missing));
 

@@ -187,7 +187,7 @@ public sealed class CastSnapshotRaceTests
             after.Roles.Select(role => (role.Kind, role.CharacterId)).ToArray());
         Assert.All(after.RoleStates, state => Assert.Null(state.Assignment));
         Assert.Equal(0, after.Round);
-        Assert.Null(after.Catalog);
+        Assert.NotNull(after.Catalog);
         // The screen followed the same clear: the completed book left no live import, so the role
         // list shows its import prompt instead of the fixed rows.
         Assert.Empty(model.Casting.RoleRows);

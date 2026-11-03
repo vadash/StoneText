@@ -196,7 +196,7 @@ public sealed class EdgeProvider : ITtsProvider
     private static VoiceCatalogRecord NormalizeVoice(JsonElement voice, string sourceRevision)
     {
         string voiceId = RequiredString(voice, "ShortName");
-        string displayName = OptionalString(voice, "Name") ?? voiceId;
+        string displayName = FriendlyName(voiceId, OptionalString(voice, "Name"));
         // The raw catalog has no separate description field; FriendlyName is display metadata.
         string? description = null;
         VoiceGender gender = OptionalString(voice, "Gender")?.ToLowerInvariant() switch
@@ -224,6 +224,26 @@ public sealed class EdgeProvider : ITtsProvider
             sourceRevision,
             available,
             problemReason);
+    }
+
+    /// <summary>
+    /// The short name a reader compares across columns: the persona alone, for example "Ava",
+    /// never the service's full "Microsoft Server Speech Text to Speech Voice (en-US, AvaNeural)"
+    /// name. The live service's Name field carries the persona after a comma; the fixture and any
+    /// entry without that shape falls back to the ShortName's final segment. The identity stays
+    /// the ShortName, so no reader of this value can mistake it for one.
+    /// </summary>
+    private static string FriendlyName(string voiceId, string? serviceName)
+    {
+        int comma = serviceName?.LastIndexOf(',') ?? -1;
+        string persona = comma >= 0
+            ? serviceName![(comma + 1)..].Trim().TrimEnd(')')
+            : voiceId[(voiceId.LastIndexOf('-') + 1)..];
+        if (persona.EndsWith("MultilingualNeural", StringComparison.Ordinal))
+            persona = persona[..^"MultilingualNeural".Length];
+        else if (persona.EndsWith("Neural", StringComparison.Ordinal))
+            persona = persona[..^"Neural".Length];
+        return persona.Length > 0 ? persona : voiceId;
     }
 
     private static string RequiredString(JsonElement element, string property) =>

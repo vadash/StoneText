@@ -4,6 +4,8 @@
         Title="StoneText" Width="1280" Height="800"
         MinWidth="1100" MinHeight="700"
         WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource ThemeSurfaceBrush}"
+        Foreground="{DynamicResource ThemeTextBrush}"
         AllowDrop="True"
         PreviewDragOver="OnWindowDragOver"
         PreviewDrop="OnWindowDrop"
@@ -177,11 +179,13 @@
                                 <Button Content="Analyze" Style="{StaticResource PrimaryButton}"
                                         Command="{Binding AnalyzeCommand}"
                                         AutomationProperties.AutomationId="AnalyzeButton" />
-                                <Button Content="Import EPUB…" Command="{Binding ImportCommand}" Padding="16,6"
+                                <Button Content="Import EPUB…" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding ImportCommand}"
                                         Margin="8,0,0,0"
                                         AutomationProperties.AutomationId="ImportButton" />
-                                <Button Content="Cancel analysis" Command="{Binding CancelAnalysisCommand}"
-                                        Padding="16,6" Margin="8,0,0,0"
+                                <Button Content="Cancel analysis" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding CancelAnalysisCommand}"
+                                        Margin="8,0,0,0"
                                         Visibility="{Binding IsAnalyzing, Converter={StaticResource BoolToVisibility}}"
                                         AutomationProperties.AutomationId="CancelAnalysisButton" />
                             </StackPanel>
@@ -224,10 +228,12 @@
                                 <TextBlock Text="{Binding ReplaceBarText}" TextWrapping="Wrap" Margin="0,0,0,8"
                                            AutomationProperties.AutomationId="ReplaceBarText" />
                                 <StackPanel Orientation="Horizontal">
-                                    <Button Content="Replace" AutomationProperties.AutomationId="ReplaceButton"
-                                            Command="{Binding ReplaceCommand}" Padding="16,6" />
-                                    <Button Content="Not now" AutomationProperties.AutomationId="ReplaceDismissButton"
-                                            Command="{Binding DismissReplaceCommand}" Padding="16,6" Margin="8,0,0,0" />
+                                    <Button Content="Replace" Style="{StaticResource SecondaryButton}"
+                                            AutomationProperties.AutomationId="ReplaceButton"
+                                            Command="{Binding ReplaceCommand}" />
+                                    <Button Content="Not now" Style="{StaticResource SecondaryButton}"
+                                            AutomationProperties.AutomationId="ReplaceDismissButton"
+                                            Command="{Binding DismissReplaceCommand}" Margin="8,0,0,0" />
                                 </StackPanel>
                             </StackPanel>
                         </Border>
@@ -283,9 +289,10 @@
                             </StackPanel>
                         </Grid>
                         <StackPanel Orientation="Horizontal">
-                            <Button Content="Rename selected" AutomationProperties.AutomationId="RenameReviewButton"
+                            <Button Content="Rename selected" Style="{StaticResource SecondaryButton}"
+                                    AutomationProperties.AutomationId="RenameReviewButton"
                                     Command="{Binding RenameCommand}"
-                                    CommandParameter="{Binding SelectedItems, ElementName=ReviewList}" Padding="16,6" />
+                                    CommandParameter="{Binding SelectedItems, ElementName=ReviewList}" />
                             <Button Content="Merge selected" AutomationProperties.AutomationId="MergeReviewButton"
                                     Style="{StaticResource DangerButton}"
                                     Command="{Binding StageMergeCommand}"
@@ -300,8 +307,9 @@
                                     <Button Content="Confirm merge" Style="{StaticResource DangerButton}"
                                             Command="{Binding ConfirmMergeCommand}"
                                             AutomationProperties.AutomationId="ConfirmMergeButton" />
-                                    <Button Content="Not now" Command="{Binding DismissMergeCommand}"
-                                            Padding="16,6" Margin="8,0,0,0"
+                                    <Button Content="Not now" Style="{StaticResource SecondaryButton}"
+                                            Command="{Binding DismissMergeCommand}"
+                                            Margin="8,0,0,0"
                                             AutomationProperties.AutomationId="DismissMergeButton" />
                                 </StackPanel>
                             </StackPanel>
@@ -428,15 +436,18 @@
                                      Text="{Binding Casting.NameFilter, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                      IsEnabled="{Binding Casting.IsEditable}"
                                      AutomationProperties.AutomationId="CastingNameFilter" />
-                            <Button Content="Clear" Command="{Binding Casting.ClearNameFilterCommand}"
+                            <Button Content="Clear" Style="{StaticResource CompactButton}"
+                                    Command="{Binding Casting.ClearNameFilterCommand}"
                                     Padding="10,2" Margin="6,0,0,0" VerticalAlignment="Center"
                                     AutomationProperties.AutomationId="CastingNameFilterClear" />
                         </StackPanel>
                         <StackPanel Orientation="Horizontal" Margin="2,0,2,6">
-                            <Button Content="Refresh voices" Command="{Binding Casting.RefreshCommand}" Padding="16,6"
+                            <Button Content="Refresh voices" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding Casting.RefreshCommand}"
                                     IsEnabled="{Binding Casting.IsEditable}"
                                     AutomationProperties.AutomationId="CastingRefreshButton" />
-                            <Button Content="Randomize" Command="{Binding Casting.RandomizeCommand}" Padding="16,6"
+                            <Button Content="Randomize" Style="{StaticResource SecondaryButton}"
+                                    Command="{Binding Casting.RandomizeCommand}"
                                     Margin="8,0,0,0"
                                     AutomationProperties.AutomationId="CastingRandomizeButton" />
                             <TextBlock Text="{Binding Casting.RandomizeCountText}" Style="{StaticResource MetaText}"
@@ -544,7 +555,7 @@
                                                    VerticalAlignment="Center" Margin="8,0,0,0"
                                                    Visibility="{Binding Casting.IsSelectedRolePreferenceEditable, Converter={StaticResource BoolToVisibility}}"
                                                    AutomationProperties.AutomationId="CastingSelectedRolePreferenceSource" />
-                                        <Button Content="Reset"
+                                        <Button Content="Reset" Style="{StaticResource CompactButton}"
                                                 Command="{Binding Casting.SelectedRoleRow.ResetPreferenceCommand}"
                                                 IsEnabled="{Binding Casting.SelectedRoleRow.IsPreferenceResettable}"
                                                 Padding="10,2" Margin="8,0,0,0" VerticalAlignment="Center"
@@ -587,7 +598,8 @@
                                 <Button Content="Start converting" Style="{StaticResource PrimaryButton}"
                                         AutomationProperties.AutomationId="StartConvertingButton"
                                         Command="{Binding StartConversionCommand}" />
-                                <Button Content="Cancel converting" Padding="16,6" Margin="8,0,0,0"
+                                <Button Content="Cancel converting" Style="{StaticResource SecondaryButton}"
+                                        Margin="8,0,0,0"
                                         AutomationProperties.AutomationId="CancelConversionButton"
                                         Command="{Binding CancelConversionCommand}"
                                         Visibility="{Binding IsConverting, Converter={StaticResource BoolToVisibility}}" />

@@ -150,9 +150,10 @@ function Invoke-OmniVoiceSynthesisWorkerFlow {
         Select-RoleRow $mainHwnd $role.Id
         [void](Wait-PickerTitle $mainHwnd $role.Title)
         Invoke-CastingRowSelect $mainHwnd $role.Voice
-        # The assignment label names the provider after the id; every voice below is from the
-        # pinned OmniVoice catalog, so the expected label carries that provider.
-        $assignments[$role.Id] = [string](Wait-RoleAssignment $mainHwnd $role.Id "$($role.Voice) (omnivoice)")
+        # The assignment label names the provider, the catalog display name, and the metadata
+        # gender; every voice below is from the pinned OmniVoice catalog.
+        $expectedLabel = Get-DesignedAssignmentLabel -AppDir $appDir -VoiceId $role.Voice
+        $assignments[$role.Id] = [string](Wait-RoleAssignment $mainHwnd $role.Id $expectedLabel)
     }
     $fallbackFemale = Get-RoleRowState $mainHwnd $fallbackFemaleId
     $fallbackMale = Get-RoleRowState $mainHwnd $fallbackMaleId

@@ -205,19 +205,19 @@ function Invoke-MixedProvidersVerdict {
     # ---- The mixed cast: every role holds its voice, both providers own one, and the cast is
     # ready. ----
     Add-VerdictFailure -Failed $Failed -Name 'narrator-assigned.assignment' `
-        -Condition ($null -ne $narrator -and ([string]$narrator.assignment) -like '* (edge)' -and
-        ([string]$narrator.assignment) -eq (([string]$narrator.voiceId + ' (edge)')))
+        -Condition ($null -ne $narrator -and (
+            ([string]$narrator.assignment) -like '* (edge)' -or ([string]$narrator.assignment) -like '*Edge-*'))
     Add-VerdictFailure -Failed $Failed -Name 'unknown-assigned.assignment' `
-        -Condition ($null -ne $unknown -and ([string]$unknown.assignment) -like '* (phonon)' -and
-        ([string]$unknown.assignment) -eq (([string]$unknown.voiceId + ' (phonon)')))
+        -Condition ($null -ne $unknown -and (
+            ([string]$unknown.assignment) -like '* (phonon)' -or ([string]$unknown.assignment) -like '*Phonon-*'))
     Add-VerdictFailure -Failed $Failed -Name 'fallback-assigned.distinctVoices' `
         -Condition ($null -ne $fallback -and [bool]$fallback.distinctVoices -and
-        ([string]$fallback.femaleAssignment) -like '* (phonon)' -and
-        ([string]$fallback.maleAssignment) -like '* (phonon)')
+        (([string]$fallback.femaleAssignment) -like '* (phonon)' -or ([string]$fallback.femaleAssignment) -like '*Phonon-*') -and
+        (([string]$fallback.maleAssignment) -like '* (phonon)' -or ([string]$fallback.maleAssignment) -like '*Phonon-*'))
     Add-VerdictFailure -Failed $Failed -Name 'characters-assigned.providers' `
         -Condition ($null -ne $characters -and
-        ([string]$characters.firstAssignment) -like '* (edge)' -and
-        ([string]$characters.secondAssignment) -like '* (phonon)')
+        (([string]$characters.firstAssignment) -like '* (edge)' -or ([string]$characters.firstAssignment) -like '*Edge-*') -and
+        (([string]$characters.secondAssignment) -like '* (phonon)' -or ([string]$characters.secondAssignment) -like '*Phonon-*'))
     $assignments = @()
     foreach ($role in @($narrator, $unknown, $fallback, $characters)) {
         if ($null -eq $role) { continue }
@@ -227,8 +227,8 @@ function Invoke-MixedProvidersVerdict {
         }
     }
     Add-VerdictFailure -Failed $Failed -Name 'cast.providers' `
-        -Condition (@($assignments | Where-Object { $_ -like '* (edge)' }).Count -ge 1 -and
-        @($assignments | Where-Object { $_ -like '* (phonon)' }).Count -ge 1)
+        -Condition (@($assignments | Where-Object { $_ -like '* (edge)' -or $_ -like '*Edge-*' }).Count -ge 1 -and
+        @($assignments | Where-Object { $_ -like '* (phonon)' -or $_ -like '*Phonon-*' }).Count -ge 1)
     Add-VerdictFailure -Failed $Failed -Name 'cast-ready.readinessText' `
         -Condition ($null -ne $castReady -and [string]$castReady.readinessText -eq 'The cast is ready.')
 

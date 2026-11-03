@@ -68,7 +68,7 @@ public sealed class AccessibleNameTests
         casting.SelectedRoleRow = narrator;
         casting.SelectedRow = Row(casting, Aria.VoiceId);
 
-        Assert.Equal("Narrator, en-US-AriaNeural (edge), yours", narrator.AccessibleName);
+        Assert.Equal("Narrator, [F] Edge-Aria, yours", narrator.AccessibleName);
     }
 
     [Fact]
@@ -148,7 +148,10 @@ public sealed class AccessibleNameTests
 
         raised.Clear();
         CastAssignment? assignment = workflow.ReadSnapshot().Cast.StateOf(narrator.Role)?.Assignment;
-        narrator.Sync(assignment, narrator.ProblemText);
+        narrator.Sync(
+            assignment,
+            workflow.ReadSnapshot().Catalog?.Records.FirstOrDefault(record => record.Reference == assignment?.Voice),
+            narrator.ProblemText);
 
         Assert.DoesNotContain(nameof(CastRoleRowViewModel.AccessibleName), raised);
     }

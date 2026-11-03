@@ -131,7 +131,7 @@ function Invoke-EdgePreviewWorkerFlow {
     Invoke-ButtonById $mainHwnd 'CastingRefreshButton' -Seconds 60
     Add-EvidenceStep -Steps $steps -Step (@{
             step = 'catalog-refresh-clicked'; surface = 'CastingRefreshButton'
-            reason = 'a fresh import clears the held catalog, so the screen re-reads the live service for this book'
+            reason = 'the screen re-reads the live service for this book after the import'
         })
     $narratorId = 'CastingRoleRow:narrator'
     $unknownId = 'CastingRoleRow:unknown-speaker'
@@ -189,14 +189,14 @@ print(json.dumps({"sourceRevision": "edge-tts %s" % importlib.metadata.version("
             step = 'randomize-auto'; countBeforePress = $countBeforePress; countAfterPress = [string]$autoState.countText
             blockedText = [string]$autoState.blockedText; autoRoles = $autoRoles.Count; roles = $autoCast
         })
-    # A cast exists: the narrator takes a distinct US voice by hand, read from the live rows.
-    $assignedBefore = @($autoCast | ForEach-Object { ([string]$_.assignment) -replace '\s+\([^)]+\)$', '' })
-    $manualVoiceId = @($catalogIds | Where-Object { $_ -match '^en-US-' -and $assignedBefore -notcontains $_ })[0]
-    if (-not $manualVoiceId) { throw 'the live catalog offered no unassigned en-US row for the narrator.' }
+    # A cast exists: the narrator takes an unassigned US voice by hand, read from the live rows.
+    $manual = Select-UnassignedEdgeVoice -MainHwnd $mainHwnd -CatalogIds $catalogIds -Roles $autoCast
+    if ($null -eq $manual) { throw 'the live catalog offered no unassigned en-US row for the narrator.' }
+    $manualVoiceId = [string]$manual.VoiceId
     Select-RoleRow $mainHwnd $narratorId
     $narratorPickerTitle = Wait-PickerTitle $mainHwnd 'Narrator'
     Invoke-CastingRowSelect $mainHwnd $manualVoiceId
-    $narratorAssignment = Wait-RoleAssignment $mainHwnd $narratorId "$manualVoiceId (edge)"
+    $narratorAssignment = Wait-RoleAssignmentLike $mainHwnd $narratorId "*Edge-$([string]$manual.DisplayName)"
     Add-EvidenceStep -Steps $steps -Step (@{
             step = 'narrator-assigned'; pickerTitle = $narratorPickerTitle; roleId = $narratorId
             voiceId = $manualVoiceId; assignment = $narratorAssignment
@@ -353,7 +353,7 @@ print(json.dumps({"sourceRevision": "edge-tts %s" % importlib.metadata.version("
         param($state) $null -ne $state -and $state.playName -like 'Play *'
     } -TimeoutSeconds 30
     Send-WindowKey $mainHwnd -Key 'Enter'
-    $keyboardAssignment = Wait-RoleAssignment $mainHwnd $narratorId "$focusedVoiceId (edge)"
+    $keyboardAssignment = Wait-RoleAssignmentLike $mainHwnd $narratorId "*Edge-$(Get-PickerDisplayName $mainHwnd $focusedVoiceId)"
     Add-EvidenceStep -Steps $steps -Step (@{
             step = 'keyboard'; activeRole = $narratorId; pickerTitle = $keyboardPickerTitle
             focusedFirst = $focusFirst; focusAttempts = $focusAttempts; focusedAfterDown = $focusedVoiceId

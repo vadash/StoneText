@@ -78,7 +78,6 @@ public sealed partial class BookWorkflow
             facts.ConversionStarted = true;
             facts.Import = ConversionRecovery.RestoreImport(record);
             facts.Analysis = null;
-            facts.Catalog = null;
             facts.RestoredCharacters = snapshot.Characters;
             facts.Assignments.Clear();
             foreach (SnapshotAssignment assignment in snapshot.Assignments)
@@ -103,9 +102,9 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// Clears the whole live book to an unimported idle state: the import, the analysis, the
-    /// catalog, the restored characters, the cast, and the conversion state. One write under the
-    /// book state's gate, so a screen that is reading the book sees the state before the clear or
-    /// the state after it, never a resource that has been cleared and a cast that has not.
+    /// restored characters, the cast, and the conversion state. One write under the book state's
+    /// gate, so a screen that is reading the book sees the state before the clear or the state
+    /// after it, never a resource that has been cleared and a cast that has not.
     /// </summary>
     private void ResetBookState() => _state.Update(ResetBookStateCore);
 
@@ -114,8 +113,6 @@ public sealed partial class BookWorkflow
     {
         facts.Import = null;
         facts.Analysis = null;
-        facts.Catalog = null;
-        facts.CatalogRevisions.Clear();
         facts.Assignments.Clear();
         facts.CastingNotes.Clear();
         facts.RestoredCharacters = [];

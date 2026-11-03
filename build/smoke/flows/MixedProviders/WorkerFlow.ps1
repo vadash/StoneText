@@ -23,7 +23,6 @@ function Invoke-MixedProvidersWorkerFlow {
     # The v4 screen warms previews in the background, so every worker-lifetime wait names the
     # analysis worker; an unnamed wait would see a warm-up worker and report the wrong process.
     $booknlpMarker = 'workers\booknlp\worker.py'
-
     function Read-ConversionRecord {
         # Merges one read of the tree's two records into the run's state. A file caught mid-write
         # is skipped: the next poll reads it again, and a chunk or part is only ever added.
@@ -298,10 +297,13 @@ function Invoke-MixedProvidersWorkerFlow {
         Select-RoleRow $MainHwnd $RoleId
         [void](Wait-PickerTitle $MainHwnd $RoleTitle)
         Invoke-CastingRowSelect $MainHwnd $VoiceId
-        # The assignment label names the provider after the id, so the wait matches the whole
-        # label; a voice the fixture catalog served is an Edge voice and every other one is local.
-        $provider = if ($edgeVoices -contains $VoiceId) { 'edge' } else { 'phonon' }
-        return (Wait-RoleAssignment $MainHwnd $RoleId "$VoiceId ($provider)")
+        # The assignment label names the provider, the catalog display name, and the metadata
+        # gender. Edge voices are the three fixture rows; every other voice is local Phonon.
+        if ($edgeVoices -contains $VoiceId) {
+            $gender = if ($VoiceId -eq 'en-GB-RyanNeural') { 'M' } else { 'F' }
+            $expected = Get-EdgeAssignmentLabel -VoiceId $VoiceId -Gender $gender
+        } else { $expected = Get-PhononAssignmentLabel -AppDir $appDir -ManifestPath $phononManifestPath -VoiceId $VoiceId }
+        return (Wait-RoleAssignment $MainHwnd $RoleId $expected)
     }
 
     $edgeVoices = @('en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural')
@@ -317,7 +319,7 @@ function Invoke-MixedProvidersWorkerFlow {
     Select-RoleRow $mainHwnd $narratorId
     [void](Wait-PickerTitle $mainHwnd 'Narrator')
     Invoke-CastingRowSelect $mainHwnd $narratorVoiceId
-    $narratorAssignment = [string](Wait-RoleAssignment $mainHwnd $narratorId "$narratorVoiceId (edge)")
+    $narratorAssignment = [string](Wait-RoleAssignment $mainHwnd $narratorId (Get-EdgeAssignmentLabel -VoiceId $narratorVoiceId -Gender 'F'))
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'narrator-assigned'; voiceId = $narratorVoiceId; assignment = $narratorAssignment })
 
     $unknownAssignment = [string](Set-RoleVoice -MainHwnd $mainHwnd -RoleId $unknownId -RoleTitle 'Unknown speaker' -VoiceId $unknownVoiceId)

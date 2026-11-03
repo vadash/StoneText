@@ -2,6 +2,9 @@
 
 One entry per failure, and one per fact no test states: the question names the symptom, the answer names the guard. Narrative belongs in the commit that fixed it; the guard is the truth, and nothing here is an instruction to change code. Read an entry only when its guard is what you are about to touch.
 
+**Q.** Why did Casting open with empty provider columns until Refresh voices?
+**A.** An import cleared the in-memory voice catalog and nothing saved it across launches: `BookWorkflow.Import`, reset, and recovery restore keep it, `CatalogCache` publishes the last completed read on the first frame, and `CatalogCacheTests` plus the `CastingManual` smoke guard both boundaries ([ADR-0029](adr/0029-catalog-survives-import-and-publishes-from-cache.md)).
+
 **Q.** Why did every spaCy model load break?
 **A.** preshed 3.0.14 broke it: `build/pip-booknlp-constraints.txt` pins it out, and the publish's staged-pipeline load proof catches the regression.
 

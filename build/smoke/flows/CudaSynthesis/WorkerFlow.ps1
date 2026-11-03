@@ -190,9 +190,10 @@ function Invoke-CudaSynthesisWorkerFlow {
         Select-RoleRow $mainHwnd $role.Id
         [void](Wait-PickerTitle $mainHwnd $role.Title)
         Invoke-CastingRowSelect $mainHwnd $role.Voice
-        # The assignment label names the provider after the id; every voice below is a local
-        # Phonon voice, so the expected label is the id with the phonon provider.
-        $assignments[$role.Id] = [string](Wait-RoleAssignment $mainHwnd $role.Id "$($role.Voice) (phonon)")
+        # The assignment label names the provider, the catalog display name, and the metadata
+        # gender; every voice below is a local Phonon voice.
+        $expectedLabel = Get-PhononAssignmentLabel -AppDir $appDir -ManifestPath $phononManifestPath -VoiceId $role.Voice
+        $assignments[$role.Id] = [string](Wait-RoleAssignment $mainHwnd $role.Id $expectedLabel)
     }
 
     # Both reserved fallback rows are filled with Phonon voices too: the conversion freeze

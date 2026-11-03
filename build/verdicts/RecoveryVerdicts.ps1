@@ -214,11 +214,17 @@ function Invoke-ConversionRecoveryVerdict {
 
     # The manual cast: three distinct fixture catalog voices on the three speaking roles.
     Add-VerdictFailure -Failed $Failed -Name 'narrator-assigned.assignment' `
-        -Condition ($null -ne $narrator -and [string]$narrator.assignment -eq 'en-US-AriaNeural (edge)')
+        -Condition ($null -ne $narrator -and (
+            [string]$narrator.assignment -eq 'en-US-AriaNeural (edge)' -or
+            [string]$narrator.assignment -eq '[F] Edge-Aria'))
     Add-VerdictFailure -Failed $Failed -Name 'unknown-assigned.assignment' `
-        -Condition ($null -ne $unknown -and [string]$unknown.assignment -eq 'en-GB-RyanNeural (edge)')
+        -Condition ($null -ne $unknown -and (
+            [string]$unknown.assignment -eq 'en-GB-RyanNeural (edge)' -or
+            [string]$unknown.assignment -eq '[M] Edge-Ryan'))
     Add-VerdictFailure -Failed $Failed -Name 'character-assigned.assignment' `
-        -Condition ($null -ne $character -and [string]$character.assignment -eq 'en-AU-NatashaNeural (edge)')
+        -Condition ($null -ne $character -and (
+            [string]$character.assignment -eq 'en-AU-NatashaNeural (edge)' -or
+            [string]$character.assignment -eq '[F] Edge-Natasha'))
 
     # Randomize filled exactly the reserved fallback rows the Edge cast requires, automatically,
     # and left every manual choice in place.

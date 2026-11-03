@@ -212,7 +212,7 @@ function Invoke-CastingManualWorkerFlow {
 
     Invoke-CastingRandomizeProof -MainHwnd $mainHwnd -Steps $steps -NarratorId $narratorId
 
-    Invoke-CastingKeyboardProof -MainHwnd $mainHwnd -Steps $steps -RoleId $characterId -RoleName $characterName
+    $characterVoiceId = Invoke-CastingKeyboardProof -MainHwnd $mainHwnd -Steps $steps -RoleId $characterId -RoleName $characterName
 
     Invoke-CastingPreviewProof -MainHwnd $mainHwnd -Steps $steps
 
@@ -242,7 +242,8 @@ function Invoke-CastingManualWorkerFlow {
     Select-RoleRow $mainHwnd $unknownId
     $unknownPickerTitle = Wait-PickerTitle $mainHwnd 'Unknown speaker'
     Invoke-CastingRowSelect $mainHwnd 'en-GB-RyanNeural'
-    $unknownAssignment = Wait-RoleAssignment $mainHwnd $unknownId 'en-GB-RyanNeural (edge)'
+    $unknownEdgeLabel = Get-EdgeAssignmentLabel -VoiceId 'en-GB-RyanNeural' -Gender 'M'
+    $unknownAssignment = Wait-RoleAssignment $mainHwnd $unknownId $unknownEdgeLabel
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'unknown-picker'; title = $unknownPickerTitle })
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'unknown-assigned'; assignment = $unknownAssignment })
 
@@ -250,14 +251,18 @@ function Invoke-CastingManualWorkerFlow {
         -ManifestPath (Join-Path $worker.Repo 'build/phonon-manifest.json') -Gender 'female'
     $fallbackMaleVoiceId = Get-PhononFallbackVoiceId -AppDir $job.AppDir `
         -ManifestPath (Join-Path $worker.Repo 'build/phonon-manifest.json') -Gender 'male'
+    $fallbackFemaleLabel = Get-PhononAssignmentLabel -AppDir $job.AppDir `
+        -ManifestPath (Join-Path $worker.Repo 'build/phonon-manifest.json') -VoiceId $fallbackFemaleVoiceId
+    $fallbackMaleLabel = Get-PhononAssignmentLabel -AppDir $job.AppDir `
+        -ManifestPath (Join-Path $worker.Repo 'build/phonon-manifest.json') -VoiceId $fallbackMaleVoiceId
     Select-RoleRow $mainHwnd $fallbackFemaleId
     Wait-PickerTitle $mainHwnd 'Fallback female' | Out-Null
     Invoke-CastingRowSelect $mainHwnd $fallbackFemaleVoiceId
-    $fallbackFemaleAssignment = Wait-RoleAssignment $mainHwnd $fallbackFemaleId "$fallbackFemaleVoiceId (phonon)"
+    $fallbackFemaleAssignment = Wait-RoleAssignment $mainHwnd $fallbackFemaleId $fallbackFemaleLabel
     Select-RoleRow $mainHwnd $fallbackMaleId
     Wait-PickerTitle $mainHwnd 'Fallback male' | Out-Null
     Invoke-CastingRowSelect $mainHwnd $fallbackMaleVoiceId
-    $fallbackMaleAssignment = Wait-RoleAssignment $mainHwnd $fallbackMaleId "$fallbackMaleVoiceId (phonon)"
+    $fallbackMaleAssignment = Wait-RoleAssignment $mainHwnd $fallbackMaleId $fallbackMaleLabel
     Add-EvidenceStep -Steps $steps -Step (@{
             step             = 'fallback-assigned'
             femaleVoiceId    = $fallbackFemaleVoiceId
@@ -277,7 +282,7 @@ function Invoke-CastingManualWorkerFlow {
     $unknownAfter = Get-RoleRowState $mainHwnd $unknownId
     $reservation.ownerVoiceId = $fallbackFemaleVoiceId
     $reservation.attemptedStillUnchecked = -not [bool]$attemptedAfter.currentChoice
-    $reservation.assignmentUnchanged = ([string]$unknownAfter.assignment -eq 'en-GB-RyanNeural (edge)')
+    $reservation.assignmentUnchanged = ([string]$unknownAfter.assignment -eq $unknownEdgeLabel)
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'reservation-attempt'; state = $reservation })
 
     # A role-switch round trip rebuilds the picker rows, so the post-round-trip state is the honest
@@ -304,7 +309,7 @@ function Invoke-CastingManualWorkerFlow {
     $readyFirst = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'first-ready'; readinessText = $readyFirst })
 
-    Read-CastingAccessibleProof -MainHwnd $mainHwnd -Steps $steps -NarratorId $narratorId -RoleId $characterId
+    Read-CastingAccessibleProof -MainHwnd $mainHwnd -Steps $steps -NarratorId $narratorId -RoleId $characterId -CharacterVoiceId $characterVoiceId
 
     # Narrowing the filter hides only unowned off-filter rows: the UK shutdown drops the unowned
     # deprecated Sonia but keeps the UK voice another role holds, and the readiness verdict is

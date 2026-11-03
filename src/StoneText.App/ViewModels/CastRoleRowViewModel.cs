@@ -39,6 +39,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     public CastRoleRowViewModel(
         CastRole role,
         CastAssignment? assignment,
+        VoiceCatalogRecord? assignmentRecord,
         string? problemText,
         bool isFirstCharacter,
         Func<CastRoleRowViewModel, CastingPreference, bool> setPreference,
@@ -48,7 +49,7 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         Role = role;
         _assignmentText = assignment is null
             ? "not chosen"
-            : $"{assignment.Voice.VoiceId} ({assignment.Voice.Provider})";
+            : VoiceDisplay.AssignmentLabel(assignment.Voice, assignmentRecord);
         _provenanceText = assignment is null ? "" : ProvenanceLabel(assignment.Provenance);
         _problemText = problemText ?? "";
         _preference = role.Preference ?? CastingPreference.Unrestricted;
@@ -209,11 +210,11 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
     }
 
     /// <summary>Re-syncs the mirrored assignment and readiness state from the workflow.</summary>
-    public void Sync(CastAssignment? assignment, string? problemText)
+    public void Sync(CastAssignment? assignment, VoiceCatalogRecord? assignmentRecord, string? problemText)
     {
         string assignmentText = assignment is null
             ? "not chosen"
-            : $"{assignment.Voice.VoiceId} ({assignment.Voice.Provider})";
+            : VoiceDisplay.AssignmentLabel(assignment.Voice, assignmentRecord);
         string provenanceText = assignment is null ? "" : ProvenanceLabel(assignment.Provenance);
         string normalizedProblem = problemText ?? "";
         if (_assignmentText != assignmentText)

@@ -94,71 +94,91 @@
          or was kept by the name filter. The row is not inside a selectable list, so the select
          command is the only path that assigns. -->
     <DataTemplate x:Key="VoicePickerRow">
-        <!-- Label, not StackPanel: plain panels have no UIA peer, so the row AutomationId would
-             be invisible to automation and assistive tools. -->
-        <Label Margin="2" ToolTip="{Binding DetailText}"
-               AutomationProperties.Name="{Binding AccessibleName}"
-               AutomationProperties.HelpText="{Binding DetailText}"
-               AutomationProperties.AutomationId="{Binding RowAutomationId}">
-            <Label.Style>
-                <Style TargetType="Label">
+        <!-- The current choice keeps its accent border and tint while the role list moves: the
+             border is always two pixels so selecting another role never shifts the rows. The
+             attached flag also asks the scroll viewer to bring the row into view. -->
+        <Border Margin="2" Padding="4,3" CornerRadius="4" BorderThickness="2" BorderBrush="Transparent"
+                Background="Transparent"
+                Loaded="OnVoicePickerRowLoaded" Unloaded="OnVoicePickerRowUnloaded"
+                DataContextChanged="OnVoicePickerRowDataContextChanged">
+            <Border.Style>
+                <Style TargetType="Border">
                     <Style.Triggers>
-                        <!-- An unavailable voice takes no mouse or keyboard interaction; Play
-                             stays disabled with it. A row the shared answer refuses stays
-                             interactive: it stays visible and previewable, and only its select
-                             control is disabled, so the refusal is a visible state rather than a
-                             click that reverts. -->
-                        <DataTrigger Binding="{Binding IsAvailable}" Value="False">
-                            <Setter Property="Focusable" Value="False" />
-                            <Setter Property="IsHitTestVisible" Value="False" />
+                        <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource ThemeCurrentChoiceGroundBrush}" />
+                            <Setter Property="BorderBrush" Value="{DynamicResource ThemeCurrentChoiceBorderBrush}" />
                         </DataTrigger>
                     </Style.Triggers>
                 </Style>
-            </Label.Style>
-            <StackPanel>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <!-- Play becomes Stop while this voice plays and reads Preparing while its
-                         recording is being synthesized. The command's CanExecute is the only
-                         enable gate, so the book lock and the one-player rule stay in one place. -->
-                    <Button Content="{Binding PlayLabel}" Command="{Binding PlayCommand}"
-                            Padding="8,2" FontSize="11" VerticalAlignment="Center" Margin="0,0,4,0"
-                            AutomationProperties.Name="{Binding PlayAccessibleName}"
-                            AutomationProperties.AutomationId="CastingRowPlay" />
-                    <Button Grid.Column="1" Style="{StaticResource VoiceNameButton}"
-                            Command="{Binding SelectCommand}" VerticalAlignment="Center"
-                            AutomationProperties.Name="{Binding AccessibleName}"
-                            AutomationProperties.AutomationId="CastingRowSelect">
-                        <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" FontSize="13">
-                            <TextBlock.Style>
-                                <Style TargetType="TextBlock">
-                                    <Style.Triggers>
-                                        <!-- A voice another role holds reads crossed out. -->
-                                        <DataTrigger Binding="{Binding IsHeldByOther}" Value="True">
-                                            <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
-                                        </DataTrigger>
-                                        <!-- A failed preview strikes the name in the error colour. -->
-                                        <DataTrigger Binding="{Binding HasPreviewFailure}" Value="True">
-                                            <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
-                                            <Setter Property="Foreground" Value="{DynamicResource ThemeErrorBrush}" />
-                                        </DataTrigger>
-                                        <!-- The active role's own choice stays visibly marked. -->
-                                        <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
-                                            <Setter Property="FontWeight" Value="Bold" />
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </TextBlock.Style>
-                        </TextBlock>
-                    </Button>
-                </Grid>
-                <TextBlock Text="{Binding DetailText}" TextWrapping="Wrap" Margin="0,2,0,0"
-                           FontSize="11" Foreground="{DynamicResource ThemeSecondaryTextBrush}" />
-            </StackPanel>
-        </Label>
+            </Border.Style>
+            <!-- Label, not StackPanel: plain panels have no UIA peer, so the row AutomationId would
+                 be invisible to automation and assistive tools. -->
+            <Label ToolTip="{Binding DetailText}"
+                   AutomationProperties.Name="{Binding AccessibleName}"
+                   AutomationProperties.HelpText="{Binding DetailText}"
+                   AutomationProperties.AutomationId="{Binding RowAutomationId}">
+                <Label.Style>
+                    <Style TargetType="Label">
+                        <Setter Property="Padding" Value="0" />
+                        <Style.Triggers>
+                            <!-- An unavailable voice takes no mouse or keyboard interaction; Play
+                                 stays disabled with it. A row the shared answer refuses stays
+                                 interactive: it stays visible and previewable, and only its select
+                                 control is disabled, so the refusal is a visible state rather than a
+                                 click that reverts. -->
+                            <DataTrigger Binding="{Binding IsAvailable}" Value="False">
+                                <Setter Property="Focusable" Value="False" />
+                                <Setter Property="IsHitTestVisible" Value="False" />
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Label.Style>
+                <StackPanel>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <!-- Play becomes Stop while this voice plays and reads Preparing while its
+                             recording is being synthesized. The command's CanExecute is the only
+                             enable gate, so the book lock and the one-player rule stay in one place. -->
+                        <Button Content="{Binding PlayLabel}" Command="{Binding PlayCommand}"
+                                Style="{StaticResource CompactButton}"
+                                VerticalAlignment="Center" Margin="0,0,4,0"
+                                AutomationProperties.Name="{Binding PlayAccessibleName}"
+                                AutomationProperties.AutomationId="CastingRowPlay" />
+                        <Button Grid.Column="1" Style="{StaticResource VoiceNameButton}"
+                                Command="{Binding SelectCommand}" VerticalAlignment="Center"
+                                AutomationProperties.Name="{Binding AccessibleName}"
+                                AutomationProperties.AutomationId="CastingRowSelect">
+                            <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" FontSize="13">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Style.Triggers>
+                                            <!-- A voice another role holds reads crossed out. -->
+                                            <DataTrigger Binding="{Binding IsHeldByOther}" Value="True">
+                                                <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
+                                            </DataTrigger>
+                                            <!-- A failed preview strikes the name in the error colour. -->
+                                            <DataTrigger Binding="{Binding HasPreviewFailure}" Value="True">
+                                                <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource ThemeErrorBrush}" />
+                                            </DataTrigger>
+                                            <!-- The active role's own choice stays visibly marked. -->
+                                            <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
+                                                <Setter Property="FontWeight" Value="Bold" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Button>
+                    </Grid>
+                    <TextBlock Text="{Binding DetailText}" TextWrapping="Wrap" Margin="0,2,0,0"
+                               FontSize="11" Foreground="{DynamicResource ThemeSecondaryTextBrush}" />
+                </StackPanel>
+            </Label>
+        </Border>
     </DataTemplate>
 
     <!-- One provider-and-gender column: the ground shows the provider without reading text. The

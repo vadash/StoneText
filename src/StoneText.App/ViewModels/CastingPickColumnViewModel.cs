@@ -17,8 +17,8 @@ internal sealed class CastingPickColumnViewModel(
     string? unavailableReason,
     IReadOnlyList<CastingRowViewModel> rows)
 {
-    /// <summary>The user-visible column name: the provider id title-cased plus its gender.</summary>
-    public string Title { get; } = $"{char.ToUpperInvariant(provider[0])}{provider[1..]} {GenderWord(gender)}";
+    /// <summary>The user-visible column name: the provider label plus its gender.</summary>
+    public string Title { get; } = $"{VoiceDisplay.ProviderLabel(provider)} {GenderWord(gender)}";
 
     public string Provider { get; } = provider;
 

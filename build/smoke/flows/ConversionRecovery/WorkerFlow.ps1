@@ -188,16 +188,16 @@ function Invoke-ConversionRecoveryWorkerFlow {
         # The three speaking roles take the fixture catalog's default US+UK voices; the reserved
         # fallback rows are what Randomize fills below.
         function Set-RoleVoice {
-            param([string]$RoleId, [string]$RoleTitle, [string]$VoiceId)
+            param([string]$RoleId, [string]$RoleTitle, [string]$VoiceId, [string]$Gender)
             Select-RoleRow $mainHwnd $RoleId
             [void](Wait-PickerTitle $mainHwnd $RoleTitle)
             Invoke-CastingRowSelect $mainHwnd $VoiceId
-            return [string](Wait-RoleAssignment $mainHwnd $RoleId "$VoiceId (edge)")
+            return [string](Wait-RoleAssignment $mainHwnd $RoleId (Get-EdgeAssignmentLabel -VoiceId $VoiceId -Gender $Gender))
         }
 
-        $narratorAssignment = Set-RoleVoice -RoleId $narratorId -RoleTitle 'Narrator' -VoiceId 'en-US-AriaNeural'
+        $narratorAssignment = Set-RoleVoice -RoleId $narratorId -RoleTitle 'Narrator' -VoiceId 'en-US-AriaNeural' -Gender 'F'
         Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'narrator-assigned'; roleId = $narratorId; voiceId = 'en-US-AriaNeural'; assignment = $narratorAssignment })
-        $unknownAssignment = Set-RoleVoice -RoleId $unknownId -RoleTitle 'Unknown speaker' -VoiceId 'en-GB-RyanNeural'
+        $unknownAssignment = Set-RoleVoice -RoleId $unknownId -RoleTitle 'Unknown speaker' -VoiceId 'en-GB-RyanNeural' -Gender 'M'
         Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'unknown-assigned'; roleId = $unknownId; voiceId = 'en-GB-RyanNeural'; assignment = $unknownAssignment })
         # The default US+UK set's third fixture voice is the Deprecated Sonia row, which the
         # picker offers but refuses to assign; the character takes the available Australia voice,
@@ -208,7 +208,7 @@ function Invoke-ConversionRecoveryWorkerFlow {
         Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $true
         Wait-CastingRows $mainHwnd { param($ids) @($ids -contains 'en-AU-NatashaNeural') } | Out-Null
         Invoke-CastingRowSelect $mainHwnd 'en-AU-NatashaNeural'
-        $characterAssignment = [string](Wait-RoleAssignment $mainHwnd $characterId 'en-AU-NatashaNeural (edge)')
+        $characterAssignment = [string](Wait-RoleAssignment $mainHwnd $characterId (Get-EdgeAssignmentLabel -VoiceId 'en-AU-NatashaNeural' -Gender 'F'))
         Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'character-assigned'; roleId = $characterId; voiceId = 'en-AU-NatashaNeural'; assignment = $characterAssignment })
 
         # Randomize fills only the roles still holding no manual choice: both reserved fallback

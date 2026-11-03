@@ -1,8 +1,11 @@
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using StoneText.App.ViewModels;
 
 namespace StoneText.App;
@@ -15,6 +18,62 @@ namespace StoneText.App;
 public partial class CastingStyles : ResourceDictionary
 {
     private const string SelectAutomationId = "CastingRowSelect";
+
+    private sealed class VoiceRowWatch
+    {
+        public CastingRowViewModel? Row { get; init; }
+
+        public PropertyChangedEventHandler? Handler { get; init; }
+    }
+
+    private static readonly ConditionalWeakTable<FrameworkElement, VoiceRowWatch> VoiceRowWatches = new();
+
+    /// <summary>
+    /// Scrolls a picker row into view when the active role's own choice lands on it. The role
+    /// list sets that flag on the row holding the role's voice, so clicking a role lands the
+    /// picker on the cell that holds it even when the cell sits below the column's first
+    /// screenful. The move is deferred because the flag can change while the row is measured.
+    /// </summary>
+    private void OnVoicePickerRowLoaded(object sender, RoutedEventArgs e) =>
+        WatchVoiceRow(sender as FrameworkElement);
+
+    private void OnVoicePickerRowUnloaded(object sender, RoutedEventArgs e) =>
+        UnwatchVoiceRow(sender as FrameworkElement);
+
+    private void OnVoicePickerRowDataContextChanged(object sender, DependencyPropertyChangedEventArgs e) =>
+        WatchVoiceRow(sender as FrameworkElement);
+
+    private static void WatchVoiceRow(FrameworkElement? row)
+    {
+        if (row is null)
+            return;
+        UnwatchVoiceRow(row);
+        if (row.DataContext is not CastingRowViewModel model)
+            return;
+        PropertyChangedEventHandler handler = (_, args) =>
+        {
+            if (args.PropertyName == nameof(CastingRowViewModel.IsCurrentChoice) && model.IsCurrentChoice)
+                BringVoiceRowIntoView(row);
+        };
+        model.PropertyChanged += handler;
+        VoiceRowWatches.Add(row, new VoiceRowWatch { Row = model, Handler = handler });
+        if (model.IsCurrentChoice)
+            BringVoiceRowIntoView(row);
+    }
+
+    private static void UnwatchVoiceRow(FrameworkElement? row)
+    {
+        if (row is null || !VoiceRowWatches.TryGetValue(row, out VoiceRowWatch? watch))
+            return;
+        VoiceRowWatches.Remove(row);
+        if (watch.Row is { } model && watch.Handler is { } handler)
+            model.PropertyChanged -= handler;
+    }
+
+    private static void BringVoiceRowIntoView(FrameworkElement row) =>
+        row.Dispatcher.BeginInvoke(
+            DispatcherPriority.Background,
+            new Action(() => row.BringIntoView()));
 
     /// <summary>
     /// Keyboard operation of one picker column: the arrows move focus between its rows, Enter takes

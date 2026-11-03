@@ -173,6 +173,28 @@ public sealed partial class BookWorkflow
             ?? (participating => SynthesisIdentity.Capture(CatalogRevisions(), _providers, participating));
         _state = new BookState(IdleStatus(), ReadCastCore);
         RefreshRecoveryOffers();
+        // A recovered book resumes from its own snapshot and must still fail when a catalog read
+        // fails, so the display cache is published only for an ordinary launch.
+        if (ReadSnapshot().Unfinished is null)
+            LoadCachedCatalog();
+    }
+
+    /// <summary>
+    /// Publishes the last completed catalog saved under the DATA root, before the first screen
+    /// reads the book. The startup refresh still replaces it with fresh provider answers; this
+    /// only keeps the picker from opening empty while that read runs, and it never fails startup.
+    /// </summary>
+    private void LoadCachedCatalog()
+    {
+        if (CatalogCache.Load(DataRoot) is not { } cached)
+            return;
+        _state.Update(facts =>
+        {
+            facts.Catalog = cached.Catalog;
+            facts.CatalogRevisions.Clear();
+            foreach ((string providerId, string revision) in cached.Revisions)
+                facts.CatalogRevisions[providerId] = revision;
+        });
     }
 
     private static ConversionStatus IdleStatus() => new(

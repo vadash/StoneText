@@ -51,19 +51,121 @@
         <Setter Property="Margin" Value="0,0,6,0" />
     </Style>
 
-    <Style x:Key="PrimaryButton" TargetType="Button">
+    <!-- Every button in the shell is drawn here, not by the framework theme: the palette owns the
+         rest, hover, pressed, disabled, and focus fills, so a disabled primary can never leave
+         white text on a pale grey fill and a secondary can never inherit a dark fill in the light
+         theme. The focus ring is reserved outside the border so it never shifts the label. -->
+    <Style x:Key="AppButton" TargetType="Button">
+        <Setter Property="Background" Value="{DynamicResource ThemeControlBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ThemeControlBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="16,6" />
+        <Setter Property="MinHeight" Value="32" />
+        <Setter Property="HorizontalContentAlignment" Value="Center" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="Button">
+                    <Grid>
+                        <Border x:Name="ButtonBorder"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="4"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter RecognizesAccessKey="True"
+                                              HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
+                        </Border>
+                        <Border x:Name="ButtonFocusRing"
+                                BorderBrush="{DynamicResource ThemeFocusRingBrush}"
+                                BorderThickness="2"
+                                CornerRadius="6"
+                                Margin="-3"
+                                Opacity="0"
+                                IsHitTestVisible="False" />
+                    </Grid>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="ButtonFocusRing" Property="Opacity" Value="1" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <Style x:Key="SecondaryButton" TargetType="Button" BasedOn="{StaticResource AppButton}">
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource ThemeControlHoverBrush}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Background" Value="{DynamicResource ThemeControlPressedBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Background" Value="{DynamicResource ThemeDisabledBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource ThemeDisabledTextBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource ThemeDisabledBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <Style x:Key="CompactButton" TargetType="Button" BasedOn="{StaticResource SecondaryButton}">
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="Padding" Value="8,2" />
+        <Setter Property="FontSize" Value="11" />
+    </Style>
+
+    <Style x:Key="PrimaryButton" TargetType="Button" BasedOn="{StaticResource AppButton}">
         <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
         <Setter Property="Foreground" Value="{DynamicResource ThemeOnAccentBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentBrush}" />
-        <Setter Property="Padding" Value="16,6" />
         <Setter Property="FontWeight" Value="SemiBold" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource ThemeAccentHoverBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentHoverBrush}" />
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+                <Setter Property="Background" Value="{DynamicResource ThemeAccentPressedBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentPressedBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Background" Value="{DynamicResource ThemeDisabledBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource ThemeDisabledTextBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource ThemeDisabledBrush}" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
-    <Style x:Key="DangerButton" TargetType="Button">
+    <Style x:Key="DangerButton" TargetType="Button" BasedOn="{StaticResource AppButton}">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="Foreground" Value="{DynamicResource ThemeErrorBrush}" />
         <Setter Property="BorderBrush" Value="{DynamicResource ThemeErrorBrush}" />
-        <Setter Property="Padding" Value="16,6" />
+        <Style.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+                <Setter Property="Background" Value="{DynamicResource ThemeErrorGroundBrush}" />
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+                <Setter Property="Background" Value="{DynamicResource ThemeDisabledBrush}" />
+                <Setter Property="Foreground" Value="{DynamicResource ThemeDisabledTextBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource ThemeDisabledBrush}" />
+            </Trigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- The settings screen and both filters: one box chrome in both themes. -->
+    <Style TargetType="TextBox">
+        <Setter Property="Background" Value="{DynamicResource ThemeControlBrush}" />
+        <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ThemeControlBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Padding" Value="6,4" />
+        <Setter Property="MinHeight" Value="30" />
+        <Setter Property="CaretBrush" Value="{DynamicResource ThemeTextBrush}" />
+        <Setter Property="VerticalContentAlignment" Value="Center" />
     </Style>
 
     <Style x:Key="FailureBorder" TargetType="Border">
@@ -119,6 +221,7 @@
         <Setter Property="Padding" Value="12,8" />
         <Setter Property="Margin" Value="0,0,0,4" />
         <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
         <Setter Property="BorderThickness" Value="0" />
         <Setter Property="HorizontalAlignment" Value="Stretch" />
         <Setter Property="Template">

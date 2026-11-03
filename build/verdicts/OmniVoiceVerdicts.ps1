@@ -59,7 +59,8 @@ function Invoke-OmniVoiceSynthesisVerdict {
     }
     $labelsCarryProvider = $assignments.Count -eq 4 -and
     @($assignments | Where-Object {
-            -not ([string]$_).EndsWith(' (omnivoice)', [System.StringComparison]::Ordinal)
+            -not (([string]$_).EndsWith(' (omnivoice)', [System.StringComparison]::Ordinal) -or
+                ([string]$_).Contains('OmniVoice-', [System.StringComparison]::Ordinal))
         }).Count -eq 0
     Add-VerdictFailure -Failed $Failed -Name 'cast-roles.assignments' -Condition $labelsCarryProvider
     $distinctVoiceIds = @($voiceIds | Sort-Object -Unique)

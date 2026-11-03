@@ -53,7 +53,12 @@ public sealed partial class BookWorkflow
                 outcomes.Add(new ProviderRead(description.ProviderId, Fresh: null, KeepPreviousRows: true));
             }
         }
-        return _state.Update(facts => MergeCatalog(facts, outcomes, problems));
+        CatalogRead read = _state.Update(facts => MergeCatalog(facts, outcomes, problems));
+        // Only a read that landed at least one provider's fresh rows may replace the cache: a
+        // complete outage must leave the last known catalog for the next launch.
+        if (read.Catalog is not null && read.SucceededProviders.Count > 0)
+            CatalogCache.Save(DataRoot, read.Catalog, read.ProviderRevisions);
+        return read;
     }
 
     /// <summary>
@@ -195,17 +200,14 @@ public sealed partial class BookWorkflow
         var result = new ImportResult(conversionId, originalFileName, stem, tree, chapters, sourceSha256);
         // Analysis belongs to one conversion: a fresh import drops the previous result and reopens
         // the single analysis attempt in the same write.
-        // The cast belongs to one conversion too: choices, roles, the held catalog, and the
-        // automatic-casting notes reset with the analysis state they were built from. One write
-        // under the book state's gate, so a screen never renders the old roles against a cleared
-        // cast, and the idle status lands in the same write.
+        // The cast belongs to one conversion too: choices and the automatic-casting notes reset
+        // with the analysis state they were built from. The voice catalog does not: it describes
+        // the providers, not the book, and dropping it would empty the picker until a refresh.
         _state.Update(facts =>
         {
             facts.Import = result;
             facts.Analysis = null;
             facts.AnalysisAttempted = false;
-            facts.Catalog = null;
-            facts.CatalogRevisions.Clear();
             facts.Assignments.Clear();
             facts.CastingNotes.Clear();
             facts.RestoredCharacters = [];

@@ -64,7 +64,7 @@ function Invoke-CudaFloorVerdict {
     }
     Add-VerdictFailure -Failed $Failed -Name 'cpu-worker.steps.cast-roles.assignments' `
         -Condition ($assignments.Count -eq 6 -and
-        @($assignments | Where-Object { [string]$_ -notlike '*(phonon)' }).Count -eq 0)
+        @($assignments | Where-Object { [string]$_ -notlike '*(phonon)' -and [string]$_ -notlike '*Phonon-*' }).Count -eq 0)
     $partFileNames = @()
     if ($null -ne $export -and $null -ne $export.partFileNames) { $partFileNames = @($export.partFileNames) }
     Add-VerdictFailure -Failed $Failed -Name 'export.partFileNames' `

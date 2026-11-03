@@ -117,6 +117,8 @@ public sealed class VoicePickerColumnsTests
         Assert.Equal(
             [true, true],
             casting.PickerColumns.Select(column => column.IsEdgeProvider).ToArray());
+        // The row shows the persona, never the service's full Microsoft name or the voice id.
+        Assert.Equal("Aria", Row(casting, Aria.VoiceId).DisplayName);
         // The flat rows are the columns in order, so a caller reading either sees one offer.
         Assert.Equal(
             casting.PickerColumns.SelectMany(column => column.Rows).Select(row => row.VoiceId),
