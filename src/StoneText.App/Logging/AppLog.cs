@@ -9,7 +9,8 @@ namespace StoneText.App.Logging;
 /// <summary>
 /// The one place that knows how the application's log file is configured: a daily file under
 /// <c>&lt;data&gt;/logs</c> with the retention window and output template fixed here (ADR-0030,
-/// ADR-0031). Nothing installs it yet; the bootstrap owns that wiring.
+/// ADR-0031). The bootstrap installs it for the whole process lifetime, and the one shutdown seam
+/// flushes it on the way out, including out of a fatal exit.
 /// </summary>
 internal static class AppLog
 {
@@ -21,6 +22,8 @@ internal static class AppLog
     private static readonly TimeSpan RetainedFileTimeLimit = TimeSpan.FromDays(7);
 
     private static int _selfLogEnabled;
+
+    private static int _installed;
 
     /// <summary>Builds the application logger for a trusted data root.</summary>
     internal static Logger Create(AppConfig config, string dataRoot)
@@ -57,6 +60,40 @@ internal static class AppLog
                 buffered: false,
                 shared: false)
             .CreateLogger();
+    }
+
+    /// <summary>True while a logger is installed as <see cref="Log.Logger"/>.</summary>
+    internal static bool IsInstalled => Volatile.Read(ref _installed) == 1;
+
+    /// <summary>
+    /// Installs <paramref name="logger"/> as the process-wide <see cref="Log.Logger"/>, so every
+    /// call site writes through the one sink this class built.
+    /// </summary>
+    internal static void Install(Logger logger)
+    {
+        ArgumentNullException.ThrowIfNull(logger);
+        Log.Logger = logger;
+        Volatile.Write(ref _installed, 1);
+    }
+
+    /// <summary>
+    /// Flushes and closes the installed logger exactly once. Shutdown runs on the way out of a
+    /// crash, so the second call and a failing sink stay silent: throwing here would replace the
+    /// failure being reported.
+    /// </summary>
+    internal static void Shutdown()
+    {
+        if (Interlocked.Exchange(ref _installed, 0) == 0)
+            return;
+
+        try
+        {
+            Log.CloseAndFlush();
+        }
+        catch (Exception exception)
+        {
+            SelfLog.WriteLine("The logger could not be flushed: {0}", exception);
+        }
     }
 
     private static void EnsureSelfLog()

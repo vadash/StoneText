@@ -1,3 +1,4 @@
+using StoneText.App.Logging;
 using StoneText.App.Persistence;
 using StoneText.App.ProcessControl;
 
@@ -5,8 +6,8 @@ namespace StoneText.App.Bootstrap;
 
 /// <summary>
 /// Strict launch order: session mutex, then config validation, then the exclusive DATA-root lock,
-/// then the processor topology read once for the whole run. Book work is only touched after all
-/// four succeeded; every failure names its cause and exits.
+/// then the process logger, then the processor topology read once for the whole run. Book work is
+/// only touched after all four succeeded; every failure names its cause and exits.
 /// </summary>
 public static class AppBootstrap
 {
@@ -35,6 +36,11 @@ public static class AppBootstrap
             session.Dispose();
             throw;
         }
+
+        // Installed once the data root is held, so this run's log has one owner and one folder.
+        // Failures before this point log beside the executable; failures after it keep this sink
+        // installed and ReportFatal flushes it.
+        AppLog.Install(AppLog.Create(config, config.DataRoot));
 
         ProcessorTopology topology;
         try

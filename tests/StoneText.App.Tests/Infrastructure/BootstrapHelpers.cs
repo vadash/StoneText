@@ -21,6 +21,22 @@ internal static class BootstrapHelpers
 
     internal static void WriteConfig(string json) => File.WriteAllText(ConfigPath, json);
 
+    /// <summary>
+    /// The valid config with the log section removed, so the refusal names the required level.
+    /// The section is the last property, so its line leaves with the comma that followed the one
+    /// above it.
+    /// </summary>
+    internal static string ConfigWithoutLog(string dataRoot)
+    {
+        string withoutSection = string.Join(
+            '\n',
+            ValidConfig(dataRoot)
+                .Split('\n')
+                .Where(line => !line.Contains("\"log\"", StringComparison.Ordinal)));
+        return withoutSection.Replace(
+            "\"compression_level\": 7 },", "\"compression_level\": 7 }", StringComparison.Ordinal);
+    }
+
     /// <summary>True when no process holds the DATA root lock file exclusively.</summary>
     internal static bool CanOpenLockExclusively(string dataRoot)
     {

@@ -248,6 +248,33 @@ public sealed class BootstrapProcessTests : IDisposable
     }
 
     [Fact]
+    public async Task Refused_config_writes_its_reason_to_one_log_beside_the_executable()
+    {
+        string logDirectory = Path.Combine(AppContext.BaseDirectory, "logs");
+        // Every refusal in this collection appends to the same daily file, so the folder starts
+        // empty: the one file asserted below is the one this test caused.
+        foreach (string stale in LogFiles(logDirectory))
+            File.Delete(stale);
+
+        try
+        {
+            BootstrapHelpers.WriteConfig(BootstrapHelpers.ConfigWithoutLog(CreateDataRoot("fatal-log")));
+
+            await AssertBootstrapFailsAsync(
+                null,
+                message => Assert.Contains("log.level", message, StringComparison.Ordinal));
+
+            string produced = Assert.Single(LogFiles(logDirectory));
+            Assert.Contains("log.level", File.ReadAllText(produced), StringComparison.Ordinal);
+        }
+        finally
+        {
+            foreach (string file in LogFiles(logDirectory))
+                File.Delete(file);
+        }
+    }
+
+    [Fact]
     public async Task Held_singleton_wins_even_over_a_missing_config()
     {
         DeleteConfig();
@@ -435,6 +462,9 @@ public sealed class BootstrapProcessTests : IDisposable
         Directory.CreateDirectory(dataRoot);
         return dataRoot;
     }
+
+    private static string[] LogFiles(string directory) =>
+        Directory.Exists(directory) ? Directory.GetFiles(directory, "stonetext-*.log") : [];
 
     private static void DeleteConfig()
     {
