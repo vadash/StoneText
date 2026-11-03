@@ -12,9 +12,9 @@ namespace StoneText.App.Tests.Casting;
 
 /// <summary>
 /// The derived voice picker at the ViewModel seam over the real fixture workers: the columns
-/// follow the registry's available providers in order, female then male, on the provider's ground;
-/// the accent selection narrows every column and never rewrites an assignment; and a third provider's
-/// voices select and preview like the wired ones.
+/// follow the registry's providers in order, one column each with a female section above a male
+/// section; the accent selection narrows every section and never rewrites an assignment; and a
+/// third provider's voices select and preview like the wired ones.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class VoicePickerColumnsTests
@@ -58,15 +58,14 @@ public sealed class VoicePickerColumnsTests
     private static CastingRowViewModel Row(CastingViewModel casting, string voiceId) =>
         casting.Rows.Single(row => row.VoiceId == voiceId);
 
-    /// <summary>The columns the registry's captured descriptions imply: female then male, in
-    /// registry order, for every provider whether or not it can run.</summary>
-    private static (string Provider, VoiceGender Gender)[] DerivedColumns(TtsProviderRegistry providers) =>
-        [.. providers.Descriptions
-            .SelectMany(description => new (string, VoiceGender)[]
-            {
-                (description.ProviderId, VoiceGender.Female),
-                (description.ProviderId, VoiceGender.Male),
-            })];
+    /// <summary>The provider columns the registry's captured descriptions imply: one per provider,
+    /// in registry order, whether or not it can run.</summary>
+    private static string[] DerivedProviders(TtsProviderRegistry providers) =>
+        [.. providers.Descriptions.Select(description => description.ProviderId)];
+
+    /// <summary>Every picker row in display order: each provider column, female then male.</summary>
+    private static IEnumerable<CastingRowViewModel> OfferedRows(CastingViewModel casting) =>
+        casting.PickerColumns.SelectMany(column => column.Sections).SelectMany(section => section.Rows);
 
     private static TtsCatalogResult ThirdCatalog(params (string VoiceId, VoiceGender Gender)[] voices) => new(
         [.. voices.Select(voice => new VoiceCatalogRecord(
@@ -103,30 +102,41 @@ public sealed class VoicePickerColumnsTests
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
 
-        // The registry holds one available provider, so it contributes its two columns in the
-        // order every provider contributes them: female then male.
+        // The registry holds one available provider, so it contributes one column whose sections
+        // keep the fixed order: female above male.
         Assert.Equal(
-            DerivedColumns(providers),
-            casting.PickerColumns.Select(column => (column.Provider, column.Gender)));
-        // The title is the provider id title-cased plus its gender, so the user-visible text is
-        // the text the wired providers already showed.
+            DerivedProviders(providers),
+            casting.PickerColumns.Select(column => column.Provider).ToArray());
+        // The column names the provider, and each section keeps the provider-plus-gender title.
+        Assert.Equal(["Edge"], casting.PickerColumns.Select(column => column.Title).ToArray());
+        Assert.Equal(
+            ["female", "male"],
+            casting.PickerColumns[0].Sections.Select(section => section.GenderWord).ToArray());
         Assert.Equal(
             ["Edge female", "Edge male"],
-            casting.PickerColumns.Select(column => column.Title).ToArray());
-        // The provider cue is a flag, so the view picks the themed ground without reading text.
-        Assert.Equal(
-            [true, true],
-            casting.PickerColumns.Select(column => column.IsEdgeProvider).ToArray());
+            casting.PickerColumns[0].Sections.Select(section => section.Title).ToArray());
+        // The provider cue is a flag, so the view picks the themed band without reading text.
+        Assert.True(casting.PickerColumns[0].IsEdgeProvider);
         // The row shows the persona, never the service's full Microsoft name or the voice id.
         Assert.Equal("Aria", Row(casting, Aria.VoiceId).DisplayName);
-        // The flat rows are the columns in order, so a caller reading either sees one offer.
+        // The flat rows are the columns' sections in order, so a caller reading either sees one offer.
         Assert.Equal(
-            casting.PickerColumns.SelectMany(column => column.Rows).Select(row => row.VoiceId),
+            OfferedRows(casting).Select(row => row.VoiceId),
             casting.Rows.Select(row => row.VoiceId));
+        // Every section's count states exactly the rows it carries, and the sections together
+        // account for every offered row once.
+        Assert.All(
+            casting.PickerColumns.SelectMany(column => column.Sections),
+            section => Assert.Equal(
+                section.Rows.Count == 1 ? "1 voice" : $"{section.Rows.Count} voices",
+                section.CountText));
+        Assert.Equal(
+            casting.Rows.Count,
+            casting.PickerColumns.SelectMany(column => column.Sections).Sum(section => section.Rows.Count));
     }
 
     [Fact]
-    public async Task An_available_third_provider_contributes_two_columns_whose_voices_select_and_preview()
+    public async Task An_available_third_provider_contributes_a_column_whose_voices_select_and_preview()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-third-provider");
         var third = new ScriptedProvider(
@@ -146,23 +156,25 @@ public sealed class VoicePickerColumnsTests
         workflow.RefreshCatalog(CancellationToken.None);
         casting.RefreshRoles();
 
-        // Registry order is column order, female then male, and the third provider's columns come
-        // after the two wired ones because it reports itself available.
+        // Registry order is column order, one column per provider, and the third provider's
+        // column comes after the two wired ones because it reports itself available.
         Assert.Equal(
-            DerivedColumns(providers),
-            casting.PickerColumns.Select(column => (column.Provider, column.Gender)));
+            DerivedProviders(providers),
+            casting.PickerColumns.Select(column => column.Provider).ToArray());
         Assert.Equal(
-            ["Edge female", "Edge male", "Phonon female", "Phonon male", "Third female", "Third male"],
+            ["Edge", "Phonon", "Third"],
             casting.PickerColumns.Select(column => column.Title).ToArray());
-        CastingPickColumnViewModel thirdFemale = casting.PickerColumns
-            .Single(column => column.Provider == "third" && column.Gender == VoiceGender.Female);
-        CastingPickColumnViewModel thirdMale = casting.PickerColumns
-            .Single(column => column.Provider == "third" && column.Gender == VoiceGender.Male);
+        CastingPickColumnViewModel thirdColumn = casting.PickerColumns.Single(column => column.Provider == "third");
+        CastingPickSectionViewModel thirdFemale = thirdColumn.Female;
+        CastingPickSectionViewModel thirdMale = thirdColumn.Male;
+        Assert.Equal(["female", "male"], thirdColumn.Sections.Select(section => section.GenderWord).ToArray());
+        Assert.False(thirdFemale.IsMale);
+        Assert.True(thirdMale.IsMale);
         Assert.Contains(thirdFemale.Rows, row => row.VoiceId == "third-female");
         Assert.DoesNotContain(thirdFemale.Rows, row => row.VoiceId == "third-male");
         Assert.Contains(thirdMale.Rows, row => row.VoiceId == "third-male");
-        // Every provider other than Edge takes the non-Edge ground.
-        Assert.False(thirdFemale.IsEdgeProvider);
+        // Every provider other than Edge takes the non-Edge band tint.
+        Assert.False(thirdColumn.IsEdgeProvider);
 
         // A third-provider voice is selectable and lands as the narrator's manual assignment.
         CastingRowViewModel female = Row(casting, "third-female");
@@ -209,10 +221,10 @@ public sealed class VoicePickerColumnsTests
 
         // The filter only narrows what is offered: the saved choice keeps its column place, stays
         // selected, and the workflow's assignment is untouched by the filter.
-        Assert.DoesNotContain(casting.PickerColumns.SelectMany(column => column.Rows),
+        Assert.DoesNotContain(OfferedRows(casting),
             row => row.VoiceId == "en-AU-NatashaNeural");
         CastingRowViewModel katja = Row(casting, "de-DE-KatjaNeural");
-        Assert.Contains(katja, casting.PickerColumns[0].Rows);
+        Assert.Contains(katja, casting.PickerColumns[0].Female.Rows);
         Assert.True(katja.IsCurrentChoice);
         Assert.Same(katja, casting.SelectedRow);
         Assert.Equal(

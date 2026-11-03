@@ -10,11 +10,11 @@ using Xunit;
 namespace StoneText.App.Tests.Casting;
 
 /// <summary>
-/// The picker's density at the ViewModel seam: six fixed slots, two per registry provider in
-/// registry order, with an unavailable provider's slots disabled in place; no-book audition rows
-/// without a role; and the name filter, which matches case-insensitively on the display name or
-/// the accent label, persists across role selection, and keeps the active role's own choice and
-/// every held voice visible with a reason.
+/// The picker's density at the ViewModel seam: one column per registry provider in registry
+/// order, each split into a female section above a male section, with an unavailable provider's
+/// column disabled in place; no-book audition rows without a role; and the name filter, which
+/// matches case-insensitively on the display name or the accent label, persists across role
+/// selection, and keeps the active role's own choice and every held voice visible with a reason.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class CastingPickerDensityTests
@@ -87,7 +87,7 @@ public sealed class CastingPickerDensityTests
         ScriptedProviderDescriptions.Wav);
 
     [Fact]
-    public async Task The_picker_keeps_two_slots_per_provider_in_registry_order_when_one_cannot_run()
+    public async Task The_picker_keeps_one_column_per_provider_in_registry_order_when_one_cannot_run()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-density-slots");
         const string reason = "The Edge worker interpreter is missing: worker/edge/python.exe";
@@ -118,31 +118,29 @@ public sealed class CastingPickerDensityTests
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
 
-        // Three providers, two genders each: six slots in registry order whatever their state.
-        (string Provider, VoiceGender Gender)[] expected =
-        [
-            ("edge", VoiceGender.Female),
-            ("edge", VoiceGender.Male),
-            ("phonon", VoiceGender.Female),
-            ("phonon", VoiceGender.Male),
-            ("third", VoiceGender.Female),
-            ("third", VoiceGender.Male),
-        ];
+        // Three providers, one column each, in registry order whatever their state.
         Assert.Equal(
-            expected,
-            casting.PickerColumns.Select(column => (column.Provider, column.Gender)).ToArray());
+            ["edge", "phonon", "third"],
+            casting.PickerColumns.Select(column => column.Provider).ToArray());
         Assert.Equal(
-            ["Edge female", "Edge male", "Phonon female", "Phonon male", "Third female", "Third male"],
+            ["Edge", "Phonon", "Third"],
             casting.PickerColumns.Select(column => column.Title).ToArray());
-        // The unavailable provider's slots stay in place, disabled and empty, with its own reason.
-        Assert.All(casting.PickerColumns.Take(2), column =>
+        // Every column keeps its two sections in the fixed order: female above male.
+        Assert.All(casting.PickerColumns, column =>
         {
-            Assert.False(column.IsAvailable);
-            Assert.False(column.IsEnabled);
-            Assert.Equal("Unavailable: " + reason, column.UnavailableReason);
-            Assert.Empty(column.Rows);
+            Assert.Equal(
+                ["female", "male"],
+                column.Sections.Select(section => section.GenderWord).ToArray());
+            Assert.False(column.Female.IsMale);
+            Assert.True(column.Male.IsMale);
         });
-        Assert.All(casting.PickerColumns.Skip(2), column =>
+        // The unavailable provider's column stays in place, disabled and empty, with its own reason.
+        CastingPickColumnViewModel unavailable = casting.PickerColumns[0];
+        Assert.False(unavailable.IsAvailable);
+        Assert.False(unavailable.IsEnabled);
+        Assert.Equal("Unavailable: " + reason, unavailable.UnavailableReason);
+        Assert.All(unavailable.Sections, section => Assert.Empty(section.Rows));
+        Assert.All(casting.PickerColumns.Skip(1), column =>
         {
             Assert.True(column.IsEnabled);
             Assert.Equal("", column.UnavailableReason);

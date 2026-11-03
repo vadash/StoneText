@@ -10,9 +10,9 @@ using Xunit;
 namespace StoneText.App.Tests.OmniVoice;
 
 /// <summary>
-/// The casting picker offers OmniVoice from the registry like any other provider: two columns in
-/// registry order, female then male, on its own catalog ground; an unavailable provider keeps its
-/// two disabled columns but no voice. The columns are derived from the registry's captured
+/// The casting picker offers OmniVoice from the registry like any other provider: one column in
+/// registry order, split into a female section above a male section; an unavailable provider keeps
+/// its disabled column but no voice. The columns are derived from the registry's captured
 /// descriptions, so the test never restates a provider table of its own.
 /// </summary>
 [Collection("WorkerProcesses")]
@@ -36,15 +36,10 @@ public sealed class OmniVoicePickerTests
         ScriptedProviderDescriptions.OfflineCastingProvider(),
         omniVoice);
 
-    /// <summary>The columns the registry's captured descriptions imply: female then male, in
-    /// registry order, for every provider whether or not it can run.</summary>
-    private static (string Provider, VoiceGender Gender)[] DerivedColumns(TtsProviderRegistry providers) =>
-        [.. providers.Descriptions
-            .SelectMany(description => new (string, VoiceGender)[]
-            {
-                (description.ProviderId, VoiceGender.Female),
-                (description.ProviderId, VoiceGender.Male),
-            })];
+    /// <summary>The provider columns the registry's captured descriptions imply: one per provider,
+    /// in registry order, each with a female and a male section.</summary>
+    private static string[] DerivedColumns(TtsProviderRegistry providers) =>
+        [.. providers.Descriptions.Select(description => description.ProviderId)];
 
     [Fact]
     public async Task An_available_omni_voice_provider_offers_two_columns_and_its_voices_are_castable()
@@ -64,11 +59,14 @@ public sealed class OmniVoicePickerTests
         Assert.True(providers.Description("omnivoice")!.Available);
         Assert.Equal(
             DerivedColumns(providers),
-            casting.PickerColumns.Select(column => (column.Provider, column.Gender)));
-        CastingPickColumnViewModel female = casting.PickerColumns
-            .Single(column => column.Provider == "omnivoice" && column.Gender == VoiceGender.Female);
-        CastingPickColumnViewModel male = casting.PickerColumns
-            .Single(column => column.Provider == "omnivoice" && column.Gender == VoiceGender.Male);
+            casting.PickerColumns.Select(column => column.Provider).ToArray());
+        CastingPickColumnViewModel column = casting.PickerColumns
+            .Single(candidate => candidate.Provider == "omnivoice");
+        Assert.Equal(
+            ["female", "male"],
+            column.Sections.Select(section => section.GenderWord).ToArray());
+        CastingPickSectionViewModel female = column.Female;
+        CastingPickSectionViewModel male = column.Male;
         Assert.Equal(
             catalog.Records.Where(record => record.Gender == VoiceGender.Female)
                 .Select(record => record.Reference.VoiceId).ToArray(),
@@ -95,7 +93,7 @@ public sealed class OmniVoicePickerTests
     }
 
     [Fact]
-    public async Task An_unavailable_omni_voice_provider_contributes_no_column_and_no_voice()
+    public async Task An_unavailable_omni_voice_provider_keeps_one_disabled_column_and_no_voice()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("omnivoice-picker-unavailable");
         OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-picker-unavailable");
@@ -113,18 +111,14 @@ public sealed class OmniVoicePickerTests
         Assert.False(providers.Description("omnivoice")!.Available);
         Assert.Equal(
             DerivedColumns(providers),
-            casting.PickerColumns.Select(column => (column.Provider, column.Gender)));
-        // The unavailable provider keeps its two columns so the picker has one fixed shape, and
-        // both are disabled without offering a voice.
-        CastingPickColumnViewModel[] omniVoiceColumns =
-            [.. casting.PickerColumns.Where(column => column.Provider == "omnivoice")];
-        Assert.Equal(2, omniVoiceColumns.Length);
-        Assert.All(omniVoiceColumns, column =>
-        {
-            Assert.False(column.IsEnabled);
-            Assert.StartsWith("Unavailable: ", column.UnavailableReason, StringComparison.Ordinal);
-            Assert.Empty(column.Rows);
-        });
+            casting.PickerColumns.Select(column => column.Provider).ToArray());
+        // The unavailable provider keeps its one column so the picker has one fixed shape; the
+        // column is disabled, states its reason, and offers a voice in neither section.
+        CastingPickColumnViewModel column = Assert.Single(
+            casting.PickerColumns, candidate => candidate.Provider == "omnivoice");
+        Assert.False(column.IsEnabled);
+        Assert.StartsWith("Unavailable: ", column.UnavailableReason, StringComparison.Ordinal);
+        Assert.All(column.Sections, section => Assert.Empty(section.Rows));
         Assert.DoesNotContain(casting.Rows, row => row.Reference.Provider == "omnivoice");
     }
 }

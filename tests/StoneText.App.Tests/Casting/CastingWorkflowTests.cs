@@ -38,16 +38,10 @@ public sealed class CastingWorkflowTests
     private static CastingRowViewModel Row(CastingViewModel casting, string voiceId) =>
         casting.Rows.Single(row => row.VoiceId == voiceId);
 
-    /// <summary>The columns the registry's captured descriptions imply: female then male, in
-    /// registry order, for available providers only.</summary>
-    private static (string Provider, VoiceGender Gender)[] DerivedColumns(TtsProviderRegistry providers) =>
-        [.. providers.Descriptions
-            .Where(description => description.Available)
-            .SelectMany(description => new (string, VoiceGender)[]
-            {
-                (description.ProviderId, VoiceGender.Female),
-                (description.ProviderId, VoiceGender.Male),
-            })];
+    /// <summary>The provider columns the registry's captured descriptions imply: one per provider,
+    /// in registry order, each with a female and a male section.</summary>
+    private static string[] DerivedColumns(TtsProviderRegistry providers) =>
+        [.. providers.Descriptions.Select(description => description.ProviderId)];
 
     /// <summary>Waits for the real cancellable worker's partial output: an external process's
     /// progress has no in-process signal, so the deterministic observation is the file-system
@@ -294,27 +288,26 @@ public sealed class CastingWorkflowTests
         // offered row.
         casting.IsOtherAccentsEnabled = true;
 
-        // The columns are the provider-then-gender split of the flat rows: each voice lands
-        // exactly once, in the column of its own provider and gender, and accents never move
-        // a voice out of that column.
+        // The columns are the provider split of the flat rows: each voice lands exactly once, in
+        // the section of its own provider and gender, and accents never move a voice out of it.
         Assert.Equal(
             DerivedColumns(providers),
-            casting.PickerColumns.Select(column => (column.Provider, column.Gender)));
+            casting.PickerColumns.Select(column => column.Provider).ToArray());
         CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
         CastingRowViewModel ryan = Row(casting, "en-GB-RyanNeural");
         CastingRowViewModel unknown = Row(casting, "xx-XX-NoGenderNeural");
         Assert.Equal(VoiceGender.Female, aria.Gender);
         Assert.Equal(VoiceGender.Male, ryan.Gender);
         Assert.Equal(VoiceGender.Unknown, unknown.Gender);
-        CastingPickColumnViewModel edgeFemale = casting.PickerColumns[0];
-        CastingPickColumnViewModel edgeMale = casting.PickerColumns[1];
+        CastingPickSectionViewModel edgeFemale = casting.PickerColumns[0].Female;
+        CastingPickSectionViewModel edgeMale = casting.PickerColumns[0].Male;
         Assert.Contains(aria, edgeFemale.Rows);
         Assert.Contains(edgeFemale.Rows, row => row.VoiceId == "en-AU-NatashaNeural");
-        // A voice with no truthful gender column follows the female voices of its provider.
+        // A voice with no truthful gender section follows the female voices of its provider.
         Assert.Same(unknown, edgeFemale.Rows[^1]);
         Assert.Contains(ryan, edgeMale.Rows);
         Assert.Equal(
-            casting.PickerColumns.SelectMany(column => column.Rows).Count(),
+            casting.PickerColumns.SelectMany(column => column.Sections).Sum(section => section.Rows.Count),
             casting.Rows.Count);
         Assert.Equal(
             casting.Rows.Count,

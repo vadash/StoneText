@@ -212,6 +212,13 @@ internal sealed class CastingRowViewModel(
     }
 
     /// <summary>
+    /// The one line's trailing text: the accent, or the shared answer's refusal reason when there
+    /// is one. The reason replaces the accent instead of following it, so a refused row states why
+    /// in words and no state is carried by colour alone.
+    /// </summary>
+    public string TrailingText => RefusalReason is { Length: > 0 } refusal ? refusal : AccentLabel;
+
+    /// <summary>
     /// The shared assignability answer's user-visible reason this voice may not go to the active
     /// role, or null when it may. The row holds no policy of its own: the value is the same answer
     /// the assignment guard throws. A null reason alone does not make the row selectable, because
@@ -225,6 +232,7 @@ internal sealed class CastingRowViewModel(
             if (_refusalReason == value) return;
             _refusalReason = value;
             RaiseChanged(nameof(RefusalReason));
+            RaiseChanged(nameof(TrailingText));
             RefreshAccessibleName();
         }
     }
@@ -286,6 +294,14 @@ internal sealed class CastingRowViewModel(
 
     /// <summary>Takes this voice for the assignment target, which moves it from any ordinary holder.</summary>
     public System.Windows.Input.ICommand SelectCommand { get; } = new RelayCommand(() => select(), canSelect);
+
+    /// <summary>
+    /// The row surface's select control. Unlike <see cref="SelectCommand"/> it stays executable
+    /// when the shared answer refuses the take, because the surface wraps the row's Play control
+    /// and a disabled surface would disable Play with it; a refused press reports the reason
+    /// through the same take path. Keyboard takes keep using the gated select command.
+    /// </summary>
+    public System.Windows.Input.ICommand RowSelectCommand { get; } = new RelayCommand(() => select());
 
     private void RaiseChanged(string name) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));

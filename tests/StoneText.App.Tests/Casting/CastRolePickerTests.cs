@@ -52,16 +52,10 @@ public sealed partial class CastRolePickerTests
 
     private static void MarshalInline(Action action) => action();
 
-    /// <summary>The columns the registry's captured descriptions imply: female then male, in
-    /// registry order, for available providers only.</summary>
-    private static (string Provider, VoiceGender Gender)[] DerivedColumns(TtsProviderRegistry providers) =>
-        [.. providers.Descriptions
-            .Where(description => description.Available)
-            .SelectMany(description => new (string, VoiceGender)[]
-            {
-                (description.ProviderId, VoiceGender.Female),
-                (description.ProviderId, VoiceGender.Male),
-            })];
+    /// <summary>The provider columns the registry's captured descriptions imply: one per provider,
+    /// in registry order, each with a female and a male section.</summary>
+    private static string[] DerivedColumns(TtsProviderRegistry providers) =>
+        [.. providers.Descriptions.Select(description => description.ProviderId)];
 
     [Fact]
     public void Role_rows_lead_with_the_four_fixed_rows_then_separated_characters()
@@ -114,13 +108,16 @@ public sealed partial class CastRolePickerTests
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
 
-        // The registry holds one available provider, so it contributes the two columns the
-        // registry describes, female then male. Default filter is US + UK: the German voice, the
-        // Australian voice, and the no-locale voice are not offered. Rows are flattened column
-        // then row order, so the Edge female column comes first and the Edge male column after it.
+        // The registry holds one available provider, so it contributes one column with its two
+        // sections, female then male. Default filter is US + UK: the German voice, the Australian
+        // voice, and the no-locale voice are not offered. Rows are flattened section then row
+        // order, so the Edge female section comes first and the Edge male section after it.
         Assert.Equal(
             DerivedColumns(providers),
-            casting.PickerColumns.Select(column => (column.Provider, column.Gender)));
+            casting.PickerColumns.Select(column => column.Provider).ToArray());
+        Assert.Equal(
+            ["female", "male"],
+            casting.PickerColumns[0].Sections.Select(section => section.GenderWord).ToArray());
         Assert.Equal(
             ["en-US-AriaNeural", "en-GB-SoniaNeural", "en-GB-RyanNeural"],
             casting.Rows.Select(row => row.VoiceId).ToArray());
@@ -129,16 +126,16 @@ public sealed partial class CastRolePickerTests
 
         Assert.Contains(Row(casting, "en-AU-NatashaNeural"), casting.Rows);
         // The German voice is offered only inside the explicit unknown-accent broadening, in its
-        // real metadata gender's column; no accent or gender is inferred from its name or its
+        // real metadata gender's section; no accent or gender is inferred from its name or its
         // "Characters" content category.
         CastingRowViewModel katja = Row(casting, "de-DE-KatjaNeural");
-        Assert.Contains(katja, casting.PickerColumns[0].Rows);
+        Assert.Contains(katja, casting.PickerColumns[0].Female.Rows);
         Assert.Equal(VoiceGender.Female, katja.Gender);
         Assert.Equal("unknown accent", katja.AccentLabel);
-        // A voice whose catalog gender is unknown has no truthful gender column, so it follows
+        // A voice whose catalog gender is unknown has no truthful gender section, so it follows
         // the female voices of its provider and says why.
         CastingRowViewModel noGender = Row(casting, "xx-XX-NoGenderNeural");
-        Assert.Same(noGender, casting.PickerColumns[0].Rows[^1]);
+        Assert.Same(noGender, casting.PickerColumns[0].Female.Rows[^1]);
         Assert.Equal("Gender unknown", noGender.ProblemText);
     }
 

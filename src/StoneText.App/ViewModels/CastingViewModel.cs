@@ -14,9 +14,9 @@ namespace StoneText.App.ViewModels;
 /// The role-centric casting screen over the workflow's cast state. Role rows read the
 /// workflow's roles, assignments, and readiness gate; selecting a role retargets the screen's one
 /// voice picker to it, and a picker voice click takes that voice for it. The picker carries one
-/// female and one male column per provider, in registry order, each on the provider's ground,
-/// whether or not the provider can run; an unavailable provider's two columns stay disabled with
-/// its reason. The columns are narrowed by the accent selection (US + UK on by default, unknown
+/// column per provider, in registry order, each split into a female section above a male section,
+/// whether or not the provider can run; an unavailable provider's column stays disabled with its
+/// reason. The columns are narrowed by the accent selection (US + UK on by default, unknown
 /// accents off until broadened) and by the name filter, which matches the display name or the
 /// accent label. Without an import the role list prompts for one and the picker still offers the
 /// catalog for audition. A voice another role holds reads crossed out; selecting it takes the
@@ -143,9 +143,10 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     public ObservableCollection<CastRoleRowViewModel> RoleRows { get; } = [];
 
     /// <summary>
-    /// The voice columns: one female and one male column per provider, in registry order. Every
-    /// column carries the voices of its provider and gender, with the accent and name filters
-    /// applied; an unavailable provider's columns stay in place, disabled and empty.
+    /// The voice columns: one column per provider, in registry order, each split into a female
+    /// section above a male section. Every section carries its provider's voices of that gender,
+    /// with the accent and name filters applied; an unavailable provider's column stays in place,
+    /// disabled and empty.
     /// </summary>
     public IReadOnlyList<CastingPickColumnViewModel> PickerColumns
     {

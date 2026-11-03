@@ -8,6 +8,51 @@
         <TextDecoration Location="Strikethrough" />
     </TextDecorationCollection>
 
+    <!-- The one scrollbar the app owns: an 8px transparent track with a 4px-cornered thumb, so a
+         scrolling list reads as a stack of rows instead of a second chrome. The thumb is the only
+         visible part, and it steps to the accent line while the pointer is over it. -->
+    <Style x:Key="ThinScrollBar" TargetType="ScrollBar">
+        <Setter Property="Width" Value="8" />
+        <Setter Property="MinWidth" Value="8" />
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="Focusable" Value="False" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ScrollBar">
+                    <Grid Background="{TemplateBinding Background}">
+                        <Track x:Name="PART_Track" IsDirectionReversed="True">
+                            <Track.DecreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageUpCommand" Focusable="False"
+                                              IsTabStop="False" Opacity="0" />
+                            </Track.DecreaseRepeatButton>
+                            <Track.Thumb>
+                                <Thumb x:Name="ScrollThumb" Focusable="False">
+                                    <Thumb.Template>
+                                        <ControlTemplate TargetType="Thumb">
+                                            <Border x:Name="ThumbChrome"
+                                                    Background="{DynamicResource ThemeControlBorderBrush}"
+                                                    CornerRadius="4" />
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="ThumbChrome" Property="Background"
+                                                            Value="{DynamicResource ThemeAccentLineBrush}" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Thumb.Template>
+                                </Thumb>
+                            </Track.Thumb>
+                            <Track.IncreaseRepeatButton>
+                                <RepeatButton Command="ScrollBar.PageDownCommand" Focusable="False"
+                                              IsTabStop="False" Opacity="0" />
+                            </Track.IncreaseRepeatButton>
+                        </Track>
+                    </Grid>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- Selection chrome is neutralized (no background, row highlight, or inner scrollbar): the
          list reads as a plain row stack, with native selection underneath. Keyboard focus is the
          one chrome left: a two-pixel border, reserved always so the row does not shift when focus
@@ -78,199 +123,245 @@
         </Setter>
     </Style>
 
-    <!-- The voice name is the select control: a chromeless button over the row's first line, so a
-         click takes the voice for the active role. It has no chrome of its own, because the row's
-         two lines and the strike-through carry the state; keyboard focus draws a one-pixel ring,
-         reserved always so the row does not shift when focus arrives. -->
-    <Style x:Key="VoiceNameButton" TargetType="Button">
+    <!-- A provider's own tint is the header band's ground, never a ground under its rows. The
+         2px rule above the band and the band itself share that tint, so the group opens with the
+         rule at its top edge. -->
+    <Style x:Key="ProviderBand" TargetType="Border">
+        <Setter Property="Background" Value="{DynamicResource ThemeOtherProviderBandBrush}" />
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsEdgeProvider}" Value="True">
+                <Setter Property="Background" Value="{DynamicResource ThemeEdgeBandBrush}" />
+            </DataTrigger>
+        </Style.Triggers>
+    </Style>
+
+    <!-- The row surface is a transparent button, so the whole row assigns and its empty area is
+         no longer dead. Both rest chrome values live in the Style, never as attributes on the
+         button, because a local value beats a style or trigger setter and would swallow the
+         selection. The 2px edge is reserved at every state, so selecting a row never shifts the
+         stack. The surface command stays executable while the shared answer refuses the take,
+         because a disabled surface would disable the Play button inside it; the take path then
+         reports the refusal instead of acting. -->
+    <Style x:Key="VoiceRowButton" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
-        <Setter Property="BorderThickness" Value="0" />
-        <Setter Property="Padding" Value="0" />
-        <Setter Property="HorizontalAlignment" Value="Stretch" />
-        <Setter Property="HorizontalContentAlignment" Value="Left" />
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="BorderThickness" Value="2" />
+        <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
+        <Setter Property="Padding" Value="4,3" />
+        <Setter Property="Margin" Value="2" />
+        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <Setter Property="VerticalContentAlignment" Value="Center" />
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
-                        <Border x:Name="VoiceNameFocusRing" BorderThickness="1" BorderBrush="Transparent">
-                            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
-                                              VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
-                        </Border>
+                    <Border x:Name="VoiceRowChrome" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="4" Padding="{TemplateBinding Padding}">
+                        <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                                          VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                     </Border>
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsKeyboardFocused" Value="True">
-                            <Setter TargetName="VoiceNameFocusRing" Property="BorderBrush"
+                            <Setter TargetName="VoiceRowChrome" Property="BorderBrush"
                                     Value="{DynamicResource ThemeAccentLineBrush}" />
+                        </Trigger>
+                        <!-- An unavailable voice keeps readable text on the disabled ink. -->
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{DynamicResource ThemeDisabledTextBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
+                <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentLineBrush}" />
+            </DataTrigger>
+            <!-- The shared picker is the third ItemsControl above a row: the row's own section,
+                 the column's two sections, and the picker itself. Its keyboard focus, not this
+                 row's, decides whether the accent fill is earned. -->
+            <MultiDataTrigger>
+                <MultiDataTrigger.Conditions>
+                    <Condition Binding="{Binding IsCurrentChoice}" Value="True" />
+                    <Condition Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource FindAncestor, AncestorType=ItemsControl, AncestorLevel=3}}"
+                               Value="False" />
+                </MultiDataTrigger.Conditions>
+                <Setter Property="Background" Value="{DynamicResource ThemeInertSelectionBrush}" />
+                <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentLineBrush}" />
+            </MultiDataTrigger>
+            <!-- An unavailable voice takes no mouse or keyboard interaction; Play is disabled by
+                 its own command with it. A row the shared answer refuses stays interactive: it
+                 stays visible and previewable, and its surface press reports the reason. -->
+            <DataTrigger Binding="{Binding IsAvailable}" Value="False">
+                <Setter Property="IsEnabled" Value="False" />
+            </DataTrigger>
+        </Style.Triggers>
     </Style>
 
-    <!-- One voice row: two stacked lines. Line one carries the play control and the name, which is
-         the select control. Line two carries the accent and then the reason the row cannot be used
-         or was kept by the name filter. The row is not inside a selectable list, so the select
-         command is the only path that assigns. -->
+    <!-- One voice row: one line carrying the play control, the name, and then the accent or, when
+         the shared answer refuses the take, its reason. The row surface is the select control, so
+         a press anywhere on the row assigns; the Play button inside it is the only part that does
+         not, and a Button child consumes its own mouse input before it can reach the surface. -->
     <DataTemplate x:Key="VoicePickerRow">
-        <!-- The current choice is the selected voice: the accent fill, the 2-pixel accent-line edge,
-             and an on-accent bold name. Both rest values live in the Style, never as attributes on
-             the Border, because a local value beats a style or trigger setter and would swallow the
-             selection. The edge width is local and constant, so selecting a row never shifts the
-             column. While the picker holds no keyboard focus the fill drops to the inert step and
-             the edge stays, so the selection survives focus leaving without claiming the accent. -->
-        <Border Margin="2" Padding="4,3" CornerRadius="4" BorderThickness="2"
+        <Button Style="{StaticResource VoiceRowButton}"
+                Command="{Binding RowSelectCommand}"
                 Loaded="OnVoicePickerRowLoaded" Unloaded="OnVoicePickerRowUnloaded"
-                DataContextChanged="OnVoicePickerRowDataContextChanged">
-            <Border.Style>
-                <Style TargetType="Border">
-                    <Setter Property="Background" Value="Transparent" />
-                    <Setter Property="BorderBrush" Value="Transparent" />
+                DataContextChanged="OnVoicePickerRowDataContextChanged"
+                ToolTip="{Binding DetailText}"
+                AutomationProperties.AutomationId="CastingRowSelect"
+                AutomationProperties.Name="{Binding AccessibleName}"
+                AutomationProperties.HelpText="{Binding DetailText}">
+            <!-- Label, not a bare panel: the row's own automation id needs a UIA peer. -->
+            <Label Padding="0"
+                   AutomationProperties.AutomationId="{Binding RowAutomationId}"
+                   AutomationProperties.Name="{Binding AccessibleName}"
+                   AutomationProperties.HelpText="{Binding DetailText}">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <!-- Play becomes Stop while this voice plays and reads Preparing while its
+                         recording is being synthesized. The command's CanExecute is the only
+                         enable gate, so the book lock and the one-player rule stay in one place. -->
+                    <Button Content="{Binding PlayLabel}" Command="{Binding PlayCommand}"
+                            Style="{StaticResource CompactButton}"
+                            VerticalAlignment="Center" Margin="0,0,4,0"
+                            AutomationProperties.Name="{Binding PlayAccessibleName}"
+                            AutomationProperties.AutomationId="CastingRowPlay" />
+                    <TextBlock Grid.Column="1" Text="{Binding DisplayName}" TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis" FontSize="13" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Style.Triggers>
+                                    <!-- A voice another role holds reads crossed out. -->
+                                    <DataTrigger Binding="{Binding IsHeldByOther}" Value="True">
+                                        <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
+                                    </DataTrigger>
+                                    <!-- The active role's own choice stays visibly marked. -->
+                                    <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
+                                        <Setter Property="FontWeight" Value="Bold" />
+                                    </DataTrigger>
+                                    <!-- White only while the accent fill is earned; the inert
+                                         step leaves the name on the ordinary ink. -->
+                                    <MultiDataTrigger>
+                                        <MultiDataTrigger.Conditions>
+                                            <Condition Binding="{Binding IsCurrentChoice}" Value="True" />
+                                            <Condition Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource FindAncestor, AncestorType=ItemsControl, AncestorLevel=3}}"
+                                                       Value="True" />
+                                        </MultiDataTrigger.Conditions>
+                                        <Setter Property="Foreground" Value="{DynamicResource ThemeOnAccentBrush}" />
+                                    </MultiDataTrigger>
+                                    <!-- A failed preview strikes the name in the error colour;
+                                         failure wins over selection so red keeps one meaning. -->
+                                    <DataTrigger Binding="{Binding HasPreviewFailure}" Value="True">
+                                        <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
+                                        <Setter Property="Foreground" Value="{DynamicResource ThemeErrorBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <!-- The accent, right-aligned in muted ink; a refusal reason replaces it so the
+                         row never carries a state by colour alone. -->
+                    <TextBlock Grid.Column="2" Text="{Binding TrailingText}" Margin="6,0,0,0"
+                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                               FontSize="11" VerticalAlignment="Center"
+                               Foreground="{DynamicResource ThemeSecondaryTextBrush}" />
+                </Grid>
+            </Label>
+        </Button>
+    </DataTemplate>
+
+    <!-- One gender section: the gender word and the section's voice count on the section ground,
+         a hairline under the header, then the rows, and a closing hairline that keeps the six
+         groups reading as bands. The female section stands on the surface step and the male
+         section on the zebra step, one neutral ramp apart. Each section owns the rows' key
+         handling, so the arrows move within the section the keyboard is in. -->
+    <DataTemplate x:Key="VoicePickerSection">
+        <StackPanel>
+            <StackPanel.Style>
+                <Style TargetType="StackPanel">
+                    <Setter Property="Background" Value="{DynamicResource ThemeSurfaceBrush}" />
                     <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
-                            <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
-                            <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentLineBrush}" />
+                        <DataTrigger Binding="{Binding IsMale}" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource ThemeZebraBrush}" />
                         </DataTrigger>
-                        <!-- The shared picker is the second ItemsControl above a row: the column's
-                             rows sit inside the picker's provider columns. Its keyboard focus, not
-                             this one row's, decides whether the accent fill is earned. -->
-                        <MultiDataTrigger>
-                            <MultiDataTrigger.Conditions>
-                                <Condition Binding="{Binding IsCurrentChoice}" Value="True" />
-                                <Condition Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource FindAncestor, AncestorType=ItemsControl, AncestorLevel=2}}"
-                                           Value="False" />
-                            </MultiDataTrigger.Conditions>
-                            <Setter Property="Background" Value="{DynamicResource ThemeInertSelectionBrush}" />
-                            <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentLineBrush}" />
-                        </MultiDataTrigger>
                     </Style.Triggers>
                 </Style>
-            </Border.Style>
-            <!-- Label, not StackPanel: plain panels have no UIA peer, so the row AutomationId would
-                 be invisible to automation and assistive tools. -->
-            <Label ToolTip="{Binding DetailText}"
-                   AutomationProperties.Name="{Binding AccessibleName}"
-                   AutomationProperties.HelpText="{Binding DetailText}"
-                   AutomationProperties.AutomationId="{Binding RowAutomationId}">
-                <Label.Style>
-                    <Style TargetType="Label">
-                        <Setter Property="Padding" Value="0" />
-                        <Style.Triggers>
-                            <!-- An unavailable voice takes no mouse or keyboard interaction; Play
-                                 stays disabled with it. A row the shared answer refuses stays
-                                 interactive: it stays visible and previewable, and only its select
-                                 control is disabled, so the refusal is a visible state rather than a
-                                 click that reverts. -->
-                            <DataTrigger Binding="{Binding IsAvailable}" Value="False">
-                                <Setter Property="Focusable" Value="False" />
-                                <Setter Property="IsHitTestVisible" Value="False" />
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Label.Style>
-                <StackPanel>
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <!-- Play becomes Stop while this voice plays and reads Preparing while its
-                             recording is being synthesized. The command's CanExecute is the only
-                             enable gate, so the book lock and the one-player rule stay in one place. -->
-                        <Button Content="{Binding PlayLabel}" Command="{Binding PlayCommand}"
-                                Style="{StaticResource CompactButton}"
-                                VerticalAlignment="Center" Margin="0,0,4,0"
-                                AutomationProperties.Name="{Binding PlayAccessibleName}"
-                                AutomationProperties.AutomationId="CastingRowPlay" />
-                        <Button Grid.Column="1" Style="{StaticResource VoiceNameButton}"
-                                Command="{Binding SelectCommand}" VerticalAlignment="Center"
-                                AutomationProperties.Name="{Binding AccessibleName}"
-                                AutomationProperties.AutomationId="CastingRowSelect">
-                            <TextBlock Text="{Binding DisplayName}" TextWrapping="Wrap" FontSize="13">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Style.Triggers>
-                                            <!-- A voice another role holds reads crossed out. -->
-                                            <DataTrigger Binding="{Binding IsHeldByOther}" Value="True">
-                                                <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
-                                            </DataTrigger>
-                                            <!-- The active role's own choice stays visibly marked. -->
-                                            <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
-                                                <Setter Property="FontWeight" Value="Bold" />
-                                            </DataTrigger>
-                                            <!-- White only while the accent fill is earned; the inert
-                                                 step leaves the name on the ordinary ink. -->
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding IsCurrentChoice}" Value="True" />
-                                                    <Condition Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource FindAncestor, AncestorType=ItemsControl, AncestorLevel=2}}"
-                                                               Value="True" />
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Foreground" Value="{DynamicResource ThemeOnAccentBrush}" />
-                                            </MultiDataTrigger>
-                                            <!-- A failed preview strikes the name in the error colour;
-                                                 failure wins over selection so red keeps one meaning. -->
-                                            <DataTrigger Binding="{Binding HasPreviewFailure}" Value="True">
-                                                <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
-                                                <Setter Property="Foreground" Value="{DynamicResource ThemeErrorBrush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </Button>
-                    </Grid>
-                    <TextBlock Text="{Binding DetailText}" TextWrapping="Wrap" Margin="0,2,0,0"
-                               FontSize="11" Foreground="{DynamicResource ThemeSecondaryTextBrush}" />
-                </StackPanel>
-            </Label>
-        </Border>
+            </StackPanel.Style>
+            <Grid Margin="8,4,8,3">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Label Content="{Binding GenderWord}" FontSize="12" FontWeight="SemiBold" Padding="0"
+                       AutomationProperties.AutomationId="{Binding Title, StringFormat='CastingPickColumn:{0}'}" />
+                <TextBlock Grid.Column="1" Text="{Binding CountText}" FontSize="11"
+                           VerticalAlignment="Center"
+                           Foreground="{DynamicResource ThemeSecondaryTextBrush}"
+                           AutomationProperties.AutomationId="{Binding Title, StringFormat='CastingPickSectionCount:{0}'}" />
+            </Grid>
+            <Border Height="1" Background="{DynamicResource ThemeDividerBrush}" />
+            <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource VoicePickerRow}"
+                          PreviewKeyDown="OnPickerColumnPreviewKeyDown" />
+            <Border Height="1" Background="{DynamicResource ThemeDividerBrush}" />
+        </StackPanel>
     </DataTemplate>
 
-    <!-- One provider-and-gender column: a neutral surface card. The provider's own tint is the
-         header band's job, never a ground under the rows. The header always states the title, and
-         an unavailable provider's header states its reason. The rows scroll inside the column, on
-         its own vertical bar, and never sideways. -->
+    <!-- One provider column: the provider's rule and header band, then the female section above
+         the male section. The provider tint never covers a row; the sections carry the neutral
+         group grounds. An unavailable provider's column keeps its place, states its own reason,
+         and takes no interaction. -->
     <DataTemplate x:Key="VoicePickerColumn">
         <Border BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="1"
-                Background="{DynamicResource ThemeSurfaceBrush}"
-                Margin="2" Padding="8">
-            <DockPanel>
-                <StackPanel DockPanel.Dock="Top">
-                    <Label Content="{Binding Title}" FontSize="12" FontWeight="SemiBold" Padding="0"
-                           AutomationProperties.AutomationId="{Binding Title, StringFormat='CastingPickColumn:{0}'}" />
-                    <TextBlock Text="{Binding UnavailableReason}" TextWrapping="Wrap" Margin="0,0,0,4"
-                               FontSize="11" Foreground="{DynamicResource ThemeSecondaryTextBrush}"
-                               Visibility="{Binding IsUnavailable, Converter={StaticResource BoolToVisibility}}"
-                               AutomationProperties.AutomationId="{Binding Title, StringFormat='CastingPickColumnReason:{0}'}" />
-                </StackPanel>
-                <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                              IsEnabled="{Binding IsEnabled}">
-                    <ItemsControl ItemsSource="{Binding Rows}" ItemTemplate="{StaticResource VoicePickerRow}"
-                                  PreviewKeyDown="OnPickerColumnPreviewKeyDown" />
-                </ScrollViewer>
-            </DockPanel>
+                Background="{DynamicResource ThemeSurfaceBrush}" Margin="2">
+            <StackPanel>
+                <Border Height="2" Style="{StaticResource ProviderBand}" />
+                <Border Style="{StaticResource ProviderBand}" Padding="8,4">
+                    <StackPanel>
+                        <Label Content="{Binding Title}" FontSize="12" FontWeight="SemiBold" Padding="0"
+                               AutomationProperties.AutomationId="{Binding Provider, StringFormat='CastingPickProvider:{0}'}" />
+                        <TextBlock Text="{Binding UnavailableReason}" TextWrapping="Wrap" Margin="0,2,0,0"
+                                   FontSize="11" Foreground="{DynamicResource ThemeSecondaryTextBrush}"
+                                   Visibility="{Binding IsUnavailable, Converter={StaticResource BoolToVisibility}}"
+                                   AutomationProperties.AutomationId="{Binding Provider, StringFormat='CastingPickProviderReason:{0}'}" />
+                    </StackPanel>
+                </Border>
+                <Border Height="1" Background="{DynamicResource ThemeDividerBrush}" />
+                <ItemsControl ItemsSource="{Binding Sections}" ItemTemplate="{StaticResource VoicePickerSection}"
+                              IsEnabled="{Binding IsEnabled}" />
+            </StackPanel>
         </Border>
     </DataTemplate>
 
-    <!-- The picker, bound to the CastingViewModel as its DataContext: six fixed provider-and-gender
-         slots in one row, each scrolling on its own. The accent and name filters govern the
-         offered rows only, which is the view model's concern. -->
+    <!-- The picker, bound to the CastingViewModel as its DataContext: three fixed provider
+         columns under one shared vertical scroll, each split into its female and male sections.
+         The columns never scroll sideways, so every row keeps its one-line width. The accent and
+         name filters govern the offered rows only, which is the view model's concern. -->
     <DataTemplate x:Key="VoicePicker">
         <Grid>
             <Grid.RowDefinitions>
                 <RowDefinition Height="*" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <ItemsControl ItemsSource="{Binding PickerColumns}"
-                          ItemTemplate="{StaticResource VoicePickerColumn}">
-                <ItemsControl.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <UniformGrid Rows="1" />
-                    </ItemsPanelTemplate>
-                </ItemsControl.ItemsPanel>
-            </ItemsControl>
+            <ScrollViewer VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <ScrollViewer.Resources>
+                    <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                </ScrollViewer.Resources>
+                <ItemsControl ItemsSource="{Binding PickerColumns}"
+                              ItemTemplate="{StaticResource VoicePickerColumn}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Columns="3" Rows="1" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+            </ScrollViewer>
             <TextBlock Grid.Row="1" Text="{Binding AssignmentProblemText}" TextWrapping="Wrap" Margin="2,4,2,0"
                        AutomationProperties.AutomationId="CastingAssignmentProblem" />
         </Grid>

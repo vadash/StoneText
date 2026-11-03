@@ -375,7 +375,8 @@
                 </ScrollViewer>
                 <!-- Casting: the catalog status, both filters, the role list, the selected-role
                      strip, and the one picker. A bounded Grid rather than a page scroller: the role
-                     list and each picker column scroll on their own, and nothing scrolls sideways. -->
+                     list scrolls on its own and the picker's three provider columns share one
+                     vertical scroll, and nothing scrolls sideways. -->
                 <Grid Visibility="{Binding IsCastingActive, Converter={StaticResource BoolToVisibility}}">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
@@ -485,6 +486,11 @@
                                          ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                          ItemContainerStyle="{StaticResource RoleListBoxItem}"
                                          SelectedItem="{Binding Casting.SelectedRoleRow, Mode=TwoWay}">
+                                    <ListBox.Resources>
+                                        <!-- The same thin scrollbar the picker uses, so the screen's
+                                             two scrolls read alike. -->
+                                        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                                    </ListBox.Resources>
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
                                             <!-- Label, not StackPanel: the role AutomationId needs a UIA peer. -->
@@ -568,8 +574,8 @@
                             <TextBlock Grid.Row="1" Text="{Binding Casting.PickerTitle}" FontWeight="SemiBold"
                                        Margin="2,0,2,4"
                                        AutomationProperties.AutomationId="CastingPickerTitle" />
-                            <!-- The one shared picker template: six fixed slots, each scrolling on
-                                 its own, with one player and no second window. -->
+                            <!-- The one shared picker template: three provider columns under one
+                                 vertical scroll, with one player and no second window. -->
                             <ContentControl Grid.Row="2" Content="{Binding Casting}"
                                             ContentTemplate="{StaticResource VoicePicker}"
                                             HorizontalContentAlignment="Stretch"
