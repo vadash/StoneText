@@ -306,17 +306,17 @@ function Invoke-CastingManualVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'first-ready.readinessText' `
         -Condition ($null -ne $firstReady -and [string]$firstReady.readinessText -eq 'The cast is ready.')
 
-    # The accent filter governs offered rows only: the UK shutdown hides the unowned deprecated
-    # voice and keeps the held one; the return restores it; the Other shutdown keeps the held
-    # out-of-filter voice and the role's assignment.
+    # The picker offers one fixed table per role, narrowed by the accent selection and the name
+    # filter only. Every off-filter row leaves the offer, including a held voice and the selected
+    # role's own current voice, while the assignments and the readiness verdict stay untouched.
     Add-VerdictFailure -Failed $Failed -Name 'filter-uk-off.soniaHidden' `
-        -Condition ($null -ne $ukOff -and [bool]$ukOff.soniaHidden -and [bool]$ukOff.ryanKeptVisible -and [bool]$ukOff.readinessUnchanged)
+        -Condition ($null -ne $ukOff -and [bool]$ukOff.soniaHidden -and [bool]$ukOff.ryanHidden -and [bool]$ukOff.readinessUnchanged)
     Add-VerdictFailure -Failed $Failed -Name 'filter-uk-on.soniaRestored' `
         -Condition ($null -ne $ukOn -and [bool]$ukOn.soniaRestored -and [bool]$ukOn.ownChoiceStillChecked)
-    Add-VerdictFailure -Failed $Failed -Name 'filter-other-off.heldRowKept' `
-        -Condition ($null -ne $otherOff -and [bool]$otherOff.heldRowKept -and [bool]$otherOff.assignmentRetained -and [bool]$otherOff.readinessUnchanged)
+    Add-VerdictFailure -Failed $Failed -Name 'filter-other-off.heldRowHidden' `
+        -Condition ($null -ne $otherOff -and [bool]$otherOff.heldRowHidden -and [bool]$otherOff.assignmentRetained -and [bool]$otherOff.readinessUnchanged)
     Add-VerdictFailure -Failed $Failed -Name 'filter-name.narrowedAndCleared' `
-        -Condition ($null -ne $nameFiltered -and [bool]$nameFiltered.ownChoiceKept -and [bool]$nameFiltered.filterCleared `
+        -Condition ($null -ne $nameFiltered -and [bool]$nameFiltered.ownChoiceHidden -and [bool]$nameFiltered.filterCleared `
             -and @($nameFiltered.filteredIds) -contains 'en-GB-RyanNeural')
 
     # The outage and the recovery are proven served, not clicked into nothing, by the fixture

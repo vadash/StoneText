@@ -311,18 +311,18 @@ function Invoke-CastingManualWorkerFlow {
 
     Read-CastingAccessibleProof -MainHwnd $mainHwnd -Steps $steps -NarratorId $narratorId -RoleId $characterId -CharacterVoiceId $characterVoiceId
 
-    # Narrowing the filter hides only unowned off-filter rows: the UK shutdown drops the unowned
-    # deprecated Sonia but keeps the UK voice another role holds, and the readiness verdict is
-    # untouched.
+    # The picker offers one fixed table per role: the catalog narrowed by the accent selection
+    # and the name filter only. Every off-filter row leaves the offer, including a voice another
+    # role holds. The assignment and the readiness verdict stay untouched.
     Set-FilterToggle $mainHwnd 'CastingFilterUkAccent' $false
-    $ukOffIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -notcontains 'en-GB-SoniaNeural') -and @($ids -contains 'en-GB-RyanNeural') -and @($ids -contains 'en-US-AriaNeural') }
+    $ukOffIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -notcontains 'en-GB-SoniaNeural') -and @($ids -notcontains 'en-GB-RyanNeural') -and @($ids -contains 'en-US-AriaNeural') }
     $ryanUkOff = Get-CastingRowState $mainHwnd 'en-GB-RyanNeural'
     $readinessUkOff = Read-ReadinessText $mainHwnd
     Add-EvidenceStep -Steps $steps -Step (@{
             step               = 'filter-uk-off'
             uiVoiceIds         = $ukOffIds
             soniaHidden        = (@($ukOffIds) -notcontains 'en-GB-SoniaNeural')
-            ryanKeptVisible    = [bool]$ryanUkOff.present
+            ryanHidden         = -not [bool]$ryanUkOff.present
             readinessUnchanged = ($readinessUkOff -eq 'The cast is ready.')
         })
     Set-FilterToggle $mainHwnd 'CastingFilterUkAccent' $true
@@ -335,13 +335,12 @@ function Invoke-CastingManualWorkerFlow {
             ownChoiceStillChecked = [bool]$ukOnAria.currentChoice
         })
 
-    # Out-of-filter saved choices: switching Other accents off hides the unowned off-filter voices
-    # but keeps every voice a role holds, however its accent is filtered.
+    # The same fixed table under the Other-accent toggle: Katja leaves the offer with Natasha and
+    # the unknown-gender voice even though the character holds Katja, and the role's assignment
+    # and the readiness verdict stay untouched.
     $characterAssignmentBeforeOther = [string](Get-RoleRowState $mainHwnd $characterId).assignment
     Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $false
-    # The character holds the keyboard-assigned Katja (other accent, kept), while Natasha and the
-    # unknown-gender voice are unowned and leave the offered rows.
-    $otherOffIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -notcontains 'xx-XX-NoGenderNeural') -and @($ids -notcontains 'en-AU-NatashaNeural') -and @($ids -contains 'de-DE-KatjaNeural') }
+    $otherOffIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -notcontains 'xx-XX-NoGenderNeural') -and @($ids -notcontains 'en-AU-NatashaNeural') -and @($ids -notcontains 'de-DE-KatjaNeural') -and @($ids -contains 'en-US-AriaNeural') }
     $katjaOtherOff = Get-CastingRowState $mainHwnd 'de-DE-KatjaNeural'
     $ariaOtherOff = Get-CastingRowState $mainHwnd 'en-US-AriaNeural'
     $characterOtherOff = Get-RoleRowState $mainHwnd $characterId
@@ -349,28 +348,28 @@ function Invoke-CastingManualWorkerFlow {
     Add-EvidenceStep -Steps $steps -Step (@{
             step               = 'filter-other-off'
             uiVoiceIds         = $otherOffIds
-            heldRowKept        = ([bool]$katjaOtherOff.present -and [bool]$katjaOtherOff.heldByOther)
+            heldRowHidden      = -not [bool]$katjaOtherOff.present
             ownChoiceKept      = [bool]$ariaOtherOff.currentChoice
             assignmentRetained = ([string]$characterOtherOff.assignment -eq $characterAssignmentBeforeOther)
             readinessUnchanged = ($readinessOtherOff -eq 'The cast is ready.')
         })
 
-    # The name filter narrows the offered rows to a name or accent substring, keeps the active
-    # role's own choice and every held voice, and clears on its own button.
+    # The name filter hides every row it does not match, including the selected role's own current
+    # voice, and clears on its own button.
     Select-RoleRow $mainHwnd $fallbackFemaleId
     Wait-PickerTitle $mainHwnd 'Fallback female' | Out-Null
     Set-CastingNameFilter $mainHwnd 'Ryan'
-    $nameFilteredIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -contains 'en-GB-RyanNeural') -and @($ids -notcontains 'en-GB-SoniaNeural') -and @($ids -contains $fallbackFemaleVoiceId) }
+    $nameFilteredIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -contains 'en-GB-RyanNeural') -and @($ids -notcontains $fallbackFemaleVoiceId) }
     $filterBoxText = Read-CastingNameFilter $mainHwnd
     Clear-CastingNameFilter $mainHwnd
     $nameClearedIds = Wait-CastingRows $mainHwnd { param($ids) @($ids -contains 'en-US-AriaNeural') -and @($ids -contains 'en-GB-SoniaNeural') }
     Add-EvidenceStep -Steps $steps -Step (@{
-            step          = 'filter-name'
-            filterText    = $filterBoxText
-            filteredIds   = $nameFilteredIds
-            ownChoiceKept = (@($nameFilteredIds) -contains $fallbackFemaleVoiceId)
-            clearedIds    = $nameClearedIds
-            filterCleared = ((Read-CastingNameFilter $mainHwnd) -eq '')
+            step            = 'filter-name'
+            filterText      = $filterBoxText
+            filteredIds     = $nameFilteredIds
+            ownChoiceHidden = (@($nameFilteredIds) -notcontains $fallbackFemaleVoiceId)
+            clearedIds      = $nameClearedIds
+            filterCleared   = ((Read-CastingNameFilter $mainHwnd) -eq '')
         })
 
     # Outage with a catalog already held: the failed read changes nothing to the held catalog,
