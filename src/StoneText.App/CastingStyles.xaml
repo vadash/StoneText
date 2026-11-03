@@ -24,7 +24,7 @@
                              while the keyboard moves over the row's own children. -->
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="PlainRowFocusRing" Property="BorderBrush"
-                                    Value="{DynamicResource ThemeFocusRingBrush}" />
+                                    Value="{DynamicResource ThemeAccentLineBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -33,11 +33,12 @@
     </Style>
 
     <!-- The role list's item chrome: the same plain row, with its content stretched so a wrapped
-         role line uses the column's whole width. The selected role is drawn as a filled rectangle
-         with a 2-pixel accent outline, because selection must stay legible after focus moves to the
-         picker: the row keeps the outline for as long as it is selected, and keyboard focus only
-         brightens the same outline. The outline is reserved at every state, so selecting a row
-         never moves the stack. -->
+         role line uses the column's whole width. The selected role is drawn as the same rectangle
+         the picker gives its current voice: the accent fill with a 2-pixel accent-line outline,
+         because selection must stay legible after focus moves to the picker. The row keeps the
+         outline for as long as it is selected, keyboard focus draws the same accent-line edge, and
+         hover is a wash under the selection rather than a replacement for it. The outline is
+         reserved at every state, so selecting a row never moves the stack. -->
     <Style x:Key="RoleListBoxItem" TargetType="ListBoxItem" BasedOn="{StaticResource PlainListBoxItem}">
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <!-- The item a screen reader lands on carries the row's spoken name, not only its child Label. -->
@@ -50,22 +51,22 @@
                         <ContentPresenter />
                     </Border>
                     <ControlTemplate.Triggers>
-                        <!-- Hover precedes selection so the tint never hides the selected row. -->
+                        <!-- Hover precedes selection so the wash never hides the selected row. -->
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="RoleRowChrome" Property="Background"
-                                    Value="{DynamicResource ThemeControlHoverBrush}" />
+                                    Value="{DynamicResource ThemeHoverWashBrush}" />
                         </Trigger>
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="RoleRowChrome" Property="Background"
-                                    Value="{DynamicResource ThemeCurrentChoiceGroundBrush}" />
+                                    Value="{DynamicResource ThemeAccentBrush}" />
                             <Setter TargetName="RoleRowChrome" Property="BorderBrush"
-                                    Value="{DynamicResource ThemeCurrentChoiceBorderBrush}" />
+                                    Value="{DynamicResource ThemeAccentLineBrush}" />
                         </Trigger>
                         <!-- Focus within rather than IsFocused, because the item keeps focus
                              while the keyboard moves over the row's own children. -->
                         <Trigger Property="IsKeyboardFocusWithin" Value="True">
                             <Setter TargetName="RoleRowChrome" Property="BorderBrush"
-                                    Value="{DynamicResource ThemeFocusRingBrush}" />
+                                    Value="{DynamicResource ThemeAccentLineBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -96,7 +97,7 @@
                     <ControlTemplate.Triggers>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="VoiceNameFocusRing" Property="BorderBrush"
-                                    Value="{DynamicResource ThemeFocusRingBrush}" />
+                                    Value="{DynamicResource ThemeAccentLineBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
@@ -109,20 +110,36 @@
          or was kept by the name filter. The row is not inside a selectable list, so the select
          command is the only path that assigns. -->
     <DataTemplate x:Key="VoicePickerRow">
-        <!-- The current choice keeps its accent border and tint while the role list moves: the
-             border is always two pixels so selecting another role never shifts the rows. The
-             attached flag also asks the scroll viewer to bring the row into view. -->
-        <Border Margin="2" Padding="4,3" CornerRadius="4" BorderThickness="2" BorderBrush="Transparent"
-                Background="Transparent"
+        <!-- The current choice is the selected voice: the accent fill, the 2-pixel accent-line edge,
+             and an on-accent bold name. Both rest values live in the Style, never as attributes on
+             the Border, because a local value beats a style or trigger setter and would swallow the
+             selection. The edge width is local and constant, so selecting a row never shifts the
+             column. While the picker holds no keyboard focus the fill drops to the inert step and
+             the edge stays, so the selection survives focus leaving without claiming the accent. -->
+        <Border Margin="2" Padding="4,3" CornerRadius="4" BorderThickness="2"
                 Loaded="OnVoicePickerRowLoaded" Unloaded="OnVoicePickerRowUnloaded"
                 DataContextChanged="OnVoicePickerRowDataContextChanged">
             <Border.Style>
                 <Style TargetType="Border">
+                    <Setter Property="Background" Value="Transparent" />
+                    <Setter Property="BorderBrush" Value="Transparent" />
                     <Style.Triggers>
                         <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
-                            <Setter Property="Background" Value="{DynamicResource ThemeCurrentChoiceGroundBrush}" />
-                            <Setter Property="BorderBrush" Value="{DynamicResource ThemeCurrentChoiceBorderBrush}" />
+                            <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
+                            <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentLineBrush}" />
                         </DataTrigger>
+                        <!-- The shared picker is the second ItemsControl above a row: the column's
+                             rows sit inside the picker's provider columns. Its keyboard focus, not
+                             this one row's, decides whether the accent fill is earned. -->
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsCurrentChoice}" Value="True" />
+                                <Condition Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource FindAncestor, AncestorType=ItemsControl, AncestorLevel=2}}"
+                                           Value="False" />
+                            </MultiDataTrigger.Conditions>
+                            <Setter Property="Background" Value="{DynamicResource ThemeInertSelectionBrush}" />
+                            <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentLineBrush}" />
+                        </MultiDataTrigger>
                     </Style.Triggers>
                 </Style>
             </Border.Style>
@@ -174,14 +191,25 @@
                                             <DataTrigger Binding="{Binding IsHeldByOther}" Value="True">
                                                 <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
                                             </DataTrigger>
-                                            <!-- A failed preview strikes the name in the error colour. -->
-                                            <DataTrigger Binding="{Binding HasPreviewFailure}" Value="True">
-                                                <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
-                                                <Setter Property="Foreground" Value="{DynamicResource ThemeErrorBrush}" />
-                                            </DataTrigger>
                                             <!-- The active role's own choice stays visibly marked. -->
                                             <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
                                                 <Setter Property="FontWeight" Value="Bold" />
+                                            </DataTrigger>
+                                            <!-- White only while the accent fill is earned; the inert
+                                                 step leaves the name on the ordinary ink. -->
+                                            <MultiDataTrigger>
+                                                <MultiDataTrigger.Conditions>
+                                                    <Condition Binding="{Binding IsCurrentChoice}" Value="True" />
+                                                    <Condition Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource FindAncestor, AncestorType=ItemsControl, AncestorLevel=2}}"
+                                                               Value="True" />
+                                                </MultiDataTrigger.Conditions>
+                                                <Setter Property="Foreground" Value="{DynamicResource ThemeOnAccentBrush}" />
+                                            </MultiDataTrigger>
+                                            <!-- A failed preview strikes the name in the error colour;
+                                                 failure wins over selection so red keeps one meaning. -->
+                                            <DataTrigger Binding="{Binding HasPreviewFailure}" Value="True">
+                                                <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
+                                                <Setter Property="Foreground" Value="{DynamicResource ThemeErrorBrush}" />
                                             </DataTrigger>
                                         </Style.Triggers>
                                     </Style>
@@ -196,22 +224,14 @@
         </Border>
     </DataTemplate>
 
-    <!-- One provider-and-gender column: the ground shows the provider without reading text. The
-         header always states the title, and an unavailable provider's header states its reason.
-         The rows scroll inside the column, on its own vertical bar, and never sideways. -->
+    <!-- One provider-and-gender column: a neutral surface card. The provider's own tint is the
+         header band's job, never a ground under the rows. The header always states the title, and
+         an unavailable provider's header states its reason. The rows scroll inside the column, on
+         its own vertical bar, and never sideways. -->
     <DataTemplate x:Key="VoicePickerColumn">
         <Border BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="1"
+                Background="{DynamicResource ThemeSurfaceBrush}"
                 Margin="2" Padding="8">
-            <Border.Style>
-                <Style TargetType="Border">
-                    <Setter Property="Background" Value="{DynamicResource ThemeOtherProviderGroundBrush}" />
-                    <Style.Triggers>
-                        <DataTrigger Binding="{Binding IsEdgeProvider}" Value="True">
-                            <Setter Property="Background" Value="{DynamicResource ThemeEdgeGroundBrush}" />
-                        </DataTrigger>
-                    </Style.Triggers>
-                </Style>
-            </Border.Style>
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top">
                     <Label Content="{Binding Title}" FontSize="12" FontWeight="SemiBold" Padding="0"

@@ -4,7 +4,7 @@
         Title="StoneText" Width="1280" Height="800"
         MinWidth="1100" MinHeight="700"
         WindowStartupLocation="CenterScreen"
-        Background="{DynamicResource ThemeSurfaceBrush}"
+        Background="{DynamicResource ThemePageBrush}"
         Foreground="{DynamicResource ThemeTextBrush}"
         AllowDrop="True"
         PreviewDragOver="OnWindowDragOver"
@@ -23,7 +23,8 @@
             <!-- The rail: one entry per step, each with its own status line. Under the Book
                  lock Book, Review, and Casting carry a Locked mark and the reason is stated once
                  below the entries, never repeated on every entry. -->
-            <Border Grid.Column="0" BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,0,1,0" Padding="6">
+            <Border Grid.Column="0" Background="{DynamicResource ThemeRailBrush}"
+                    BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,0,1,0" Padding="6">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="*" />

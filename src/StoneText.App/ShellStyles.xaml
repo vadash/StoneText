@@ -79,7 +79,7 @@
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
                         </Border>
                         <Border x:Name="ButtonFocusRing"
-                                BorderBrush="{DynamicResource ThemeFocusRingBrush}"
+                                BorderBrush="{DynamicResource ThemeAccentLineBrush}"
                                 BorderThickness="2"
                                 CornerRadius="6"
                                 Margin="-3"
@@ -230,7 +230,7 @@
                     <Border x:Name="RailItemBorder"
                             Background="{TemplateBinding Background}"
                             CornerRadius="6"
-                            BorderThickness="3,0,0,0"
+                            BorderThickness="2,0,0,0"
                             BorderBrush="Transparent"
                             Padding="{TemplateBinding Padding}">
                         <Border x:Name="RailFocus"
@@ -244,25 +244,27 @@
                         <Trigger Property="IsMouseOver" Value="True">
                             <Setter TargetName="RailItemBorder"
                                     Property="Background"
-                                    Value="{DynamicResource ThemeRailHoverBrush}" />
+                                    Value="{DynamicResource ThemeHoverWashBrush}" />
                         </Trigger>
                         <!-- Tag is an object, so the active flag must be a real Boolean here; the
-                             string "True" would never match a bound bool. -->
+                             string "True" would never match a bound bool. The active entry wears the
+                             same 2-pixel accent-line rule the selection rectangle draws; the width
+                             is fixed, so nothing shifts when the flag flips. -->
                         <Trigger Property="Tag">
                             <Trigger.Value>
                                 <sys:Boolean>True</sys:Boolean>
                             </Trigger.Value>
                             <Setter TargetName="RailItemBorder"
                                     Property="Background"
-                                    Value="{DynamicResource ThemeRailActiveBrush}" />
+                                    Value="{DynamicResource ThemeSurfaceBrush}" />
                             <Setter TargetName="RailItemBorder"
                                     Property="BorderBrush"
-                                    Value="{DynamicResource ThemeAccentBrush}" />
+                                    Value="{DynamicResource ThemeAccentLineBrush}" />
                         </Trigger>
                         <Trigger Property="IsKeyboardFocused" Value="True">
                             <Setter TargetName="RailFocus"
                                     Property="BorderBrush"
-                                    Value="{DynamicResource ThemeFocusRingBrush}" />
+                                    Value="{DynamicResource ThemeAccentLineBrush}" />
                         </Trigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>

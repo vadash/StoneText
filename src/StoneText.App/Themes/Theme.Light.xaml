@@ -1,30 +1,31 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <!-- The colours the app owns, because the Fluent theme leaves focus chrome, dividers, and the
-         picker's provider ground to the application. ThemePalette swaps this dictionary whole. -->
-    <SolidColorBrush x:Key="ThemeFocusRingBrush" Color="#FF005A9E" />
-    <SolidColorBrush x:Key="ThemeDividerBrush" Color="#FFC8C8C8" />
-    <SolidColorBrush x:Key="ThemeEdgeGroundBrush" Color="#FFEAF3FB" />
-    <SolidColorBrush x:Key="ThemeOtherProviderGroundBrush" Color="#FFE9F5EA" />
-
-    <!-- The shell's own surfaces: the rail, the primary action, muted text, and the failure ground. -->
-    <SolidColorBrush x:Key="ThemeTextBrush" Color="#FF1B1B1B" />
+    <!-- The colours the app owns: one neutral ramp, one accent at fill and line strength, and the
+         failure pair. ThemePalette swaps this dictionary whole, so a consuming view never names a
+         colour literal and every key here matches a row of DESIGN.md's token table. -->
+    <SolidColorBrush x:Key="ThemePageBrush" Color="#FFFFFFFF" />
     <SolidColorBrush x:Key="ThemeSurfaceBrush" Color="#FFFFFFFF" />
-    <SolidColorBrush x:Key="ThemeRailActiveBrush" Color="#FFEAF2FB" />
-    <SolidColorBrush x:Key="ThemeRailHoverBrush" Color="#FFF0F0F0" />
+    <SolidColorBrush x:Key="ThemeZebraBrush" Color="#FFF2F6FA" />
+    <SolidColorBrush x:Key="ThemeRailBrush" Color="#FFF7F7F7" />
+    <SolidColorBrush x:Key="ThemeTextBrush" Color="#FF1B1B1B" />
+    <SolidColorBrush x:Key="ThemeSecondaryTextBrush" Color="#FF5A5A5A" />
+    <SolidColorBrush x:Key="ThemeFaintTextBrush" Color="#FF767676" />
+    <SolidColorBrush x:Key="ThemeDividerBrush" Color="#FFD6D6D6" />
     <SolidColorBrush x:Key="ThemeAccentBrush" Color="#FF0F6CBD" />
     <SolidColorBrush x:Key="ThemeAccentHoverBrush" Color="#FF115EA3" />
     <SolidColorBrush x:Key="ThemeAccentPressedBrush" Color="#FF0D4F8C" />
+    <SolidColorBrush x:Key="ThemeAccentLineBrush" Color="#FF0F6CBD" />
     <SolidColorBrush x:Key="ThemeOnAccentBrush" Color="#FFFFFFFF" />
-    <SolidColorBrush x:Key="ThemeSecondaryTextBrush" Color="#FF5A5A5A" />
     <SolidColorBrush x:Key="ThemeControlBrush" Color="#FFFFFFFF" />
     <SolidColorBrush x:Key="ThemeControlHoverBrush" Color="#FFF3F3F3" />
     <SolidColorBrush x:Key="ThemeControlPressedBrush" Color="#FFE8E8E8" />
-    <SolidColorBrush x:Key="ThemeControlBorderBrush" Color="#FFD0D0D0" />
+    <SolidColorBrush x:Key="ThemeControlBorderBrush" Color="#FFC8C8C8" />
     <SolidColorBrush x:Key="ThemeDisabledBrush" Color="#FFE6E6E6" />
     <SolidColorBrush x:Key="ThemeDisabledTextBrush" Color="#FF5F5F5F" />
-    <SolidColorBrush x:Key="ThemeCurrentChoiceGroundBrush" Color="#FFD3E7FD" />
-    <SolidColorBrush x:Key="ThemeCurrentChoiceBorderBrush" Color="#FF0F6CBD" />
+    <SolidColorBrush x:Key="ThemeHoverWashBrush" Color="#0D000000" />
+    <SolidColorBrush x:Key="ThemeInertSelectionBrush" Color="#FFEEF1F4" />
+    <SolidColorBrush x:Key="ThemeEdgeBandBrush" Color="#FFEAF3FB" />
+    <SolidColorBrush x:Key="ThemeOtherProviderBandBrush" Color="#FFE9F5EA" />
     <SolidColorBrush x:Key="ThemeErrorBrush" Color="#FFC42B1C" />
     <SolidColorBrush x:Key="ThemeErrorGroundBrush" Color="#FFFDF3F2" />
 </ResourceDictionary>
