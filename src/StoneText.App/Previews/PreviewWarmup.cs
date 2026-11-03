@@ -15,13 +15,14 @@ namespace StoneText.App.Previews;
 /// a time at that provider's usable concurrency, releasing the outgoing provider's resident
 /// workers at the batch boundary. Each item yields to a user preview before it starts, re-checks
 /// the cache because the user may have filled it, and pauses while a conversion is in flight. A
-/// provider stops at its first non-cancellation synthesis failure, is named once, and keeps what
-/// already landed, while the other groups finish; cancellation is silent. Starting while a pass
-/// runs remembers the newest request and runs it after the current pass, because an in-flight
-/// synthesis is never cancelled.
+/// voice the provider rejects alone is skipped and keeps the batch going, and the batch names
+/// every voice it skipped once when it ends. A provider-level failure stops that batch, is named
+/// once, and keeps what already landed, while the other groups finish; cancellation is silent.
+/// Starting while a pass runs remembers the newest request and runs it after the current pass,
+/// because an in-flight synthesis is never cancelled.
 /// </para>
 /// </summary>
-internal sealed class PreviewWarmup(
+internal sealed partial class PreviewWarmup(
     PreviewStore store,
     TtsProviderRegistry providers,
     PreviewWorkPriority priority,
@@ -48,6 +49,21 @@ internal sealed class PreviewWarmup(
     /// the provider and the failure that stopped it. Entries already committed stay committed.
     /// </summary>
     public event Action<string>? ProviderFailed;
+
+    /// <summary>Raised on the marshal context once for each voice the pass skips, with that
+    /// provider-qualified voice and the reason its synthesis failed; a failure that stops the
+    /// provider's batch never raises it.</summary>
+    public event Action<VoiceReference, string>? VoiceFailed;
+
+    /// <summary>Raised on the marshal context once for each recording the pass commits, with that
+    /// provider-qualified voice. An entry a user preview filled during the pass is not a recording
+    /// by the pass, so it does not raise this.</summary>
+    public event Action<VoiceReference>? VoiceSucceeded;
+
+    /// <summary>Raised on the marshal context once per provider per pass, after that provider's
+    /// workers finish, with one line that names every voice the provider skipped; it is absent when
+    /// the provider skipped none, and skipped voices are never reported one by one.</summary>
+    public event Action<string>? VoicesSkipped;
 
     /// <summary>Raised on the marshal context whenever the pass's running state or counts moved.</summary>
     public event Action? ProgressChanged;
@@ -298,8 +314,10 @@ internal sealed class PreviewWarmup(
 
     /// <summary>
     /// One provider's batch: its own queue pulled by its own workers, so the provider's usable
-    /// concurrency is the whole width it gets. The first failure is claimed once, names the provider
-    /// once, and stops the batch's remaining items; the entries that already landed stay.
+    /// concurrency is the whole width it gets. A voice the provider rejects alone is skipped and
+    /// the lane keeps pulling, while the first provider-level failure is claimed once, names the
+    /// provider once, and stops the batch's remaining items; the entries that already landed stay.
+    /// After the workers finish, one line names every voice the batch skipped.
     /// </summary>
     private async Task RunLaneAsync(
         string providerId,
@@ -308,6 +326,7 @@ internal sealed class PreviewWarmup(
         CancellationToken cancellation)
     {
         var lane = new Lane();
+        var skipped = new List<(int Index, string VoiceId)>();
         int next = -1;
 
         async Task WorkerAsync()
@@ -317,12 +336,19 @@ internal sealed class PreviewWarmup(
                 int index = Interlocked.Increment(ref next);
                 if (index >= voices.Count)
                     return;
-                string? failure = await RunItemAsync(voices[index], cancellation).ConfigureAwait(false);
-                if (failure is null)
+                PreviewVoice voice = voices[index];
+                ItemOutcome outcome = await RunItemAsync(voice, cancellation).ConfigureAwait(false);
+                if (outcome.Kind == ItemOutcomeKind.Skipped)
+                {
+                    lock (skipped)
+                        skipped.Add((index, voice.Voice.VoiceId));
+                    continue;
+                }
+                if (outcome.Kind != ItemOutcomeKind.Failed)
                     continue;
                 if (!lane.Fail())
                     return;
-                string message = $"Preview warm-up stopped for {providerId}: {failure}";
+                string message = $"Preview warm-up stopped for {providerId}: {outcome.Message}";
                 marshal(() => ProviderFailed?.Invoke(message));
                 return;
             }
@@ -330,14 +356,25 @@ internal sealed class PreviewWarmup(
 
         await Task.WhenAll(Enumerable.Range(0, laneWidth).Select(_ => Task.Run(WorkerAsync)))
             .ConfigureAwait(false);
+        string[] skippedVoiceIds;
+        lock (skipped)
+        {
+            skippedVoiceIds =
+                [.. skipped.OrderBy(entry => entry.Index).Select(entry => entry.VoiceId)];
+        }
+        if (skippedVoiceIds.Length == 0)
+            return;
+        string line = $"Preview warm-up skipped {string.Join(", ", skippedVoiceIds)} for {providerId}.";
+        marshal(() => VoicesSkipped?.Invoke(line));
     }
 
     /// <summary>
     /// The shared item rule: yield to a user preview first, skip an entry the user just filled,
     /// pause while a conversion runs, then record the sentence. A cancellation leaves through the
-    /// token; any other failure comes back as its message so the batch can stop and name it.
+    /// token; a voice the provider rejects alone comes back as a skip, and any other failure comes
+    /// back as its message so the batch can stop and name it.
     /// </summary>
-    private async Task<string?> RunItemAsync(PreviewVoice voice, CancellationToken cancellation)
+    private async Task<ItemOutcome> RunItemAsync(PreviewVoice voice, CancellationToken cancellation)
     {
         await priority.WaitForUserAsync(cancellation).ConfigureAwait(false);
         cancellation.ThrowIfCancellationRequested();
@@ -345,7 +382,7 @@ internal sealed class PreviewWarmup(
         {
             // The user's click filled this entry while the pass waited: it is done, not recorded.
             CountCompleted();
-            return null;
+            return ItemOutcome.AlreadyFilled;
         }
         while (conversionInFlight())
             await waitForConversionIdle(cancellation).ConfigureAwait(false);
@@ -359,13 +396,28 @@ internal sealed class PreviewWarmup(
         {
             throw;
         }
+        catch (Exception failure) when (IsRejectedVoice(failure))
+        {
+            string reason = failure.Message;
+            marshal(() => VoiceFailed?.Invoke(voice.Voice, reason));
+            return ItemOutcome.Skipped;
+        }
         catch (Exception failure)
         {
-            return failure.Message;
+            return ItemOutcome.Failed(failure.Message);
         }
         CountCompleted();
-        return null;
+        marshal(() => VoiceSucceeded?.Invoke(voice.Voice));
+        return ItemOutcome.Recorded;
     }
+
+    /// <summary>True when the worker reported one of the three categories a batch can continue
+    /// past. Every other failure belongs to the provider, so the batch stops.</summary>
+    private static bool IsRejectedVoice(Exception failure) =>
+        failure is TtsFailedException { Kind: TtsFailureKind.WorkerReported } reported
+        && reported.Category is TtsFailureCategory.InvalidRequest
+            or TtsFailureCategory.VoiceUnusable
+            or TtsFailureCategory.Synthesis;
 
     /// <summary>
     /// The work one pass covers: catalog records of the providers whose latest read succeeded,
@@ -443,17 +495,4 @@ internal sealed class PreviewWarmup(
     }
 
     private void RaiseProgress() => marshal(() => ProgressChanged?.Invoke());
-
-    /// <summary>One pass's work: the missing entries, in catalog order.</summary>
-    private sealed record WarmupRequest(IReadOnlyList<PreviewVoice> Items);
-
-    /// <summary>One provider batch's failure claim, so exactly one worker stops and reports it.</summary>
-    private sealed class Lane
-    {
-        private int _failed;
-
-        public bool HasFailed => Volatile.Read(ref _failed) != 0;
-
-        public bool Fail() => Interlocked.Exchange(ref _failed, 1) == 0;
-    }
 }

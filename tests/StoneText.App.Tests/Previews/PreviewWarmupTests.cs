@@ -15,7 +15,7 @@ namespace StoneText.App.Tests.Previews;
 /// failure stops only its provider, names it once, and keeps what landed, while a stopped pass
 /// cancels in flight and leaves the cache as it was.
 /// </summary>
-public sealed class PreviewWarmupTests
+public sealed partial class PreviewWarmupTests
 {
     private static readonly VoiceReference Aria = new("edge", "en-US-AriaNeural");
     private static readonly VoiceReference Ryan = new("edge", "en-GB-RyanNeural");
@@ -250,61 +250,6 @@ public sealed class PreviewWarmupTests
     }
 
     [Fact]
-    public async Task The_first_failure_stops_only_that_provider_names_it_once_and_keeps_what_landed()
-    {
-        string dataRoot = DataRoot("warmup-failure");
-        int calls = 0;
-        ScriptedProvider edge = new(
-            EmptyCatalog(),
-            (request, settings, cancellation) =>
-            {
-                if (Interlocked.Increment(ref calls) == 2)
-                {
-                    throw new TtsFailedException(
-                        "The service rejected the voice.",
-                        TtsFailureKind.WorkerReported,
-                        TtsFailureCategory.VoiceUnusable);
-                }
-                return ScriptedProvider.Writing([1, 2, 3, 4], declaredFrames: 10)(request, settings, cancellation);
-            },
-            ScriptedProviderDescriptions.EdgeWithConcurrency(1));
-        ScriptedProvider wav = WavProvider();
-        TtsProviderRegistry providers = Registry(edge, wav);
-        var failures = new List<string>();
-        PreviewWarmup warmup = Warmup(
-            Store(dataRoot, providers), providers, new PreviewWorkPriority(), providerFailed: message =>
-            {
-                lock (failures)
-                    failures.Add(message);
-            });
-
-        warmup.Start(
-            Catalog(Aria, Ryan, Sonia, FemaleFallback, MaleFallback, ThirdFallback),
-            ["edge", "phonon"],
-            Revisions("edge", "phonon"),
-            DefaultAccents,
-            []);
-
-        await warmup.WaitForIdleAsync();
-
-        // Only the two attempts the lane needed: the third edge item never started.
-        Assert.Equal(2, edge.Requests.Count);
-        Assert.True(File.Exists(EntryPath(dataRoot, edge, Aria)));
-        Assert.False(File.Exists(EntryPath(dataRoot, edge, Ryan)));
-        Assert.False(File.Exists(EntryPath(dataRoot, edge, Sonia)));
-        // The other provider ran to the end of its own queue.
-        Assert.Equal(3, wav.Requests.Count);
-        Assert.True(File.Exists(EntryPath(dataRoot, wav, FemaleFallback)));
-        Assert.True(File.Exists(EntryPath(dataRoot, wav, MaleFallback)));
-        Assert.True(File.Exists(EntryPath(dataRoot, wav, ThirdFallback)));
-        Assert.Equal(6, warmup.Total);
-        Assert.Equal(4, warmup.Completed);
-        Assert.Equal(
-            ["Preview warm-up stopped for edge: The service rejected the voice."],
-            failures);
-    }
-
-    [Fact]
     public async Task Stop_cancels_an_in_flight_synthesis_and_returns_with_the_pass_stopped()
     {
         string dataRoot = DataRoot("warmup-stop");
@@ -381,19 +326,15 @@ public sealed class PreviewWarmupTests
         TtsProviderRegistry providers,
         PreviewWorkPriority priority,
         Func<bool>? conversionInFlight = null,
-        Func<CancellationToken, Task>? waitForConversionIdle = null,
-        Action<string>? providerFailed = null)
+        Func<CancellationToken, Task>? waitForConversionIdle = null)
     {
-        var warmup = new PreviewWarmup(
+        return new PreviewWarmup(
             store,
             providers,
             priority,
             conversionInFlight ?? (() => false),
             waitForConversionIdle ?? (_ => Task.CompletedTask),
             action => action());
-        if (providerFailed is not null)
-            warmup.ProviderFailed += providerFailed;
-        return warmup;
     }
 
     private static TtsCatalogResult Catalog(params VoiceReference[] voices) =>
