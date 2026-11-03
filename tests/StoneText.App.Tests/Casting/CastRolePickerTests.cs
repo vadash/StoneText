@@ -15,11 +15,11 @@ namespace StoneText.App.Tests.Casting;
 /// The role-centric casting screen at the ViewModel seam over the real fixture workers: the
 /// narrator, the two fallback reservations, and the unknown speaker lead the role rows with a
 /// separation marker before the ranked characters; the picker offers US + UK accents by default
-/// behind an explicit broadening toggle; a voice another role holds is crossed out, and taking it
-/// moves the voice while a fallback row's reservation refuses the take; manual picks alone flip the
-/// workflow's readiness status and name the deficient roles; narrowing the filter or losing the
-/// catalog never erases a saved choice; a casting-preference edit never rewrites a voice
-/// assignment.
+/// behind an explicit broadening toggle; a voice another role holds keeps its row, previews, and
+/// reports its holder, and taking it moves the voice while a fallback row's reservation refuses
+/// the take; manual picks alone flip the workflow's readiness status and name the deficient
+/// roles; narrowing the filter or losing the catalog never erases a saved choice; a
+/// casting-preference edit never rewrites a voice assignment.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed partial class CastRolePickerTests
@@ -164,7 +164,7 @@ public sealed partial class CastRolePickerTests
     }
 
     [Fact]
-    public async Task A_voice_held_by_another_role_is_struck_and_taking_it_leaves_that_role_unassigned()
+    public async Task A_voice_held_by_another_role_is_in_use_and_taking_it_leaves_that_role_unassigned()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-held");
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
@@ -177,7 +177,7 @@ public sealed partial class CastRolePickerTests
 
         casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.UnknownSpeaker);
         CastingRowViewModel aria = Row(casting, "en-US-AriaNeural");
-        // Held by an ordinary role: struck, still selectable, and still previewable.
+        // Held by an ordinary role: marked in use in text, still selectable, and still previewable.
         Assert.True(aria.IsHeldByOther);
         Assert.Null(aria.RefusalReason);
         Assert.True(aria.IsSelectable);

@@ -230,8 +230,10 @@ public sealed class EdgeProvider : ITtsProvider
     /// The short name a reader compares across columns: the persona alone, for example "Ava",
     /// never the service's full "Microsoft Server Speech Text to Speech Voice (en-US, AvaNeural)"
     /// name. The live service's Name field carries the persona after a comma; the fixture and any
-    /// entry without that shape falls back to the ShortName's final segment. The identity stays
-    /// the ShortName, so no reader of this value can mistake it for one.
+    /// entry without that shape falls back to the ShortName's final segment. A multilingual
+    /// persona keeps the service marker, so "Ava (Multilingual)" never collides with the plain
+    /// "Ava" as a second identical row. The identity stays the ShortName, so no reader of this
+    /// value can mistake it for one.
     /// </summary>
     private static string FriendlyName(string voiceId, string? serviceName)
     {
@@ -239,9 +241,13 @@ public sealed class EdgeProvider : ITtsProvider
         string persona = comma >= 0
             ? serviceName![(comma + 1)..].Trim().TrimEnd(')')
             : voiceId[(voiceId.LastIndexOf('-') + 1)..];
-        if (persona.EndsWith("MultilingualNeural", StringComparison.Ordinal))
-            persona = persona[..^"MultilingualNeural".Length];
-        else if (persona.EndsWith("Neural", StringComparison.Ordinal))
+        const string MarkedSuffix = "MultilingualNeural";
+        if (persona.EndsWith(MarkedSuffix, StringComparison.Ordinal))
+        {
+            string plain = persona[..^MarkedSuffix.Length];
+            return plain.Length > 0 ? plain + " (Multilingual)" : voiceId;
+        }
+        if (persona.EndsWith("Neural", StringComparison.Ordinal))
             persona = persona[..^"Neural".Length];
         return persona.Length > 0 ? persona : voiceId;
     }

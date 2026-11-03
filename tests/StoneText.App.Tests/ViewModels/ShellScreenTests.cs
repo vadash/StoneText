@@ -123,7 +123,10 @@ public sealed class ShellScreenTests
         Assert.Equal("Not started", model.ConversionScreenStatus);
         Assert.False(model.HasBookLock);
         Assert.Equal("", model.BookLockReason);
-        Assert.Contains("Providers: none.", model.BottomStatusText);
+        // No provider is wired, so there is no unavailable provider to name; the footer stays
+        // silent about provider state the picker bands own.
+        Assert.DoesNotContain("Providers:", model.BottomStatusText);
+        Assert.False(model.HasProviderProblem);
     }
 
     [Fact]
@@ -209,7 +212,7 @@ public sealed class ShellScreenTests
     }
 
     [Fact]
-    public async Task The_bottom_line_always_names_providers_and_the_failing_screen()
+    public async Task The_bottom_line_names_the_failing_screen_and_never_healthy_providers()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("shell-bottom");
         var workflow = new BookWorkflow(NewDataRoot(caseDirectory));
@@ -221,18 +224,62 @@ public sealed class ShellScreenTests
 
         Assert.Equal(AppScreen.Book, model.ActiveScreen);
         Assert.True(model.HasBookFailure);
-        Assert.Contains("Providers:", model.BottomStatusText);
+        Assert.DoesNotContain("Providers:", model.BottomStatusText);
         Assert.DoesNotContain("Latest failure on Book", model.BottomStatusText);
 
         model.ShowReviewCommand.Execute(null);
 
         Assert.Contains("Latest failure on Book: Drop an EPUB file; other files cannot be imported.", model.BottomStatusText);
-        Assert.Contains("Providers:", model.BottomStatusText);
+        Assert.DoesNotContain("Providers:", model.BottomStatusText);
 
         model.ShowBookCommand.Execute(null);
 
         Assert.DoesNotContain("Latest failure on Book", model.BottomStatusText);
         Assert.DoesNotContain("Drop an EPUB file; other files cannot be imported.", model.BottomStatusText);
+    }
+
+    [Fact]
+    public void The_bottom_line_is_empty_while_every_provider_is_available()
+    {
+        var workflow = new BookWorkflow(NewDataRoot(WorkPaths.NewCaseDirectory("shell-footer-silent")));
+        var provider = ScriptedProviderDescriptions.OfflineCastingProvider();
+        var model = new MainWindowViewModel(
+            workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot));
+
+        // On Casting the screen owns readiness, no catalog pass runs yet, and the provider is
+        // healthy: nothing is left for the strip to say.
+        model.ShowCastingCommand.Execute(null);
+
+        Assert.True(model.IsCastingActive);
+        Assert.False(model.HasProviderProblem);
+        Assert.Equal("", model.BottomStatusText);
+    }
+
+    [Fact]
+    public void The_bottom_line_names_an_unavailable_provider_and_its_reason()
+    {
+        var workflow = new BookWorkflow(NewDataRoot(WorkPaths.NewCaseDirectory("shell-footer-provider")));
+        TtsProviderDescription unavailable = ScriptedProviderDescriptions.Edge with
+        {
+            Available = false,
+            AvailabilityReason = "the Edge worker script is missing: edge_worker.py",
+        };
+        var edge = new ScriptedProvider(
+            ScriptedProviderDescriptions.FallbackVoices(),
+            (TtsSynthesisRequest _, TtsSynthesisSettings _, CancellationToken _) =>
+                throw new NotSupportedException("A shell test never synthesizes."),
+            unavailable);
+        var phonon = ScriptedProviderDescriptions.OfflineCastingProvider();
+        var model = new MainWindowViewModel(
+            workflow, new TtsProviderRegistry(edge, phonon), MarshalInline, TestSettings.For(workflow.DataRoot));
+
+        model.ShowCastingCommand.Execute(null);
+
+        Assert.True(model.HasProviderProblem);
+        Assert.Contains("Edge unavailable: the Edge worker script is missing: edge_worker.py", model.BottomStatusText, StringComparison.Ordinal);
+        // The healthy provider stays out: its band already names it.
+        Assert.DoesNotContain("Phonon", model.BottomStatusText, StringComparison.Ordinal);
+        Assert.DoesNotContain("Providers:", model.BottomStatusText, StringComparison.Ordinal);
     }
 
     [Fact]

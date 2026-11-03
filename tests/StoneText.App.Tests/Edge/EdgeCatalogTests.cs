@@ -98,6 +98,19 @@ public sealed class EdgeCatalogTests
         Assert.False(string.IsNullOrEmpty(ById(second, "en-GB-SoniaNeural").ProblemReason));
     }
 
+    [Fact]
+    public void Plain_and_multilingual_personas_get_distinct_display_names()
+    {
+        var provider = new EdgeProvider(Options("catalog-personas"));
+        TtsCatalogResult catalog = provider.Catalog(CancellationToken.None);
+
+        VoiceCatalogRecord plain = ById(catalog, "en-US-AvaNeural");
+        VoiceCatalogRecord multilingual = ById(catalog, "en-US-AvaMultilingualNeural");
+        Assert.Equal("Ava", plain.DisplayName);
+        Assert.Equal("Ava (Multilingual)", multilingual.DisplayName);
+        Assert.NotEqual(plain.DisplayName, multilingual.DisplayName);
+    }
+
     private static VoiceCatalogRecord ById(TtsCatalogResult catalog, string voiceId) =>
         catalog.Records.Single(record => record.Reference.VoiceId == voiceId);
 }

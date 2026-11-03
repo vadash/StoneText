@@ -140,8 +140,8 @@
          the row's Label carries the selection, and the Play control is its sibling rather than its
          child, so a refused select leaves Play enabled. Keyboard focus draws a one-pixel accent
          ring, reserved always so the row does not shift when focus arrives. The command's
-         CanExecute is the only enable gate, so a voice held by another role or refused by the
-         shared answer disables this button and nothing else. -->
+         CanExecute is the only enable gate, so a voice reserved by a fallback row or refused by
+         the shared answer disables this button and nothing else. -->
     <Style x:Key="VoiceRowSelectButton" TargetType="Button">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderThickness" Value="0" />
@@ -248,16 +248,13 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Text="{Binding DisplayName}" TextWrapping="NoWrap"
                                        TextTrimming="CharacterEllipsis" FontSize="13" VerticalAlignment="Center">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock">
                                         <Style.Triggers>
-                                            <!-- A voice another role holds reads crossed out. -->
-                                            <DataTrigger Binding="{Binding IsHeldByOther}" Value="True">
-                                                <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
-                                            </DataTrigger>
                                             <!-- The active role's own choice stays visibly marked. -->
                                             <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
                                                 <Setter Property="FontWeight" Value="Bold" />
@@ -282,9 +279,17 @@
                                     </Style>
                                 </TextBlock.Style>
                             </TextBlock>
+                            <!-- A voice another role holds stays listed, previewable, and marked:
+                                 the tag states the hold in text, never a strike, so the row keeps
+                                 reading like an ordinary voice and the spoken name names the
+                                 holder. -->
+                            <TextBlock Grid.Column="1" Text="in use" Margin="6,0,0,0" FontSize="11"
+                                       TextWrapping="NoWrap" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource ThemeFaintTextBrush}"
+                                       Visibility="{Binding IsHeldByOther, Converter={StaticResource BoolToVisibility}}" />
                             <!-- The accent, right-aligned in muted ink; a refusal reason replaces it
                                  so the row never carries a state by colour alone. -->
-                            <TextBlock Grid.Column="1" Text="{Binding TrailingText}" Margin="6,0,0,0"
+                            <TextBlock Grid.Column="2" Text="{Binding TrailingText}" Margin="6,0,0,0"
                                        TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
                                        FontSize="11" VerticalAlignment="Center"
                                        Foreground="{DynamicResource ThemeSecondaryTextBrush}" />

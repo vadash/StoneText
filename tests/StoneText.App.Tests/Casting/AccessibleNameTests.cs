@@ -15,8 +15,7 @@ namespace StoneText.App.Tests.Casting;
 /// The accessible names of the casting screen: a role row names its assignment and how that
 /// assignment came to be, a character row also names the preference and its evidence, and a
 /// picker row names the role that holds its voice. Play carries its own name, and each name
-/// changes only when the facts it states change, so struck-through and held state is never
-/// visual-only.
+/// changes only when the facts it states change, so a held state is never visual-only.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed class AccessibleNameTests
@@ -99,9 +98,13 @@ public sealed class AccessibleNameTests
         casting.SelectedRoleRow = RoleRow(casting, CastRoleKind.Character, "3");
 
         CastingRowViewModel held = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
+        // The reserved voice keeps its row, previews, and reports its holder; only the take is refused.
+        Assert.Contains(held, casting.Rows);
         Assert.True(held.IsHeldByOther);
         Assert.Equal("Fallback female", held.HeldByText);
+        Assert.False(held.IsSelectable);
         Assert.Contains("held by Fallback female", held.AccessibleName, StringComparison.Ordinal);
+        Assert.Contains("held by ", held.AccessibleName, StringComparison.Ordinal);
 
         CastingRowViewModel unheld = Row(casting, Aria.VoiceId);
         Assert.Equal("", unheld.HeldByText);

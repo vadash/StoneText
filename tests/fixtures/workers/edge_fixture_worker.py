@@ -7,7 +7,7 @@ production worker: "started" goes out before any request is read. Every mode wri
 diagnostic line to stderr; stdout carries protocol only.
 
 Modes:
-  catalog-ok, catalog-outage,
+  catalog-ok, catalog-outage, catalog-personas,
   synthesize-ok, synthesize-mp3, synthesize-slow,
   fail-provider-unavailable, fail-voice-unusable, fail-invalid-request, fail-synthesis,
   fail-local-output,
@@ -100,6 +100,32 @@ VOICES = [
         "FriendlyName": "Microsoft Sonia Online (Natural) - English (United Kingdom)",
         "Status": "Deprecated",
         "VoiceTag": {"ContentCategories": [], "VoicePersonalities": []},
+    },
+]
+
+# The two Ava personas: the plain voice and its multilingual sibling share a persona word,
+# which is exactly the collision a display name must keep apart. Name carries the live service
+# shape, so the persona is the segment after the last comma.
+AVA_PERSONAS = [
+    {
+        "Name": "Microsoft Server Speech Text to Speech Voice (en-US, AvaNeural)",
+        "ShortName": "en-US-AvaNeural",
+        "Gender": "Female",
+        "Locale": "en-US",
+        "SuggestedCodec": "audio-24khz-48kbitrate-mono-mp3",
+        "FriendlyName": "Microsoft Ava Online (Natural) - English (United States)",
+        "Status": "GA",
+        "VoiceTag": {"ContentCategories": ["News"], "VoicePersonalities": []},
+    },
+    {
+        "Name": "Microsoft Server Speech Text to Speech Voice (en-US, AvaMultilingualNeural)",
+        "ShortName": "en-US-AvaMultilingualNeural",
+        "Gender": "Female",
+        "Locale": "en-US",
+        "SuggestedCodec": "audio-24khz-48kbitrate-mono-mp3",
+        "FriendlyName": "Microsoft Ava Multilingual Online (Natural) - English (United States)",
+        "Status": "GA",
+        "VoiceTag": {"ContentCategories": ["News"], "VoicePersonalities": []},
     },
 ]
 
@@ -330,6 +356,11 @@ def main():
     if mode in ("catalog-ok", "mixed") and op == "catalog":
         log_catalog_request(mode, "voices=%d" % len(VOICES))
         stream.send("done", correlation_id, result="catalog", voices=VOICES, source_revision=SOURCE_REVISION)
+        return 0
+
+    if mode == "catalog-personas" and op == "catalog":
+        log_catalog_request(mode, "voices=%d" % len(AVA_PERSONAS))
+        stream.send("done", correlation_id, result="catalog", voices=AVA_PERSONAS, source_revision=SOURCE_REVISION)
         return 0
 
     if mode == "catalog-outage" and op == "catalog":

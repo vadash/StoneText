@@ -510,7 +510,8 @@
                                                             <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
                                                         <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
-                                                                   TextWrapping="Wrap" VerticalAlignment="Center" />
+                                                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                                   VerticalAlignment="Center" />
                                                         <TextBlock Grid.Column="1" Text="{Binding ProvenanceText}"
                                                                    VerticalAlignment="Center" Margin="6,0,0,0" Opacity="0.8"
                                                                    Visibility="{Binding HasAssignmentMark, Converter={StaticResource BoolToVisibility}}"
@@ -523,7 +524,8 @@
                                                             <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
                                                         <TextBlock Text="{Binding AssignmentText}" VerticalAlignment="Center"
-                                                                   TextWrapping="Wrap"
+                                                                   TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                                                   ToolTip="{Binding AssignmentText}"
                                                                    AutomationProperties.AutomationId="CastingRoleAssignment" />
                                                         <TextBlock Grid.Column="1" Text="{Binding PreferenceChipText}"
                                                                    VerticalAlignment="Center" Margin="6,0,0,0" Opacity="0.8"
@@ -726,12 +728,34 @@
                 </ScrollViewer>
             </Grid>
         </Grid>
-        <!-- The bottom line: only what the active screen does not already show, plus provider
-             availability, catalog and warm-up progress, and the latest failure's screen. -->
+        <!-- The bottom line: only what the active screen does not already show, plus an
+             unavailable provider's reason when one exists, catalog and warm-up progress, and the
+             latest failure's screen. Every provider available leaves no provider state here,
+             because the picker bands already name them. -->
         <Border Grid.Row="1" BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,1,0,0" Padding="8,4">
+            <Border.Style>
+                <Style TargetType="Border">
+                    <Setter Property="Background" Value="{DynamicResource ThemePageBrush}" />
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding HasProviderProblem}" Value="True">
+                            <Setter Property="Background" Value="{DynamicResource ThemeErrorGroundBrush}" />
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </Border.Style>
             <Grid>
-                <TextBlock Text="{Binding BottomStatusText}" Style="{StaticResource MetaText}"
-                           AutomationProperties.AutomationId="BottomStatusLine" />
+                <TextBlock Text="{Binding BottomStatusText}"
+                           AutomationProperties.AutomationId="BottomStatusLine">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock" BasedOn="{StaticResource MetaText}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding HasProviderProblem}" Value="True">
+                                    <Setter Property="Foreground" Value="{DynamicResource ThemeErrorBrush}" />
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
                 <!-- The window's one live region: the Casting screen's announcement sentence is
                      set as this element's name and the element raises the live-region event, so a
                      screen reader hears each announcement once. -->

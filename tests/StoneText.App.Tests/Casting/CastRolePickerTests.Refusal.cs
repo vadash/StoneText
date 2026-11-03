@@ -16,7 +16,7 @@ namespace StoneText.App.Tests.Casting;
 public sealed partial class CastRolePickerTests
 {
     [Fact]
-    public async Task A_fallback_held_voice_is_struck_selectable_false_and_refused()
+    public async Task A_fallback_held_voice_keeps_its_row_and_is_refused()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-fallback-held");
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));

@@ -85,8 +85,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     /// <summary>
     /// The bottom line: what the active screen does not already show — readiness off Casting,
-    /// stage off Conversion — plus provider availability, catalog and warm-up progress, and the
-    /// latest failure's owning screen. A segment never appears twice.
+    /// stage off Conversion — plus catalog and warm-up progress, the latest failure's owning
+    /// screen, and an unavailable provider's reason. Every provider available contributes
+    /// nothing, because the picker bands already name them.
     /// </summary>
     public string BottomStatusText
     {
@@ -97,7 +98,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 segments.Add(Casting.ReadinessText);
             if (!IsConversionActive && ConversionStageText.Length > 0)
                 segments.Add(ConversionStageText);
-            segments.Add(ProviderAvailabilityText());
+            if (ProviderProblemText.Length > 0)
+                segments.Add(ProviderProblemText);
             if (Casting.IsRefreshing)
                 segments.Add("Catalog: refreshing.");
             if (!IsCastingActive && Casting.CatalogProblemText.Length > 0)
@@ -109,6 +111,25 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             return string.Join("  ", segments.Distinct(StringComparer.Ordinal));
         }
     }
+
+    /// <summary>
+    /// Whether a provider declared itself unavailable at startup, which paints the bottom line as
+    /// a failure. It is derived from the registry's captured descriptions, so it never changes
+    /// during a session and never restates a healthy provider.
+    /// </summary>
+    public bool HasProviderProblem => ProviderProblemText.Length > 0;
+
+    /// <summary>
+    /// The unavailable providers' one line: the provider's product label and its own reason,
+    /// joined when more than one cannot run. Available providers stay out, because the picker
+    /// bands already show them.
+    /// </summary>
+    private string ProviderProblemText => string.Join(
+        "; ",
+        _providers.Descriptions
+            .Where(description => !description.Available)
+            .Select(description =>
+                $"{VoiceDisplay.ProviderLabel(description.ProviderId)} unavailable: {description.AvailabilityReason ?? "no reason given"}"));
 
     public ICommand ShowBookCommand { get; }
 
@@ -189,6 +210,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Raise(nameof(HasBookLock));
         Raise(nameof(BookLockReason));
         Raise(nameof(BottomStatusText));
+        Raise(nameof(HasProviderProblem));
     }
 
     private void RaiseActiveScreen()
@@ -214,29 +236,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 SyncShellStatus();
                 break;
         }
-    }
-
-    /// <summary>
-    /// The registry's captured availability, in assembly order: the available ids together, then
-    /// each unavailable provider with its reason.
-    /// </summary>
-    private string ProviderAvailabilityText()
-    {
-        if (_providers.Descriptions.Count == 0)
-            return "Providers: none.";
-        string[] available = [.. _providers.Descriptions
-            .Where(description => description.Available)
-            .Select(description => description.ProviderId)];
-        string[] problems = [.. _providers.Descriptions
-            .Where(description => !description.Available)
-            .Select(description =>
-                $"{description.ProviderId} unavailable ({description.AvailabilityReason ?? "no reason given"})")];
-        string body = available.Length == 0
-            ? string.Join("; ", problems)
-            : problems.Length == 0
-                ? string.Join(", ", available)
-                : string.Join(", ", available) + "; " + string.Join("; ", problems);
-        return "Providers: " + body;
     }
 
     private static string ScreenName(AppScreen screen) => screen switch
