@@ -16,7 +16,7 @@ internal sealed record SavedWindowState(WindowPlacement? Placement, AppTheme The
 
 internal static class WindowPlacementRules
 {
-    public const double MinimumWidth = 1100;
+    public const double MinimumWidth = 1140;
     public const double MinimumHeight = 700;
 
     /// <summary>Clamps the saved normal rectangle onto the screen at the minimum size.</summary>

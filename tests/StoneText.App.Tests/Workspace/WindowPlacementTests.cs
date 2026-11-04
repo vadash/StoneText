@@ -7,7 +7,7 @@ namespace StoneText.App.Tests.Workspace;
 /// <summary>
 /// Window state contract: the saved normal rectangle and theme mode round-trip through
 /// <c>&lt;DATA&gt;/window.json</c>, a corrupt or missing file is ignored instead of thrown, a
-/// restore is clamped onto the virtual screen at 1100 by 700, and a maximized state is restored
+/// restore is clamped onto the virtual screen at 1140 by 700, and a maximized state is restored
 /// only while its saved normal rectangle is still wholly on screen. The placement and the theme
 /// are independent: a missing or invalid placement keeps the theme, and an unknown theme reads
 /// as Dark.

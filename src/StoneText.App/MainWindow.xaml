@@ -2,7 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="StoneText" Width="1280" Height="800"
-        MinWidth="1100" MinHeight="700"
+        MinWidth="1140" MinHeight="700"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource ThemePageBrush}"
         Foreground="{DynamicResource ThemeTextBrush}"
@@ -162,7 +162,11 @@
                 <!-- Book: import, the drop target's result, the replace bar, inclusion, and the
                      analysis progress. Its failure line owns every import and analysis failure. -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsBookActive, Converter={StaticResource BoolToVisibility}}">
+                    <ScrollViewer.Resources>
+                        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                    </ScrollViewer.Resources>
                     <StackPanel>
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -268,8 +272,12 @@
                     </StackPanel>
                 </ScrollViewer>
                 <!-- Review: the analysis rows with their explicit rename/merge commands. -->
-                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                <ScrollViewer x:Name="ReviewScroll" VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsReviewActive, Converter={StaticResource BoolToVisibility}}">
+                    <ScrollViewer.Resources>
+                        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                    </ScrollViewer.Resources>
                     <StackPanel>
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -338,15 +346,19 @@
                                    AutomationProperties.AutomationId="AttributionLimitation" />
                         <ListBox x:Name="ReviewList" ItemsSource="{Binding ReviewRows}" SelectionMode="Extended"
                                  BorderThickness="0" Background="Transparent" Padding="0"
+                                 HorizontalContentAlignment="Stretch"
                                  ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 PreviewMouseWheel="OnReviewListPreviewMouseWheel"
                                  ItemContainerStyle="{StaticResource PlainListBoxItem}"
                                  SelectionChanged="OnReviewListSelectionChanged">
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <!-- Label, not StackPanel: plain panels have no UIA peer, so the row
                                          AutomationId would be invisible to automation and assistive tools. -->
-                                    <Label Margin="2" AutomationProperties.AutomationId="{Binding RowAutomationId}">
-                                        <StackPanel>
+                                    <Label Margin="2" HorizontalContentAlignment="Stretch"
+                                           AutomationProperties.AutomationId="{Binding RowAutomationId}">
+                                        <StackPanel HorizontalAlignment="Stretch">
                                             <StackPanel Orientation="Horizontal" Margin="0,0,0,2">
                                                 <!-- Two-way to the item container: the checkbox toggles native selection. -->
                                                 <CheckBox IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
@@ -462,7 +474,7 @@
                     </StackPanel>
                     <Grid Grid.Row="1" Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="260" />
+                            <ColumnDefinition Width="300" />
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <!-- The speaking roles: narrator and unknown speaker first, then the ranked
@@ -494,13 +506,18 @@
                                     <ListBox.ItemTemplate>
                                         <DataTemplate>
                                             <!-- Label, not StackPanel: the role AutomationId needs a UIA peer. -->
-                                            <Label Margin="2" AutomationProperties.AutomationId="{Binding RoleAutomationId}"
+                                            <Label Margin="2,4" AutomationProperties.AutomationId="{Binding RoleAutomationId}"
                                                    ToolTip="{Binding ProblemText}"
                                                    AutomationProperties.Name="{Binding AccessibleName}"
                                                    AutomationProperties.HelpText="{Binding ProblemText}">
                                                 <StackPanel>
-                                                    <!-- The narrator/unknown-speaker separation from the character list. -->
-                                                    <Label Content="Characters" FontWeight="SemiBold" Margin="0,8,0,0"
+                                                    <!-- The narrator/unknown-speaker separation from the character
+                                                         group: one rule with equal space on both sides, per the
+                                                         section separation rule. -->
+                                                    <Border Height="1" Margin="0,12"
+                                                            Background="{DynamicResource ThemeDividerBrush}"
+                                                            Visibility="{Binding IsFirstCharacter, Converter={StaticResource BoolToVisibility}}" />
+                                                    <Label Content="Characters" FontWeight="SemiBold" Margin="0,0,0,4"
                                                            Visibility="{Binding IsFirstCharacter, Converter={StaticResource BoolToVisibility}}"
                                                            AutomationProperties.AutomationId="CastingCharacterRoleSeparator" />
                                                     <!-- Line one: the role and its assignment mark. -->
@@ -548,7 +565,7 @@
                             </Grid.RowDefinitions>
                             <!-- The selected role's editable preference, its source, and the reset.
                                  The editor shows only while that role's preference applies. -->
-                            <Label Grid.Row="0" Padding="4,2,4,6" Margin="0,0,0,4"
+                            <Label Grid.Row="0" Padding="4,2,4,12" Margin="0,0,0,12"
                                    BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,0,0,1"
                                    Visibility="{Binding Casting.HasSelectedRole, Converter={StaticResource BoolToVisibility}}"
                                    AutomationProperties.AutomationId="CastingSelectedRoleStrip">
@@ -596,7 +613,11 @@
                      offered explicitly at launch; Resume and Discard are the only ways out of that
                      lock. Every conversion failure lands on this screen's own line. -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsConversionActive, Converter={StaticResource BoolToVisibility}}">
+                    <ScrollViewer.Resources>
+                        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                    </ScrollViewer.Resources>
                     <StackPanel>
                         <Grid>
                             <Grid.ColumnDefinitions>
@@ -675,7 +696,11 @@
                      the next launch reads when it commits. The screen never claims a live change; a
                      write names the restart, and a refusal keeps every edit on screen. -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsSettingsActive, Converter={StaticResource BoolToVisibility}}">
+                    <ScrollViewer.Resources>
+                        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                    </ScrollViewer.Resources>
                     <StackPanel>
                         <TextBlock Text="Settings" Style="{StaticResource PageTitle}" />
                         <TextBlock Text="These values are read at startup. Each change writes config.json; nothing changes until StoneText restarts."

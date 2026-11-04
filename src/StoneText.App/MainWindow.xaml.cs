@@ -286,6 +286,23 @@ public partial class MainWindow : Window
         CommandManager.InvalidateRequerySuggested();
 
     /// <summary>
+    /// The review page owns the one scrollbar. The list measures all of its rows, so a wheel over
+    /// any row is raised again on the page's own scroller; the list itself never consumes it, and
+    /// the new event starts on the scroller so this preview handler cannot run a second time.
+    /// </summary>
+    private void OnReviewListPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (e.Handled)
+            return;
+        e.Handled = true;
+        ReviewScroll.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+        {
+            RoutedEvent = UIElement.MouseWheelEvent,
+            Source = sender,
+        });
+    }
+
+    /// <summary>
     /// A Settings field commits when it loses focus. The text binding updates the view model on each
     /// keystroke, so the commit here reads the edit the user left behind.
     /// </summary>
