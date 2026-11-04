@@ -138,7 +138,7 @@ public sealed partial class BookWorkflow
         if (missing.Count == 0)
             return;
         throw new ArgumentException(
-            "Randomize needs a manual voice for every fixed role. Missing: "
+            "Randomize needs a manual voice for every static role. Missing: "
             + string.Join(", ", missing.Select(role => role.DisplayName)) + ".");
     }
 
