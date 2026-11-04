@@ -62,7 +62,7 @@ public sealed partial class BookWorkflowImportTests
 
         // Reopening is a fresh workflow instance, exactly like relaunching the app: a fresh
         // conversion identity, no resume offer, no resumable record anywhere under the DATA root.
-        ImportResult fresh = new BookWorkflow(dataRoot).Import(epub);
+        ImportResult fresh = BookWorkflowFixture.Open(dataRoot).Import(epub);
 
         string[] preExistingTrees = Directory.GetDirectories(workRoot)
             .Select(directory => Path.GetFileName(directory)!)

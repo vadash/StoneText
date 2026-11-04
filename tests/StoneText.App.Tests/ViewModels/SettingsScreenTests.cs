@@ -49,7 +49,7 @@ public sealed class SettingsScreenTests
         string dataRoot = Path.Combine(directory, "data");
         Directory.CreateDirectory(dataRoot);
         var model = new MainWindowViewModel(
-            new BookWorkflow(dataRoot),
+            BookWorkflowFixture.Open(dataRoot),
             TtsProviderRegistry.Empty,
             MarshalInline,
             settings: Settings(directory),
@@ -173,7 +173,7 @@ public sealed class SettingsScreenTests
         string dataRoot = Path.Combine(directory, "data");
         Directory.CreateDirectory(dataRoot);
         var model = new MainWindowViewModel(
-            new BookWorkflow(dataRoot),
+            BookWorkflowFixture.Open(dataRoot),
             TtsProviderRegistry.Empty,
             MarshalInline,
             settings: settings,

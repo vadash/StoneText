@@ -39,7 +39,7 @@ public sealed class AnalysisCastResetTests
         Directory.CreateDirectory(dataRoot);
         TtsProviderRegistry providers =
             ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
-        var workflow = new BookWorkflow(dataRoot, () => "55555555-5555-5555-5555-555555555555",
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "55555555-5555-5555-5555-555555555555",
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
             providers);
         workflow.Import(BookEpub(caseDirectory));
@@ -62,7 +62,7 @@ public sealed class AnalysisCastResetTests
         string caseDirectory = WorkPaths.NewCaseDirectory("analysis-cast-reset-failure");
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(dataRoot, () => "66666666-6666-6666-6666-666666666666",
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "66666666-6666-6666-6666-666666666666",
             (job, cancellation, progress) => throw new AnalysisFailedException(
                 "Scripted worker failure.", AnalysisFailureKind.WorkerReported));
         workflow.Import(BookEpub(caseDirectory));

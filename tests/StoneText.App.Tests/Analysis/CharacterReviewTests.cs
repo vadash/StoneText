@@ -340,15 +340,16 @@ public sealed class CharacterReviewTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         int analyzeRuns = 0;
-        var workflow = new BookWorkflow(dataRoot, () => "55555555-5555-5555-5555-555555555555",
+        var workflow = BookWorkflowFixture.Analyzed(
+            CannedEpub(caseDirectory),
             (job, cancellation, progress) =>
             {
                 analyzeRuns++;
                 File.WriteAllText(job.ResultFile, CannedJson);
                 return AnalysisResult.FromJson(CannedJson, job.ResultFile);
-            });
-        workflow.Import(CannedEpub(caseDirectory));
-        workflow.Analyze();
+            },
+            dataRoot,
+            () => "55555555-5555-5555-5555-555555555555");
         ImportResult import = workflow.ReadSnapshot().Import!;
         string resultFile = import.Tree.Analysis.ResultFile;
         string resultBefore = File.ReadAllText(resultFile);
@@ -374,14 +375,15 @@ public sealed class CharacterReviewTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(dataRoot, () => "44444444-4444-4444-4444-444444444444",
+        var workflow = BookWorkflowFixture.Analyzed(
+            CannedEpub(caseDirectory),
             (job, cancellation, progress) =>
             {
                 File.WriteAllText(job.ResultFile, CannedJson);
                 return AnalysisResult.FromJson(CannedJson, job.ResultFile);
-            });
-        workflow.Import(CannedEpub(caseDirectory));
-        workflow.Analyze();
+            },
+            dataRoot,
+            () => "44444444-4444-4444-4444-444444444444");
         return workflow;
     }
 

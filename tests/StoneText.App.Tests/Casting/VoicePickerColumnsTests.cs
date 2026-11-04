@@ -25,12 +25,12 @@ public sealed class VoicePickerColumnsTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(
-            dataRoot, () => Guid.NewGuid().ToString("D"),
+        var workflow = BookWorkflowFixture.Analyzed(
+            AnalysisFixtures.MergeEpub(caseDirectory, "columns.epub"),
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            dataRoot,
+            () => Guid.NewGuid().ToString("D"),
             providers);
-        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "columns.epub"));
-        workflow.Analyze();
         return workflow;
     }
 
@@ -45,7 +45,7 @@ public sealed class VoicePickerColumnsTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(
+        var workflow = BookWorkflowFixture.Open(
             dataRoot, () => Guid.NewGuid().ToString("D"),
             (_, _, _) => throw new InvalidOperationException("the picker slice never runs the analysis"),
             providers);

@@ -23,7 +23,7 @@ public sealed class CatalogCacheTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var providers = new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
-        var first = new BookWorkflow(dataRoot, providers);
+        var first = BookWorkflowFixture.Open(dataRoot, providers: providers);
 
         first.RefreshCatalog(CancellationToken.None);
 
@@ -33,7 +33,7 @@ public sealed class CatalogCacheTests
 
         // A new process starts from the cache before it asks any provider, so the picker has rows
         // on the first frame instead of waiting for the startup read.
-        var second = new BookWorkflow(dataRoot, providers);
+        var second = BookWorkflowFixture.Open(dataRoot, providers: providers);
         TtsCatalogResult restored = Assert.IsType<TtsCatalogResult>(second.ReadSnapshot().Catalog);
         Assert.Equal(
             saved.Records.Select(record => record.Reference),

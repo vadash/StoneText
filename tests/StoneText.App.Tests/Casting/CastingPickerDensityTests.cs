@@ -23,7 +23,7 @@ public sealed class CastingPickerDensityTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(
+        var workflow = BookWorkflowFixture.Open(
             dataRoot, () => Guid.NewGuid().ToString("D"),
             (_, _, _) => throw new InvalidOperationException("the density slice never runs the analysis"),
             providers);
@@ -37,7 +37,7 @@ public sealed class CastingPickerDensityTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        return new BookWorkflow(
+        return BookWorkflowFixture.Open(
             dataRoot, () => Guid.NewGuid().ToString("D"),
             (_, _, _) => throw new InvalidOperationException("the density slice never runs the analysis"),
             providers);

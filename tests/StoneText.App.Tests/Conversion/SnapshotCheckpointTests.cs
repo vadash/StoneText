@@ -285,7 +285,7 @@ public sealed class SnapshotCheckpointTests
         string epub = Fixtures.EpubBuilder.Book()
             .AddChapter("Text/ch.xhtml", ReadyBook.ChapterOne)
             .Build(caseDirectory, "plain.epub");
-        var workflow = new BookWorkflow(
+        var workflow = BookWorkflowFixture.Open(
             Path.Combine(caseDirectory, "data"), () => "ignored", (_, _, _) => null!, new TtsProviderRegistry(provider));
         workflow.Import(epub);
 

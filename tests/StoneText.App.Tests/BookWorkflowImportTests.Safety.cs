@@ -25,7 +25,7 @@ public sealed partial class BookWorkflowImportTests
         string config = Path.Combine(caseDirectory, "config.json");
         File.WriteAllText(config, "{}");
 
-        new BookWorkflow(dataRoot).Import(epub);
+        BookWorkflowFixture.Imported(epub, dataRoot);
 
         Assert.Equal(epubHash, Sha256(epub));
         Assert.Equal("user data", File.ReadAllText(unrelated));
@@ -43,13 +43,13 @@ public sealed partial class BookWorkflowImportTests
         File.Copy(
             EpubBuilder.Book().AddChapter("Text/ch.xhtml", "Body").Build(caseDirectory, "seed.epub"),
             longEpub);
-        ImportResult longResult = new BookWorkflow(dataRoot).Import(longEpub);
+        ImportResult longResult = BookWorkflowFixture.Open(dataRoot).Import(longEpub);
         Assert.Equal(80, longResult.BookStem.EnumerateRunes().Count());
         Assert.Equal(Repeat("\U0001F600", 80), longResult.BookStem);
 
         string spacedEpub = Path.Combine(caseDirectory, "my book . . .epub");
         File.Copy(longEpub, spacedEpub);
-        ImportResult spacedResult = new BookWorkflow(dataRoot).Import(spacedEpub);
+        ImportResult spacedResult = BookWorkflowFixture.Open(dataRoot).Import(spacedEpub);
         Assert.Equal("my book", spacedResult.BookStem);
         Assert.Equal("my book . . .epub", spacedResult.OriginalFileName);
     }
@@ -73,7 +73,7 @@ public sealed partial class BookWorkflowImportTests
                 .AddChapter("Text/ch.xhtml", "Body")
                 .AddRawEntry(entry[0], "evil")
                 .Build(caseDirectory, $"evil-{Guid.NewGuid():N}.epub");
-            var workflow = new BookWorkflow(dataRootForCase);
+            var workflow = BookWorkflowFixture.Open(dataRootForCase);
 
             ImportFailedException failure = Assert.Throws<ImportFailedException>(() => workflow.Import(epub));
             Assert.Contains(entry[0], failure.Message, StringComparison.Ordinal);
@@ -99,7 +99,7 @@ public sealed partial class BookWorkflowImportTests
             .SetSpineOrder("Text/evil.xhtml")
             .Build(caseDirectory, "evil.epub");
 
-        ImportFailedException failure = Assert.Throws<ImportFailedException>(() => new BookWorkflow(dataRoot).Import(epub));
+        ImportFailedException failure = Assert.Throws<ImportFailedException>(() => BookWorkflowFixture.Open(dataRoot).Import(epub));
         Assert.Contains("Text/evil.xhtml", failure.Message, StringComparison.Ordinal);
     }
 
@@ -111,19 +111,19 @@ public sealed partial class BookWorkflowImportTests
         File.WriteAllBytes(corrupt, "this is not a zip archive"u8.ToArray());
 
         ImportFailedException corruptFailure = Assert.Throws<ImportFailedException>(
-            () => new BookWorkflow(CreateDataRoot(caseDirectory)).Import(corrupt));
+            () => BookWorkflowFixture.Open(CreateDataRoot(caseDirectory)).Import(corrupt));
         Assert.Contains(corrupt, corruptFailure.Message, StringComparison.Ordinal);
         Assert.Contains("Not a valid EPUB archive", corruptFailure.Message, StringComparison.Ordinal);
 
         string notEpub = EpubBuilder.Book().WithoutContainer().Build(caseDirectory, "no-container.epub");
         ImportFailedException containerFailure = Assert.Throws<ImportFailedException>(
-            () => new BookWorkflow(CreateDataRoot(caseDirectory)).Import(notEpub));
+            () => BookWorkflowFixture.Open(CreateDataRoot(caseDirectory)).Import(notEpub));
         Assert.Contains(notEpub, containerFailure.Message, StringComparison.Ordinal);
         Assert.Contains("container.xml", containerFailure.Message, StringComparison.Ordinal);
 
         string noSpine = EpubBuilder.Book().AddChapter("Text/ch.xhtml", "Body").WithoutSpine().Build(caseDirectory, "no-spine.epub");
         ImportFailedException spineFailure = Assert.Throws<ImportFailedException>(
-            () => new BookWorkflow(CreateDataRoot(caseDirectory)).Import(noSpine));
+            () => BookWorkflowFixture.Open(CreateDataRoot(caseDirectory)).Import(noSpine));
         Assert.Contains(noSpine, spineFailure.Message, StringComparison.Ordinal);
         Assert.Contains("spine is missing", spineFailure.Message, StringComparison.Ordinal);
 
@@ -131,7 +131,7 @@ public sealed partial class BookWorkflowImportTests
             .AddResource("Styles/style.css", "text/css")
             .Build(caseDirectory, "no-xhtml.epub");
         ImportFailedException zeroFailure = Assert.Throws<ImportFailedException>(
-            () => new BookWorkflow(CreateDataRoot(caseDirectory)).Import(zeroXhtml));
+            () => BookWorkflowFixture.Open(CreateDataRoot(caseDirectory)).Import(zeroXhtml));
         Assert.Contains(zeroXhtml, zeroFailure.Message, StringComparison.Ordinal);
         Assert.Contains("no usable XHTML", zeroFailure.Message, StringComparison.Ordinal);
     }
@@ -143,7 +143,7 @@ public sealed partial class BookWorkflowImportTests
         string missing = Path.Combine(caseDirectory, "absent.epub");
 
         ImportFailedException failure = Assert.Throws<ImportFailedException>(
-            () => new BookWorkflow(CreateDataRoot(caseDirectory)).Import(missing));
+            () => BookWorkflowFixture.Open(CreateDataRoot(caseDirectory)).Import(missing));
         Assert.Contains(missing, failure.Message, StringComparison.Ordinal);
     }
 
@@ -159,7 +159,7 @@ public sealed partial class BookWorkflowImportTests
             .AddChapter("Text/only.xhtml", "Only chapter body")
             .Build(caseDirectory, "forward.epub");
 
-        var workflow = new BookWorkflow(dataRoot.Replace('\\', '/'));
+        var workflow = BookWorkflowFixture.Open(dataRoot.Replace('\\', '/'));
         ImportResult result = workflow.Import(epub);
 
         Chapter chapter = Assert.Single(result.Chapters);
@@ -181,7 +181,7 @@ public sealed partial class BookWorkflowImportTests
             .SetSpineOrder("Text/my%20chapter.xhtml", "Text/encod%C3%A9d.xhtml", "Text/third.xhtml#section-2")
             .Build(caseDirectory, "escaped.epub");
 
-        ImportResult result = new BookWorkflow(dataRoot).Import(epub);
+        ImportResult result = BookWorkflowFixture.Open(dataRoot).Import(epub);
 
         Assert.Equal(
             ["Text/my%20chapter.xhtml", "Text/encod%C3%A9d.xhtml", "Text/third.xhtml#section-2"],
@@ -212,7 +212,7 @@ public sealed partial class BookWorkflowImportTests
             .Build(caseDirectory, $"evil-{Guid.NewGuid():N}.epub");
 
         ImportFailedException failure = Assert.Throws<ImportFailedException>(
-            () => new BookWorkflow(dataRoot).Import(epub));
+            () => BookWorkflowFixture.Open(dataRoot).Import(epub));
 
         Assert.Contains(manifestHref, failure.Message, StringComparison.Ordinal);
         Assert.False(File.Exists(Path.Combine(dataRoot, "escape.xhtml")));

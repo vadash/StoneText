@@ -23,7 +23,7 @@ public sealed partial class AnalysisWorkflowTests
         Directory.CreateDirectory(dataRoot);
         string epub = AttributionEpub(caseDirectory);
         AnalysisJob? seen = null;
-        var workflow = new BookWorkflow(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
         {
             seen = job;
             File.WriteAllText(job.ResultFile, "{\"characters\":[]}");
@@ -71,10 +71,11 @@ public sealed partial class AnalysisWorkflowTests
             .AddChapter("Text/ch02.xhtml", AnalysisFixtures.RankingChapter2Body)
             .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
             .Build(caseDirectory, "ranking.epub");
-        var workflow = new BookWorkflow(dataRoot, () => "22222222-2222-2222-2222-222222222222",
-            (job, token, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_ranking", job, token, progress));
-        workflow.Import(epub);
-        workflow.Analyze();
+        var workflow = BookWorkflowFixture.Analyzed(
+            epub,
+            (job, token, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_ranking", job, token, progress),
+            dataRoot,
+            () => "22222222-2222-2222-2222-222222222222");
 
         // Counts descend (4, 2, 2, 2); equal counts break numerically (8, 23, 31), never
         // lexicographically ("23" < "31" < "8"). Aliases flow through to the review.
@@ -97,10 +98,11 @@ public sealed partial class AnalysisWorkflowTests
             .AddChapter("Text/ch02.xhtml", AnalysisFixtures.RankingChapter2Body)
             .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
             .Build(caseDirectory, "ranking.epub");
-        var workflow = new BookWorkflow(dataRoot, () => "33333333-3333-3333-3333-333333333333",
-            (job, token, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_ranking", job, token, progress));
-        workflow.Import(epub);
-        workflow.Analyze();
+        var workflow = BookWorkflowFixture.Analyzed(
+            epub,
+            (job, token, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_ranking", job, token, progress),
+            dataRoot,
+            () => "33333333-3333-3333-3333-333333333333");
 
         CharacterReview zoe = workflow.ReadSnapshot().Analysis!.Characters.Single(character => character.CharacterId == "5");
         // Four passages yield at most three samples (the visible cap).

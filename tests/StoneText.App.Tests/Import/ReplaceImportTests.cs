@@ -121,7 +121,7 @@ public sealed class ReplaceImportTests
     public async Task A_blank_book_still_imports_at_once_and_shows_no_bar()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("replace-stage-blank");
-        var workflow = new BookWorkflow(Path.Combine(caseDirectory, "data"));
+        var workflow = BookWorkflowFixture.Open(Path.Combine(caseDirectory, "data"));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
         string replacement = ReplacementEpub(caseDirectory);
 

@@ -38,7 +38,7 @@ public sealed class DropImportTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("drop-import-single");
         string epub = TwoChapterEpub(caseDirectory);
-        var workflow = new BookWorkflow(NewDataRoot(caseDirectory));
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(caseDirectory));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
 
         await model.DropAsync([epub]);
@@ -56,7 +56,7 @@ public sealed class DropImportTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("drop-import-not-epub");
         string epub = TwoChapterEpub(caseDirectory);
-        var workflow = new BookWorkflow(NewDataRoot(caseDirectory));
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(caseDirectory));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
         await model.ImportPathAsync(epub);
         string conversionId = workflow.ReadSnapshot().Import!.ConversionId;
@@ -78,7 +78,7 @@ public sealed class DropImportTests
         string second = EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", "Another body")
             .Build(caseDirectory, "other.epub");
-        var workflow = new BookWorkflow(NewDataRoot(caseDirectory));
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(caseDirectory));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
 
         await model.DropAsync([first, second]);
@@ -92,7 +92,7 @@ public sealed class DropImportTests
     public async Task An_empty_drop_payload_changes_nothing_and_shows_no_line()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("drop-import-empty");
-        var workflow = new BookWorkflow(NewDataRoot(caseDirectory));
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(caseDirectory));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
 
         await model.DropAsync([]);
@@ -122,7 +122,7 @@ public sealed class DropImportTests
     [Fact]
     public void ImportRefusalFor_names_the_analysis_before_the_import()
     {
-        var workflow = new BookWorkflow(NewDataRoot(WorkPaths.NewCaseDirectory("drop-import-refusal-order")));
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("drop-import-refusal-order")));
         BookSnapshot idle = workflow.ReadSnapshot();
 
         Assert.Null(MainWindowViewModel.ImportRefusalFor(idle, importing: false));
@@ -152,7 +152,7 @@ public sealed class DropImportTests
     public async Task A_failed_import_puts_its_message_on_the_visible_line()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("drop-import-failed");
-        var workflow = new BookWorkflow(NewDataRoot(caseDirectory));
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(caseDirectory));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
         string missing = Path.Combine(caseDirectory, "missing.epub");
 

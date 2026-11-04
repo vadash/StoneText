@@ -24,7 +24,7 @@ public sealed partial class AnalysisWorkflowTests
         Directory.CreateDirectory(dataRoot);
         string epub = AttributionEpub(caseDirectory);
         (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
-        var workflow = new BookWorkflow(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
         {
             using var jobObject = JobObject.CreateKillOnClose();
             var client = new BookNlpWorkerClient(jobObject);
@@ -57,7 +57,7 @@ public sealed partial class AnalysisWorkflowTests
         Assert.Contains("did not complete cleanly", retried.Message, StringComparison.Ordinal);
         // A fresh import resets the analysis state with a fresh conversion identity.
         string freshId = "11111111-1111-1111-1111-111111111111";
-        var reopened = new BookWorkflow(dataRoot, () => freshId,
+        var reopened = BookWorkflowFixture.Open(dataRoot, () => freshId,
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
         reopened.Import(epub);
         reopened.SetChapterIncluded(reopened.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
@@ -102,7 +102,7 @@ public sealed partial class AnalysisWorkflowTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         string epub = AttributionEpub(caseDirectory);
-        var workflow = new BookWorkflow(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
         {
             token.WaitHandle.WaitOne(TimeSpan.FromSeconds(10));
             throw new AnalysisFailedException("Analysis was cancelled; no result was committed.", AnalysisFailureKind.Cancelled);
@@ -122,7 +122,7 @@ public sealed partial class AnalysisWorkflowTests
         AnalysisFailedException retry = Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
         Assert.Contains("fresh conversion identity", retry.Message, StringComparison.Ordinal);
         // ...and a fresh import restores a runnable analysis.
-        var restarted = new BookWorkflow(dataRoot, () => "11111111-1111-1111-1111-111111111111",
+        var restarted = BookWorkflowFixture.Open(dataRoot, () => "11111111-1111-1111-1111-111111111111",
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
         restarted.Import(epub);
         restarted.SetChapterIncluded(restarted.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
@@ -150,7 +150,7 @@ public sealed partial class AnalysisWorkflowTests
 
         // A failing analysis surfaces through the visible-failure event, never as rows.
         string? visible = null;
-        var failingWorkflow = new BookWorkflow(dataRoot, () => "11111111-1111-1111-1111-111111111111", (job, token, _) =>
+        var failingWorkflow = BookWorkflowFixture.Open(dataRoot, () => "11111111-1111-1111-1111-111111111111", (job, token, _) =>
         {
             (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
             using var jobObject = JobObject.CreateKillOnClose();
@@ -191,7 +191,7 @@ public sealed partial class AnalysisWorkflowTests
         string epub = AttributionEpub(caseDirectory);
         // A fresh conversion identity per import: the workflow must allow the retry only as a
         // new conversion, never on the spent one.
-        var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"),
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => Guid.NewGuid().ToString("D"),
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer()) { PickEpubPath = () => epub };
 
@@ -229,7 +229,7 @@ public sealed partial class AnalysisWorkflowTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         string epub = AttributionEpub(caseDirectory);
-        var workflow = new BookWorkflow(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
         {
             while (!token.IsCancellationRequested)
                 Thread.Sleep(10);
@@ -266,7 +266,7 @@ public sealed partial class AnalysisWorkflowTests
         // adopted by the next import.
         string[] conversionIds = ["00000000-0000-0000-0000-0000000000a1", "00000000-0000-0000-0000-0000000000a2"];
         int imports = 0;
-        var workflow = new BookWorkflow(
+        var workflow = BookWorkflowFixture.Open(
             dataRoot,
             () => conversionIds[imports++],
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));

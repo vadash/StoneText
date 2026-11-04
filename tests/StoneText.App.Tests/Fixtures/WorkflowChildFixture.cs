@@ -166,6 +166,7 @@ internal static class WorkflowChildFixture
         using System.IO;
         using System.Threading;
         using StoneText.App.Analysis;
+        using StoneText.App.Conversion;
         using StoneText.App.Edge;
         using StoneText.App.ProcessControl;
         using StoneText.App.Speech;
@@ -209,10 +210,26 @@ internal static class WorkflowChildFixture
 
             private static void ImportLoop(string dataRoot, string epubPath, int count)
             {
-                var workflow = new BookWorkflow(dataRoot, new TtsProviderRegistry());
+                BookWorkflow workflow = Open(dataRoot);
                 for (int index = 1; index <= count; index++)
                     workflow.Import(epubPath);
             }
+
+            // The child compiles against the app project alone, so it cannot reach the internal
+            // test fixture; it composes the same record the fixture does, with an analysis run and
+            // an encoder factory that fail by name because this process only imports.
+            private static BookWorkflow Open(string dataRoot) =>
+                new(new BookWorkflowDependencies
+                {
+                    DataRoot = dataRoot,
+                    NewConversionId = () => Guid.NewGuid().ToString("D"),
+                    Analyze = (_, _, _) => throw new InvalidOperationException("the import child never analyzes"),
+                    Providers = new TtsProviderRegistry(),
+                    OutputPolicy = OutputPolicy.Create(48000, 7),
+                    RequestedConcurrency = 2,
+                    ExportConcurrency = 4,
+                    CreateExportEncoder = () => throw new InvalidOperationException("the import child never exports"),
+                });
 
             // Runs one worker through the real client inside a fresh kill-on-close job, reports the
             // worker pid, then sleeps so the test can kill this owner process mid-run.

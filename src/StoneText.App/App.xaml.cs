@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Threading;
 using Serilog;
+using StoneText.App.Analysis;
+using StoneText.App.Audio;
 using StoneText.App.Bootstrap;
 using StoneText.App.Conversion;
 using StoneText.App.Edge;
@@ -93,12 +95,19 @@ public partial class App : Application
         // slices never re-read configuration.
         var outputPolicy = OutputPolicy.Create(
             _bootstrap.Config.ExportBitrateBps, _bootstrap.Config.ExportCompressionLevel);
-        var workflow = new BookWorkflow(
-            _bootstrap.Config.DataRoot,
-            providers,
-            outputPolicy,
-            _bootstrap.Config.EdgeConcurrency,
-            _bootstrap.Config.ExportConcurrency);
+        var workflow = new BookWorkflow(new BookWorkflowDependencies
+        {
+            DataRoot = _bootstrap.Config.DataRoot,
+            NewConversionId = () => Guid.NewGuid().ToString("D"),
+            Analyze = new BookNlpAnalyzer(_bootstrap.Folder.BookNlp).Analyze,
+            Providers = providers,
+            OutputPolicy = outputPolicy,
+            RequestedConcurrency = _bootstrap.Config.EdgeConcurrency,
+            ExportConcurrency = _bootstrap.Config.ExportConcurrency,
+            // The encoder is created only when export starts, so an unstaged FFmpeg pair fails
+            // that export instead of the launch.
+            CreateExportEncoder = () => new BundledOpusPartEncoder(_bootstrap.Folder.ResolveFfmpeg()),
+        });
         // The Settings screen edits the record loaded above; it never reads config.json itself.
         var window = new MainWindow(workflow, providers, _bootstrap.Config, _bootstrap.Topology, _bootstrap.Folder);
         window.Show();

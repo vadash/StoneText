@@ -28,7 +28,7 @@ public sealed class FallbackTriggerTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(
+        var workflow = BookWorkflowFixture.Open(
             dataRoot,
             () => "55555555-5555-5555-5555-555555555555",
             (_, _, _) => throw new InvalidOperationException("the casting slice never runs the analysis"),

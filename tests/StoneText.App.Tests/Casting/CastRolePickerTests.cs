@@ -32,12 +32,12 @@ public sealed partial class CastRolePickerTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(
-            dataRoot, () => Guid.NewGuid().ToString("D"),
+        var workflow = BookWorkflowFixture.Analyzed(
+            AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"),
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            dataRoot,
+            () => Guid.NewGuid().ToString("D"),
             providers);
-        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"));
-        workflow.Analyze();
         return workflow;
     }
 
@@ -364,11 +364,12 @@ public sealed partial class CastRolePickerTests
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-import-reset");
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"),
+        var workflow = BookWorkflowFixture.Analyzed(
+            AnalysisFixtures.MergeEpub(caseDirectory, "first.epub"),
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            dataRoot,
+            () => Guid.NewGuid().ToString("D"),
             new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
-        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "first.epub"));
-        workflow.Analyze();
         var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.

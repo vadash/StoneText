@@ -24,7 +24,7 @@ public sealed class ThemeToggleTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         return new MainWindowViewModel(
-            new BookWorkflow(dataRoot),
+            BookWorkflowFixture.Open(dataRoot),
             TtsProviderRegistry.Empty,
             MarshalInline,
             TestSettings.For(dataRoot),

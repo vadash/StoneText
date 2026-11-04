@@ -84,11 +84,12 @@ public sealed partial class AutomaticCastingTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(dataRoot, () => "44444444-4444-4444-4444-444444444444",
+        var workflow = BookWorkflowFixture.Analyzed(
+            epubPath,
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze(fixtureDirectory, job, cancellation, progress),
+            dataRoot,
+            () => "44444444-4444-4444-4444-444444444444",
             providers);
-        workflow.Import(epubPath);
-        workflow.Analyze();
         return workflow;
     }
 

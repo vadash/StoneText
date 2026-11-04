@@ -35,8 +35,8 @@ public sealed class ConversionGateTests
     [Fact]
     public void A_fresh_workflow_is_refused_and_names_the_missing_import()
     {
-        var workflow = new BookWorkflow(
-            WorkPaths.NewCaseDirectory("conversion-gate-fresh"), new TtsProviderRegistry(Provider()));
+        var workflow = BookWorkflowFixture.Open(
+            WorkPaths.NewCaseDirectory("conversion-gate-fresh"), providers: new TtsProviderRegistry(Provider()));
 
         ConversionStart gate = workflow.StartGate(importing: false);
 
@@ -64,7 +64,7 @@ public sealed class ConversionGateTests
     [Fact]
     public async Task A_fresh_workflow_names_the_missing_provider_last_and_disables_the_command()
     {
-        var workflow = new BookWorkflow(WorkPaths.NewCaseDirectory("conversion-gate-no-provider"));
+        var workflow = BookWorkflowFixture.Open(WorkPaths.NewCaseDirectory("conversion-gate-no-provider"));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
 
         ConversionStart gate = workflow.StartGate(importing: false);
@@ -146,7 +146,7 @@ public sealed class ConversionGateTests
     [Fact]
     public void A_refusal_lists_the_problems_in_gate_order()
     {
-        var workflow = new BookWorkflow(WorkPaths.NewCaseDirectory("conversion-gate-order"));
+        var workflow = BookWorkflowFixture.Open(WorkPaths.NewCaseDirectory("conversion-gate-order"));
 
         ConversionStart gate = workflow.StartGate(importing: true);
 

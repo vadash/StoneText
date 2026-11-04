@@ -1,0 +1,55 @@
+using StoneText.App.Analysis;
+using StoneText.App.Audio;
+using StoneText.App.Conversion;
+using StoneText.App.Speech;
+
+namespace StoneText.App.Workflow;
+
+/// <summary>
+/// Every collaborator one book workflow needs, composed once at the root from the application
+/// folder and the startup configuration. The workflow reads nothing ambient: the analysis run,
+/// the provider set, the frozen output policy, the two concurrency budgets, the conversion-id
+/// source, and the export encoder factory all arrive here.
+/// The ordering the record preserves: the default identity source captures the catalog revisions
+/// <em>after</em> the providers were built, because the revisions come from the providers the
+/// registry holds, and the export encoder is created lazily at export, so a missing FFmpeg pair
+/// is an export failure and never a startup or constructor failure.
+/// The record carries no application folder member: a workflow that resolved staged paths itself
+/// would hide the composition the root already did.
+/// </summary>
+internal sealed record BookWorkflowDependencies
+{
+    /// <summary>The DATA root: the parent of the conversion work trees and the finished books.</summary>
+    public required string DataRoot { get; init; }
+
+    /// <summary>Mints the conversion identity a fresh import owns.</summary>
+    public required Func<string> NewConversionId { get; init; }
+
+    /// <summary>The analysis run the workflow drives; the root binds the bundled worker.</summary>
+    public required AnalyzeRun Analyze { get; init; }
+
+    /// <summary>The providers assembled once at startup and shared with the screens.</summary>
+    public required TtsProviderRegistry Providers { get; init; }
+
+    /// <summary>The export policy frozen into the first conversion checkpoint.</summary>
+    public required OutputPolicy OutputPolicy { get; init; }
+
+    /// <summary>The synthesis concurrency the conversion checkpoint records.</summary>
+    public required int RequestedConcurrency { get; init; }
+
+    /// <summary>The export concurrency the conversion checkpoint records.</summary>
+    public required int ExportConcurrency { get; init; }
+
+    /// <summary>
+    /// Creates the export encoder on demand. Called only when export actually starts, so a
+    /// missing FFmpeg pair surfaces as an export failure rather than an open failure.
+    /// </summary>
+    public required Func<IOpusPartEncoder> CreateExportEncoder { get; init; }
+
+    /// <summary>
+    /// Replaces the catalog-revision capture the workflow uses to identify a synthesis. Null
+    /// means the default, which reads the revisions from <see cref="Providers"/>; a test supplies
+    /// a fixed identity instead of driving a provider catalog.
+    /// </summary>
+    public Func<IReadOnlyCollection<string>, SynthesisIdentity>? IdentitySource { get; init; }
+}

@@ -22,7 +22,7 @@ public sealed class OmniVoicePickerTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(
+        var workflow = BookWorkflowFixture.Open(
             dataRoot, () => Guid.NewGuid().ToString("D"),
             (_, _, _) => throw new InvalidOperationException("the picker slice never runs the analysis"),
             providers);

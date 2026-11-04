@@ -60,7 +60,7 @@ public sealed class LiveRegionTests
     {
         string dataRoot = Path.Combine(WorkPaths.NewCaseDirectory(label), "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(
+        var workflow = BookWorkflowFixture.Open(
             dataRoot, () => Guid.NewGuid().ToString("D"),
             (_, _, _) => throw new InvalidOperationException("the live region slice never runs the analysis"),
             providers);

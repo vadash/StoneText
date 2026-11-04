@@ -28,12 +28,12 @@ public sealed class CastingPickerFixedTableTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(
-            dataRoot, () => Guid.NewGuid().ToString("D"),
+        var workflow = BookWorkflowFixture.Analyzed(
+            AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"),
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            dataRoot,
+            () => Guid.NewGuid().ToString("D"),
             providers);
-        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"));
-        workflow.Analyze();
         return workflow;
     }
 
@@ -196,12 +196,12 @@ public sealed class CastingPickerFixedTableTests
         var offline = new MutableCatalogProvider(ScriptedProviderDescriptions.FallbackVoices());
         var providers = new TtsProviderRegistry(
             new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")), offline);
-        var workflow = new BookWorkflow(
-            dataRoot, () => Guid.NewGuid().ToString("D"),
+        var workflow = BookWorkflowFixture.Analyzed(
+            AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"),
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            dataRoot,
+            () => Guid.NewGuid().ToString("D"),
             providers);
-        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"));
-        workflow.Analyze();
         var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer());
         await casting.RefreshAsync();
         casting.StopWarmup();

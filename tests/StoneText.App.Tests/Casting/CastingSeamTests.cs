@@ -31,12 +31,12 @@ public sealed class CastingSeamTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(
-            dataRoot, () => Guid.NewGuid().ToString("D"),
+        var workflow = BookWorkflowFixture.Analyzed(
+            AnalysisFixtures.MergeEpub(caseDirectory, "seam.epub"),
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            dataRoot,
+            () => Guid.NewGuid().ToString("D"),
             providers);
-        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "seam.epub"));
-        workflow.Analyze();
         return workflow;
     }
 

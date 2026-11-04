@@ -31,7 +31,7 @@ public sealed partial class AnalysisWorkflowTests
     private static BookWorkflow NewWorkflow(string dataRoot)
     {
         string identity = Interlocked.Increment(ref _sequence).ToString("D32");
-        return new(dataRoot, () => identity,
+        return BookWorkflowFixture.Open(dataRoot, () => identity,
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
     }
 

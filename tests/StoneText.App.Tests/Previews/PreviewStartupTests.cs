@@ -331,7 +331,7 @@ public sealed class PreviewStartupTests
         string caseDirectory = WorkPaths.NewCaseDirectory("startup-unavailable");
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(
+        var workflow = BookWorkflowFixture.Open(
             dataRoot,
             () => "55555555-5555-5555-5555-555555555555",
             (_, _, _) => throw new InvalidOperationException("the preview slice never runs the analysis"),
@@ -395,7 +395,7 @@ public sealed class PreviewStartupTests
     private static BookWorkflow Workflow(string dataRoot, ITtsProvider provider)
     {
         Directory.CreateDirectory(dataRoot);
-        return new BookWorkflow(
+        return BookWorkflowFixture.Open(
             dataRoot,
             () => "55555555-5555-5555-5555-555555555555",
             (_, _, _) => throw new InvalidOperationException("the preview slice never runs the analysis"),

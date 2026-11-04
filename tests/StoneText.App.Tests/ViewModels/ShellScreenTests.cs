@@ -60,7 +60,7 @@ public sealed class ShellScreenTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         AnalysisResult? canned = null;
-        var workflow = new BookWorkflow(
+        var workflow = BookWorkflowFixture.Open(
             dataRoot,
             () => ReadyWorkflow.ConversionId,
             (_, _, _) => canned!,
@@ -109,7 +109,7 @@ public sealed class ShellScreenTests
     [Fact]
     public void A_blank_book_opens_on_book_with_a_status_line_per_screen()
     {
-        var workflow = new BookWorkflow(NewDataRoot(WorkPaths.NewCaseDirectory("shell-blank")));
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-blank")));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
 
         Assert.Equal(AppScreen.Book, model.ActiveScreen);
@@ -134,7 +134,7 @@ public sealed class ShellScreenTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("shell-imported");
         string epub = TwoChapterEpub(caseDirectory);
-        var workflow = new BookWorkflow(NewDataRoot(caseDirectory));
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(caseDirectory));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
 
         await model.DropAsync([epub]);
@@ -196,7 +196,7 @@ public sealed class ShellScreenTests
     [Fact]
     public void A_name_filter_survives_leaving_and_returning_to_casting()
     {
-        var workflow = new BookWorkflow(NewDataRoot(WorkPaths.NewCaseDirectory("shell-name-filter")));
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-name-filter")));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
         model.Casting.NameFilter = "Aria";
 
@@ -215,7 +215,7 @@ public sealed class ShellScreenTests
     public async Task The_bottom_line_names_the_failing_screen_and_never_healthy_providers()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("shell-bottom");
-        var workflow = new BookWorkflow(NewDataRoot(caseDirectory));
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(caseDirectory));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
         string textFile = Path.Combine(caseDirectory, "notes.txt");
         File.WriteAllText(textFile, "Plain text is not a book.");
@@ -241,7 +241,7 @@ public sealed class ShellScreenTests
     [Fact]
     public void The_bottom_line_is_empty_while_every_provider_is_available()
     {
-        var workflow = new BookWorkflow(NewDataRoot(WorkPaths.NewCaseDirectory("shell-footer-silent")));
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-footer-silent")));
         var provider = ScriptedProviderDescriptions.OfflineCastingProvider();
         var model = new MainWindowViewModel(
             workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
@@ -258,7 +258,7 @@ public sealed class ShellScreenTests
     [Fact]
     public void The_bottom_line_names_an_unavailable_provider_and_its_reason()
     {
-        var workflow = new BookWorkflow(NewDataRoot(WorkPaths.NewCaseDirectory("shell-footer-provider")));
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-footer-provider")));
         TtsProviderDescription unavailable = ScriptedProviderDescriptions.Edge with
         {
             Available = false,

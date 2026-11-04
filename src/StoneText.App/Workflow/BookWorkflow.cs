@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using Serilog;
 using StoneText.App.Analysis;
 using StoneText.App.Audio;
@@ -110,69 +109,34 @@ public sealed partial class BookWorkflow
     /// </summary>
     public string DataRoot { get; }
 
-    public BookWorkflow(string dataRoot, TtsProviderRegistry providers)
-        : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(WorkerAssets.Resolve(AppContext.BaseDirectory)).Analyze, providers)
-    {
-    }
-
     /// <summary>
-    /// The application wiring: the output policy, synthesis concurrency, and export concurrency
-    /// come from configuration once at startup and are frozen into the conversion checkpoint, so
-    /// no later slice re-reads settings. The policy must already be the one the startup
-    /// configuration produced. The bundled encoder is resolved only when export actually starts,
-    /// so a missing FFmpeg pair is a visible export failure.
+    /// Builds a workflow from the dependencies the root composed once at startup: the DATA root,
+    /// the conversion-id source, the analysis run, the provider set, the export policy and its two
+    /// concurrency budgets, the export encoder factory, and an optional synthesis identity source.
+    /// The identity source runs after the providers exist because it captures their catalog
+    /// revisions; the encoder factory is created lazily at export, so a missing FFmpeg pair is a
+    /// visible export failure rather than a constructor failure. See
+    /// <see cref="BookWorkflowDependencies"/> for the composition contract.
     /// </summary>
-    public BookWorkflow(
-        string dataRoot,
-        TtsProviderRegistry providers,
-        OutputPolicy outputPolicy,
-        int requestedConcurrency,
-        int exportConcurrency)
-        : this(
-            dataRoot,
-            () => Guid.NewGuid().ToString("D"),
-            new BookNlpAnalyzer(WorkerAssets.Resolve(AppContext.BaseDirectory)).Analyze,
-            providers,
-            outputPolicy,
-            requestedConcurrency,
-            identitySource: null,
-            exportConcurrency)
+    internal BookWorkflow(BookWorkflowDependencies dependencies)
     {
-    }
-
-    internal BookWorkflow(string dataRoot)
-        : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(WorkerAssets.Resolve(AppContext.BaseDirectory)).Analyze, TtsProviderRegistry.Empty)
-    {
-    }
-
-    internal BookWorkflow(string dataRoot, Func<string> newConversionId)
-        : this(dataRoot, newConversionId, new BookNlpAnalyzer(WorkerAssets.Resolve(AppContext.BaseDirectory)).Analyze, TtsProviderRegistry.Empty)
-    {
-    }
-
-    internal BookWorkflow(
-        string dataRoot,
-        Func<string> newConversionId,
-        AnalyzeRun analyzeRun,
-        TtsProviderRegistry? providers = null,
-        OutputPolicy? outputPolicy = null,
-        int requestedConcurrency = 2,
-        Func<IReadOnlyCollection<string>, SynthesisIdentity>? identitySource = null,
-        int exportConcurrency = 4,
-        Func<IOpusPartEncoder>? exportEncoderFactory = null)
-    {
-        DataRoot = dataRoot;
-        _workspace = new ConversionWorkspace(dataRoot);
-        _newConversionId = newConversionId;
-        _analyzeRun = analyzeRun;
-        _providers = providers ?? TtsProviderRegistry.Empty;
-        // The v1 defaults are the test and legacy values; the application passes configured ones.
-        _outputPolicy = outputPolicy ?? OutputPolicy.Create(48000, 7);
-        _requestedConcurrency = requestedConcurrency;
-        _exportConcurrency = exportConcurrency;
-        _exportEncoderFactory = exportEncoderFactory
-            ?? (() => new BundledOpusPartEncoder(FfmpegTools.Resolve(AppContext.BaseDirectory)));
-        _identitySource = identitySource
+        ArgumentNullException.ThrowIfNull(dependencies);
+        ArgumentNullException.ThrowIfNull(dependencies.DataRoot);
+        ArgumentNullException.ThrowIfNull(dependencies.NewConversionId);
+        ArgumentNullException.ThrowIfNull(dependencies.Analyze);
+        ArgumentNullException.ThrowIfNull(dependencies.Providers);
+        ArgumentNullException.ThrowIfNull(dependencies.OutputPolicy);
+        ArgumentNullException.ThrowIfNull(dependencies.CreateExportEncoder);
+        DataRoot = dependencies.DataRoot;
+        _workspace = new ConversionWorkspace(dependencies.DataRoot);
+        _newConversionId = dependencies.NewConversionId;
+        _analyzeRun = dependencies.Analyze;
+        _providers = dependencies.Providers;
+        _outputPolicy = dependencies.OutputPolicy;
+        _requestedConcurrency = dependencies.RequestedConcurrency;
+        _exportConcurrency = dependencies.ExportConcurrency;
+        _exportEncoderFactory = dependencies.CreateExportEncoder;
+        _identitySource = dependencies.IdentitySource
             ?? (participating => SynthesisIdentity.Capture(CatalogRevisions(), _providers, participating));
         _state = new BookState(IdleStatus(), ReadCastCore);
         RefreshRecoveryOffers();

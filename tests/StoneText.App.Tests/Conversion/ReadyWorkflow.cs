@@ -66,7 +66,7 @@ internal sealed class ReadyWorkflow
         int exportConcurrency = 4)
     {
         IOpusPartEncoder shared = encoder ?? new ScriptedOpusEncoder();
-        return new BookWorkflow(
+        return BookWorkflowFixture.Open(
             dataRoot,
             () => Guid.NewGuid().ToString("D"),
             (_, _, _) =>
@@ -106,7 +106,7 @@ internal sealed class ReadyWorkflow
         // offline provider wired even when every speaking role speaks through Edge. A caller that
         // already brought an offline provider (the Phonon tests) supplies the fallback voices too.
         var registry = new TtsProviderRegistry(WithOfflineFallback([provider, .. extraProviders ?? []]));
-        var workflow = new BookWorkflow(
+        var workflow = BookWorkflowFixture.Open(
             dataRoot,
             conversionIdSource ?? (() => ConversionId),
             (_, _, _) =>

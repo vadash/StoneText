@@ -21,11 +21,12 @@ public sealed class CatalogRefreshTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(dataRoot, () => "55555555-5555-5555-5555-555555555555",
+        var workflow = BookWorkflowFixture.Analyzed(
+            epubPath,
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze(fixtureDirectory, job, cancellation, progress),
+            dataRoot,
+            () => "55555555-5555-5555-5555-555555555555",
             providers);
-        workflow.Import(epubPath);
-        workflow.Analyze();
         return workflow;
     }
 

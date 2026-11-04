@@ -1,5 +1,6 @@
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
+using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
 using Xunit;
@@ -33,10 +34,11 @@ public sealed class ReviewWorkflowTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(dataRoot, () => "44444444-4444-4444-4444-444444444444",
-            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze(fixtureDirectory, job, cancellation, progress));
-        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "review.epub"));
-        workflow.Analyze();
+        var workflow = BookWorkflowFixture.Analyzed(
+            AnalysisFixtures.MergeEpub(caseDirectory, "review.epub"),
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze(fixtureDirectory, job, cancellation, progress),
+            dataRoot,
+            () => "44444444-4444-4444-4444-444444444444");
         return workflow;
     }
 

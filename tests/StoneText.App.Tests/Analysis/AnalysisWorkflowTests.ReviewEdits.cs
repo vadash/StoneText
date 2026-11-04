@@ -22,7 +22,7 @@ public sealed partial class AnalysisWorkflowTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         string epub = AnalysisFixtures.MergeEpub(caseDirectory, "review.epub");
-        var workflow = new BookWorkflow(dataRoot, () => "88888888-8888-8888-8888-888888888888",
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "88888888-8888-8888-8888-888888888888",
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress));
         var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer()) { PickEpubPath = () => epub };
         await model.ImportAsync();
@@ -97,7 +97,7 @@ public sealed partial class AnalysisWorkflowTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         string epub = AttributionEpub(caseDirectory);
-        var workflow = new BookWorkflow(dataRoot, () => "99999999-9999-9999-9999-999999999999",
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "99999999-9999-9999-9999-999999999999",
             (job, token, _) =>
             {
                 while (!token.IsCancellationRequested)
@@ -125,7 +125,7 @@ public sealed partial class AnalysisWorkflowTests
         Assert.False(model.MergeCommand.CanExecute(null));
 
         // Failed: the visible failure leaves no partial review to edit.
-        var failingWorkflow = new BookWorkflow(dataRoot, () => "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", (job, token, _) =>
+        var failingWorkflow = BookWorkflowFixture.Open(dataRoot, () => "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", (job, token, _) =>
         {
             (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
             using var jobObject = JobObject.CreateKillOnClose();
@@ -157,7 +157,7 @@ public sealed partial class AnalysisWorkflowTests
 
         // Completed: availability follows the selection rules carried by the command parameter —
         // rename needs exactly one selected row, merge needs two or more.
-        var doneWorkflow = new BookWorkflow(dataRoot, () => "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+        var doneWorkflow = BookWorkflowFixture.Open(dataRoot, () => "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
         var doneModel = new MainWindowViewModel(doneWorkflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(doneWorkflow.DataRoot), new ScriptedPreviewPlayer()) { PickEpubPath = () => epub };
         await doneModel.ImportPathAsync(epub);

@@ -12,6 +12,9 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="StoneText.App.Tests" />
+    <!-- The multi-process harness compiles against this project alone, so it composes the same
+         internal dependency record a test fixture does; it is generated under .work, never shipped. -->
+    <InternalsVisibleTo Include="StoneText.TestChild" />
   </ItemGroup>
 
   <ItemGroup>

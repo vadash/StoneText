@@ -35,7 +35,7 @@ public sealed partial class BookWorkflowImportTests
                 "Text/ccc_third_filename.xhtml")
             .Build(caseDirectory, "book.epub");
 
-        var workflow = new BookWorkflow(dataRoot);
+        var workflow = BookWorkflowFixture.Open(dataRoot);
         ImportResult result = workflow.Import(epub);
 
         Assert.Equal(
@@ -77,7 +77,7 @@ public sealed partial class BookWorkflowImportTests
             .SetSpineOrder("Text/front.xhtml", "Text/second.xhtml")
             .Build(caseDirectory, "exact.epub");
 
-        var workflow = new BookWorkflow(dataRoot);
+        var workflow = BookWorkflowFixture.Open(dataRoot);
         workflow.Import(epub);
 
         IReadOnlyList<Chapter> included = workflow.ReadSnapshot().Import!.IncludedChapters;
@@ -115,7 +115,7 @@ public sealed partial class BookWorkflowImportTests
             .SetSpineOrder("Text/normal.xhtml", "Text/empty.xhtml")
             .Build(caseDirectory, "empty-chapter.epub");
 
-        var workflow = new BookWorkflow(dataRoot);
+        var workflow = BookWorkflowFixture.Open(dataRoot);
         ImportResult result = workflow.Import(epub);
 
         Assert.Equal(["Text/normal.xhtml", "Text/empty.xhtml"], result.Chapters.Select(chapter => chapter.SourceHref).ToArray());

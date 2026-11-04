@@ -1,3 +1,4 @@
+using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.Workflow;
 using Xunit;
@@ -55,5 +56,5 @@ public sealed class BookRunGateTests
     }
 
     private static BookWorkflow NewWorkflow() =>
-        new(Path.Combine(WorkPaths.NewCaseDirectory("book-run-gate"), "data"));
+        BookWorkflowFixture.Open(Path.Combine(WorkPaths.NewCaseDirectory("book-run-gate"), "data"));
 }

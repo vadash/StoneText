@@ -20,7 +20,7 @@ public sealed partial class BookWorkflowImportTests
         string dataRoot = CreateDataRoot(caseDirectory);
         string epub = EpubBuilder.Book().AddChapter("Text/only.xhtml", "Only body").Build(caseDirectory, "book.epub");
 
-        var workflow = new BookWorkflow(dataRoot);
+        var workflow = BookWorkflowFixture.Open(dataRoot);
         ImportResult first = workflow.Import(epub);
         ImportResult second = workflow.Import(epub);
 
@@ -44,11 +44,10 @@ public sealed partial class BookWorkflowImportTests
         string dataRoot = CreateDataRoot(caseDirectory);
         string epub = EpubBuilder.Book().AddChapter("Text/ch.xhtml", "Body").Build(caseDirectory, "book.epub");
 
-        new BookWorkflow(dataRoot).Import(epub);
+        BookWorkflowFixture.Imported(epub, dataRoot);
         // A reopen is a new workflow instance; import restarts with a fresh identity and nothing
         // that could be classified as resumable progress exists anywhere under the DATA root.
-        var reopened = new BookWorkflow(dataRoot);
-        reopened.Import(epub);
+        var reopened = BookWorkflowFixture.Imported(epub, dataRoot);
 
         Assert.False(reopened.ReadSnapshot().Import is null);
         string[] entries = Directory.EnumerateFileSystemEntries(dataRoot, "*", SearchOption.AllDirectories)
@@ -69,7 +68,7 @@ public sealed partial class BookWorkflowImportTests
         Directory.CreateDirectory(planted);
         File.WriteAllText(Path.Combine(planted, "sentinel.txt"), "keep");
 
-        var workflow = new BookWorkflow(dataRoot, () => fixedId);
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => fixedId);
         ImportFailedException failure = Assert.Throws<ImportFailedException>(() => workflow.Import(epub));
 
         Assert.Contains(fixedId, failure.Message, StringComparison.Ordinal);
@@ -84,7 +83,7 @@ public sealed partial class BookWorkflowImportTests
         string dataRoot = CreateDataRoot(caseDirectory);
         string epub = EpubBuilder.Book().AddChapter("Text/ch.xhtml", "Body").Build(caseDirectory, "my book.epub");
 
-        ImportResult result = new BookWorkflow(dataRoot).Import(epub);
+        ImportResult result = BookWorkflowFixture.Open(dataRoot).Import(epub);
 
         Assert.Equal("my book", result.BookStem);
         Assert.Equal("my book--" + result.ConversionId, result.Naming.FolderName);

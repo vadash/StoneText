@@ -43,11 +43,12 @@ public sealed class CastStateTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(dataRoot, () => "44444444-4444-4444-4444-444444444444",
+        var workflow = BookWorkflowFixture.Analyzed(
+            epubPath,
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze(fixtureDirectory, job, cancellation, progress),
+            dataRoot,
+            () => "44444444-4444-4444-4444-444444444444",
             providers);
-        workflow.Import(epubPath);
-        workflow.Analyze();
         return workflow;
     }
 
@@ -438,11 +439,12 @@ public sealed class CastStateTests
         string caseDirectory = WorkPaths.NewCaseDirectory("cast-import-reset");
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(dataRoot, () => Guid.NewGuid().ToString("D"),
+        var workflow = BookWorkflowFixture.Analyzed(
+            AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"),
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            dataRoot,
+            () => Guid.NewGuid().ToString("D"),
             ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
-        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"));
-        workflow.Analyze();
         workflow.RefreshCatalog(CancellationToken.None);
         AssignCompleteCast(
             workflow,

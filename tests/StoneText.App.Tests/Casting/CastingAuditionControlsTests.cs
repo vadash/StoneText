@@ -58,7 +58,7 @@ public sealed class CastingAuditionControlsTests
     {
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(
+        var workflow = BookWorkflowFixture.Open(
             dataRoot, () => Guid.NewGuid().ToString("D"),
             (_, _, _) => throw new InvalidOperationException("the audition slice never runs the analysis"),
             providers);
@@ -232,13 +232,13 @@ public sealed class CastingAuditionControlsTests
         string caseDirectory = WorkPaths.NewCaseDirectory("audition-controls-strip");
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
-        var workflow = new BookWorkflow(
-            dataRoot, () => Guid.NewGuid().ToString("D"),
+        var workflow = BookWorkflowFixture.Analyzed(
+            AnalysisFixtures.MergeEpub(caseDirectory, "strip.epub"),
             (job, cancellation, progress) =>
                 AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            dataRoot,
+            () => Guid.NewGuid().ToString("D"),
             TtsProviderRegistry.Empty);
-        workflow.Import(AnalysisFixtures.MergeEpub(caseDirectory, "strip.epub"));
-        workflow.Analyze();
         var casting = new CastingViewModel(
             workflow, TtsProviderRegistry.Empty, MarshalInline, new ScriptedPreviewPlayer());
 
