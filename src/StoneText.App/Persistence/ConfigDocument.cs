@@ -8,7 +8,8 @@ namespace StoneText.App.Persistence;
 /// next record, writes it through <see cref="ConfigStore.Save"/>, and only then replaces
 /// <see cref="Current"/> and raises <see cref="Changed"/>, so a refused write leaves the document
 /// and the file exactly as they were. A voice preference is one record per provider and voice id;
-/// a record with neither a ban nor a note is removed, because it says nothing.
+/// a record with neither a ban nor a note is removed, because it says nothing. A remembered voice
+/// is one record per static role; a new assignment replaces it, and there is no removal action.
 /// </summary>
 internal sealed class ConfigDocument
 {
@@ -23,6 +24,13 @@ internal sealed class ConfigDocument
     public string AppDirectory { get; }
 
     public IReadOnlyList<VoicePreference> Voices => Current.Voices;
+
+    public IReadOnlyList<RememberedVoice> RememberedVoices => Current.RememberedVoices;
+
+    /// <summary>The remembered voice for one static role, or null when that role has none.</summary>
+    public RememberedVoice? RememberedVoiceFor(string roleKey) =>
+        Current.RememberedVoices.FirstOrDefault(candidate =>
+            string.Equals(candidate.RoleKey, roleKey, StringComparison.Ordinal));
 
     public IReadOnlyList<VoicePreference> BannedVoices =>
         Current.Voices.Where(voice => voice.Banned).ToArray();
@@ -55,6 +63,20 @@ internal sealed class ConfigDocument
 
     public void SetNote(VoiceReference voice, string? note) =>
         Upsert(voice, IsBanned(voice), string.IsNullOrWhiteSpace(note) ? null : note);
+
+    /// <summary>Replaces one static role's remembered voice and writes the configuration.</summary>
+    public void SetRememberedVoice(string roleKey, VoiceReference voice)
+    {
+        var voices = new List<RememberedVoice>(Current.RememberedVoices);
+        int index = voices.FindIndex(candidate =>
+            string.Equals(candidate.RoleKey, roleKey, StringComparison.Ordinal));
+        var remembered = new RememberedVoice(roleKey, voice.Provider, voice.VoiceId);
+        if (index >= 0)
+            voices[index] = remembered;
+        else
+            voices.Add(remembered);
+        Save(Current with { RememberedVoices = voices });
+    }
 
     private VoicePreference? Preference(VoiceReference voice) =>
         Current.Voices.FirstOrDefault(candidate =>

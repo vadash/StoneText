@@ -1,6 +1,7 @@
 using StoneText.App.Analysis;
 using StoneText.App.Audio;
 using StoneText.App.Conversion;
+using StoneText.App.Persistence;
 using StoneText.App.Speech;
 
 namespace StoneText.App.Workflow;
@@ -60,4 +61,10 @@ internal sealed record BookWorkflowDependencies
     /// excluded voice.
     /// </summary>
     public Func<IReadOnlySet<VoiceReference>>? ExcludedVoices { get; init; }
+
+    /// <summary>
+    /// The remembered manual voice per static role, read when a successful analysis applies them.
+    /// Null means none.
+    /// </summary>
+    public Func<IReadOnlyList<RememberedVoice>>? RememberedVoices { get; init; }
 }

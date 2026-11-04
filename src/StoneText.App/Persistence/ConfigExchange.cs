@@ -5,7 +5,7 @@ namespace StoneText.App.Persistence;
 
 /// <summary>
 /// File traffic for the Settings configuration buttons. Export writes the current record as a
-/// schema-6 document with an empty <c>data_root</c>, so the file is portable to another install.
+/// schema-7 document with an empty <c>data_root</c>, so the file is portable to another install.
 /// Import reads a file and hands it to <see cref="ConfigStore.Import"/>; the strict validator runs
 /// when the merged record is saved, never here. Every read, write, and JSON failure names the
 /// picked path.

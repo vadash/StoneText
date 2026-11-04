@@ -8,16 +8,18 @@ namespace StoneText.App.Persistence;
 /// Loads, validates, and saves the executable-adjacent <c>config.json</c>. Missing or malformed JSON,
 /// unknown schema, a relative root, and out-of-range values are rejected by field name with the
 /// full config path in every message; there is no fallback, no AppData path, and no hidden default,
-/// so edits apply only after a restart. Schema 3, 4, and 5 are refused by name; schema 5 names the
-/// one-line edit that moves it to this build's schema 6, and every other version names schema 6 and
+/// so edits apply only after a restart. Older schemas are refused by name; schema 5 names the
+/// one-line edit that moves it to this build's schema 7, and every other version names schema 7 and
 /// the shape. There is no migration. The one default is the portable one: an empty
 /// <c>data_root</c> means the <c>data</c> folder beside the executable. The optional
 /// <c>voices</c> array carries per-voice preferences that outlive the catalog and are only read by
-/// casting; false and empty values are omitted from the written form.
+/// casting; false and empty values are omitted from the written form. The optional
+/// <c>remembered_voices</c> array carries one manual voice per static role, and a successful
+/// analysis applies it as a manual assignment.
 /// </summary>
-public static class ConfigStore
+public static partial class ConfigStore
 {
-    private const int SchemaVersion = 6;
+    private const int SchemaVersion = 7;
 
     private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = true };
 
@@ -31,10 +33,11 @@ public static class ConfigStore
         "export",
         "log",
         "voices",
+        "remembered_voices",
     };
 
-    private const string SchemaSixShape =
-        """{ "schema_version": 6, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }, "log": { "level": "error" }, "voices": [] }""";
+    private const string SchemaSevenShape =
+        """{ "schema_version": 7, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [] }""";
 
     public static AppConfig Load(string appDirectory)
     {
@@ -56,7 +59,7 @@ public static class ConfigStore
     }
 
     /// <summary>
-    /// Writes the record as the schema-6 document beside the executable. The document runs through
+    /// Writes the record as the schema-7 document beside the executable. The document runs through
     /// <see cref="Parse"/> before the file is touched, so a rejected value never replaces the
     /// previous bytes. A write failure surfaces as a configuration error with the file untouched.
     /// </summary>
@@ -81,7 +84,7 @@ public static class ConfigStore
     /// The relaxed reader used by the Settings import: the schema version is ignored, every known
     /// field is read through the same strict readers <see cref="Parse"/> uses, and a missing or
     /// invalid field keeps the current value. Unknown keys and <c>data_root</c> are ignored; a
-    /// present, valid <c>voices</c> array replaces the current one. The counts describe exactly
+    /// present, valid <c>voices</c> or <c>remembered_voices</c> array replaces the current one. The counts describe exactly
     /// what the user gained, kept, and ignored, and the merged record still has to pass the strict
     /// validator before it is written.
     /// </summary>
@@ -150,6 +153,9 @@ public static class ConfigStore
         IReadOnlyList<VoicePreference> voices = root.TryGetProperty("voices", out _)
             ? Read(() => RequireVoices(root, path), current.Voices, ref applied, ref kept)
             : Keep(current.Voices, ref kept);
+        IReadOnlyList<RememberedVoice> rememberedVoices = root.TryGetProperty("remembered_voices", out _)
+            ? Read(() => RequireRememberedVoices(root, path), current.RememberedVoices, ref applied, ref kept)
+            : Keep(current.RememberedVoices, ref kept);
 
         return new ConfigImport(
             new AppConfig(
@@ -163,7 +169,8 @@ public static class ConfigStore
                 bitrate,
                 compression,
                 logLevel,
-                voices),
+                voices,
+                rememberedVoices),
             applied,
             kept,
             ignored);
@@ -193,6 +200,8 @@ public static class ConfigStore
         };
         if (config.Voices.Count > 0)
             document["voices"] = VoiceDocuments(config.Voices);
+        if (config.RememberedVoices.Count > 0)
+            document["remembered_voices"] = RememberedVoiceDocuments(config.RememberedVoices);
         return JsonSerializer.Serialize(document, SerializerOptions);
     }
 
@@ -246,7 +255,8 @@ public static class ConfigStore
             RequireInteger(root, path, "export", "bitrate_bps", 500, 256_000),
             RequireInteger(root, path, "export", "compression_level", 0, 10),
             RequireLogLevel(root, path),
-            RequireVoices(root, path));
+            RequireVoices(root, path),
+            RequireRememberedVoices(root, path));
     }
 
     private static JsonDocument ReadDocument(string json, string path)
@@ -294,10 +304,10 @@ public static class ConfigStore
             throw new BootstrapFailedException($"{path}: schema_version must be an integer, not {value.GetRawText()}.");
         if (version == 5)
             throw new BootstrapFailedException(
-                $"{path}: schema 5 is not migrated; set schema_version to 6: {SchemaSixShape}");
+                $"{path}: schema 5 is not migrated; set schema_version to 7: {SchemaSevenShape}");
         if (version != SchemaVersion)
             throw new BootstrapFailedException(
-                $"{path}: schema_version {version} is not supported; this build reads schema {SchemaVersion}: {SchemaSixShape}");
+                $"{path}: schema_version {version} is not supported; this build reads schema {SchemaVersion}: {SchemaSevenShape}");
     }
 
     private static IReadOnlyList<VoicePreference> RequireVoices(JsonElement root, string path)

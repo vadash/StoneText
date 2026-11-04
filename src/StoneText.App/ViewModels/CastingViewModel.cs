@@ -239,32 +239,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Takes the voice for the role through the workflow, which moves it from an automatic holder
-    /// and leaves a manual holder visibly unassigned. The workflow's fallback reservation and its
-    /// role check are the only refusals. A refused take changes nothing and reports its reason in
-    /// <see cref="AssignmentProblemText"/>; a successful take clears the previous reason.
-    /// </summary>
-    private bool TryAssign(CastRole role, VoiceReference voice)
-    {
-        try
-        {
-            _workflow.AssignVoice(role, voice);
-            AssignmentProblemText = "";
-            return true;
-        }
-        catch (ArgumentException refusal)
-        {
-            // The guard's exception carries the framework's parameter-name suffix, so the reason
-            // is read back from the state that refused: the same shared answer the rows show.
-            // A refusal the fresh snapshot cannot reproduce keeps the exception's own message.
-            CastSnapshot snapshot = _workflow.ReadSnapshot().Cast;
-            AssignmentProblemText = VoiceAssignability.Refusal(role, voice, snapshot, _providers)?.Reason
-                ?? refusal.Message;
-            return false;
-        }
-    }
-
-    /// <summary>
     /// Takes a picker row's voice for the active role, from the row's own select action. A row
     /// that somehow lost selectability reports the same shared refusal reason the selection
     /// setter does, instead of returning silently.

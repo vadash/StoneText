@@ -29,7 +29,8 @@ public sealed class SettingsScreenTests
         ExportBitrateBps: 48_000,
         ExportCompressionLevel: 7,
         LogLevelSetting.Error,
-        Array.Empty<VoicePreference>());
+        Array.Empty<VoicePreference>(),
+        Array.Empty<RememberedVoice>());
 
     private static SettingsViewModel Settings(string directory) =>
         new(new ConfigDocument(Config(directory), directory), TestSettings.Topology);
@@ -290,7 +291,7 @@ public sealed class SettingsScreenTests
         settings.ImportConfigCommand.Execute(null);
 
         Assert.Equal(
-            "Imported 10 values, kept 0, ignored 3. Saved. Restart StoneText to apply the new values.",
+            "Imported 11 values, kept 0, ignored 3. Saved. Restart StoneText to apply the new values.",
             settings.StatusText);
         AppConfig saved = ConfigStore.Load(directory);
         Assert.Equal(7, saved.EdgeConcurrency);
@@ -337,7 +338,7 @@ public sealed class SettingsScreenTests
     }
 
     [Fact]
-    public void Export_writes_a_schema_6_document_with_an_empty_data_root()
+    public void Export_writes_a_schema_7_document_with_an_empty_data_root()
     {
         string directory = WorkPaths.NewCaseDirectory("settings-export");
         SettingsViewModel settings = SavedSettings(directory);
@@ -348,7 +349,7 @@ public sealed class SettingsScreenTests
 
         Assert.Equal($"Exported the configuration to {exportPath}.", settings.StatusText);
         string text = File.ReadAllText(exportPath);
-        Assert.Contains("\"schema_version\": 6", text, StringComparison.Ordinal);
+        Assert.Contains("\"schema_version\": 7", text, StringComparison.Ordinal);
         Assert.Contains("\"data_root\": \"\"", text, StringComparison.Ordinal);
 
         string reloadDirectory = WorkPaths.NewCaseDirectory("settings-export-reload");
@@ -394,6 +395,9 @@ public sealed class SettingsScreenTests
           "unknown_key": true,
           "voices": [
             { "provider": "edge", "voice_id": "en-US-AvaNeural", "banned": true, "note": "narration" }
+          ],
+          "remembered_voices": [
+            { "role": "narrator", "provider": "edge", "voice_id": "en-US-AvaNeural" }
           ]
         }
         """;

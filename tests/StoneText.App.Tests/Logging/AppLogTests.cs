@@ -107,5 +107,6 @@ public sealed class AppLogTests
         ExportBitrateBps: 48_000,
         ExportCompressionLevel: 7,
         LogLevel: level,
-        Voices: Array.Empty<VoicePreference>());
+        Voices: Array.Empty<VoicePreference>(),
+        RememberedVoices: Array.Empty<RememberedVoice>());
 }

@@ -35,7 +35,7 @@ function Write-AppConfig {
     param([string]$AppDir, [string]$DataRoot, [string]$PhononDevice = 'cpu', [string]$LogLevel = 'error')
     @"
 {
-  "schema_version": 5,
+  "schema_version": 7,
   "data_root": "$($DataRoot.Replace('\', '/'))",
   "edge": { "concurrency": 2 },
   "phonon": { "device": "$PhononDevice", "cpu_threads": 4, "gpu_requests": 2 },

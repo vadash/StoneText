@@ -222,6 +222,52 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         return true;
     }
 
+    /// <summary>
+    /// Takes the voice for the role through the workflow, which moves it from an automatic holder
+    /// and leaves a manual holder visibly unassigned. The workflow's fallback reservation and its
+    /// role check are the only refusals. A refused take changes nothing and reports its reason in
+    /// <see cref="AssignmentProblemText"/>; a successful take clears the previous reason and, for
+    /// a static role, remembers the voice in the configuration. A refused remembered write keeps
+    /// the assignment and reports through the screen's failure line.
+    /// </summary>
+    private bool TryAssign(CastRole role, VoiceReference voice)
+    {
+        try
+        {
+            _workflow.AssignVoice(role, voice);
+        }
+        catch (ArgumentException refusal)
+        {
+            // The guard's exception carries the framework's parameter-name suffix, so the reason
+            // is read back from the state that refused: the same shared answer the rows show.
+            // A refusal the fresh snapshot cannot reproduce keeps the exception's own message.
+            CastSnapshot snapshot = _workflow.ReadSnapshot().Cast;
+            AssignmentProblemText = VoiceAssignability.Refusal(role, voice, snapshot, _providers)?.Reason
+                ?? refusal.Message;
+            return false;
+        }
+        AssignmentProblemText = "";
+        if (role.Kind != CastRoleKind.Character)
+            RememberVoice(role, voice);
+        return true;
+    }
+
+    /// <summary>
+    /// Writes a static role's remembered voice and reports a refused write without undoing the
+    /// assignment the workflow already made.
+    /// </summary>
+    private void RememberVoice(CastRole role, VoiceReference voice)
+    {
+        try
+        {
+            _document.SetRememberedVoice(role.RoleKey, voice);
+        }
+        catch (BootstrapFailedException failure)
+        {
+            ReportFailure(failure.Message);
+        }
+    }
+
     private static string UnknownGenderProblem(string? reason) =>
         reason is null ? "Gender unknown" : $"{reason} Gender unknown";
 }

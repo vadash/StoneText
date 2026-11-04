@@ -99,9 +99,12 @@ public sealed partial class BookWorkflow
     private readonly Func<IOpusPartEncoder> _exportEncoderFactory;
     private readonly Func<IReadOnlyCollection<string>, SynthesisIdentity> _identitySource;
     private readonly Func<IReadOnlySet<VoiceReference>> _excludedVoices;
+    private readonly Func<IReadOnlyList<RememberedVoice>> _rememberedVoices;
     private readonly BookState _state;
 
     private static readonly IReadOnlySet<VoiceReference> NoExcludedVoices = new HashSet<VoiceReference>();
+
+    private static readonly IReadOnlyList<RememberedVoice> NoRememberedVoices = Array.Empty<RememberedVoice>();
 
     private static readonly ILogger Log = Serilog.Log.ForContext<BookWorkflow>();
 
@@ -142,6 +145,7 @@ public sealed partial class BookWorkflow
         _identitySource = dependencies.IdentitySource
             ?? (participating => SynthesisIdentity.Capture(CatalogRevisions(), _providers, participating));
         _excludedVoices = dependencies.ExcludedVoices ?? (() => NoExcludedVoices);
+        _rememberedVoices = dependencies.RememberedVoices ?? (() => NoRememberedVoices);
         _state = new BookState(IdleStatus(), ReadCastCore);
         RefreshRecoveryOffers();
         // A recovered book resumes from its own snapshot and must still fail when a catalog read

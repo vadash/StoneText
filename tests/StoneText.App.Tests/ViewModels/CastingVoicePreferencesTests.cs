@@ -278,6 +278,58 @@ public sealed class CastingVoicePreferencesTests
     }
 
     [Fact]
+    public void Assigning_a_static_role_remembers_the_voice_in_the_configuration()
+    {
+        Screen screen = NewScreen("voice-remember-static");
+        CastingViewModel casting = screen.Casting;
+        CastRoleRowViewModel narrator = Narrator(casting);
+
+        casting.SelectedRoleRow = narrator;
+        casting.SelectedRow = Row(casting, Aria);
+
+        Assert.Equal(
+            new RememberedVoice("narrator", Aria.Provider, Aria.VoiceId),
+            Assert.Single(screen.Document.RememberedVoices));
+        string text = ConfigText(screen);
+        Assert.Contains("\"remembered_voices\": [", text, StringComparison.Ordinal);
+        Assert.Contains("\"role\": \"narrator\"", text, StringComparison.Ordinal);
+        Assert.Equal(Aria, screen.Workflow.ReadSnapshot().Cast.StateOf(narrator.Role)?.Assignment?.Voice);
+    }
+
+    [Fact]
+    public void Assigning_a_character_never_remembers_a_voice()
+    {
+        Screen screen = NewScreen("voice-remember-character");
+        CastingViewModel casting = screen.Casting;
+        CastRoleRowViewModel character =
+            casting.RoleRows.First(row => row.Kind == CastRoleKind.Character);
+
+        casting.SelectedRoleRow = character;
+        casting.SelectedRow = Row(casting, Guy);
+
+        Assert.Empty(screen.Document.RememberedVoices);
+        Assert.Equal(Guy, screen.Workflow.ReadSnapshot().Cast.StateOf(character.Role)?.Assignment?.Voice);
+    }
+
+    [Fact]
+    public void A_refused_remembered_write_keeps_the_assignment_and_reports()
+    {
+        Screen screen = NewScreen("voice-remember-refused");
+        Directory.CreateDirectory(ConfigPath(screen));
+        List<string> failures = [];
+        screen.Casting.FailureRecorded += failures.Add;
+        CastRoleRowViewModel narrator = Narrator(screen.Casting);
+
+        screen.Casting.SelectedRoleRow = narrator;
+        screen.Casting.SelectedRow = Row(screen.Casting, Aria);
+
+        Assert.Equal(Aria, screen.Workflow.ReadSnapshot().Cast.StateOf(narrator.Role)?.Assignment?.Voice);
+        string failure = Assert.Single(failures);
+        Assert.Contains("configuration file could not be written", failure, StringComparison.Ordinal);
+        Assert.Equal(failure, screen.Casting.CastingFailureText);
+    }
+
+    [Fact]
     public void A_refused_write_leaves_the_row_unchanged_and_reports()
     {
         Screen screen = NewScreen("voice-preferences-refused");

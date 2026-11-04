@@ -1,4 +1,5 @@
 using StoneText.App.Analysis;
+using StoneText.App.Persistence;
 using StoneText.App.Speech;
 
 namespace StoneText.App.Workflow;
@@ -103,6 +104,52 @@ internal static class CastReset
                 kept[role.RoleKey] = assignment;
         }
         return kept;
+    }
+
+    /// <summary>
+    /// Applies each static role's remembered voice to the kept manual assignments. A role that
+    /// already kept a manual choice is left alone; a remembered voice the catalog no longer carries
+    /// leaves its role unassigned. A fallback row additionally obeys the manual-pick rule, so a
+    /// remembered voice it could not be given by hand leaves it unassigned too. When another kept
+    /// assignment holds the remembered voice, that assignment is removed first so the static role
+    /// reclaims it. A missing catalog applies none. The returned dictionary is new; the argument is
+    /// never mutated.
+    /// </summary>
+    internal static IReadOnlyDictionary<string, CastAssignment> ApplyRemembered(
+        IReadOnlyDictionary<string, CastAssignment> kept,
+        IReadOnlyList<CastRole> roles,
+        IReadOnlyList<RememberedVoice> remembered,
+        TtsCatalogResult? catalog,
+        TtsProviderRegistry providers)
+    {
+        if (catalog is null || remembered.Count == 0)
+            return kept;
+
+        var assignments = new Dictionary<string, CastAssignment>(kept, StringComparer.Ordinal);
+        foreach (CastRole role in roles)
+        {
+            if (role.Kind == CastRoleKind.Character || assignments.ContainsKey(role.RoleKey))
+                continue;
+            RememberedVoice? choice = remembered.FirstOrDefault(candidate =>
+                string.Equals(candidate.RoleKey, role.RoleKey, StringComparison.Ordinal));
+            if (choice is null)
+                continue;
+            var voice = new VoiceReference(choice.Provider, choice.VoiceId);
+            if (!catalog.Records.Any(record => record.Reference == voice))
+                continue;
+            if (VoiceAssignability.IsFallbackRole(role)
+                && !VoiceAssignability.IsFallbackVoice(role.Kind, voice, catalog, providers))
+                continue;
+            foreach (string holder in assignments
+                .Where(pair => pair.Value.Voice == voice)
+                .Select(pair => pair.Key)
+                .ToArray())
+            {
+                assignments.Remove(holder);
+            }
+            assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
+        }
+        return assignments;
     }
 }
 
@@ -387,7 +434,7 @@ internal static class VoiceAssignability
     /// and a record whose gender is unknown all fail, because none of them can voice the chunks
     /// this row exists for.
     /// </summary>
-    private static bool IsFallbackVoice(
+    internal static bool IsFallbackVoice(
         CastRoleKind kind,
         VoiceReference voice,
         TtsCatalogResult? catalog,

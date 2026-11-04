@@ -35,7 +35,8 @@ internal static class TestSettings
         ExportBitrateBps: 48_000,
         ExportCompressionLevel: 7,
         LogLevelSetting.Error,
-        Array.Empty<VoicePreference>());
+        Array.Empty<VoicePreference>(),
+        Array.Empty<RememberedVoice>());
 
     internal static SettingsViewModel For(string appDirectory) => new(Document(appDirectory), Topology);
 }

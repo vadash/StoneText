@@ -111,6 +111,7 @@ public partial class App : Application
             // that export instead of the launch.
             CreateExportEncoder = () => new BundledOpusPartEncoder(_bootstrap.Folder.ResolveFfmpeg()),
             ExcludedVoices = () => document.BannedReferences,
+            RememberedVoices = () => document.RememberedVoices,
         });
         var window = new MainWindow(workflow, providers, document, _bootstrap.Topology, _bootstrap.Folder);
         window.Show();

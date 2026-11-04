@@ -12,4 +12,5 @@ public sealed record AppConfig(
     int ExportBitrateBps,
     int ExportCompressionLevel,
     LogLevelSetting LogLevel,
-    IReadOnlyList<VoicePreference> Voices);
+    IReadOnlyList<VoicePreference> Voices,
+    IReadOnlyList<RememberedVoice> RememberedVoices);

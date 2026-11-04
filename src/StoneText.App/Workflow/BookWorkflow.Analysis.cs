@@ -256,10 +256,13 @@ public sealed partial class BookWorkflow
         _state.Update(facts =>
         {
             facts.Analysis = result;
+            IReadOnlyList<CastRole> roles = CastRolesCore(facts, result);
             IReadOnlyDictionary<string, CastAssignment> kept =
-                CastReset.AfterAnalysis(facts.Assignments, CastRolesCore(facts, result));
+                CastReset.AfterAnalysis(facts.Assignments, roles);
+            IReadOnlyDictionary<string, CastAssignment> assignments =
+                CastReset.ApplyRemembered(kept, roles, _rememberedVoices(), facts.Catalog, _providers);
             facts.Assignments.Clear();
-            foreach ((string roleKey, CastAssignment assignment) in kept)
+            foreach ((string roleKey, CastAssignment assignment) in assignments)
                 facts.Assignments[roleKey] = assignment;
             facts.CastingNotes.Clear();
             facts.CastRound = 0;

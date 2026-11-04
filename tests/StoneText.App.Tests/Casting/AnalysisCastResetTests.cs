@@ -1,5 +1,6 @@
 using StoneText.App.Analysis;
 using StoneText.App.Edge;
+using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Analysis;
 using StoneText.App.Tests.Fixtures;
@@ -54,6 +55,175 @@ public sealed class AnalysisCastResetTests
         Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), cast.StateOf(narrator)?.Assignment);
         Assert.DoesNotContain(cast.Readiness.Problems, problem => problem.Role.Kind == CastRoleKind.Narrator);
         Assert.Contains(cast.Roles, role => role.Kind == CastRoleKind.Character && role.DisplayName == "Tom");
+    }
+
+    [Fact]
+    public void A_successful_analysis_applies_a_remembered_static_voice_as_manual()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-remembered-voice");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        TtsProviderRegistry providers =
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "77777777-7777-7777-7777-777777777777",
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            providers,
+            rememberedVoices: () => [new RememberedVoice("narrator", Aria.Provider, Aria.VoiceId)]);
+        workflow.Import(BookEpub(caseDirectory));
+        workflow.RefreshCatalog(CancellationToken.None);
+
+        workflow.Analyze();
+
+        CastSnapshot cast = workflow.ReadSnapshot().Cast;
+        Assert.Equal(
+            new CastAssignment(Aria, VoiceProvenance.Manual),
+            cast.StateOf(NarratorOf(workflow))?.Assignment);
+    }
+
+    [Fact]
+    public void A_remembered_voice_absent_from_the_catalog_leaves_the_static_role_unassigned()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-remembered-absent");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        TtsProviderRegistry providers =
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "88888888-8888-8888-8888-888888888888",
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            providers,
+            rememberedVoices: () => [new RememberedVoice("narrator", "edge", "en-US-NotInTheCatalogNeural")]);
+        workflow.Import(BookEpub(caseDirectory));
+        workflow.RefreshCatalog(CancellationToken.None);
+
+        workflow.Analyze();
+
+        CastSnapshot cast = workflow.ReadSnapshot().Cast;
+        Assert.Null(cast.StateOf(NarratorOf(workflow))?.Assignment);
+    }
+
+    [Fact]
+    public void A_remembered_static_voice_takes_the_voice_from_a_kept_manual_assignment()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-remembered-takeover");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        TtsProviderRegistry providers =
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "99999999-9999-9999-9999-999999999999",
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            providers,
+            rememberedVoices: () => [new RememberedVoice("narrator", Aria.Provider, Aria.VoiceId)]);
+        workflow.Import(BookEpub(caseDirectory));
+        workflow.RefreshCatalog(CancellationToken.None);
+        CastRole unknown = workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker);
+        workflow.AssignVoice(unknown, Aria);
+
+        workflow.Analyze();
+
+        CastSnapshot cast = workflow.ReadSnapshot().Cast;
+        Assert.Equal(
+            new CastAssignment(Aria, VoiceProvenance.Manual),
+            cast.StateOf(NarratorOf(workflow))?.Assignment);
+        Assert.Null(cast.StateOf(unknown)?.Assignment);
+    }
+
+    [Fact]
+    public void A_remembered_static_voice_takes_the_voice_from_a_kept_character_manual_assignment()
+    {
+        CastRole narrator = new(CastRoleKind.Narrator, null, "Narrator", 0, null);
+        CastRole character = new(CastRoleKind.Character, "3", "Tom", 2, null);
+        var kept = new Dictionary<string, CastAssignment>(StringComparer.Ordinal)
+        {
+            ["3"] = new CastAssignment(Aria, VoiceProvenance.Manual),
+        };
+        var catalog = new TtsCatalogResult(
+            [new VoiceCatalogRecord(Aria, true, "Aria", null, VoiceGender.Female, VoiceAccent.Us, "rev", true, null)],
+            "rev",
+            DateTimeOffset.UnixEpoch);
+
+        IReadOnlyDictionary<string, CastAssignment> applied = CastReset.ApplyRemembered(
+            kept,
+            [narrator, character],
+            [new RememberedVoice("narrator", Aria.Provider, Aria.VoiceId)],
+            catalog,
+            TtsProviderRegistry.Empty);
+
+        Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual), applied["narrator"]);
+        Assert.DoesNotContain("3", applied.Keys);
+    }
+
+    [Fact]
+    public void A_remembered_fallback_voice_from_a_provider_that_cannot_serve_leaves_the_row_unassigned()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-remembered-edge-fallback");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        TtsProviderRegistry providers =
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            providers,
+            rememberedVoices: () => [new RememberedVoice("fallback-female", Aria.Provider, Aria.VoiceId)]);
+        workflow.Import(BookEpub(caseDirectory));
+        workflow.RefreshCatalog(CancellationToken.None);
+
+        workflow.Analyze();
+
+        CastSnapshot cast = workflow.ReadSnapshot().Cast;
+        CastRole fallback =
+            cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackFemale);
+        Assert.Null(cast.StateOf(fallback)?.Assignment);
+    }
+
+    [Fact]
+    public void A_remembered_wrong_gender_fallback_voice_leaves_the_row_unassigned()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-remembered-wrong-gender-fallback");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        TtsProviderRegistry providers =
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            providers,
+            rememberedVoices: () =>
+                [new RememberedVoice("fallback-female", ScriptedProviderDescriptions.WavProviderId,
+                    ScriptedProviderDescriptions.MaleFallbackVoice)]);
+        workflow.Import(BookEpub(caseDirectory));
+        workflow.RefreshCatalog(CancellationToken.None);
+
+        workflow.Analyze();
+
+        CastSnapshot cast = workflow.ReadSnapshot().Cast;
+        CastRole fallback =
+            cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackFemale);
+        Assert.Null(cast.StateOf(fallback)?.Assignment);
+    }
+
+    [Fact]
+    public void A_remembered_gender_matched_fallback_voice_is_applied_as_manual()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-remembered-matched-fallback");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        TtsProviderRegistry providers =
+            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
+        var voice = new VoiceReference(
+            ScriptedProviderDescriptions.WavProviderId,
+            ScriptedProviderDescriptions.FemaleFallbackVoice);
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "cccccccc-cccc-cccc-cccc-cccccccccccc",
+            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            providers,
+            rememberedVoices: () => [new RememberedVoice("fallback-female", voice.Provider, voice.VoiceId)]);
+        workflow.Import(BookEpub(caseDirectory));
+        workflow.RefreshCatalog(CancellationToken.None);
+
+        workflow.Analyze();
+
+        CastSnapshot cast = workflow.ReadSnapshot().Cast;
+        CastRole fallback =
+            cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackFemale);
+        Assert.Equal(new CastAssignment(voice, VoiceProvenance.Manual), cast.StateOf(fallback)?.Assignment);
     }
 
     [Fact]
