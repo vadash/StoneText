@@ -120,9 +120,6 @@ internal sealed class CastingRowViewModel(
         }
     }
 
-    /// <summary>The Ban control's own label, which the row context menu also reads.</summary>
-    public string BanActionText => _isBanned ? "Allow" : "Ban";
-
     /// <summary>The compact Ban control's glyph: a ban mark, or the release mark once banned.</summary>
     public string BanGlyph => _isBanned ? "\u21BA" : "\u2298";
 
@@ -208,7 +205,6 @@ internal sealed class CastingRowViewModel(
         RaiseChanged(nameof(IsBanned));
         RaiseChanged(nameof(ExclusionTag));
         RaiseChanged(nameof(HasExclusionTag));
-        RaiseChanged(nameof(BanActionText));
         RaiseChanged(nameof(BanGlyph));
         RaiseChanged(nameof(BanAccessibleName));
         RaiseChanged(nameof(BanHelpText));
