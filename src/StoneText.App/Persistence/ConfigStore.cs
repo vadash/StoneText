@@ -8,18 +8,33 @@ namespace StoneText.App.Persistence;
 /// Loads, validates, and saves the executable-adjacent <c>config.json</c>. Missing or malformed JSON,
 /// unknown schema, a relative root, and out-of-range values are rejected by field name with the
 /// full config path in every message; there is no fallback, no AppData path, and no hidden default,
-/// so edits apply only after a restart. Schema 3 and schema 4 are refused by name with the schema-5
-/// shape; there is no migration. The one default is the portable one: an empty <c>data_root</c>
-/// means the <c>data</c> folder beside the executable.
+/// so edits apply only after a restart. Schema 3, 4, and 5 are refused by name; schema 5 names the
+/// one-line edit that moves it to this build's schema 6, and every other version names schema 6 and
+/// the shape. There is no migration. The one default is the portable one: an empty
+/// <c>data_root</c> means the <c>data</c> folder beside the executable. The optional
+/// <c>voices</c> array carries per-voice preferences that outlive the catalog and are only read by
+/// casting; false and empty values are omitted from the written form.
 /// </summary>
 public static class ConfigStore
 {
-    private const int SchemaVersion = 5;
+    private const int SchemaVersion = 6;
 
     private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = true };
 
-    private const string SchemaFiveShape =
-        """{ "schema_version": 5, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }, "log": { "level": "error" } }""";
+    private static readonly IReadOnlyList<VoicePreference> NoVoices = Array.Empty<VoicePreference>();
+
+    private static readonly HashSet<string> ImportedKeys = new(StringComparer.Ordinal)
+    {
+        "edge",
+        "phonon",
+        "omnivoice",
+        "export",
+        "log",
+        "voices",
+    };
+
+    private const string SchemaSixShape =
+        """{ "schema_version": 6, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }, "log": { "level": "error" }, "voices": [] }""";
 
     public static AppConfig Load(string appDirectory)
     {
@@ -41,7 +56,7 @@ public static class ConfigStore
     }
 
     /// <summary>
-    /// Writes the record as the schema-5 document beside the executable. The document runs through
+    /// Writes the record as the schema-6 document beside the executable. The document runs through
     /// <see cref="Parse"/> before the file is touched, so a rejected value never replaces the
     /// previous bytes. A write failure surfaces as a configuration error with the file untouched.
     /// </summary>
@@ -62,42 +77,83 @@ public static class ConfigStore
         }
     }
 
-    private static AppConfig Parse(string json, string path, string appDirectory)
+    /// <summary>
+    /// The relaxed reader used by the Settings import: the schema version is ignored, every known
+    /// field is read through the same strict readers <see cref="Parse"/> uses, and a missing or
+    /// invalid field keeps the current value. Unknown keys and <c>data_root</c> are ignored; a
+    /// present, valid <c>voices</c> array replaces the current one. The counts describe exactly
+    /// what the user gained, kept, and ignored, and the merged record still has to pass the strict
+    /// validator before it is written.
+    /// </summary>
+    public static ConfigImport Import(string json, AppConfig current)
     {
-        JsonDocument document;
-        try
+        const string path = "The imported configuration";
+        using JsonDocument document = ReadDocument(json, path);
+        JsonElement root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new BootstrapFailedException($"{path} must contain a JSON object.");
+
+        int applied = 0;
+        int kept = 0;
+        int ignored = 0;
+        foreach (JsonProperty property in root.EnumerateObject())
         {
-            document = JsonDocument.Parse(json, new JsonDocumentOptions
-            {
-                CommentHandling = JsonCommentHandling.Disallow,
-                AllowTrailingCommas = false,
-            });
+            if (!ImportedKeys.Contains(property.Name))
+                ignored++;
         }
-        catch (JsonException ex)
-        {
-            throw new BootstrapFailedException($"Configuration file is not valid JSON: {path} ({ex.Message})");
-        }
 
-        using (document)
-        {
-            JsonElement root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-                throw new BootstrapFailedException($"Configuration file must contain a JSON object: {path}");
+        int edgeConcurrency = Read(
+            () => RequireInteger(root, path, "edge", "concurrency", 1, 16),
+            current.EdgeConcurrency,
+            ref applied,
+            ref kept);
+        int phononCpuThreads = Read(
+            () => RequireCpuThreads(root, path),
+            current.PhononCpuThreads,
+            ref applied,
+            ref kept);
+        int phononGpuRequests = Read(
+            () => RequireInteger(root, path, "phonon", "gpu_requests", 1, 4),
+            current.PhononGpuRequests,
+            ref applied,
+            ref kept);
+        PhononDevice phononDevice = Read(
+            () => RequirePhononDevice(root, path),
+            current.PhononDevice,
+            ref applied,
+            ref kept);
+        int omniVoiceGpuRequests = Read(
+            () => RequireInteger(root, path, "omnivoice", "gpu_requests", 1, 4),
+            current.OmniVoiceGpuRequests,
+            ref applied,
+            ref kept);
+        int exportConcurrency = Read(
+            () => RequireInteger(root, path, "export", "concurrency", 1, 16),
+            current.ExportConcurrency,
+            ref applied,
+            ref kept);
+        int bitrate = Read(
+            () => RequireInteger(root, path, "export", "bitrate_bps", 500, 256_000),
+            current.ExportBitrateBps,
+            ref applied,
+            ref kept);
+        int compression = Read(
+            () => RequireInteger(root, path, "export", "compression_level", 0, 10),
+            current.ExportCompressionLevel,
+            ref applied,
+            ref kept);
+        LogLevelSetting logLevel = Read(
+            () => RequireLogLevel(root, path),
+            current.LogLevel,
+            ref applied,
+            ref kept);
+        IReadOnlyList<VoicePreference> voices = root.TryGetProperty("voices", out _)
+            ? Read(() => RequireVoices(root, path), current.Voices, ref applied, ref kept)
+            : Keep(current.Voices, ref kept);
 
-            RequireSchemaVersion(root, path);
-            string dataRoot = RequireDataRoot(root, path, appDirectory);
-            int edgeConcurrency = RequireInteger(root, path, "edge", "concurrency", 1, 16);
-            int phononCpuThreads = RequireCpuThreads(root, path);
-            int phononGpuRequests = RequireInteger(root, path, "phonon", "gpu_requests", 1, 4);
-            PhononDevice phononDevice = RequirePhononDevice(root, path);
-            int omniVoiceGpuRequests = RequireInteger(root, path, "omnivoice", "gpu_requests", 1, 4);
-            int exportConcurrency = RequireInteger(root, path, "export", "concurrency", 1, 16);
-            int bitrate = RequireInteger(root, path, "export", "bitrate_bps", 500, 256_000);
-            int compression = RequireInteger(root, path, "export", "compression_level", 0, 10);
-            LogLevelSetting logLevel = RequireLogLevel(root, path);
-
-            return new AppConfig(
-                dataRoot,
+        return new ConfigImport(
+            new AppConfig(
+                current.DataRoot,
                 edgeConcurrency,
                 phononCpuThreads,
                 phononGpuRequests,
@@ -106,32 +162,59 @@ public static class ConfigStore
                 exportConcurrency,
                 bitrate,
                 compression,
-                logLevel);
-        }
+                logLevel,
+                voices),
+            applied,
+            kept,
+            ignored);
     }
 
-    private static string Serialize(AppConfig config) => JsonSerializer.Serialize(
-        new
+    internal static string Serialize(AppConfig config)
+    {
+        var document = new Dictionary<string, object?>
         {
-            schema_version = SchemaVersion,
-            data_root = config.DataRoot,
-            edge = new { concurrency = config.EdgeConcurrency },
-            phonon = new
+            ["schema_version"] = SchemaVersion,
+            ["data_root"] = config.DataRoot,
+            ["edge"] = new { concurrency = config.EdgeConcurrency },
+            ["phonon"] = new
             {
                 device = config.PhononDevice == PhononDevice.Cuda ? "cuda" : "cpu",
                 cpu_threads = config.PhononCpuThreads,
                 gpu_requests = config.PhononGpuRequests,
             },
-            omnivoice = new { gpu_requests = config.OmniVoiceGpuRequests },
-            export = new
+            ["omnivoice"] = new { gpu_requests = config.OmniVoiceGpuRequests },
+            ["export"] = new
             {
                 concurrency = config.ExportConcurrency,
                 bitrate_bps = config.ExportBitrateBps,
                 compression_level = config.ExportCompressionLevel,
             },
-            log = new { level = LogLevelName(config.LogLevel) },
-        },
-        SerializerOptions);
+            ["log"] = new { level = LogLevelName(config.LogLevel) },
+        };
+        if (config.Voices.Count > 0)
+            document["voices"] = VoiceDocuments(config.Voices);
+        return JsonSerializer.Serialize(document, SerializerOptions);
+    }
+
+    private static object[] VoiceDocuments(IReadOnlyList<VoicePreference> voices)
+    {
+        var records = new object[voices.Count];
+        for (int i = 0; i < voices.Count; i++)
+        {
+            VoicePreference voice = voices[i];
+            var record = new Dictionary<string, object>
+            {
+                ["provider"] = voice.Provider,
+                ["voice_id"] = voice.VoiceId,
+            };
+            if (voice.Banned)
+                record["banned"] = true;
+            if (!string.IsNullOrWhiteSpace(voice.Note))
+                record["note"] = voice.Note;
+            records[i] = record;
+        }
+        return records;
+    }
 
     private static string LogLevelName(LogLevelSetting level) => level switch
     {
@@ -142,18 +225,129 @@ public static class ConfigStore
         _ => throw new ArgumentOutOfRangeException(nameof(level), level, "log.level is not a supported level."),
     };
 
+    private static AppConfig Parse(string json, string path, string appDirectory)
+    {
+        using JsonDocument document = ReadDocument(json, path);
+        JsonElement root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+            throw new BootstrapFailedException($"Configuration file must contain a JSON object: {path}");
+
+        RequireSchemaVersion(root, path);
+        string dataRoot = RequireDataRoot(root, path, appDirectory);
+
+        return new AppConfig(
+            dataRoot,
+            RequireInteger(root, path, "edge", "concurrency", 1, 16),
+            RequireCpuThreads(root, path),
+            RequireInteger(root, path, "phonon", "gpu_requests", 1, 4),
+            RequirePhononDevice(root, path),
+            RequireInteger(root, path, "omnivoice", "gpu_requests", 1, 4),
+            RequireInteger(root, path, "export", "concurrency", 1, 16),
+            RequireInteger(root, path, "export", "bitrate_bps", 500, 256_000),
+            RequireInteger(root, path, "export", "compression_level", 0, 10),
+            RequireLogLevel(root, path),
+            RequireVoices(root, path));
+    }
+
+    private static JsonDocument ReadDocument(string json, string path)
+    {
+        try
+        {
+            return JsonDocument.Parse(json, new JsonDocumentOptions
+            {
+                CommentHandling = JsonCommentHandling.Disallow,
+                AllowTrailingCommas = false,
+            });
+        }
+        catch (JsonException ex)
+        {
+            throw new BootstrapFailedException($"Configuration file is not valid JSON: {path} ({ex.Message})");
+        }
+    }
+
+    private static T Read<T>(Func<T> reader, T current, ref int applied, ref int kept)
+    {
+        try
+        {
+            T value = reader();
+            applied++;
+            return value;
+        }
+        catch (BootstrapFailedException)
+        {
+            kept++;
+            return current;
+        }
+    }
+
+    private static T Keep<T>(T current, ref int kept)
+    {
+        kept++;
+        return current;
+    }
+
     private static void RequireSchemaVersion(JsonElement root, string path)
     {
         if (!root.TryGetProperty("schema_version", out JsonElement value))
             throw new BootstrapFailedException($"{path}: schema_version is required.");
         if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int version))
             throw new BootstrapFailedException($"{path}: schema_version must be an integer, not {value.GetRawText()}.");
-        if (version == 4)
+        if (version == 5)
             throw new BootstrapFailedException(
-                $"{path}: schema 4 is not migrated. Add the required log.level and set schema_version to 5: {SchemaFiveShape}");
+                $"{path}: schema 5 is not migrated; set schema_version to 6: {SchemaSixShape}");
         if (version != SchemaVersion)
             throw new BootstrapFailedException(
-                $"{path}: schema_version {version} is not supported; this build reads schema {SchemaVersion}: {SchemaFiveShape}");
+                $"{path}: schema_version {version} is not supported; this build reads schema {SchemaVersion}: {SchemaSixShape}");
+    }
+
+    private static IReadOnlyList<VoicePreference> RequireVoices(JsonElement root, string path)
+    {
+        if (!root.TryGetProperty("voices", out JsonElement value))
+            return NoVoices;
+        if (value.ValueKind != JsonValueKind.Array)
+            throw new BootstrapFailedException($"{path}: voices must be an array of voice records.");
+
+        var voices = new List<VoicePreference>();
+        int index = 0;
+        foreach (JsonElement entry in value.EnumerateArray())
+        {
+            if (entry.ValueKind != JsonValueKind.Object)
+                throw new BootstrapFailedException($"{path}: voices[{index}] must be an object.");
+            string provider = RequireVoiceText(entry, path, index, "provider");
+            string voiceId = RequireVoiceText(entry, path, index, "voice_id");
+            bool banned = false;
+            if (entry.TryGetProperty("banned", out JsonElement bannedValue))
+            {
+                if (bannedValue.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                    throw new BootstrapFailedException($"{path}: voices[{index}].banned must be true or false.");
+                banned = bannedValue.GetBoolean();
+            }
+
+            string? note = null;
+            if (entry.TryGetProperty("note", out JsonElement noteValue))
+            {
+                if (noteValue.ValueKind != JsonValueKind.String)
+                    throw new BootstrapFailedException($"{path}: voices[{index}].note must be a string.");
+                string raw = noteValue.GetString() ?? "";
+                note = string.IsNullOrWhiteSpace(raw) ? null : raw;
+            }
+
+            voices.Add(new VoicePreference(provider, voiceId, banned, note));
+            index++;
+        }
+        return voices;
+    }
+
+    private static string RequireVoiceText(JsonElement entry, string path, int index, string field)
+    {
+        if (!entry.TryGetProperty(field, out JsonElement value)
+            || value.ValueKind != JsonValueKind.String
+            || string.IsNullOrWhiteSpace(value.GetString()))
+        {
+            throw new BootstrapFailedException(
+                $"{path}: voices[{index}].{field} must be a non-empty string.");
+        }
+        return value.GetString()!;
     }
 
     private static string RequireDataRoot(JsonElement root, string path, string appDirectory)
@@ -272,3 +466,6 @@ public static class ConfigStore
             new($"{path}: {section}.{field} must be an integer between {minimum} and {maximum}.");
     }
 }
+
+/// <summary>The merged record and the three counts the Settings screen reports after an import.</summary>
+public sealed record ConfigImport(AppConfig Config, int Applied, int Kept, int Ignored);

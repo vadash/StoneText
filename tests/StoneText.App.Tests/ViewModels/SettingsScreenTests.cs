@@ -28,10 +28,11 @@ public sealed class SettingsScreenTests
         ExportConcurrency: 4,
         ExportBitrateBps: 48_000,
         ExportCompressionLevel: 7,
-        LogLevelSetting.Error);
+        LogLevelSetting.Error,
+        Array.Empty<VoicePreference>());
 
     private static SettingsViewModel Settings(string directory) =>
-        new(Config(directory), directory, TestSettings.Topology);
+        new(new ConfigDocument(Config(directory), directory), TestSettings.Topology);
 
     /// <summary>Writes the seeded document so a commit has the previous bytes to replace or keep.</summary>
     private static SettingsViewModel SavedSettings(string directory)
@@ -83,7 +84,8 @@ public sealed class SettingsScreenTests
             ExportConcurrency = 5,
         };
 
-        var settings = new SettingsViewModel(config, directory, TestSettings.Topology);
+        var settings = new SettingsViewModel(
+            new ConfigDocument(config, directory), TestSettings.Topology);
 
         Assert.Equal("3", settings.EdgeSockets);
         Assert.True(settings.IsCpuAuto);
@@ -273,4 +275,123 @@ public sealed class SettingsScreenTests
         Assert.Equal(saved, File.ReadAllBytes(path));
         Assert.Equal(written, File.GetLastWriteTimeUtc(path));
     }
+
+    [Fact]
+    public void Import_applies_known_fields_keeps_the_data_root_and_reseeds_every_field()
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-import");
+        SettingsViewModel settings = SavedSettings(directory);
+        string importPath = Path.Combine(directory, "imported-config.json");
+        File.WriteAllText(importPath, ImportDocument(schemaVersion: 3));
+        settings.PickConfigImportPath = () => importPath;
+
+        settings.ImportConfigCommand.Execute(null);
+
+        Assert.Equal(
+            "Imported 10 values, kept 0, ignored 3. Saved. Restart StoneText to apply the new values.",
+            settings.StatusText);
+        AppConfig saved = ConfigStore.Load(directory);
+        Assert.Equal(7, saved.EdgeConcurrency);
+        Assert.Equal(3, saved.PhononCpuThreads);
+        Assert.Equal(3, saved.PhononGpuRequests);
+        Assert.Equal(PhononDevice.Cuda, saved.PhononDevice);
+        Assert.Equal(1, saved.OmniVoiceGpuRequests);
+        Assert.Equal(5, saved.ExportConcurrency);
+        Assert.Equal(96_000, saved.ExportBitrateBps);
+        Assert.Equal(3, saved.ExportCompressionLevel);
+        Assert.Equal(LogLevelSetting.Debug, saved.LogLevel);
+        Assert.Equal(Config(directory).DataRoot, saved.DataRoot);
+        VoicePreference voice = Assert.Single(saved.Voices);
+        Assert.Equal(new VoicePreference("edge", "en-US-AvaNeural", true, "narration"), voice);
+        Assert.Equal("7", settings.EdgeSockets);
+        Assert.False(settings.IsCpuAuto);
+        Assert.Equal("3", settings.CpuThreads);
+        Assert.Equal("3", settings.PhononGpuRequests);
+        Assert.Equal("1", settings.OmniVoiceGpuRequests);
+        Assert.Equal("5", settings.ExportConcurrency);
+    }
+
+    [Fact]
+    public void A_field_commit_after_an_import_writes_back_the_imported_values_not_the_stale_text()
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-import-commit");
+        SettingsViewModel settings = SavedSettings(directory);
+        string importPath = Path.Combine(directory, "imported-config.json");
+        File.WriteAllText(importPath, ImportDocument(schemaVersion: 5));
+        settings.PickConfigImportPath = () => importPath;
+        settings.ImportConfigCommand.Execute(null);
+
+        settings.PhononGpuRequests = "4";
+        settings.Commit();
+
+        AppConfig saved = ConfigStore.Load(directory);
+        Assert.Equal(4, saved.PhononGpuRequests);
+        Assert.Equal(7, saved.EdgeConcurrency);
+        Assert.Equal(3, saved.PhononCpuThreads);
+        Assert.Equal(PhononDevice.Cuda, saved.PhononDevice);
+        Assert.Equal(LogLevelSetting.Debug, saved.LogLevel);
+        Assert.Single(saved.Voices);
+        Assert.Equal(SettingsViewModel.RestartRequirement, settings.StatusText);
+    }
+
+    [Fact]
+    public void Export_writes_a_schema_6_document_with_an_empty_data_root()
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-export");
+        SettingsViewModel settings = SavedSettings(directory);
+        string exportPath = Path.Combine(directory, "stonetext-config.json");
+        settings.PickConfigExportPath = () => exportPath;
+
+        settings.ExportConfigCommand.Execute(null);
+
+        Assert.Equal($"Exported the configuration to {exportPath}.", settings.StatusText);
+        string text = File.ReadAllText(exportPath);
+        Assert.Contains("\"schema_version\": 6", text, StringComparison.Ordinal);
+        Assert.Contains("\"data_root\": \"\"", text, StringComparison.Ordinal);
+
+        string reloadDirectory = WorkPaths.NewCaseDirectory("settings-export-reload");
+        File.Copy(exportPath, Path.Combine(reloadDirectory, "config.json"));
+        AppConfig reloaded = ConfigStore.Load(reloadDirectory);
+        Assert.Equal(Path.Combine(reloadDirectory, "data"), reloaded.DataRoot);
+        Assert.Equal(2, reloaded.EdgeConcurrency);
+    }
+
+    [Fact]
+    public void A_failed_import_names_the_picked_file_and_reaches_the_bottom_status()
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-import-failure");
+        SettingsViewModel settings = SavedSettings(directory);
+        string importPath = Path.Combine(directory, "broken.json");
+        File.WriteAllText(importPath, "{ not json");
+        settings.PickConfigImportPath = () => importPath;
+        string dataRoot = Path.Combine(directory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var model = new MainWindowViewModel(
+            BookWorkflowFixture.Open(dataRoot),
+            TtsProviderRegistry.Empty,
+            MarshalInline,
+            settings: settings,
+            player: new ScriptedPreviewPlayer());
+
+        settings.ImportConfigCommand.Execute(null);
+
+        Assert.Contains(importPath, settings.StatusText, StringComparison.Ordinal);
+        Assert.Contains("Latest failure on Settings:", model.BottomStatusText, StringComparison.Ordinal);
+    }
+
+    private static string ImportDocument(int schemaVersion) => $$"""
+        {
+          "schema_version": {{schemaVersion}},
+          "data_root": "D:/another-install",
+          "edge": { "concurrency": 7 },
+          "phonon": { "device": "cuda", "cpu_threads": 3, "gpu_requests": 3 },
+          "omnivoice": { "gpu_requests": 1 },
+          "export": { "concurrency": 5, "bitrate_bps": 96000, "compression_level": 3 },
+          "log": { "level": "debug" },
+          "unknown_key": true,
+          "voices": [
+            { "provider": "edge", "voice_id": "en-US-AvaNeural", "banned": true, "note": "narration" }
+          ]
+        }
+        """;
 }

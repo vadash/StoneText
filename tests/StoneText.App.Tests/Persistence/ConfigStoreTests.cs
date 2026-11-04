@@ -47,7 +47,9 @@ public sealed class ConfigStoreTests
         AppConfig config = ConfigStore.Load(directory);
 
         Assert.Equal(
-            new AppConfig("C:/stonetext-data", 2, -1, 2, expectedDevice, 2, 4, 48000, 7, LogLevelSetting.Error),
+            new AppConfig(
+                "C:/stonetext-data", 2, -1, 2, expectedDevice, 2, 4, 48000, 7, LogLevelSetting.Error,
+                Array.Empty<VoicePreference>()),
             config);
     }
 
@@ -89,7 +91,7 @@ public sealed class ConfigStoreTests
     }
 
     [Fact]
-    public void Shipped_sample_is_schema_5_and_loads()
+    public void Shipped_sample_is_schema_6_and_loads()
     {
         string directory = WorkPaths.NewCaseDirectory("config-store-sample");
         File.Copy(
@@ -100,20 +102,33 @@ public sealed class ConfigStoreTests
 
         Assert.Equal(
             new AppConfig(
-                Path.Combine(directory, "data"), 10, -1, 2, PhononDevice.Cpu, 2, 4, 48000, 7, LogLevelSetting.Error),
+                Path.Combine(directory, "data"), 10, -1, 2, PhononDevice.Cpu, 2, 4, 48000, 7,
+                LogLevelSetting.Error, Array.Empty<VoicePreference>()),
             config);
     }
 
     [Fact]
-    public void Schema_four_is_refused_by_name_with_the_new_shape()
+    public void Schema_five_is_refused_with_the_one_line_edit_to_schema_six()
+    {
+        string directory = WriteConfig(DefaultPhonon, schemaVersion: 5);
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
+        Assert.Contains("schema 5", error.Message, StringComparison.Ordinal);
+        Assert.Contains("set schema_version to 6", error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Schema_four_is_refused_by_name_with_the_schema_six_shape()
     {
         string directory = WriteConfig(DefaultPhonon, schemaVersion: 4);
 
         BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
 
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
-        Assert.Contains("schema 4", error.Message, StringComparison.Ordinal);
-        Assert.Contains("log.level", error.Message, StringComparison.Ordinal);
+        Assert.Contains("schema_version 4", error.Message, StringComparison.Ordinal);
+        Assert.Contains("schema 6", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -198,7 +213,8 @@ public sealed class ConfigStoreTests
             ExportConcurrency: 5,
             ExportBitrateBps: 96_000,
             ExportCompressionLevel: 3,
-            LogLevel: LogLevelSetting.Debug);
+            LogLevel: LogLevelSetting.Debug,
+            Voices: Array.Empty<VoicePreference>());
 
         ConfigStore.Save(config, directory);
         AppConfig loaded = ConfigStore.Load(directory);
@@ -258,6 +274,138 @@ public sealed class ConfigStoreTests
         Assert.Equal(before, File.ReadAllBytes(path));
     }
 
+    [Fact]
+    public void Omitted_voices_load_as_an_empty_list()
+    {
+        string directory = WriteConfig(DefaultPhonon);
+
+        AppConfig config = ConfigStore.Load(directory);
+
+        Assert.Empty(config.Voices);
+    }
+
+    [Fact]
+    public void Voices_round_trip_and_false_or_empty_values_are_omitted()
+    {
+        string directory = WorkPaths.NewCaseDirectory("config-store-voices");
+        AppConfig config = new(
+            Path.Combine(directory, "data"),
+            EdgeConcurrency: 2,
+            PhononCpuThreads: -1,
+            PhononGpuRequests: 2,
+            PhononDevice: PhononDevice.Cpu,
+            OmniVoiceGpuRequests: 2,
+            ExportConcurrency: 4,
+            ExportBitrateBps: 48_000,
+            ExportCompressionLevel: 7,
+            LogLevel: LogLevelSetting.Error,
+            Voices:
+            [
+                new VoicePreference("edge", "en-US-AvaNeural", Banned: true, Note: "narration"),
+                new VoicePreference("edge", "en-US-GuyNeural", Banned: false, Note: null),
+                new VoicePreference("phonon", "voice-7", Banned: false, Note: "whisper"),
+            ]);
+
+        ConfigStore.Save(config, directory);
+        AppConfig loaded = ConfigStore.Load(directory);
+
+        Assert.Equal(config.Voices, loaded.Voices);
+        string text = File.ReadAllText(Path.Combine(directory, "config.json"));
+        Assert.Contains("\"banned\": true", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"banned\": false", text, StringComparison.Ordinal);
+        Assert.DoesNotContain("\"note\": \"\"", text, StringComparison.Ordinal);
+        Assert.Contains("\"note\": \"narration\"", text, StringComparison.Ordinal);
+        Assert.Contains("\"note\": \"whisper\"", text, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""[ { "voice_id": "en-US-AvaNeural" } ]""", "voices[0].provider")]
+    [InlineData("""[ { "provider": "edge", "voice_id": "" } ]""", "voices[0].voice_id")]
+    [InlineData("""[ { "provider": "edge", "voice_id": "x", "banned": "yes" } ]""", "voices[0].banned")]
+    [InlineData("""[ { "provider": "edge", "voice_id": "x", "note": 4 } ]""", "voices[0].note")]
+    public void An_invalid_voice_record_is_refused_by_field(string voices, string field)
+    {
+        string directory = WriteConfig(DefaultPhonon, voices: voices);
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains(field, error.Message, StringComparison.Ordinal);
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Import_from_schema_three_applies_known_fields_and_keeps_invalid_missing_and_data_root()
+    {
+        string directory = WorkPaths.NewCaseDirectory("config-store-import");
+        AppConfig current = ValidConfig(directory);
+        string json =
+            """
+            {
+              "schema_version": 3,
+              "data_root": "D:/another-install",
+              "edge": { "concurrency": 9 },
+              "phonon": { "device": "cuda", "cpu_threads": 4, "gpu_requests": 0 },
+              "omnivoice": { "gpu_requests": 1 },
+              "export": { "concurrency": 6, "bitrate_bps": 64000, "compression_level": 2 },
+              "log": { "level": "info" },
+              "mystery": 1
+            }
+            """;
+
+        ConfigImport imported = ConfigStore.Import(json, current);
+
+        Assert.Equal(8, imported.Applied);
+        Assert.Equal(2, imported.Kept);
+        Assert.Equal(3, imported.Ignored);
+        Assert.Equal(9, imported.Config.EdgeConcurrency);
+        Assert.Equal(4, imported.Config.PhononCpuThreads);
+        Assert.Equal(PhononDevice.Cuda, imported.Config.PhononDevice);
+        Assert.Equal(2, imported.Config.PhononGpuRequests);
+        Assert.Equal(1, imported.Config.OmniVoiceGpuRequests);
+        Assert.Equal(6, imported.Config.ExportConcurrency);
+        Assert.Equal(64_000, imported.Config.ExportBitrateBps);
+        Assert.Equal(2, imported.Config.ExportCompressionLevel);
+        Assert.Equal(LogLevelSetting.Info, imported.Config.LogLevel);
+        Assert.Equal(current.DataRoot, imported.Config.DataRoot);
+        Assert.Equal(current.Voices, imported.Config.Voices);
+    }
+
+    [Fact]
+    public void Import_from_schema_five_replaces_voices_and_never_imports_the_data_root()
+    {
+        string directory = WorkPaths.NewCaseDirectory("config-store-import-voices");
+        AppConfig current = ValidConfig(directory);
+        string json =
+            """
+            {
+              "schema_version": 5,
+              "data_root": "D:/another-install",
+              "edge": { "concurrency": 5 },
+              "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 3 },
+              "omnivoice": { "gpu_requests": 3 },
+              "export": { "concurrency": 5, "bitrate_bps": 96000, "compression_level": 4 },
+              "log": { "level": "debug" },
+              "voices": [
+                { "provider": "edge", "voice_id": "en-US-AvaNeural", "banned": true },
+                { "provider": "phonon", "voice_id": "voice-7", "note": "whisper" }
+              ]
+            }
+            """;
+
+        ConfigImport imported = ConfigStore.Import(json, current);
+
+        Assert.Equal(10, imported.Applied);
+        Assert.Equal(0, imported.Kept);
+        Assert.Equal(2, imported.Ignored);
+        Assert.Equal(current.DataRoot, imported.Config.DataRoot);
+        Assert.Equal(
+            [
+                new VoicePreference("edge", "en-US-AvaNeural", Banned: true, Note: null),
+                new VoicePreference("phonon", "voice-7", Banned: false, Note: "whisper"),
+            ],
+            imported.Config.Voices);
+    }
+
     private static AppConfig ValidConfig(string directory) => new(
         Path.Combine(directory, "data"),
         EdgeConcurrency: 2,
@@ -268,19 +416,22 @@ public sealed class ConfigStoreTests
         ExportConcurrency: 4,
         ExportBitrateBps: 48_000,
         ExportCompressionLevel: 7,
-        LogLevel: LogLevelSetting.Error);
+        LogLevel: LogLevelSetting.Error,
+        Voices: Array.Empty<VoicePreference>());
 
     private static string WriteConfig(
         string phonon,
         string dataRoot = "C:/stonetext-data",
-        int schemaVersion = 5,
+        int schemaVersion = 6,
         string edge = """{ "concurrency": 2 }""",
         string omniVoice = """{ "gpu_requests": 2 }""",
         string export = """{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }""",
-        string? log = """{ "level": "error" }""")
+        string? log = """{ "level": "error" }""",
+        string? voices = null)
     {
         string directory = WorkPaths.NewCaseDirectory("config-store");
         string logSuffix = log is null ? "" : $",\n  \"log\": {log}";
+        string voicesSuffix = voices is null ? "" : $",\n  \"voices\": {voices}";
         File.WriteAllText(
             Path.Combine(directory, "config.json"),
             $$"""
@@ -290,7 +441,7 @@ public sealed class ConfigStoreTests
               "edge": {{edge}},
               "phonon": {{phonon}},
               "omnivoice": {{omniVoice}},
-              "export": {{export}}{{logSuffix}}
+              "export": {{export}}{{logSuffix}}{{voicesSuffix}}
             }
             """);
         return directory;

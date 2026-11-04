@@ -730,6 +730,20 @@
                                      AutomationProperties.AutomationId="SettingsExportConcurrency" />
                         </StackPanel>
 
+                        <StackPanel Margin="0,20,0,0">
+                            <TextBlock Text="Configuration file" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="Export a portable copy, or import values from another copy. Import keeps every value the file leaves out."
+                                       Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Content="Export config…" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding Settings.ExportConfigCommand}"
+                                        AutomationProperties.AutomationId="SettingsExportConfig" />
+                                <Button Content="Import config…" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
+                                        Command="{Binding Settings.ImportConfigCommand}"
+                                        AutomationProperties.AutomationId="SettingsImportConfig" />
+                            </StackPanel>
+                        </StackPanel>
+
                         <TextBlock Text="{Binding Settings.StatusText}" TextWrapping="Wrap" Margin="0,16,0,0"
                                    AutomationProperties.AutomationId="SettingsStatus" />
                     </StackPanel>

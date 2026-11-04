@@ -29,7 +29,7 @@ public partial class MainWindow : Window
     internal MainWindow(
         BookWorkflow workflow,
         TtsProviderRegistry providers,
-        AppConfig config,
+        ConfigDocument document,
         ProcessorTopology topology,
         ApplicationFolder folder)
     {
@@ -46,13 +46,15 @@ public partial class MainWindow : Window
             workflow,
             providers,
             action => Dispatcher.Invoke(action),
-            new SettingsViewModel(config, folder.Root, topology),
+            new SettingsViewModel(document, topology),
             new WaveOutPreviewPlayer(
                 () => new BundledPreviewAudioDecoder(folder.ResolveFfmpeg()),
                 () => new WinmmWaveOutDevice()),
             _theme == AppTheme.Dark,
             ApplyTheme);
         _model.PickEpubPath = PickEpubPath;
+        _model.Settings.PickConfigImportPath = PickConfigImportPath;
+        _model.Settings.PickConfigExportPath = PickConfigExportPath;
         _model.Casting.PropertyChanged += OnCastingPropertyChanged;
         // Every failure is a non-modal line on its owning screen; the window subscribes to none of
         // them, so no message box can open over the window.
@@ -309,6 +311,30 @@ public partial class MainWindow : Window
             // Start in the directory the app was launched from, not the shell's per-executable
             // last-visited folder, so the picker is predictable when StoneText is started from
             // a book folder.
+            InitialDirectory = Environment.CurrentDirectory,
+        };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    private string? PickConfigImportPath()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Import configuration",
+            Filter = "JSON files (*.json)|*.json|All files (*.*)|*.*",
+            InitialDirectory = Environment.CurrentDirectory,
+        };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    private string? PickConfigExportPath()
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export configuration",
+            FileName = "stonetext-config.json",
+            DefaultExt = ".json",
+            Filter = "JSON files (*.json)|*.json|All files (*.*)|*.*",
             InitialDirectory = Environment.CurrentDirectory,
         };
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;

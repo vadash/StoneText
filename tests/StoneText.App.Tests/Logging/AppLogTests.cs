@@ -106,5 +106,6 @@ public sealed class AppLogTests
         ExportConcurrency: 4,
         ExportBitrateBps: 48_000,
         ExportCompressionLevel: 7,
-        LogLevel: level);
+        LogLevel: level,
+        Voices: Array.Empty<VoicePreference>());
 }

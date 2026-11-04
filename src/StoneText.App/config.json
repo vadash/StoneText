@@ -1,5 +1,5 @@
 {
-  "schema_version": 5,
+  "schema_version": 6,
   "data_root": "",
   "edge": { "concurrency": 10 },
   "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 },

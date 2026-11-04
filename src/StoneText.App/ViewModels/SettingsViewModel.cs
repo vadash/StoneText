@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Windows.Input;
 using StoneText.App.Bootstrap;
 using StoneText.App.Persistence;
 using StoneText.App.ProcessControl;
@@ -9,22 +10,23 @@ namespace StoneText.App.ViewModels;
 /// <summary>
 /// The Settings screen: the five tunable config values edited as text, the automatic CPU budget
 /// resolved through the same launch plan the app uses, and a commit that writes the validated
-/// document through <see cref="ConfigStore"/>. The view commits on lost focus, on Enter, and at
+/// document through <see cref="ConfigDocument"/>. The view commits on lost focus, on Enter, and at
 /// once when the automatic CPU toggle changes. The store owns every range rule, so a rejected value
 /// surfaces the store's own message; this screen only refuses text that is not a whole number and a
 /// manual CPU budget above the automatic maximum, which the file itself cannot express.
 /// Every refusal keeps the edits and leaves the file untouched. A commit that matches the running
 /// document writes nothing and clears the line, so a mere focus change leaves no trace. The screen
 /// never claims a live change: a write reports the restart requirement only. A failed write also
-/// reaches the window's bottom line through <see cref="FailureRecorded"/>.
+/// reaches the window's bottom line through <see cref="FailureRecorded"/>. Import and export work
+/// on a picked file: import merges through <see cref="ConfigStore.Import"/>, saves the merged
+/// record, and reseeds every field from it so a later commit cannot undo the import.
 /// </summary>
 internal sealed class SettingsViewModel : INotifyPropertyChanged
 {
     /// <summary>The one success wording: the file is written, the running app still uses the old values.</summary>
     internal const string RestartRequirement = "Saved. Restart StoneText to apply the new values.";
 
-    private AppConfig _config;
-    private readonly string _appDirectory;
+    private readonly ConfigDocument _document;
     private readonly ProcessorTopology _topology;
     private readonly int _automaticThreads;
 
@@ -37,21 +39,24 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     private string _statusText = "";
 
     /// <summary>
-    /// <paramref name="config"/> is the already-loaded record and <paramref name="topology"/> the
-    /// startup layout both the app and this screen resolve plans from. The file is never re-read.
+    /// <paramref name="document"/> owns the already-loaded record and the writes, and
+    /// <paramref name="topology"/> is the startup layout both the app and this screen resolve plans
+    /// from. The file is never re-read.
     /// </summary>
-    public SettingsViewModel(AppConfig config, string appDirectory, ProcessorTopology topology)
+    public SettingsViewModel(ConfigDocument document, ProcessorTopology topology)
     {
-        _config = config;
-        _appDirectory = appDirectory;
+        _document = document;
         _topology = topology;
         _automaticThreads = PlanThreadsForBudget(ChildLaunchPlan.AutomaticThreadBudget);
+        AppConfig config = document.Current;
         _isCpuAuto = config.PhononCpuThreads == ChildLaunchPlan.AutomaticThreadBudget;
         _edgeSockets = Text(config.EdgeConcurrency);
         _cpuThreads = Text(_isCpuAuto ? _automaticThreads : config.PhononCpuThreads);
         _phononGpuRequests = Text(config.PhononGpuRequests);
         _omniVoiceGpuRequests = Text(config.OmniVoiceGpuRequests);
         _exportConcurrency = Text(config.ExportConcurrency);
+        ImportConfigCommand = new RelayCommand(ImportConfig);
+        ExportConfigCommand = new RelayCommand(ExportConfig);
     }
 
     public string EdgeSockets
@@ -129,12 +134,22 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         set => Set(ref _exportConcurrency, value);
     }
 
-    /// <summary>The one line: a write's restart requirement or a refusal's reason, never both.</summary>
+    /// <summary>The one line: a write's restart requirement, an import or export result, or a refusal.</summary>
     public string StatusText
     {
         get => _statusText;
         private set => Set(ref _statusText, value);
     }
+
+    /// <summary>Picks the file to import; set by the view and never called by tests directly.</summary>
+    public Func<string?>? PickConfigImportPath { get; set; }
+
+    /// <summary>Picks the file to export; set by the view and never called by tests directly.</summary>
+    public Func<string?>? PickConfigExportPath { get; set; }
+
+    public ICommand ImportConfigCommand { get; }
+
+    public ICommand ExportConfigCommand { get; }
 
     /// <summary>
     /// Raised with the same message a failed write puts on the Settings line, so the window's
@@ -152,27 +167,98 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     {
         if (!TryBuildDraft(out AppConfig draft))
             return;
-        if (draft == _config)
+        if (draft == _document.Current)
             return;
 
         try
         {
-            ConfigStore.Save(draft, _appDirectory);
+            _document.Save(draft);
         }
         catch (BootstrapFailedException failure)
         {
-            StatusText = failure.Message;
-            FailureRecorded?.Invoke(failure.Message);
+            Fail(failure);
             return;
         }
 
-        _config = draft;
         StatusText = RestartRequirement;
+    }
+
+    private void ImportConfig()
+    {
+        string? path = PickConfigImportPath?.Invoke();
+        if (path is null)
+            return;
+
+        ConfigImport imported;
+        try
+        {
+            imported = ConfigExchange.Import(path, _document.Current);
+            _document.Save(imported.Config);
+        }
+        catch (BootstrapFailedException failure)
+        {
+            Fail(failure);
+            return;
+        }
+
+        Reseed(imported.Config);
+        StatusText =
+            $"Imported {imported.Applied} values, kept {imported.Kept}, ignored {imported.Ignored}. Saved. Restart StoneText to apply the new values.";
+    }
+
+    private void ExportConfig()
+    {
+        string? path = PickConfigExportPath?.Invoke();
+        if (path is null)
+            return;
+
+        try
+        {
+            ConfigExchange.Export(_document.Current, path);
+        }
+        catch (BootstrapFailedException failure)
+        {
+            Fail(failure);
+            return;
+        }
+
+        StatusText = $"Exported the configuration to {path}.";
+    }
+
+    private void Fail(BootstrapFailedException failure)
+    {
+        StatusText = failure.Message;
+        FailureRecorded?.Invoke(failure.Message);
+    }
+
+    /// <summary>
+    /// Rewrites every field from an imported record without going through the setters: the CPU
+    /// toggle's setter commits, and a commit during the reseed would write the stale text back.
+    /// </summary>
+    private void Reseed(AppConfig config)
+    {
+        _isCpuAuto = config.PhononCpuThreads == ChildLaunchPlan.AutomaticThreadBudget;
+        _edgeSockets = Text(config.EdgeConcurrency);
+        _cpuThreads = Text(_isCpuAuto ? _automaticThreads : config.PhononCpuThreads);
+        _phononGpuRequests = Text(config.PhononGpuRequests);
+        _omniVoiceGpuRequests = Text(config.OmniVoiceGpuRequests);
+        _exportConcurrency = Text(config.ExportConcurrency);
+
+        Raise(nameof(EdgeSockets));
+        Raise(nameof(IsCpuAuto));
+        Raise(nameof(IsCpuManual));
+        Raise(nameof(CpuThreads));
+        Raise(nameof(CpuPlanThreads));
+        Raise(nameof(CpuPlanText));
+        Raise(nameof(PhononGpuRequests));
+        Raise(nameof(OmniVoiceGpuRequests));
+        Raise(nameof(ExportConcurrency));
     }
 
     private bool TryBuildDraft(out AppConfig draft)
     {
-        draft = _config;
+        AppConfig current = _document.Current;
+        draft = current;
         StatusText = "";
         if (!TryRead(EdgeSockets, "Edge sockets", out int edge))
             return false;
@@ -200,7 +286,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             return false;
         }
 
-        draft = _config with
+        draft = current with
         {
             EdgeConcurrency = edge,
             PhononCpuThreads = cpuThreads,

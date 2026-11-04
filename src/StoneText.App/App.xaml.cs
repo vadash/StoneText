@@ -108,8 +108,10 @@ public partial class App : Application
             // that export instead of the launch.
             CreateExportEncoder = () => new BundledOpusPartEncoder(_bootstrap.Folder.ResolveFfmpeg()),
         });
-        // The Settings screen edits the record loaded above; it never reads config.json itself.
-        var window = new MainWindow(workflow, providers, _bootstrap.Config, _bootstrap.Topology, _bootstrap.Folder);
+        // The Settings screen edits the record loaded above through one document; it never reads
+        // config.json itself.
+        var document = new ConfigDocument(_bootstrap.Config, AppContext.BaseDirectory);
+        var window = new MainWindow(workflow, providers, document, _bootstrap.Topology, _bootstrap.Folder);
         window.Show();
     }
 

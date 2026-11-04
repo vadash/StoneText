@@ -1,0 +1,77 @@
+using StoneText.App.Speech;
+
+namespace StoneText.App.Persistence;
+
+/// <summary>
+/// The live, validated configuration record shared by the screens: the value the running app was
+/// started with, plus every preference the user changes while it runs. Each mutation builds the
+/// next record, writes it through <see cref="ConfigStore.Save"/>, and only then replaces
+/// <see cref="Current"/> and raises <see cref="Changed"/>, so a refused write leaves the document
+/// and the file exactly as they were. A voice preference is one record per provider and voice id;
+/// a record with neither a ban nor a note is removed, because it says nothing.
+/// </summary>
+internal sealed class ConfigDocument
+{
+    public ConfigDocument(AppConfig config, string appDirectory)
+    {
+        Current = config;
+        AppDirectory = appDirectory;
+    }
+
+    public AppConfig Current { get; private set; }
+
+    public string AppDirectory { get; }
+
+    public IReadOnlyList<VoicePreference> Voices => Current.Voices;
+
+    public IReadOnlyList<VoicePreference> BannedVoices =>
+        Current.Voices.Where(voice => voice.Banned).ToArray();
+
+    /// <summary>Raised after a successful save has updated <see cref="Current"/>.</summary>
+    public event Action? Changed;
+
+    public bool IsBanned(VoiceReference voice) => Preference(voice)?.Banned ?? false;
+
+    public string? NoteFor(VoiceReference voice) => Preference(voice)?.Note;
+
+    public void Save(AppConfig config)
+    {
+        ConfigStore.Save(config, AppDirectory);
+        bool changed = Current != config;
+        Current = config;
+        if (changed)
+            Changed?.Invoke();
+    }
+
+    public void SetBanned(VoiceReference voice, bool banned) =>
+        Upsert(voice, banned, NoteFor(voice));
+
+    public void SetNote(VoiceReference voice, string? note) =>
+        Upsert(voice, IsBanned(voice), string.IsNullOrWhiteSpace(note) ? null : note);
+
+    private VoicePreference? Preference(VoiceReference voice) =>
+        Current.Voices.FirstOrDefault(candidate =>
+            string.Equals(candidate.Provider, voice.Provider, StringComparison.Ordinal)
+            && string.Equals(candidate.VoiceId, voice.VoiceId, StringComparison.Ordinal));
+
+    private void Upsert(VoiceReference voice, bool banned, string? note)
+    {
+        var voices = new List<VoicePreference>(Current.Voices);
+        int index = voices.FindIndex(candidate =>
+            string.Equals(candidate.Provider, voice.Provider, StringComparison.Ordinal)
+            && string.Equals(candidate.VoiceId, voice.VoiceId, StringComparison.Ordinal));
+        if (index >= 0)
+        {
+            if (banned || note is not null)
+                voices[index] = new VoicePreference(voice.Provider, voice.VoiceId, banned, note);
+            else
+                voices.RemoveAt(index);
+        }
+        else if (banned || note is not null)
+        {
+            voices.Add(new VoicePreference(voice.Provider, voice.VoiceId, banned, note));
+        }
+
+        Save(Current with { Voices = voices });
+    }
+}
