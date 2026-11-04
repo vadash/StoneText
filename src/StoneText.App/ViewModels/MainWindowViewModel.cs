@@ -2,7 +2,6 @@ using System.Collections.ObjectModel;
 using System.Windows.Input;
 using Serilog;
 using StoneText.App.Analysis;
-using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
@@ -37,6 +36,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         TtsProviderRegistry providers,
         Action<Action> marshal,
         SettingsViewModel settings,
+        IPreviewPlayer player,
         bool isDarkTheme = true,
         Action<bool>? applyTheme = null)
     {
@@ -47,13 +47,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Settings = settings;
         IsDarkTheme = isDarkTheme;
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
-        Casting = new CastingViewModel(
-            workflow,
-            providers,
-            marshal,
-            new WaveOutPreviewPlayer(
-                () => new BundledPreviewAudioDecoder(FfmpegTools.Resolve(AppContext.BaseDirectory)),
-                () => new WinmmWaveOutDevice()));
+        Casting = new CastingViewModel(workflow, providers, marshal, player);
         Casting.FailureRecorded += message => NoteFailure(AppScreen.Casting, message);
         Settings.FailureRecorded += message => NoteFailure(AppScreen.Settings, message);
         Casting.PropertyChanged += OnCastingPropertyChanged;
@@ -123,16 +117,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     /// <summary>Resume and discard share one gate: something is offered and no run owns it.</summary>
     private bool CanSettleRecovery => _workflow.ReadSnapshot() is { Unfinished: not null, ConversionInFlight: false };
-
-    /// <summary>
-    /// Convenience wiring for hosts that never cast: the registry holds no provider, so every
-    /// casting operation that needs one fails visibly through the normal provider contract instead
-    /// of silently pretending to work.
-    /// </summary>
-    public MainWindowViewModel(BookWorkflow workflow, SettingsViewModel settings, Action<Action> marshal)
-        : this(workflow, TtsProviderRegistry.Empty, marshal, settings)
-    {
-    }
 
     /// <summary>The settings screen; it saves through the store and never re-reads the file.</summary>
     public SettingsViewModel Settings { get; }

@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
 using Microsoft.Win32;
+using StoneText.App.Audio;
 using StoneText.App.Persistence;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
@@ -25,11 +26,12 @@ public partial class MainWindow : Window
     private bool _drainingConversionForClose;
     private bool _drainingAnalysisForClose;
 
-    public MainWindow(
+    internal MainWindow(
         BookWorkflow workflow,
         TtsProviderRegistry providers,
         AppConfig config,
-        ProcessorTopology topology)
+        ProcessorTopology topology,
+        ApplicationFolder folder)
     {
         _placement = new WindowPlacementStore(workflow.DataRoot);
         SavedWindowState? state = _placement.Load();
@@ -44,7 +46,10 @@ public partial class MainWindow : Window
             workflow,
             providers,
             action => Dispatcher.Invoke(action),
-            new SettingsViewModel(config, AppContext.BaseDirectory, topology),
+            new SettingsViewModel(config, folder.Root, topology),
+            new WaveOutPreviewPlayer(
+                () => new BundledPreviewAudioDecoder(folder.ResolveFfmpeg()),
+                () => new WinmmWaveOutDevice()),
             _theme == AppTheme.Dark,
             ApplyTheme);
         _model.PickEpubPath = PickEpubPath;

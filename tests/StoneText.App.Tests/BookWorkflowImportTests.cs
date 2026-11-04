@@ -1,4 +1,5 @@
 using StoneText.App.BookProcessing;
+using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -25,7 +26,7 @@ public sealed partial class BookWorkflowImportTests
         string epub = builder.Build(caseDirectory, "book.epub");
 
         var workflow = new BookWorkflow(dataRoot);
-        var model = new MainWindowViewModel(workflow, TestSettings.For(workflow.DataRoot), action => action()) { PickEpubPath = () => epub };
+        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer()) { PickEpubPath = () => epub };
         await model.ImportAsync();
         return (workflow, model, workflow.ReadSnapshot().Import!);
     }

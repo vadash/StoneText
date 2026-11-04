@@ -1,4 +1,5 @@
 using StoneText.App.Speech;
+using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
@@ -27,6 +28,7 @@ public sealed class ThemeToggleTests
             TtsProviderRegistry.Empty,
             MarshalInline,
             TestSettings.For(dataRoot),
+            new ScriptedPreviewPlayer(),
             isDarkTheme,
             applyTheme);
     }

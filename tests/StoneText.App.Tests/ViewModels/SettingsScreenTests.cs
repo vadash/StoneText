@@ -1,5 +1,6 @@
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
+using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
@@ -51,7 +52,8 @@ public sealed class SettingsScreenTests
             new BookWorkflow(dataRoot),
             TtsProviderRegistry.Empty,
             MarshalInline,
-            settings: Settings(directory));
+            settings: Settings(directory),
+            player: new ScriptedPreviewPlayer());
 
         model.ShowSettingsCommand.Execute(null);
 
@@ -174,7 +176,8 @@ public sealed class SettingsScreenTests
             new BookWorkflow(dataRoot),
             TtsProviderRegistry.Empty,
             MarshalInline,
-            settings: settings);
+            settings: settings,
+            player: new ScriptedPreviewPlayer());
         settings.EdgeSockets = "5";
 
         using (new FileStream(ConfigPath(directory), FileMode.Open, FileAccess.Read, FileShare.None))

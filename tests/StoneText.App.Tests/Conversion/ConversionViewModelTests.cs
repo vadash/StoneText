@@ -43,7 +43,7 @@ public sealed partial class ConversionViewModelTests
             requestedConcurrency: requestedConcurrency,
             assignVoices: assignVoices,
             extraProviders: extraProviders);
-        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot));
+        var model = new MainWindowViewModel(ready.Workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(ready.Workflow.DataRoot), new ScriptedPreviewPlayer());
         return (ready.Workflow, model, provider);
     }
 
@@ -150,7 +150,7 @@ public sealed partial class ConversionViewModelTests
                 request, settings, CancellationToken.None);
         });
         BookWorkflow locked = ReadyWorkflow.Open(ready.DataRoot, lockedProvider, requestedConcurrency: 1);
-        var lockedModel = new MainWindowViewModel(locked, new TtsProviderRegistry(lockedProvider), MarshalInline, TestSettings.For(locked.DataRoot));
+        var lockedModel = new MainWindowViewModel(locked, new TtsProviderRegistry(lockedProvider), MarshalInline, TestSettings.For(locked.DataRoot), new ScriptedPreviewPlayer());
         Task run = lockedModel.ResumeConversionAsync();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(20));
 
@@ -357,7 +357,7 @@ public sealed partial class ConversionViewModelTests
         var provider = new ScriptedProvider(
             ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider);
-        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot));
+        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
 
         Assert.True(model.IsRecoveryOffered);
         Assert.Equal(
@@ -410,7 +410,7 @@ public sealed partial class ConversionViewModelTests
             ConversionTestSupport.CatalogFor(ReadyBook.UnknownVoice, ReadyBook.TomVoice),
             ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider);
-        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot));
+        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
         var failures = new List<string>();
         model.ConversionFailed += failures.Add;
 
@@ -468,7 +468,7 @@ public sealed partial class ConversionViewModelTests
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
         });
         BookWorkflow workflow = ReadyWorkflow.Open(ready.DataRoot, provider, requestedConcurrency: 1);
-        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot));
+        var model = new MainWindowViewModel(workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer());
 
         Task run = model.ResumeConversionAsync();
         await entered.Task.WaitAsync(TimeSpan.FromSeconds(20));

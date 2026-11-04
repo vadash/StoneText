@@ -1,6 +1,8 @@
 using System.Text.Json;
 using StoneText.App.Analysis;
 using StoneText.App.ProcessControl;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
@@ -22,7 +24,7 @@ public sealed partial class AnalysisWorkflowTests
         string epub = AnalysisFixtures.MergeEpub(caseDirectory, "review.epub");
         var workflow = new BookWorkflow(dataRoot, () => "88888888-8888-8888-8888-888888888888",
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress));
-        var model = new MainWindowViewModel(workflow, TestSettings.For(workflow.DataRoot), action => action()) { PickEpubPath = () => epub };
+        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer()) { PickEpubPath = () => epub };
         await model.ImportAsync();
         await model.AnalyzeAsync();
         return (workflow, model);
@@ -36,7 +38,7 @@ public sealed partial class AnalysisWorkflowTests
         Directory.CreateDirectory(dataRoot);
         string epub = AttributionEpub(caseDirectory);
         var workflow = NewWorkflow(dataRoot);
-        var model = new MainWindowViewModel(workflow, TestSettings.For(workflow.DataRoot), action => action()) { PickEpubPath = () => epub };
+        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer()) { PickEpubPath = () => epub };
         await model.ImportAsync();
         workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         await model.AnalyzeAsync();
@@ -102,7 +104,7 @@ public sealed partial class AnalysisWorkflowTests
                     Thread.Sleep(10);
                 throw new AnalysisFailedException("Analysis was cancelled; no result was committed.", AnalysisFailureKind.Cancelled);
             });
-        var model = new MainWindowViewModel(workflow, TestSettings.For(workflow.DataRoot), action => action()) { PickEpubPath = () => epub };
+        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer()) { PickEpubPath = () => epub };
 
         // Unanalysed: no import, then a live import — neither offers review rows to edit.
         Assert.False(model.RenameCommand.CanExecute(null));
@@ -142,7 +144,7 @@ public sealed partial class AnalysisWorkflowTests
             }, token);
             throw new InvalidOperationException("unreachable");
         });
-        var failingModel = new MainWindowViewModel(failingWorkflow, TestSettings.For(failingWorkflow.DataRoot), action => action());
+        var failingModel = new MainWindowViewModel(failingWorkflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(failingWorkflow.DataRoot), new ScriptedPreviewPlayer());
         string? visible = null;
         failingModel.AnalysisFailed += message => visible = message;
         await failingModel.ImportPathAsync(epub);
@@ -157,7 +159,7 @@ public sealed partial class AnalysisWorkflowTests
         // rename needs exactly one selected row, merge needs two or more.
         var doneWorkflow = new BookWorkflow(dataRoot, () => "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
             (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
-        var doneModel = new MainWindowViewModel(doneWorkflow, TestSettings.For(doneWorkflow.DataRoot), action => action()) { PickEpubPath = () => epub };
+        var doneModel = new MainWindowViewModel(doneWorkflow, TtsProviderRegistry.Empty, action => action(), TestSettings.For(doneWorkflow.DataRoot), new ScriptedPreviewPlayer()) { PickEpubPath = () => epub };
         await doneModel.ImportPathAsync(epub);
         doneWorkflow.SetChapterIncluded(doneWorkflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
         await doneModel.AnalyzeAsync();
