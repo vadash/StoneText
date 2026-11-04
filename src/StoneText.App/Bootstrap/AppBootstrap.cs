@@ -56,6 +56,20 @@ public static class AppBootstrap
             throw;
         }
 
-        return new BootstrapEnvironment(config, topology, session, dataLock);
+        ApplicationFolder folder;
+        try
+        {
+            // The one application-folder read: every provider path and staged runtime fact is
+            // answered from this record, so no module below the root reads an ambient directory.
+            folder = ApplicationFolder.Open(appDirectory);
+        }
+        catch
+        {
+            dataLock.Dispose();
+            session.Dispose();
+            throw;
+        }
+
+        return new BootstrapEnvironment(config, topology, session, dataLock, folder);
     }
 }

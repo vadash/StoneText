@@ -45,13 +45,15 @@ public partial class App : Application
             _bootstrap.Config.DataRoot,
             _bootstrap.Config.LogLevel);
 
+        ApplicationFolder folder = _bootstrap.Folder;
         var edgeProvider = new EdgeProvider(new EdgeProviderOptions
         {
             // The published bundle layout: interpreter, worker script, and vendored packages under
             // the application folder; the bundle build stages exactly these paths.
-            PythonExecutable = Path.Combine(AppContext.BaseDirectory, "runtime", "edge", "python.exe"),
-            WorkerScript = Path.Combine(AppContext.BaseDirectory, "workers", "edge", "worker.py"),
-            WorkingDirectory = AppContext.BaseDirectory,
+            PythonExecutable = folder.EdgePythonExecutable,
+            WorkerScript = folder.EdgeWorkerScript,
+            WorkingDirectory = folder.Root,
+            RuntimeRevision = folder.WorkerRevision,
             ConfiguredConcurrency = _bootstrap.Config.EdgeConcurrency,
         });
 
@@ -61,16 +63,16 @@ public partial class App : Application
         // CPU thread budget plan or the GPU request plan, and each child is pinned to one core.
         PhononRuntimeVariant variant = PhononRuntimeVariant.ForDevice(
             _bootstrap.Config.PhononDevice,
-            Path.Combine(AppContext.BaseDirectory, "runtime", "phonon"));
+            folder.PhononRoot);
         // OmniVoice is a staged CUDA-only runtime: the manifest names its own revision and model
         // snapshot, and the catalog and model live beside the worker the bundle stages.
-        OmniVoiceRuntime omniVoiceRuntime = OmniVoiceRuntime.Read(AppContext.BaseDirectory);
+        OmniVoiceRuntime omniVoiceRuntime = folder.OmniVoice;
         var omniVoiceProvider = new OmniVoiceProvider(new OmniVoiceProviderOptions
         {
-            PythonExecutable = Path.Combine(AppContext.BaseDirectory, "runtime", "omnivoice", "python.exe"),
-            WorkerScript = Path.Combine(AppContext.BaseDirectory, "workers", "omnivoice", "worker.py"),
-            WorkingDirectory = AppContext.BaseDirectory,
-            ModelHome = Path.Combine(AppContext.BaseDirectory, "models", "huggingface"),
+            PythonExecutable = folder.OmniVoicePythonExecutable,
+            WorkerScript = folder.OmniVoiceWorkerScript,
+            WorkingDirectory = folder.Root,
+            ModelHome = folder.HuggingFaceModels,
             ModelRevision = omniVoiceRuntime.ModelRevision,
             RuntimeRevision = omniVoiceRuntime.RuntimeRevision,
             WorkerCount = _bootstrap.Config.OmniVoiceGpuRequests,

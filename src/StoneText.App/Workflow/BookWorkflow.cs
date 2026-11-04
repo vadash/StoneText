@@ -111,7 +111,7 @@ public sealed partial class BookWorkflow
     public string DataRoot { get; }
 
     public BookWorkflow(string dataRoot, TtsProviderRegistry providers)
-        : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, providers)
+        : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(WorkerAssets.Resolve(AppContext.BaseDirectory)).Analyze, providers)
     {
     }
 
@@ -131,7 +131,7 @@ public sealed partial class BookWorkflow
         : this(
             dataRoot,
             () => Guid.NewGuid().ToString("D"),
-            new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze,
+            new BookNlpAnalyzer(WorkerAssets.Resolve(AppContext.BaseDirectory)).Analyze,
             providers,
             outputPolicy,
             requestedConcurrency,
@@ -141,12 +141,12 @@ public sealed partial class BookWorkflow
     }
 
     internal BookWorkflow(string dataRoot)
-        : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, TtsProviderRegistry.Empty)
+        : this(dataRoot, () => Guid.NewGuid().ToString("D"), new BookNlpAnalyzer(WorkerAssets.Resolve(AppContext.BaseDirectory)).Analyze, TtsProviderRegistry.Empty)
     {
     }
 
     internal BookWorkflow(string dataRoot, Func<string> newConversionId)
-        : this(dataRoot, newConversionId, new BookNlpAnalyzer(AppContext.BaseDirectory).Analyze, TtsProviderRegistry.Empty)
+        : this(dataRoot, newConversionId, new BookNlpAnalyzer(WorkerAssets.Resolve(AppContext.BaseDirectory)).Analyze, TtsProviderRegistry.Empty)
     {
     }
 
