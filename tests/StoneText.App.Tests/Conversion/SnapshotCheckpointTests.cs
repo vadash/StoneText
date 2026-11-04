@@ -30,20 +30,28 @@ public sealed class SnapshotCheckpointTests
             Assert.True(File.Exists(tree!.Snapshot));
             return ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)(request, settings, CancellationToken.None);
         });
-        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider, assignVoices: false);
         tree = ready.Tree;
         BookWorkflow workflow = ready.Workflow;
         // The accent selection is written only by a randomize pass that changes the cast, so the
-        // pass needs a role to fill: the narrator's voice is lent to the unknown speaker, the pass
-        // records the selection, and the two manual choices are then restored.
+        // four static rows are chosen by hand and the pass is left one character to fill; the
+        // character is then pinned manually so the checkpoint sees only manual choices.
         CastRole narrator = workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.Narrator);
         CastRole unknown = workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker);
-        VoiceReference narratorVoice = workflow.ReadSnapshot().Cast.StateOf(narrator)!.Assignment!.Voice;
-        VoiceReference unknownVoice = workflow.ReadSnapshot().Cast.StateOf(unknown)!.Assignment!.Voice;
-        workflow.AssignVoice(unknown, narratorVoice);
-        workflow.Randomize(new AccentSelection(Us: true, Uk: false, Other: true));
+        CastRole fallbackFemale = workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackFemale);
+        CastRole fallbackMale = workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackMale);
+        CastRole onlyCharacter = workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.Character);
+        var edge = new VoiceReference(StoneText.App.Edge.EdgeProvider.ProviderId, ReadyBook.TomVoice);
+        VoiceReference narratorVoice = new(StoneText.App.Edge.EdgeProvider.ProviderId, ReadyBook.NarratorVoice);
+        VoiceReference unknownVoice = new(StoneText.App.Edge.EdgeProvider.ProviderId, ReadyBook.UnknownVoice);
+        var offlineFemale = new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.FemaleFallbackVoice);
+        var offlineMale = new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.MaleFallbackVoice);
         workflow.AssignVoice(narrator, narratorVoice);
         workflow.AssignVoice(unknown, unknownVoice);
+        workflow.AssignVoice(fallbackFemale, offlineFemale);
+        workflow.AssignVoice(fallbackMale, offlineMale);
+        workflow.Randomize(new AccentSelection(Us: true, Uk: false, Other: true));
+        workflow.AssignVoice(onlyCharacter, edge);
         // Completion clears the live import, so the facts the checkpoint froze are captured here.
         string bookStem = workflow.ReadSnapshot().Import!.BookStem;
         string firstChapterText = workflow.ReadSnapshot().Import!.Chapters[0].Text;
@@ -225,55 +233,6 @@ public sealed class SnapshotCheckpointTests
         Assert.Empty(provider.Requests);
         Assert.Equal(ConversionPhase.Idle, ready.Workflow.ReadSnapshot().Conversion.Phase);
         Assert.False(File.Exists(ready.Tree.Snapshot));
-    }
-
-    [Fact]
-    public async Task A_cast_that_requires_no_fallback_voices_freezes_without_fallback_rows()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-snapshot-no-fallback");
-        // The offline provider declares that a cast using it requires no fallback voices, so the
-        // two reserved rows may stay empty and the checkpoint must still freeze.
-        var provider = new ScriptedProvider(
-            ScriptedProviderDescriptions.OfflineVoices(
-                (ReadyBook.NarratorVoice, VoiceGender.Female),
-                (ReadyBook.UnknownVoice, VoiceGender.Female),
-                (ReadyBook.TomVoice, VoiceGender.Male)),
-            ScriptedProvider.WavWriting(ConversionTestSupport.WavFrames(2), 2),
-            ScriptedProviderDescriptions.Wav);
-        ReadyWorkflow ready = ReadyWorkflow.Create(
-            caseDirectory, provider, assignVoices: false,
-            voiceProvider: ScriptedProviderDescriptions.WavProviderId);
-        BookWorkflow workflow = ready.Workflow;
-        foreach (CastRole role in workflow.ReadSnapshot().Cast.Roles
-            .Where(role => role.Kind is not (CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale)))
-        {
-            string voiceId = role.Kind switch
-            {
-                CastRoleKind.Narrator => ReadyBook.NarratorVoice,
-                CastRoleKind.UnknownSpeaker => ReadyBook.UnknownVoice,
-                _ => ReadyBook.TomVoice,
-            };
-            workflow.AssignVoice(
-                role, new VoiceReference(ScriptedProviderDescriptions.WavProviderId, voiceId));
-        }
-        Assert.True(workflow.ReadSnapshot().Cast.Readiness.Complete);
-        Assert.Empty(workflow.ReadSnapshot().Cast.Readiness.Problems);
-
-        using var retained = new WorkTreeCapture(
-            ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));
-        await workflow.StartConversionAsync(CancellationToken.None, retained.AtFinalized);
-
-        byte[] snapshot = File.ReadAllBytes(ConversionWorkTree.Open(retained.CopyRoot).Snapshot);
-        using JsonDocument document = JsonDocument.Parse(snapshot);
-        JsonElement[] assignments = Array(document.RootElement, "assignments");
-        Assert.Equal(
-            ["narrator", "unknown-speaker", "1"],
-            assignments.Select(row => row.GetProperty("role").GetString()!).ToArray());
-        Assert.All(assignments, row =>
-        {
-            Assert.Equal(JsonValueKind.Null, row.GetProperty("fallback_provider").ValueKind);
-            Assert.Equal(JsonValueKind.Null, row.GetProperty("fallback_voice_id").ValueKind);
-        });
     }
 
     [Fact]

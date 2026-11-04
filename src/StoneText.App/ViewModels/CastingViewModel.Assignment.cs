@@ -197,7 +197,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             return;
         }
         row.SetBanned(banned);
-        RefreshRandomizeOffer();
+        RefreshRandomizeOffer(_workflow.ReadSnapshot().Cast);
     }
 
     /// <summary>

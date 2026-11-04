@@ -5,13 +5,17 @@ using StoneText.App.Speech;
 namespace StoneText.App.Workflow;
 
 /// <summary>
-/// The deterministic casting engine: per-role eligible voice pools, the round-aware ranking that
-/// picks one voice per role, and the fallback-row pool. The engine plans only —
-/// <see cref="BookWorkflow"/> is the single public seam and applies the plan to its assignments.
-/// The invariant is that every filled speaking role receives a voice no other speaking role holds,
-/// and that the same round over the same inputs yields the same plan: no randomness and no
-/// dependence on dictionary order. The round is one of the plan's inputs, so a new round reshuffles
-/// the pools while a repeat of the recorded round reproduces the cast exactly.
+/// The deterministic casting engine: per-character eligible voice pools and the round-aware
+/// allocation that fills each character. The engine plans only — <see cref="BookWorkflow"/> is the
+/// single public seam and applies the plan to its assignments. The four static roles are never
+/// candidates and their voices are reserved: no automatic pass may place a reserved voice on a
+/// character. Characters are served by descending dialogue-passage count through a maximum
+/// bipartite matching, so a character takes a distinct unused eligible voice whenever a complete
+/// distinct assignment exists; a character left unmatched takes the least-used eligible voice, so
+/// a repeated voice begins only once the unused ones are exhausted. The same round over the same
+/// inputs yields the same plan: no randomness and no dependence on dictionary order. The round is
+/// one of the plan's inputs, so a new round reshuffles the pools while a repeat of the recorded
+/// round reproduces the cast exactly.
 /// </summary>
 internal static class AutomaticCasting
 {
@@ -25,17 +29,22 @@ internal static class AutomaticCasting
         IReadOnlyList<AutoCastBlock> Blocked);
 
     /// <summary>
-    /// Plans one automatic pass over the speaking roles. Candidates are filled in the fixed
-    /// processing order — descending dialogue-passage count, then stable character identity or
-    /// role key — each taking the best eligible voice against the assignments as they stand at its
-    /// turn (the caller's projected state plus every earlier candidate's fresh choice). A voice any
-    /// other role holds is never eligible, so one voice can never end up on two speaking roles.
-    /// A multilingual voice and a banned voice are never eligible, because automatic casting
-    /// speaks one language and the user banned the voice. Within the eligible pool the rank is a
-    /// stable hash of the round, the role, and the voice, so a new round genuinely reshuffles
-    /// while the same round reproduces the same plan; provider and voice id stay the collision
-    /// tie-break. A null catalog blocks every candidate, because without a catalog there is
-    /// nothing to offer. Empty eligible pools block visibly with the three remedies.
+    /// Plans one automatic pass over the character candidates. The eligible pool per candidate is
+    /// the catalog narrowed by the accent selection and the role's casting preference, minus the
+    /// multilingual voices, the banned voices, and the reserved voices the static and fallback rows
+    /// hold. A voice another character holds stays eligible: a character may repeat an already-used
+    /// voice once the unused ones are exhausted.
+    ///
+    /// Phase A is a priority-ordered maximum matching: candidates in descending dialogue-passage
+    /// count, then identity, then role key; each candidate's voices in round rank, then provider,
+    /// then voice id. Kuhn's augmenting paths match as many characters as possible to voices no
+    /// non-candidate role holds, so an earlier candidate that could take a scarce voice cannot
+    /// starve the later character that needs it. Phase B gives every unmatched candidate the
+    /// eligible voice with the lowest usage count, where the counts start from the non-candidate
+    /// holders and include the phase-A matches, and ties break by round rank, provider, and voice
+    /// id. Only a candidate whose eligible pool is empty blocks, because every other candidate can
+    /// reuse a voice. A null catalog blocks every candidate, because without a catalog there is
+    /// nothing to offer.
     /// </summary>
     internal static CastingPlan Plan(
         AnalysisResult analysis,
@@ -44,14 +53,16 @@ internal static class AutomaticCasting
         TtsCatalogResult? catalog,
         AccentSelection accents,
         int round,
-        IReadOnlySet<VoiceReference> banned)
+        IReadOnlySet<VoiceReference> banned,
+        IReadOnlySet<VoiceReference> reserved)
     {
         var filled = new List<(CastRole, VoiceReference)>();
         var blocked = new List<AutoCastBlock>();
+        List<CastRole> ordered = [.. Ordered(analysis, candidates)];
 
         if (catalog is null)
         {
-            foreach (CastRole role in Ordered(analysis, candidates))
+            foreach (CastRole role in ordered)
             {
                 blocked.Add(new AutoCastBlock(
                     role,
@@ -62,104 +73,92 @@ internal static class AutomaticCasting
             return new CastingPlan(filled, blocked);
         }
 
-        // Every voice a role other than the candidate holds is out of the candidate's pool, and
-        // each choice joins the held set before the next candidate is planned.
-        var held = assignments.ToDictionary(pair => pair.Key, pair => pair.Value.Voice, StringComparer.Ordinal);
-        foreach (CastRole role in Ordered(analysis, candidates))
+        var candidateKeys = ordered.Select(role => role.RoleKey).ToHashSet(StringComparer.Ordinal);
+        var usage = new Dictionary<VoiceReference, int>();
+        var heldByNonCandidate = new HashSet<VoiceReference>();
+        foreach ((string roleKey, CastAssignment assignment) in assignments)
         {
-            List<VoiceReference> pool = EligibleVoices(catalog, role, accents, held, banned);
-            if (pool.Count == 0)
+            if (candidateKeys.Contains(roleKey))
+                continue;
+            heldByNonCandidate.Add(assignment.Voice);
+            usage[assignment.Voice] = usage.GetValueOrDefault(assignment.Voice) + 1;
+        }
+
+        List<VoiceReference>[] pools = [.. ordered.Select(role =>
+            EligibleVoices(catalog, role, accents, banned, reserved))];
+        VoiceReference?[] matched = new VoiceReference?[ordered.Count];
+        var owner = new Dictionary<VoiceReference, int>();
+        for (int index = 0; index < ordered.Count; index++)
+        {
+            if (matched[index] is null)
+                TryMatch(index, ordered, pools, heldByNonCandidate, round, owner, matched, []);
+        }
+
+        for (int index = 0; index < ordered.Count; index++)
+        {
+            CastRole role = ordered[index];
+            if (matched[index] is { } voice)
+            {
+                filled.Add((role, voice));
+                usage[voice] = usage.GetValueOrDefault(voice) + 1;
+                continue;
+            }
+            if (pools[index].Count == 0)
             {
                 blocked.Add(new AutoCastBlock(
                     role,
                     HeldVoice(assignments, role),
-                    $"No unused voice for {role.DisplayName}: the accent selection, the {PreferenceName(role.Preference)} casting preference, the multilingual and banned voices, and the voices already in the cast leave no voice.",
+                    $"No eligible voice for {role.DisplayName}: the accent selection, the {PreferenceName(role.Preference)} casting preference, the multilingual and banned voices, and the reserved static-role voices leave no voice.",
                     ["Broaden the accent selection.", "Change the casting preference.", "Change a manual voice reservation."]));
                 continue;
             }
 
-            VoiceReference chosen = Best(pool, role, round);
+            VoiceReference chosen = LeastUsed(pools[index], role, round, usage);
             filled.Add((role, chosen));
-            held[role.RoleKey] = chosen;
+            usage[chosen] = usage.GetValueOrDefault(chosen) + 1;
         }
 
         return new CastingPlan(filled, blocked);
     }
 
     /// <summary>
-    /// Plans the fallback rows a pass must fill, in cast order. A fallback pool holds the catalog
-    /// records whose gender is the row's gender, that are neither multilingual nor banned, and
-    /// whose provider declares that its voices may serve as fallback voices. The accent selection
-    /// does not apply, and no ordinary role's voice is excluded, because a reservation is never
-    /// checked for distinctness against a speaking role. The second row leaves out the first row's
-    /// fresh choice whenever that still leaves it a voice, so the two reservations differ when the
-    /// pools allow it. A null catalog blocks every row named here, because a fallback voice must
-    /// come from the catalog.
+    /// Kuhn's one augmenting-path attempt for the candidate at this index. The voice list is the
+    /// candidate's pool minus every voice a non-candidate role holds, in round rank order; the
+    /// per-attempt visited set keeps one attempt from looping, and recursing into a voice's current
+    /// owner lets a later candidate displace an earlier match when that owner has another voice to
+    /// fall back into.
     /// </summary>
-    internal static CastingPlan PlanFallbacks(
-        IReadOnlyList<CastRole> rows,
-        IReadOnlyDictionary<string, CastAssignment> assignments,
-        TtsCatalogResult? catalog,
+    private static bool TryMatch(
+        int index,
+        IReadOnlyList<CastRole> ordered,
+        IReadOnlyList<List<VoiceReference>> pools,
+        IReadOnlySet<VoiceReference> heldByNonCandidate,
         int round,
-        TtsProviderRegistry providers,
-        IReadOnlySet<VoiceReference> banned)
+        Dictionary<VoiceReference, int> owner,
+        VoiceReference?[] matched,
+        HashSet<VoiceReference> visited)
     {
-        var filled = new List<(CastRole, VoiceReference)>();
-        var blocked = new List<AutoCastBlock>();
-
-        if (catalog is null)
+        CastRole role = ordered[index];
+        foreach (VoiceReference voice in Ranked(pools[index], role, round))
         {
-            foreach (CastRole row in rows)
-            {
-                blocked.Add(new AutoCastBlock(
-                    row,
-                    HeldVoice(assignments, row),
-                    $"No voice catalog: {row.DisplayName} needs the voice list before a fallback voice can be chosen.",
-                    ["Refresh the voice catalog.", "Choose the fallback voice manually."]));
-            }
-            return new CastingPlan(filled, blocked);
-        }
-
-        var fresh = new List<VoiceReference>();
-        foreach (CastRole row in rows)
-        {
-            VoiceGender gender = row.Kind == CastRoleKind.FallbackFemale ? VoiceGender.Female : VoiceGender.Male;
-            List<VoiceReference> pool = catalog.Records
-                .Where(record => record.Gender == gender)
-                .Where(record => !record.Multilingual)
-                .Where(record => !banned.Contains(record.Reference))
-                .Where(record => ProviderPolicy.MayServeAsFallback(providers.Description(record.Reference.Provider)))
-                .Select(record => record.Reference)
-                .Distinct()
-                .ToList();
-            if (fresh.Count > 0)
-            {
-                List<VoiceReference> distinct = [.. pool.Where(voice => !fresh.Contains(voice))];
-                if (distinct.Count > 0)
-                    pool = distinct;
-            }
-            if (pool.Count == 0)
-            {
-                blocked.Add(new AutoCastBlock(
-                    row,
-                    HeldVoice(assignments, row),
-                    $"No fallback voice for {row.DisplayName}: the multilingual and banned voices leave no fallback-capable {GenderName(gender)} voice.",
-                    ["Refresh the voice catalog.", "Choose the fallback voice manually."]));
+            if (heldByNonCandidate.Contains(voice) || !visited.Add(voice))
                 continue;
+            if (owner.TryGetValue(voice, out int other))
+            {
+                if (!TryMatch(other, ordered, pools, heldByNonCandidate, round, owner, matched, visited))
+                    continue;
             }
-
-            VoiceReference chosen = Best(pool, row, round);
-            filled.Add((row, chosen));
-            fresh.Add(chosen);
+            owner[voice] = index;
+            matched[index] = voice;
+            return true;
         }
-
-        return new CastingPlan(filled, blocked);
+        return false;
     }
 
     /// <summary>
     /// The candidates in the fixed processing order: descending dialogue-passage count, then the
-    /// character's stable identity rank or, for a role with no analysis row, its role key, then the
-    /// role key. A non-character role is never looked up in the analysis rows.
+    /// character's stable identity rank, then the role key. A non-character role is never looked up
+    /// in the analysis rows.
     /// </summary>
     private static IEnumerable<CastRole> Ordered(AnalysisResult analysis, IReadOnlyList<CastRole> candidates)
     {
@@ -175,37 +174,48 @@ internal static class AutomaticCasting
     }
 
     /// <summary>The eligible pool for one role: the accent selection, narrowed by the casting
-    /// preference (metadata-unknown gender only serves unrestricted roles), minus the multilingual
-    /// and banned voices, minus every voice another role already holds. Unavailability never
-    /// narrows the pool because it surfaces through the readiness gate instead.</summary>
+    /// preference (metadata-unknown gender only serves unrestricted roles), minus the multilingual,
+    /// banned, and reserved voices. Unavailability never narrows the pool because it surfaces
+    /// through the readiness gate instead, and a voice another character holds stays eligible.</summary>
     private static List<VoiceReference> EligibleVoices(
         TtsCatalogResult catalog, CastRole role, AccentSelection accents,
-        IReadOnlyDictionary<string, VoiceReference> held, IReadOnlySet<VoiceReference> banned)
+        IReadOnlySet<VoiceReference> banned, IReadOnlySet<VoiceReference> reserved)
     {
         CastingPreference preference = role.Preference ?? CastingPreference.Unrestricted;
-        var heldElsewhere = held
-            .Where(pair => !string.Equals(pair.Key, role.RoleKey, StringComparison.Ordinal))
-            .Select(pair => pair.Value)
-            .ToHashSet();
         return catalog.Records
             .Where(record => accents.Allows(record.Accent))
             .Where(record => GenderMatches(record.Gender, preference))
             .Where(record => !record.Multilingual)
             .Where(record => !banned.Contains(record.Reference))
-            .Where(record => !heldElsewhere.Contains(record.Reference))
+            .Where(record => !reserved.Contains(record.Reference))
             .Select(record => record.Reference)
             .Distinct()
             .ToList();
     }
 
     /// <summary>
-    /// The pool's best voice for this round: ascending round rank, then provider and voice id as
+    /// The pool's voices in this round's order: ascending round rank, then provider and voice id as
     /// the collision tie-break. The rank is stable FNV-1a over the round, the role, the provider,
     /// and the voice id, so nothing here depends on enumeration order.
     /// </summary>
-    private static VoiceReference Best(IReadOnlyCollection<VoiceReference> pool, CastRole role, int round) =>
+    private static IEnumerable<VoiceReference> Ranked(
+        IReadOnlyCollection<VoiceReference> pool, CastRole role, int round) =>
         pool.Select(voice => (Voice: voice, Rank: RoundRank(round, role, voice)))
             .OrderBy(candidate => candidate.Rank)
+            .ThenBy(candidate => candidate.Voice.Provider, StringComparer.Ordinal)
+            .ThenBy(candidate => candidate.Voice.VoiceId, StringComparer.Ordinal)
+            .Select(candidate => candidate.Voice);
+
+    /// <summary>
+    /// The eligible voice with the lowest usage count, so a repeated voice spreads across the
+    /// least-used candidates first; ties break by round rank, provider, and voice id.
+    /// </summary>
+    private static VoiceReference LeastUsed(
+        IReadOnlyCollection<VoiceReference> pool, CastRole role, int round,
+        IReadOnlyDictionary<VoiceReference, int> usage) =>
+        pool.Select(voice => (Voice: voice, Count: usage.GetValueOrDefault(voice), Rank: RoundRank(round, role, voice)))
+            .OrderBy(candidate => candidate.Count)
+            .ThenBy(candidate => candidate.Rank)
             .ThenBy(candidate => candidate.Voice.Provider, StringComparer.Ordinal)
             .ThenBy(candidate => candidate.Voice.VoiceId, StringComparer.Ordinal)
             .First().Voice;
@@ -234,8 +244,6 @@ internal static class AutomaticCasting
         CastingPreference.Female => gender == VoiceGender.Female,
         _ => true,
     };
-
-    private static string GenderName(VoiceGender gender) => gender == VoiceGender.Male ? "male" : "female";
 
     private static string PreferenceName(CastingPreference? preference) => preference switch
     {

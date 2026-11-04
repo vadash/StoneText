@@ -45,11 +45,12 @@ namespace StoneText.App.ViewModels;
 /// startup refresh, after every later refresh, and when Casting opens; it pauses while a
 /// conversion runs and yields
 /// to the user's own preview, and it is cancelled and reaped when the window closes. One
-/// Randomize press re-plans every role that holds no manual choice through the workflow's
-/// round-aware plan, the narrator and unknown speaker included, and gates on the next round's
-/// plan changing something; the count text says how many roles the next press would fill or
-/// that it would change nothing, and the blocked text lists the roles a press could not fill
-/// with the remedies to fix them, standing even while the press is disabled. Once a conversion
+/// Randomize press re-plans the characters that hold no manual choice through the workflow's
+/// round-aware plan and gates on the next round's plan changing something; it is unavailable
+/// until all four static rows hold a manual voice, and the blocked text then names the missing
+/// rows. The count text says how many characters the next press would fill or that it would
+/// change nothing, and the blocked text lists the characters a press could not fill with the
+/// remedies to fix them, standing even while the press is disabled. Once a conversion
 /// exists or is starting the checkpoint froze the cast, so the screen is not editable:
 /// selection, preference, refresh, and randomize change nothing while Stop still releases a
 /// running preview and a cached preview still plays. Every failure the screen owns — a failed

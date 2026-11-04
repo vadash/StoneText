@@ -125,11 +125,13 @@ public sealed class CastStateTests
             caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge");
 
         Assert.False(workflow.ReadSnapshot().Cast.Readiness.Complete);
-        // Nothing is assigned, so no chunk can need a fallback yet: the two reserved rows are not
-        // demanded. Numeric tie-break (2, 2, 2) orders Tom, Anna, Annamary after the fixed rows.
+        // Nothing is assigned, so every row is deficient; both fallback rows are always required.
+        // Numeric tie-break (2, 2, 2) orders Tom, Anna, Annamary after the fixed rows.
         Assert.Equal(
             [
                 (CastRoleKind.Narrator, CastProblemKind.Unassigned),
+                (CastRoleKind.FallbackFemale, CastProblemKind.Unassigned),
+                (CastRoleKind.FallbackMale, CastProblemKind.Unassigned),
                 (CastRoleKind.UnknownSpeaker, CastProblemKind.Unassigned),
                 (CastRoleKind.Character, CastProblemKind.Unassigned),
                 (CastRoleKind.Character, CastProblemKind.Unassigned),
@@ -280,40 +282,9 @@ public sealed class CastStateTests
         Assert.Equal(
             "Narrator has no voice chosen yet.",
             workflow.ReadSnapshot().Cast.StateOf(narrator)?.Problem);
-        Assert.DoesNotContain(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => problem.Kind == CastProblemKind.Conflict);
         CastRoleProblem unassigned = workflow.ReadSnapshot().Cast.Readiness.Problems
             .Single(problem => problem.Role.Kind == CastRoleKind.Narrator);
         Assert.Equal(CastProblemKind.Unassigned, unassigned.Kind);
-    }
-
-    [Fact]
-    public void Readiness_reports_conflicts_independently_of_the_assignment_guard()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("cast-conflict-defense");
-        BookWorkflow workflow = AnalyzedWorkflow(
-            caseDirectory, AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"), "booknlp_output_merge",
-            ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
-        workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria);
-        // Defense probe: force the duplicate past the guard so the independent recheck shows.
-        workflow.ForceAssignment(FixedRole(workflow, CastRoleKind.UnknownSpeaker), Aria);
-
-        Assert.False(workflow.ReadSnapshot().Cast.Readiness.Complete);
-        // Both duplicate holders read as conflicts; every empty row still reads as unassigned.
-        Assert.Equal(
-            [
-                (CastRoleKind.Narrator, CastProblemKind.Conflict),
-                (CastRoleKind.FallbackFemale, CastProblemKind.Unassigned),
-                (CastRoleKind.FallbackMale, CastProblemKind.Unassigned),
-                (CastRoleKind.UnknownSpeaker, CastProblemKind.Conflict),
-                (CastRoleKind.Character, CastProblemKind.Unassigned),
-                (CastRoleKind.Character, CastProblemKind.Unassigned),
-                (CastRoleKind.Character, CastProblemKind.Unassigned),
-            ],
-            workflow.ReadSnapshot().Cast.Readiness.Problems.Select(problem => (problem.Role.Kind, problem.Kind)).ToArray());
-        // Reassigning one role to an unreserved voice clears both conflicts.
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), Ryan);
-        Assert.DoesNotContain(workflow.ReadSnapshot().Cast.Readiness.Problems, problem => problem.Kind == CastProblemKind.Conflict);
     }
 
     [Fact]

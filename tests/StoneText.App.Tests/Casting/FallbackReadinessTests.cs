@@ -8,10 +8,9 @@ using Xunit;
 namespace StoneText.App.Tests.Casting;
 
 /// <summary>
-/// The fallback reservation at the cast seam: when the readiness gate demands the two reserved
-/// offline voices at all. A cast containing a provider that declares fallback rows are required
-/// needs both reserved voices, because any of its chunks may have to fall back; a cast whose
-/// providers declare no such requirement needs neither.
+/// The fallback reservation at the cast seam: both reserved offline voices are required for
+/// readiness whatever providers the cast uses, because every cast must be able to fall back.
+/// Distinctness is never required, so two roles may share one voice and the cast is still ready.
 /// </summary>
 public sealed class FallbackReadinessTests
 {
@@ -108,7 +107,7 @@ public sealed class FallbackReadinessTests
     }
 
     [Fact]
-    public void A_cast_entirely_on_phonon_is_ready_with_both_reservations_empty()
+    public void A_cast_entirely_on_phonon_still_requires_both_reservations()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("fallback-not-needed");
         var phonon = ScriptedProviderDescriptions.OfflineCastingProvider(
@@ -131,12 +130,15 @@ public sealed class FallbackReadinessTests
 
         CastReadiness readiness = workflow.ReadSnapshot().Cast.Readiness;
 
-        Assert.True(readiness.Complete);
-        Assert.Empty(readiness.Problems);
+        // The offline provider declares no fallback requirement, yet both rows are still required.
+        Assert.False(readiness.Complete);
+        Assert.Equal(
+            [CastRoleKind.FallbackFemale, CastRoleKind.FallbackMale],
+            readiness.Problems.Select(problem => problem.Role.Kind).ToArray());
     }
 
     [Fact]
-    public void An_offline_provider_that_declares_required_fallback_rows_demands_both()
+    public void A_provider_that_declares_required_fallback_rows_changes_nothing_because_both_are_always_required()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("fallback-declared-offline");
         var declaring = new ScriptedProvider(
@@ -166,7 +168,6 @@ public sealed class FallbackReadinessTests
 
         CastReadiness readiness = workflow.ReadSnapshot().Cast.Readiness;
 
-        // The declaring provider is offline, so only its declaration can demand the rows.
         Assert.False(readiness.Complete);
         Assert.Equal(
             [CastRoleKind.FallbackFemale, CastRoleKind.FallbackMale],
@@ -174,15 +175,16 @@ public sealed class FallbackReadinessTests
     }
 
     [Fact]
-    public void An_online_provider_that_declares_no_required_fallback_rows_demands_none()
+    public void A_repeated_voice_is_ready_because_distinctness_is_never_required()
     {
-        var edge = new ScriptedProvider(
-            EdgeCatalog(),
-            (_, _, _) => throw new NotSupportedException("A casting test never synthesizes."),
-            ScriptedProviderDescriptions.Edge with { Policy = TtsProviderPolicy.None });
-        BookWorkflow workflow = ReadyWorkflow.Create(
-            WorkPaths.NewCaseDirectory("fallback-declared-online"), edge, assignVoices: false).Workflow;
-        AssignSpeakingCast(workflow, Aria, Jenny);
+        BookWorkflow workflow = EdgeBook(WorkPaths.NewCaseDirectory("fallback-repeated-voice")).Workflow;
+        // The narrator and the unknown speaker share one voice, and the character repeats it too.
+        workflow.AssignVoice(Role(workflow, CastRoleKind.Narrator), Aria);
+        // The guard refuses a manual takeover, so the duplicate stored state is forced: the
+        // readiness gate must still read a repeated voice as ready.
+        workflow.ForceAssignment(Role(workflow, CastRoleKind.UnknownSpeaker), Aria);
+        workflow.ForceAssignment(Character(workflow), Aria);
+        AssignFallbackRows(workflow);
 
         CastReadiness readiness = workflow.ReadSnapshot().Cast.Readiness;
 

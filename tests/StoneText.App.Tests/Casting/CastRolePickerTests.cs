@@ -90,10 +90,12 @@ public sealed partial class CastRolePickerTests
         Assert.All(casting.RoleRows, row => Assert.Equal("not chosen", row.AssignmentText));
         Assert.Same(casting.RoleRows[0], casting.SelectedRoleRow);
         // Readiness is a status naming the deficient roles, never a button or a gate of its own.
-        // No role holds a voice yet, so no chunk can need a fallback and the two reserved rows
-        // are not among the named roles.
+        // No role holds a voice yet, so every row is named, both fallback rows included.
         Assert.False(casting.IsReady);
-        Assert.StartsWith("Not ready: Narrator, Unknown speaker", casting.ReadinessText, StringComparison.Ordinal);
+        Assert.StartsWith(
+            "Not ready: Narrator, Fallback female, Fallback male, Unknown speaker",
+            casting.ReadinessText,
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -158,9 +160,12 @@ public sealed partial class CastRolePickerTests
         Assert.Equal(new VoiceReference("edge", "xx-XX-NoGenderNeural"), workflow.ReadSnapshot().Cast.StateOf(workflow.ReadSnapshot().Cast.Roles[0])?.Assignment!.Voice);
         Assert.True(noGender.IsCurrentChoice);
         Assert.Same(noGender, casting.SelectedRow);
-        // The pick fills the narrator's row and turns the cast into one that needs a fallback, so
-        // the two reserved rows join the problems at the same time as the narrator's row clears.
-        Assert.Equal(problemsBefore + 1, workflow.ReadSnapshot().Cast.Readiness.Problems.Count);
+        // The pick fills the narrator's row. Both fallback rows were already required, so the
+        // problem list shrinks by exactly the narrator's own entry.
+        Assert.Equal(problemsBefore - 1, workflow.ReadSnapshot().Cast.Readiness.Problems.Count);
+        Assert.DoesNotContain(
+            workflow.ReadSnapshot().Cast.Readiness.Problems,
+            problem => problem.Role.Kind == CastRoleKind.Narrator);
     }
 
     [Fact]

@@ -74,8 +74,8 @@ public sealed record AutoCastBlock(CastRole Role, VoiceReference? Voice, string 
 public sealed record AutoCastResult(int FilledCount, int BlockedCount, IReadOnlyList<CastRole> Filled, IReadOnlyList<AutoCastBlock> Blocked);
 
 /// <summary>
-/// What the next Randomize press would apply: the plan over the role order with the next round's
-/// ranking, and whether applying it would change the cast. A press with no change opens no round
+/// What the next Randomize press would apply: the character plan with the next round's ranking,
+/// and whether applying it would change the cast. A press with no change opens no round
 /// and writes nothing, so the offer's <see cref="Changes"/> is the press's own gate.
 /// </summary>
 public sealed record RandomizeOffer(AutoCastResult Plan, bool Changes);
@@ -158,7 +158,6 @@ public enum CastProblemKind
 {
     Unassigned,
     VoiceUnavailable,
-    Conflict,
 }
 
 /// <summary>One deficient role in the readiness result: the role, the reason kind, and a user-visible reason.</summary>
@@ -166,8 +165,8 @@ public sealed record CastRoleProblem(CastRole Role, CastProblemKind Kind, string
 
 /// <summary>
 /// The readiness gate over the whole cast: complete only when every role holds an assignment
-/// whose provider can run, that the catalog lists as available, and that no other role holds.
-/// Problems name exactly the deficient roles.
+/// whose provider can run and that the catalog lists as available. A repeated voice is ready;
+/// distinctness is never a requirement. Problems name exactly the deficient roles.
 /// </summary>
 public sealed record CastReadiness(bool Complete, IReadOnlyList<CastRoleProblem> Problems);
 

@@ -14,8 +14,9 @@ namespace StoneText.App.OmniVoice;
 /// there is no compute capability floor, because the runtime selects its kernels at load time.
 /// Each resident worker keeps the model loaded between chunks and serves one protocol
 /// conversation, and the provider runs the configured number of them at once, so a request takes
-/// an idle worker instead of queueing behind another conversation. Everything the provider can
-/// check without a worker it checks first, so a rejection never depends on the worker's wording.
+/// an idle worker instead of queueing behind another conversation. Its designed voices may serve
+/// as a fallback voice because it runs locally, and every check that needs no worker comes first,
+/// so a rejection never depends on the worker's wording.
 /// </summary>
 internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
 {
@@ -33,7 +34,7 @@ internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
     private static readonly string[] NoControls = [];
 
     private static readonly TtsProviderPolicy DeclaredPolicy = new(
-        FailureMayBeRetried: true, MayServeAsFallback: false, RequiresFallbackVoices: false);
+        FailureMayBeRetried: true, MayServeAsFallback: true, RequiresFallbackVoices: false);
 
     private readonly OmniVoiceProviderOptions _options;
     private readonly Lazy<ComputeCapabilityProbeResult> _capability;

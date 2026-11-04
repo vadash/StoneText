@@ -43,7 +43,9 @@ public sealed class SynthesisGroupTests
             ready.Workflow,
             (CastRoleKind.Narrator, onlineId),
             (CastRoleKind.Character, gpuId),
-            (CastRoleKind.UnknownSpeaker, gpuId));
+            (CastRoleKind.UnknownSpeaker, gpuId),
+            (CastRoleKind.FallbackFemale, ScriptedProviderDescriptions.WavProviderId),
+            (CastRoleKind.FallbackMale, ScriptedProviderDescriptions.WavProviderId));
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait);
 
@@ -103,7 +105,9 @@ public sealed class SynthesisGroupTests
             ready.Workflow,
             (CastRoleKind.Narrator, firstId),
             (CastRoleKind.Character, firstId),
-            (CastRoleKind.UnknownSpeaker, secondId));
+            (CastRoleKind.UnknownSpeaker, secondId),
+            (CastRoleKind.FallbackFemale, ScriptedProviderDescriptions.WavProviderId),
+            (CastRoleKind.FallbackMale, ScriptedProviderDescriptions.WavProviderId));
         string[] expected = ExpectedBlocks(ready);
         Assert.Equal(2, expected.Length);
 
@@ -162,7 +166,9 @@ public sealed class SynthesisGroupTests
             ready.Workflow,
             (CastRoleKind.Narrator, wideId),
             (CastRoleKind.Character, wideId),
-            (CastRoleKind.UnknownSpeaker, narrowId));
+            (CastRoleKind.UnknownSpeaker, narrowId),
+            (CastRoleKind.FallbackFemale, ScriptedProviderDescriptions.WavProviderId),
+            (CastRoleKind.FallbackMale, ScriptedProviderDescriptions.WavProviderId));
         string[] expected = ExpectedBlocks(ready);
 
         await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(Wait);

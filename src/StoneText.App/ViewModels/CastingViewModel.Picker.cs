@@ -338,10 +338,25 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// Restates the cached next-round offer with its count and blocked lines, and requeries the
     /// press. The plan is a workflow read, so a ban reaches it without rebuilding the picker or
     /// touching an assignment. The analysis lands on a background task, so the explicit requery
-    /// keeps the command's CanExecute from reading a stale offer on the next UIA click.
+    /// keeps the command's CanExecute from reading a stale offer on the next UIA click. One cast
+    /// snapshot gates the whole line: while any static role holds no manual voice, the press is
+    /// unavailable and the blocked line names exactly the missing rows.
     /// </summary>
-    private void RefreshRandomizeOffer()
+    private void RefreshRandomizeOffer(CastSnapshot snapshot)
     {
+        CastRole[] missing = [.. snapshot.Roles
+            .Where(role => role.Kind != CastRoleKind.Character)
+            .Where(role => snapshot.StateOf(role)?.Assignment is not { Provenance: VoiceProvenance.Manual })];
+        if (missing.Length > 0)
+        {
+            _randomizeOffer = null;
+            RandomizeCountText = "";
+            RandomizeBlockedText =
+                "Randomize needs a manual voice for " + string.Join(", ", missing.Select(role => role.DisplayName)) + ".";
+            CommandManager.InvalidateRequerySuggested();
+            return;
+        }
+
         RandomizeOffer? offer = _workflow.PreviewRandomize(AccentSelection);
         _randomizeOffer = offer;
         RandomizeCountText = offer is null
@@ -376,7 +391,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         ReadinessText = readiness.Complete
             ? "The cast is ready."
             : "Not ready: " + string.Join(", ", readiness.Problems.Select(problem => problem.Role.DisplayName));
-        RefreshRandomizeOffer();
+        RefreshRandomizeOffer(snapshot);
         CastRole? activeRole = _selectedRoleRow?.Role;
         CastAssignment? activeAssignment = activeRole is null
             ? null

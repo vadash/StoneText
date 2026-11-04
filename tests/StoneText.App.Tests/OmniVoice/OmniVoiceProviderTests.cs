@@ -41,7 +41,7 @@ public sealed class OmniVoiceProviderTests
         Assert.Empty(description.SupportedControls);
         Assert.True(description.Available);
         Assert.Null(description.AvailabilityReason);
-        Assert.Equal(new TtsProviderPolicy(true, false, false), description.Policy);
+        Assert.Equal(new TtsProviderPolicy(true, true, false), description.Policy);
     }
 
     [Fact]

@@ -10,35 +10,11 @@ using Xunit;
 namespace StoneText.App.Tests.Casting;
 
 /// <summary>
-/// Automatic casting against the rest of the cast: which voices are already spoken for, what a
-/// recast may and may not move, and the readiness the casting produces in each provider mix.
+/// Automatic casting against the rest of the cast: what a recast may and may not move, the
+/// reserved static voices, and the readiness the casting produces in each provider mix.
 /// </summary>
 public sealed partial class AutomaticCastingTests
 {
-    [Fact]
-    public void A_voice_another_role_holds_is_never_chosen_so_the_role_blocks_with_three_remedies()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("autocast-held-voice");
-        BookWorkflow workflow = CastingWorkflow(caseDirectory);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), NoGender);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), Ryan);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
-
-        // Under UK and other accents the only male voice is Ryan, which the unknown speaker
-        // already holds, so nothing else can serve Abel's male preference.
-        AutoCastResult result = workflow.Randomize(UkAndOther);
-
-        Assert.True(result.BlockedCount >= 1, Describe(workflow));
-        CastRoleState abel = Assert.IsType<CastRoleState>(workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "1")));
-        Assert.Null(abel.Assignment);
-        Assert.Contains("the voices already in the cast leave no voice", abel.Problem, StringComparison.Ordinal);
-        Assert.Contains("Broaden the accent selection.", abel.Problem, StringComparison.Ordinal);
-        Assert.Contains("Change the casting preference.", abel.Problem, StringComparison.Ordinal);
-        Assert.Contains("Change a manual voice reservation.", abel.Problem, StringComparison.Ordinal);
-        AssertNoVoiceAppearsTwice(workflow);
-    }
-
     [Fact]
     public void A_preview_repeats_its_plan_while_each_press_opens_a_new_round()
     {
@@ -72,7 +48,7 @@ public sealed partial class AutomaticCastingTests
 
         Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual),
             workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))?.Assignment);
-        AssertNoVoiceAppearsTwice(workflow);
+        AssertCharacterVoicesAreDistinct(workflow);
     }
 
     [Fact]
@@ -87,15 +63,15 @@ public sealed partial class AutomaticCastingTests
         workflow.AssignVoice(Role(workflow, "1"), taken);
 
         // The user's choice is manual; the automatic holder loses the voice but is moved to an
-        // unused one by the same pass rules, so a takeover never silently unassigns a character
-        // that had a voice.
+        // unused one by the same allocation rules, so a takeover never silently unassigns a
+        // character that had a voice.
         Assert.Equal(new CastAssignment(taken, VoiceProvenance.Manual),
             workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "1"))?.Assignment);
         CastRoleState baker = Assert.IsType<CastRoleState>(workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2")));
         Assert.NotNull(baker.Assignment);
         Assert.Equal(VoiceProvenance.Automatic, baker.Assignment!.Provenance);
         Assert.NotEqual(taken, baker.Assignment.Voice);
-        AssertNoVoiceAppearsTwice(workflow);
+        AssertCharacterVoicesAreDistinct(workflow);
     }
 
     [Fact]
@@ -113,9 +89,10 @@ public sealed partial class AutomaticCastingTests
             .Where(voice => voice is not null)
             .Select(voice => voice!)
             .ToArray();
-        Assert.DoesNotContain(chosen, voice => voice.Provider == "phonon" && voice.VoiceId == ScriptedProviderDescriptions.FemaleFallbackVoice);
-        Assert.DoesNotContain(chosen, voice => voice.Provider == "phonon" && voice.VoiceId == ScriptedProviderDescriptions.MaleFallbackVoice);
-        AssertNoVoiceAppearsTwice(workflow);
+        Assert.DoesNotContain(FemaleFallback, chosen);
+        Assert.DoesNotContain(MaleFallback, chosen);
+        Assert.DoesNotContain(chosen, voice => voice.Provider == "phonon");
+        AssertCharacterVoicesAreDistinct(workflow);
     }
 
     [Fact]
@@ -166,7 +143,6 @@ public sealed partial class AutomaticCastingTests
         AssertReady(workflow);
         Assert.All(AssignmentsOfRecords(workflow, ["1", "2", "3"]),
             assignment => Assert.Equal(VoiceProvenance.Automatic, assignment.Provenance));
-        // The offline provider demands no fallback voices, but the manual fallback choices stay.
         Assert.Equal(new CastAssignment(FemaleFallback, VoiceProvenance.Manual),
             workflow.ReadSnapshot().Cast.StateOf(FixedRole(workflow, CastRoleKind.FallbackFemale))?.Assignment);
         Assert.Equal(new CastAssignment(MaleFallback, VoiceProvenance.Manual),
@@ -183,9 +159,9 @@ public sealed partial class AutomaticCastingTests
         workflow.AssignVoice(Role(workflow, "3"), Natasha);
         workflow.AssignVoice(Role(workflow, "2"), Katja);
         workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
 
         workflow.Randomize(AllAccents);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
 
         AssertReady(workflow);
     }
@@ -223,30 +199,25 @@ public sealed partial class AutomaticCastingTests
     }
 
     [Fact]
-    public void Without_a_catalog_every_speaker_blocks_and_the_press_opens_no_round()
+    public void Without_a_catalog_every_character_blocks_and_nothing_is_written()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-no-catalog");
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, DialogueEpub(caseDirectory), "booknlp_output_proximity",
             new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")), ScriptedProviderDescriptions.OfflineCastingProvider()));
+        CastRole[] candidates = [.. workflow.ReadSnapshot().Cast.Roles.Where(role => role.Kind == CastRoleKind.Character)];
 
-        AutoCastResult result = workflow.Randomize(AllAccents);
+        AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
+            workflow.ReadSnapshot().Analysis!, candidates, new Dictionary<string, CastAssignment>(),
+            catalog: null, AllAccents, round: 1, banned: new HashSet<VoiceReference>(),
+            reserved: new HashSet<VoiceReference>());
 
-        Assert.Equal(0, result.FilledCount);
-        Assert.Equal(5, result.BlockedCount);
-        Assert.All(result.Blocked, block =>
-        {
-            Assert.Null(workflow.ReadSnapshot().Cast.StateOf(block.Role)?.Assignment);
-            Assert.Contains("Refresh the voice catalog.", string.Join(" ", block.Remedies), StringComparison.Ordinal);
-        });
-        // Nothing was to clear and nothing could be filled, so the press changed nothing: no
-        // round opened and no blocked note landed. The roles still read their readiness problem.
+        Assert.Empty(plan.Filled);
+        Assert.Equal(3, plan.Blocked.Count);
+        Assert.All(plan.Blocked, block =>
+            Assert.Contains("Refresh the voice catalog.", string.Join(" ", block.Remedies), StringComparison.Ordinal));
         Assert.Equal(0, workflow.ReadSnapshot().Cast.Round);
-        Assert.All(workflow.ReadSnapshot().Cast.RoleStates, state =>
-        {
-            Assert.Null(state.Assignment);
-            Assert.DoesNotContain("No voice catalog", state.Problem ?? "", StringComparison.Ordinal);
-        });
+        Assert.All(workflow.ReadSnapshot().Cast.RoleStates, state => Assert.Null(state.Assignment));
     }
 
     [Fact]
@@ -296,9 +267,10 @@ public sealed partial class AutomaticCastingTests
         FixedRole(workflow, CastRoleKind.FallbackFemale).RoleKey == role.RoleKey
         || FixedRole(workflow, CastRoleKind.FallbackMale).RoleKey == role.RoleKey;
 
-    private static void AssertNoVoiceAppearsTwice(BookWorkflow workflow)
+    private static void AssertCharacterVoicesAreDistinct(BookWorkflow workflow)
     {
         VoiceReference[] voices = workflow.ReadSnapshot().Cast.RoleStates
+            .Where(state => state.Role.Kind == CastRoleKind.Character)
             .Select(state => state.Assignment?.Voice)
             .Where(voice => voice is not null)
             .Select(voice => voice!)

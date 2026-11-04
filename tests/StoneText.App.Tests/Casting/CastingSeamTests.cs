@@ -134,7 +134,7 @@ public sealed class CastingSeamTests
     }
 
     [Fact]
-    public void A_no_op_randomize_is_disabled_while_the_blocked_remedies_stand()
+    public void The_randomize_gate_names_every_missing_static_row_and_disables_the_press()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-randomize-noop");
         TtsProviderRegistry providers =
@@ -142,16 +142,13 @@ public sealed class CastingSeamTests
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
         CastingViewModel casting = NewCasting(workflow, providers);
 
-        Assert.Equal("Randomize would change nothing.", casting.RandomizeCountText);
         Assert.False(casting.RandomizeCommand.CanExecute(null));
-        Assert.Contains("Refresh the voice catalog.", casting.RandomizeBlockedText, StringComparison.Ordinal);
+        Assert.Equal("", casting.RandomizeCountText);
         Assert.Contains("Narrator", casting.RandomizeBlockedText, StringComparison.Ordinal);
-
-        casting.RandomizeCommand.Execute(null);
-
-        CastSnapshot cast = workflow.ReadSnapshot().Cast;
-        Assert.Equal(0, cast.Round);
-        Assert.All(cast.RoleStates, state => Assert.Null(state.Assignment));
+        Assert.Contains("Fallback female", casting.RandomizeBlockedText, StringComparison.Ordinal);
+        Assert.Contains("Fallback male", casting.RandomizeBlockedText, StringComparison.Ordinal);
+        Assert.Contains("Unknown speaker", casting.RandomizeBlockedText, StringComparison.Ordinal);
+        Assert.Equal(0, workflow.ReadSnapshot().Cast.Round);
     }
 
     [Fact]
@@ -168,9 +165,25 @@ public sealed class CastingSeamTests
 
         Assert.All(casting.RoleRows, row => Assert.Equal("", row.ProvenanceText));
 
+        // The four static rows are chosen by hand; the pass fills the characters only.
+        workflow.AssignVoice(
+            workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.Narrator), Aria);
+        workflow.AssignVoice(
+            workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackFemale), FemaleFallback);
+        workflow.AssignVoice(
+            workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackMale), MaleFallback);
+        workflow.AssignVoice(
+            workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker), NoGender);
+        casting.RefreshRoles();
+
         casting.RandomizeCommand.Execute(null);
 
-        Assert.All(casting.RoleRows, row => Assert.Equal("auto", row.ProvenanceText));
+        Assert.All(
+            casting.RoleRows.Where(row => row.Role.Kind == CastRoleKind.Character),
+            row => Assert.Equal("auto", row.ProvenanceText));
+        Assert.All(
+            casting.RoleRows.Where(row => row.Role.Kind != CastRoleKind.Character),
+            row => Assert.Equal("yours", row.ProvenanceText));
 
         casting.SelectedRoleRow = casting.RoleRows[0];
         casting.SelectedRow = Row(casting, Aria.VoiceId);

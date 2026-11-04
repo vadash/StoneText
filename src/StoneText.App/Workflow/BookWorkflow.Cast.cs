@@ -100,15 +100,14 @@ public sealed partial class BookWorkflow
     private static Dictionary<string, CastAssignment> assignmentsSnapshot(BookFacts facts) =>
         new(facts.Assignments, StringComparer.Ordinal);
 
-    /// <summary>The speaking roles a pass may fill: every role that is not a fallback row and holds
-    /// no manual choice, in cast order. The narrator and the unknown speaker are candidates too, so
-    /// one pass covers them.</summary>
+    /// <summary>The roles a pass may fill: the characters that hold no manual choice, in cast
+    /// order. The four static roles are chosen by hand and are never candidates.</summary>
     private static List<CastRole> CandidateRolesCore(BookFacts facts, AnalysisResult analysis)
     {
         var candidates = new List<CastRole>();
         foreach (CastRole role in CastRolesCore(facts, analysis))
         {
-            if (VoiceAssignability.IsFallbackRole(role))
+            if (role.Kind != CastRoleKind.Character)
                 continue;
             if (AssignmentOrNull(facts, role) is { Provenance: VoiceProvenance.Manual })
                 continue;
@@ -171,13 +170,13 @@ public sealed partial class BookWorkflow
         // round, not a new one, and the accent selection of the last pass governs the pools.
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
             analysis, affected, snapshot, facts.Catalog, facts.AccentSelection, facts.CastRound,
-            _excludedVoices());
+            _excludedVoices(), StaticVoicesCore(facts, analysis));
         Apply(facts, plan);
     }
 
     /// <summary>
-    /// Forces an assignment past the reservation guard so readiness's independent conflict
-    /// re-check stays observable; production callers always go through AssignVoice.
+    /// Forces an assignment past the reservation guard so a stored duplicate stays observable;
+    /// production callers always go through AssignVoice.
     /// </summary>
     internal void ForceAssignment(CastRole role, VoiceReference voice)
     {
@@ -191,68 +190,38 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// The readiness gate over an already-taken role list and catalog: complete only when every
-    /// considered role holds an assignment from a provider that can run, which the catalog lists
-    /// as available, and that no two roles hold the same voice, with the fallback reservations
-    /// demanded exactly when the cast can need them. A cast containing any role on a provider
-    /// that declares a cast using it requires fallback voices demands both reserved offline
-    /// voices, because a failure in that cast has to fall back to one of them; a cast whose
-    /// providers declare no such requirement demands none, and the two fallback rows are then not
-    /// considered at all. Problems name exactly the deficient roles, one each, in cast order.
-    /// The checks run in this order: an unassigned role, then a conflict, then the role's
-    /// provider availability with the reason that provider declared, then catalog membership and
-    /// the record's own availability. A conflict outranks an availability problem, because either
-    /// way the role needs a new voice, and provider availability outranks the catalog, because a
-    /// voice whose provider cannot run is not ready even when the catalog still lists it. The two
-    /// fallback rows are left out of the duplicate check because both may share one reserved
-    /// voice by design. The catalog's age is never consulted: a role whose voice the catalog
-    /// still lists is ready whether that catalog arrived a minute or a month ago, and only a
-    /// voice the catalog no longer carries blocks. Distinctness is re-checked here independently
-    /// of the assignment guard, so a stored duplicate can never read as ready. Called with the
-    /// book gate held, over the very role list the snapshot returns.
+    /// role — all four static rows and every speaking role — holds an assignment from a provider
+    /// that can run, which the catalog lists as available. Distinctness is never a requirement:
+    /// automatic casting repeats a voice across characters once the eligible voices are exhausted,
+    /// so two roles may hold one voice and the cast is still ready. Both fallback rows are always
+    /// required, because every cast must be able to fall back. Problems name exactly the deficient
+    /// roles, one each, in cast order. The checks run in this order: an unassigned role, then the
+    /// role's provider availability with the reason that provider declared, then catalog membership
+    /// and the record's own availability. Provider availability outranks the catalog, because a
+    /// voice whose provider cannot run is not ready even when the catalog still lists it. The
+    /// catalog's age is never consulted: a role whose voice the catalog still lists is ready
+    /// whether that catalog arrived a minute or a month ago, and only a voice the catalog no
+    /// longer carries blocks. Called with the book gate held, over the very role list the snapshot
+    /// returns.
     /// </summary>
     private CastReadiness ReadinessCore(BookFacts facts, IReadOnlyList<CastRole> roles, TtsCatalogResult? catalog)
     {
-        bool fallbackRequired = roles.Any(role => !VoiceAssignability.IsFallbackRole(role)
-            && ProviderPolicy.RequiresFallbackVoices(
-                AssignmentOrNull(facts, role) is { } assignment
-                    ? _providers.Description(assignment.Voice.Provider)
-                    : null));
         var problemByRole = new Dictionary<string, CastRoleProblem>();
         var assigned = new List<(CastRole Role, VoiceReference Voice)>();
         foreach (CastRole role in roles)
         {
-            bool fallbackRow = VoiceAssignability.IsFallbackRole(role);
-            if (fallbackRow && !fallbackRequired)
-                continue;
             CastAssignment? assignment = AssignmentOrNull(facts, role);
             if (assignment is null)
             {
                 problemByRole[role.RoleKey] = new CastRoleProblem(
                     role, CastProblemKind.Unassigned,
-                    fallbackRow
+                    VoiceAssignability.IsFallbackRole(role)
                         ? $"{role.DisplayName} has no fallback voice chosen yet."
                         : $"{role.DisplayName} has no voice chosen yet.");
             }
             else
             {
                 assigned.Add((role, assignment.Voice));
-            }
-        }
-
-        // Both fallback rows may hold one reserved voice by design, so they stay out of the
-        // duplicate grouping; a voice they hold is still checked against the catalog below.
-        foreach (IGrouping<VoiceReference, (CastRole Role, VoiceReference Voice)> duplicate
-            in assigned
-                .Where(entry => !VoiceAssignability.IsFallbackRole(entry.Role))
-                .GroupBy(entry => entry.Voice)
-                .Where(group => group.Count() > 1))
-        {
-            foreach (CastRole role in duplicate.Select(entry => entry.Role))
-            {
-                string other = duplicate.First(entry => entry.Role.RoleKey != role.RoleKey).Role.DisplayName;
-                problemByRole[role.RoleKey] = new CastRoleProblem(
-                    role, CastProblemKind.Conflict,
-                    $"{duplicate.Key.VoiceId} is also the reserved voice of {other}.");
             }
         }
 

@@ -1,3 +1,4 @@
+using StoneText.App.Analysis;
 using StoneText.App.Edge;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
@@ -11,10 +12,13 @@ namespace StoneText.App.Tests.Casting;
 
 /// <summary>
 /// Automatic casting at the public BookWorkflow seam over the real fixture workers: the
-/// deterministic pass that fills only the characters without a manual voice. A voice any role
-/// already holds is never offered again, so a pass either takes an unused voice or blocks the
-/// role with a reason and its three remedies. Automatic choices never synthesize, never start a
-/// conversion, and never reserve against a later manual decision.
+/// deterministic pass that fills only the characters without a manual voice, and only once all
+/// four static roles hold a manual voice. Characters are allocated by a priority-ordered maximum
+/// matching over the unused eligible voices, and an unmatched character takes the least-used
+/// eligible voice, so a repeated voice begins only after the unused ones are exhausted. A static
+/// role's voice is reserved, a banned or multilingual voice is never chosen, and automatic
+/// choices never synthesize, never start a conversion, and never reserve against a later manual
+/// decision.
 /// </summary>
 [Collection("WorkerProcesses")]
 public sealed partial class AutomaticCastingTests
@@ -108,9 +112,6 @@ public sealed partial class AutomaticCastingTests
             .Select(entry => $"{entry.id}={entry.Item2?.VoiceId ?? "unassigned"}")
             .ToArray();
 
-    private static VoiceReference[] AssignmentsOf(BookWorkflow workflow, string[] characterIds) =>
-        characterIds.Select(id => workflow.ReadSnapshot().Cast.StateOf(Role(workflow, id))!.Assignment!.Voice).ToArray();
-
     private static CastAssignment[] AssignmentsOfRecords(BookWorkflow workflow, string[] characterIds) =>
         characterIds.Select(id => workflow.ReadSnapshot().Cast.StateOf(Role(workflow, id))?.Assignment!).ToArray();
 
@@ -143,6 +144,24 @@ public sealed partial class AutomaticCastingTests
             ProblemReason: null,
             Multilingual: multilingual);
 
+    private static AutomaticCasting.CastingPlan Plan(
+        BookWorkflow workflow,
+        IReadOnlyList<CastRole> candidates,
+        TtsCatalogResult catalog,
+        int round = 1,
+        IReadOnlySet<VoiceReference>? banned = null,
+        IReadOnlySet<VoiceReference>? reserved = null,
+        IReadOnlyDictionary<string, CastAssignment>? assignments = null) =>
+        AutomaticCasting.Plan(
+            workflow.ReadSnapshot().Analysis!,
+            candidates,
+            assignments ?? new Dictionary<string, CastAssignment>(),
+            catalog,
+            AllAccents,
+            round,
+            banned ?? new HashSet<VoiceReference>(),
+            reserved ?? new HashSet<VoiceReference>());
+
     private static ConfigDocument BannedDocument(string appDirectory, params VoiceReference[] banned) =>
         new(TestSettings.Config(appDirectory) with
         {
@@ -153,17 +172,20 @@ public sealed partial class AutomaticCastingTests
         }, appDirectory);
 
     /// <summary>
-    /// The offline cast with one female voice: no fallback voice is reserved because the offline
-    /// provider requires none, so the female pool holds exactly the voice a ban can remove.
+    /// The offline cast with dedicated fallback voices and one voice per speaking role: the female
+    /// pool holds exactly the voice a ban can remove.
     /// </summary>
     private static BookWorkflow OfflineWorkflow(string caseDirectory, ConfigDocument document)
     {
         var offline = ScriptedProviderDescriptions.OfflineCastingProvider(ScriptedProviderDescriptions.OfflineVoices(
+            (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+            (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male),
             ("narrator-voice", VoiceGender.Male),
             ("unknown-voice", VoiceGender.Male),
             ("abel-voice", VoiceGender.Male),
             ("baker-voice", VoiceGender.Female),
-            ("charlie-voice", VoiceGender.Male)));
+            ("charlie-voice", VoiceGender.Male),
+            ("spare-voice", VoiceGender.Male)));
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, DialogueEpub(caseDirectory), "booknlp_output_proximity",
             new TtsProviderRegistry(offline), () => document.BannedReferences);
@@ -171,28 +193,12 @@ public sealed partial class AutomaticCastingTests
         return workflow;
     }
 
-    [Fact]
-    public void A_multilingual_voice_is_never_chosen_even_when_it_is_the_only_gender_match()
+    private static void AssignOfflineFixedRows(BookWorkflow workflow)
     {
-        string caseDirectory = WorkPaths.NewCaseDirectory("autocast-multilingual-only");
-        BookWorkflow workflow = CastingWorkflow(caseDirectory);
-        var catalog = new TtsCatalogResult(
-            [CatalogRecord("edge", "en-US-OnlyFemaleMultilingualNeural", VoiceGender.Female, multilingual: true)],
-            "fixture-catalog",
-            DateTimeOffset.UnixEpoch);
-
-        AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
-            workflow.ReadSnapshot().Analysis!,
-            [Role(workflow, "2")],
-            new Dictionary<string, CastAssignment>(),
-            catalog,
-            AllAccents,
-            round: 1,
-            banned: new HashSet<VoiceReference>());
-
-        Assert.Empty(plan.Filled);
-        AutoCastBlock block = Assert.Single(plan.Blocked);
-        Assert.Contains("multilingual and banned voices", block.Reason, StringComparison.Ordinal);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), new VoiceReference("phonon", "narrator-voice"));
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), new VoiceReference("phonon", "unknown-voice"));
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
     }
 
     [Fact]
@@ -202,6 +208,7 @@ public sealed partial class AutomaticCastingTests
         var bannedVoice = new VoiceReference("phonon", "baker-voice");
         ConfigDocument document = BannedDocument(caseDirectory, bannedVoice);
         BookWorkflow workflow = OfflineWorkflow(caseDirectory, document);
+        AssignOfflineFixedRows(workflow);
 
         AutoCastResult result = workflow.Randomize(AllAccents);
 
@@ -210,37 +217,6 @@ public sealed partial class AutomaticCastingTests
             workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2")));
         Assert.Null(baker.Assignment);
         Assert.Contains("multilingual and banned voices", baker.Problem, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void A_banned_fallback_voice_is_not_reserved()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("autocast-banned-fallback");
-        BookWorkflow workflow = CastingWorkflow(caseDirectory);
-        CastRole[] rows = [.. workflow.ReadSnapshot().Cast.Roles.Where(VoiceAssignability.IsFallbackRole)];
-        var femaleFallback = new VoiceReference("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice);
-        var maleFallback = new VoiceReference("phonon", ScriptedProviderDescriptions.MaleFallbackVoice);
-        var catalog = new TtsCatalogResult(
-            [
-                CatalogRecord("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
-                CatalogRecord("phonon", ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male),
-            ],
-            "fixture-catalog",
-            DateTimeOffset.UnixEpoch);
-        var providers = new TtsProviderRegistry(ScriptedProviderDescriptions.OfflineCastingProvider(catalog));
-
-        AutomaticCasting.CastingPlan plan = AutomaticCasting.PlanFallbacks(
-            rows,
-            new Dictionary<string, CastAssignment>(),
-            catalog,
-            round: 1,
-            providers,
-            banned: new HashSet<VoiceReference> { femaleFallback });
-
-        Assert.DoesNotContain(plan.Filled, entry => entry.Voice == femaleFallback);
-        Assert.Contains(plan.Filled, entry => entry.Voice == maleFallback);
-        Assert.Contains(plan.Blocked, block =>
-            block.Reason.Contains("multilingual and banned voices", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -279,6 +255,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-ban-after-assignment");
         ConfigDocument document = BannedDocument(caseDirectory);
         BookWorkflow workflow = OfflineWorkflow(caseDirectory, document);
+        AssignOfflineFixedRows(workflow);
         workflow.Randomize(AllAccents);
         CastAssignment chosen = Assert.IsType<CastAssignment>(
             workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))?.Assignment);
@@ -321,10 +298,26 @@ public sealed partial class AutomaticCastingTests
     }
 
     [Fact]
-    public void One_randomize_pass_fills_every_role_without_a_manual_choice_and_opens_round_one()
+    public void Randomize_refuses_and_preview_is_null_while_a_static_role_holds_no_manual_voice()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("randomize-static-gate");
+        BookWorkflow workflow = CastingWorkflow(caseDirectory);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), NoGender);
+
+        ArgumentException refusal = Assert.Throws<ArgumentException>(() => workflow.Randomize(AllAccents));
+        Assert.Contains("Fallback female", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("Fallback male", refusal.Message, StringComparison.Ordinal);
+        Assert.Contains("Unknown speaker", refusal.Message, StringComparison.Ordinal);
+        Assert.Null(workflow.PreviewRandomize(AllAccents));
+        Assert.Equal(0, workflow.ReadSnapshot().Cast.Round);
+    }
+
+    [Fact]
+    public void One_randomize_pass_fills_every_character_and_leaves_the_static_rows_alone()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("randomize-whole-cast");
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
+        AssignFixedRows(workflow);
         Assert.Equal(0, workflow.ReadSnapshot().Cast.Round);
 
         AutoCastResult result = workflow.Randomize(AllAccents);
@@ -332,55 +325,35 @@ public sealed partial class AutomaticCastingTests
         CastSnapshot cast = workflow.ReadSnapshot().Cast;
         Assert.Equal(7, cast.Roles.Count);
         Assert.Equal(0, result.BlockedCount);
-        Assert.Equal(7, result.FilledCount);
+        Assert.Equal(3, result.FilledCount);
         Assert.Equal(1, cast.Round);
-        Assert.All(cast.RoleStates, state =>
+        Assert.All(cast.RoleStates.Where(state => state.Role.Kind == CastRoleKind.Character), state =>
         {
             Assert.NotNull(state.Assignment);
             Assert.Equal(VoiceProvenance.Automatic, state.Assignment!.Provenance);
         });
-        VoiceReference[] ordinary = OrdinaryVoices(workflow);
-        Assert.Equal(5, ordinary.Length);
-        Assert.Equal(ordinary.Length, ordinary.Distinct().Count());
+        Assert.Equal(new CastAssignment(NoGender, VoiceProvenance.Manual),
+            cast.StateOf(FixedRole(workflow, CastRoleKind.Narrator))?.Assignment);
+        Assert.Equal(new CastAssignment(Katja, VoiceProvenance.Manual),
+            cast.StateOf(FixedRole(workflow, CastRoleKind.UnknownSpeaker))?.Assignment);
         Assert.Equal(FemaleFallback, cast.StateOf(FixedRole(workflow, CastRoleKind.FallbackFemale))?.Assignment?.Voice);
         Assert.Equal(MaleFallback, cast.StateOf(FixedRole(workflow, CastRoleKind.FallbackMale))?.Assignment?.Voice);
     }
 
     [Fact]
-    public void Fallback_rows_join_only_when_a_participating_provider_requires_fallback_voices()
+    public void Characters_take_distinct_unused_voices_before_any_voice_repeats()
     {
-        string edgeDirectory = WorkPaths.NewCaseDirectory("randomize-fallback-required");
-        BookWorkflow edge = CastingWorkflow(edgeDirectory);
+        string caseDirectory = WorkPaths.NewCaseDirectory("randomize-distinct");
+        BookWorkflow workflow = CastingWorkflow(caseDirectory);
+        AssignFixedRows(workflow);
 
-        edge.Randomize(AllAccents);
+        AutoCastResult result = workflow.Randomize(AllAccents);
 
-        CastSnapshot edgeCast = edge.ReadSnapshot().Cast;
-        Assert.Equal(new CastAssignment(FemaleFallback, VoiceProvenance.Automatic),
-            edgeCast.StateOf(FixedRole(edge, CastRoleKind.FallbackFemale))?.Assignment);
-        Assert.Equal(new CastAssignment(MaleFallback, VoiceProvenance.Automatic),
-            edgeCast.StateOf(FixedRole(edge, CastRoleKind.FallbackMale))?.Assignment);
-        Assert.True(edgeCast.Readiness.Complete, Describe(edge));
-
-        string offlineDirectory = WorkPaths.NewCaseDirectory("randomize-fallback-unneeded");
-        var offline = ScriptedProviderDescriptions.OfflineCastingProvider(ScriptedProviderDescriptions.OfflineVoices(
-            (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
-            (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male),
-            ("narrator-voice", VoiceGender.Male),
-            ("unknown-voice", VoiceGender.Male),
-            ("abel-voice", VoiceGender.Male),
-            ("baker-voice", VoiceGender.Female),
-            ("charlie-voice", VoiceGender.Male)));
-        BookWorkflow workflow = AnalyzedWorkflow(
-            offlineDirectory, DialogueEpub(offlineDirectory), "booknlp_output_proximity",
-            new TtsProviderRegistry(offline));
-        workflow.RefreshCatalog(CancellationToken.None);
-
-        workflow.Randomize(AllAccents);
-
-        CastSnapshot cast = workflow.ReadSnapshot().Cast;
-        Assert.Null(cast.StateOf(FixedRole(workflow, CastRoleKind.FallbackFemale))?.Assignment);
-        Assert.Null(cast.StateOf(FixedRole(workflow, CastRoleKind.FallbackMale))?.Assignment);
-        Assert.True(cast.Readiness.Complete, Describe(workflow));
+        Assert.Equal(3, result.FilledCount);
+        VoiceReference[] chosen = AssignmentsOfRecords(workflow, ["1", "2", "3"]).Select(a => a.Voice).ToArray();
+        Assert.Equal(chosen.Length, chosen.Distinct().Count());
+        Assert.DoesNotContain(chosen, voice =>
+            voice == FemaleFallback || voice == MaleFallback || voice == NoGender || voice == Katja);
     }
 
     [Fact]
@@ -408,10 +381,27 @@ public sealed partial class AutomaticCastingTests
     }
 
     [Fact]
+    public void A_pass_that_changes_nothing_opens_no_round()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("randomize-no-change");
+        BookWorkflow workflow = CastingWorkflow(caseDirectory);
+        AssignFixedRows(workflow);
+        workflow.AssignVoice(Role(workflow, "1"), Aria);
+        workflow.AssignVoice(Role(workflow, "2"), Ryan);
+        workflow.AssignVoice(Role(workflow, "3"), Natasha);
+
+        AutoCastResult result = workflow.Randomize(AllAccents);
+
+        Assert.Equal(0, result.FilledCount);
+        Assert.Equal(0, workflow.ReadSnapshot().Cast.Round);
+    }
+
+    [Fact]
     public void A_second_press_opens_a_new_round_that_genuinely_recasts()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("randomize-new-round");
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
+        AssignFixedRows(workflow);
 
         workflow.Randomize(AllAccents);
         string[] first = CastVector(workflow);
@@ -426,6 +416,7 @@ public sealed partial class AutomaticCastingTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("randomize-same-round");
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
+        AssignFixedRows(workflow);
 
         RandomizeOffer first = workflow.PreviewRandomize(AllAccents)!;
         RandomizeOffer second = workflow.PreviewRandomize(AllAccents)!;
@@ -436,16 +427,17 @@ public sealed partial class AutomaticCastingTests
         Assert.Equal(0, workflow.ReadSnapshot().Cast.Round);
 
         BookSnapshot book = workflow.ReadSnapshot();
-        IReadOnlyList<CastRole> candidates = [.. book.Cast.Roles.Where(role => !VoiceAssignability.IsFallbackRole(role))];
-        var assignments = new Dictionary<string, CastAssignment>();
+        IReadOnlyList<CastRole> candidates = [.. book.Cast.Roles.Where(role => role.Kind == CastRoleKind.Character)];
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
-            book.Analysis!, candidates, assignments, book.Cast.Catalog, AllAccents, round: 4,
-            banned: new HashSet<VoiceReference>());
+            book.Analysis!, candidates, new Dictionary<string, CastAssignment>(), book.Cast.Catalog, AllAccents,
+            round: 4, banned: new HashSet<VoiceReference>(),
+            reserved: new HashSet<VoiceReference> { NoGender, Katja, FemaleFallback, MaleFallback });
         AutomaticCasting.CastingPlan again = AutomaticCasting.Plan(
-            book.Analysis!, candidates, assignments, book.Cast.Catalog, AllAccents, round: 4,
-            banned: new HashSet<VoiceReference>());
+            book.Analysis!, candidates, new Dictionary<string, CastAssignment>(), book.Cast.Catalog, AllAccents,
+            round: 4, banned: new HashSet<VoiceReference>(),
+            reserved: new HashSet<VoiceReference> { NoGender, Katja, FemaleFallback, MaleFallback });
 
         Assert.Equal(PlanVoices(plan), PlanVoices(again));
-        Assert.Equal(5, plan.Filled.Count);
+        Assert.Equal(3, plan.Filled.Count);
     }
 }
