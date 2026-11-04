@@ -67,7 +67,7 @@ public sealed class LiveRegionTests
         workflow.Import(EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
             .Build(Path.GetDirectoryName(dataRoot)!, "live-region.epub"));
-        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         workflow.RefreshCatalog(CancellationToken.None);
         casting.RefreshRoles();
         return (casting, workflow);

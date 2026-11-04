@@ -41,7 +41,7 @@ public sealed class CastingSeamTests
     }
 
     private static CastingViewModel NewCasting(BookWorkflow workflow, TtsProviderRegistry providers) =>
-        new(workflow, providers, MarshalInline, new ScriptedPreviewPlayer());
+        new(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
     private static void MarshalInline(Action action) => action();
 

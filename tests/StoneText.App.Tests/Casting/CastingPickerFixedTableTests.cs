@@ -41,7 +41,7 @@ public sealed class CastingPickerFixedTableTests
         ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
 
     private static CastingViewModel NewScreen(BookWorkflow workflow) =>
-        new(workflow, CastingRegistry(), MarshalInline, new ScriptedPreviewPlayer());
+        new(workflow, CastingRegistry(), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
     private static BookWorkflow NewWorkflow(string name) =>
         AnalyzedWorkflow(WorkPaths.NewCaseDirectory(name), CastingRegistry());
@@ -202,7 +202,7 @@ public sealed class CastingPickerFixedTableTests
             dataRoot,
             () => Guid.NewGuid().ToString("D"),
             providers);
-        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await casting.RefreshAsync();
         casting.StopWarmup();
 

@@ -42,7 +42,7 @@ public sealed class AccessibleNameTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory(name);
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, EdgeRegistry());
-        var casting = new CastingViewModel(workflow, EdgeRegistry(), MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, EdgeRegistry(), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         return (workflow, casting);
     }
 

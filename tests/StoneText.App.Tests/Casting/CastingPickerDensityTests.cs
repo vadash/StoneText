@@ -45,7 +45,7 @@ public sealed class CastingPickerDensityTests
 
     private static CastingViewModel NewCasting(
         BookWorkflow workflow, TtsProviderRegistry providers, IPreviewPlayer player) =>
-        new(workflow, providers, action => action(), player);
+        new(workflow, providers, action => action(), player, TestSettings.Document(workflow.DataRoot));
 
     private static CastingRowViewModel Row(CastingViewModel casting, string voiceId) =>
         casting.Rows.Single(row => row.VoiceId == voiceId);

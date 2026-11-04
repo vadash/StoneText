@@ -37,10 +37,10 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// The picker's name filter, bound TwoWay to the filter box. It matches case-insensitively on
-    /// the voice's display name or its accent label, trimmed, and an empty filter matches every
-    /// voice. It narrows the offer alone, so a held or current voice it excludes leaves the table
-    /// while the assignment stands and the title names it. It persists until the user clears it,
-    /// so a new import never rewrites it.
+    /// the voice's display name, its accent label, or its voice note, trimmed, and an empty filter
+    /// matches every voice. It narrows the offer alone, so a held or current voice it excludes
+    /// leaves the table while the assignment stands and the title names it. It persists until the
+    /// user clears it, so a new import never rewrites it.
     /// </summary>
     public string NameFilter
     {
@@ -330,11 +330,32 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     private void SyncFromSnapshot(CastSnapshot snapshot)
     {
-        // The analysis lands on a background task: without an explicit requery the randomize
-        // command's CanExecute (offer gate) can read a stale answer on the next UIA click.
-        CommandManager.InvalidateRequerySuggested();
         lock (_stateGate)
             SyncFromSnapshotCore(snapshot);
+    }
+
+    /// <summary>
+    /// Restates the cached next-round offer with its count and blocked lines, and requeries the
+    /// press. The plan is a workflow read, so a ban reaches it without rebuilding the picker or
+    /// touching an assignment. The analysis lands on a background task, so the explicit requery
+    /// keeps the command's CanExecute from reading a stale offer on the next UIA click.
+    /// </summary>
+    private void RefreshRandomizeOffer()
+    {
+        RandomizeOffer? offer = _workflow.PreviewRandomize(AccentSelection);
+        _randomizeOffer = offer;
+        RandomizeCountText = offer is null
+            ? ""
+            : offer.Changes
+                ? $"Randomize will fill {offer.Plan.FilledCount} {(offer.Plan.FilledCount == 1 ? "role" : "roles")}."
+                : "Randomize would change nothing.";
+        RandomizeBlockedText = offer is null
+            ? ""
+            : string.Join(
+                Environment.NewLine,
+                offer.Plan.Blocked.Select(block =>
+                    $"{block.Role.DisplayName}: {block.Reason} Remedies: {string.Join(" ", block.Remedies)}"));
+        CommandManager.InvalidateRequerySuggested();
     }
 
     /// <summary>
@@ -355,19 +376,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         ReadinessText = readiness.Complete
             ? "The cast is ready."
             : "Not ready: " + string.Join(", ", readiness.Problems.Select(problem => problem.Role.DisplayName));
-        RandomizeOffer? offer = _workflow.PreviewRandomize(AccentSelection);
-        _randomizeOffer = offer;
-        RandomizeCountText = offer is null
-            ? ""
-            : offer.Changes
-                ? $"Randomize will fill {offer.Plan.FilledCount} {(offer.Plan.FilledCount == 1 ? "role" : "roles")}."
-                : "Randomize would change nothing.";
-        RandomizeBlockedText = offer is null
-            ? ""
-            : string.Join(
-                Environment.NewLine,
-                offer.Plan.Blocked.Select(block =>
-                    $"{block.Role.DisplayName}: {block.Reason} Remedies: {string.Join(" ", block.Remedies)}"));
+        RefreshRandomizeOffer();
         CastRole? activeRole = _selectedRoleRow?.Role;
         CastAssignment? activeAssignment = activeRole is null
             ? null

@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using StoneText.App.Analysis;
+using StoneText.App.Bootstrap;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
 
@@ -126,14 +127,15 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// Whether the row survives the name filter: the trimmed filter is empty, or it appears,
-    /// case-insensitively, in the display name or the accent label.
+    /// case-insensitively, in the display name, the accent label, or the voice note.
     /// </summary>
     private bool NameMatches(CastingRowViewModel row)
     {
         string filter = NameFilter.Trim();
         return filter.Length == 0
             || row.DisplayName.Contains(filter, StringComparison.OrdinalIgnoreCase)
-            || row.AccentLabel.Contains(filter, StringComparison.OrdinalIgnoreCase);
+            || row.AccentLabel.Contains(filter, StringComparison.OrdinalIgnoreCase)
+            || row.NoteText.Contains(filter, StringComparison.OrdinalIgnoreCase);
     }
 
     /// <summary>The provider's column, or null when the registry has no column for its id.</summary>
@@ -160,6 +162,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             record.Gender == VoiceGender.Unknown
                 ? UnknownGenderProblem(record.ProblemReason)
                 : record.ProblemReason,
+            record.Multilingual,
+            _document.IsBanned(record.Reference),
+            _document.NoteFor(record.Reference),
+            toggleBan: () => ToggleBan(row),
+            saveNote: note => SaveNote(row, note),
             play: () => _ = TogglePreviewAsync(row),
             canPlay: () => row.IsPlaying || (row.IsAvailable && !_audition.IsPreparing(row.Reference)),
             select: () => AssignToActiveRole(row),
@@ -169,6 +176,50 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         if (_previewFailures.TryGetValue(record.Reference, out string? failure))
             row.MarkPreviewFailed(failure);
         return row;
+    }
+
+    /// <summary>
+    /// Writes the opposite of the row's ban to the document, then restates the row and the next
+    /// round's offer. A ban moves no assignment, changes no readiness, and starts no recast, so
+    /// only the cached offer and the row change; the picker is not rebuilt. A refused write keeps
+    /// the row and reports through the screen's one failure line.
+    /// </summary>
+    private void ToggleBan(CastingRowViewModel row)
+    {
+        bool banned = !row.IsBanned;
+        try
+        {
+            _document.SetBanned(row.Reference, banned);
+        }
+        catch (BootstrapFailedException failure)
+        {
+            ReportFailure(failure.Message);
+            return;
+        }
+        row.SetBanned(banned);
+        RefreshRandomizeOffer();
+    }
+
+    /// <summary>
+    /// Writes the row's trimmed note to the document and restates the row. The name filter reads
+    /// the note, so a non-empty filter rebuilds the picker: a new note can join the offer and a
+    /// cleared one can leave it. A refused write keeps the row and the editor, and reports.
+    /// </summary>
+    private bool SaveNote(CastingRowViewModel row, string note)
+    {
+        try
+        {
+            _document.SetNote(row.Reference, note);
+        }
+        catch (BootstrapFailedException failure)
+        {
+            ReportFailure(failure.Message);
+            return false;
+        }
+        row.SetNote(note);
+        if (NameFilter.Trim().Length > 0)
+            RebuildPickerColumns();
+        return true;
     }
 
     private static string UnknownGenderProblem(string? reason) =>

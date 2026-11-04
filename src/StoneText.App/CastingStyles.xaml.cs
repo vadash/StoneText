@@ -21,10 +21,17 @@ public partial class CastingStyles : ResourceDictionary
     /// Keyboard operation of one picker column: the arrows move focus between its rows, Enter takes
     /// the focused row's voice, and Space starts or stops its preview. The event previews at the
     /// column because the focused control is a Button, which would act on Enter and Space first;
-    /// the column owns those keys for every row.
+    /// the column owns those keys for the name control. The note editor and the row's other
+    /// controls own Enter and Space themselves, because a hold must start on the hold control and
+    /// Space must type in the note box.
     /// </summary>
     private void OnPickerColumnPreviewKeyDown(object sender, KeyEventArgs e)
     {
+        // The note editor owns every key it uses: Space types a space, Enter saves, and the
+        // arrows move the caret. The column must not turn them into a preview, a take, or a
+        // focus move while the box holds focus.
+        if (Keyboard.FocusedElement is TextBox)
+            return;
         if (sender is not ItemsControl column || FindRow(e.OriginalSource as DependencyObject, column) is not { } row)
         {
             return;
@@ -37,16 +44,25 @@ public partial class CastingStyles : ResourceDictionary
                 MoveRowFocus(column, row, e.Key == Key.Up ? -1 : 1);
                 e.Handled = true;
                 break;
-            case Key.Enter:
+            case Key.Enter when !FocusedControlActsOnItsOwn():
                 ExecuteIfAllowed(row.SelectCommand);
                 e.Handled = true;
                 break;
-            case Key.Space:
+            case Key.Space when !FocusedControlActsOnItsOwn():
                 ExecuteIfAllowed(row.PlayCommand);
                 e.Handled = true;
                 break;
         }
     }
+
+    /// <summary>
+    /// True when the focused control handles Enter and Space itself: the hold control, the Play
+    /// button, and the note button. Only the row's name control leaves those keys to the column,
+    /// which is how Space previews from the name.
+    /// </summary>
+    private static bool FocusedControlActsOnItsOwn() =>
+        Keyboard.FocusedElement is Button button
+        && AutomationProperties.GetAutomationId(button) != SelectAutomationId;
 
     /// <summary>
     /// Moves focus to the select control of the nearest row the keyboard can reach in the arrow's
@@ -76,6 +92,47 @@ public partial class CastingStyles : ResourceDictionary
             button.BringIntoView();
             return;
         }
+    }
+
+    /// <summary>
+    /// Focuses the one inline note editor when it appears, with its text selected, so a keyboard
+    /// user reaches it without a second click. Visibility, not Loaded, is the trigger because the
+    /// box lives in the row from the start and only toggles.
+    /// </summary>
+    private void OnNoteEditorIsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (sender is not TextBox box || e.NewValue is not true)
+            return;
+        box.Focus();
+        box.SelectAll();
+    }
+
+    /// <summary>Enter saves the note and Esc cancels it; both close the editor.</summary>
+    private void OnNoteEditorPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not TextBox box || box.DataContext is not CastingRowViewModel row)
+            return;
+        if (e.Key == Key.Enter)
+        {
+            ExecuteIfAllowed(row.CommitNoteCommand);
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            ExecuteIfAllowed(row.CancelNoteCommand);
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>
+    /// Lost focus saves, so moving to another control never loses the edit. A commit that already
+    /// closed the editor leaves nothing to do, and the row's own guard stops a re-entrant commit
+    /// while a save rebuilds the picker.
+    /// </summary>
+    private void OnNoteEditorLostFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox box && box.DataContext is CastingRowViewModel row && row.IsEditingNote)
+            ExecuteIfAllowed(row.CommitNoteCommand);
     }
 
     /// <summary>

@@ -54,7 +54,8 @@ public sealed class SettingsScreenTests
             TtsProviderRegistry.Empty,
             MarshalInline,
             settings: Settings(directory),
-            player: new ScriptedPreviewPlayer());
+            player: new ScriptedPreviewPlayer(),
+            document: TestSettings.Document(directory));
 
         model.ShowSettingsCommand.Execute(null);
 
@@ -179,7 +180,8 @@ public sealed class SettingsScreenTests
             TtsProviderRegistry.Empty,
             MarshalInline,
             settings: settings,
-            player: new ScriptedPreviewPlayer());
+            player: new ScriptedPreviewPlayer(),
+            document: TestSettings.Document(directory));
         settings.EdgeSockets = "5";
 
         using (new FileStream(ConfigPath(directory), FileMode.Open, FileAccess.Read, FileShare.None))
@@ -371,7 +373,8 @@ public sealed class SettingsScreenTests
             TtsProviderRegistry.Empty,
             MarshalInline,
             settings: settings,
-            player: new ScriptedPreviewPlayer());
+            player: new ScriptedPreviewPlayer(),
+            document: TestSettings.Document(directory));
 
         settings.ImportConfigCommand.Execute(null);
 

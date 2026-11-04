@@ -50,6 +50,7 @@ public partial class MainWindow : Window
             new WaveOutPreviewPlayer(
                 () => new BundledPreviewAudioDecoder(folder.ResolveFfmpeg()),
                 () => new WinmmWaveOutDevice()),
+            document,
             _theme == AppTheme.Dark,
             ApplyTheme);
         _model.PickEpubPath = PickEpubPath;

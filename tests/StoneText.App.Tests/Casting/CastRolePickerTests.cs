@@ -62,7 +62,7 @@ public sealed partial class CastRolePickerTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-role-rows");
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         Assert.Equal(
             [
@@ -102,7 +102,7 @@ public sealed partial class CastRolePickerTests
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-accent-filter");
         var providers = new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, providers);
-        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, providers, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
@@ -144,7 +144,7 @@ public sealed partial class CastRolePickerTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-unknown-gender");
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
@@ -168,7 +168,7 @@ public sealed partial class CastRolePickerTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-held");
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
@@ -208,7 +208,7 @@ public sealed partial class CastRolePickerTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-readiness");
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
@@ -252,7 +252,7 @@ public sealed partial class CastRolePickerTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-narrow-filter");
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
@@ -283,7 +283,7 @@ public sealed partial class CastRolePickerTests
             new EdgeProvider(EdgeFixtureSupport.Options("catalog-outage")));
         BookWorkflow workflow = AnalyzedWorkflow(
             caseDirectory, new TtsProviderRegistry(scripted, ScriptedProviderDescriptions.OfflineCastingProvider()));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(scripted, ScriptedProviderDescriptions.OfflineCastingProvider()), MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(scripted, ScriptedProviderDescriptions.OfflineCastingProvider()), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
@@ -313,7 +313,7 @@ public sealed partial class CastRolePickerTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-preference");
         BookWorkflow workflow = AnalyzedWorkflow(caseDirectory, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();
@@ -370,7 +370,7 @@ public sealed partial class CastRolePickerTests
             dataRoot,
             () => Guid.NewGuid().ToString("D"),
             new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))));
-        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, new TtsProviderRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"))), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
         casting.StopWarmup();

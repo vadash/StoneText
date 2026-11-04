@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Windows.Input;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
 
@@ -6,12 +7,14 @@ namespace StoneText.App.ViewModels;
 
 /// <summary>
 /// One voice row of the picker: the normalized catalog voice with its accent, availability with
-/// a problem reason, the session's failed-preview mark, and the one mark the selected role gives
-/// it. Availability is a catalog display fact about whether the voice still exists. Whether the
-/// voice may go to the active role is not the row's decision: <see cref="Mark"/> and
-/// <see cref="RefusalReason"/> carry the shared assignability answer, so a row cannot look
-/// assignable and then revert after the click. The row carries no casting policy; it mirrors one
-/// cast snapshot and restates its mark when the selected role changes.
+/// a problem reason, the session's failed-preview mark, the provider's multilingual mark, the
+/// user's ban and note, and the one mark the selected role gives it. Availability is a catalog
+/// display fact about whether the voice still exists. Whether the voice may go to the active role
+/// is not the row's decision: <see cref="Mark"/> and <see cref="RefusalReason"/> carry the shared
+/// assignability answer, so a row cannot look assignable and then revert after the click. The row
+/// carries no casting policy; it mirrors one cast snapshot and restates its mark when the selected
+/// role changes. A ban and a note are configuration, not casting: they change what the row shows
+/// and what the picker's name filter matches, and they never move an assignment.
 /// </summary>
 internal sealed class CastingRowViewModel(
     VoiceReference reference,
@@ -20,6 +23,11 @@ internal sealed class CastingRowViewModel(
     VoiceAccent accent,
     bool isAvailable,
     string? problemReason,
+    bool isMultilingual,
+    bool isBanned,
+    string? note,
+    Action toggleBan,
+    Func<string, bool> saveNote,
     Action play,
     Func<bool> canPlay,
     Action select,
@@ -33,6 +41,11 @@ internal sealed class CastingRowViewModel(
     private bool _isPreparing;
     private bool _isPlaying;
     private string? _previewFailureReason;
+    private bool _isBanned = isBanned;
+    private string _noteText = note ?? "";
+    private string _noteDraft = note ?? "";
+    private bool _isEditingNote;
+    private bool _committingNote;
 
     /// <summary>The provider-qualified identity; display names and labels are never identity.</summary>
     public VoiceReference Reference { get; } = reference;
@@ -53,6 +66,78 @@ internal sealed class CastingRowViewModel(
         VoiceAccent.Uk => "UK accent",
         _ => "unknown accent",
     };
+
+    /// <summary>
+    /// The provider's multilingual mark. Automatic casting never chooses the voice, while a manual
+    /// choice still may, so the mark is a display fact and never a refusal.
+    /// </summary>
+    public bool IsMultilingual { get; } = isMultilingual;
+
+    /// <summary>
+    /// True while the user bans this voice from automatic casting. The voice stays offered and
+    /// stays hand-assignable; only the next automatic casting pass skips it.
+    /// </summary>
+    public bool IsBanned => _isBanned;
+
+    /// <summary>The muted exclusion tag beside the accent: the ban, the multilingual mark, or both.</summary>
+    public string ExclusionTag => (_isBanned, IsMultilingual) switch
+    {
+        (true, true) => "banned · multilingual",
+        (true, false) => "banned",
+        (false, true) => "multilingual",
+        _ => "",
+    };
+
+    public bool HasExclusionTag => ExclusionTag.Length > 0;
+
+    /// <summary>The note's one line under the row, empty when the voice has none.</summary>
+    public string NoteText => _noteText;
+
+    public bool HasNote => _noteText.Length > 0;
+
+    /// <summary>The inline editor's text while it is open.</summary>
+    public string NoteDraft
+    {
+        get => _noteDraft;
+        set
+        {
+            string text = value ?? "";
+            if (_noteDraft == text) return;
+            _noteDraft = text;
+            RaiseChanged(nameof(NoteDraft));
+        }
+    }
+
+    /// <summary>True while the one inline note editor is open under this row.</summary>
+    public bool IsEditingNote
+    {
+        get => _isEditingNote;
+        private set
+        {
+            if (_isEditingNote == value) return;
+            _isEditingNote = value;
+            RaiseChanged(nameof(IsEditingNote));
+        }
+    }
+
+    /// <summary>The Ban control's own label, which the row context menu also reads.</summary>
+    public string BanActionText => _isBanned ? "Allow" : "Ban";
+
+    /// <summary>The compact Ban control's glyph: a ban mark, or the release mark once banned.</summary>
+    public string BanGlyph => _isBanned ? "\u21BA" : "\u2298";
+
+    /// <summary>The Ban control's spoken name, which states the action and the voice it acts on.</summary>
+    public string BanAccessibleName => _isBanned
+        ? $"Allow {DisplayName} for automatic casting"
+        : $"Ban {DisplayName} from automatic casting";
+
+    /// <summary>The Ban control's hold instruction, stated once as its tooltip and help text.</summary>
+    public string BanHelpText => _isBanned
+        ? "Hold for one second to allow this voice in automatic casting."
+        : "Hold for one second to ban this voice from automatic casting.";
+
+    /// <summary>The note control's label and spoken name, which follows whether a note exists.</summary>
+    public string NoteActionText => HasNote ? "Edit note" : "Add note";
 
     /// <summary>Stable per-row UIA identity, so automation and assistive tools address one row exactly.</summary>
     public string RowAutomationId => $"CastingRow:{VoiceId}";
@@ -109,6 +194,39 @@ internal sealed class CastingRowViewModel(
         RaiseChanged(nameof(HolderText));
         RaiseChanged(nameof(MarkReason));
         RaiseChanged(nameof(DetailText));
+        RefreshAccessibleName();
+    }
+
+    /// <summary>
+    /// Restates the row's ban after the document wrote it. The row's own command only calls this
+    /// through the screen, so a refused write leaves the row on its previous state.
+    /// </summary>
+    public void SetBanned(bool banned)
+    {
+        if (_isBanned == banned) return;
+        _isBanned = banned;
+        RaiseChanged(nameof(IsBanned));
+        RaiseChanged(nameof(ExclusionTag));
+        RaiseChanged(nameof(HasExclusionTag));
+        RaiseChanged(nameof(BanActionText));
+        RaiseChanged(nameof(BanGlyph));
+        RaiseChanged(nameof(BanAccessibleName));
+        RaiseChanged(nameof(BanHelpText));
+        RefreshAccessibleName();
+    }
+
+    /// <summary>
+    /// Restates the row's note after the document wrote it, and its exclusion tag when the record
+    /// now exists or was removed.
+    /// </summary>
+    public void SetNote(string? note)
+    {
+        string text = note ?? "";
+        if (_noteText == text) return;
+        _noteText = text;
+        RaiseChanged(nameof(NoteText));
+        RaiseChanged(nameof(HasNote));
+        RaiseChanged(nameof(NoteActionText));
         RefreshAccessibleName();
     }
 
@@ -189,14 +307,18 @@ internal sealed class CastingRowViewModel(
 
     /// <summary>
     /// The row's one spoken name: the voice and its accent, who holds it, whether it is the
-    /// active role's choice, and why it cannot be taken. Assistive technology reads the state
-    /// that the strike-through and the bold choice mark only draw.
+    /// active role's choice, why it cannot be taken, its exclusion state, and its note. Assistive
+    /// technology reads the state that the strike-through, the tag, and the note line only draw.
     /// </summary>
     public string AccessibleName => _accessibleName ??= BuildAccessibleName();
 
     private string BuildAccessibleName()
     {
         List<string> parts = [DisplayName, AccentLabel];
+        if (IsBanned)
+            parts.Add("banned from automatic casting");
+        if (IsMultilingual)
+            parts.Add("multilingual");
         if (MarkKind == VoiceMarkKind.Held && HolderText.Length > 0)
             parts.Add($"held by {HolderText}");
         if (IsCurrentChoice)
@@ -207,6 +329,8 @@ internal sealed class CastingRowViewModel(
             parts.Add(ProblemText);
         if (PreviewFailureText.Length > 0)
             parts.Add(PreviewFailureText);
+        if (HasNote)
+            parts.Add($"note: {NoteText}");
         return string.Join(", ", parts);
     }
 
@@ -290,10 +414,58 @@ internal sealed class CastingRowViewModel(
     /// <summary>The play control's spoken name: its current label with the voice it acts on.</summary>
     public string PlayAccessibleName => $"{PlayLabel} {DisplayName}";
 
-    public System.Windows.Input.ICommand PlayCommand { get; } = new RelayCommand(() => play(), canPlay);
+    public ICommand PlayCommand { get; } = new RelayCommand(() => play(), canPlay);
 
     /// <summary>Takes this voice for the assignment target, which moves it from any ordinary holder.</summary>
-    public System.Windows.Input.ICommand SelectCommand { get; } = new RelayCommand(() => select(), canSelect);
+    public ICommand SelectCommand { get; } = new RelayCommand(() => select(), canSelect);
+
+    /// <summary>Toggles the ban through the document; the screen reports a refused write.</summary>
+    public ICommand BanCommand { get; } = new RelayCommand(() => toggleBan());
+
+    /// <summary>Opens the one inline note editor seeded with the saved note.</summary>
+    public ICommand BeginNoteCommand => _beginNote ??= new RelayCommand(BeginNote);
+
+    /// <summary>Saves the editor's trimmed text; an empty text clears the note.</summary>
+    public ICommand CommitNoteCommand => _commitNote ??= new RelayCommand(CommitNote);
+
+    /// <summary>Closes the editor and drops the draft.</summary>
+    public ICommand CancelNoteCommand => _cancelNote ??= new RelayCommand(CancelNote);
+
+    private ICommand? _beginNote;
+    private ICommand? _commitNote;
+    private ICommand? _cancelNote;
+
+    private void BeginNote()
+    {
+        NoteDraft = _noteText;
+        IsEditingNote = true;
+    }
+
+    private void CommitNote()
+    {
+        if (_committingNote || !IsEditingNote)
+            return;
+        _committingNote = true;
+        try
+        {
+            string draft = NoteDraft.Trim();
+            if (!saveNote(draft))
+                return;
+            SetNote(draft);
+            NoteDraft = draft;
+            IsEditingNote = false;
+        }
+        finally
+        {
+            _committingNote = false;
+        }
+    }
+
+    private void CancelNote()
+    {
+        NoteDraft = _noteText;
+        IsEditingNote = false;
+    }
 
     private void RaiseChanged(string name) =>
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));

@@ -3,6 +3,8 @@ using System.ComponentModel;
 using System.Windows.Input;
 using System.Windows.Threading;
 using StoneText.App.Analysis;
+using StoneText.App.Bootstrap;
+using StoneText.App.Persistence;
 using StoneText.App.Previews;
 using StoneText.App.Speech;
 using StoneText.App.Workspace;
@@ -62,6 +64,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     private readonly BookWorkflow _workflow;
     private readonly TtsProviderRegistry _providers;
+    private readonly ConfigDocument _document;
     private readonly PreviewAudition _audition;
     private readonly Action<Action> _marshal;
     private readonly Dispatcher _dispatcher;
@@ -95,10 +98,12 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         BookWorkflow workflow,
         TtsProviderRegistry providers,
         Action<Action> marshal,
-        IPreviewPlayer player)
+        IPreviewPlayer player,
+        ConfigDocument document)
     {
         _workflow = workflow;
         _providers = providers;
+        _document = document;
         _marshal = marshal;
         _dispatcher = Dispatcher.CurrentDispatcher;
         _store = new PreviewStore(new PreviewCache(workflow.DataRoot), providers, PreviewSentence);

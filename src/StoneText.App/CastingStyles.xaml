@@ -1,6 +1,7 @@
 <ResourceDictionary x:Class="StoneText.App.CastingStyles"
                     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:controls="clr-namespace:StoneText.App.Controls">
     <!-- Shared by the casting screen: the picker lives here once, so its automation ids are
          emitted from inside the template rather than duplicated per window. -->
     <BooleanToVisibilityConverter x:Key="BoolToVisibility" />
@@ -153,7 +154,8 @@
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="Button">
-                    <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                    <Border Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}"
+                            ClipToBounds="True">
                         <Border x:Name="VoiceRowSelectFocusRing" BorderThickness="1" BorderBrush="Transparent">
                             <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
                                               VerticalAlignment="{TemplateBinding VerticalContentAlignment}" />
@@ -174,13 +176,66 @@
         </Setter>
     </Style>
 
+    <!-- The hold control behind Ban and Allow: a compact chromeless button whose neutral
+         accent-line fill grows with the press, so the one-second commitment is visible without a
+         failure hue. The fill scales from the left edge and the content stays centred above it.
+         Focus is the same accent-line ring the other row controls draw. -->
+    <Style x:Key="HoldButtonStyle" TargetType="controls:HoldButton">
+        <Setter Property="Background" Value="Transparent" />
+        <Setter Property="BorderBrush" Value="{DynamicResource ThemeControlBorderBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="Foreground" Value="{DynamicResource ThemeTextBrush}" />
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Padding" Value="4,0" />
+        <Setter Property="MinHeight" Value="0" />
+        <Setter Property="MinWidth" Value="0" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="controls:HoldButton">
+                    <Border x:Name="HoldChrome" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}"
+                            BorderThickness="{TemplateBinding BorderThickness}"
+                            CornerRadius="4" ClipToBounds="True">
+                        <Grid>
+                            <Border x:Name="HoldFill" Background="{DynamicResource ThemeAccentLineBrush}"
+                                    Opacity="0.4" HorizontalAlignment="Stretch"
+                                    RenderTransformOrigin="0,0.5">
+                                <Border.RenderTransform>
+                                    <ScaleTransform ScaleX="{Binding HoldProgress, RelativeSource={RelativeSource TemplatedParent}}" />
+                                </Border.RenderTransform>
+                            </Border>
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Grid>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter TargetName="HoldChrome" Property="BorderBrush"
+                                    Value="{DynamicResource ThemeAccentLineBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter TargetName="HoldChrome" Property="BorderBrush"
+                                    Value="{DynamicResource ThemeAccentLineBrush}" />
+                        </Trigger>
+                        <Trigger Property="IsEnabled" Value="False">
+                            <Setter Property="Foreground" Value="{DynamicResource ThemeDisabledTextBrush}" />
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <!-- One voice row: the Label carries the row's UIA identity, one line holds the select
-         control and the Play control side by side, and every mark is restated in place when the
-         selected role changes. The border under the Label carries the current choice: the accent
-         fill, the 2-pixel accent-line edge, and an on-accent bold name. Both rest values live in
-         the Border's Style, never as attributes on the Border, because a local value beats a
-         style or trigger setter and would swallow the selection. The edge width is local and
-         constant, so selecting a row never shifts the column. -->
+         control, Play, the compact Ban/Allow hold control, and the note control side by side, and
+         every mark is restated in place when the selected role changes. The border under the
+         Label carries the current choice: the accent fill, the 2-pixel accent-line edge, and an
+         on-accent bold name. Both rest values live in the Border's Style, never as attributes on
+         the Border, because a local value beats a style or trigger setter and would swallow the
+         selection. The edge width is local and constant, so selecting a row never shifts the
+         column. The row line clips rather than overflowing the 180px column, and the note line
+         under it holds either the saved note or the one inline editor. -->
     <DataTemplate x:Key="VoicePickerRow">
         <Label Padding="0"
                ToolTip="{Binding DetailText}"
@@ -188,6 +243,14 @@
                AutomationProperties.AutomationId="{Binding RowAutomationId}"
                AutomationProperties.Name="{Binding AccessibleName}"
                AutomationProperties.HelpText="{Binding DetailText}">
+            <Label.ContextMenu>
+                <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
+                    <MenuItem Header="{Binding NoteActionText}" Command="{Binding BeginNoteCommand}"
+                              AutomationProperties.AutomationId="CastingRowNoteMenu" />
+                    <MenuItem Header="{Binding BanActionText}" Command="{Binding BanCommand}"
+                              AutomationProperties.AutomationId="CastingRowBanMenu" />
+                </ContextMenu>
+            </Label.ContextMenu>
             <Label.Style>
                 <Style TargetType="Label">
                     <Style.Triggers>
@@ -202,101 +265,181 @@
                     </Style.Triggers>
                 </Style>
             </Label.Style>
-            <Border Margin="2" Padding="4,3" CornerRadius="4" BorderThickness="2">
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Setter Property="Background" Value="Transparent" />
-                        <Setter Property="BorderBrush" Value="Transparent" />
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
-                                <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
-                                <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentLineBrush}" />
-                            </DataTrigger>
-                            <!-- The selection is the role's rectangle, not a focus ornament: it
-                                 holds its fill and edge whether or not the picker has focus. -->
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-                    <!-- The select control fills the remaining width and holds the name with the
-                         accent, or the shared answer's refusal reason, right-aligned beside it.
-                         Only this button takes the row's assign command, so a refused row disables
-                         it alone and leaves Play live. -->
-                    <Button Style="{StaticResource VoiceRowSelectButton}"
-                            Command="{Binding SelectCommand}" VerticalAlignment="Center"
-                            AutomationProperties.AutomationId="CastingRowSelect"
-                            AutomationProperties.Name="{Binding AccessibleName}"
-                            AutomationProperties.HelpText="{Binding DetailText}">
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="Auto" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="{Binding DisplayName}" TextWrapping="NoWrap"
-                                       TextTrimming="CharacterEllipsis" FontSize="13" VerticalAlignment="Center">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Style.Triggers>
-                                            <!-- The active role's own choice stays visibly marked. -->
-                                            <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
-                                                <Setter Property="FontWeight" Value="Bold" />
-                                            </DataTrigger>
-                                            <!-- The current voice reads on-accent for as long as it
-                                                 is the current voice. -->
-                                            <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
-                                                <Setter Property="Foreground" Value="{DynamicResource ThemeOnAccentBrush}" />
-                                            </DataTrigger>
-                                            <!-- A failed preview strikes the name in the error colour;
-                                                 failure wins over selection so red keeps one meaning. -->
-                                            <DataTrigger Binding="{Binding HasPreviewFailure}" Value="True">
-                                                <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
-                                                <Setter Property="Foreground" Value="{DynamicResource ThemeErrorBrush}" />
-                                            </DataTrigger>
-                                            <!-- A struck mark means the voice cannot be picked: a
-                                                 fallback reservation or an unusable catalog record.
-                                                 The strike alone states it, with no extra colour. -->
-                                            <DataTrigger Binding="{Binding IsStruck}" Value="True">
-                                                <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
-                                            </DataTrigger>
-                                            <!-- Out of a fallback role's scope reads on disabled ink:
-                                                 the row is not this role's business, not a failure. -->
-                                            <DataTrigger Binding="{Binding IsDimmed}" Value="True">
-                                                <Setter Property="Foreground" Value="{DynamicResource ThemeDisabledTextBrush}" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                            <!-- A held voice reads in use with its holder; a reservation reads in
-                                 use under the strike. The mark is one short tag, never a sentence,
-                                 so a role-wide refusal is stated once above the columns. -->
-                            <TextBlock Grid.Column="1" Text="{Binding MarkText}" Margin="6,0,0,0" FontSize="11"
-                                       TextWrapping="NoWrap" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource ThemeSecondaryTextBrush}"
-                                       Visibility="{Binding HasMark, Converter={StaticResource BoolToVisibility}}" />
-                            <!-- The accent is always the row's trailing text; a refusal reason lives
-                                 in the tooltip and under the picker, never on every row. -->
-                            <TextBlock Grid.Column="2" Text="{Binding AccentLabel}" Margin="6,0,0,0"
-                                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                       FontSize="11" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource ThemeSecondaryTextBrush}" />
-                        </Grid>
-                    </Button>
-                    <!-- Play becomes Stop while this voice plays and reads Preparing while its
-                         recording is being synthesized. The command's CanExecute is the only enable
-                         gate, so the book lock and the one-player rule stay in one place. -->
-                    <Button Grid.Column="1" Content="{Binding PlayLabel}" Command="{Binding PlayCommand}"
-                            Style="{StaticResource CompactButton}"
-                            VerticalAlignment="Center" Margin="6,0,0,0"
-                            AutomationProperties.Name="{Binding PlayAccessibleName}"
-                            AutomationProperties.AutomationId="CastingRowPlay" />
+            <StackPanel>
+                <Border Margin="2" Padding="4,3" CornerRadius="4" BorderThickness="2" ClipToBounds="True">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="BorderBrush" Value="Transparent" />
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
+                                    <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentLineBrush}" />
+                                </DataTrigger>
+                                <!-- The selection is the role's rectangle, not a focus ornament: it
+                                     holds its fill and edge whether or not the picker has focus. -->
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <!-- The select control fills the remaining width and holds the name with the
+                             mark, the exclusion tag, and the accent trailing. Only this button takes
+                             the row's assign command, so a refused row disables it alone and leaves
+                             Play, Ban, and the note control live. -->
+                        <Button Style="{StaticResource VoiceRowSelectButton}"
+                                Command="{Binding SelectCommand}" VerticalAlignment="Center"
+                                AutomationProperties.AutomationId="CastingRowSelect"
+                                AutomationProperties.Name="{Binding AccessibleName}"
+                                AutomationProperties.HelpText="{Binding DetailText}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Text="{Binding DisplayName}" TextWrapping="NoWrap"
+                                           TextTrimming="CharacterEllipsis" FontSize="13" VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="TextBlock">
+                                            <Style.Triggers>
+                                                <!-- The active role's own choice stays visibly marked. -->
+                                                <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
+                                                    <Setter Property="FontWeight" Value="Bold" />
+                                                </DataTrigger>
+                                                <!-- The current voice reads on-accent for as long as it
+                                                     is the current voice. -->
+                                                <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource ThemeOnAccentBrush}" />
+                                                </DataTrigger>
+                                                <!-- A failed preview strikes the name in the error colour;
+                                                     failure wins over selection so red keeps one meaning. -->
+                                                <DataTrigger Binding="{Binding HasPreviewFailure}" Value="True">
+                                                    <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource ThemeErrorBrush}" />
+                                                </DataTrigger>
+                                                <!-- A struck mark means the voice cannot be picked: a
+                                                     fallback reservation or an unusable catalog record.
+                                                     The strike alone states it, with no extra colour. -->
+                                                <DataTrigger Binding="{Binding IsStruck}" Value="True">
+                                                    <Setter Property="TextDecorations" Value="{StaticResource ReservedStrike}" />
+                                                </DataTrigger>
+                                                <!-- Out of a fallback role's scope reads on disabled ink:
+                                                     the row is not this role's business, not a failure. -->
+                                                <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                                                    <Setter Property="Foreground" Value="{DynamicResource ThemeDisabledTextBrush}" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <!-- A held voice reads in use with its holder; a reservation reads in
+                                     use under the strike. The mark is one short tag, never a sentence,
+                                     so a role-wide refusal is stated once above the columns. -->
+                                <TextBlock Grid.Column="1" Text="{Binding MarkText}" Margin="6,0,0,0" FontSize="11"
+                                           TextWrapping="NoWrap" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource ThemeSecondaryTextBrush}"
+                                           Visibility="{Binding HasMark, Converter={StaticResource BoolToVisibility}}" />
+                                <!-- The exclusion tag stands beside the accent in the same muted ink:
+                                     a banned voice still reads normal text because it stays
+                                     hand-assignable, and a multilingual voice keeps its manual choice. -->
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="6,0,0,0"
+                                            VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding ExclusionTag}" Margin="0,0,4,0" FontSize="11"
+                                               TextWrapping="NoWrap"
+                                               Foreground="{DynamicResource ThemeSecondaryTextBrush}"
+                                               Visibility="{Binding HasExclusionTag, Converter={StaticResource BoolToVisibility}}" />
+                                    <TextBlock Text="{Binding AccentLabel}" FontSize="11"
+                                               TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource ThemeSecondaryTextBrush}" />
+                                </StackPanel>
+                            </Grid>
+                        </Button>
+                        <!-- Play becomes Stop while this voice plays and reads Preparing while its
+                             recording is being synthesized. The command's CanExecute is the only enable
+                             gate, so the book lock and the one-player rule stay in one place. -->
+                        <Button Grid.Column="1" Content="{Binding PlayLabel}" Command="{Binding PlayCommand}"
+                                Style="{StaticResource CompactButton}"
+                                VerticalAlignment="Center" Margin="6,0,0,0"
+                                AutomationProperties.Name="{Binding PlayAccessibleName}"
+                                AutomationProperties.AutomationId="CastingRowPlay" />
+                        <!-- Ban and Allow commit only after a one-second hold, and the hold never
+                             uses the failure hue. The glyph states which way the hold goes. -->
+                        <controls:HoldButton Grid.Column="2" Content="{Binding BanGlyph}"
+                                             Command="{Binding BanCommand}"
+                                             Style="{StaticResource HoldButtonStyle}"
+                                             Margin="4,0,0,0"
+                                             ToolTip="{Binding BanHelpText}"
+                                             AutomationProperties.Name="{Binding BanAccessibleName}"
+                                             AutomationProperties.HelpText="{Binding BanHelpText}"
+                                             AutomationProperties.AutomationId="CastingRowBan" />
+                        <!-- The note control appears on row hover or keyboard focus, and stays
+                             visible whenever a note exists. -->
+                        <Button Grid.Column="3" Content="&#x270E;"
+                                Command="{Binding BeginNoteCommand}"
+                                Margin="4,0,0,0" VerticalAlignment="Center"
+                                ToolTip="{Binding NoteActionText}"
+                                AutomationProperties.Name="{Binding NoteActionText}"
+                                AutomationProperties.AutomationId="CastingRowNoteControl">
+                            <Button.Style>
+                                <Style TargetType="Button" BasedOn="{StaticResource CompactButton}">
+                                    <Setter Property="MinHeight" Value="0" />
+                                    <Setter Property="Padding" Value="4,0" />
+                                    <Setter Property="FontSize" Value="11" />
+                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasNote}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsMouseOver, RelativeSource={RelativeSource AncestorType=Label}}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                        <DataTrigger Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource AncestorType=Label}}" Value="True">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Button.Style>
+                        </Button>
+                    </Grid>
+                </Border>
+                <!-- The note line: the saved note in muted ink, or the one inline single-line
+                     editor while it is open. Enter or lost focus saves, Esc cancels, and an empty
+                     box clears the note. -->
+                <Grid Margin="6,0,4,2">
+                    <TextBlock Text="{Binding NoteText}" FontSize="11" TextWrapping="NoWrap"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource ThemeSecondaryTextBrush}"
+                               AutomationProperties.AutomationId="CastingRowNote">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Visibility" Value="Collapsed" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasNote}" Value="True">
+                                        <Setter Property="Visibility" Value="Visible" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsEditingNote}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <TextBox Text="{Binding NoteDraft, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                             FontSize="11" MinHeight="0" Padding="4,1"
+                             Visibility="{Binding IsEditingNote, Converter={StaticResource BoolToVisibility}}"
+                             IsVisibleChanged="OnNoteEditorIsVisibleChanged"
+                             PreviewKeyDown="OnNoteEditorPreviewKeyDown"
+                             LostFocus="OnNoteEditorLostFocus"
+                             AutomationProperties.AutomationId="CastingRowNoteEditor"
+                             AutomationProperties.Name="{Binding NoteActionText}" />
                 </Grid>
-            </Border>
+            </StackPanel>
         </Label>
     </DataTemplate>
 

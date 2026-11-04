@@ -3,6 +3,7 @@ using System.Windows.Input;
 using Serilog;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
+using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
 
@@ -29,7 +30,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <paramref name="isDarkTheme"/> seeds the rail toggle and <paramref name="applyTheme"/>
     /// receives each new value; the view owns the palette, so this type never names it.
     /// <paramref name="settings"/> is built from the config record already loaded at startup, so
-    /// this type never reads the config file.
+    /// this type never reads the config file. <paramref name="document"/> is the same live record,
+    /// passed to the casting screen so a ban or note is written as the user makes it.
     /// </summary>
     public MainWindowViewModel(
         BookWorkflow workflow,
@@ -37,6 +39,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Action<Action> marshal,
         SettingsViewModel settings,
         IPreviewPlayer player,
+        ConfigDocument document,
         bool isDarkTheme = true,
         Action<bool>? applyTheme = null)
     {
@@ -47,7 +50,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Settings = settings;
         IsDarkTheme = isDarkTheme;
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
-        Casting = new CastingViewModel(workflow, providers, marshal, player);
+        Casting = new CastingViewModel(workflow, providers, marshal, player, document);
         Casting.FailureRecorded += message => NoteFailure(AppScreen.Casting, message);
         Settings.FailureRecorded += message => NoteFailure(AppScreen.Settings, message);
         Casting.PropertyChanged += OnCastingPropertyChanged;

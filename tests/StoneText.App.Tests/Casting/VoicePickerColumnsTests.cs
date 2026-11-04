@@ -35,7 +35,7 @@ public sealed class VoicePickerColumnsTests
     }
 
     private static CastingViewModel NewCasting(BookWorkflow workflow, TtsProviderRegistry providers) =>
-        new(workflow, providers, action => action(), new ScriptedPreviewPlayer());
+        new(workflow, providers, action => action(), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
     /// <summary>
     /// An imported book with no analysis, which the picker does not need: the fixed role rows
@@ -149,7 +149,7 @@ public sealed class VoicePickerColumnsTests
             third);
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, providers);
         var player = new ScriptedPreviewPlayer();
-        var casting = new CastingViewModel(workflow, providers, action => action(), player);
+        var casting = new CastingViewModel(workflow, providers, action => action(), player, TestSettings.Document(workflow.DataRoot));
 
         // The catalog read goes through the workflow so the screen starts from it without a
         // background warm-up pass: this test is about the user's own preview recording.

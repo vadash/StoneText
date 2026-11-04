@@ -28,7 +28,7 @@ public sealed class PreviewStartupTests
         ScriptedProvider provider = Provider(Aria, Ryan);
         BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
         var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         Assert.False(workflow.ReadSnapshot().HasImport);
 
         await casting.StartupRefreshAsync();
@@ -53,7 +53,7 @@ public sealed class PreviewStartupTests
             .Build(caseDirectory, "startup.epub");
         workflow.Import(epub);
         var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.StartupRefreshAsync();
         await casting.WaitForWarmupAsync();
@@ -81,7 +81,7 @@ public sealed class PreviewStartupTests
         ScriptedProvider provider = Provider(Aria, Ryan);
         BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
         var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.StartupRefreshAsync();
         await casting.WaitForWarmupAsync();
@@ -107,7 +107,7 @@ public sealed class PreviewStartupTests
         ScriptedProvider provider = ProviderWithAccents((Aria, VoiceAccent.Us), (inuk, VoiceAccent.Unknown));
         BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
         var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.StartupRefreshAsync();
         await casting.WaitForWarmupAsync();
@@ -150,7 +150,7 @@ public sealed class PreviewStartupTests
             ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
         var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.StartupRefreshAsync();
         await entered.Task;
@@ -182,7 +182,7 @@ public sealed class PreviewStartupTests
             ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
         var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.StartupRefreshAsync();
         await entered.Task.WaitAsync(Wait);
@@ -221,7 +221,7 @@ public sealed class PreviewStartupTests
             ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.RefreshAsync();
         await casting.WaitForWarmupAsync();
@@ -259,7 +259,7 @@ public sealed class PreviewStartupTests
             ScriptedProviderDescriptions.EdgeWithConcurrency(1));
         BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
         var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.StartupRefreshAsync();
         await casting.WaitForWarmupAsync();
@@ -281,7 +281,7 @@ public sealed class PreviewStartupTests
             warm);
         BookWorkflow workflow = Workflow(Path.Combine(caseDirectory, "data"), provider);
         var casting = new CastingViewModel(
-            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer());
+            workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.StartupRefreshAsync();
         await casting.WaitForWarmupAsync();
@@ -337,7 +337,7 @@ public sealed class PreviewStartupTests
             (_, _, _) => throw new InvalidOperationException("the preview slice never runs the analysis"),
             TtsProviderRegistry.Empty);
         var casting = new CastingViewModel(
-            workflow, TtsProviderRegistry.Empty, MarshalInline, new ScriptedPreviewPlayer());
+            workflow, TtsProviderRegistry.Empty, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         // A registry that holds no provider refuses the read; the startup path keeps the screen
         // working and simply warms nothing, because there is no catalog to warm from.

@@ -19,8 +19,13 @@
          not be reached; findings from a reachable feed (NU1901-NU1904) still fail the build. -->
     <NoWarn>$(NoWarn);NU1900</NoWarn>
     <!-- All compiler output and NuGet assets stay in the disposable scratch root (build containment). -->
-    <BaseIntermediateOutputPath>$(MSBuildThisFileDirectory).work/scratch/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
-    <MSBuildProjectExtensionsPath>$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
+    <!-- The WPF markup compiler builds a generated *_wpftmp.csproj and sets these two paths to the
+         parent project's own intermediate folder before it imports the SDK. Overriding them with
+         the temp project's name sends that inner build to a folder no restore ever wrote, so the
+         paths keep what the generated project set. -->
+    <_StoneTextIsWpfTempProject Condition="$([System.String]::Copy('$(MSBuildProjectName)').Contains('_wpftmp'))">true</_StoneTextIsWpfTempProject>
+    <BaseIntermediateOutputPath Condition="'$(_StoneTextIsWpfTempProject)' != 'true'">$(MSBuildThisFileDirectory).work/scratch/obj/$(MSBuildProjectName)/</BaseIntermediateOutputPath>
+    <MSBuildProjectExtensionsPath Condition="'$(_StoneTextIsWpfTempProject)' != 'true'">$(BaseIntermediateOutputPath)</MSBuildProjectExtensionsPath>
     <BaseOutputPath>$(MSBuildThisFileDirectory).work/scratch/bin/$(MSBuildProjectName)/</BaseOutputPath>
   </PropertyGroup>
 </Project>

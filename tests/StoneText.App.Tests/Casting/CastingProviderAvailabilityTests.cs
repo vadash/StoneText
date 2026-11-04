@@ -67,7 +67,7 @@ public sealed class CastingProviderAvailabilityTests
             ScriptedProviderDescriptions.Edge with { Available = false, AvailabilityReason = reason });
         TtsProviderRegistry registry = new(edge, ScriptedProviderDescriptions.OfflineCastingProvider());
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, registry);
-        var casting = new CastingViewModel(workflow, registry, MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, registry, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
         List<string> failures = [];
         casting.RefreshFailed += failures.Add;
 
@@ -122,7 +122,7 @@ public sealed class CastingProviderAvailabilityTests
             () => ScriptedProviderDescriptions.OfflineVoices(("phonon-new", VoiceGender.Male)));
         TtsProviderRegistry registry = new(edge, offline);
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, registry);
-        var casting = new CastingViewModel(workflow, registry, MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, registry, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.
@@ -162,7 +162,7 @@ public sealed class CastingProviderAvailabilityTests
         // A recovered cast can hold a voice whose provider this run cannot run. The provider's
         // declaration is the one availability answer, so the voice is not offered at all.
         workflow.ForceAssignment(narrator, Aria);
-        var casting = new CastingViewModel(workflow, registry, MarshalInline, new ScriptedPreviewPlayer());
+        var casting = new CastingViewModel(workflow, registry, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         await casting.RefreshAsync();
         // The derived warm-up this read starts is stopped, so no pass outlives the test.

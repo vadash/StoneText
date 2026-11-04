@@ -29,6 +29,7 @@ public sealed class ThemeToggleTests
             MarshalInline,
             TestSettings.For(dataRoot),
             new ScriptedPreviewPlayer(),
+            TestSettings.Document(dataRoot),
             isDarkTheme,
             applyTheme);
     }

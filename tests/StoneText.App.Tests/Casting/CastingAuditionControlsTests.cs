@@ -81,7 +81,7 @@ public sealed class CastingAuditionControlsTests
     {
         BookWorkflow workflow = ImportedWorkflow(WorkPaths.NewCaseDirectory(label), providers);
         var player = new ScriptedPreviewPlayer();
-        var casting = new CastingViewModel(workflow, providers, MarshalInline, player);
+        var casting = new CastingViewModel(workflow, providers, MarshalInline, player, TestSettings.Document(workflow.DataRoot));
         // The read goes through the workflow so the picker starts filled and no background
         // warm-up pass owns the preview cache this test drives.
         workflow.RefreshCatalog(CancellationToken.None);
@@ -240,7 +240,7 @@ public sealed class CastingAuditionControlsTests
             () => Guid.NewGuid().ToString("D"),
             TtsProviderRegistry.Empty);
         var casting = new CastingViewModel(
-            workflow, TtsProviderRegistry.Empty, MarshalInline, new ScriptedPreviewPlayer());
+            workflow, TtsProviderRegistry.Empty, MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
         Assert.True(casting.HasSelectedRole);
         CastRoleRowViewModel tom = RoleRow(casting, "3");
