@@ -223,10 +223,10 @@ divider, then Settings, then the theme toggle pinned to the bottom. Each step en
 status line; the active entry is tinted and marked with a 2px accent-line rule — the same rule the
 selection rectangle draws, because it is the same idea.
 
-The Casting screen is a 260px role list on the left and the picker on the right: **three provider
+The Casting screen is a 300px role list on the left and the picker on the right: **three provider
 columns under one shared vertical scroll**, each column split into a female section above a male
 section, closed by a hairline. The role list has its own scroll. The page never scrolls sideways.
-The minimum window is 1100×700, at which each provider column is about 180px: enough for a
+The minimum window is 1140×700, at which each provider column is about 180px: enough for a
 single-line voice row. (ADR-0034)
 
 ## Elevation & Depth
@@ -239,6 +239,12 @@ row never shifts. This is a flat, tonal system and must stay flat.
 ### Named Rules
 **The Flat-By-Default Rule.** Surfaces are flat at rest. A border, tint, or 2px edge appears only to
 state a selection, a provider, or a failure.
+
+**The Section Separation Rule.** Stacked groups inside one panel are separated by 12px of space, a
+1px `ThemeDividerBrush` rule, and 12px of space. The rule spans the panel's width, and a group is
+never boxed. The casting role list draws it before the character group; the picker draws it above the
+`Assign a voice` title. Rows inside a group sit on the 4px rhythm, and the role list uses an 8px gap
+between rows.
 
 ## Shapes
 
@@ -264,6 +270,14 @@ the group reads as one stack.
 - **Focus:** the same field chrome plus the accent-line ring; the caret uses the ink colour.
 - **Disabled:** the disabled fill and disabled ink, so the value stays readable.
 
+### Scrollbars
+- **One owner:** each scrolling region owns exactly one scrollbar. A nested list never captures the
+  wheel; a wheel over any row scrolls the owning region.
+- **Thin:** the 8px thumb, no arrow buttons, transparent track, and the thumb steps to the accent line
+  on hover. The native scrollbar is never shown.
+- **No sideways scroll:** a screen never scrolls horizontally. Wrapped text sets a row's height,
+  never its width.
+
 ### Voice Group
 - **Provider band:** provider tint (`ThemeEdgeBandBrush` / `ThemeOtherProviderBandBrush`) with the
   provider name at 12px SemiBold and a 2px rule in the same tint above it; the provider's reason line
@@ -271,11 +285,20 @@ the group reads as one stack.
 - **Section header:** the gender word and the group's voice count at 11px, on the section ground,
   with a 1px divider under it.
 - **Ground:** female sections on `ThemeSurfaceBrush`, male sections on `ThemeZebraBrush`.
-- **Rows:** one line each — the name with the accent in muted ink right-aligned beside it, then Play.
-  The row set is the same for every role; a role change restates each row's mark and moves nothing.
-  A role-wide rule is stated once, above the columns, never repeated on every row it refuses, and a
+- **Rows:** one line at rest — the name with the accent in muted ink right-aligned beside it, then
+  Play, a compact Ban/Allow icon, and a note control that appears on hover or keyboard focus. The row
+  set is the same for every role; a role change restates each row's mark and moves nothing. A
+  role-wide rule is stated once, above the columns, never repeated on every row it refuses, and a
   refused row's own reason is stated once, under the picker, on the click that asks for it. The name
   is its own select control beside Play, so a refused voice disables only the name and Play stays live.
+- **Hold decisions:** Ban and Allow commit only after a 1s hold with a visible fill; releasing early
+  cancels, and Space or Enter on the focused control runs the same hold. Neither uses the failure hue.
+- **Banned voice:** a muted `banned` tag beside the accent and normal text, because the row stays
+  manually selectable; the Ban control shows the release glyph, and the same hold releases it.
+- **Multilingual voice:** a muted `multilingual` tag beside the accent, independent of the Ban control,
+  because automatic casting never picks it and a manual choice still may.
+- **Voice note:** a second muted line under the name. Its control opens one inline single-line box
+  under the row; Enter or lost focus saves, Esc cancels, and an empty box clears the note.
 - **Selected voice:** the accent fill, white bold text, and a 2px accent-line edge inside the row.
   The fill and the edge stay for as long as the row is the current voice, whether or not the picker
   holds focus.

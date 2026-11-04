@@ -78,7 +78,7 @@ A voice assignment chosen explicitly by the user.
 A speaking role's voice assignment chosen by automatic casting rather than explicitly by the user. The screen marks it auto, against the user's own yours.
 
 **Automatic casting**:
-Choosing voices for every speaking role without a manual voice assignment: characters, the narrator, the unknown speaker, and — only when readiness needs them — the two fallback rows, with a preference for distinct voices for characters who speak near each other. One pass runs under one cast round.
+Choosing voices for every speaking role without a manual voice assignment: characters, the narrator, the unknown speaker, and — only when readiness needs them — the two fallback rows, with a preference for distinct voices for characters who speak near each other. A candidate is a catalog voice the accent selection admits and the role's preference admits; a banned voice and a multilingual voice are never candidates, while a manual assignment may still name either. One pass runs under one cast round.
 _Avoid_: Shuffle, auto cast, recast
 
 **Randomize**:
@@ -86,7 +86,7 @@ The one user action that runs automatic casting under a new cast round. It never
 _Avoid_: Auto cast, recast
 
 **Cast round**:
-The counter one automatic casting pass runs under. It starts at 0, meaning no pass has run; Randomize opens the next round; a new import or a successful new analysis resets it to 0, and a successful analysis also clears every automatic assignment; manual choices, preference edits, and accent selection changes leave it alone. The same round over the same book, catalog, accent selection, and manual choices gives the same cast; a new round is a real recast. The conversion snapshot records the round.
+The counter one automatic casting pass runs under. It starts at 0, meaning no pass has run; Randomize opens the next round; a new import or a successful new analysis resets it to 0, and a successful analysis also clears every automatic assignment; manual choices, preference edits, accent selection changes, bans, and notes leave it alone. The same round over the same book, catalog, accent selection, manual choices, and bans gives the same cast; a new round is a real recast. The conversion snapshot records the round.
 _Avoid_: Seed
 
 **Accent selection**:
@@ -106,7 +106,7 @@ The voice assignment of the selected role, drawn in the picker as the one select
 _Avoid_: Current choice, highlighted voice
 
 **Voice offer**:
-The catalog rows the casting picker shows, narrowed by the accent selection and the name filter alone. Every role is served by the same offer, so a role change restates the rows' marks and never reorders, hides, or re-scrolls them.
+The catalog rows the casting picker shows, narrowed by the accent selection and the name filter alone. Every role is served by the same offer, so a role change restates the rows' marks and never reorders, hides, or re-scrolls them. A ban and a multilingual mark never remove a row.
 _Avoid_: Voice list, voice table, filtered rows
 
 **Voice mark**:
@@ -121,8 +121,20 @@ _Avoid_: Taken voice, duplicate voice
 The voices one provider offers for one gender: one section of the casting picker. The picker shows a provider column per provider, each holding a female voice group above a male one.
 _Avoid_: Column, bucket, accent group
 
+**Multilingual voice**:
+A catalog voice the provider offers for more than one language under one persona. Automatic casting never chooses it, while a manual assignment may.
+_Avoid_: Multi-accent voice, mixed voice
+
+**Banned voice**:
+A catalog voice the user excludes from automatic casting. It stays in the voice offer and may still be assigned by hand; a ban moves no existing assignment and starts no recast, so only Randomize applies it.
+_Avoid_: Blocked voice, hidden voice, disabled voice
+
+**Voice note**:
+Free text the user keeps on a catalog voice for later recall. The picker shows it, and its name filter matches it; casting never reads it.
+_Avoid_: Voice tag, comment, annotation
+
 **Settings screen**:
-The unnumbered rail screen that edits the five values the next launch reads: the Edge socket count, the CPU thread budget, the Phonon GPU request count, the OmniVoice GPU request count, and the export concurrency. Each field writes the validated configuration when it commits — lost focus, Enter, or at once for the CPU automatic toggle — so no save action exists and leaving the screen loses no edit. It names the restart the written values need, because the running app keeps the old values until then, and it never claims a live change. A refused value keeps its text on screen while the file keeps the last value that passed.
+The unnumbered rail screen that edits the five values the next launch reads: the Edge socket count, the CPU thread budget, the Phonon GPU request count, the OmniVoice GPU request count, and the export concurrency. Each field writes the validated configuration when it commits — lost focus, Enter, or at once for the CPU automatic toggle — so no save action exists and leaving the screen loses no edit. It also exports the whole configuration to one file and imports one: an import overrides each value the file carries, keeps every value it does not, ignores what it cannot read, never imports the data root, and writes the merged document once. Bans and notes travel in that file but are edited in the casting picker, not here. It names the restart the written values need, because the running app keeps the old values until then, and it never claims a live change. A refused value keeps its text on screen while the file keeps the last value that passed.
 _Avoid_: Preferences, options, live settings
 
 **Theme mode**:
