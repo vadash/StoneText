@@ -147,10 +147,12 @@ public sealed partial class BookWorkflow
     /// <summary>
     /// Relocates every automatic holder of the voice a manual assignment just took, in the
     /// deterministic processing order, by the round-aware ranking against the current
-    /// assignments with the taken voice reserved. A holder with no eligible voice becomes
-    /// visibly unassigned with its reason and remedies. Unaffected roles are never touched.
+    /// assignments with the taken voice reserved. A multilingual or banned voice is never a
+    /// relocation target, so the repair cannot move a holder onto a voice automatic casting
+    /// excludes. A holder with no eligible voice becomes visibly unassigned with its reason and
+    /// remedies. Unaffected roles are never touched.
     /// </summary>
-    private static void RepairAutomaticHoldersOf(BookFacts facts, VoiceReference takenVoice)
+    private void RepairAutomaticHoldersOf(BookFacts facts, VoiceReference takenVoice)
     {
         if (facts.Analysis is not { } analysis)
             return;
@@ -168,7 +170,8 @@ public sealed partial class BookWorkflow
         // stranded holders are planned inside the recorded round: the repair is part of that
         // round, not a new one, and the accent selection of the last pass governs the pools.
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
-            analysis, affected, snapshot, facts.Catalog, facts.AccentSelection, facts.CastRound);
+            analysis, affected, snapshot, facts.Catalog, facts.AccentSelection, facts.CastRound,
+            _excludedVoices());
         Apply(facts, plan);
     }
 

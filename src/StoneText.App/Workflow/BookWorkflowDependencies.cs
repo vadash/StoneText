@@ -52,4 +52,12 @@ internal sealed record BookWorkflowDependencies
     /// a fixed identity instead of driving a provider catalog.
     /// </summary>
     public Func<IReadOnlyCollection<string>, SynthesisIdentity>? IdentitySource { get; init; }
+
+    /// <summary>
+    /// The voices automatic casting must never choose: every banned voice, read at plan time.
+    /// Null means none. The workflow reads it for both a randomize pass and the repair that moves
+    /// a displaced automatic holder, so a manual takeover never relocates a holder onto an
+    /// excluded voice.
+    /// </summary>
+    public Func<IReadOnlySet<VoiceReference>>? ExcludedVoices { get; init; }
 }

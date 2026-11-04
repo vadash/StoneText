@@ -30,11 +30,12 @@ internal static class AutomaticCasting
     /// role key — each taking the best eligible voice against the assignments as they stand at its
     /// turn (the caller's projected state plus every earlier candidate's fresh choice). A voice any
     /// other role holds is never eligible, so one voice can never end up on two speaking roles.
-    /// Within the eligible pool the rank is a stable hash of the round, the role, and the voice, so
-    /// a new round genuinely reshuffles while the same round reproduces the same plan; provider and
-    /// voice id stay the collision tie-break. A null catalog blocks every candidate, because
-    /// without a catalog there is nothing to offer. Empty eligible pools block visibly with the
-    /// three remedies.
+    /// A multilingual voice and a banned voice are never eligible, because automatic casting
+    /// speaks one language and the user banned the voice. Within the eligible pool the rank is a
+    /// stable hash of the round, the role, and the voice, so a new round genuinely reshuffles
+    /// while the same round reproduces the same plan; provider and voice id stay the collision
+    /// tie-break. A null catalog blocks every candidate, because without a catalog there is
+    /// nothing to offer. Empty eligible pools block visibly with the three remedies.
     /// </summary>
     internal static CastingPlan Plan(
         AnalysisResult analysis,
@@ -42,7 +43,8 @@ internal static class AutomaticCasting
         IReadOnlyDictionary<string, CastAssignment> assignments,
         TtsCatalogResult? catalog,
         AccentSelection accents,
-        int round)
+        int round,
+        IReadOnlySet<VoiceReference> banned)
     {
         var filled = new List<(CastRole, VoiceReference)>();
         var blocked = new List<AutoCastBlock>();
@@ -65,13 +67,13 @@ internal static class AutomaticCasting
         var held = assignments.ToDictionary(pair => pair.Key, pair => pair.Value.Voice, StringComparer.Ordinal);
         foreach (CastRole role in Ordered(analysis, candidates))
         {
-            List<VoiceReference> pool = EligibleVoices(catalog, role, accents, held);
+            List<VoiceReference> pool = EligibleVoices(catalog, role, accents, held, banned);
             if (pool.Count == 0)
             {
                 blocked.Add(new AutoCastBlock(
                     role,
                     HeldVoice(assignments, role),
-                    $"No unused voice for {role.DisplayName}: the accent selection, the {PreferenceName(role.Preference)} casting preference, and the voices already in the cast leave no voice.",
+                    $"No unused voice for {role.DisplayName}: the accent selection, the {PreferenceName(role.Preference)} casting preference, the multilingual and banned voices, and the voices already in the cast leave no voice.",
                     ["Broaden the accent selection.", "Change the casting preference.", "Change a manual voice reservation."]));
                 continue;
             }
@@ -86,19 +88,21 @@ internal static class AutomaticCasting
 
     /// <summary>
     /// Plans the fallback rows a pass must fill, in cast order. A fallback pool holds the catalog
-    /// records whose gender is the row's gender and whose provider declares that its voices may
-    /// serve as fallback voices. The accent selection does not apply, and no ordinary role's voice is
-    /// excluded, because a reservation is never checked for distinctness against a speaking role.
-    /// The second row leaves out the first row's fresh choice whenever that still leaves it a
-    /// voice, so the two reservations differ when the pools allow it. A null catalog blocks every
-    /// row named here, because a fallback voice must come from the catalog.
+    /// records whose gender is the row's gender, that are neither multilingual nor banned, and
+    /// whose provider declares that its voices may serve as fallback voices. The accent selection
+    /// does not apply, and no ordinary role's voice is excluded, because a reservation is never
+    /// checked for distinctness against a speaking role. The second row leaves out the first row's
+    /// fresh choice whenever that still leaves it a voice, so the two reservations differ when the
+    /// pools allow it. A null catalog blocks every row named here, because a fallback voice must
+    /// come from the catalog.
     /// </summary>
     internal static CastingPlan PlanFallbacks(
         IReadOnlyList<CastRole> rows,
         IReadOnlyDictionary<string, CastAssignment> assignments,
         TtsCatalogResult? catalog,
         int round,
-        TtsProviderRegistry providers)
+        TtsProviderRegistry providers,
+        IReadOnlySet<VoiceReference> banned)
     {
         var filled = new List<(CastRole, VoiceReference)>();
         var blocked = new List<AutoCastBlock>();
@@ -122,6 +126,8 @@ internal static class AutomaticCasting
             VoiceGender gender = row.Kind == CastRoleKind.FallbackFemale ? VoiceGender.Female : VoiceGender.Male;
             List<VoiceReference> pool = catalog.Records
                 .Where(record => record.Gender == gender)
+                .Where(record => !record.Multilingual)
+                .Where(record => !banned.Contains(record.Reference))
                 .Where(record => ProviderPolicy.MayServeAsFallback(providers.Description(record.Reference.Provider)))
                 .Select(record => record.Reference)
                 .Distinct()
@@ -137,7 +143,7 @@ internal static class AutomaticCasting
                 blocked.Add(new AutoCastBlock(
                     row,
                     HeldVoice(assignments, row),
-                    $"No fallback voice for {row.DisplayName}: no fallback-capable provider lists a {GenderName(gender)} voice.",
+                    $"No fallback voice for {row.DisplayName}: the multilingual and banned voices leave no fallback-capable {GenderName(gender)} voice.",
                     ["Refresh the voice catalog.", "Choose the fallback voice manually."]));
                 continue;
             }
@@ -169,12 +175,12 @@ internal static class AutomaticCasting
     }
 
     /// <summary>The eligible pool for one role: the accent selection, narrowed by the casting
-    /// preference (metadata-unknown gender only serves unrestricted roles), minus every voice
-    /// another role already holds. Unavailability never narrows the pool because it surfaces
-    /// through the readiness gate instead.</summary>
+    /// preference (metadata-unknown gender only serves unrestricted roles), minus the multilingual
+    /// and banned voices, minus every voice another role already holds. Unavailability never
+    /// narrows the pool because it surfaces through the readiness gate instead.</summary>
     private static List<VoiceReference> EligibleVoices(
         TtsCatalogResult catalog, CastRole role, AccentSelection accents,
-        IReadOnlyDictionary<string, VoiceReference> held)
+        IReadOnlyDictionary<string, VoiceReference> held, IReadOnlySet<VoiceReference> banned)
     {
         CastingPreference preference = role.Preference ?? CastingPreference.Unrestricted;
         var heldElsewhere = held
@@ -184,6 +190,8 @@ internal static class AutomaticCasting
         return catalog.Records
             .Where(record => accents.Allows(record.Accent))
             .Where(record => GenderMatches(record.Gender, preference))
+            .Where(record => !record.Multilingual)
+            .Where(record => !banned.Contains(record.Reference))
             .Where(record => !heldElsewhere.Contains(record.Reference))
             .Select(record => record.Reference)
             .Distinct()

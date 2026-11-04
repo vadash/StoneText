@@ -194,14 +194,16 @@ public sealed class EdgeProvider : ITtsProvider
 
     private static string NewCorrelationId() => Guid.NewGuid().ToString("D");
 
-    /// <summary>Maps one raw edge-tts voice entry onto the normalized record. Gender and accent
-    /// come from the metadata fields only: names, descriptions, and group names are never mined.</summary>
+    /// <summary>Maps one raw edge-tts voice entry onto the normalized record. Gender, accent, and
+    /// the multilingual mark come from the metadata fields only: names, descriptions, and group
+    /// names are never mined.</summary>
     private static VoiceCatalogRecord NormalizeVoice(JsonElement voice, string sourceRevision)
     {
         string voiceId = RequiredString(voice, "ShortName");
         string displayName = FriendlyName(voiceId, OptionalString(voice, "Name"));
         // The raw catalog has no separate description field; FriendlyName is display metadata.
         string? description = null;
+        bool multilingual = voiceId.Contains("MultilingualNeural", StringComparison.OrdinalIgnoreCase);
         VoiceGender gender = OptionalString(voice, "Gender")?.ToLowerInvariant() switch
         {
             "female" => VoiceGender.Female,
@@ -226,7 +228,8 @@ public sealed class EdgeProvider : ITtsProvider
             accent,
             sourceRevision,
             available,
-            problemReason);
+            problemReason,
+            Multilingual: multilingual);
     }
 
     /// <summary>

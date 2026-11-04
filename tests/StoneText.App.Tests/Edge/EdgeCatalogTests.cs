@@ -1,4 +1,5 @@
 using StoneText.App.Edge;
+using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Infrastructure;
 using Xunit;
@@ -109,6 +110,49 @@ public sealed class EdgeCatalogTests
         Assert.Equal("Ava", plain.DisplayName);
         Assert.Equal("Ava (Multilingual)", multilingual.DisplayName);
         Assert.NotEqual(plain.DisplayName, multilingual.DisplayName);
+
+        // The mark comes from the ShortName marker: the plain persona stays unmarked while its
+        // multilingual sibling is marked, and no display name is consulted.
+        Assert.False(plain.Multilingual);
+        Assert.True(multilingual.Multilingual);
+        Assert.Single(catalog.Records, record => record.Multilingual);
+    }
+
+    [Fact]
+    public void The_catalog_cache_round_trips_the_multilingual_mark_and_an_old_cache_reads_false()
+    {
+        string dataRoot = WorkPaths.NewCaseDirectory("edge-cache-multilingual");
+        Directory.CreateDirectory(dataRoot);
+        var catalog = new TtsCatalogResult(
+            [
+                new VoiceCatalogRecord(
+                    new VoiceReference("edge", "en-US-AvaMultilingualNeural"),
+                    BuiltIn: true,
+                    "Ava (Multilingual)",
+                    Description: null,
+                    VoiceGender.Female,
+                    VoiceAccent.Us,
+                    SourceRevision: "rev-1",
+                    Available: true,
+                    ProblemReason: null,
+                    Multilingual: true),
+            ],
+            "rev-1",
+            DateTimeOffset.UnixEpoch);
+        CatalogCache.Save(dataRoot, catalog, new Dictionary<string, string> { ["edge"] = "rev-1" });
+
+        CachedCatalog cached = Assert.IsType<CachedCatalog>(CatalogCache.Load(dataRoot));
+        Assert.True(cached.Catalog.Records.Single().Multilingual);
+
+        // A cache written before the record carried the mark still reads: the absent member is
+        // not a malformed file and must not fail the launch.
+        File.WriteAllText(
+            Path.Combine(dataRoot, "catalog", "voices.json"),
+            """
+            {"Catalog":{"Records":[{"Reference":{"Provider":"edge","VoiceId":"en-US-AvaNeural"},"BuiltIn":true,"DisplayName":"Ava","Description":null,"Gender":2,"Accent":1,"SourceRevision":"rev-1","Available":true,"ProblemReason":null}],"SourceRevision":"rev-1","RetrievedAt":"1970-01-01T00:00:00+00:00"},"Revisions":{}}
+            """);
+        CachedCatalog old = Assert.IsType<CachedCatalog>(CatalogCache.Load(dataRoot));
+        Assert.False(old.Catalog.Records.Single().Multilingual);
     }
 
     private static VoiceCatalogRecord ById(TtsCatalogResult catalog, string voiceId) =>

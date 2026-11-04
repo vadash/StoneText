@@ -10,13 +10,14 @@ public sealed partial class BookWorkflow
     /// Opens one cast round and applies that round's plan. The plan covers every speaking role
     /// without a manual choice, meaning the characters, the narrator, and the unknown speaker, and
     /// a fallback row joins it only when readiness needs one: a participating provider must declare
-    /// that a cast using it requires fallback voices. An unneeded fallback row is emptied and
-    /// reserves nothing, while a manual fallback choice always stays. Manual choices are never
-    /// moved. A pass that would change nothing returns its plan and writes nothing: no round, no
-    /// accent selection, no notes. Otherwise the accent selection is recorded, the plan is applied,
-    /// and the round advances, so the same round over the same inputs reproduces the same cast while
-    /// the next press genuinely changes the cast. Deterministic, never synthesizes, never starts a
-    /// conversion. Throws when no analysis has run.
+    /// that a cast using it requires fallback voices. A multilingual or banned voice is never a
+    /// candidate and never a fallback reservation, while a manual choice of one stays. An unneeded
+    /// fallback row is emptied and reserves nothing, while a manual fallback choice always stays.
+    /// Manual choices are never moved. A pass that would change nothing returns its plan and writes
+    /// nothing: no round, no accent selection, no notes. Otherwise the accent selection is recorded,
+    /// the plan is applied, and the round advances, so the same round over the same inputs
+    /// reproduces the same cast while the next press genuinely changes the cast. Deterministic,
+    /// never synthesizes, never starts a conversion. Throws when no analysis has run.
     /// </summary>
     public AutoCastResult Randomize(AccentSelection accents)
     {
@@ -65,7 +66,8 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// Plans the next round over a projection of the cast. Speaking candidates are the roles that
-    /// are not fallback rows and hold no manual choice. The projection omits every automatic
+    /// are not fallback rows and hold no manual choice. A multilingual or banned voice is never
+    /// chosen for a speaker or a fallback row. The projection omits every automatic
     /// fallback-row assignment, so an unneeded reservation is released before the speakers plan,
     /// while a manual fallback choice stays reserved. A fallback row joins the pass only when a
     /// projected speaking assignment names a provider that requires fallback voices. Changes means
@@ -89,7 +91,7 @@ public sealed partial class BookWorkflow
         }
 
         AutomaticCasting.CastingPlan speakers = AutomaticCasting.Plan(
-            analysis, candidates, projected, facts.Catalog, accents, round);
+            analysis, candidates, projected, facts.Catalog, accents, round, _excludedVoices());
         Project(projected, speakers);
 
         bool fallbackRequired = roles
@@ -100,7 +102,7 @@ public sealed partial class BookWorkflow
             ? [.. fallbackRows.Where(row => !projected.ContainsKey(row.RoleKey))]
             : [];
         AutomaticCasting.CastingPlan fallbacks = AutomaticCasting.PlanFallbacks(
-            rowsToPlan, projected, facts.Catalog, round, _providers);
+            rowsToPlan, projected, facts.Catalog, round, _providers, _excludedVoices());
         Project(projected, fallbacks);
 
         return new RandomizeBundle(

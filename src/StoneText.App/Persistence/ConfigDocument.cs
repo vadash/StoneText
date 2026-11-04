@@ -27,6 +27,13 @@ internal sealed class ConfigDocument
     public IReadOnlyList<VoicePreference> BannedVoices =>
         Current.Voices.Where(voice => voice.Banned).ToArray();
 
+    /// <summary>The banned catalog voices, identified by provider and voice id, so automatic
+    /// casting can exclude them without reading a display name.</summary>
+    public IReadOnlySet<VoiceReference> BannedReferences => Current.Voices
+        .Where(voice => voice.Banned)
+        .Select(voice => new VoiceReference(voice.Provider, voice.VoiceId))
+        .ToHashSet();
+
     /// <summary>Raised after a successful save has updated <see cref="Current"/>.</summary>
     public event Action? Changed;
 

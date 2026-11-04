@@ -95,6 +95,9 @@ public partial class App : Application
         // slices never re-read configuration.
         var outputPolicy = OutputPolicy.Create(
             _bootstrap.Config.ExportBitrateBps, _bootstrap.Config.ExportCompressionLevel);
+        // The Settings screen edits the record loaded above through one document; it never reads
+        // config.json itself. The workflow reads the same document's bans when it plans a cast.
+        var document = new ConfigDocument(_bootstrap.Config, AppContext.BaseDirectory);
         var workflow = new BookWorkflow(new BookWorkflowDependencies
         {
             DataRoot = _bootstrap.Config.DataRoot,
@@ -107,10 +110,8 @@ public partial class App : Application
             // The encoder is created only when export starts, so an unstaged FFmpeg pair fails
             // that export instead of the launch.
             CreateExportEncoder = () => new BundledOpusPartEncoder(_bootstrap.Folder.ResolveFfmpeg()),
+            ExcludedVoices = () => document.BannedReferences,
         });
-        // The Settings screen edits the record loaded above through one document; it never reads
-        // config.json itself.
-        var document = new ConfigDocument(_bootstrap.Config, AppContext.BaseDirectory);
         var window = new MainWindow(workflow, providers, document, _bootstrap.Topology, _bootstrap.Folder);
         window.Show();
     }

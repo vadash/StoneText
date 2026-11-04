@@ -29,8 +29,10 @@ public enum VoiceAccent
 
 /// <summary>
 /// One normalized catalog voice: reference, built-in origin, display name, optional
-/// description, metadata gender, normalized accent, provenance/source revision, and
-/// availability with a problem reason. There is no age field by contract.
+/// description, metadata gender, normalized accent, provenance/source revision, availability
+/// with a problem reason, and the provider's multilingual mark. There is no age field by
+/// contract. The multilingual mark comes from the provider's voice-id marker, never from the
+/// display name, because a display name is presentation and may change.
 /// </summary>
 public sealed record VoiceCatalogRecord(
     VoiceReference Reference,
@@ -41,4 +43,5 @@ public sealed record VoiceCatalogRecord(
     VoiceAccent Accent,
     string? SourceRevision,
     bool Available,
-    string? ProblemReason);
+    string? ProblemReason,
+    bool Multilingual = false);
