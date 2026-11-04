@@ -38,6 +38,10 @@ Read [docs/code-style.md](docs/code-style.md) before editing C#. Two rules bind 
 
 A C# file is split at 500 lines: a `partial` part when the members are another skin over one state bag, a real type when the members are independent, a parent plus listed parts for PowerShell. A part that crosses 500 splits again. The gate is `build/checks/SourceSize.ps1` — warn past 500, fail past the language's error threshold ([code-style.md](docs/code-style.md#size-not-style)).
 
+## Dependency injection
+
+Accept collaborators in constructors at real seams (`ApplicationFolder`, `IPreviewPlayer`, `ITtsProvider`); keep pure modules (`SafeStem`, `NamingPlan`, `OutputPolicy`) dependency-free. Never read ambient state (`AppContext.BaseDirectory`, `Dispatcher.CurrentDispatcher`) inside a module, and never add a DI container: compose once at the root (`AppBootstrap` / `App.OnStartup`) with an explicit dependency record.
+
 ## Resolved failures
 
 [docs/history.md](docs/history.md) indexes every failure that is already guarded, names the guard, and records the constraints a test cannot state. Read the entry whose guard you are about to touch; do not re-debug any of them.

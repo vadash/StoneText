@@ -20,6 +20,10 @@ _Avoid_: Runtime folder, Python folder
 The self-contained application folder Publish stages and verifies under the scratch root; it is torn down and rebuilt whole by the next publish.
 _Avoid_: Output folder, publish folder
 
+**Application folder**:
+The folder the StoneText executable runs from; it carries the staged runtime components, the worker sources, the models, and the FFmpeg pair. It is the release folder once deployed, or the portable bundle when one is run.
+_Avoid_: Install directory, app directory, bundle root
+
 **Portable bundle**:
 The folder assembled from the published release folder for distribution: one versioned folder whose files are hard links into the release, so it runs without a machine-wide .NET, Python, or FFmpeg install and costs no second copy on disk.
 _Avoid_: Installer, package, output folder
