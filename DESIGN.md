@@ -107,9 +107,7 @@ components:
     height: "32px"
   selection:
     backgroundColor: "{colors.accent-dark}"
-    borderColor: "{colors.accent-line-dark}"
     textColor: "{colors.on-accent}"
-    borderWidth: "2px"
     rounded: "{rounded.control}"
 ---
 
@@ -132,17 +130,20 @@ every colour the app owns lives in `Theme.Light.xaml` and `Theme.Dark.xaml` and 
 
 **Key Characteristics:**
 - One accent, one fill strength: the primary action and a selected row are the same solid accent with
-  white text. The selection adds a 2px accent-line edge and bold text, so the two never read alike.
+  white text. The selection adds bold text, so the two never read alike.
 - Dark is the startup theme; light is a complete second palette with the same structure.
-- Selection is a drawn rectangle that stays for as long as the row is selected, independent of focus.
+- Selection is the accent fill with bold text; it stays for as long as the row is selected,
+  independent of focus. No selection outline is drawn.
+- Hover is a fill wash that reserves its space: nothing appears, moves, or outlines on hover.
 - Provider identity is a header band plus a 2px rule, never a ground under the rows.
 - Gender alternates the group ground: female on the surface step, male on the zebra step.
-- Every state that matters is text or a border, never colour alone.
+- Every state that matters is text, fill, or a border, never colour alone.
 
 ## Colors
 
-One accent hue per theme, at two strengths: **fill** (buttons, selection) and **line** (selection edge,
-focus ring). Everything else is a neutral step. A colour that is not in the token table below is a bug.
+One accent hue per theme, at two strengths: **fill** (buttons, selection) and **line** (focus ring,
+active rail rule, scrollbar hover). Everything else is a neutral step. A colour that is not in the
+token table below is a bug.
 
 ### Token table
 
@@ -159,7 +160,7 @@ focus ring). Everything else is a neutral step. A colour that is not in the toke
 | `ThemeAccentBrush` | `#1f6fbf` | `#0f6cbd` | primary button fill, selection fill |
 | `ThemeAccentHoverBrush` | `#2a7fd3` | `#115ea3` | primary button hover |
 | `ThemeAccentPressedBrush` | `#195a9b` | `#0d4f8c` | primary button pressed |
-| `ThemeAccentLineBrush` | `#4cc2ff` | `#0f6cbd` | selection edge, focus ring |
+| `ThemeAccentLineBrush` | `#4cc2ff` | `#0f6cbd` | keyboard focus ring, active rail rule, scrollbar hover |
 | `ThemeOnAccentBrush` | `#ffffff` | `#ffffff` | text on an accent fill |
 | `ThemeControlBrush` | `#2a2a2a` | `#ffffff` | secondary button, text field, Play |
 | `ThemeControlHoverBrush` | `#333333` | `#f3f3f3` | secondary hover |
@@ -182,8 +183,8 @@ Dividers sit at `1.42:1` dark and `1.45:1` light: they separate, they never carr
 
 ### Named Rules
 
-**The One Accent Rule.** One accent hue per theme, used as a fill for the primary action and for the
-selection rectangle, and as a line for the selection edge, the focus ring, and the active rail rule.
+**The One Accent Rule.** One accent hue per theme, used as a fill for the primary action and for
+selection, and as a line for the keyboard focus ring, the active rail rule, and the scrollbar hover.
 It never tints a card, a header band, or a large area.
 
 **The Provider Band Rule.** A provider is a header band in its own tint plus a 2px rule; the rows
@@ -220,8 +221,8 @@ lives in spacing, borders, and copy.
 The window is a fixed 240px rail and a flexible work area, with 20px of page padding and a 4px
 spacing rhythm that steps to 8, 12, 16, and 24. The rail holds the four numbered steps, then a
 divider, then Settings, then the theme toggle pinned to the bottom. Each step entry carries its own
-status line; the active entry is tinted and marked with a 2px accent-line rule — the same rule the
-selection rectangle draws, because it is the same idea.
+status line; the active entry is tinted and marked with a 2px accent-line rule — the same line the
+keyboard focus ring draws, because it is the same idea.
 
 The Casting screen is a 300px role list on the left and the picker on the right: **three provider
 columns under one shared vertical scroll**, each column split into a female section above a male
@@ -232,13 +233,14 @@ single-line voice row. (ADR-0034)
 ## Elevation & Depth
 
 There are no shadows. A card is a tonal step above the page; a notice is a 6px-radius outline; a
-failure is a 3px red left rule on a tinted ground. The selected role and its current voice are the
-only elements that get a second outline, and each reserves it in both rest and selected state so the
-row never shifts. This is a flat, tonal system and must stay flat.
+failure is a 3px red left rule on a tinted ground. The selected role and its current voice are fills,
+not outlines. A keyboard focus ring reserves its space in both rest and selected state, so the row
+never shifts when focus arrives, and it appears only for keyboard-arrived focus. This is a flat,
+tonal system and must stay flat.
 
 ### Named Rules
 **The Flat-By-Default Rule.** Surfaces are flat at rest. A border, tint, or 2px edge appears only to
-state a selection, a provider, or a failure.
+state keyboard focus, a provider, or a failure. Selection is a fill, and hover is a wash.
 
 **The Section Separation Rule.** Stacked groups inside one panel are separated by 12px of space, a
 1px `ThemeDividerBrush` rule, and 12px of space. The rule spans the panel's width, and a group is
@@ -249,7 +251,8 @@ between rows.
 ## Shapes
 
 Controls and text fields use 4px corners. Notices and rail items use 6px. Empty-state cards use 8px.
-Focus rings are 2px and sit outside the control's own border. Voice groups are rectangular with an
+Focus rings are 2px, sit outside the control's own border, and appear only for keyboard-arrived
+focus. Voice groups are rectangular with an
 8px header band, a 1px divider under the header, and 8px inner padding; their rows are not boxed, so
 the group reads as one stack.
 
@@ -262,7 +265,8 @@ the group reads as one stack.
 - **Secondary:** control fill, ink text, control border; hover and pressed step the control ramp.
   Every non-primary action — Refresh voices, Randomize, Clear — uses this style.
 - **Danger:** transparent fill, danger ink and border; hover uses the danger ground.
-- **Focus:** a 2px `ThemeAccentLineBrush` ring outside the border, visible only for keyboard focus.
+- **Focus:** a 2px `ThemeAccentLineBrush` ring outside the border, visible only when focus arrived
+  from the keyboard. A mouse click draws no ring.
 
 ### Text Fields
 - **Style:** control fill, 1px control border, 4px corners, 30px minimum height, 6px horizontal
@@ -286,7 +290,11 @@ the group reads as one stack.
   with a 1px divider under it.
 - **Ground:** female sections on `ThemeSurfaceBrush`, male sections on `ThemeZebraBrush`.
 - **Rows:** one line at rest — the name with the accent in muted ink right-aligned beside it, then
-  Play, a compact Ban/Allow icon, and a note control that appears on hover or keyboard focus. The row
+  Play, a compact Ban/Allow icon, and a note control whose slot is always reserved; the control
+  appears on hover or keyboard focus. Hover paints `ThemeHoverWashBrush` inside the row, never an
+  outline, and never changes the row's size. The row's tooltip never repeats the accent already
+  visible in the row; it carries a mark reason, a catalog problem, a preview failure, or a voice
+  characteristic. The row
   set is the same for every role; a role change restates each row's mark and moves nothing. A
   role-wide rule is stated once, above the columns, never repeated on every row it refuses, and a
   refused row's own reason is stated once, under the picker, on the click that asks for it. The name
@@ -299,18 +307,19 @@ the group reads as one stack.
   because automatic casting never picks it and a manual choice still may.
 - **Voice note:** a second muted line under the name. Its control opens one inline single-line box
   under the row; Enter or lost focus saves, Esc cancels, and an empty box clears the note.
-- **Selected voice:** the accent fill, white bold text, and a 2px accent-line edge inside the row.
-  The fill and the edge stay for as long as the row is the current voice, whether or not the picker
-  holds focus.
+- **Selected voice:** the accent fill and white bold text, with no outline. The fill stays for as
+  long as the row is the current voice, whether or not the picker holds focus; the only edge is the
+  keyboard focus ring.
 
 ### Role Row
 - **Content:** role name and provenance on line one; the assignment and the casting-preference chip on
   line two.
 - **Assignment:** `[F] Edge-Ava` — the metadata gender tag, the provider's product name, and the
   catalog display name. The voice id is identity, never display text.
-- **Selection:** the same rectangle as a selected voice — accent fill, white text, 2px accent-line
-  edge — drawn for the whole time the role is selected, so it survives the click that moves focus into
-  the picker. Hover is `ThemeHoverWashBrush` drawn under the selection. The row never gets a checkbox.
+- **Selection:** the same fill as a selected voice — accent fill, white bold text, no outline — drawn
+  for the whole time the role is selected, so it survives the click that moves focus into the picker.
+  Hover is `ThemeHoverWashBrush` drawn under the selection, never an outline. The row never gets a
+  checkbox.
 
 ### Status Bar
 - **Silent when nothing is wrong:** the strip under the work area says nothing while every provider is
@@ -328,7 +337,9 @@ the group reads as one stack.
 - **Do** use `SecondaryButton` for every action that is not the screen's primary action.
 - **Do** keep disabled text at the disabled-ink value on the disabled fill.
 - **Do** show a role's voice as `[F] Edge-Ava`, using the catalog display name and metadata gender.
-- **Do** draw the selected role and its current voice with the same rectangle.
+- **Do** draw the selected role and its current voice with the same accent fill and bold text.
+- **Do** make hover a fill wash that reserves its space; nothing appears, moves, or outlines on hover.
+- **Do** show a focus ring only when focus arrived from the keyboard.
 - **Do** keep the picker's scroll position across a role change; the picker title names the role's current voice, so the table never moves to find it.
 - **Do** keep the catalog across an import and across a fresh launch.
 
@@ -342,5 +353,8 @@ the group reads as one stack.
 - **Don't** clear the voice catalog when a new book is imported.
 - **Don't** let the picker open with empty columns while a refresh runs; publish the cached catalog
   first.
+- **Don't** draw an outline on a hovered row, or let hover change a row's geometry.
+- **Don't** repeat a value already visible in a row in its tooltip; a tooltip carries a reason or a
+  voice characteristic.
 - **Don't** rely on colour alone for the current voice, the lock, or a failure; pair it with text or
   a border.

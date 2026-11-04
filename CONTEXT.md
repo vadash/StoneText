@@ -67,6 +67,10 @@ _Avoid_: Automatic merge
 **Synthesis chunk**:
 A contiguous part of an included chapter spoken with one voice. A longer narration or dialogue passage may contain several synthesis chunks.
 
+**Static role**:
+One of the four roles every book's cast carries without reference to its analysis: the narrator, the fallback female row, the fallback male row, and the unknown speaker. Its identity is its kind, so a setting can name it before any book is analyzed.
+_Avoid_: Fixed role, system role, built-in role
+
 **Voice assignment**:
 The voice selected for a character, the narrator, or an unknown speaker, either by the user or through automatic casting.
 _Avoid_: Speaker assignment
@@ -74,19 +78,23 @@ _Avoid_: Speaker assignment
 **Manual voice assignment**:
 A voice assignment chosen explicitly by the user.
 
+**Remembered voice**:
+A manual voice assignment kept in the configuration for one static role, so a later analyzed book starts with that voice already chosen. Characters are never remembered. Assigning another voice replaces it; automatic casting never writes it.
+_Avoid_: Default voice, saved voice, voice preference (which is a ban or note on a catalog voice)
+
 **Automatic voice assignment**:
 A speaking role's voice assignment chosen by automatic casting rather than explicitly by the user. The screen marks it auto, against the user's own yours.
 
 **Automatic casting**:
-Choosing voices for every speaking role without a manual voice assignment: characters, the narrator, the unknown speaker, and — only when readiness needs them — the two fallback rows, with a preference for distinct voices for characters who speak near each other. A candidate is a catalog voice the accent selection admits and the role's preference admits; a banned voice and a multilingual voice are never candidates, while a manual assignment may still name either. One pass runs under one cast round.
+Choosing voices for the characters of a book project that hold no manual voice assignment. The four static roles are never candidates: the narrator, the unknown speaker, and both fallback rows are chosen by hand. A candidate is a catalog voice the accent selection admits and the role's preference admits; a banned voice and a multilingual voice are never candidates, while a manual assignment may still name either. Characters are served by descending dialogue-passage count, each taking a distinct eligible voice while a complete distinct assignment exists; a character left without one takes the least-used eligible voice, and a static role's voice is never reusable. One pass runs under one cast round.
 _Avoid_: Shuffle, auto cast, recast
 
 **Randomize**:
-The one user action that runs automatic casting under a new cast round. It never moves a manual voice assignment. It fills a fallback row only when readiness needs one, and it is unavailable when a pass would change nothing.
+The one user action that runs automatic casting under a new cast round. It is unavailable until all four static roles hold a manual voice, and the screen names the missing rows; it fills character roles only, never a static role. It never moves a manual voice assignment, and it is unavailable when a pass would change nothing.
 _Avoid_: Auto cast, recast
 
 **Cast round**:
-The counter one automatic casting pass runs under. It starts at 0, meaning no pass has run; Randomize opens the next round; a new import or a successful new analysis resets it to 0, and a successful analysis also clears every automatic assignment; manual choices, preference edits, accent selection changes, bans, and notes leave it alone. The same round over the same book, catalog, accent selection, manual choices, and bans gives the same cast; a new round is a real recast. The conversion snapshot records the round.
+The counter one automatic casting pass runs under. It starts at 0, meaning no pass has run; Randomize opens the next round; a new import or a successful new analysis resets it to 0, and a successful analysis also clears every automatic assignment and applies each remembered static voice as a manual choice; manual choices, preference edits, accent selection changes, bans, and notes leave it alone. The same round over the same book, catalog, accent selection, manual choices, and bans gives the same cast; a new round is a real recast. The conversion snapshot records the round.
 _Avoid_: Seed
 
 **Accent selection**:
@@ -114,7 +122,7 @@ The one state a picker row shows for the selected role: eligible, held by anothe
 _Avoid_: Row state, badge, highlight
 
 **Held voice**:
-A catalog voice that some role's voice assignment names. Another role may take it: a manual holder becomes unassigned and an automatic holder is moved to another voice. Its row reads in use and names the holder.
+A catalog voice that some role's voice assignment names. Automatic casting may place it on more than one character once distinct voices are exhausted. A manual assignment takes it from a manual holder, which becomes unassigned, and moves an automatic holder to another voice. Its row reads in use and names a holder.
 _Avoid_: Taken voice, duplicate voice
 
 **Voice group**:
@@ -134,7 +142,7 @@ Free text the user keeps on a catalog voice for later recall. The picker shows i
 _Avoid_: Voice tag, comment, annotation
 
 **Settings screen**:
-The unnumbered rail screen that edits the five values the next launch reads: the Edge socket count, the CPU thread budget, the Phonon GPU request count, the OmniVoice GPU request count, and the export concurrency. Each field writes the validated configuration when it commits — lost focus, Enter, or at once for the CPU automatic toggle — so no save action exists and leaving the screen loses no edit. It also exports the whole configuration to one file and imports one: an import overrides each value the file carries, keeps every value it does not, ignores what it cannot read, never imports the data root, and writes the merged document once. Bans and notes travel in that file but are edited in the casting picker, not here. It names the restart the written values need, because the running app keeps the old values until then, and it never claims a live change. A refused value keeps its text on screen while the file keeps the last value that passed.
+The unnumbered rail screen that edits the five values the next launch reads: the Edge socket count, the CPU thread budget, the Phonon GPU request count, the OmniVoice GPU request count, and the export concurrency. Each field writes the validated configuration when it commits — lost focus, Enter, or at once for the CPU automatic toggle — so no save action exists and leaving the screen loses no edit. It also exports the whole configuration to one file and imports one: an import overrides each value the file carries, keeps every value it does not, ignores what it cannot read, never imports the data root, and writes the merged document once. Bans, notes, and remembered static-role voices travel in that file but are edited in the casting picker, not here. It names the restart the written values need, because the running app keeps the old values until then, and it never claims a live change. A refused value keeps its text on screen while the file keeps the last value that passed.
 _Avoid_: Preferences, options, live settings
 
 **Theme mode**:
@@ -156,10 +164,10 @@ _Avoid_: Gender classifier
 A voice a fallback row holds. The fallback path depends on it, so no other role may take it, whether by a user's choice or by automatic casting, and its row reads in use and is struck.
 
 **Cast readiness**:
-The check that every speaking role of the book project holds a voice assignment that is available in the current voice catalog and distinct from every other role's. A cast containing a role whose provider declares that a cast using it requires fallback voices also needs both fallback rows filled, because a failure in that cast must fall back to one of them; a cast whose providers declare no such requirement needs neither. The two fallback rows are exempt from the distinctness check, since both may share one fallback voice. An incomplete readiness names the deficient roles. A stale catalog still counts as available: a voice that worked keeps working, and only a voice the catalog no longer carries blocks. A role holding a voice from a provider that declared itself unavailable is not ready, and the role's problem carries that provider's own declared reason.
+The check that every speaking role of the book project and all four static roles hold a voice assignment that is available in the current voice catalog. Distinctness is never a readiness requirement: automatic casting repeats a voice across characters once the eligible voices are exhausted. Both fallback rows are always required, because every cast must be able to fall back. An incomplete readiness names the deficient roles. A stale catalog still counts as available: a voice that worked keeps working, and only a voice the catalog no longer carries blocks. A role holding a voice from a provider that declared itself unavailable is not ready, and the role's problem carries that provider's own declared reason.
 
 **Fallback voice assignment**:
-A voice one of the two fallback rows holds, given by the user or by automatic casting, so a failure of a speaking role's provider does not cost that role its voice. The rows are cast roles, not a provider: exactly two exist, one female and one male, and neither is available for ordinary assignment. A fallback row may hold only a voice from a provider that declares its voices may serve as a fallback voice; automatic casting fills the female row with a female voice and the male row with a male voice, distinct from each other when two eligible voices exist. Automatic casting fills a fallback row only when the cast's providers require fallback voices; an unneeded row stays empty and reserves nothing. A chunk that still fails after its one retry is voiced by the fallback matching the role's assigned voice; nothing else triggers fallback. The run's stage line reports how many chunks were voiced by the fallback and which roles they belong to, so the substitution is never silent.
+A voice one of the two fallback rows holds, chosen by the user, so a failure of a speaking role's provider does not cost that role its voice. The rows are cast roles, not a provider: exactly two exist, one female and one male, neither is available for ordinary assignment, and both are required for readiness. A fallback row may hold only a voice from a provider that declares its voices may serve as a fallback voice; both local providers, Phonon and OmniVoice, declare it, and Edge does not. Automatic casting never fills a fallback row. A chunk that still fails after its one retry is voiced by the fallback matching the role's assigned voice; nothing else triggers fallback. The run's stage line reports how many chunks were voiced by the fallback and which roles they belong to, so the substitution is never silent.
 
 **TTS provider**:
 The synthesis system that produces speech with a voice. Edge needs the network and writes MP3; Phonon runs on this machine and writes WAV; OmniVoice runs on this machine through CUDA-only zero-shot synthesis, writes WAV, serves chunks from resident workers, and has a chunk limit of 2,000 characters. A voice's identity includes its provider, not only its name, and a role's provider is whatever voice the user gave it — neither provider is a default.
@@ -191,7 +199,7 @@ One worker process per provider that serves many chunks over the shared JSON-lin
 The provider's own startup declaration that it can synthesize here, with one user-visible reason when it cannot. It is the staged asset check plus, for a CUDA-only provider, one bounded `nvidia-smi --query-gpu=compute_cap` question about this machine's capability; never device enumeration or a benchmark. The Phonon CUDA variant declares a compute capability 8.0 floor, and a card below it is unavailable with the floor and the value found named. The OmniVoice provider asks the same one question but declares no capability floor: any card the probe can name is accepted, because its runtime compiles kernels for that card, so only the absence of a usable CUDA device or an unreadable answer makes it unavailable, with that reason named. The catalog refresh, cast readiness, and the casting screen read this one answer; a provider that cannot run contributes no catalog records.
 
 **Provider policy**:
-The retry and fallback facts a provider declares about itself: whether its failures may be retried, whether its voices may serve as a fallback voice, and whether a cast using it requires fallback voices. One module answers the three questions, and cast state, cast readiness, and the conversion fallback path all read it. A provider the registry does not describe declares nothing and answers no. Policy is never inferred from network access; the online requirement stays a separate fact about the provider.
+The retry and fallback facts a provider declares about itself: whether its failures may be retried, whether its voices may serve as a fallback voice, and whether a cast using it requires fallback voices. One module answers the three questions, and cast state and the conversion fallback path read it. Both local providers declare that their voices may serve as a fallback voice; Edge does not. A provider the registry does not describe declares nothing and answers no. Policy is never inferred from network access; the online requirement stays a separate fact about the provider.
 
 **Voice catalog refresh**:
 Reads every held provider's catalog on its own. An unavailable provider contributes nothing and reports its reason; a provider whose read fails is reported and keeps only its own previous rows and revision, while every other provider's fresh rows land. The published catalog is the held providers' concatenation, and a completed read saves it with its per-provider revisions for the next launch.
