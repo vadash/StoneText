@@ -190,6 +190,7 @@ internal sealed class CastingRowViewModel(
         RaiseChanged(nameof(HasMark));
         RaiseChanged(nameof(HolderText));
         RaiseChanged(nameof(MarkReason));
+        RaiseChanged(nameof(ToolTipText));
         RaiseChanged(nameof(DetailText));
         RefreshAccessibleName();
     }
@@ -259,29 +260,34 @@ internal sealed class CastingRowViewModel(
     {
         RaiseChanged(nameof(HasPreviewFailure));
         RaiseChanged(nameof(PreviewFailureText));
+        RaiseChanged(nameof(ToolTipText));
         RaiseChanged(nameof(DetailText));
         RefreshAccessibleName();
     }
 
     /// <summary>
-    /// The row's tooltip and help text: the accent, then the mark's reason, otherwise the
-    /// catalog's own problem, then a failed preview. The full refusal reason lives here once
-    /// per row instead of being repeated as every row's visible text.
+    /// The row's tooltip: the mark's reason, otherwise the catalog's own problem, then a failed
+    /// preview, or null when the accent alone is all the row has to say. The full refusal reason
+    /// lives here once per row instead of being repeated as every row's visible text.
     /// </summary>
-    public string DetailText
+    public string? ToolTipText
     {
         get
         {
-            List<string> parts = [AccentLabel];
+            List<string> parts = [];
             if (MarkReason is { Length: > 0 } reason)
                 parts.Add(reason);
             else if (ProblemText.Length > 0)
                 parts.Add(ProblemText);
             if (PreviewFailureText.Length > 0)
                 parts.Add(PreviewFailureText);
-            return string.Join(" — ", parts);
+            return parts.Count == 0 ? null : string.Join(" — ", parts);
         }
     }
+
+    /// <summary>The row's help text: the accent followed by everything <see cref="ToolTipText"/> says.</summary>
+    public string DetailText =>
+        ToolTipText is { } detail ? $"{AccentLabel} — {detail}" : AccentLabel;
 
     /// <summary>
     /// Whether the assignment target may take this voice: the catalog still carries it, the

@@ -57,7 +57,7 @@
     <!-- Selection chrome is neutralized (no background, row highlight, or inner scrollbar): the
          list reads as a plain row stack, with native selection underneath. Keyboard focus is the
          one chrome left: a two-pixel border, reserved always so the row does not shift when focus
-         arrives, drawn only while the row holds keyboard focus. -->
+         arrives, drawn only while the row holds keyboard-arrived focus. -->
     <Style x:Key="PlainListBoxItem" TargetType="ListBoxItem">
         <Setter Property="Template">
             <Setter.Value>
@@ -67,11 +67,16 @@
                     </Border>
                     <ControlTemplate.Triggers>
                         <!-- Focus within rather than IsFocused, because the item keeps focus
-                             while the keyboard moves over the row's own children. -->
-                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                             while the keyboard moves over the row's own children. The ring is
+                             drawn only when that focus arrived from the keyboard. -->
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
+                                <Condition Binding="{Binding (controls:FocusModality.IsKeyboardFocus), RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
                             <Setter TargetName="PlainRowFocusRing" Property="BorderBrush"
                                     Value="{DynamicResource ThemeAccentLineBrush}" />
-                        </Trigger>
+                        </MultiDataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -80,11 +85,11 @@
 
     <!-- The role list's item chrome: the same plain row, with its content stretched so a wrapped
          role line uses the column's whole width. The selected role is drawn as the same rectangle
-         the picker gives its current voice: the accent fill with a 2-pixel accent-line outline,
-         because selection must stay legible after focus moves to the picker. The row keeps the
-         outline for as long as it is selected, keyboard focus draws the same accent-line edge, and
-         hover is a wash under the selection rather than a replacement for it. The outline is
-         reserved at every state, so selecting a row never moves the stack. -->
+         the picker gives its current voice: the accent fill with on-accent text, because selection
+         must stay legible after focus moves to the picker. Keyboard focus draws the accent-line
+         edge only when the focus arrived from the keyboard, and hover is a wash under the
+         selection rather than a replacement for it. The edge width is reserved at every state, so
+         selecting or focusing a row never moves the stack. -->
     <Style x:Key="RoleListBoxItem" TargetType="ListBoxItem" BasedOn="{StaticResource PlainListBoxItem}">
         <Setter Property="HorizontalContentAlignment" Value="Stretch" />
         <!-- The item a screen reader lands on carries the row's spoken name, not only its child Label. -->
@@ -105,19 +110,22 @@
                         <Trigger Property="IsSelected" Value="True">
                             <Setter TargetName="RoleRowChrome" Property="Background"
                                     Value="{DynamicResource ThemeAccentBrush}" />
-                            <Setter TargetName="RoleRowChrome" Property="BorderBrush"
-                                    Value="{DynamicResource ThemeAccentLineBrush}" />
                             <!-- The role's own text lines inherit this, so the selected row reads
                                  as one filled rectangle rather than a fill under dark ink. -->
                             <Setter Property="Foreground"
                                     Value="{DynamicResource ThemeOnAccentBrush}" />
                         </Trigger>
                         <!-- Focus within rather than IsFocused, because the item keeps focus
-                             while the keyboard moves over the row's own children. -->
-                        <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                             while the keyboard moves over the row's own children. The 2px inset
+                             is reserved at every state, and only keyboard-arrived focus fills it. -->
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsKeyboardFocusWithin, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
+                                <Condition Binding="{Binding (controls:FocusModality.IsKeyboardFocus), RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
                             <Setter TargetName="RoleRowChrome" Property="BorderBrush"
                                     Value="{DynamicResource ThemeAccentLineBrush}" />
-                        </Trigger>
+                        </MultiDataTrigger>
                     </ControlTemplate.Triggers>
                 </ControlTemplate>
             </Setter.Value>
@@ -139,8 +147,8 @@
     <!-- The select control is a chromeless button that fills the row's width, so a press on the
          name takes the voice for the active role. It draws no chrome of its own: the border under
          the row's Label carries the selection, and the Play control is its sibling rather than its
-         child, so a refused select leaves Play enabled. Keyboard focus draws a one-pixel accent
-         ring, reserved always so the row does not shift when focus arrives. The command's
+         child, so a refused select leaves Play enabled. Keyboard-arrived focus draws a one-pixel
+         accent ring, reserved always so the row does not shift when focus arrives. The command's
          CanExecute is the only enable gate, so a voice reserved by a fallback row or refused by
          the shared answer disables this button and nothing else. -->
     <Style x:Key="VoiceRowSelectButton" TargetType="Button">
@@ -162,10 +170,14 @@
                         </Border>
                     </Border>
                     <ControlTemplate.Triggers>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
+                                <Condition Binding="{Binding (controls:FocusModality.IsKeyboardFocus), RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
                             <Setter TargetName="VoiceRowSelectFocusRing" Property="BorderBrush"
                                     Value="{DynamicResource ThemeAccentLineBrush}" />
-                        </Trigger>
+                        </MultiDataTrigger>
                         <!-- A refused voice keeps readable text on the disabled ink. -->
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource ThemeDisabledTextBrush}" />
@@ -179,7 +191,8 @@
     <!-- The hold control behind Ban and Allow: a compact chromeless button whose neutral
          accent-line fill grows with the press, so the one-second commitment is visible without a
          failure hue. The fill scales from the left edge and the content stays centred above it.
-         Focus is the same accent-line ring the other row controls draw. -->
+         Focus is the same accent-line ring the other row controls draw, and only for
+         keyboard-arrived focus. -->
     <Style x:Key="HoldButtonStyle" TargetType="controls:HoldButton">
         <Setter Property="Background" Value="Transparent" />
         <Setter Property="BorderBrush" Value="{DynamicResource ThemeControlBorderBrush}" />
@@ -214,10 +227,14 @@
                             <Setter TargetName="HoldChrome" Property="BorderBrush"
                                     Value="{DynamicResource ThemeAccentLineBrush}" />
                         </Trigger>
-                        <Trigger Property="IsKeyboardFocused" Value="True">
+                        <MultiDataTrigger>
+                            <MultiDataTrigger.Conditions>
+                                <Condition Binding="{Binding IsKeyboardFocused, RelativeSource={RelativeSource TemplatedParent}}" Value="True" />
+                                <Condition Binding="{Binding (controls:FocusModality.IsKeyboardFocus), RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                            </MultiDataTrigger.Conditions>
                             <Setter TargetName="HoldChrome" Property="BorderBrush"
                                     Value="{DynamicResource ThemeAccentLineBrush}" />
-                        </Trigger>
+                        </MultiDataTrigger>
                         <Trigger Property="IsEnabled" Value="False">
                             <Setter Property="Foreground" Value="{DynamicResource ThemeDisabledTextBrush}" />
                         </Trigger>
@@ -230,15 +247,16 @@
     <!-- One voice row: the Label carries the row's UIA identity, one line holds the select
          control, Play, the compact Ban/Allow hold control, and the note control side by side, and
          every mark is restated in place when the selected role changes. The border under the
-         Label carries the current choice: the accent fill, the 2-pixel accent-line edge, and an
-         on-accent bold name. Both rest values live in the Border's Style, never as attributes on
-         the Border, because a local value beats a style or trigger setter and would swallow the
-         selection. The edge width is local and constant, so selecting a row never shifts the
-         column. The row line clips rather than overflowing the 180px column, and the note line
-         under it holds either the saved note or the one inline editor. -->
+         Label carries the current choice: the accent fill with an on-accent bold name. Hover is a
+         wash inside that same border, and selection wins over it. Both rest values live in the
+         Border's Style, never as attributes on the Border, because a local value beats a style or
+         trigger setter and would swallow the selection. The border width is local and constant,
+         so selecting or hovering a row never shifts the column. The row line clips rather than
+         overflowing the 180px column, and the note line under it holds either the saved note or
+         the one inline editor. -->
     <DataTemplate x:Key="VoicePickerRow">
         <Label Padding="0"
-               ToolTip="{Binding DetailText}"
+               ToolTip="{Binding ToolTipText}"
                HorizontalContentAlignment="Stretch"
                AutomationProperties.AutomationId="{Binding RowAutomationId}"
                AutomationProperties.Name="{Binding AccessibleName}"
@@ -270,12 +288,14 @@
                             <Setter Property="Background" Value="Transparent" />
                             <Setter Property="BorderBrush" Value="Transparent" />
                             <Style.Triggers>
+                                <!-- Hover paints inside the row and never adds chrome; the
+                                     current choice's fill is declared after it, so selection wins. -->
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Background" Value="{DynamicResource ThemeHoverWashBrush}" />
+                                </Trigger>
                                 <DataTrigger Binding="{Binding IsCurrentChoice}" Value="True">
                                     <Setter Property="Background" Value="{DynamicResource ThemeAccentBrush}" />
-                                    <Setter Property="BorderBrush" Value="{DynamicResource ThemeAccentLineBrush}" />
                                 </DataTrigger>
-                                <!-- The selection is the role's rectangle, not a focus ornament: it
-                                     holds its fill and edge whether or not the picker has focus. -->
                             </Style.Triggers>
                         </Style>
                     </Border.Style>
@@ -376,8 +396,9 @@
                                              AutomationProperties.Name="{Binding BanAccessibleName}"
                                              AutomationProperties.HelpText="{Binding BanHelpText}"
                                              AutomationProperties.AutomationId="CastingRowBan" />
-                        <!-- The note control appears on row hover or keyboard focus, and stays
-                             visible whenever a note exists. -->
+                        <!-- The note control's slot is reserved at every state, so appearing
+                             never shifts the row: Hidden keeps the space, and hover, keyboard
+                             focus, or an existing note reveals the glyph. -->
                         <Button Grid.Column="3" Content="&#x270E;"
                                 Command="{Binding BeginNoteCommand}"
                                 Margin="4,0,0,0" VerticalAlignment="Center"
@@ -389,7 +410,7 @@
                                     <Setter Property="MinHeight" Value="0" />
                                     <Setter Property="Padding" Value="4,0" />
                                     <Setter Property="FontSize" Value="11" />
-                                    <Setter Property="Visibility" Value="Collapsed" />
+                                    <Setter Property="Visibility" Value="Hidden" />
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding HasNote}" Value="True">
                                             <Setter Property="Visibility" Value="Visible" />

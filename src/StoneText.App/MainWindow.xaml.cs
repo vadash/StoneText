@@ -9,6 +9,7 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using Microsoft.Win32;
 using StoneText.App.Audio;
+using StoneText.App.Controls;
 using StoneText.App.Persistence;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
@@ -39,6 +40,7 @@ public partial class MainWindow : Window
         Application.Current.ThemeMode = _theme == AppTheme.Light ? ThemeMode.Light : ThemeMode.Dark;
         ThemePalette.Apply(_theme);
         InitializeComponent();
+        FocusModality.Track(this);
         RestorePlacement(state?.Placement);
         Title = $"StoneText {typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown"}";
         _workflow = workflow;

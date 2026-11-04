@@ -526,9 +526,22 @@
                                                             <ColumnDefinition Width="*" />
                                                             <ColumnDefinition Width="Auto" />
                                                         </Grid.ColumnDefinitions>
-                                                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold"
+                                                        <TextBlock Text="{Binding DisplayName}"
                                                                    TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"
-                                                                   VerticalAlignment="Center" />
+                                                                   VerticalAlignment="Center">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Setter Property="FontWeight" Value="SemiBold" />
+                                                                    <!-- The selected role reads on-accent
+                                                                         bold, matching its current voice. -->
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListBoxItem}}" Value="True">
+                                                                            <Setter Property="FontWeight" Value="Bold" />
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
                                                         <TextBlock Grid.Column="1" Text="{Binding ProvenanceText}"
                                                                    VerticalAlignment="Center" Margin="6,0,0,0" Opacity="0.8"
                                                                    Visibility="{Binding HasAssignmentMark, Converter={StaticResource BoolToVisibility}}"

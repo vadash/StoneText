@@ -277,6 +277,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 AnalysisPercent = 100;
                 AnalysisStage = "complete";
                 ReplaceReviewRows(result);
+                if (ActiveScreen == AppScreen.Book)
+                    ShowScreen(AppScreen.Review);
             });
         }
         catch (AnalysisFailedException failure)

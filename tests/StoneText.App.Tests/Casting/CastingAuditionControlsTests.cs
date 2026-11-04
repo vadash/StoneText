@@ -200,6 +200,7 @@ public sealed class CastingAuditionControlsTests
         // The event's reason reaches the row unchanged; nothing is parsed out of the failure line.
         Assert.Equal($"Preview failed: {reason}", aria.PreviewFailureText);
         Assert.Contains($"Preview failed: {reason}", aria.DetailText);
+        Assert.Contains($"Preview failed: {reason}", aria.ToolTipText!);
         Assert.True(aria.IsSelectable);
         Assert.True(casting.HasCastingFailure);
 
@@ -209,6 +210,7 @@ public sealed class CastingAuditionControlsTests
         Assert.Equal(Aria, casting.PlayingVoice);
         Assert.False(aria.HasPreviewFailure);
         Assert.DoesNotContain("Preview failed", aria.DetailText);
+        Assert.Null(aria.ToolTipText);
     }
 
     [Fact]

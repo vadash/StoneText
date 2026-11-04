@@ -87,6 +87,8 @@ public sealed class CastingPickerFixedTableTests
         Assert.Equal("in use · Narrator", held.MarkText);
         Assert.False(held.IsStruck);
         Assert.True(held.IsSelectable);
+        // The accent alone is no reason: a row with nothing to explain carries no tooltip.
+        Assert.Null(held.ToolTipText);
 
         CastingRowViewModel reserved = Row(casting, ScriptedProviderDescriptions.FemaleFallbackVoice);
         Assert.Equal(VoiceMarkKind.Reserved, reserved.MarkKind);
@@ -103,6 +105,7 @@ public sealed class CastingPickerFixedTableTests
         Assert.False(unusable.IsSelectable);
         Assert.False(string.IsNullOrEmpty(unusable.MarkReason));
         Assert.Contains(unusable.MarkReason!, unusable.DetailText, StringComparison.Ordinal);
+        Assert.Contains(unusable.MarkReason!, unusable.ToolTipText!, StringComparison.Ordinal);
 
         // The refusal is stated once, on the click that asks for it, and never repeated on a row.
         casting.SelectedRow = reserved;
