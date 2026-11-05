@@ -133,6 +133,26 @@ function Invoke-CarryOverRowAction {
     Wait-UiaSettle -Driver $driver -Milliseconds 300 -Reason 'carry-over row repaint settle'
 }
 
+# A bounded dump of what the Carry-over screen exposes to automation: every CarryOver* id and
+# every element whose text names a carried character. The row reads fail by absence, and this is
+# the observation that tells a missing row apart from a missing label.
+function Get-CarryOverScreenTree {
+    param([IntPtr]$MainHwnd)
+    $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
+    $lines = @()
+    if ($null -eq $live) { return , $lines }
+    foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        $id = [string]$element.Current.AutomationId
+        $name = [string]$element.Current.Name
+        if ($id -like 'CarryOver*' -or $name -match '^(Bob|Carol|Dave|Eve|Frank)\b') {
+            $kind = [string]$element.Current.ControlType.ProgrammaticName -replace '^ControlType\.', ''
+            $lines += "$kind|$id|$name"
+        }
+        if ($lines.Count -ge 60) { break }
+    }
+    return , $lines
+}
+
 # The one step label the active screen shows. Only the active screen renders, so the single match
 # is the current screen's step; a second match would mean two screens painted at once.
 function Read-StepLabel {

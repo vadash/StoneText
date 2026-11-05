@@ -24,6 +24,12 @@ function Invoke-CarryOverSurfaceWorkerFlow {
     $window = Get-MainWindow
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
 
+    # The window shows the whole screen it drives: a row that falls below the viewport is clipped
+    # out of the automation tree, and the Carry-over report sits under the header, source, and
+    # summary lines. Maximizing keeps the desktop's own resolution, so the layout stays honest.
+    $null = [StoneTextSmoke.DialogNative]::MaximizeWindow($mainHwnd)
+    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'maximize layout settle'
+
     # The startup catalog read is what makes this an offline run: its warm-up pass reports on the
     # window's one bottom line before any book exists, so the analysis below starts from a held
     # catalog rather than a pending read.
@@ -266,9 +272,14 @@ function Invoke-CarryOverSurfaceWorkerFlow {
 
     # Back to the report: the rows are the projection of the cast the press just produced, so the
     # moved hint, the kept hint, the user's own carried choice, and the dropped voice all read.
-    # The four rows are the ones this fixture carries a voice to, and the wait holds out for the
-    # whole set because a repaint publishes the new labels over several layout passes.
+    # The visit repaints the screen from the live snapshot; the four rows are the ones this
+    # fixture carries a voice to, and the tree dump beside the wait names what the screen exposes.
     $null = Invoke-RailEntry $mainHwnd 'RailCarryOver' 'CarryOverHeader'
+    Add-EvidenceStep -Steps $steps -Step @{
+        step    = 'carry-over-tree'
+        tree    = @(Get-CarryOverScreenTree $mainHwnd)
+        summary = (Read-ElementName $mainHwnd 'CarryOverSummary')
+    }
     $rowElements = @(Wait-CarryOverRows $mainHwnd -ExpectedRows 4)
     $reads = @($rowElements | ForEach-Object { Read-CarryOverRowElement $_ })
     $rows = @()

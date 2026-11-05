@@ -36,6 +36,14 @@ namespace StoneTextSmoke
         [DllImport("user32.dll")]
         private static extern bool IsWindowVisible(IntPtr hwnd);
 
+        [DllImport("user32.dll")]
+        private static extern bool ShowWindow(IntPtr hwnd, int command);
+
+        // The window a scenario drives must show the screen's whole content: a row below the
+        // viewport has no automation peer to read. SW_MAXIMIZE keeps the ghost desktop's own
+        // resolution, so the layout the run observes is the one a maximized window really has.
+        public static bool MaximizeWindow(IntPtr hwnd) => ShowWindow(hwnd, 3);
+
         // UIA root-children enumeration does not surface the OS file dialog, so discovery
         // goes through Win32: top-level window of the pid, class #32770, and the title the app
         // gave that picker. The title is the discriminator because the WPF main window reports
