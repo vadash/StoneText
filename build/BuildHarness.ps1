@@ -1,8 +1,9 @@
 <#
 .SYNOPSIS
     One build harness shared by every build entry point: build/Invoke-Build.ps1,
-    build/Invoke-Checks.ps1, build/Clear-Work.ps1, build/smoke/Invoke-DesktopSmoke.ps1,
-    and the pre-commit gate in build/checks/HookPreCommit.ps1.
+    build/Invoke-Checks.ps1, build/Invoke-Fast.ps1, build/Clear-Work.ps1,
+    build/smoke/Invoke-DesktopSmoke.ps1, and the pre-commit gate in
+    build/checks/HookPreCommit.ps1.
 
 .DESCRIPTION
     Exactly one implementation owns the work root, the tool environment, the SHA-256 helper and the

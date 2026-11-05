@@ -26,7 +26,7 @@
 function Initialize-BuildHarness {
     param(
         [Parameter(Mandatory)]
-        [ValidateSet('build', 'checks', 'smoke', 'containment', 'format', 'hook', 'portable')]
+        [ValidateSet('build', 'checks', 'fast', 'smoke', 'containment', 'format', 'hook', 'portable')]
         [string]$EntryPoint
     )
 
