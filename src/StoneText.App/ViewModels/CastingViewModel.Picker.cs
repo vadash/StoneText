@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows.Input;
 using System.Windows.Threading;
 using StoneText.App.Analysis;
@@ -350,6 +351,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         if (missing.Length > 0)
         {
             _randomizeOffer = null;
+            SetPreviewDuration(0);
             RandomizeCountText = "";
             RandomizeBlockedText =
                 "Randomize needs a manual voice for " + string.Join(", ", missing.Select(role => role.DisplayName)) + ".";
@@ -357,7 +359,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             return;
         }
 
+        long startedAt = Stopwatch.GetTimestamp();
         RandomizeOffer? offer = _workflow.PreviewRandomize(AccentSelection);
+        SetPreviewDuration(Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
         _randomizeOffer = offer;
         RandomizeCountText = offer is null
             ? ""

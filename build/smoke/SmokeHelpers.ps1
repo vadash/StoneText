@@ -27,7 +27,7 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'fixtur
 # Books.ps1            Get-FixtureBookDirectory, Get-FixtureBookCatalog, Install-FixtureBook
 # ConversionTree.ps1   Get-ConversionTree, Read-ConversionStatus
 # Probes.ps1           Get-VersionsProbeSource, Get-PolicyProbeSource, Invoke-RuntimeProbe
-# WorkerFixtures.ps1   Install-FixtureEdgeWorker, Get-WorkerPythonPids
+# WorkerFixtures.ps1   Install-FixtureEdgeWorker, Install-FixtureAnalysisWorker, Get-WorkerPythonPids
 # Staging.ps1          New-SmokeStage
 # Report.ps1           Invoke-SmokeReport
 # TreeState.ps1        $script:RelocationPinnedFiles, Get-AppTreeState, Compare-AppTreeState,

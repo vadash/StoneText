@@ -1,0 +1,21 @@
+{
+  "schema_version": 99,
+  "conversion_id": "0f1e2d",
+  "written_by": "a later build",
+  "source": { "file_name": "series-book-1.epub", "book_stem": "series-book-1", "source_sha256": "0000000000000000000000000000000000000000000000000000000000000000" },
+  "characters": [
+    { "character_id": "prev-bob", "display_name": "Bob", "aliases": [], "original_ids": ["prev-bob"], "preference": "unrestricted", "passage_count": 40 },
+    { "character_id": "prev-carol", "display_name": "Carol", "aliases": [], "original_ids": ["prev-carol"], "preference": "unrestricted", "passage_count": 38 },
+    { "character_id": "prev-dave", "display_name": "Dave", "aliases": ["David"], "original_ids": ["prev-dave"], "preference": "unrestricted", "passage_count": 30 },
+    { "character_id": "prev-eve", "display_name": "Eve", "aliases": [], "original_ids": ["prev-eve"], "preference": "unrestricted", "passage_count": 28 },
+    { "character_id": "prev-frank", "display_name": "Frank", "aliases": [], "original_ids": ["prev-frank"], "preference": "unrestricted", "passage_count": 26 },
+    { "character_id": "prev-unknown", "display_name": "Unknown (12)", "aliases": [], "original_ids": ["prev-unknown"], "preference": "unrestricted", "passage_count": 7 }
+  ],
+  "assignments": [
+    { "role": "prev-bob", "character_id": "prev-bob", "provider": "edge", "voice_id": "en-GB-SoniaNeural", "provenance": "auto" },
+    { "role": "prev-carol", "character_id": "prev-carol", "provider": "edge", "voice_id": "en-GB-SoniaNeural", "provenance": "auto" },
+    { "role": "prev-dave", "character_id": "prev-dave", "provider": "edge", "voice_id": "de-DE-KatjaNeural", "provenance": "manual" },
+    { "role": "prev-eve", "character_id": "prev-eve", "provider": "edge", "voice_id": "en-AU-NatashaNeural", "provenance": "auto" },
+    { "role": "narrator", "character_id": null, "provider": "edge", "voice_id": "en-US-AriaNeural", "provenance": "manual" }
+  ]
+}

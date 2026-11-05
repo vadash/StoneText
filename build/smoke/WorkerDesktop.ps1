@@ -26,6 +26,7 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
             'Casting.ps1',
             'CastingShell.ps1',
             'CastingProof.ps1',
+            'CarryOver.ps1',
             'DragDrop.ps1',
             'WorkerFixture.ps1',
             'Providers.ps1'
@@ -51,6 +52,9 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
 # CastingProof.ps1   Import-BookThroughPicker, Invoke-CastingRandomizeProof,
 #                    Invoke-CastingKeyboardProof, Invoke-CastingPreviewProof,
 #                    Read-CastingAccessibleProof, Invoke-CastingReplaceProof
+# CarryOver.ps1      Get-CarryOverRowIds, Get-CarryOverRowState, Wait-CarryOverRows,
+#                    Wait-CarryOverRowState, Invoke-CarryOverRowAction, Read-StepLabel,
+#                    Read-PreviewDurationMilliseconds
 # DragDrop.ps1       Send-FileDrop, Send-WindowKey
 # WorkerFixture.ps1  Set-FixtureMode, Get-FixtureCatalogLogPath, Reset-FixtureCatalogLog,
 #                    Read-FixtureCatalogLog, Wait-CastingRefreshObserved, Invoke-EdgeCatalogProbe

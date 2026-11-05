@@ -954,6 +954,12 @@
                 <TextBlock x:Name="CastingLiveRegion" Height="0" Width="0"
                            AutomationProperties.LiveSetting="Polite"
                            AutomationProperties.AutomationId="CastingLiveRegion" />
+                <!-- The invisible measurement surface the opt-in carry-over smoke reads: it shows
+                     nothing to the user and carries no state, only the app's own wall time of the
+                     last synchronous randomize preview, formatted as invariant text. -->
+                <TextBlock x:Name="CastingPreviewDuration" Height="0" Width="0"
+                           Text="{Binding Casting.PreviewDurationText}"
+                           AutomationProperties.AutomationId="CastingPreviewDuration" />
             </Grid>
         </Border>
     </Grid>

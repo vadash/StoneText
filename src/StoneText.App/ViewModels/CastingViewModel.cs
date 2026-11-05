@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.Windows.Input;
 using System.Windows.Threading;
 using StoneText.App.Analysis;
@@ -93,6 +94,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private string _castingFailureText = "";
     private string _pickerTitle = "";
     private RandomizeOffer? _randomizeOffer;
+    private double _previewDurationMilliseconds;
     private IReadOnlyList<CastingPickColumnViewModel> _pickerColumns = [];
 
     public CastingViewModel(
@@ -407,6 +409,22 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             _randomizeBlockedText = value;
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(RandomizeBlockedText)));
         }
+    }
+
+    /// <summary>
+    /// The last synchronous randomize preview's wall time, invariant-formatted so a reader parses
+    /// it as a number. The product target is 50 ms at 500 characters. The opt-in carry-over smoke
+    /// reads this text on the proving machine as the only evidence of the read's real cost, so the
+    /// text carries the measured value and is never rounded to a friendlier figure.
+    /// </summary>
+    public string PreviewDurationText => _previewDurationMilliseconds.ToString("0.###", CultureInfo.InvariantCulture);
+
+    /// <summary>Stores one measurement and announces it, so the harness reads the latest read only.</summary>
+    private void SetPreviewDuration(double milliseconds)
+    {
+        if (_previewDurationMilliseconds.Equals(milliseconds)) return;
+        _previewDurationMilliseconds = milliseconds;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(PreviewDurationText)));
     }
 
     /// <summary>

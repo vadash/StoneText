@@ -38,7 +38,7 @@ function Invoke-RailEntry {
     $null = Wait-ElementById $MainHwnd $MarkerId -Seconds $Seconds
     Wait-UiaSettle -Driver $driver -Milliseconds 300 -Reason 'rail content swap settle'
     $present = @()
-    foreach ($candidate in @('ImportButton', 'RenameReviewButton', 'CastingHeader', 'StartConvertingButton')) {
+    foreach ($candidate in @('ImportButton', 'RenameReviewButton', 'CarryOverHeader', 'CastingHeader', 'StartConvertingButton')) {
         if ($candidate -eq $MarkerId) { continue }
         if ($null -ne (Find-ElementById $MainHwnd $candidate)) { $present += $candidate }
     }

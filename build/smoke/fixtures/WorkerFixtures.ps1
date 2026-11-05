@@ -37,6 +37,19 @@ runpy.run_path(os.path.join(_here, "edge_fixture_worker.py"), run_name="__main__
     return $modeFile
 }
 
+function Install-FixtureAnalysisWorker {
+    # The cast carry-over scenario needs a deterministic 500-character analysis without running
+    # BookNLP. The app hardcodes the booknlp worker script path, so the fixture worker is
+    # staged OVER it. The pinned model assets stay in place because the app validates them
+    # before spawning, and the fixture never loads them. Test infrastructure only.
+    param([string]$AppDir)
+    $bookNlpWorkerDir = Join-Path $AppDir 'workers/booknlp'
+    $fixtureWorkerSource = Join-Path $repo 'tests/fixtures/workers/carry_over_analysis_worker.py'
+    if (-not (Test-Path $fixtureWorkerSource)) { throw "fixture worker missing: $fixtureWorkerSource" }
+    if (-not (Test-Path $bookNlpWorkerDir)) { throw "booknlp worker directory missing: $bookNlpWorkerDir" }
+    Copy-Item $fixtureWorkerSource (Join-Path $bookNlpWorkerDir 'worker.py') -Force
+}
+
 function Get-WorkerPythonPids {
     # Live python.exe processes whose command line points into the given application directory.
     param([string]$AppDir)

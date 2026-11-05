@@ -42,6 +42,7 @@ $script:ScenarioFiles = @(
     'EdgePreview.ps1'
     'CastingManual.ps1'
     'CastingAutomatic.ps1'
+    'CarryOverSurface.ps1'
     'ConversionRecovery.ps1'
     'MixedProviders.ps1'
     'CudaFloor.ps1'
