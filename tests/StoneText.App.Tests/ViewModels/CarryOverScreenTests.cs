@@ -199,6 +199,17 @@ public sealed class CarryOverScreenTests
         Assert.Equal("none", byRole["none"]);
     }
 
+    [Fact]
+    public void Each_row_carries_the_automation_id_of_its_own_role()
+    {
+        CarriedCastRow[] rows = [Row("mirian", voice: Lena), Row("tomas", voice: Lena)];
+
+        CarryOverScreen screen = CarryOverScreen.From(Book(Layer(rows)));
+
+        string[] expected = ["CarryOverRow:mirian", "CarryOverRow:tomas"];
+        Assert.Equal(expected, screen.Rows.Select(row => row.RowAutomationId).ToArray());
+    }
+
     private static BookSnapshot Book(
         CarriedCastLayer? layer,
         IReadOnlyList<CastRoleState>? roleStates = null,

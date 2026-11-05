@@ -18,9 +18,8 @@ internal enum CarryOverRowState
 
 /// <summary>
 /// One row of the read-only Carry-over screen: the role and both books' display lines, the match
-/// evidence, the voice to show, and the state word. Each book line carries its passage count
-/// because the count is the stake the ordering uses, and <see cref="Stakes"/> keeps that number
-/// apart from the text so the screen never parses it back out.
+/// evidence, the voice to show, and the state word. Each book line ends with its passage count,
+/// because the count is the stake the ordering uses.
 /// </summary>
 internal sealed record CarryOverRow(
     string RoleKey,
@@ -29,8 +28,11 @@ internal sealed record CarryOverRow(
     string MatchText,
     bool Ambiguous,
     string VoiceText,
-    string StateText,
-    int Stakes);
+    string StateText)
+{
+    /// <summary>Stable per-role UIA identity, so automation and assistive tools address one row exactly.</summary>
+    public string RowAutomationId => $"CarryOverRow:{RoleKey}";
+}
 
 /// <summary>
 /// The read-only Carry-over screen: what the applied layer did to the cast, counted by outcome and
@@ -114,8 +116,7 @@ internal sealed record CarryOverScreen(
                 MatchTextOf(row.Band),
                 row.Ambiguous,
                 VoiceTextOf(book, row, state),
-                StateTextOf(state),
-                Stakes(row)));
+                StateTextOf(state)));
         }
 
         return new CarryOverScreen(kept, moved, dropped, yours, minor, matchedWithoutVoice, rows.ToArray());

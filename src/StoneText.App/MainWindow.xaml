@@ -431,7 +431,7 @@
                                    Style="{StaticResource PagePurpose}" />
                         <TextBlock Text="{Binding CarryOverScreenSourceText}" Style="{StaticResource MetaText}"
                                    Margin="0,0,0,4"
-                                   Visibility="{Binding HasCarryOverSource, Converter={StaticResource BoolToVisibility}}"
+                                   Visibility="{Binding HasCarryOverScreenSource, Converter={StaticResource BoolToVisibility}}"
                                    AutomationProperties.AutomationId="CarryOverSourceLine" />
                         <TextBlock Text="{Binding CarryOverNoticeText}" Style="{StaticResource BodyMuted}"
                                    Margin="0,8,0,0"
@@ -465,7 +465,7 @@
                                         <!-- Label, not a plain panel: plain panels have no UIA peer, so
                                              the row AutomationId would be invisible to automation. -->
                                         <Label Padding="0" HorizontalContentAlignment="Stretch"
-                                               AutomationProperties.AutomationId="CarryOverRow">
+                                               AutomationProperties.AutomationId="{Binding RowAutomationId}">
                                             <Grid>
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="190" />

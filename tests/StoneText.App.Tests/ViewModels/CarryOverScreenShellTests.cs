@@ -121,6 +121,56 @@ public sealed class CarryOverScreenShellTests
     }
 
     [Fact]
+    public void The_screen_renders_the_snapshot_of_its_visit_and_the_next_visit_reads_the_new_analysis()
+    {
+        int analyses = 0;
+        string caseDirectory = WorkPaths.NewCaseDirectory("carryover-shell-visit");
+        BookWorkflow workflow = Imported(
+            caseDirectory,
+            (_, _, _) => AnalysisResult.FromJson(
+                "{\"characters\":[" + Character("2", "Tom", passageCount: analyses++ == 0 ? 5 : 9) + "]}",
+                "inline"));
+        Attach(workflow, Source("first.json", [("1", "Tom")], Automatic("1", Lena.VoiceId)));
+        workflow.Analyze();
+        var model = Model(workflow);
+
+        model.ShowScreen(AppScreen.CarryOver);
+
+        AssertRow(Assert.Single(model.CarryOverRows), "Tom · 5", "Tom · 1", "exact", "Edge-Lena", "kept");
+        Assert.Equal(
+            "1 kept · 0 moved · 0 dropped · 0 yours · 0 minor · 0 matched without a voice",
+            model.CarryOverSummaryText);
+        Assert.Equal("From first.json", model.CarryOverScreenSourceText);
+        Assert.False(model.HasCarryOverNotice);
+
+        string secondEpub = EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello again.\"")
+            .Build(caseDirectory, "second.epub");
+        workflow.Import(secondEpub);
+        Attach(workflow, Source("second.json", [("9", "Nobody")], Automatic("9", Lena.VoiceId)));
+        workflow.Analyze();
+
+        Assert.Equal("0 kept · 0 moved", model.CarryOverScreenStatus);
+        AssertRow(Assert.Single(model.CarryOverRows), "Tom · 5", "Tom · 1", "exact", "Edge-Lena", "kept");
+        Assert.Equal(
+            "1 kept · 0 moved · 0 dropped · 0 yours · 0 minor · 0 matched without a voice",
+            model.CarryOverSummaryText);
+        Assert.Equal("From first.json", model.CarryOverScreenSourceText);
+        Assert.False(model.HasCarryOverNotice);
+
+        model.ShowScreen(AppScreen.Book);
+        model.ShowScreen(AppScreen.CarryOver);
+
+        Assert.Empty(model.CarryOverRows);
+        Assert.Equal(
+            "0 kept · 0 moved · 0 dropped · 0 yours · 0 minor · 0 matched without a voice",
+            model.CarryOverSummaryText);
+        Assert.Equal("From second.json", model.CarryOverScreenSourceText);
+        Assert.Equal("No character name matched the source.", model.CarryOverNoticeText);
+        Assert.True(model.HasCarryOverNotice);
+    }
+
+    [Fact]
     public void A_voice_changed_after_the_analysis_reads_as_moved_and_the_rail_names_it()
     {
         var banned = new HashSet<VoiceReference>();

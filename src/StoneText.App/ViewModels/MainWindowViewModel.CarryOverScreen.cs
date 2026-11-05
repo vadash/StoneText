@@ -4,17 +4,23 @@ namespace StoneText.App.ViewModels;
 
 /// <summary>
 /// The Carry-over screen: the read-only report of the layer the analysis applied from the attached
-/// source. Every line reads the book snapshot, so a row, a count, and the rail line can never
-/// describe two states of the book. The screen edits nothing; the action column belongs to a later
-/// step.
+/// source. The screen renders the one book snapshot it takes when the rail moves to it, so its
+/// rows, counts, caption, and notice always describe the same read of the book. The rail line below
+/// its name stays live instead, because it must follow the book while the analysis and the cast
+/// change. The screen edits nothing; the action column belongs to a later step.
 /// </summary>
 internal sealed partial class MainWindowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
     private IReadOnlyList<CarryOverRow> _carryOverRows = [];
+    private string _carryOverSummaryText = "";
+    private string _carryOverSourceText = "";
+    private string _carryOverNoticeText = "";
+    private bool _hasCarryOverScreenSource;
 
     /// <summary>
     /// The rail line under the Carry-over name: the absence of a source, the absence of a match
-    /// attempt, or the kept and moved counts of the applied layer.
+    /// attempt, or the kept and moved counts of the applied layer. It reads the book live on each
+    /// request, so the rail follows the book while the screen keeps the snapshot of its visit.
     /// </summary>
     public string CarryOverScreenStatus
     {
@@ -31,74 +37,76 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     }
 
     /// <summary>
-    /// The file the screen reports from: the applied layer's own name, because it is the file the
-    /// rows came from, and the attached source's name before any layer exists. Empty with no
-    /// source, so the caption never reads "From " alone.
+    /// The file the visit's snapshot reported from: the applied layer's own name, because it is the
+    /// file the rows came from, and the attached source's name before any layer exists. Empty with
+    /// no source, so the caption never reads "From " alone.
     /// </summary>
-    public string CarryOverScreenSourceText
-    {
-        get
-        {
-            BookSnapshot book = _workflow.ReadSnapshot();
-            string? fileName = book.CarriedCast?.SourceFileName ?? book.CarryOver?.FileName;
-            return fileName is null ? "" : $"From {fileName}";
-        }
-    }
+    public string CarryOverScreenSourceText => _carryOverSourceText;
 
-    /// <summary>Whether a layer exists, so the summary line shows even when every row is hidden.</summary>
-    public bool HasCarryOverSummary => _workflow.ReadSnapshot().CarriedCast is not null;
+    /// <summary>
+    /// Whether the visit's snapshot held a file to report, so the caption shows with the text it
+    /// was captured with. The attached source changes after the render without repainting the
+    /// caption.
+    /// </summary>
+    public bool HasCarryOverScreenSource => _hasCarryOverScreenSource;
 
-    /// <summary>Whether the screen has one notice line to show.</summary>
-    public bool HasCarryOverNotice => CarryOverNoticeText.Length > 0;
+    /// <summary>Whether the visit's snapshot held a layer, so the summary line shows even when every row is hidden.</summary>
+    public bool HasCarryOverSummary => _carryOverSummaryText.Length > 0;
+
+    /// <summary>Whether the visit's snapshot captured a notice line.</summary>
+    public bool HasCarryOverNotice => _carryOverNoticeText.Length > 0;
 
     /// <summary>The rows the projection published on the last visit; the screen never edits them.</summary>
     public IReadOnlyList<CarryOverRow> CarryOverRows => _carryOverRows;
 
-    /// <summary>The projection's one summary sentence, empty while no layer exists.</summary>
-    public string CarryOverSummaryText
-    {
-        get
-        {
-            BookSnapshot book = _workflow.ReadSnapshot();
-            return book.CarriedCast is null ? "" : CarryOverScreen.From(book).SummaryText;
-        }
-    }
+    /// <summary>The projection's one summary sentence from the last visit, empty while that snapshot held no layer.</summary>
+    public string CarryOverSummaryText => _carryOverSummaryText;
 
     /// <summary>
-    /// The one line the screen shows until it has rows to report, in precedence order: no source,
-    /// a failed analysis, a layer that matched nothing, an applied layer, and finally a book that
-    /// is only waiting for its analysis. A layer whose rows are all minor or voiceless keeps its
-    /// summary and shows no notice, because zero visible rows still describe a match.
+    /// The one line the visit's snapshot showed instead of rows. It is empty exactly when that
+    /// snapshot held an applied layer with at least one carried row, so a layer whose rows are all
+    /// minor or voiceless keeps its summary and shows no notice.
     /// </summary>
-    public string CarryOverNoticeText
-    {
-        get
-        {
-            BookSnapshot book = _workflow.ReadSnapshot();
-            if (book.CarryOver is null)
-                return "Attach a carry-over source on the Book screen to match characters.";
-            if (book.AnalysisAttempted && book.Analysis is null)
-                return "The analysis has not succeeded.";
-            if (book.CarriedCast is { } layer)
-                return layer.Rows.Count == 0 ? "No character name matched the source." : "";
-            return "Analyze the book to match characters.";
-        }
-    }
+    public string CarryOverNoticeText => _carryOverNoticeText;
 
     /// <summary>
-    /// Takes the one snapshot the screen shows when the rail moves to it, so the rows and every
-    /// line derived from them describe the same read.
+    /// Takes the one snapshot the screen renders, projects it once, and stores every line the
+    /// screen shows from it, so the rows, the summary, the caption, and the notice cannot describe
+    /// two states of the book. The rail line is raised with them and re-reads the book live.
     /// </summary>
     private void RefreshCarryOverScreen()
     {
         BookSnapshot book = _workflow.ReadSnapshot();
-        _carryOverRows = book.CarriedCast is null ? [] : CarryOverScreen.From(book).Rows;
+        CarryOverScreen screen = CarryOverScreen.From(book);
+        _carryOverRows = screen.Rows;
+        _carryOverSummaryText = book.CarriedCast is null ? "" : screen.SummaryText;
+        string? fileName = book.CarriedCast?.SourceFileName ?? book.CarryOver?.FileName;
+        _carryOverSourceText = fileName is null ? "" : $"From {fileName}";
+        _hasCarryOverScreenSource = fileName is not null;
+        _carryOverNoticeText = NoticeOf(book);
         Raise(nameof(CarryOverRows));
-        Raise(nameof(CarryOverScreenStatus));
-        Raise(nameof(CarryOverScreenSourceText));
-        Raise(nameof(HasCarryOverSummary));
-        Raise(nameof(HasCarryOverNotice));
         Raise(nameof(CarryOverSummaryText));
+        Raise(nameof(HasCarryOverSummary));
+        Raise(nameof(CarryOverScreenSourceText));
+        Raise(nameof(HasCarryOverScreenSource));
         Raise(nameof(CarryOverNoticeText));
+        Raise(nameof(HasCarryOverNotice));
+        Raise(nameof(CarryOverScreenStatus));
+    }
+
+    /// <summary>
+    /// The notice the given snapshot shows, in precedence order: no source, a failed analysis, a
+    /// layer that matched nothing, an applied layer, and finally a book that is only waiting for
+    /// its analysis.
+    /// </summary>
+    private static string NoticeOf(BookSnapshot book)
+    {
+        if (book.CarryOver is null)
+            return "Attach a carry-over source on the Book screen to match characters.";
+        if (book.AnalysisAttempted && book.Analysis is null)
+            return "The analysis has not succeeded.";
+        if (book.CarriedCast is { } layer)
+            return layer.Rows.Count == 0 ? "No character name matched the source." : "";
+        return "Analyze the book to match characters.";
     }
 }
