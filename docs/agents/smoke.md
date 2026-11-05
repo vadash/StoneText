@@ -2,6 +2,10 @@
 
 `build/smoke/Invoke-DesktopSmoke.ps1` drives the published application on a throwaway Windows desktop — the only proof that reaches the real WPF surface, the real workers, and the real process tree.
 
+## Which lane runs smoke
+
+Smoke is neither lane. It drives the application from a release folder, so it needs a release that only `build/Invoke-Checks.ps1 -Mode Publish -Manual` produces; Verify, the pre-push fast lane, and smoke itself never publish. A missing release is a named refusal (`Publish output not found: <path>`), not an implicit build. Run the narrowest scenario after the fast lane is green, because a claim about the UI is earned by a smoke run and never by a passing test.
+
 ## Picking a scenario
 
 `-ListScenarios` is the only source of truth for names, descriptions, and opt-in status; the registry (`build/smoke/ScenarioRegistry.ps1`) owns them, and its loader refuses an unlisted scenario file, a record whose name differs from its file, a duplicated name, a record of the wrong shape, a missing verdict function, a missing sample, a mutation naming a step or field the sample lacks, and a mutation whose criterion the verdict never emits. The verdict self-test proves each of those refusals once. The harness rejects a worker job carrying an undeclared field at dispatch.

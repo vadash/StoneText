@@ -4,7 +4,7 @@ An audiobook app: C# WPF on .NET 10, with pinned CPython workers for BookNLP and
 
 ## Containment
 
-Every agent-created build, test, research, and prototype artifact goes under `.work/`. It is the single build and probe location, git-ignored, and it has three roots: `.work/cache` survives a clear, `.work/scratch` is disposable, and `.work/portable` holds the assembled portable bundle — throwaway, deleted with the scratch root on a clear, regenerated rather than edited. Only `build/Invoke-Portable.ps1` rebuilds it, from the release that `-Mode Publish` stages; publishing alone never assembles it.
+Every agent-created build, test, research, and prototype artifact goes under `.work/`. It is the single build and probe location, git-ignored, and it has three roots: `.work/cache` survives a clear, `.work/scratch` is disposable, and `.work/portable` holds the assembled portable bundle — throwaway, deleted with the scratch root on a clear, regenerated rather than edited. Only `build/Invoke-Portable.ps1` rebuilds it, from the release that `-Mode Publish -Manual` stages; publishing alone never assembles it.
 
 Every entry point loads `build/BuildHarness.ps1`, which redirects the tool caches, homes, and temp into those roots before any child runs and gives each entry point its own temp directory. Run entry points through it; do not set cache or temp paths by hand, and do not install a global tool, change a global toolchain default, or build outside the repository to work around a missing one. A tool that cannot stay contained is a prerequisite to report, not an exception to make.
 
@@ -22,11 +22,18 @@ Start every test, build, and smoke run from a background or hidden console, so n
 
 Every run finishes inside 10 minutes wall clock; aim for 5. Keep only the most important end-to-end proofs in routine loops. A live-service scenario (Edge catalog, Edge synthesis, BookNLP big-model analysis) is once-and-done: it is not re-run unless the code it exercises changed.
 
-## Verification
+## Verification lanes
 
-Run `build/Invoke-Checks.ps1 -Mode Verify` before calling work done; add `-Slow` when you changed process lifetime, worker bootstrap, or worker-runtime launch code. Tests alone do not prove a UI surface — a claim about the app, provider availability and the selected device mode included, is earned by a smoke run. Details: [build](docs/agents/build.md), [tests](docs/agents/tests.md), [smoke](docs/agents/smoke.md).
+Three entry points, three jobs. Details: [build](docs/agents/build.md), [tests](docs/agents/tests.md), [smoke](docs/agents/smoke.md).
 
-A pre-commit hook exists and runs on every commit once `build/tools/Set-GitHooks.ps1` has been run in the clone: it formats and lints staged PowerShell, refuses an oversized staged blob, and never builds, so Verify is still the full gate.
+- **Fast lane, the default and the pre-push gate.** `build/Invoke-Fast.ps1` runs one Debug build and the `Tier!=Slow` test tier with `--no-build`, inside one fixed 180 s budget; expiry is a named failure, never a pass. It skips formatting, PSSA, source size, the line-count report, and every self-test, and it needs a tree that `build/Invoke-Build.ps1` already bootstrapped.
+- **Done means `build/Invoke-Checks.ps1 -Mode Verify`.** It runs the named self-tests, the build, `dotnet format`, PowerShell format and lint, the source-size gate, the fast tier, and the line-count report.
+- **The slow tier closes a big ticket.** Add `-Slow -EndOfBigTicket` to Verify only at the end of a big ticket, when you changed process lifetime, worker bootstrap, worker-runtime launch arguments, FFmpeg invocation, or the real-import path; `-Slow` without `-EndOfBigTicket` is refused by name.
+- **One release path: `build/Invoke-Checks.ps1 -Mode Publish -Manual`.** Publish without `-Manual` is refused by name. Verify, the pre-push fast lane, and smoke never publish.
+
+Tests alone do not prove a UI surface — a claim about the app, provider availability and the selected device mode included, is earned by a smoke run. Smoke is neither lane: it drives the published application, so it needs a release that only `-Mode Publish -Manual` produces, and it refuses a missing one by name.
+
+A pre-commit hook runs on every commit once `build/tools/Set-GitHooks.ps1` has been run in the clone: it formats and lints staged PowerShell, refuses an oversized staged blob, and never builds. The same script installs a pre-push hook that runs the fast lane only. Verify is still the full gate, because a clone that skips the install has no hook.
 
 Each rule is proven once, by the layer that can see it ([ADR-0002](docs/adr/0002-prove-each-rule-once.md)); delete a proof when you cannot name a plausible consumer-visible bug it alone catches. The verification-to-product line ratio is printed, never enforced, because a gate on a ratio buys tests written to pass a gate.
 

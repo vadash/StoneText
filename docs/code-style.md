@@ -28,11 +28,12 @@ The 500 threshold applies to the file, not the original unit, so moving lines in
 
 ## Where each gate runs
 
-| Gate | `-Mode Verify` | pre-commit |
-| --- | --- | --- |
-| `dotnet format --verify-no-changes` | yes | no |
-| `Invoke-Formatter` check | yes | writes and re-stages |
-| `Invoke-ScriptAnalyzer` | yes | yes, on the staged files |
-| source size | yes | yes, on the staged files |
+| Gate | `-Mode Verify` | pre-commit | pre-push |
+| --- | --- | --- | --- |
+| `dotnet format --verify-no-changes` | yes | no | no |
+| `Invoke-Formatter` check | yes | writes and re-stages | no |
+| `Invoke-ScriptAnalyzer` | yes | yes, on the staged files | no |
+| source size | yes | yes, on the staged files | no |
+| build, then the `Tier!=Slow` tier with `--no-build` | yes | no | yes |
 
-A clone without `build/tools/Set-GitHooks.ps1` has no hook; Verify still enforces every rule.
+A clone without `build/tools/Set-GitHooks.ps1` has no hook; Verify still enforces every rule. The pre-push hook is the fast lane only, so it never formats, lints, checks source size, or publishes.

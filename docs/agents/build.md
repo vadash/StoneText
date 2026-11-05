@@ -11,7 +11,7 @@ winget install Microsoft.DotNet.SDK.10   # 10.x at or above 10.0.303 (global.jso
 winget install Microsoft.PowerShell      # 7.4 or later, as pwsh
 ```
 
-- `-Mode Publish` downloads the private CUDA component, so set `GH_TOKEN` (or `GITHUB_TOKEN`) with `repo` scope: `[Environment]::SetEnvironmentVariable('GH_TOKEN', (gh auth token), 'User')`. Without it the download fails.
+- `-Mode Publish -Manual` downloads the private CUDA component, so set `GH_TOKEN` (or `GITHUB_TOKEN`) with `repo` scope: `[Environment]::SetEnvironmentVariable('GH_TOKEN', (gh auth token), 'User')`. Without it the download fails.
 - The CUDA toolkit, `nvcc`, Rust and Visual Studio are not needed: the pinned component ships its own executable and runtime DLLs.
 - `build/tools/Set-GitHooks.ps1` needs the pinned PSScriptAnalyzer, which the first `-Mode Verify` stages.
 
@@ -21,9 +21,10 @@ Run them from the repository root under `pwsh` (PowerShell 7.4 or later). Each l
 
 | Command | Does | Wall time |
 | --- | --- | --- |
+| `build/Invoke-Fast.ps1` | one Debug build, then the `Tier!=Slow` tier with `--no-build`, inside one 180 s budget (`-BudgetSeconds` 1..180); needs a tree `build/Invoke-Build.ps1` already bootstrapped; evidence lands in `.work/scratch/tmp/fast` | ≤180 s |
 | `build/Invoke-Checks.ps1 -Mode Verify` | self-tests, then `Invoke-Build -AppOnly`, `dotnet format --verify-no-changes`, PowerShell format and lint, the source-size gate, the fast test tier, and the line-count report | ~2 min |
-| `build/Invoke-Checks.ps1 -Mode Verify -Slow` | the same, then the slow tier | +8 test files |
-| `build/Invoke-Checks.ps1 -Mode Publish` | clears the release folder, then a self-contained `win-x64` publish, worker runtimes, FFmpeg, Phonon, bundle manifest, and re-verify every number; prints the exe path | 124–203 s warm; 19 min on this host after a release clear |
+| `build/Invoke-Checks.ps1 -Mode Verify -Slow -EndOfBigTicket` | the same, then the slow tier | +8 test files |
+| `build/Invoke-Checks.ps1 -Mode Publish -Manual` | clears the release folder, then a self-contained `win-x64` publish, worker runtimes, FFmpeg, Phonon, bundle manifest, and re-verify every number; prints the exe path | 124–203 s warm; 19 min on this host after a release clear |
 | `build/Invoke-Portable.ps1` | hard-link the current release into `.work/portable/StoneText-<version>-win-x64`; the release need not match its manifest totals; copies the shipped `config.json` sample and ships an empty `data` folder; stages the tree, verifies it against the release, clears the whole portable root with the guarded clear, then swaps | ~7 min for 53k files on this host |
 | `build/Invoke-Build.ps1` | download every pinned tool into `.work/cache`, then restore and build | ~3 min cold cache |
 | `build/Invoke-Build.ps1 -AppOnly` | FFmpeg and PSScriptAnalyzer only, then restore and build | seconds warm |
@@ -34,9 +35,9 @@ Run them from the repository root under `pwsh` (PowerShell 7.4 or later). Each l
 | `build/Clear-Work.ps1 -Force` | delete `.work/cache` after printing the re-download cost | seconds |
 | `build/tools/Invoke-ContainmentProbe.ps1 -Phase Before\|After\|Compare` | capture machine state, then diff the captures | seconds |
 | `build/checks/Format-PowerShell.ps1` | rewrite every tracked PowerShell file to the settings layout; `-Check` reports instead | ~25 s |
-| `build/tools/Set-GitHooks.ps1` | point `core.hooksPath` at the generated `build/git-hooks` pre-commit gate | instant |
+| `build/tools/Set-GitHooks.ps1` | point `core.hooksPath` at the generated `build/git-hooks`: pre-commit formats, lints and size-checks the staged files, pre-push runs the fast lane | instant |
 
-Only `-Mode Publish` produces a release. Both modes require a .NET 10 SDK at or above 10.0.303, selected by `global.json`; Publish refuses one outside that range by name.
+Only `-Mode Publish -Manual` produces a release; Verify, the pre-push fast lane, and smoke never publish. Both modes require a .NET 10 SDK at or above 10.0.303, selected by `global.json`; Publish refuses one outside that range by name.
 
 Release staging hard-links the immutable worker assets and copies the rest ([ADR-0009](../adr/0009-hardlink-staging.md)): each worker runtime's packages link from its `.work/cache/vendor/<runtime>` tree, which a rebuild replaces whole by one move from `.work/scratch`, and the release links from that staged bundle. Publish clears its release folder before `dotnet publish`, so the folder is a delete-and-replace source and `build/Invoke-Portable.ps1` can hard-link the whole tree into `.work/portable` without copying a byte ([ADR-0024](../adr/0024-portable-assembly-trusts-the-release-folder.md)).
 
@@ -46,7 +47,7 @@ Release staging hard-links the immutable worker assets and copies the rest ([ADR
 
 The `cuda` Phonon component has no upstream build: `.github/workflows/phonon-cuda.yml` builds it from the pinned upstream commit on a dispatch, publishes the archive as an immutable release tagged for that build, and commits the consuming pin in the same run. Nothing local builds it or writes its pin; a rebuild means another dispatch under a new `-rN` tag, since the run refuses an existing one.
 
-`-Mode Publish` downloads that archive like any other pinned asset; the private release resolves through GitHub's REST endpoint with `GH_TOKEN` (or `GITHUB_TOKEN`), since the browser URL alone answers a token with a not-found. Model, catalog and voice assets stay on the public Hub and take no token.
+`-Mode Publish -Manual` downloads that archive like any other pinned asset; the private release resolves through GitHub's REST endpoint with `GH_TOKEN` (or `GITHUB_TOKEN`), since the browser URL alone answers a token with a not-found. Model, catalog and voice assets stay on the public Hub and take no token.
 
 Two inputs live in the workflow and must move with the toolkit: the kernels compile as C++17 (`NVCC_APPEND_FLAGS`), and the executable delay-loads the CUDA driver so `--version` starts without a display driver while synthesis still requires one. The archive carries the executable's import closure, so the recorded `libraries` are what the binary loads, not a hand-written list.
 
@@ -66,13 +67,15 @@ The clear stages from `.work/.clear` and refuses any target that is not the abso
 
 Every child starts through `build/core/ProcessRunner.ps1` with kill-on-close job ownership and a `-DeadlineSeconds`; a new step without one is a defect.
 
+`build/Invoke-Fast.ps1` spends one budget for the whole invocation: it recomputes the seconds left before each step and passes that as the step's deadline, so the build and the test can never add up to more than `-BudgetSeconds`. A step that cannot start with at least one second left fails as `FAST LANE EXPIRED`. Expiry terminates the whole process tree and reaps it; it is a named failure, never a pass or a partial result.
+
 ## Adding a self-test
 
 `Invoke-Checks.ps1 -Mode Verify` runs thirteen named checks before the build: the process-tree runner, build clear, build harness, evidence recorder, the verdict suite and its self-test, the smoke flow parts self-test, the bundle manifest, the Phonon bundle, the CUDA pin, the worker manifest's spaCy pin, the containment probe, and the hard-link self-test.
 
 `Invoke-HookSelfTest` runs after the PSSA import, not with the others, because the formatter and the linter resolve their rules from the pin; it proves the pre-commit gate's rejections — an unformatted file, a stray byte-order mark, a lint finding, an oversized staged blob, and a partially staged file whose unstaged half must survive.
 
-`-Mode Publish` runs `Invoke-HardLinkSelfTest` before the first staging step, so the linking mode proves the rule each link depends on; Verify runs it with the named checks before the build.
+`-Mode Publish -Manual` runs `Invoke-HardLinkSelfTest` before the first staging step, so the linking mode proves the rule each link depends on; Verify runs it with the named checks before the build.
 
 A new guard belongs in that block: write `Invoke-<Thing>SelfTest` in its module, call it beside the others, and prove the rejection that guard exists to make, one per defect class. A guard that only re-states what the production path already refuses on every run is not a self-test; delete it.
 
