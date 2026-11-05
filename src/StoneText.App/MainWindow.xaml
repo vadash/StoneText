@@ -417,7 +417,8 @@
                 <!-- Carry-over: the report of the layer the analysis applied from the attached
                      source. Drop removes a carried assignment and its hint; Restore writes both
                      back. Voice choice stays on the Casting screen. -->
-                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                <ScrollViewer x:Name="CarryOverScroll"
+                              VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsCarryOverActive, Converter={StaticResource BoolToVisibility}}">
                     <ScrollViewer.Resources>
@@ -458,63 +459,71 @@
                             <TextBlock Grid.Column="4" Text="State" Style="{StaticResource MetaText}" />
                         </Grid>
                         <Border BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,1,0,0" />
-                        <ItemsControl ItemsSource="{Binding CarryOverRows}">
-                            <ItemsControl.ItemTemplate>
+                        <!-- A ListBox, not a plain ItemsControl: the item container carries its
+                             own automation peer, so every row's Label and cells stay reachable.
+                             The page scroller owns the wheel; the list never scrolls alone. -->
+                        <ListBox ItemsSource="{Binding CarryOverRows}"
+                                 BorderThickness="0" Background="Transparent" Padding="0"
+                                 HorizontalContentAlignment="Stretch"
+                                 ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 PreviewMouseWheel="OnCarryOverListPreviewMouseWheel"
+                                 ItemContainerStyle="{StaticResource PlainListBoxItem}">
+                            <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{DynamicResource ThemeDividerBrush}"
-                                            BorderThickness="0,0,0,1" Padding="0,6">
-                                        <!-- Label, not a plain panel: plain panels have no UIA peer, so
-                                             the row AutomationId would be invisible to automation. -->
-                                        <Label Padding="0" HorizontalContentAlignment="Stretch"
-                                               AutomationProperties.AutomationId="{Binding RowAutomationId}">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="190" />
-                                                    <ColumnDefinition Width="190" />
-                                                    <ColumnDefinition Width="110" />
-                                                    <ColumnDefinition Width="150" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="90" />
-                                                </Grid.ColumnDefinitions>
-                                                <TextBlock Grid.Column="0" Text="{Binding ThisBookText}"
-                                                           TextWrapping="Wrap"
-                                                           AutomationProperties.AutomationId="CarryOverRowThisBook" />
-                                                <TextBlock Grid.Column="1" Text="{Binding PreviousBookText}"
+                                    <!-- Label, not a plain panel: plain panels have no UIA peer, so
+                                         the row AutomationId would be invisible to automation. -->
+                                    <Label Padding="0,6" HorizontalContentAlignment="Stretch"
+                                           BorderBrush="{DynamicResource ThemeDividerBrush}"
+                                           BorderThickness="0,0,0,1"
+                                           AutomationProperties.AutomationId="{Binding RowAutomationId}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="190" />
+                                                <ColumnDefinition Width="190" />
+                                                <ColumnDefinition Width="110" />
+                                                <ColumnDefinition Width="150" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="90" />
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="0" Text="{Binding ThisBookText}"
+                                                       TextWrapping="Wrap"
+                                                       AutomationProperties.AutomationId="CarryOverRowThisBook" />
+                                            <TextBlock Grid.Column="1" Text="{Binding PreviousBookText}"
+                                                       Style="{StaticResource BodyMuted}"
+                                                       AutomationProperties.AutomationId="CarryOverRowPreviousBook" />
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                                <TextBlock Text="{Binding MatchText}"
                                                            Style="{StaticResource BodyMuted}"
-                                                           AutomationProperties.AutomationId="CarryOverRowPreviousBook" />
-                                                <StackPanel Grid.Column="2" Orientation="Horizontal">
-                                                    <TextBlock Text="{Binding MatchText}"
-                                                               Style="{StaticResource BodyMuted}"
-                                                               AutomationProperties.AutomationId="CarryOverRowMatch" />
-                                                    <TextBlock Text="ambiguous" Style="{StaticResource MetaText}"
-                                                               Margin="6,0,0,0"
-                                                               Visibility="{Binding Ambiguous, Converter={StaticResource BoolToVisibility}}"
-                                                               AutomationProperties.AutomationId="CarryOverRowAmbiguous" />
-                                                </StackPanel>
-                                                <TextBlock Grid.Column="3" Text="{Binding VoiceText}"
-                                                           TextWrapping="Wrap"
-                                                           AutomationProperties.AutomationId="CarryOverRowVoice" />
-                                                <TextBlock Grid.Column="4" Text="{Binding StateText}"
-                                                           AutomationProperties.AutomationId="CarryOverRowState" />
-                                                <StackPanel Grid.Column="5" Orientation="Horizontal"
-                                                            VerticalAlignment="Top">
-                                                    <Button Content="Drop" Style="{StaticResource CompactButton}"
-                                                            Command="{Binding DataContext.DropCarriedVoiceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                            CommandParameter="{Binding RoleKey}"
-                                                            Visibility="{Binding CanDrop, Converter={StaticResource BoolToVisibility}}"
-                                                            AutomationProperties.AutomationId="{Binding DropAutomationId}" />
-                                                    <Button Content="Restore" Style="{StaticResource CompactButton}"
-                                                            Command="{Binding DataContext.RestoreCarriedVoiceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                                            CommandParameter="{Binding RoleKey}"
-                                                            Visibility="{Binding CanRestore, Converter={StaticResource BoolToVisibility}}"
-                                                            AutomationProperties.AutomationId="{Binding RestoreAutomationId}" />
-                                                </StackPanel>
-                                            </Grid>
-                                        </Label>
-                                    </Border>
+                                                           AutomationProperties.AutomationId="CarryOverRowMatch" />
+                                                <TextBlock Text="ambiguous" Style="{StaticResource MetaText}"
+                                                           Margin="6,0,0,0"
+                                                           Visibility="{Binding Ambiguous, Converter={StaticResource BoolToVisibility}}"
+                                                           AutomationProperties.AutomationId="CarryOverRowAmbiguous" />
+                                            </StackPanel>
+                                            <TextBlock Grid.Column="3" Text="{Binding VoiceText}"
+                                                       TextWrapping="Wrap"
+                                                       AutomationProperties.AutomationId="CarryOverRowVoice" />
+                                            <TextBlock Grid.Column="4" Text="{Binding StateText}"
+                                                       AutomationProperties.AutomationId="CarryOverRowState" />
+                                            <StackPanel Grid.Column="5" Orientation="Horizontal"
+                                                        VerticalAlignment="Top">
+                                                <Button Content="Drop" Style="{StaticResource CompactButton}"
+                                                        Command="{Binding DataContext.DropCarriedVoiceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding RoleKey}"
+                                                        Visibility="{Binding CanDrop, Converter={StaticResource BoolToVisibility}}"
+                                                        AutomationProperties.AutomationId="{Binding DropAutomationId}" />
+                                                <Button Content="Restore" Style="{StaticResource CompactButton}"
+                                                        Command="{Binding DataContext.RestoreCarriedVoiceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                        CommandParameter="{Binding RoleKey}"
+                                                        Visibility="{Binding CanRestore, Converter={StaticResource BoolToVisibility}}"
+                                                        AutomationProperties.AutomationId="{Binding RestoreAutomationId}" />
+                                            </StackPanel>
+                                        </Grid>
+                                    </Label>
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
                     </StackPanel>
                 </ScrollViewer>
                 <!-- Casting: the catalog status, both filters, the role list, the selected-role

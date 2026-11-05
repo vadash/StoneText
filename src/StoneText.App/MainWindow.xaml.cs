@@ -307,6 +307,22 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// The carry-over page owns the one scrollbar, for the same reason as the review page: the
+    /// list measures every row, so a wheel over any row is raised again on the page's scroller.
+    /// </summary>
+    private void OnCarryOverListPreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (e.Handled)
+            return;
+        e.Handled = true;
+        CarryOverScroll.RaiseEvent(new MouseWheelEventArgs(e.MouseDevice, e.Timestamp, e.Delta)
+        {
+            RoutedEvent = UIElement.MouseWheelEvent,
+            Source = sender,
+        });
+    }
+
+    /// <summary>
     /// A Settings field commits when it loses focus. The text binding updates the view model on each
     /// keystroke, so the commit here reads the edit the user left behind.
     /// </summary>
