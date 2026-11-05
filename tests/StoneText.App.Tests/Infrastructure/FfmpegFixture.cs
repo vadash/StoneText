@@ -34,7 +34,7 @@ internal static class FfmpegFixture
 
         throw new InvalidOperationException(
             "The pinned FFmpeg pair is not staged. Run build/Invoke-Checks.ps1 (it installs the "
-            + "verified cache copy and exports STONETEXT_FFMPEG_DIR), or build/Invoke-Checks.ps1 -Mode Publish.");
+            + "verified cache copy and exports STONETEXT_FFMPEG_DIR), or build/Invoke-Checks.ps1 -Mode Publish -Manual.");
     }
 
     /// <summary>

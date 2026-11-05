@@ -65,7 +65,7 @@ function Get-BundlePhononSection {
             throw "phonon-manifest.json pins component '$id' at the staged_path $directory, which another component already uses."
         }
         if (-not (Test-Path -LiteralPath (Get-BundleFullPath -Release $Release -Relative $directory) -PathType Container)) {
-            throw "the release carries no Phonon stage for component '$id' at $directory; run build/Invoke-Checks.ps1 -Mode Publish to stage it."
+            throw "the release carries no Phonon stage for component '$id' at $directory; run build/Invoke-Checks.ps1 -Mode Publish -Manual to stage it."
         }
         $tools = @($component.tools)
         if ($tools.Count -lt 1) { throw "phonon-manifest.json pins no tools for component '$id'." }

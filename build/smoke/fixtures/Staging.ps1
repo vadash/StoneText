@@ -57,7 +57,7 @@ function New-SmokeStage {
         '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
     foreach ($required in $Bundle) {
         if (-not (Test-Path -LiteralPath (Join-Path $appDir $required))) {
-            throw "publish output has no $required; run build/Invoke-Checks.ps1 -Mode Publish first."
+            throw "publish output has no $required; run build/Invoke-Checks.ps1 -Mode Publish -Manual first."
         }
     }
 

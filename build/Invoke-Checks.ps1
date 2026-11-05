@@ -12,27 +12,59 @@
     nothing ever steals focus from the user's active window.
 
     Modes:
-      Verify  - restore, build, format verification, fast test tier (Tier!=Slow);
-              - pass -Slow to also run the slow tier (Tier=Slow) after the fast tier
+      Verify  - restore, build, format verification, fast test tier (Tier!=Slow).
+                Add -Slow -EndOfBigTicket to also run the slow tier (Tier=Slow) after the fast
+                tier. The slow tier runs once at the end of a big ticket, never on every edit.
       Publish - self-contained win-x64 folder publish into .work/scratch/release/StoneText-win-x64,
                 then staging and exact-path verification of the pinned worker bundle. Both stages
                 live in build/bundle/WorkerBundle.ps1. A missing worker bundle is rebuilt from the
-                cached artifacts first.
+                cached artifacts first. Publish is manual-only: pass -Manual. It is the only
+                release path; Verify, the pre-push fast lane, and smoke never publish.
+
+    Invalid combinations refuse by name before the harness loads, because a mistaken publish
+    must cost milliseconds and touch no .work state: Publish without -Manual, -Manual with
+    Verify, -Slow with Publish, -Slow without -EndOfBigTicket, and -EndOfBigTicket alone.
 
     Clear this run's scratch output with build/Clear-Work.ps1 (fast robocopy pass). The cache
     root survives; build/Clear-Work.ps1 -Force clears it too after printing the re-download cost.
 
 .EXAMPLE
     pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Checks.ps1 -Mode Verify
+
+.EXAMPLE
+    pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Checks.ps1 -Mode Verify -Slow -EndOfBigTicket
+
+.EXAMPLE
+    pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Checks.ps1 -Mode Publish -Manual
 #>
 [CmdletBinding()]
 param(
     [ValidateSet('Verify', 'Publish')]
     [string]$Mode = 'Verify',
-    [switch]$Slow
+    [switch]$Slow,
+    [switch]$EndOfBigTicket,
+    [switch]$Manual
 )
 
 $ErrorActionPreference = 'Stop'
+
+# These guards run before the harness dot-source below: a refusal must not create work roots,
+# redirect tool caches, or start a child. Each invalid combination has one named refusal.
+if ($Mode -eq 'Publish' -and -not $Manual) {
+    throw 'Invoke-Checks -Mode Publish is manual-only: pass -Manual. Verify, the pre-push fast lane, and smoke never publish.'
+}
+if ($Manual -and $Mode -ne 'Publish') {
+    throw '-Manual asks for a publish; it is not valid with -Mode Verify.'
+}
+if ($Slow -and $Mode -eq 'Publish') {
+    throw '-Slow is the Verify slow tier; it is not valid with -Mode Publish.'
+}
+if ($Slow -and -not $EndOfBigTicket) {
+    throw '-Slow needs -EndOfBigTicket: the slow tier runs once at the end of a big ticket, not on every edit.'
+}
+if ($EndOfBigTicket -and -not $Slow) {
+    throw '-EndOfBigTicket names the run that closes a big ticket; it is only valid with -Slow.'
+}
 
 # The harness sets every tool environment variable before the first child runs, and loads the
 # one bounded process runner.
@@ -89,6 +121,8 @@ if ($Mode -ne 'Publish') {
 }
 
 if ($Mode -eq 'Publish') {
+    # This body is the two-key door: -Mode Publish -Manual. The guard above refuses a bare
+    # -Mode Publish before the harness loads, so no other entry point can reach a release.
     # The rule every staged link depends on, proven before the first link into the release.
     Invoke-Step 'hardlink-selftest' { Invoke-HardLinkSelfTest -TempDir $paths.Temp }
     $release = Join-Path $repo $manifest.output

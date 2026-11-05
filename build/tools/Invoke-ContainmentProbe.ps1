@@ -27,7 +27,7 @@
     folder, which is the pair the containment claim is about.
 
       1. pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/tools/Invoke-ContainmentProbe.ps1 -Phase Before
-      2. pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Checks.ps1 -Mode Publish
+      2. pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Checks.ps1 -Mode Publish -Manual
          pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/smoke/Invoke-DesktopSmoke.ps1 -Scenario BundleRelocation
       3. pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/tools/Invoke-ContainmentProbe.ps1 -Phase Compare
 

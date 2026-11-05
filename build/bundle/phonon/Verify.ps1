@@ -175,7 +175,7 @@ function Assert-PhononStage {
         $label = "component '$id'"
         $staged = Join-PhononRelativePath -Directory $Release -Name ([string]$component.staged_path)
         if (-not (Test-Path -LiteralPath $staged -PathType Container)) {
-            throw "Staged Phonon directory for $label is missing: $staged. Run build/Invoke-Checks.ps1 -Mode Publish to stage it."
+            throw "Staged Phonon directory for $label is missing: $staged. Run build/Invoke-Checks.ps1 -Mode Publish -Manual to stage it."
         }
 
         foreach ($tool in @($component.tools)) {

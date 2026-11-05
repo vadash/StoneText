@@ -109,7 +109,7 @@ $release = Join-Path $repo $publish.output
 $manifestPath = Join-Path $release 'bundle-manifest.json'
 if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
     throw (('No verified release at {0} (bundle-manifest.json is missing). ' +
-            'Run build/Invoke-Checks.ps1 -Mode Publish first.') -f $release)
+            'Run build/Invoke-Checks.ps1 -Mode Publish -Manual first.') -f $release)
 }
 
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json

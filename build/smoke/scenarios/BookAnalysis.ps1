@@ -15,7 +15,7 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
         $smoke.PublishDir, $appDir,
         '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
     if (-not (Test-Path (Join-Path $appDir 'runtime/booknlp/python.exe'))) {
-        throw "publish output has no staged worker bundle; run build/Invoke-Checks.ps1 -Mode Publish first."
+        throw "publish output has no staged worker bundle; run build/Invoke-Checks.ps1 -Mode Publish -Manual first."
     }
 
     $dataRoot = Join-Path $smoke.SmokeRoot 'analysis-data'

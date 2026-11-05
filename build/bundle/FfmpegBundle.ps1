@@ -292,7 +292,7 @@ function Assert-FfmpegStage {
     $pin = Get-FfmpegPin -ManifestPath $ManifestPath
     $staged = Join-Path $Release (([string]$pin.staged_path) -replace '/', '\')
     if (-not (Test-Path -LiteralPath $staged -PathType Container)) {
-        throw "Staged FFmpeg directory is missing: $staged. Run build/Invoke-Checks.ps1 -Mode Publish after this module is wired in."
+        throw "Staged FFmpeg directory is missing: $staged. Run build/Invoke-Checks.ps1 -Mode Publish -Manual after this module is wired in."
     }
     foreach ($tool in @($pin.tools)) {
         Assert-PinnedFfmpegTool -Path (Join-Path $staged $tool.name) -Tool $tool
