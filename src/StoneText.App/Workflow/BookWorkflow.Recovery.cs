@@ -93,6 +93,7 @@ public sealed partial class BookWorkflow
             facts.CastingNotes.Clear();
             facts.AccentSelection = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);
             facts.CastRound = snapshot.CastRound;
+            facts.CarriedCast = null;
             facts.ConversionSynthesisSettled = false;
             facts.ConversionStatus = IdleStatus() with
             {
@@ -117,6 +118,7 @@ public sealed partial class BookWorkflow
         facts.Import = null;
         facts.Analysis = null;
         facts.CarryOver = null;
+        facts.CarriedCast = null;
         facts.Assignments.Clear();
         facts.CastingNotes.Clear();
         facts.RestoredCharacters = [];

@@ -238,7 +238,7 @@ internal static class AutomaticCasting
         IReadOnlyDictionary<string, CastAssignment> assignments, CastRole role) =>
         assignments.TryGetValue(role.RoleKey, out CastAssignment? assignment) ? assignment.Voice : null;
 
-    private static bool GenderMatches(VoiceGender gender, CastingPreference preference) => preference switch
+    internal static bool GenderMatches(VoiceGender gender, CastingPreference preference) => preference switch
     {
         CastingPreference.Male => gender == VoiceGender.Male,
         CastingPreference.Female => gender == VoiceGender.Female,

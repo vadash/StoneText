@@ -214,6 +214,7 @@ public sealed partial class BookWorkflow
             facts.Analysis = null;
             facts.AnalysisAttempted = false;
             facts.CarryOver = null;
+            facts.CarriedCast = null;
             facts.Assignments.Clear();
             facts.CastingNotes.Clear();
             facts.RestoredCharacters = [];
@@ -267,6 +268,17 @@ public sealed partial class BookWorkflow
                 facts.Assignments[roleKey] = assignment;
             facts.CastingNotes.Clear();
             facts.CastRound = 0;
+            facts.CarriedCast = facts.CarryOver is { } source
+                ? CarriedCast.Apply(
+                    result,
+                    source,
+                    roles,
+                    facts.Assignments,
+                    facts.Catalog,
+                    facts.AccentSelection,
+                    _excludedVoices(),
+                    _providers)
+                : null;
         });
         return result;
     }

@@ -45,6 +45,9 @@ internal sealed record ChapterInclusion(string ConversionId, int SpinePosition, 
 /// while the screens read it.
 /// <see cref="CarryOver"/> is the carry-over source attached to the live book, or null when none
 /// is attached; it describes the picked document only and never a cast row.
+/// <see cref="CarriedCast"/> is the layer the current analysis applied from that source, or null
+/// until a successful analysis with a source runs and after every clear; it describes the applied
+/// cast rows and the automatic hints that came with them.
 /// </summary>
 internal sealed record BookSnapshot(
     ImportResult? Import,
@@ -57,7 +60,8 @@ internal sealed record BookSnapshot(
     UnfinishedConversion? Unfinished,
     bool AnalysisAttempted,
     bool AnalysisInFlight,
-    CarryOverSource? CarryOver)
+    CarryOverSource? CarryOver,
+    CarriedCastLayer? CarriedCast)
 {
     /// <summary>Whether a live import exists, so the book has chapters and a cast.</summary>
     public bool HasImport => Import is not null;

@@ -235,7 +235,8 @@ internal sealed class BookState
         _facts.UnfinishedWork,
         _facts.AnalysisAttempted,
         _facts.AnalysisRun is not null,
-        _facts.CarryOver);
+        _facts.CarryOver,
+        _facts.CarriedCast);
 
     /// <summary>
     /// One active run: a scope-owned cancellation source plus the exactly-once settle handshake.
@@ -335,4 +336,9 @@ internal sealed class BookFacts
     // belongs to one conversion identity and to a book without an analysis, which the attach guard
     // enforces; a fresh import and a whole-book clear drop it, while an analysis keeps it in place.
     internal CarryOverSource? CarryOver;
+
+    // The layer the last successful analysis applied from the attached source, or null when no
+    // source was attached and after every clear. It is written in the same update that publishes
+    // the analysis and the assignments it describes, so a reader never sees one without the other.
+    internal CarriedCastLayer? CarriedCast;
 }

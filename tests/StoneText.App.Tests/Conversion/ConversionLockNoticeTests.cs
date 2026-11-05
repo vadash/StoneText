@@ -168,5 +168,6 @@ public sealed class ConversionLockNoticeTests
             Unfinished: unfinished,
             AnalysisAttempted: false,
             AnalysisInFlight: false,
-            CarryOver: null);
+            CarryOver: null,
+            CarriedCast: null);
 }
