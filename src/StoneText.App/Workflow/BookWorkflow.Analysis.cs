@@ -311,8 +311,12 @@ public sealed partial class BookWorkflow
     /// snapshot knows what was combined. Each original's raw pronoun evidence and explicit
     /// override stay recorded, so disagreeing suggestions and override collisions remain
     /// visible and one deliberate choice can still replace them. Member unions follow
-    /// stable-identity order, so call order is irrelevant. Refusals (fewer than two distinct
-    /// ids, or an id that is not a current review character) leave the review state untouched.
+    /// stable-identity order, so call order is irrelevant. When the surviving row holds neither
+    /// an assignment nor an applied carried row, the merged-away member with the most dialogue
+    /// passages donates its assignment and its applied carried row, and a manual choice outranks
+    /// an automatic one on equal counts. The transfer never reruns matching and never rewrites
+    /// another role's assignment. Refusals (fewer than two distinct ids, or an id that is not a
+    /// current review character) leave the review state untouched.
     /// </summary>
     public AnalysisResult MergeCharacters(params string[]? characterIds)
     {
@@ -369,8 +373,89 @@ public sealed partial class BookWorkflow
         AnalysisResult updated = analysis.WithCharacters(
             analysis.Characters.Where(row => !ids.Contains(row.CharacterId)).Append(merged));
         facts.Analysis = updated;
+        ReconcileCastAfterMerge(facts, merged, members);
         return updated;
     }
+
+    /// <summary>
+    /// Reconciles the cast for a merge just published. When the surviving row holds neither an
+    /// assignment nor an applied carried row, the merged-away member that holds either donates
+    /// one: ranks are the dialogue-passage count descending, a manual choice before an automatic
+    /// one, the stable identity, then the ordinal id. The donor's assignment moves to the
+    /// survivor key with the survivor's note cleared, and an applied donor row is rebuilt for the
+    /// survivor with the merged name and summed count while its previous identity, band, and voice
+    /// stay. The layer is rebuilt through its constructor so the automatic hints follow the moved
+    /// row, and every merged-away member's row leaves it. No other role's assignment or carried
+    /// row is read or written, and no matching runs.
+    /// </summary>
+    private static void ReconcileCastAfterMerge(
+        BookFacts facts, CharacterReview merged, IReadOnlyList<CharacterReview> members)
+    {
+        string survivorKey = merged.CharacterId;
+        CarriedCastLayer? layer = facts.CarriedCast;
+        bool survivorHolds = facts.Assignments.ContainsKey(survivorKey)
+            || layer?.Rows.FirstOrDefault(row => row.RoleKey == survivorKey) is { Applied: true };
+
+        CharacterReview[] mergedAway = [.. members.Skip(1)];
+        CarriedCastRow? transferred = null;
+        if (!survivorHolds)
+        {
+            CharacterReview? donor = mergedAway
+                .Where(member => HoldsAnyChoice(facts, layer, member.CharacterId))
+                .OrderByDescending(member => member.PassageCount)
+                .ThenByDescending(member => HoldsManualChoice(facts, layer, member.CharacterId))
+                .ThenBy(AnalysisResult.IdentityRank)
+                .ThenBy(member => member.CharacterId, StringComparer.Ordinal)
+                .FirstOrDefault();
+            if (donor is not null)
+            {
+                CarriedCastRow? donorRow = layer?.Rows.FirstOrDefault(row => row.RoleKey == donor.CharacterId);
+                if (facts.Assignments.TryGetValue(donor.CharacterId, out CastAssignment? donation))
+                {
+                    facts.Assignments.Remove(donor.CharacterId);
+                    facts.Assignments[survivorKey] = donation;
+                    facts.CastingNotes.Remove(survivorKey);
+                }
+                if (donorRow is { Applied: true })
+                {
+                    transferred = donorRow with
+                    {
+                        RoleKey = survivorKey,
+                        CharacterId = survivorKey,
+                        DisplayName = merged.DisplayName,
+                        PassageCount = merged.PassageCount,
+                        DropReason = null,
+                        UserDropped = false,
+                    };
+                }
+            }
+        }
+
+        if (layer is null)
+            return;
+        HashSet<string> mergedAwayKeys = mergedAway
+            .Select(member => member.CharacterId)
+            .ToHashSet(StringComparer.Ordinal);
+        var rows = layer.Rows
+            .Where(row => !mergedAwayKeys.Contains(row.RoleKey))
+            .Where(row => transferred is null || row.RoleKey != survivorKey)
+            .ToList();
+        if (transferred is not null)
+            rows.Add(transferred);
+        facts.CarriedCast = new CarriedCastLayer(layer.SourceFileName, rows, layer.MatchCount);
+    }
+
+    /// <summary>Whether the member holds a cast assignment or an applied carried row.</summary>
+    private static bool HoldsAnyChoice(BookFacts facts, CarriedCastLayer? layer, string roleKey) =>
+        facts.Assignments.ContainsKey(roleKey)
+        || layer?.Rows.FirstOrDefault(row => row.RoleKey == roleKey) is { Applied: true };
+
+    /// <summary>Whether the member's cast assignment or applied carried row carries manual provenance.</summary>
+    private static bool HoldsManualChoice(BookFacts facts, CarriedCastLayer? layer, string roleKey) =>
+        (facts.Assignments.TryGetValue(roleKey, out CastAssignment? held)
+            && held.Provenance == VoiceProvenance.Manual)
+        || layer?.Rows.FirstOrDefault(row => row.RoleKey == roleKey) is
+        { Applied: true, Provenance: VoiceProvenance.Manual };
 
     /// <summary>
     /// Records or clears one review row's explicit casting preference. Both are whole-row
