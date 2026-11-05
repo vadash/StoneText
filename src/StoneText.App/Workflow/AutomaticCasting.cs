@@ -39,6 +39,11 @@ internal static class AutomaticCasting
     /// preference shares one pool instance. A voice another character holds stays eligible: a
     /// character may repeat an already-used voice once the unused ones are exhausted.
     ///
+    /// Each candidate's ranked voice order is built once, after the pools: its pool in round rank,
+    /// then provider, then voice id, with its carried hint first. The order depends only on the
+    /// pool, the role, the round, and the hint, so both phases read the same precomputed list
+    /// instead of re-ranking on every matching step, and neither phase mutates it.
+    ///
     /// Phase A is a priority-ordered maximum matching: candidates in descending dialogue-passage
     /// count, then identity, then role key; each candidate's voices in round rank, then provider,
     /// then voice id, with its carried hint first. Kuhn's augmenting paths match as many characters
@@ -97,14 +102,18 @@ internal static class AutomaticCasting
             SharedPools(catalog, ordered, accents, banned, reserved);
         List<VoiceReference>[] pools =
             [.. ordered.Select(role => sharedPools[role.Preference ?? CastingPreference.Unrestricted])];
+        VoiceReference?[] hints =
+            [.. ordered.Select(role =>
+                carriedHints.TryGetValue(role.RoleKey, out VoiceReference? carried) ? carried : null)];
+        List<VoiceReference>[] ranked =
+            [.. ordered.Select((role, index) => Ranked(pools[index], role, round, hints[index]))];
         VoiceReference?[] matched = new VoiceReference?[ordered.Count];
         var owner = new Dictionary<VoiceReference, int>();
         for (int index = 0; index < ordered.Count; index++)
         {
             if (matched[index] is null)
             {
-                TryMatch(index, ordered, pools, carriedHints, heldByNonCandidate, round,
-                    owner, matched, []);
+                TryMatch(index, ranked, hints, heldByNonCandidate, owner, matched, []);
             }
         }
 
@@ -127,12 +136,10 @@ internal static class AutomaticCasting
                 continue;
             }
 
-            VoiceReference? hint = carriedHints.TryGetValue(role.RoleKey, out VoiceReference? carried)
-                ? carried
-                : null;
+            VoiceReference? hint = hints[index];
             VoiceReference chosen = hint is not null && pools[index].Contains(hint)
                 ? hint
-                : LeastUsed(pools[index], role, round, usage);
+                : LeastUsed(ranked[index], usage);
             filled.Add((role, chosen));
             usage[chosen] = usage.GetValueOrDefault(chosen) + 1;
         }
@@ -142,39 +149,33 @@ internal static class AutomaticCasting
 
     /// <summary>
     /// Kuhn's one augmenting-path attempt for the candidate at this index. The voice list is the
-    /// candidate's pool minus every voice a non-candidate role holds, in round rank order with the
-    /// candidate's carried hint first. The per-attempt visited set keeps one attempt from looping.
-    /// Recursing into a voice's current owner lets a later candidate displace an earlier match when
-    /// that owner has another voice to fall back into. The candidate's own hint is the one
-    /// exception: when a holder already has it, the candidate skips it instead of recursing, so
-    /// the holder keeps the hint and the candidate takes its next ranked voice. Every other voice
-    /// stays displaceable, so a later candidate can still take another candidate's hint voice, and
-    /// that carried candidate falls back down its own ranked list.
+    /// candidate's precomputed rank order: its pool minus every voice a non-candidate role holds,
+    /// in round rank order with the candidate's carried hint first. The per-attempt visited set
+    /// keeps one attempt from looping. Recursing into a voice's current owner lets a later candidate
+    /// displace an earlier match when that owner has another voice to fall back into. The
+    /// candidate's own hint is the one exception: when a holder already has it, the candidate skips
+    /// it instead of recursing, so the holder keeps the hint and the candidate takes its next ranked
+    /// voice. Every other voice stays displaceable, so a later candidate can still take another
+    /// candidate's hint voice, and that carried candidate falls back down its own ranked list.
     /// </summary>
     private static bool TryMatch(
         int index,
-        IReadOnlyList<CastRole> ordered,
-        IReadOnlyList<List<VoiceReference>> pools,
-        IReadOnlyDictionary<string, VoiceReference> carriedHints,
+        IReadOnlyList<List<VoiceReference>> ranked,
+        IReadOnlyList<VoiceReference?> hints,
         IReadOnlySet<VoiceReference> heldByNonCandidate,
-        int round,
         Dictionary<VoiceReference, int> owner,
         VoiceReference?[] matched,
         HashSet<VoiceReference> visited)
     {
-        CastRole role = ordered[index];
-        VoiceReference? hint = carriedHints.TryGetValue(role.RoleKey, out VoiceReference? carried)
-            ? carried
-            : null;
-        foreach (VoiceReference voice in Ranked(pools[index], role, round, hint))
+        VoiceReference? hint = hints[index];
+        foreach (VoiceReference voice in ranked[index])
         {
             if (heldByNonCandidate.Contains(voice) || !visited.Add(voice))
                 continue;
             if (owner.TryGetValue(voice, out int other))
             {
                 if (voice == hint
-                    || !TryMatch(other, ordered, pools, carriedHints, heldByNonCandidate,
-                        round, owner, matched, visited))
+                    || !TryMatch(other, ranked, hints, heldByNonCandidate, owner, matched, visited))
                 {
                     continue;
                 }
@@ -246,9 +247,10 @@ internal static class AutomaticCasting
     /// The pool's voices in this round's order: ascending round rank, then provider and voice id as
     /// the collision tie-break, with the candidate's carried hint first when the pool offers it.
     /// The rank is stable FNV-1a over the round, the role, the provider, and the voice id, so
-    /// nothing here depends on enumeration order.
+    /// nothing here depends on enumeration order. The result depends only on the pool, the role,
+    /// the round, and the hint, so the plan builds it once per candidate and both phases read it.
     /// </summary>
-    private static IEnumerable<VoiceReference> Ranked(
+    private static List<VoiceReference> Ranked(
         IReadOnlyCollection<VoiceReference> pool, CastRole role, int round, VoiceReference? hint)
     {
         IEnumerable<VoiceReference> ranked = pool
@@ -258,22 +260,30 @@ internal static class AutomaticCasting
             .ThenBy(candidate => candidate.Voice.Provider, StringComparer.Ordinal)
             .ThenBy(candidate => candidate.Voice.VoiceId, StringComparer.Ordinal)
             .Select(candidate => candidate.Voice);
-        return hint is not null && pool.Contains(hint) ? ranked.Prepend(hint) : ranked;
+        return hint is not null && pool.Contains(hint) ? [hint, .. ranked] : [.. ranked];
     }
 
     /// <summary>
     /// The eligible voice with the lowest usage count, so a repeated voice spreads across the
-    /// least-used candidates first; ties break by round rank, provider, and voice id.
+    /// least-used candidates first; ties break by round rank, provider, and voice id, which is the
+    /// order the candidate's precomputed rank list already carries.
     /// </summary>
     private static VoiceReference LeastUsed(
-        IReadOnlyCollection<VoiceReference> pool, CastRole role, int round,
-        IReadOnlyDictionary<VoiceReference, int> usage) =>
-        pool.Select(voice => (Voice: voice, Count: usage.GetValueOrDefault(voice), Rank: RoundRank(round, role, voice)))
-            .OrderBy(candidate => candidate.Count)
-            .ThenBy(candidate => candidate.Rank)
-            .ThenBy(candidate => candidate.Voice.Provider, StringComparer.Ordinal)
-            .ThenBy(candidate => candidate.Voice.VoiceId, StringComparer.Ordinal)
-            .First().Voice;
+        List<VoiceReference> ranked, IReadOnlyDictionary<VoiceReference, int> usage)
+    {
+        VoiceReference least = ranked[0];
+        int leastCount = usage.GetValueOrDefault(least);
+        for (int index = 1; index < ranked.Count && leastCount > 0; index++)
+        {
+            int count = usage.GetValueOrDefault(ranked[index]);
+            if (count < leastCount)
+            {
+                least = ranked[index];
+                leastCount = count;
+            }
+        }
+        return least;
+    }
 
     private static ulong RoundRank(int round, CastRole role, VoiceReference voice)
     {
