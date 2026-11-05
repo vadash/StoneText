@@ -1,15 +1,16 @@
+using System.Windows.Input;
 using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// The Carry-over screen: the read-only report of the layer the analysis applied from the attached
-/// source. The screen renders the one book snapshot it takes when the rail moves to it, so its
-/// rows, counts, caption, and notice always describe the same read of the book. The rail line below
-/// its name stays live instead, because it must follow the book while the analysis and the cast
+/// The Carry-over screen: the report of the layer the analysis applied from the attached source.
+/// The screen renders the one book snapshot it takes when the rail moves to it, so its rows,
+/// counts, caption, and notice always describe the same read of the book. The rail line below its
+/// name stays live instead, because it must follow the book while the analysis and the cast
 /// change. The rail moves here once per book, on the first analysis that applied a carried layer;
-/// a later carrying analysis leaves the user where they are. The screen edits nothing; the action
-/// column belongs to a later step.
+/// a later carrying analysis leaves the user where they are. Drop and Restore write through the
+/// workflow and project the new snapshot, so every line the screen shows repaints from that write.
 /// </summary>
 internal sealed partial class MainWindowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
@@ -19,6 +20,20 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private string _carryOverNoticeText = "";
     private bool _hasCarryOverScreenSource;
     private bool _carryOverSwitchSpent;
+
+    /// <summary>
+    /// Drops the carried voice of the row the command is given. The role key travels as the
+    /// command parameter because a projected row is a value and not a mutable view model; the
+    /// workflow removes the assignment and the hint, then the screen repaints from the new
+    /// snapshot.
+    /// </summary>
+    public ICommand DropCarriedVoiceCommand { get; }
+
+    /// <summary>
+    /// Restores the carried voice of a row the user dropped, then repaints from the new snapshot.
+    /// A row that is not user-dropped leaves the book as it is.
+    /// </summary>
+    public ICommand RestoreCarriedVoiceCommand { get; }
 
     /// <summary>
     /// The rail line under the Carry-over name: the absence of a source, the absence of a match
@@ -95,6 +110,30 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Raise(nameof(CarryOverNoticeText));
         Raise(nameof(HasCarryOverNotice));
         Raise(nameof(CarryOverScreenStatus));
+    }
+
+    /// <summary>
+    /// Writes the drop through the workflow and repaints the screen from the new snapshot. A null
+    /// parameter is ignored, so a stray command invocation never throws into a binding.
+    /// </summary>
+    private void DropCarriedVoice(string? roleKey)
+    {
+        if (roleKey is null)
+            return;
+        _workflow.DropCarriedVoice(roleKey);
+        RefreshCarryOverScreen();
+    }
+
+    /// <summary>
+    /// Writes the restore through the workflow and repaints the screen from the new snapshot. A
+    /// null parameter is ignored for the same reason as <see cref="DropCarriedVoice"/>.
+    /// </summary>
+    private void RestoreCarriedVoice(string? roleKey)
+    {
+        if (roleKey is null)
+            return;
+        _workflow.RestoreCarriedVoice(roleKey);
+        RefreshCarryOverScreen();
     }
 
     /// <summary>

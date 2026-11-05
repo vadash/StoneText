@@ -17,9 +17,10 @@ internal enum CarryOverRowState
 }
 
 /// <summary>
-/// One row of the read-only Carry-over screen: the role and both books' display lines, the match
-/// evidence, the voice to show, and the state word. Each book line ends with its passage count,
-/// because the count is the stake the ordering uses.
+/// One row of the Carry-over screen: the role and both books' display lines, the match evidence,
+/// the voice to show, the state word, and which of the two actions the row offers. Each book line
+/// ends with its passage count, because the count is the stake the ordering uses. The actions are
+/// projection values: the screen shows a button, and the view model writes through the workflow.
 /// </summary>
 internal sealed record CarryOverRow(
     string RoleKey,
@@ -28,18 +29,28 @@ internal sealed record CarryOverRow(
     string MatchText,
     bool Ambiguous,
     string VoiceText,
-    string StateText)
+    string StateText,
+    bool CanDrop,
+    bool CanRestore)
 {
     /// <summary>Stable per-role UIA identity, so automation and assistive tools address one row exactly.</summary>
     public string RowAutomationId => $"CarryOverRow:{RoleKey}";
+
+    /// <summary>The row's Drop button identity, so automation addresses one row's action.</summary>
+    public string DropAutomationId => $"CarryOverRowDrop:{RoleKey}";
+
+    /// <summary>The row's Restore button identity, so automation addresses one row's action.</summary>
+    public string RestoreAutomationId => $"CarryOverRowRestore:{RoleKey}";
 }
 
 /// <summary>
-/// The read-only Carry-over screen: what the applied layer did to the cast, counted by outcome and
+/// The Carry-over screen projection: what the applied layer did to the cast, counted by outcome and
 /// ordered so the largest stakes read first. It takes one snapshot and never edits the cast and
-/// never reads the picked document. A row that carried no voice, and an automatic row with too few
+/// never reads the picked document; the view model's drop and restore commands write through the
+/// workflow and project again. A row that carried no voice, and an automatic row with too few
 /// passages to matter, are counted but not shown, because the screen exists to show what changed
-/// in the cast and what is at stake in it.
+/// in the cast and what is at stake in it. A user-dropped row stays listed whatever its stakes,
+/// because its Restore must stay reachable.
 /// </summary>
 internal sealed record CarryOverScreen(
     int Kept,
@@ -69,7 +80,7 @@ internal sealed record CarryOverScreen(
                 matchedWithoutVoice++;
                 continue;
             }
-            if (row.Provenance == VoiceProvenance.Automatic && Stakes(row) <= 2)
+            if (row.Provenance == VoiceProvenance.Automatic && Stakes(row) <= 2 && !row.UserDropped)
             {
                 minor++;
                 continue;
@@ -116,7 +127,9 @@ internal sealed record CarryOverScreen(
                 MatchTextOf(row.Band),
                 row.Ambiguous,
                 VoiceTextOf(book, row, state),
-                StateTextOf(state)));
+                StateTextOf(state),
+                CanDrop: state is CarryOverRowState.Kept or CarryOverRowState.Moved or CarryOverRowState.Yours,
+                CanRestore: row.UserDropped));
         }
 
         return new CarryOverScreen(kept, moved, dropped, yours, minor, matchedWithoutVoice, rows.ToArray());
@@ -134,7 +147,7 @@ internal sealed record CarryOverScreen(
 
     private static CarryOverRowState StateOf(BookSnapshot book, CarriedCastRow row)
     {
-        if (row.DropReason is not null)
+        if (row.DropReason is not null || row.UserDropped)
             return CarryOverRowState.Dropped;
         CastRoleState? state = book.Cast.RoleStates.FirstOrDefault(candidate => candidate.Role.RoleKey == row.RoleKey);
         return state?.Assignment switch

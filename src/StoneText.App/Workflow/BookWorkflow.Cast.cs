@@ -90,7 +90,28 @@ public sealed partial class BookWorkflow
             facts.Assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
             facts.CastingNotes.Remove(role.RoleKey);
             RepairAutomaticHoldersOf(facts, voice);
+            ReconcileCarriedRow(facts, role.RoleKey, voice);
         });
+    }
+
+    /// <summary>
+    /// Reconciles the carried row a manual choice lands on. A choice of another voice removes the
+    /// row and its hint, because the user replaced the carried choice. A choice of the carried
+    /// voice keeps the row and clears a prior drop, so the row reads as the user's own. A
+    /// conflict-dropped row is left alone: its voice never joined the cast, so nothing was
+    /// replaced.
+    /// </summary>
+    private static void ReconcileCarriedRow(BookFacts facts, string roleKey, VoiceReference voice)
+    {
+        if (facts.CarriedCast is not { } layer)
+            return;
+        CarriedCastRow? row = layer.Rows.FirstOrDefault(candidate =>
+            candidate.RoleKey == roleKey && candidate.Voice is not null && candidate.DropReason is null);
+        if (row is null)
+            return;
+        facts.CarriedCast = voice == row.Voice
+            ? layer.WithRow(row with { UserDropped = false })
+            : layer.WithoutRow(roleKey);
     }
 
     private static AnalysisResult RequireAnalysisForCasting(BookFacts facts, string parameterName) =>

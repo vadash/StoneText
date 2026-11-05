@@ -414,9 +414,9 @@
                         </ListBox>
                     </StackPanel>
                 </ScrollViewer>
-                <!-- Carry-over: the read-only report of the layer the analysis applied from the
-                     attached source. It carries no button and no voice picker; the action column
-                     belongs to a later step. -->
+                <!-- Carry-over: the report of the layer the analysis applied from the attached
+                     source. Drop removes a carried assignment and its hint; Restore writes both
+                     back. Voice choice stays on the Casting screen. -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsCarryOverActive, Converter={StaticResource BoolToVisibility}}">
@@ -449,6 +449,7 @@
                                 <ColumnDefinition Width="110" />
                                 <ColumnDefinition Width="150" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="90" />
                             </Grid.ColumnDefinitions>
                             <TextBlock Grid.Column="0" Text="This book" Style="{StaticResource MetaText}" />
                             <TextBlock Grid.Column="1" Text="Previous book" Style="{StaticResource MetaText}" />
@@ -473,6 +474,7 @@
                                                     <ColumnDefinition Width="110" />
                                                     <ColumnDefinition Width="150" />
                                                     <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="90" />
                                                 </Grid.ColumnDefinitions>
                                                 <TextBlock Grid.Column="0" Text="{Binding ThisBookText}"
                                                            TextWrapping="Wrap"
@@ -494,6 +496,19 @@
                                                            AutomationProperties.AutomationId="CarryOverRowVoice" />
                                                 <TextBlock Grid.Column="4" Text="{Binding StateText}"
                                                            AutomationProperties.AutomationId="CarryOverRowState" />
+                                                <StackPanel Grid.Column="5" Orientation="Horizontal"
+                                                            VerticalAlignment="Top">
+                                                    <Button Content="Drop" Style="{StaticResource CompactButton}"
+                                                            Command="{Binding DataContext.DropCarriedVoiceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding RoleKey}"
+                                                            Visibility="{Binding CanDrop, Converter={StaticResource BoolToVisibility}}"
+                                                            AutomationProperties.AutomationId="{Binding DropAutomationId}" />
+                                                    <Button Content="Restore" Style="{StaticResource CompactButton}"
+                                                            Command="{Binding DataContext.RestoreCarriedVoiceCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding RoleKey}"
+                                                            Visibility="{Binding CanRestore, Converter={StaticResource BoolToVisibility}}"
+                                                            AutomationProperties.AutomationId="{Binding RestoreAutomationId}" />
+                                                </StackPanel>
                                             </Grid>
                                         </Label>
                                     </Border>

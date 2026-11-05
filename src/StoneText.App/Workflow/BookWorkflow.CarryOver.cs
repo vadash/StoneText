@@ -18,4 +18,55 @@ public sealed partial class BookWorkflow
             if (facts.Import?.ConversionId == conversionId && facts.Analysis is null)
                 facts.CarryOver = source;
         });
+
+    /// <summary>
+    /// Drops the carried assignment one row wrote: the cast loses that assignment and the row
+    /// reads as dropped, so its automatic hint stops feeding the next randomize pass. A row that
+    /// is already dropped, a conflict-dropped row, and a role the layer does not hold are silent
+    /// no-ops. When a pass has already moved the role to another voice the cast keeps that voice
+    /// and only the hint goes, because the drop removes what the carry-over wrote, not what a
+    /// later pass decided. No cast round opens and no other role is touched.
+    /// </summary>
+    public void DropCarriedVoice(string roleKey)
+    {
+        _state.RequireUnlocked("Dropping a carried voice");
+        _state.Update(facts =>
+        {
+            if (facts.CarriedCast is not { } layer)
+                return;
+            CarriedCastRow? row = layer.Rows.FirstOrDefault(candidate =>
+                candidate.RoleKey == roleKey && candidate.Applied);
+            if (row is null)
+                return;
+            if (facts.Assignments.TryGetValue(roleKey, out CastAssignment? assignment)
+                && assignment == row.Assignment)
+            {
+                facts.Assignments.Remove(roleKey);
+            }
+            facts.CarriedCast = layer.WithRow(row with { UserDropped = true });
+        });
+    }
+
+    /// <summary>
+    /// Restores a row the user dropped: the assignment the row carried goes back into the cast
+    /// with the provenance it had, its note clears, and the row reads as applied again so an
+    /// automatic hint returns. A row that is not user-dropped, and a conflict-dropped row, are
+    /// silent no-ops, because a conflict row was never the user's to restore.
+    /// </summary>
+    public void RestoreCarriedVoice(string roleKey)
+    {
+        _state.RequireUnlocked("Restoring a carried voice");
+        _state.Update(facts =>
+        {
+            if (facts.CarriedCast is not { } layer)
+                return;
+            CarriedCastRow? row = layer.Rows.FirstOrDefault(candidate =>
+                candidate.RoleKey == roleKey && candidate.UserDropped);
+            if (row is null || row.Voice is not { } voice || row.Provenance is not { } provenance)
+                return;
+            facts.Assignments[roleKey] = new CastAssignment(voice, provenance);
+            facts.CastingNotes.Remove(roleKey);
+            facts.CarriedCast = layer.WithRow(row with { UserDropped = false });
+        });
+    }
 }

@@ -59,6 +59,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         ShowCarryOverCommand = new RelayCommand(
             () => ShowScreen(AppScreen.CarryOver),
             () => _workflow.ReadSnapshot().CarryOver is not null);
+        DropCarriedVoiceCommand = new RelayCommand(parameter => DropCarriedVoice(parameter as string));
+        RestoreCarriedVoiceCommand = new RelayCommand(parameter => RestoreCarriedVoice(parameter as string));
         ShowCastingCommand = new RelayCommand(() => ShowScreen(AppScreen.Casting));
         ShowConversionCommand = new RelayCommand(() => ShowScreen(AppScreen.Conversion));
         ShowSettingsCommand = new RelayCommand(() => ShowScreen(AppScreen.Settings));

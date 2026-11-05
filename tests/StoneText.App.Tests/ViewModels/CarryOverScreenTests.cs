@@ -210,6 +210,56 @@ public sealed class CarryOverScreenTests
         Assert.Equal(expected, screen.Rows.Select(row => row.RowAutomationId).ToArray());
     }
 
+    [Fact]
+    public void Drop_and_restore_follow_the_row_state()
+    {
+        CarriedCastRow[] rows =
+        [
+            Row("kept-role", voice: Lena),
+            Row("moved-role", voice: Lena),
+            Row("yours-role", voice: Lena, provenance: VoiceProvenance.Manual),
+            Row("user-dropped-role", voice: Lena, userDropped: true),
+            Row("conflict-role", voice: Lena, dropReason: "The voice is held by another role."),
+        ];
+        CastRoleState[] states =
+        [
+            State("kept-role", new CastAssignment(Lena, VoiceProvenance.Automatic)),
+            State("moved-role", new CastAssignment(Mira, VoiceProvenance.Automatic)),
+            State("yours-role", new CastAssignment(Lena, VoiceProvenance.Manual)),
+            State("user-dropped-role", new CastAssignment(Lena, VoiceProvenance.Automatic)),
+            State("conflict-role", new CastAssignment(Mira, VoiceProvenance.Automatic)),
+        ];
+
+        CarryOverScreen screen = CarryOverScreen.From(Book(Layer(rows), states));
+
+        Dictionary<string, CarryOverRow> byRole = screen.Rows.ToDictionary(row => row.RoleKey);
+        Assert.True(byRole["kept-role"].CanDrop);
+        Assert.True(byRole["moved-role"].CanDrop);
+        Assert.True(byRole["yours-role"].CanDrop);
+        Assert.False(byRole["kept-role"].CanRestore);
+        Assert.True(byRole["user-dropped-role"].CanRestore);
+        Assert.False(byRole["user-dropped-role"].CanDrop);
+        Assert.Equal("dropped", byRole["user-dropped-role"].StateText);
+        Assert.False(byRole["conflict-role"].CanDrop);
+        Assert.False(byRole["conflict-role"].CanRestore);
+        Assert.Equal("CarryOverRowDrop:kept-role", byRole["kept-role"].DropAutomationId);
+        Assert.Equal("CarryOverRowRestore:user-dropped-role", byRole["user-dropped-role"].RestoreAutomationId);
+    }
+
+    [Fact]
+    public void A_user_dropped_automatic_row_stays_listed_at_two_stakes()
+    {
+        CarriedCastRow row = Row("minor", passages: 1, previousPassages: 1, voice: Lena, userDropped: true);
+
+        CarryOverScreen screen = CarryOverScreen.From(Book(Layer(row)));
+
+        CarryOverRow projected = Assert.Single(screen.Rows);
+        Assert.Equal("dropped", projected.StateText);
+        Assert.True(projected.CanRestore);
+        Assert.Equal(0, screen.Minor);
+        Assert.Equal(1, screen.Dropped);
+    }
+
     private static BookSnapshot Book(
         CarriedCastLayer? layer,
         IReadOnlyList<CastRoleState>? roleStates = null,
@@ -256,7 +306,8 @@ public sealed class CarryOverScreenTests
         VoiceProvenance? provenance = VoiceProvenance.Automatic,
         string? dropReason = null,
         string? displayName = null,
-        string? previousDisplayName = null) =>
+        string? previousDisplayName = null,
+        bool userDropped = false) =>
         new(
             RoleKey: roleKey,
             CharacterId: roleKey,
@@ -269,7 +320,8 @@ public sealed class CarryOverScreenTests
             Ambiguous: ambiguous,
             Voice: voice,
             Provenance: provenance,
-            DropReason: dropReason);
+            DropReason: dropReason,
+            UserDropped: userDropped);
 
     private static CastRoleState State(string roleKey, CastAssignment? assignment) =>
         new(

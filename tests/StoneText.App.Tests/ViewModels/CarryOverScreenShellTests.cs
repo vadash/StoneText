@@ -234,6 +234,67 @@ public sealed class CarryOverScreenShellTests
         Assert.Empty(model.CarryOverRows);
     }
 
+    [Fact]
+    public void Drop_and_restore_commands_repaint_rows_summary_and_rail()
+    {
+        BookWorkflow workflow = Imported(
+            WorkPaths.NewCaseDirectory("carryover-shell-drop"),
+            AnalysisOf(Character("2", "Tom", passageCount: 5)));
+        Attach(workflow, Source("first.json", [("1", "Tom")], Automatic("1", Lena.VoiceId)));
+        workflow.Analyze();
+        var model = Model(workflow);
+        model.ShowScreen(AppScreen.CarryOver);
+        Assert.Equal("1 kept · 0 moved", model.CarryOverScreenStatus);
+
+        CarryOverRow kept = Assert.Single(model.CarryOverRows);
+        Assert.True(kept.CanDrop);
+        model.DropCarriedVoiceCommand.Execute(kept.RoleKey);
+
+        Assert.Equal("0 kept · 0 moved", model.CarryOverScreenStatus);
+        Assert.Equal(
+            "0 kept · 0 moved · 1 dropped · 0 yours · 0 minor · 0 matched without a voice",
+            model.CarryOverSummaryText);
+        CarryOverRow dropped = Assert.Single(model.CarryOverRows);
+        Assert.Equal("dropped", dropped.StateText);
+        Assert.Equal("—", dropped.VoiceText);
+        Assert.True(dropped.CanRestore);
+
+        model.RestoreCarriedVoiceCommand.Execute(dropped.RoleKey);
+
+        Assert.Equal("1 kept · 0 moved", model.CarryOverScreenStatus);
+        Assert.Equal(
+            "1 kept · 0 moved · 0 dropped · 0 yours · 0 minor · 0 matched without a voice",
+            model.CarryOverSummaryText);
+        AssertRow(Assert.Single(model.CarryOverRows), "Tom · 5", "Tom · 1", "exact", "Edge-Lena", "kept");
+    }
+
+    [Fact]
+    public void Drop_and_restore_of_a_carried_manual_row_return_it_to_yours()
+    {
+        BookWorkflow workflow = Imported(
+            WorkPaths.NewCaseDirectory("carryover-shell-drop-yours"),
+            AnalysisOf(Character("2", "Tom", passageCount: 5)));
+        Attach(workflow, Source("first.json", [("1", "Tom")], Manual("1", Mira.VoiceId)));
+        workflow.Analyze();
+        var model = Model(workflow);
+        model.ShowScreen(AppScreen.CarryOver);
+        AssertRow(Assert.Single(model.CarryOverRows), "Tom · 5", "Tom · 1", "exact", "Edge-Mira", "yours");
+
+        model.DropCarriedVoiceCommand.Execute("2");
+
+        Assert.Equal(
+            "0 kept · 0 moved · 1 dropped · 0 yours · 0 minor · 0 matched without a voice",
+            model.CarryOverSummaryText);
+        AssertRow(Assert.Single(model.CarryOverRows), "Tom · 5", "Tom · 1", "exact", "—", "dropped");
+
+        model.RestoreCarriedVoiceCommand.Execute("2");
+
+        Assert.Equal(
+            "0 kept · 0 moved · 0 dropped · 1 yours · 0 minor · 0 matched without a voice",
+            model.CarryOverSummaryText);
+        AssertRow(Assert.Single(model.CarryOverRows), "Tom · 5", "Tom · 1", "exact", "Edge-Mira", "yours");
+    }
+
     private static void AssertRow(
         CarryOverRow row,
         string thisBook,

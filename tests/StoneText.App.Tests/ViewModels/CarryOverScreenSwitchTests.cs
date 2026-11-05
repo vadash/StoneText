@@ -68,7 +68,12 @@ public sealed class CarryOverScreenSwitchTests
 
         model.ShowScreen(AppScreen.CarryOver);
 
-        Assert.Equal("yours", Assert.Single(model.CarryOverRows).StateText);
+        // A manual choice of another voice replaced the carried one, so the row and its hint left
+        // the layer and the screen lists none of them.
+        Assert.Empty(model.CarryOverRows);
+        Assert.Equal(
+            "0 kept · 0 moved · 0 dropped · 0 yours · 0 minor · 0 matched without a voice",
+            model.CarryOverSummaryText);
     }
 
     [Fact]
