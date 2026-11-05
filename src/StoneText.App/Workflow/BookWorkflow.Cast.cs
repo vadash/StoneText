@@ -170,9 +170,20 @@ public sealed partial class BookWorkflow
         // round, not a new one, and the accent selection of the last pass governs the pools.
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
             analysis, affected, snapshot, facts.Catalog, facts.AccentSelection, facts.CastRound,
-            _excludedVoices(), StaticVoicesCore(facts, analysis));
+            _excludedVoices(), StaticVoicesCore(facts, analysis), CarriedHintsCore(facts));
         Apply(facts, plan);
     }
+
+    private static readonly IReadOnlyDictionary<string, VoiceReference> NoCarriedHints =
+        new Dictionary<string, VoiceReference>();
+
+    /// <summary>
+    /// The automatic voices the last applied carry-over left on their roles. The next plan keeps
+    /// one on a carried character while the voice stays eligible. Empty when no carry-over applied,
+    /// so a book without one plans against no hints.
+    /// </summary>
+    private static IReadOnlyDictionary<string, VoiceReference> CarriedHintsCore(BookFacts facts) =>
+        facts.CarriedCast?.AutomaticHints ?? NoCarriedHints;
 
     /// <summary>
     /// Forces an assignment past the reservation guard so a stored duplicate stays observable;

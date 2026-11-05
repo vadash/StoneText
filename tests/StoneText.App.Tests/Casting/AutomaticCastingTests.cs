@@ -151,7 +151,8 @@ public sealed partial class AutomaticCastingTests
         int round = 1,
         IReadOnlySet<VoiceReference>? banned = null,
         IReadOnlySet<VoiceReference>? reserved = null,
-        IReadOnlyDictionary<string, CastAssignment>? assignments = null) =>
+        IReadOnlyDictionary<string, CastAssignment>? assignments = null,
+        IReadOnlyDictionary<string, VoiceReference>? hints = null) =>
         AutomaticCasting.Plan(
             workflow.ReadSnapshot().Analysis!,
             candidates,
@@ -160,7 +161,8 @@ public sealed partial class AutomaticCastingTests
             AllAccents,
             round,
             banned ?? new HashSet<VoiceReference>(),
-            reserved ?? new HashSet<VoiceReference>());
+            reserved ?? new HashSet<VoiceReference>(),
+            hints ?? new Dictionary<string, VoiceReference>());
 
     private static ConfigDocument BannedDocument(string appDirectory, params VoiceReference[] banned) =>
         new(TestSettings.Config(appDirectory) with
@@ -431,11 +433,13 @@ public sealed partial class AutomaticCastingTests
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
             book.Analysis!, candidates, new Dictionary<string, CastAssignment>(), book.Cast.Catalog, AllAccents,
             round: 4, banned: new HashSet<VoiceReference>(),
-            reserved: new HashSet<VoiceReference> { NoGender, Katja, FemaleFallback, MaleFallback });
+            reserved: new HashSet<VoiceReference> { NoGender, Katja, FemaleFallback, MaleFallback },
+            carriedHints: new Dictionary<string, VoiceReference>());
         AutomaticCasting.CastingPlan again = AutomaticCasting.Plan(
             book.Analysis!, candidates, new Dictionary<string, CastAssignment>(), book.Cast.Catalog, AllAccents,
             round: 4, banned: new HashSet<VoiceReference>(),
-            reserved: new HashSet<VoiceReference> { NoGender, Katja, FemaleFallback, MaleFallback });
+            reserved: new HashSet<VoiceReference> { NoGender, Katja, FemaleFallback, MaleFallback },
+            carriedHints: new Dictionary<string, VoiceReference>());
 
         Assert.Equal(PlanVoices(plan), PlanVoices(again));
         Assert.Equal(3, plan.Filled.Count);

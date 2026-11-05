@@ -12,10 +12,13 @@ namespace StoneText.App.Workflow;
 /// character. Characters are served by descending dialogue-passage count through a maximum
 /// bipartite matching, so a character takes a distinct unused eligible voice whenever a complete
 /// distinct assignment exists; a character left unmatched takes the least-used eligible voice, so
-/// a repeated voice begins only once the unused ones are exhausted. The same round over the same
-/// inputs yields the same plan: no randomness and no dependence on dictionary order. The round is
-/// one of the plan's inputs, so a new round reshuffles the pools while a repeat of the recorded
-/// round reproduces the cast exactly.
+/// a repeated voice begins only once the unused ones are exhausted. A carried automatic voice is a
+/// hint: its character ranks it first and reuses it, while a hint another character already holds
+/// yields to that holder. Eligible pools are built once per casting preference and shared by every
+/// candidate with that preference. The same round over the same inputs yields the same plan: no
+/// randomness and no dependence on dictionary order. The round is one of the plan's inputs, so a
+/// new round reshuffles the pools while a repeat of the recorded round reproduces the cast
+/// exactly.
 /// </summary>
 internal static class AutomaticCasting
 {
@@ -29,22 +32,27 @@ internal static class AutomaticCasting
         IReadOnlyList<AutoCastBlock> Blocked);
 
     /// <summary>
-    /// Plans one automatic pass over the character candidates. The eligible pool per candidate is
-    /// the catalog narrowed by the accent selection and the role's casting preference, minus the
-    /// multilingual voices, the banned voices, and the reserved voices the static and fallback rows
-    /// hold. A voice another character holds stays eligible: a character may repeat an already-used
-    /// voice once the unused ones are exhausted.
+    /// Plans one automatic pass over the character candidates. The eligible pools are built once
+    /// per casting preference the candidates use (unrestricted, male, female): the catalog narrowed
+    /// by the accent selection and that preference, minus the multilingual voices, the banned
+    /// voices, and the reserved voices the static and fallback rows hold. Every candidate with a
+    /// preference shares one pool instance. A voice another character holds stays eligible: a
+    /// character may repeat an already-used voice once the unused ones are exhausted.
     ///
     /// Phase A is a priority-ordered maximum matching: candidates in descending dialogue-passage
     /// count, then identity, then role key; each candidate's voices in round rank, then provider,
-    /// then voice id. Kuhn's augmenting paths match as many characters as possible to voices no
-    /// non-candidate role holds, so an earlier candidate that could take a scarce voice cannot
-    /// starve the later character that needs it. Phase B gives every unmatched candidate the
-    /// eligible voice with the lowest usage count, where the counts start from the non-candidate
-    /// holders and include the phase-A matches, and ties break by round rank, provider, and voice
-    /// id. Only a candidate whose eligible pool is empty blocks, because every other candidate can
-    /// reuse a voice. A null catalog blocks every candidate, because without a catalog there is
-    /// nothing to offer.
+    /// then voice id, with its carried hint first. Kuhn's augmenting paths match as many characters
+    /// as possible to voices no non-candidate role holds. A candidate never displaces the holder of
+    /// its own hint: it skips that voice and takes its next ranked voice instead. Every other voice
+    /// may be reassigned by an augmenting path, which keeps the matching maximum, so a later
+    /// candidate whose only eligible voice is a hint still takes it and the carried candidate moves
+    /// to another distinct voice. Phase B gives every unmatched candidate its carried hint when the
+    /// eligible pool holds it; otherwise the eligible voice with the lowest usage count, where the
+    /// counts start from the non-candidate holders and include the phase-A matches, and ties break
+    /// by round rank, provider, and voice id. A carried hint outside the candidate's pool falls back
+    /// to those ordinary rules. Only a candidate whose eligible pool is empty blocks, because every
+    /// other candidate can reuse a voice. A null catalog blocks every candidate, because without a
+    /// catalog there is nothing to offer.
     /// </summary>
     internal static CastingPlan Plan(
         AnalysisResult analysis,
@@ -54,7 +62,8 @@ internal static class AutomaticCasting
         AccentSelection accents,
         int round,
         IReadOnlySet<VoiceReference> banned,
-        IReadOnlySet<VoiceReference> reserved)
+        IReadOnlySet<VoiceReference> reserved,
+        IReadOnlyDictionary<string, VoiceReference> carriedHints)
     {
         var filled = new List<(CastRole, VoiceReference)>();
         var blocked = new List<AutoCastBlock>();
@@ -84,14 +93,19 @@ internal static class AutomaticCasting
             usage[assignment.Voice] = usage.GetValueOrDefault(assignment.Voice) + 1;
         }
 
-        List<VoiceReference>[] pools = [.. ordered.Select(role =>
-            EligibleVoices(catalog, role, accents, banned, reserved))];
+        Dictionary<CastingPreference, List<VoiceReference>> sharedPools =
+            SharedPools(catalog, ordered, accents, banned, reserved);
+        List<VoiceReference>[] pools =
+            [.. ordered.Select(role => sharedPools[role.Preference ?? CastingPreference.Unrestricted])];
         VoiceReference?[] matched = new VoiceReference?[ordered.Count];
         var owner = new Dictionary<VoiceReference, int>();
         for (int index = 0; index < ordered.Count; index++)
         {
             if (matched[index] is null)
-                TryMatch(index, ordered, pools, heldByNonCandidate, round, owner, matched, []);
+            {
+                TryMatch(index, ordered, pools, carriedHints, heldByNonCandidate, round,
+                    owner, matched, []);
+            }
         }
 
         for (int index = 0; index < ordered.Count; index++)
@@ -113,7 +127,12 @@ internal static class AutomaticCasting
                 continue;
             }
 
-            VoiceReference chosen = LeastUsed(pools[index], role, round, usage);
+            VoiceReference? hint = carriedHints.TryGetValue(role.RoleKey, out VoiceReference? carried)
+                ? carried
+                : null;
+            VoiceReference chosen = hint is not null && pools[index].Contains(hint)
+                ? hint
+                : LeastUsed(pools[index], role, round, usage);
             filled.Add((role, chosen));
             usage[chosen] = usage.GetValueOrDefault(chosen) + 1;
         }
@@ -123,15 +142,20 @@ internal static class AutomaticCasting
 
     /// <summary>
     /// Kuhn's one augmenting-path attempt for the candidate at this index. The voice list is the
-    /// candidate's pool minus every voice a non-candidate role holds, in round rank order; the
-    /// per-attempt visited set keeps one attempt from looping, and recursing into a voice's current
-    /// owner lets a later candidate displace an earlier match when that owner has another voice to
-    /// fall back into.
+    /// candidate's pool minus every voice a non-candidate role holds, in round rank order with the
+    /// candidate's carried hint first. The per-attempt visited set keeps one attempt from looping.
+    /// Recursing into a voice's current owner lets a later candidate displace an earlier match when
+    /// that owner has another voice to fall back into. The candidate's own hint is the one
+    /// exception: when a holder already has it, the candidate skips it instead of recursing, so
+    /// the holder keeps the hint and the candidate takes its next ranked voice. Every other voice
+    /// stays displaceable, so a later candidate can still take another candidate's hint voice, and
+    /// that carried candidate falls back down its own ranked list.
     /// </summary>
     private static bool TryMatch(
         int index,
         IReadOnlyList<CastRole> ordered,
         IReadOnlyList<List<VoiceReference>> pools,
+        IReadOnlyDictionary<string, VoiceReference> carriedHints,
         IReadOnlySet<VoiceReference> heldByNonCandidate,
         int round,
         Dictionary<VoiceReference, int> owner,
@@ -139,14 +163,21 @@ internal static class AutomaticCasting
         HashSet<VoiceReference> visited)
     {
         CastRole role = ordered[index];
-        foreach (VoiceReference voice in Ranked(pools[index], role, round))
+        VoiceReference? hint = carriedHints.TryGetValue(role.RoleKey, out VoiceReference? carried)
+            ? carried
+            : null;
+        foreach (VoiceReference voice in Ranked(pools[index], role, round, hint))
         {
             if (heldByNonCandidate.Contains(voice) || !visited.Add(voice))
                 continue;
             if (owner.TryGetValue(voice, out int other))
             {
-                if (!TryMatch(other, ordered, pools, heldByNonCandidate, round, owner, matched, visited))
+                if (voice == hint
+                    || !TryMatch(other, ordered, pools, carriedHints, heldByNonCandidate,
+                        round, owner, matched, visited))
+                {
                     continue;
+                }
             }
             owner[voice] = index;
             matched[index] = voice;
@@ -173,15 +204,33 @@ internal static class AutomaticCasting
             .ThenBy(role => role.RoleKey, StringComparer.Ordinal);
     }
 
-    /// <summary>The eligible pool for one role: the accent selection, narrowed by the casting
-    /// preference (metadata-unknown gender only serves unrestricted roles), minus the multilingual,
-    /// banned, and reserved voices. Unavailability never narrows the pool because it surfaces
-    /// through the readiness gate instead, and a voice another character holds stays eligible.</summary>
-    private static List<VoiceReference> EligibleVoices(
-        TtsCatalogResult catalog, CastRole role, AccentSelection accents,
+    /// <summary>
+    /// The eligible pools, one per preference the candidates use: unrestricted (including a null
+    /// preference), male, and female. Every candidate with a preference shares its one list
+    /// instance, so the catalog is scanned at most three times and nothing mutates a pool.
+    /// </summary>
+    private static Dictionary<CastingPreference, List<VoiceReference>> SharedPools(
+        TtsCatalogResult catalog, IReadOnlyList<CastRole> ordered, AccentSelection accents,
         IReadOnlySet<VoiceReference> banned, IReadOnlySet<VoiceReference> reserved)
     {
-        CastingPreference preference = role.Preference ?? CastingPreference.Unrestricted;
+        var pools = new Dictionary<CastingPreference, List<VoiceReference>>();
+        foreach (CastRole role in ordered)
+        {
+            CastingPreference preference = role.Preference ?? CastingPreference.Unrestricted;
+            if (!pools.ContainsKey(preference))
+                pools[preference] = EligibleVoices(catalog, preference, accents, banned, reserved);
+        }
+        return pools;
+    }
+
+    /// <summary>One shared eligible pool: the accent selection, narrowed by the casting preference
+    /// (metadata-unknown gender only serves unrestricted roles), minus the multilingual, banned,
+    /// and reserved voices. Unavailability never narrows the pool because it surfaces through the
+    /// readiness gate instead, and a voice another character holds stays eligible.</summary>
+    private static List<VoiceReference> EligibleVoices(
+        TtsCatalogResult catalog, CastingPreference preference, AccentSelection accents,
+        IReadOnlySet<VoiceReference> banned, IReadOnlySet<VoiceReference> reserved)
+    {
         return catalog.Records
             .Where(record => accents.Allows(record.Accent))
             .Where(record => GenderMatches(record.Gender, preference))
@@ -195,16 +244,22 @@ internal static class AutomaticCasting
 
     /// <summary>
     /// The pool's voices in this round's order: ascending round rank, then provider and voice id as
-    /// the collision tie-break. The rank is stable FNV-1a over the round, the role, the provider,
-    /// and the voice id, so nothing here depends on enumeration order.
+    /// the collision tie-break, with the candidate's carried hint first when the pool offers it.
+    /// The rank is stable FNV-1a over the round, the role, the provider, and the voice id, so
+    /// nothing here depends on enumeration order.
     /// </summary>
     private static IEnumerable<VoiceReference> Ranked(
-        IReadOnlyCollection<VoiceReference> pool, CastRole role, int round) =>
-        pool.Select(voice => (Voice: voice, Rank: RoundRank(round, role, voice)))
+        IReadOnlyCollection<VoiceReference> pool, CastRole role, int round, VoiceReference? hint)
+    {
+        IEnumerable<VoiceReference> ranked = pool
+            .Where(voice => voice != hint)
+            .Select(voice => (Voice: voice, Rank: RoundRank(round, role, voice)))
             .OrderBy(candidate => candidate.Rank)
             .ThenBy(candidate => candidate.Voice.Provider, StringComparer.Ordinal)
             .ThenBy(candidate => candidate.Voice.VoiceId, StringComparer.Ordinal)
             .Select(candidate => candidate.Voice);
+        return hint is not null && pool.Contains(hint) ? ranked.Prepend(hint) : ranked;
+    }
 
     /// <summary>
     /// The eligible voice with the lowest usage count, so a repeated voice spreads across the
