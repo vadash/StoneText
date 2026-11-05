@@ -61,12 +61,15 @@ function Invoke-CarryOverSurfaceWorkerFlow {
 
     # The real user path: the Carry over cast button, then the OS picker it opens on
     # <DATA>/books. UIA root children cannot see the picker (an owned window), so discovery goes
-    # through Win32 and interaction through the dialog's own UIA provider.
+    # through Win32 and interaction through the dialog's own UIA provider. The title is the one
+    # MainWindow.PickCarryOverPath gives that picker, and it is what tells the dialog apart from
+    # the window itself.
+    $dialogTitle = 'Carry over cast'
     Invoke-ButtonById $mainHwnd 'CarryOverButton'
     $dialogHwnd = [IntPtr](Wait-UiaCondition -Driver $driver `
-            -Description "the 'Carry over cast' file dialog of process $($job.ProcessId)" `
+            -Description "the '$dialogTitle' file dialog of process $($job.ProcessId)" `
             -Probe {
-            $handle = [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId)
+            $handle = [StoneTextSmoke.DialogNative]::FileDialogTitledOfPid([uint32]$job.ProcessId, $dialogTitle)
             if ($handle -eq [IntPtr]::Zero) { $null } else { $handle }
         } -StateOf {
             param($value)
@@ -88,7 +91,7 @@ function Invoke-CarryOverSurfaceWorkerFlow {
     }
     Invoke-UiaElement -Element $sourceItem
     $dialogClosed = Wait-UiaCondition -Driver $driver -Description 'the file dialog to close after accepting the source' `
-        -Probe { [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$job.ProcessId) -eq [IntPtr]::Zero } `
+        -Probe { [StoneTextSmoke.DialogNative]::FileDialogTitledOfPid([uint32]$job.ProcessId, $dialogTitle) -eq [IntPtr]::Zero } `
         -StateOf { param($value) if ($value) { 'file dialog closed' } else { 'file dialog still open' } }
     Add-EvidenceStep -Steps $steps -Step @{
         step         = 'source-picker'
@@ -120,9 +123,22 @@ function Invoke-CarryOverSurfaceWorkerFlow {
     }
 
     # The analysis is the staged fixture worker, and the process mark is the one it was launched
-    # with: the app starts workers/booknlp/worker.py, which this app copy replaced.
+    # with: the app starts workers/booknlp/worker.py, which this app copy replaced. The fixture
+    # answers at once and exits, so the mark is an opportunistic observation, never a gate; the
+    # switch below is what proves the analysis completed.
     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
-    $analysisWorkers = Wait-WorkerPythonAlive -Marker 'workers\booknlp\worker.py'
+    $analysisWorkers = @(Wait-UiaCondition -Driver $driver -PollMilliseconds 200 -TimeoutSeconds 3 -Optional `
+            -Description 'the staged analysis worker python process, when it is still alive' -Probe {
+            $workers = @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object {
+                    $command = if ($_.CommandLine) { $_.CommandLine.ToLowerInvariant() } else { '' }
+                    $command.Contains('booknlp\worker.py')
+                })
+            if ($workers.Count -eq 0) { return @() }
+            return @($workers | ForEach-Object { "{0}: {1}" -f $_.ProcessId, $_.CommandLine })
+        } -StateOf {
+            param($value)
+            "$(@($value).Count) marked analysis workers"
+        })
     Add-EvidenceStep -Steps $steps -Step @{
         step          = 'analyze'
         clicked       = $true
@@ -250,12 +266,15 @@ function Invoke-CarryOverSurfaceWorkerFlow {
 
     # Back to the report: the rows are the projection of the cast the press just produced, so the
     # moved hint, the kept hint, the user's own carried choice, and the dropped voice all read.
+    # The four rows are the ones this fixture carries a voice to, and the wait holds out for the
+    # whole set because a repaint publishes the new labels over several layout passes.
     $null = Invoke-RailEntry $mainHwnd 'RailCarryOver' 'CarryOverHeader'
-    $roleKeys = Wait-CarryOverRows $mainHwnd
+    $rowElements = @(Wait-CarryOverRows $mainHwnd -ExpectedRows 4)
+    $reads = @($rowElements | ForEach-Object { Read-CarryOverRowElement $_ })
     $rows = @()
-    foreach ($roleKey in @($roleKeys)) {
-        $rowState = Get-CarryOverRowState $mainHwnd "CarryOverRow:$roleKey"
+    foreach ($rowState in $reads) {
         $rows += [ordered]@{
+            automationId = [string]$rowState.automationId
             roleKey      = [string]$rowState.roleKey
             thisBook     = [string]$rowState.thisBook
             previousBook = [string]$rowState.previousBook
@@ -268,21 +287,22 @@ function Invoke-CarryOverSurfaceWorkerFlow {
         }
     }
     Add-EvidenceStep -Steps $steps -Step @{
-        step       = 'carry-over-rows'
-        rows       = @($rows)
-        states     = @($rows | ForEach-Object { [string]$_.state } | Select-Object -Unique)
-        summary    = (Read-ElementName $mainHwnd 'CarryOverSummary')
-        sourceLine = (Read-ElementName $mainHwnd 'CarryOverSourceLine')
+        step          = 'carry-over-rows'
+        rows          = @($rows)
+        states        = @($rows | ForEach-Object { [string]$_.state } | Select-Object -Unique)
+        summary       = (Read-ElementName $mainHwnd 'CarryOverSummary')
+        sourceLine    = (Read-ElementName $mainHwnd 'CarryOverSourceLine')
+        renderedCount = @($rowElements).Count
     }
 
     # Drop the one carried row the user chose by hand. The voice leaves the cast, the row reads
     # dropped, and Restore becomes its only action.
-    $userRows = @($rows | Where-Object { [string]$_.state -eq 'yours' })
+    $userRows = @($reads | Where-Object { [string]$_.state -eq 'yours' })
     if ($userRows.Count -eq 0) {
-        throw "the Carry-over screen shows no 'yours' row; states were: $(@($rows | ForEach-Object { [string]$_.state }) -join ', ')"
+        throw "the Carry-over screen shows no 'yours' row; states were: $(@($reads | ForEach-Object { [string]$_.state }) -join ', ')"
     }
     $carriedRoleKey = [string]$userRows[0].roleKey
-    Invoke-CarryOverRowAction -MainHwnd $mainHwnd -RoleKey $carriedRoleKey -Action 'Drop'
+    Invoke-CarryOverRowAction -Row $userRows[0] -Action 'Drop'
     $afterDrop = Wait-CarryOverRowState $mainHwnd "CarryOverRow:$carriedRoleKey" 'dropped'
     Add-EvidenceStep -Steps $steps -Step @{
         step           = 'row-drop'
@@ -304,7 +324,7 @@ function Invoke-CarryOverSurfaceWorkerFlow {
 
     # Restore writes the carried voice back with the provenance it had, so the cast holds it again.
     $null = Invoke-RailEntry $mainHwnd 'RailCarryOver' 'CarryOverHeader'
-    Invoke-CarryOverRowAction -MainHwnd $mainHwnd -RoleKey $carriedRoleKey -Action 'Restore'
+    Invoke-CarryOverRowAction -Row $afterDrop -Action 'Restore'
     $afterRestore = Wait-CarryOverRowState $mainHwnd "CarryOverRow:$carriedRoleKey" 'yours'
     Add-EvidenceStep -Steps $steps -Step @{
         step    = 'row-restore'

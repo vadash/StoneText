@@ -6,68 +6,105 @@
 .DESCRIPTION
     Every wait below delegates its polling and deadline to the UIA driver, like the casting
     helpers. The screen repaints its rows only on a visit, so a row wait bounds the repaint it
-    expects instead of polling for a state the screen will never produce by itself.
+    expects instead of polling for a state the screen will never produce by itself, and it holds
+    out for the full row count because a repaint publishes the new labels over several layout
+    passes, never in one atomic swap.
 #>
 
-# The row identities in tree order, which is the screen's own stake order: the projection sorts
-# before it renders, so the order here is what the reader sees.
-function Get-CarryOverRowIds {
+# The row labels in tree order, which is the screen's own stake order: the projection sorts
+# before it renders, so the order here is what the reader sees. Each entry carries the element
+# the read below works from, so one enumeration answers the whole screen and a repaint between
+# two lookups can never answer from a half-rendered tree.
+function Get-CarryOverRowElements {
     param([IntPtr]$MainHwnd)
     $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
-    $keys = @()
-    if ($null -eq $live) { return , $keys }
+    $rows = @()
+    if ($null -eq $live) { return , $rows }
     foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
         $id = [string]$element.Current.AutomationId
-        if ($id -like 'CarryOverRow:*') { $keys += $id.Substring('CarryOverRow:'.Length) }
+        if ($id -like 'CarryOverRow:*') {
+            $rows += [pscustomobject]@{ id = $id; roleKey = $id.Substring('CarryOverRow:'.Length); element = $element }
+        }
     }
-    return , $keys
+    return , $rows
 }
 
-# One row as the screen renders it. The state word is the element's text; the two actions are
-# element presence, because a row offers a button exactly when its projection says it can.
-function Get-CarryOverRowState {
-    param([IntPtr]$MainHwnd, [string]$RoleKey)
-    $row = Find-ElementById $MainHwnd "CarryOverRow:$RoleKey"
-    if ($null -eq $row) { return $null }
+# One row as the screen renders it, read from the row element itself. The state word is the
+# element's text; the two actions are element presence, because a row offers a button exactly
+# when its projection says it can.
+function Read-CarryOverRowElement {
+    param($Row)
+    if ($null -eq $Row) { return $null }
     $readLabel = {
         param($id)
         $condition = New-Object System.Windows.Automation.PropertyCondition(
             [System.Windows.Automation.AutomationElement]::AutomationIdProperty, $id)
-        $element = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
+        $element = $Row.element.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $condition)
         if ($null -eq $element) { '' } else { [string]$element.Current.Name }
     }
     # The ambiguity mark is collapsed rather than removed, so its presence alone proves nothing;
     # an offscreen element is the mark a reader cannot see.
     $ambiguousCondition = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'CarryOverRowAmbiguous')
-    $ambiguousElement = $row.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $ambiguousCondition)
+    $ambiguousElement = $Row.element.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $ambiguousCondition)
+    $dropButton = Find-RowDescendantButton $Row.element 'CarryOverRowDrop:*'
+    $restoreButton = Find-RowDescendantButton $Row.element 'CarryOverRowRestore:*'
     return [ordered]@{
-        roleKey        = $RoleKey
+        automationId   = [string]$Row.id
+        roleKey        = [string]$Row.roleKey
         thisBook       = (& $readLabel 'CarryOverRowThisBook')
         previousBook   = (& $readLabel 'CarryOverRowPreviousBook')
         match          = (& $readLabel 'CarryOverRowMatch')
         ambiguous      = ($null -ne $ambiguousElement -and -not $ambiguousElement.Current.IsOffscreen)
         voice          = (& $readLabel 'CarryOverRowVoice')
         state          = (& $readLabel 'CarryOverRowState')
-        dropPresent    = ($null -ne (Find-ElementById $MainHwnd "CarryOverRowDrop:$RoleKey"))
-        restorePresent = ($null -ne (Find-ElementById $MainHwnd "CarryOverRowRestore:$RoleKey"))
+        dropPresent    = ($null -ne $dropButton)
+        restorePresent = ($null -ne $restoreButton)
+        dropButton     = $dropButton
+        restoreButton  = $restoreButton
     }
 }
 
-# The row set settles when two consecutive visits read the same identities in the same order; an
-# empty read is a screen that has not rendered yet, never a settled screen.
+# The row's action button, matched by its AutomationId family, because the action buttons carry
+# the row identity only through that prefix.
+function Find-RowDescendantButton {
+    param($RowElement, [string]$Pattern)
+    if ($null -eq $RowElement) { return $null }
+    $live = Get-UiaLiveElement -Element $RowElement
+    if ($null -eq $live) { return $null }
+    foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+        if (([string]$element.Current.AutomationId) -like $Pattern) { return $element }
+    }
+    return $null
+}
+
+# One row as the screen renders it, addressed by role key. Used after a write, when the screen
+# has repainted and the row element the flow held is gone.
+function Get-CarryOverRowState {
+    param([IntPtr]$MainHwnd, [string]$RoleKey)
+    $row = Find-ElementById $MainHwnd "CarryOverRow:$RoleKey"
+    if ($null -eq $row) { return $null }
+    return (Read-CarryOverRowElement ([pscustomobject]@{
+                id = "CarryOverRow:$RoleKey"; roleKey = $RoleKey; element = $row
+            }))
+}
+
+# The row set settles when two consecutive reads of the tree agree on the identities in order and
+# the set holds at least the expected rows; an empty read is a screen that has not rendered yet,
+# never a settled screen.
 function Wait-CarryOverRows {
-    param([IntPtr]$MainHwnd, [int]$Seconds = 30)
+    param([IntPtr]$MainHwnd, [int]$ExpectedRows, [int]$Seconds = 30)
     return Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -TimeoutSeconds $Seconds `
-        -RequiredReads 2 -Description 'the Carry-over rows to settle into a stable set' `
-        -StableKey { param($keys) (@($keys) -join '|') } `
+        -RequiredReads 2 -Description "the Carry-over rows to settle into their expected set" `
+        -StableKey { param($rows) (@($rows | ForEach-Object { $_.id }) -join '|') } `
         -Probe {
-        $keys = Get-CarryOverRowIds $MainHwnd
-        if ($keys.Count -eq 0) { return @() }
-        return , $keys
+        $rows = Get-CarryOverRowElements $MainHwnd
+        if ($rows.Count -lt $ExpectedRows) { return @() }
+        return , $rows
     } -StateOf {
         param($value)
-        if (@($value).Count -eq 0) { 'no carry-over rows' } else { 'carry-over rows: ' + (@($value) -join ', ') }
+        $ids = @($value | ForEach-Object { [string]$_.id })
+        "carry-over rows: $(@($ids) -join ', ')"
     }
 }
 
@@ -86,11 +123,13 @@ function Wait-CarryOverRowState {
     }
 }
 
-# The row's own action button. Both buttons carry their row's identity, so the press addresses one
-# row exactly; the wait fails by id when the row does not offer that action.
+# The row's own action button. The element comes from the row read, so the press addresses the
+# row the flow reviewed rather than one found again by a string.
 function Invoke-CarryOverRowAction {
-    param([IntPtr]$MainHwnd, [string]$RoleKey, [ValidateSet('Drop', 'Restore')] [string]$Action)
-    Invoke-ButtonById $MainHwnd "CarryOverRow${Action}:$RoleKey"
+    param($Row, [ValidateSet('Drop', 'Restore')] [string]$Action)
+    $button = if ($Action -eq 'Drop') { $Row.dropButton } else { $Row.restoreButton }
+    if ($null -eq $button) { throw "carry-over row '$($Row.roleKey)' offers no $Action button." }
+    Invoke-UiaElement -Element $button
     Wait-UiaSettle -Driver $driver -Milliseconds 300 -Reason 'carry-over row repaint settle'
 }
 

@@ -37,8 +37,10 @@ namespace StoneTextSmoke
         private static extern bool IsWindowVisible(IntPtr hwnd);
 
         // UIA root-children enumeration does not surface the OS file dialog, so discovery
-        // goes through Win32: top-level window of the pid, class #32770, title 'Import EPUB'.
-        public static IntPtr FileDialogOfPid(uint target)
+        // goes through Win32: top-level window of the pid, class #32770, and the title the app
+        // gave that picker. The title is the discriminator because the WPF main window reports
+        // class #32770 too.
+        public static IntPtr FileDialogTitledOfPid(uint target, string title)
         {
             IntPtr hit = IntPtr.Zero;
             EnumWindows((h, lp) =>
@@ -50,13 +52,16 @@ namespace StoneTextSmoke
                     if (cls.ToString() == "#32770")
                     {
                         var txt = new System.Text.StringBuilder(256); GetWindowTextW(h, txt, 256);
-                        if (txt.ToString() == "Import EPUB") hit = h;
+                        if (txt.ToString() == title) hit = h;
                     }
                 }
                 return true;
             }, IntPtr.Zero);
             return hit;
         }
+
+        // The EPUB picker's own entry, kept for the flows that only ever open that one.
+        public static IntPtr FileDialogOfPid(uint target) => FileDialogTitledOfPid(target, "Import EPUB");
 
         // MessageBox dialogs share the app title AND class with the main window itself
         // (this app's WPF main window reports class #32770 with no native children), so

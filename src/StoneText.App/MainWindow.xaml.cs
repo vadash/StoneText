@@ -345,7 +345,10 @@ public partial class MainWindow : Window
     /// </summary>
     private string? PickCarryOverPath()
     {
-        string booksParent = BookOutput.BooksParent(_workflow.DataRoot);
+        // The shell resolves its start folder with a Win32 parser that refuses forward slashes,
+        // and the data root may carry them (a config may spell the path either way), so the
+        // picker is handed the normalized path instead of the configured spelling.
+        string booksParent = Path.GetFullPath(BookOutput.BooksParent(_workflow.DataRoot));
         var dialog = new OpenFileDialog
         {
             Title = "Carry over cast",
