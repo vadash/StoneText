@@ -61,7 +61,7 @@ The ranked line for one analyzed character in the review list, carrying the disp
 _Avoid_: Character editor
 
 **Manual merge**:
-The user's explicit combining of two or more analyzed characters into one review row. The combined row unites the aliases, adds the dialogue-passage counts, and keeps every original character identity recorded. Names alone never merge characters, and a mistaken merge is not split or corrected per line.
+The user's explicit combining of two or more analyzed characters into one review row. The combined row unites the aliases, adds the dialogue-passage counts, and keeps every original character identity recorded. A voice assignment, and a carried assignment, moves to the combined row when it holds none, taken from the member with the most dialogue passages and a manual choice before an automatic one. Names alone never merge characters, and a mistaken merge is not split or corrected per line.
 _Avoid_: Automatic merge
 
 **Synthesis chunk**:
@@ -94,7 +94,7 @@ The one user action that runs automatic casting under a new cast round. It is un
 _Avoid_: Auto cast, recast
 
 **Cast round**:
-The counter one automatic casting pass runs under. It starts at 0, meaning no pass has run; Randomize opens the next round; a new import or a successful new analysis resets it to 0, and a successful analysis also clears every automatic assignment and applies each remembered static voice as a manual choice; manual choices, preference edits, accent selection changes, bans, and notes leave it alone. The same round over the same book, catalog, accent selection, manual choices, and bans gives the same cast; a new round is a real recast. The conversion snapshot records the round.
+The counter one automatic casting pass runs under. It starts at 0, meaning no pass has run; Randomize opens the next round; a new import or a successful new analysis resets it to 0, and a successful analysis also clears every automatic assignment and applies each remembered static voice as a manual choice; manual choices, preference edits, accent selection changes, bans, notes, and a cast carry-over leave it alone. The same round over the same book, catalog, accent selection, manual choices, and bans gives the same cast; a new round is a real recast. The conversion snapshot records the round.
 _Avoid_: Seed
 
 **Accent selection**:
@@ -102,7 +102,7 @@ The set of accent buckets the user admits as candidate voices: US, UK, and every
 _Avoid_: Accent filter, accent toggle
 
 **Screen**:
-One of the four numbered work areas the window's rail switches between: Book, Review, Casting, Conversion. The rail also holds the unnumbered Settings screen, which edits the configuration the next launch reads instead of the live book. Not a conversion stage, which is a phase of a running conversion.
+One of the five numbered work areas the window's rail switches between: Book, Review, Carry-over, Casting, Conversion. The Carry-over screen is unavailable until the book carries a previous cast. The rail also holds the unnumbered Settings screen, which edits the configuration the next launch reads instead of the live book. Not a conversion stage, which is a phase of a running conversion.
 _Avoid_: Stage, page, tab, wizard step
 
 **Selected role**:
@@ -285,3 +285,19 @@ _Avoid_: Confidence
 **Replace bar**:
 The in-window, non-modal confirmation that names the live book and a chosen replacement before one book's work replaces the other's. Nothing clears until Replace; a blank live book is replaced without one.
 _Avoid_: Replace dialog, overwrite prompt
+
+**Cast carry-over**:
+Bringing the character voices of one finished book into a new book project, from the exported book metadata the user picks with the book import. A character is identified by the names the new analysis gives it, never by an analysis cluster id; a character the new analysis does not produce carries nothing, and the carry-over fills no role it did not match.
+_Avoid_: Cast import, series sync, voice merge
+
+**Carry-over source**:
+The exported book metadata one book project carries its cast from. A book project holds at most one, chosen on the Book screen and replaceable until the analysis runs.
+_Avoid_: Seed file, voice file
+
+**Carried assignment**:
+The voice a cast carry-over gives one character of the new book. A carried manual choice is a manual assignment and keeps its voice; a carried automatic choice stays automatic and is honored by automatic casting in the new book's priority order, never a lock.
+_Avoid_: Imported voice, inherited voice, series voice
+
+**Carry-over stakes**:
+The dialogue-passage counts of one carried character added across the two books. It orders the Carry-over screen, so the voices whose loss would cost the most audio are reviewed first; it never ranks a role in automatic casting.
+_Avoid_: Score, confidence, weight
