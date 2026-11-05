@@ -56,6 +56,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Casting.PropertyChanged += OnCastingPropertyChanged;
         ShowBookCommand = new RelayCommand(() => ShowScreen(AppScreen.Book));
         ShowReviewCommand = new RelayCommand(() => ShowScreen(AppScreen.Review));
+        ShowCarryOverCommand = new RelayCommand(
+            () => ShowScreen(AppScreen.CarryOver),
+            () => _workflow.ReadSnapshot().CarryOver is not null);
         ShowCastingCommand = new RelayCommand(() => ShowScreen(AppScreen.Casting));
         ShowConversionCommand = new RelayCommand(() => ShowScreen(AppScreen.Conversion));
         ShowSettingsCommand = new RelayCommand(() => ShowScreen(AppScreen.Settings));

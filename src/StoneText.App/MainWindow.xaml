@@ -81,6 +81,25 @@
                                            AutomationProperties.AutomationId="RailReviewStatus" />
                             </Grid>
                         </Button>
+                        <Button Style="{StaticResource RailButton}" Command="{Binding ShowCarryOverCommand}"
+                                Tag="{Binding IsCarryOverActive}"
+                                AutomationProperties.AutomationId="RailCarryOver">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="3" Style="{StaticResource MetaText}" />
+                                <TextBlock Grid.Row="0" Grid.Column="1" Text="Carry-over" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CarryOverScreenStatus}"
+                                           Style="{StaticResource MetaText}" Margin="0,2,0,0"
+                                           AutomationProperties.AutomationId="RailCarryOverStatus" />
+                            </Grid>
+                        </Button>
                         <Button Style="{StaticResource RailButton}" Command="{Binding ShowCastingCommand}"
                                 Tag="{Binding IsCastingActive}"
                                 AutomationProperties.AutomationId="RailCasting">
@@ -94,7 +113,7 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="3" Style="{StaticResource MetaText}" />
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="4" Style="{StaticResource MetaText}" />
                                 <TextBlock Grid.Row="0" Grid.Column="1" Text="Casting" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <TextBlock Grid.Row="0" Grid.Column="2" Text="Locked" FontStyle="Italic"
                                            Style="{StaticResource MetaText}" Margin="6,0,0,0"
@@ -117,14 +136,14 @@
                                     <RowDefinition Height="Auto" />
                                     <RowDefinition Height="Auto" />
                                 </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="4" Style="{StaticResource MetaText}" />
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="5" Style="{StaticResource MetaText}" />
                                 <TextBlock Grid.Row="0" Grid.Column="1" Text="Conversion" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
                                 <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ConversionScreenStatus}"
                                            Style="{StaticResource MetaText}" Margin="0,2,0,0"
                                            AutomationProperties.AutomationId="RailConversionStatus" />
                             </Grid>
                         </Button>
-                        <!-- Settings sits apart from the four numbered steps: it changes the
+                        <!-- Settings sits apart from the five numbered steps: it changes the
                              configuration the next launch reads, not the book, so it carries no
                              step number and the separator marks that difference. -->
                         <Border Height="1" Margin="2,10,2,6"
@@ -147,7 +166,7 @@
                                        AutomationProperties.AutomationId="RailLockReason" />
                         </Border>
                     </StackPanel>
-                    <!-- The theme toggle sits apart from the four screens: it changes the palette,
+                    <!-- The theme toggle sits apart from the five screens: it changes the palette,
                          not the active screen, and it is the last control in the rail. -->
                     <StackPanel Grid.Row="1">
                         <TextBlock Text="Theme" Style="{StaticResource MetaText}" Margin="2,8,2,2" />
@@ -174,7 +193,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="Step 1 of 4" Style="{StaticResource StepLabel}" />
+                                <TextBlock Text="Step 1 of 5" Style="{StaticResource StepLabel}" />
                                 <TextBlock Text="Book" Style="{StaticResource PageTitle}" />
                                 <TextBlock Text="Import an EPUB and choose which chapters to narrate."
                                            Style="{StaticResource PagePurpose}" />
@@ -295,7 +314,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="Step 2 of 4" Style="{StaticResource StepLabel}" />
+                                <TextBlock Text="Step 2 of 5" Style="{StaticResource StepLabel}" />
                                 <TextBlock Text="Review" Style="{StaticResource PageTitle}" />
                                 <TextBlock Text="Check the characters the analysis found. Rename or merge them before casting."
                                            Style="{StaticResource PagePurpose}" />
@@ -395,6 +414,94 @@
                         </ListBox>
                     </StackPanel>
                 </ScrollViewer>
+                <!-- Carry-over: the read-only report of the layer the analysis applied from the
+                     attached source. It carries no button and no voice picker; the action column
+                     belongs to a later step. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Visibility="{Binding IsCarryOverActive, Converter={StaticResource BoolToVisibility}}">
+                    <ScrollViewer.Resources>
+                        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                    </ScrollViewer.Resources>
+                    <StackPanel>
+                        <TextBlock Text="Step 3 of 5" Style="{StaticResource StepLabel}" />
+                        <TextBlock Text="Carry-over" Style="{StaticResource PageTitle}"
+                                   AutomationProperties.AutomationId="CarryOverHeader" />
+                        <TextBlock Text="Keep the character voices of a finished book, matched by name."
+                                   Style="{StaticResource PagePurpose}" />
+                        <TextBlock Text="{Binding CarryOverScreenSourceText}" Style="{StaticResource MetaText}"
+                                   Margin="0,0,0,4"
+                                   Visibility="{Binding HasCarryOverSource, Converter={StaticResource BoolToVisibility}}"
+                                   AutomationProperties.AutomationId="CarryOverSourceLine" />
+                        <TextBlock Text="{Binding CarryOverNoticeText}" Style="{StaticResource BodyMuted}"
+                                   Margin="0,8,0,0"
+                                   Visibility="{Binding HasCarryOverNotice, Converter={StaticResource BoolToVisibility}}"
+                                   AutomationProperties.AutomationId="CarryOverNotice" />
+                        <TextBlock Text="{Binding CarryOverSummaryText}" TextWrapping="Wrap" Margin="0,8,0,0"
+                                   Visibility="{Binding HasCarryOverSummary, Converter={StaticResource BoolToVisibility}}"
+                                   AutomationProperties.AutomationId="CarryOverSummary" />
+                        <!-- One column set, repeated by the header and every row, so the two lines
+                             align without a shared-size scope the row template cannot join. -->
+                        <Grid Margin="0,12,0,4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="190" />
+                                <ColumnDefinition Width="190" />
+                                <ColumnDefinition Width="110" />
+                                <ColumnDefinition Width="150" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="This book" Style="{StaticResource MetaText}" />
+                            <TextBlock Grid.Column="1" Text="Previous book" Style="{StaticResource MetaText}" />
+                            <TextBlock Grid.Column="2" Text="Match" Style="{StaticResource MetaText}" />
+                            <TextBlock Grid.Column="3" Text="Voice" Style="{StaticResource MetaText}" />
+                            <TextBlock Grid.Column="4" Text="State" Style="{StaticResource MetaText}" />
+                        </Grid>
+                        <Border BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,1,0,0" />
+                        <ItemsControl ItemsSource="{Binding CarryOverRows}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border BorderBrush="{DynamicResource ThemeDividerBrush}"
+                                            BorderThickness="0,0,0,1" Padding="0,6">
+                                        <!-- Label, not a plain panel: plain panels have no UIA peer, so
+                                             the row AutomationId would be invisible to automation. -->
+                                        <Label Padding="0" HorizontalContentAlignment="Stretch"
+                                               AutomationProperties.AutomationId="CarryOverRow">
+                                            <Grid>
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="190" />
+                                                    <ColumnDefinition Width="190" />
+                                                    <ColumnDefinition Width="110" />
+                                                    <ColumnDefinition Width="150" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBlock Grid.Column="0" Text="{Binding ThisBookText}"
+                                                           TextWrapping="Wrap"
+                                                           AutomationProperties.AutomationId="CarryOverRowThisBook" />
+                                                <TextBlock Grid.Column="1" Text="{Binding PreviousBookText}"
+                                                           Style="{StaticResource BodyMuted}"
+                                                           AutomationProperties.AutomationId="CarryOverRowPreviousBook" />
+                                                <StackPanel Grid.Column="2" Orientation="Horizontal">
+                                                    <TextBlock Text="{Binding MatchText}"
+                                                               Style="{StaticResource BodyMuted}"
+                                                               AutomationProperties.AutomationId="CarryOverRowMatch" />
+                                                    <TextBlock Text="ambiguous" Style="{StaticResource MetaText}"
+                                                               Margin="6,0,0,0"
+                                                               Visibility="{Binding Ambiguous, Converter={StaticResource BoolToVisibility}}"
+                                                               AutomationProperties.AutomationId="CarryOverRowAmbiguous" />
+                                                </StackPanel>
+                                                <TextBlock Grid.Column="3" Text="{Binding VoiceText}"
+                                                           TextWrapping="Wrap"
+                                                           AutomationProperties.AutomationId="CarryOverRowVoice" />
+                                                <TextBlock Grid.Column="4" Text="{Binding StateText}"
+                                                           AutomationProperties.AutomationId="CarryOverRowState" />
+                                            </Grid>
+                                        </Label>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
                 <!-- Casting: the catalog status, both filters, the role list, the selected-role
                      strip, and the one picker. A bounded Grid rather than a page scroller: the role
                      list scrolls on its own and the picker's three provider columns share one
@@ -411,7 +518,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="Step 3 of 4" Style="{StaticResource StepLabel}" />
+                                <TextBlock Text="Step 4 of 5" Style="{StaticResource StepLabel}" />
                                 <TextBlock Text="Casting" Style="{StaticResource PageTitle}"
                                            AutomationProperties.AutomationId="CastingHeader" />
                                 <TextBlock Text="Give every character a voice."
@@ -648,7 +755,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="Step 4 of 4" Style="{StaticResource StepLabel}" />
+                                <TextBlock Text="Step 5 of 5" Style="{StaticResource StepLabel}" />
                                 <TextBlock Text="Conversion" Style="{StaticResource PageTitle}" />
                                 <TextBlock Text="Synthesize the cast and export the audiobook."
                                            Style="{StaticResource PagePurpose}" />

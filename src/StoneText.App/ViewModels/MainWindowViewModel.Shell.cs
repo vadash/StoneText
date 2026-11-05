@@ -4,11 +4,12 @@ using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
 
-/// <summary>Which screen the one window shows: the four numbered steps and Settings.</summary>
+/// <summary>Which screen the one window shows: the five numbered steps and Settings.</summary>
 internal enum AppScreen
 {
     Book,
     Review,
+    CarryOver,
     Casting,
     Conversion,
     Settings,
@@ -30,6 +31,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public bool IsBookActive => ActiveScreen == AppScreen.Book;
 
     public bool IsReviewActive => ActiveScreen == AppScreen.Review;
+
+    public bool IsCarryOverActive => ActiveScreen == AppScreen.CarryOver;
 
     public bool IsCastingActive => ActiveScreen == AppScreen.Casting;
 
@@ -135,6 +138,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     public ICommand ShowReviewCommand { get; }
 
+    /// <summary>Moves to Carry-over; enabled exactly while a carry-over source is attached.</summary>
+    public ICommand ShowCarryOverCommand { get; }
+
     public ICommand ShowCastingCommand { get; }
 
     public ICommand ShowConversionCommand { get; }
@@ -183,6 +189,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         RaiseActiveScreen();
         if (screen == AppScreen.Casting)
             Casting.NotifyCastingOpened();
+        if (screen == AppScreen.CarryOver)
+            RefreshCarryOverScreen();
         SyncShellStatus();
     }
 
@@ -204,6 +212,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     {
         Raise(nameof(BookScreenStatus));
         Raise(nameof(ReviewScreenStatus));
+        Raise(nameof(CarryOverScreenStatus));
         Raise(nameof(CastingScreenStatus));
         Raise(nameof(ConversionScreenStatus));
         Raise(nameof(HasBook));
@@ -217,6 +226,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     {
         Raise(nameof(IsBookActive));
         Raise(nameof(IsReviewActive));
+        Raise(nameof(IsCarryOverActive));
         Raise(nameof(IsCastingActive));
         Raise(nameof(IsConversionActive));
         Raise(nameof(IsSettingsActive));
@@ -242,6 +252,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     {
         AppScreen.Book => "Book",
         AppScreen.Review => "Review",
+        AppScreen.CarryOver => "Carry-over",
         AppScreen.Casting => "Casting",
         AppScreen.Conversion => "Conversion",
         AppScreen.Settings => "Settings",
