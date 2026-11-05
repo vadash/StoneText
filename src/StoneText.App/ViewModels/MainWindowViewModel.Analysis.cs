@@ -221,7 +221,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         try
         {
             await Task.Run(() => _workflow.Import(path)).ConfigureAwait(true);
-            _marshal(() => ReplaceRows(_workflow.ReadSnapshot()));
+            _marshal(() =>
+            {
+                ReplaceRows(_workflow.ReadSnapshot());
+                RaiseCarryOverState();
+            });
         }
         catch (ImportFailedException failure)
         {

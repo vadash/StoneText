@@ -234,7 +234,8 @@ internal sealed class BookState
         _facts.ConversionRun is not null,
         _facts.UnfinishedWork,
         _facts.AnalysisAttempted,
-        _facts.AnalysisRun is not null);
+        _facts.AnalysisRun is not null,
+        _facts.CarryOver);
 
     /// <summary>
     /// One active run: a scope-owned cancellation source plus the exactly-once settle handshake.
@@ -271,8 +272,9 @@ internal sealed class BookState
 
 /// <summary>
 /// The mutable facts the one book gate guards. Only the import, the analysis, the catalog, the
-/// cast, the conversion status, the unfinished conversion, the single analysis attempt, and the two
-/// run scopes live here; the injected services stay on the workflow.
+/// cast, the conversion status, the unfinished conversion, the attached carry-over source, the
+/// single analysis attempt, and the two run scopes live here; the injected services stay on the
+/// workflow.
 /// </summary>
 internal sealed class BookFacts
 {
@@ -328,4 +330,9 @@ internal sealed class BookFacts
     // at construction and again whenever a start, resume, or discard settles; the record is
     // guarded by the gate.
     internal UnfinishedConversion? UnfinishedWork;
+
+    // The carry-over source the user picked for this import, or null when none is attached. It
+    // belongs to one conversion identity and to a book without an analysis, which the attach guard
+    // enforces; a fresh import and a whole-book clear drop it, while an analysis keeps it in place.
+    internal CarryOverSource? CarryOver;
 }

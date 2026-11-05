@@ -15,6 +15,7 @@ using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
+using StoneText.App.Workspace;
 
 namespace StoneText.App;
 
@@ -56,6 +57,7 @@ public partial class MainWindow : Window
             _theme == AppTheme.Dark,
             ApplyTheme);
         _model.PickEpubPath = PickEpubPath;
+        _model.PickCarryOverPath = PickCarryOverPath;
         _model.Settings.PickConfigImportPath = PickConfigImportPath;
         _model.Settings.PickConfigExportPath = PickConfigExportPath;
         _model.Casting.PropertyChanged += OnCastingPropertyChanged;
@@ -332,6 +334,23 @@ public partial class MainWindow : Window
             // last-visited folder, so the picker is predictable when StoneText is started from
             // a book folder.
             InitialDirectory = Environment.CurrentDirectory,
+        };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    /// <summary>
+    /// Picks one exported book metadata document. The picker opens in the retained books folder
+    /// when it exists, because that is where both exported copies of a document live; otherwise
+    /// it starts in the directory the app was launched from, like the EPUB picker.
+    /// </summary>
+    private string? PickCarryOverPath()
+    {
+        string booksParent = BookOutput.BooksParent(_workflow.DataRoot);
+        var dialog = new OpenFileDialog
+        {
+            Title = "Carry over cast",
+            Filter = "Book metadata (*.json)|*.json|All files (*.*)|*.*",
+            InitialDirectory = Directory.Exists(booksParent) ? booksParent : Environment.CurrentDirectory,
         };
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;
     }

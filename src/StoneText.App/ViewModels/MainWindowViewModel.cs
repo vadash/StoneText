@@ -61,6 +61,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         ShowSettingsCommand = new RelayCommand(() => ShowScreen(AppScreen.Settings));
         ImportCommand = new RelayCommand(
             () => _ = ImportAsync(), () => !_importing && CanImport);
+        CarryOverCommand = new RelayCommand(
+            () => _ = CarryOverAsync(), () => CanCarryOver(_workflow.ReadSnapshot(), _readingCarryOver));
         ReplaceCommand = new RelayCommand(() => _ = ReplaceAsync(), () => IsReplaceStaged && CanImport);
         DismissReplaceCommand = new RelayCommand(DismissReplace, () => IsReplaceStaged);
         AnalyzeCommand = new RelayCommand(() => _ = AnalyzeAsync(), () => CanAnalyze);

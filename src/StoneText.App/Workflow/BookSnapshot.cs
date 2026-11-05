@@ -43,6 +43,8 @@ internal sealed record ChapterInclusion(string ConversionId, int SpinePosition, 
 /// of the workflow takes one of these, so it can never pair a fact from one state of the book with
 /// a fact from another — a conversion completes and clears the whole book on a background thread
 /// while the screens read it.
+/// <see cref="CarryOver"/> is the carry-over source attached to the live book, or null when none
+/// is attached; it describes the picked document only and never a cast row.
 /// </summary>
 internal sealed record BookSnapshot(
     ImportResult? Import,
@@ -54,7 +56,8 @@ internal sealed record BookSnapshot(
     bool ConversionInFlight,
     UnfinishedConversion? Unfinished,
     bool AnalysisAttempted,
-    bool AnalysisInFlight)
+    bool AnalysisInFlight,
+    CarryOverSource? CarryOver)
 {
     /// <summary>Whether a live import exists, so the book has chapters and a cast.</summary>
     public bool HasImport => Import is not null;

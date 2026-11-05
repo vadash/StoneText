@@ -104,9 +104,10 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// Clears the whole live book to an unimported idle state: the import, the analysis, the
-    /// restored characters, the cast, and the conversion state. One write under the book state's
-    /// gate, so a screen that is reading the book sees the state before the clear or the state
-    /// after it, never a resource that has been cleared and a cast that has not.
+    /// attached carry-over source, the restored characters, the cast, and the conversion state.
+    /// One write under the book state's gate, so a screen that is reading the book sees the state
+    /// before the clear or the state after it, never a resource that has been cleared and a cast
+    /// that has not.
     /// </summary>
     private void ResetBookState() => _state.Update(ResetBookStateCore);
 
@@ -115,6 +116,7 @@ public sealed partial class BookWorkflow
     {
         facts.Import = null;
         facts.Analysis = null;
+        facts.CarryOver = null;
         facts.Assignments.Clear();
         facts.CastingNotes.Clear();
         facts.RestoredCharacters = [];

@@ -188,6 +188,16 @@
                                         Command="{Binding ImportCommand}"
                                         Margin="8,0,0,0"
                                         AutomationProperties.AutomationId="ImportButton" />
+                                <Button Content="Carry over cast…" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding CarryOverCommand}"
+                                        Margin="8,0,0,0"
+                                        AutomationProperties.AutomationId="CarryOverButton" />
+                                <TextBlock Text="{Binding CarryOverSourceName}"
+                                           Style="{StaticResource MetaText}"
+                                           VerticalAlignment="Center"
+                                           Margin="8,0,0,0"
+                                           Visibility="{Binding HasCarryOverSource, Converter={StaticResource BoolToVisibility}}"
+                                           AutomationProperties.AutomationId="CarryOverSourceName" />
                                 <Button Content="Cancel analysis" Style="{StaticResource SecondaryButton}"
                                         Command="{Binding CancelAnalysisCommand}"
                                         Margin="8,0,0,0"

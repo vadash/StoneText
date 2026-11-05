@@ -213,6 +213,7 @@ public sealed partial class BookWorkflow
             facts.Import = result;
             facts.Analysis = null;
             facts.AnalysisAttempted = false;
+            facts.CarryOver = null;
             facts.Assignments.Clear();
             facts.CastingNotes.Clear();
             facts.RestoredCharacters = [];
