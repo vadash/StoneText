@@ -224,6 +224,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             _marshal(() =>
             {
                 ReplaceRows(_workflow.ReadSnapshot());
+                ResetCarryOverScreenSwitch();
                 RaiseCarryOverState();
             });
         }
@@ -281,6 +282,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 AnalysisPercent = 100;
                 AnalysisStage = "complete";
                 ReplaceReviewRows(result);
+                AfterCarryOverAnalysis();
                 if (ActiveScreen == AppScreen.Book)
                     ShowScreen(AppScreen.Review);
             });

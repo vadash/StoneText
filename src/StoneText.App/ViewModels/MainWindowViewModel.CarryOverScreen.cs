@@ -7,7 +7,9 @@ namespace StoneText.App.ViewModels;
 /// source. The screen renders the one book snapshot it takes when the rail moves to it, so its
 /// rows, counts, caption, and notice always describe the same read of the book. The rail line below
 /// its name stays live instead, because it must follow the book while the analysis and the cast
-/// change. The screen edits nothing; the action column belongs to a later step.
+/// change. The rail moves here once per book, on the first analysis that applied a carried layer;
+/// a later carrying analysis leaves the user where they are. The screen edits nothing; the action
+/// column belongs to a later step.
 /// </summary>
 internal sealed partial class MainWindowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
@@ -16,6 +18,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private string _carryOverSourceText = "";
     private string _carryOverNoticeText = "";
     private bool _hasCarryOverScreenSource;
+    private bool _carryOverSwitchSpent;
 
     /// <summary>
     /// The rail line under the Carry-over name: the absence of a source, the absence of a match
@@ -92,6 +95,38 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Raise(nameof(CarryOverNoticeText));
         Raise(nameof(HasCarryOverNotice));
         Raise(nameof(CarryOverScreenStatus));
+    }
+
+    /// <summary>
+    /// Re-arms the one automatic move to this screen. A fresh import starts a new book with no
+    /// analysis and no layer, so the previous book's spent move must not survive the import:
+    /// without this reset the next book could never show its own report.
+    /// </summary>
+    internal void ResetCarryOverScreenSwitch() => _carryOverSwitchSpent = false;
+
+    /// <summary>
+    /// Runs after a successful analysis and before the Review advance. The applied layer, not the
+    /// analysis path, is the trigger, because only a layer gives this screen rows to report. The
+    /// first carrying analysis of the current book moves the rail here from any screen, so the
+    /// outcome is seen even when the user moved away while the model ran. A later carrying
+    /// analysis of the same book leaves the user where they are, because the report is a result to
+    /// consult rather than a step they must pass through again; when this screen is the active
+    /// one, its snapshot is refreshed so the new rows replace the old ones.
+    /// </summary>
+    internal void AfterCarryOverAnalysis()
+    {
+        BookSnapshot book = _workflow.ReadSnapshot();
+        if (book.CarriedCast is not null && !_carryOverSwitchSpent)
+        {
+            _carryOverSwitchSpent = true;
+            if (ActiveScreen == AppScreen.CarryOver)
+                RefreshCarryOverScreen();
+            else
+                ShowScreen(AppScreen.CarryOver);
+            return;
+        }
+        if (ActiveScreen == AppScreen.CarryOver)
+            RefreshCarryOverScreen();
     }
 
     /// <summary>
