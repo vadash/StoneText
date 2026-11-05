@@ -180,7 +180,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         if (book.AnalysisAttempted && book.Analysis is null)
             return "The analysis has not succeeded.";
         if (book.CarriedCast is { } layer)
-            return layer.Rows.Count == 0 ? "No character name matched the source." : "";
+            return layer.MatchCount == 0 ? "No character name matched the source." : "";
         return "Analyze the book to match characters.";
     }
 }

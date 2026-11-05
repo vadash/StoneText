@@ -87,7 +87,7 @@ internal static class CarriedCast
             assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Automatic);
             rows.Add(Row(match, role, voice, provenance, dropReason: null));
         }
-        return new CarriedCastLayer(source.FileName, rows);
+        return new CarriedCastLayer(source.FileName, rows, rows.Count);
     }
 
     /// <summary>

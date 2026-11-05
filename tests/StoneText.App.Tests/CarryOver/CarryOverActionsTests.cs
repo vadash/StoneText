@@ -37,14 +37,15 @@ public sealed class CarryOverActionsTests
             source: Source("first.json", [("1", "Tom")], Automatic("1", Carried.VoiceId)));
         Assert.Equal(Carried, workflow.ReadSnapshot().CarriedCast!.AutomaticHints["2"]);
 
-        workflow.DropCarriedVoice("2");
+        Assert.True(workflow.DropCarriedVoice("2"));
 
         BookSnapshot dropped = workflow.ReadSnapshot();
         Assert.Null(dropped.Cast.StateOf(Role(dropped, "2"))!.Assignment);
         Assert.Empty(dropped.CarriedCast!.AutomaticHints);
         Assert.True(Row(dropped, "2").UserDropped);
+        Assert.False(workflow.DropCarriedVoice("2"));
 
-        workflow.RestoreCarriedVoice("2");
+        Assert.True(workflow.RestoreCarriedVoice("2"));
 
         BookSnapshot restored = workflow.ReadSnapshot();
         Assert.Equal(
@@ -52,6 +53,7 @@ public sealed class CarryOverActionsTests
             restored.Cast.StateOf(Role(restored, "2"))!.Assignment);
         Assert.Equal(Carried, restored.CarriedCast!.AutomaticHints["2"]);
         Assert.False(Row(restored, "2").UserDropped);
+        Assert.False(workflow.RestoreCarriedVoice("2"));
     }
 
     [Fact]
@@ -180,6 +182,20 @@ public sealed class CarryOverActionsTests
         Assert.Equal(
             new CastAssignment(Carried, VoiceProvenance.Manual),
             after.Cast.StateOf(Role(after, "2"))!.Assignment);
+
+        // The adopted row is a "yours" row: Drop removes the manual assignment because the cast
+        // still holds the carried voice, and Restore writes the carried assignment back.
+        Assert.True(workflow.DropCarriedVoice("2"));
+        BookSnapshot dropped = workflow.ReadSnapshot();
+        Assert.Null(dropped.Cast.StateOf(Role(dropped, "2"))!.Assignment);
+        Assert.True(Row(dropped, "2").UserDropped);
+
+        workflow.RestoreCarriedVoice("2");
+        BookSnapshot restored = workflow.ReadSnapshot();
+        Assert.Equal(
+            new CastAssignment(Carried, VoiceProvenance.Automatic),
+            restored.Cast.StateOf(Role(restored, "2"))!.Assignment);
+        Assert.Equal(Carried, restored.CarriedCast!.AutomaticHints["2"]);
     }
 
     private static BookWorkflow Analyze(

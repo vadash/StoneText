@@ -295,6 +295,32 @@ public sealed class CarryOverScreenShellTests
         AssertRow(Assert.Single(model.CarryOverRows), "Tom · 5", "Tom · 1", "exact", "Edge-Mira", "yours");
     }
 
+    [Fact]
+    public void Replacing_the_only_carried_voice_keeps_the_summary_and_claims_no_missing_match()
+    {
+        BookWorkflow workflow = Imported(
+            WorkPaths.NewCaseDirectory("carryover-shell-replaced"),
+            AnalysisOf(Character("2", "Tom", passageCount: 5)));
+        Attach(workflow, Source("first.json", [("1", "Tom")], Automatic("1", Lena.VoiceId)));
+        workflow.Analyze();
+        var model = Model(workflow);
+        model.ShowScreen(AppScreen.CarryOver);
+        Assert.Single(model.CarryOverRows);
+
+        BookSnapshot book = workflow.ReadSnapshot();
+        workflow.AssignVoice(book.Cast.Roles.Single(role => role.RoleKey == "2"), Mira);
+        model.ShowScreen(AppScreen.Book);
+        model.ShowScreen(AppScreen.CarryOver);
+
+        Assert.Empty(model.CarryOverRows);
+        Assert.True(model.HasCarryOverSummary);
+        Assert.Equal(
+            "0 kept · 0 moved · 0 dropped · 0 yours · 0 minor · 0 matched without a voice",
+            model.CarryOverSummaryText);
+        Assert.False(model.HasCarryOverNotice);
+        Assert.Equal("", model.CarryOverNoticeText);
+    }
+
     private static void AssertRow(
         CarryOverRow row,
         string thisBook,

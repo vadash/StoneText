@@ -20,17 +20,19 @@ public sealed partial class BookWorkflow
         });
 
     /// <summary>
-    /// Drops the carried assignment one row wrote: the cast loses that assignment and the row
-    /// reads as dropped, so its automatic hint stops feeding the next randomize pass. A row that
-    /// is already dropped, a conflict-dropped row, and a role the layer does not hold are silent
-    /// no-ops. When a pass has already moved the role to another voice the cast keeps that voice
-    /// and only the hint goes, because the drop removes what the carry-over wrote, not what a
-    /// later pass decided. No cast round opens and no other role is touched.
+    /// Drops the carried assignment one row wrote: the cast loses the assignment while the role
+    /// still holds the carried voice, the row reads as dropped, and its automatic hint stops
+    /// feeding the next randomize pass. A row that is already dropped, a conflict-dropped row, and
+    /// a role the layer does not hold are silent no-ops. When a pass has already moved the role to
+    /// another voice the cast keeps that voice and only the hint goes, because the drop removes
+    /// what the carry-over wrote, not what a later pass decided. No cast round opens, no other
+    /// role is touched, and a frozen book takes nothing: this is the screen's own write, so it
+    /// publishes the unchanged layer instead of throwing into a binding.
     /// </summary>
-    public void DropCarriedVoice(string roleKey)
+    public bool DropCarriedVoice(string roleKey)
     {
-        _state.RequireUnlocked("Dropping a carried voice");
-        _state.Update(facts =>
+        bool dropped = false;
+        _state.UpdateIfUnlocked(facts =>
         {
             if (facts.CarriedCast is not { } layer)
                 return;
@@ -38,25 +40,31 @@ public sealed partial class BookWorkflow
                 candidate.RoleKey == roleKey && candidate.Applied);
             if (row is null)
                 return;
+            // The carried voice, not its provenance, is what a drop removes: a manual choice of
+            // that same voice is the carried voice re-adopted, while a voice a pass moved to
+            // differs and stays.
             if (facts.Assignments.TryGetValue(roleKey, out CastAssignment? assignment)
-                && assignment == row.Assignment)
+                && assignment.Voice == row.Voice)
             {
                 facts.Assignments.Remove(roleKey);
             }
             facts.CarriedCast = layer.WithRow(row with { UserDropped = true });
+            dropped = true;
         });
+        return dropped;
     }
 
     /// <summary>
     /// Restores a row the user dropped: the assignment the row carried goes back into the cast
     /// with the provenance it had, its note clears, and the row reads as applied again so an
     /// automatic hint returns. A row that is not user-dropped, and a conflict-dropped row, are
-    /// silent no-ops, because a conflict row was never the user's to restore.
+    /// silent no-ops, because a conflict row was never the user's to restore. A frozen book takes
+    /// nothing, like <see cref="DropCarriedVoice"/>.
     /// </summary>
-    public void RestoreCarriedVoice(string roleKey)
+    public bool RestoreCarriedVoice(string roleKey)
     {
-        _state.RequireUnlocked("Restoring a carried voice");
-        _state.Update(facts =>
+        bool restored = false;
+        _state.UpdateIfUnlocked(facts =>
         {
             if (facts.CarriedCast is not { } layer)
                 return;
@@ -67,6 +75,8 @@ public sealed partial class BookWorkflow
             facts.Assignments[roleKey] = new CastAssignment(voice, provenance);
             facts.CastingNotes.Remove(roleKey);
             facts.CarriedCast = layer.WithRow(row with { UserDropped = false });
+            restored = true;
         });
+        return restored;
     }
 }

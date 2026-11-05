@@ -43,12 +43,18 @@ internal sealed record CarriedCastRow(
 /// state, never the source document, so a reader that shows a lost voice reads the same row the
 /// cast was built from. <see cref="AutomaticHints"/> is the standing hint the next randomize
 /// planner reads: only an applied automatic row carries one, because a dropped row never entered
-/// the cast.
+/// the cast. <see cref="MatchedCount"/> keeps the number of characters the matcher matched even
+/// after a manual choice removes rows, so the screen can still tell a source that matched nothing
+/// from one whose rows are all gone.
 /// </summary>
 internal sealed record CarriedCastLayer(
     string SourceFileName,
-    IReadOnlyList<CarriedCastRow> Rows)
+    IReadOnlyList<CarriedCastRow> Rows,
+    int MatchedCount = -1)
 {
+    /// <summary>The characters matched when the layer was applied, or the current rows when a caller built the layer by hand.</summary>
+    internal int MatchCount => MatchedCount < 0 ? Rows.Count : MatchedCount;
+
     /// <summary>The applied automatic voices keyed by role key, in row order.</summary>
     internal IReadOnlyDictionary<string, VoiceReference> AutomaticHints { get; } = Rows
         .Where(row => row.Applied && row.Provenance == VoiceProvenance.Automatic)
@@ -67,7 +73,7 @@ internal sealed record CarriedCastLayer(
             rows.Add(row);
         else
             rows[index] = row;
-        return new CarriedCastLayer(SourceFileName, rows);
+        return new CarriedCastLayer(SourceFileName, rows, MatchCount);
     }
 
     /// <summary>
@@ -75,5 +81,5 @@ internal sealed record CarriedCastLayer(
     /// reason as <see cref="WithRow"/>.
     /// </summary>
     internal CarriedCastLayer WithoutRow(string roleKey) =>
-        new(SourceFileName, Rows.Where(row => row.RoleKey != roleKey).ToArray());
+        new(SourceFileName, Rows.Where(row => row.RoleKey != roleKey).ToArray(), MatchCount);
 }
