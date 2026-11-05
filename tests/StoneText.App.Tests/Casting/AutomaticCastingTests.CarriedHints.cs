@@ -114,6 +114,28 @@ public sealed partial class AutomaticCastingTests
     }
 
     [Fact]
+    public void A_lower_count_character_never_takes_a_carried_hint_from_its_higher_count_holder()
+    {
+        // Round 1's ordinary ranking puts the hint first for the lower-count row too, so the
+        // only force keeping the hint on its higher-count holder is the hint rule itself.
+        BookWorkflow workflow = CarriedWorkflow(
+            CarriedAnalysis(
+                CarriedCharacterRow("2", "Tom", passageCount: 5),
+                CarriedCharacterRow("3", "New", passageCount: 4)),
+            CarriedSource(CarriedAutomatic("1", HintVoice)),
+            fixtureCatalog: TwoVoiceCatalog());
+
+        Assert.Equal(HintVoice, CarriedAssignmentOf(workflow, "2")!.Voice);
+
+        workflow.Randomize(AllAccents);
+
+        BookSnapshot book = workflow.ReadSnapshot();
+        Assert.Equal(HintVoice, book.Cast.StateOf(CarriedRole(workflow, "2"))!.Assignment!.Voice);
+        Assert.NotEqual(HintVoice, book.Cast.StateOf(CarriedRole(workflow, "3"))!.Assignment!.Voice);
+        Assert.Equal(HintVoice, book.CarriedCast!.AutomaticHints["2"]);
+    }
+
+    [Fact]
     public void The_same_inputs_produce_the_same_offer_and_the_same_cast()
     {
         string analysisJson = CarriedAnalysis(
@@ -181,7 +203,8 @@ public sealed partial class AutomaticCastingTests
     private static BookWorkflow CarriedWorkflow(
         string analysisJson,
         CarryOverSource? source = null,
-        Func<IReadOnlySet<VoiceReference>>? excludedVoices = null)
+        Func<IReadOnlySet<VoiceReference>>? excludedVoices = null,
+        TtsCatalogResult? fixtureCatalog = null)
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-carried");
         string dataRoot = Path.Combine(caseDirectory, "data");
@@ -196,7 +219,7 @@ public sealed partial class AutomaticCastingTests
             () => $"{CarriedConversionId}-{++conversion}",
             (_, _, _) => AnalysisResult.FromJson(analysisJson, "inline"),
             providers: ScriptedProviderDescriptions.CastingRegistry(
-                new ScriptedProvider(CarriedCatalog(), CarriedNoSynthesis)),
+                new ScriptedProvider(fixtureCatalog ?? CarriedCatalog(), CarriedNoSynthesis)),
             excludedVoices: excludedVoices);
         workflow.RefreshCatalog(CancellationToken.None);
         AssignCarriedStaticRows(workflow);
@@ -231,6 +254,19 @@ public sealed partial class AutomaticCastingTests
             CarriedRecord(UnknownVoice.VoiceId, VoiceGender.Male),
         ],
         "fixture-catalog-carried",
+        DateTimeOffset.UnixEpoch);
+    /// <summary>
+    /// The two-voice catalog for the hint-steal test: the hint and one spare voice, both in the
+    /// eligible pool, so the lower-count row's only force toward the hint is the ranking.
+    /// </summary>
+    private static TtsCatalogResult TwoVoiceCatalog() => new(
+        [
+            CarriedRecord(HintVoice.VoiceId, VoiceGender.Male),
+            CarriedRecord(FirstFemale.VoiceId, VoiceGender.Female),
+            CarriedRecord(NarratorVoice.VoiceId, VoiceGender.Male),
+            CarriedRecord(UnknownVoice.VoiceId, VoiceGender.Male),
+        ],
+        "fixture-catalog-carried-twovoice",
         DateTimeOffset.UnixEpoch);
 
     private static VoiceCatalogRecord CarriedRecord(string voiceId, VoiceGender gender) => new(

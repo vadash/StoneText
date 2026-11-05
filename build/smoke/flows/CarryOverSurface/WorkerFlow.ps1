@@ -314,7 +314,7 @@ function Invoke-CarryOverSurfaceWorkerFlow {
     }
     $carriedRoleKey = [string]$userRows[0].roleKey
     Invoke-CarryOverRowAction -Row $userRows[0] -Action 'Drop'
-    $afterDrop = Wait-CarryOverRowState $mainHwnd "CarryOverRow:$carriedRoleKey" 'dropped'
+    $afterDrop = Wait-CarryOverRowState $mainHwnd $carriedRoleKey 'dropped'
     Add-EvidenceStep -Steps $steps -Step @{
         step           = 'row-drop'
         roleKey        = $carriedRoleKey
@@ -334,9 +334,12 @@ function Invoke-CarryOverSurfaceWorkerFlow {
     }
 
     # Restore writes the carried voice back with the provenance it had, so the cast holds it again.
+    # The revisit repaints the screen from the live snapshot, so the row is re-read for the press
+    # instead of reusing the element the rail switch discarded.
     $null = Invoke-RailEntry $mainHwnd 'RailCarryOver' 'CarryOverHeader'
-    Invoke-CarryOverRowAction -Row $afterDrop -Action 'Restore'
-    $afterRestore = Wait-CarryOverRowState $mainHwnd "CarryOverRow:$carriedRoleKey" 'yours'
+    $dropRow = Wait-CarryOverRowState $mainHwnd $carriedRoleKey 'dropped'
+    Invoke-CarryOverRowAction -Row $dropRow -Action 'Restore'
+    $afterRestore = Wait-CarryOverRowState $mainHwnd $carriedRoleKey 'yours'
     Add-EvidenceStep -Steps $steps -Step @{
         step    = 'row-restore'
         roleKey = $carriedRoleKey

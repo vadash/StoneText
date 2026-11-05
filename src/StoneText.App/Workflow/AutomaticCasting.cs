@@ -48,16 +48,16 @@ internal static class AutomaticCasting
     /// count, then identity, then role key; each candidate's voices in round rank, then provider,
     /// then voice id, with its carried hint first. Kuhn's augmenting paths match as many characters
     /// as possible to voices no non-candidate role holds. A candidate never displaces the holder of
-    /// its own hint: it skips that voice and takes its next ranked voice instead. Every other voice
-    /// may be reassigned by an augmenting path, which keeps the matching maximum, so a later
-    /// candidate whose only eligible voice is a hint still takes it and the carried candidate moves
-    /// to another distinct voice. Phase B gives every unmatched candidate its carried hint when the
-    /// eligible pool holds it; otherwise the eligible voice with the lowest usage count, where the
-    /// counts start from the non-candidate holders and include the phase-A matches, and ties break
-    /// by round rank, provider, and voice id. A carried hint outside the candidate's pool falls back
-    /// to those ordinary rules. Only a candidate whose eligible pool is empty blocks, because every
-    /// other candidate can reuse a voice. A null catalog blocks every candidate, because without a
-    /// catalog there is nothing to offer.
+    /// its own hint: it skips that voice and takes its next ranked voice instead. A carried hint
+    /// stays with its holder when the later candidate has another eligible voice to take, because
+    /// a carried row yields its voice only to a higher-priority row that already holds it or to a
+    /// row the hint alone can serve. Phase B gives every unmatched candidate its carried hint when
+    /// the eligible pool holds it; otherwise the eligible voice with the lowest usage count, where
+    /// the counts start from the non-candidate holders and include the phase-A matches, and ties
+    /// break by round rank, provider, and voice id. A carried hint outside the candidate's pool
+    /// falls back to those ordinary rules. Only a candidate whose eligible pool is empty blocks,
+    /// because every other candidate can reuse a voice. A null catalog blocks every candidate,
+    /// because without a catalog there is nothing to offer.
     /// </summary>
     internal static CastingPlan Plan(
         AnalysisResult analysis,
@@ -152,11 +152,12 @@ internal static class AutomaticCasting
     /// candidate's precomputed rank order: its pool minus every voice a non-candidate role holds,
     /// in round rank order with the candidate's carried hint first. The per-attempt visited set
     /// keeps one attempt from looping. Recursing into a voice's current owner lets a later candidate
-    /// displace an earlier match when that owner has another voice to fall back into. The
-    /// candidate's own hint is the one exception: when a holder already has it, the candidate skips
-    /// it instead of recursing, so the holder keeps the hint and the candidate takes its next ranked
-    /// voice. Every other voice stays displaceable, so a later candidate can still take another
-    /// candidate's hint voice, and that carried candidate falls back down its own ranked list.
+    /// displace an earlier match when that owner has another voice to fall back into. Two voices
+    /// are never displaced: the candidate's own hint, which its hint holder keeps, and another
+    /// candidate's carried hint when this candidate has another eligible voice to take, because a
+    /// carried row yields its voice only to a higher-priority row that already holds it or to a
+    /// row with no other eligible voice. A candidate that can take nothing distinct goes unmatched
+    /// into phase B.
     /// </summary>
     private static bool TryMatch(
         int index,
@@ -175,6 +176,7 @@ internal static class AutomaticCasting
             if (owner.TryGetValue(voice, out int other))
             {
                 if (voice == hint
+                    || (hints[other] == voice && HasAnotherEligibleVoice(ranked[index], voice, heldByNonCandidate))
                     || !TryMatch(other, ranked, hints, heldByNonCandidate, owner, matched, visited))
                 {
                     continue;
@@ -183,6 +185,24 @@ internal static class AutomaticCasting
             owner[voice] = index;
             matched[index] = voice;
             return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Whether the ranked list holds a voice the attempt could still take: anything but the voice
+    /// under test that no non-candidate role holds. Anything an owner holds stays reachable,
+    /// because the path may still move that owner, so only non-candidate holders rule a voice out.
+    /// </summary>
+    private static bool HasAnotherEligibleVoice(
+        IReadOnlyList<VoiceReference> ranked,
+        VoiceReference voice,
+        IReadOnlySet<VoiceReference> heldByNonCandidate)
+    {
+        foreach (VoiceReference candidate in ranked)
+        {
+            if (candidate != voice && !heldByNonCandidate.Contains(candidate))
+                return true;
         }
         return false;
     }

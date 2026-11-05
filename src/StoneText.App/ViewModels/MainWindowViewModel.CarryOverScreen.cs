@@ -114,25 +114,30 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     /// <summary>
     /// Writes the drop through the workflow and repaints the screen from the new snapshot. A null
-    /// parameter is ignored, so a stray command invocation never throws into a binding.
+    /// parameter is ignored, so a stray command invocation never throws into a binding. The write
+    /// changes a casting role's assignment too, so the casting rows rebuild with the repaint: they
+    /// are built once and never patched, and would otherwise keep showing the dropped voice.
     /// </summary>
     private void DropCarriedVoice(string? roleKey)
     {
         if (roleKey is null)
             return;
         _workflow.DropCarriedVoice(roleKey);
+        Casting.RefreshRoles();
         RefreshCarryOverScreen();
     }
 
     /// <summary>
     /// Writes the restore through the workflow and repaints the screen from the new snapshot. A
-    /// null parameter is ignored for the same reason as <see cref="DropCarriedVoice"/>.
+    /// null parameter is ignored for the same reason as <see cref="DropCarriedVoice"/>. The restored
+    /// assignment reaches the casting screen the same way the drop leaves it: through a row rebuild.
     /// </summary>
     private void RestoreCarriedVoice(string? roleKey)
     {
         if (roleKey is null)
             return;
         _workflow.RestoreCarriedVoice(roleKey);
+        Casting.RefreshRoles();
         RefreshCarryOverScreen();
     }
 

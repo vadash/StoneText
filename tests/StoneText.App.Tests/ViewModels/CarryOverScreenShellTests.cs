@@ -296,6 +296,28 @@ public sealed class CarryOverScreenShellTests
     }
 
     [Fact]
+    public void Drop_and_restore_repaint_the_casting_role_rows()
+    {
+        BookWorkflow workflow = Imported(
+            WorkPaths.NewCaseDirectory("carryover-shell-casting-rows"),
+            AnalysisOf(Character("2", "Tom", passageCount: 5)));
+        Attach(workflow, Source("first.json", [("1", "Tom")], Manual("1", Mira.VoiceId)));
+        workflow.Analyze();
+        var model = Model(workflow);
+
+        string held = Assert.Single(model.Casting.RoleRows, candidate => candidate.Role.RoleKey == "2").AssignmentText;
+        Assert.NotEqual("not chosen", held);
+
+        model.DropCarriedVoiceCommand.Execute("2");
+
+        Assert.Equal("not chosen", Assert.Single(model.Casting.RoleRows, candidate => candidate.Role.RoleKey == "2").AssignmentText);
+
+        model.RestoreCarriedVoiceCommand.Execute("2");
+
+        Assert.Equal(held, Assert.Single(model.Casting.RoleRows, candidate => candidate.Role.RoleKey == "2").AssignmentText);
+    }
+
+    [Fact]
     public void Replacing_the_only_carried_voice_keeps_the_summary_and_claims_no_missing_match()
     {
         BookWorkflow workflow = Imported(
