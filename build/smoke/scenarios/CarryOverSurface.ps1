@@ -21,7 +21,8 @@ New-SmokeScenario -Name 'CarryOverSurface' -OptIn -TimeoutSeconds 600 `
     param($worker)
     Invoke-SmokeFlowPhase -Name 'CarryOverSurface' -Phase WorkerFlow -Worker $worker
 } `
-    -Verdict 'Invoke-CarryOverSurfaceVerdict'
+    -Verdict 'Invoke-CarryOverSurfaceVerdict' -Sample 'CarryOverSurface.json' `
+    -Mutation @{ Step = 'worker'; Field = 'ok'; Value = $false; Criterion = 'worker.ok' }
 
 # Prepare.ps1     fixture staging: the app copy, the fixture analysis worker, the source document
 # ParentFlow.ps1  app launch, worker job, and the evidence report with its substitutions

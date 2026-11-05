@@ -83,7 +83,6 @@
         directory, so the check suite loads the capture and never reruns the scenario. Its Edge
         side is the fixture worker (the live Edge service was not exercised); its analysis is
         real.
-
       - CudaFloor: LIVE recording, captured from a passing run in this environment
         (`-Scenario CudaFloor`, 2026-10-31): a 7.5 card reports the CUDA provider unavailable naming 8.0; the CPU mode converts the book.
       - OmniVoiceSynthesis: LIVE recording (`-Scenario OmniVoiceSynthesis`, 2026-10-31): the
@@ -92,6 +91,7 @@
       - EdgePreview: LIVE recording (`-Scenario EdgePreview`, 2026-11-02): live catalog (55 rows), warm-up 0 of 355, real drop/analysis, live miss/hit/keyboard, Replace; needs publish, internet and audio, so the capture is loaded, never rerun.
       - ThemeToggle: LIVE recording (`-Scenario ThemeToggle`, 2026-11-02, published 4.1.0 bundle): two launches on one empty data root; the toggle read Light at the first launch, Dark at the second, and `<DATA>/window.json` held `"themeMode": "light"` between them.
       - Settings: LIVE recording (`-Scenario Settings`, 2026-11-03, published 4.2.0 bundle): one launch on an empty data root; the rail Settings screen read the seeded Edge sockets 2, saved 3, the status line named the restart, and the rewritten `<APP>/config.json` held `"concurrency": 3` after a clean exit. It needs a publish directory, so the check suite loads the capture and never reruns the scenario.
+      - CarryOverSurface: LIVE recording (`-Scenario CarryOverSurface`, 2026-11-06): the exact scenario-CarryOverSurface.json that run wrote; the fixture worker staged over the bundle worker answered the voice catalog with a deterministic 500-character carried layer, which the real BookNLP model did not analyze, and the app's own randomize preview read 124.913 ms at 500 characters while the 50 ms target stands as recorded evidence only.
     The remaining three records carry no Sample or Mutation: BookAnalysis, AnalysisAssets and AnalysisInterrupt need a real BookNLP analysis.
 
     Verdict functions live under build/verdicts, one family per file; this loader

@@ -1,0 +1,238 @@
+{
+  "ok": true,
+  "steps": [
+    {
+      "step": "app-exit",
+      "exitCode": 0
+    },
+    {
+      "error": null,
+      "steps": [
+        {
+          "text": "Not ready: Narrator, Fallback female, Fallback male, Unknown speaker  Preparing previews: 2 of 35.  Latest failure on Casting: Preview warm-up stopped for edge: Edge worker closed stdout before completing (exit code 2). Worker stderr tail: fixture edge worker dispatcher: mode catalog-ok | fixture edge worker diagnostic: mode catalog-ok | fixture edge worker diagnostic: synthesize mode catalog-ok | fixture edge worker diagnostic: unknown mode/op catalog-ok/synthesize",
+          "step": "catalog-ready"
+        },
+        {
+          "step": "book-import",
+          "mechanism": "WM_DROPFILES",
+          "failureText": "",
+          "analyzeEnabled": true,
+          "bookStatus": "2 of 2 chapters included"
+        },
+        {
+          "step": "surface-rail",
+          "carryOverEnabled": false,
+          "carryOverStatus": "No previous cast",
+          "bookStatus": "2 of 2 chapters included"
+        },
+        {
+          "step": "source-picker",
+          "itemName": "",
+          "dialogClosed": true,
+          "dialogOpened": true,
+          "failureText": ""
+        },
+        {
+          "step": "source-attached",
+          "railEnabled": true,
+          "sourceName": "series-book-1--0f1e2d.json",
+          "railStatus": "Not matched yet",
+          "carryOverButtonEnabled": true
+        },
+        {
+          "step": "analyze",
+          "workerRunning": true,
+          "clicked": true,
+          "workers": [
+            null
+          ]
+        },
+        {
+          "stepLabel": "Step 3 of 5",
+          "markers": [
+            "CarryOverHeader"
+          ],
+          "sourceLine": "From series-book-1--0f1e2d.json",
+          "summary": "2 kept · 0 moved · 1 dropped · 1 yours · 0 minor · 1 matched without a voice",
+          "screen": "Carry-over",
+          "step": "analysis-switch"
+        },
+        {
+          "book": "Step 1 of 5",
+          "conversion": "Step 5 of 5",
+          "carryOver": "Step 3 of 5",
+          "casting": "Step 4 of 5",
+          "review": "Step 2 of 5",
+          "step": "step-labels"
+        },
+        {
+          "step": "static-roles",
+          "fallbackMale": "[M] Phonon-Easton",
+          "fallbackFemale": "[F] Phonon-Zoey",
+          "unknownSpeaker": "[M] Phonon-Micah",
+          "narrator": "[F] Edge-Aria"
+        },
+        {
+          "characters": 500,
+          "measuredBy": "wall time of the workflow's PreviewRandomize read on the UI thread, measured inside the app when the fourth static voice completed the cast",
+          "milliseconds": 124.913,
+          "targetMilliseconds": 50,
+          "countText": "Randomize will fill 499 roles.",
+          "step": "preview-duration"
+        },
+        {
+          "step": "randomize",
+          "countAfter": "Randomize will fill 499 roles.",
+          "blocked": "",
+          "countBefore": "Randomize will fill 499 roles."
+        },
+        {
+          "step": "carry-over-tree",
+          "summary": "1 kept · 1 moved · 1 dropped · 1 yours · 0 minor · 1 matched without a voice",
+          "tree": [
+            [
+              "Pane|CarryOverScroll|",
+              "Text|CarryOverHeader|Carry-over",
+              "Text|CarryOverSourceLine|From series-book-1--0f1e2d.json",
+              "Text|CarryOverSummary|1 kept · 1 moved · 1 dropped · 1 yours · 0 minor · 1 matched without a voice",
+              "Text|CarryOverRow:0|",
+              "Text|CarryOverRowThisBook|Bob · 500",
+              "Text|CarryOverRowPreviousBook|Bob · 40",
+              "Text|CarryOverRowMatch|exact",
+              "Text|CarryOverRowVoice|Edge-Sonia",
+              "Text|CarryOverRowState|kept",
+              "Button|CarryOverRowDrop:0|Drop",
+              "Text|CarryOverRow:1|",
+              "Text|CarryOverRowThisBook|Carol · 499",
+              "Text|CarryOverRowPreviousBook|Carol · 38",
+              "Text|CarryOverRowMatch|exact",
+              "Text|CarryOverRowVoice|Edge-Sonia",
+              "Text|CarryOverRowState|moved",
+              "Button|CarryOverRowDrop:1|Drop",
+              "Text|CarryOverRow:2|",
+              "Text|CarryOverRowThisBook|Dave · 498",
+              "Text|CarryOverRowPreviousBook|Dave · 30",
+              "Text|CarryOverRowMatch|exact",
+              "Text|CarryOverRowVoice|Edge-Katja",
+              "Text|CarryOverRowState|yours",
+              "Button|CarryOverRowDrop:2|Drop",
+              "Text|CarryOverRow:3|",
+              "Text|CarryOverRowThisBook|Eve · 497",
+              "Text|CarryOverRowPreviousBook|Eve · 28",
+              "Text|CarryOverRowMatch|exact",
+              "Text|CarryOverRowVoice|—",
+              "Text|CarryOverRowState|dropped"
+            ]
+          ]
+        },
+        {
+          "summary": "1 kept · 1 moved · 1 dropped · 1 yours · 0 minor · 1 matched without a voice",
+          "rows": [
+            {
+              "automationId": "CarryOverRow:0",
+              "roleKey": "0",
+              "thisBook": "Bob · 500",
+              "previousBook": "Bob · 40",
+              "match": "exact",
+              "ambiguous": false,
+              "voice": "Edge-Sonia",
+              "state": "kept",
+              "canDrop": true,
+              "canRestore": false
+            },
+            {
+              "automationId": "CarryOverRow:1",
+              "roleKey": "1",
+              "thisBook": "Carol · 499",
+              "previousBook": "Carol · 38",
+              "match": "exact",
+              "ambiguous": false,
+              "voice": "Edge-Sonia",
+              "state": "moved",
+              "canDrop": true,
+              "canRestore": false
+            },
+            {
+              "automationId": "CarryOverRow:2",
+              "roleKey": "2",
+              "thisBook": "Dave · 498",
+              "previousBook": "Dave · 30",
+              "match": "exact",
+              "ambiguous": false,
+              "voice": "Edge-Katja",
+              "state": "yours",
+              "canDrop": true,
+              "canRestore": false
+            },
+            {
+              "automationId": "CarryOverRow:3",
+              "roleKey": "3",
+              "thisBook": "Eve · 497",
+              "previousBook": "Eve · 28",
+              "match": "exact",
+              "ambiguous": false,
+              "voice": "—",
+              "state": "dropped",
+              "canDrop": false,
+              "canRestore": false
+            }
+          ],
+          "renderedCount": 4,
+          "sourceLine": "From series-book-1--0f1e2d.json",
+          "states": [
+            "kept",
+            "moved",
+            "yours",
+            "dropped"
+          ],
+          "step": "carry-over-rows"
+        },
+        {
+          "voice": "—",
+          "roleKey": "2",
+          "stateBefore": "yours",
+          "stateAfter": "dropped",
+          "canRestore": true,
+          "restorePresent": true,
+          "step": "row-drop"
+        },
+        {
+          "step": "cast-after-drop",
+          "assignment": "not chosen",
+          "roleKey": "2"
+        },
+        {
+          "step": "row-restore",
+          "canDrop": true,
+          "voice": "Edge-Katja",
+          "state": "yours",
+          "roleKey": "2"
+        },
+        {
+          "step": "cast-after-restore",
+          "matches": true,
+          "expected": "[F] Edge-Katja",
+          "assignment": "[F] Edge-Katja",
+          "roleKey": "2"
+        },
+        {
+          "replaceBarPresent": true,
+          "replaceBarText": "Replace \"alice-tome1.epub\" with \"casting-automatic.epub\"? Replacing clears the analysis and cast of \"alice-tome1.epub\".",
+          "importEnabled": true,
+          "carryOverEnabled": false,
+          "mechanism": "WM_DROPFILES",
+          "step": "import-lock"
+        },
+        {
+          "step": "window-closed"
+        }
+      ],
+      "ok": true,
+      "step": "worker"
+    },
+    {
+      "pids": [],
+      "step": "orphan-workers"
+    }
+  ]
+}
