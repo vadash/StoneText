@@ -10,7 +10,7 @@
     blob — a developer with unstaged edits never has them overwritten.
 
     Nothing here downloads: the pinned PSScriptAnalyzer must already be staged by
-    `build/Invoke-Checks.ps1 -Mode Verify`. A missing module is a named prerequisite, and a
+    `build/Invoke-Init.ps1`. A missing module is a named prerequisite, and a
     commit is refused rather than allowed to land unverified.
 #>
 

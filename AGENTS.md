@@ -8,7 +8,7 @@ Every agent-created build, test, research, and prototype artifact goes under `.w
 
 Every entry point loads `build/BuildHarness.ps1`, which redirects the tool caches, homes, and temp into those roots before any child runs and gives each entry point its own temp directory. Run entry points through it; do not set cache or temp paths by hand, and do not install a global tool, change a global toolchain default, or build outside the repository to work around a missing one. A tool that cannot stay contained is a prerequisite to report, not an exception to make.
 
-Clear with `build/Clear-Work.ps1` (cache kept) or `build/Clear-Work.ps1 -Force` (cache too, after printing what a rebuild re-downloads). Both delete with one `robocopy /MIR` pass, and both delete `.work/portable`.
+Clear with `build/Invoke-Check.ps1 -Clear` (cache kept) or `build/Invoke-Check.ps1 -Clear -Force` (cache too, after printing what a rebuild re-downloads). Both delete with one `robocopy /MIR` pass, and both delete `.work/portable`.
 
 ## Deadlines
 

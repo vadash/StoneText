@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     The guarded clears: the target guard, the staging folder, the robocopy delete, and the two
-    clear entry points build/Clear-Work.ps1 calls.
+    clear entry points build/Invoke-Check.ps1 -Clear calls.
 
 .DESCRIPTION
     Loaded second by build/BuildHarness.ps1, after build/core/harness/Layout.ps1 has defined
@@ -271,7 +271,7 @@ function Clear-BuildCache {
     $layout = Get-BuildLayout
     Write-BuildCacheCost
     if (-not $Force) {
-        throw 'Refusing to clear the cache without -Force. Rerun build/Clear-Work.ps1 -Force to pay the re-download cost named above.'
+        throw 'Refusing to clear the cache without -Force. Rerun build/Invoke-Check.ps1 -Clear -Force to pay the re-download cost named above.'
     }
     Remove-BuildChildren -Root $layout.Cache
     New-Item -ItemType Directory -Force -Path $layout.Cache | Out-Null
@@ -298,7 +298,7 @@ function Clear-BuildScratch {
     $layout = Get-BuildLayout
     if ($IncludeCache -and -not $Force) {
         Write-BuildCacheCost
-        throw 'Refusing to clear the cache without -Force. Rerun build/Clear-Work.ps1 -Force to pay the re-download cost named above.'
+        throw 'Refusing to clear the cache without -Force. Rerun build/Invoke-Check.ps1 -Clear -Force to pay the re-download cost named above.'
     }
 
     Remove-BuildChildren -Root $layout.Scratch

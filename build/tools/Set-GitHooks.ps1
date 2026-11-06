@@ -9,8 +9,10 @@ hooks it runs here are shims that hand the work to PowerShell 7 through the same
 containment harness every other entry point uses. Each shim resolves pwsh itself
 (PATH, then the standard install dir) because git clients can inherit a stale PATH.
 
-    Two gates, one per hook: pre-commit is the staged format/lint/size gate, and pre-push is the
-    fast lane (one build and the default test tier inside a fixed wall-clock budget).
+    Two gates, one per hook: pre-commit is the staged format/lint/size gate in
+    build/checks/HookPreCommit.ps1 (run build/Invoke-Init.ps1 once first so the pinned
+    PSScriptAnalyzer is staged), and pre-push is the fast lane
+    (build/Invoke-Fast.ps1, one build and the default test tier inside a fixed wall-clock budget).
 
     The hook files are generated, not hand-written: build/git-hooks is git-ignored, and each shim
     is written from the one place that also documents it, so a hook cannot drift from the script

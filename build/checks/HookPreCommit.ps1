@@ -38,7 +38,7 @@ if ($staged.Count -eq 0) { return }
 
 $pssaModule = Join-Path $paths.CacheVendor 'pssa/PSScriptAnalyzer'
 if (-not (Test-Path -LiteralPath (Join-Path $pssaModule 'PSScriptAnalyzer.psd1') -PathType Leaf)) {
-    throw "The pinned PSScriptAnalyzer is not staged. Run build/Invoke-Checks.ps1 -Mode Verify once, then commit."
+    throw "The pinned PSScriptAnalyzer is not staged. Run build/Invoke-Init.ps1 once, then commit."
 }
 Import-PssaModule -ModulePath $pssaModule | Out-Null
 $settings = Join-Path $PSScriptRoot 'PSScriptAnalyzerSettings.psd1'

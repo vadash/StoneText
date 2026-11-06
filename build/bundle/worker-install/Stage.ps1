@@ -78,7 +78,7 @@ function Test-WorkerBundleStaged {
     the spaCy pipeline tree). "Anywhere hash-match" is never accepted: a pin is satisfied only
     by the pinned content at the pinned path.
 
-    Clear the bundle with build/Clear-Work.ps1, which keeps .work/cache and so
+    Clear the bundle with build/Invoke-Check.ps1 -Clear, which keeps .work/cache and so
     rebuilds from the cached downloads.
 
 .PARAMETER Repo

@@ -13,7 +13,7 @@ winget install Microsoft.PowerShell      # 7.4 or later, as pwsh
 
 - `-Mode Publish -Manual` downloads the private CUDA component, so set `GH_TOKEN` (or `GITHUB_TOKEN`) with `repo` scope: `[Environment]::SetEnvironmentVariable('GH_TOKEN', (gh auth token), 'User')`. Without it the download fails.
 - The CUDA toolkit, `nvcc`, Rust and Visual Studio are not needed: the pinned component ships its own executable and runtime DLLs.
-- `build/tools/Set-GitHooks.ps1` needs the pinned PSScriptAnalyzer, which the first `-Mode Verify` stages.
+- `build/tools/Set-GitHooks.ps1` needs the pinned PSScriptAnalyzer, which the first `build/Invoke-Init.ps1` stages.
 
 ## Entry points
 
@@ -26,13 +26,11 @@ Run them from the repository root under `pwsh` (PowerShell 7.4 or later). Each l
 | `build/Invoke-Checks.ps1 -Mode Verify -Slow -EndOfBigTicket` | the same, then the slow tier | +8 test files |
 | `build/Invoke-Checks.ps1 -Mode Publish -Manual` | clears the release folder, then a self-contained `win-x64` publish, worker runtimes, FFmpeg, Phonon, bundle manifest, and re-verify every number; prints the exe path | 124–203 s warm; 19 min on this host after a release clear |
 | `build/Invoke-Portable.ps1` | hard-link the current release into `.work/portable/StoneText-<version>-win-x64`; the release need not match its manifest totals; copies the shipped `config.json` sample and ships an empty `data` folder; stages the tree, verifies it against the release, clears the whole portable root with the guarded clear, then swaps | ~7 min for 53k files on this host |
-| `build/Invoke-Build.ps1` | download every pinned tool into `.work/cache`, then restore and build | ~3 min cold cache |
-| `build/Invoke-Build.ps1 -AppOnly` | FFmpeg and PSScriptAnalyzer only, then restore and build | seconds warm |
-| `build/Invoke-Build.ps1 -WorkerManifest` | re-derive `build/worker-manifest.json` from its pins | ~90 s |
-| `build/smoke/Invoke-DesktopSmoke.ps1 -ListScenarios` | list smoke scenarios | instant |
-| `build/smoke/Invoke-DesktopSmoke.ps1 -Scenario <Name\|All>` | run smoke scenarios; see [smoke.md](smoke.md) | per scenario |
-| `build/Clear-Work.ps1` | delete `.work/scratch` and `.work/portable`, keep the cache | seconds |
-| `build/Clear-Work.ps1 -Force` | delete `.work/cache` after printing the re-download cost | seconds |
+| `build/Invoke-Init.ps1` | download every pinned tool into `.work/cache`, seed the cache on empty `.work` | ~3 min cold cache |
+| `build/Invoke-Init.ps1 -WorkerManifest` | re-derive `build/worker-manifest.json` from its pins | ~90 s |
+| `build/Invoke-Check.ps1` | one size-plus-mtime pass over the release inside a fixed 120 s budget (`-BudgetSeconds` 1..120); refuses a missing release by name | seconds warm |
+| `build/Invoke-Check.ps1 -Clear` | delete `.work/scratch` and `.work/portable`, keep the cache | seconds |
+| `build/Invoke-Check.ps1 -Clear -Force` | delete `.work/cache` after printing the re-download cost | seconds |
 | `build/tools/Invoke-ContainmentProbe.ps1 -Phase Before\|After\|Compare` | capture machine state, then diff the captures | seconds |
 | `build/checks/Format-PowerShell.ps1` | rewrite every tracked PowerShell file to the settings layout; `-Check` reports instead | ~25 s |
 | `build/tools/Set-GitHooks.ps1` | point `core.hooksPath` at the generated `build/git-hooks`: pre-commit formats, lints and size-checks the staged files, pre-push runs the fast lane | instant |

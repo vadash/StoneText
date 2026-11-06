@@ -25,8 +25,8 @@
     must cost milliseconds and touch no .work state: Publish without -Manual, -Manual with
     Verify, -Slow with Publish, -Slow without -EndOfBigTicket, and -EndOfBigTicket alone.
 
-    Clear this run's scratch output with build/Clear-Work.ps1 (fast robocopy pass). The cache
-    root survives; build/Clear-Work.ps1 -Force clears it too after printing the re-download cost.
+    Clear this run's scratch output with build/Invoke-Check.ps1 -Clear (fast robocopy pass). The cache
+    root survives; build/Invoke-Check.ps1 -Clear -Force clears it too after printing the re-download cost.
 
 .EXAMPLE
     pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Checks.ps1 -Mode Verify
