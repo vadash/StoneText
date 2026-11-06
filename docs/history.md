@@ -98,3 +98,6 @@ Meanwhile the analysis scenarios use the production offline path and record `net
 
 **Q.** Why did the pre-push gate fail with `exec: pwsh: not found` from Git Extensions?
 **A.** The client inherited a stale PATH missing the PowerShell 7 install dir, and the hook shim resolved `pwsh` from PATH alone: every shim in `build/tools/Set-GitHooks.ps1` now resolves it from PATH then the standard install location, and skips the gate loudly (exit 0 with a reason) instead of failing the push when no PowerShell 7 exists. Restarting the git client so it inherits the current PATH fixes the stale half.
+
+**Q.** Why did a fresh `.work` fail on `Pinned get-pip.py hash mismatch` days after the pin was recorded?
+**A.** `https://bootstrap.pypa.io/pip/get-pip.py` is a mutable URL: the host rewrites it whenever pip releases, so a hash pinned against it rots. It now carries no hash in `build/bundle/worker-install/Pins.ps1`, and `get_pip_sha256` is gone from the worker runtime spec and `build/worker-manifest.json`. Its bytes never ship: it only bootstraps pip, and `Stage.ps1` installs the pinned `pip-26.2.2` wheel with `--no-index --find-links`, so reproducibility still comes from that wheel's pin. Never re-pin this URL; the versioned `/pip/<version>/get-pip.py` path answers 404 for the pinned pip, so no immutable URL exists to pin.

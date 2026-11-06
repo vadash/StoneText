@@ -90,7 +90,6 @@ function Get-WorkerRuntimeSpecs {
                     distribution    = 'python-3.12.10-embed-amd64.zip'
                     version         = '3.12.10'
                     sha256          = '{{Pin:python-3.12.10-embed-amd64.zip}}'
-                    get_pip_sha256  = '{{Pin:get-pip.py}}'
                     launchArguments = '-B -I -X utf8 worker.py'
                 }
                 Labels       = @{
