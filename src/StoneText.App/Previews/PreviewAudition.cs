@@ -95,15 +95,23 @@ internal sealed class PreviewAudition
     public bool IsPreparing(VoiceReference voice) => Preparing == voice;
 
     /// <summary>
-    /// Plays one voice: a cache hit plays at once, a miss synthesizes first. A voice whose
-    /// provider is absent or declared unavailable returns silently, because the registry's
-    /// captured description is the one availability answer. Stopping first keeps one preview at
-    /// a time, and every path that starts playback owns the generation it advances.
+    /// Plays one voice: a cache hit plays at once, a miss synthesizes first. A custom pool
+    /// voice plays a drawn reference clip as-is with no synthesis, no cache entry, and no
+    /// Preparing, even under the book lock, while an empty pool raises the voice with its
+    /// reason beside the failure line and plays nothing. A voice whose provider is absent or
+    /// declared unavailable returns silently, because the registry's captured description is
+    /// the one availability answer. Stopping first keeps one preview at a time, and every path
+    /// that starts playback owns the generation it advances.
     /// </summary>
     public async Task PlayAsync(VoiceReference voice)
     {
         if (_providers.Description(voice.Provider) is not { Available: true })
             return;
+        if (_providers.Resolve(voice.Provider) is ICustomVoicePool pool)
+        {
+            PlayReferenceClip(voice, pool);
+            return;
+        }
         PreviewVoice preview = _store.Describe(voice, _packageRevision(voice.Provider));
         Stop();
         if (_store.TryHit(preview, out string path))
@@ -207,6 +215,31 @@ internal sealed class PreviewAudition
             _openedPath = null;
         }
         _marshal(() => StateChanged?.Invoke());
+    }
+
+    /// <summary>
+    /// Plays one drawn reference clip as-is: no store, no cache entry, no Preparing, and no
+    /// work gate, because nothing synthesizes. An empty pool raises the voice with its reason
+    /// beside the failure line and plays nothing, like a failed synthesis of a miss.
+    /// </summary>
+    private void PlayReferenceClip(VoiceReference voice, ICustomVoicePool pool)
+    {
+        if (!pool.TryDrawReferenceClip(voice, out string audioPath, out string _))
+        {
+            string reason = $"The voice pool for '{voice.VoiceId}' is unavailable: it has no readable reference clip.";
+            Stop();
+            _marshal(() =>
+            {
+                SynthesisFailed?.Invoke(voice, reason);
+                Failed?.Invoke($"Voice preview failed: {reason}");
+            });
+            return;
+        }
+        Stop();
+        int generation;
+        lock (_gate)
+            generation = _generation;
+        PlayEntry(generation, voice, audioPath);
     }
 
     private bool IsCurrent(int generation)

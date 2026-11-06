@@ -445,7 +445,9 @@ internal sealed partial class PreviewWarmup(
             string providerId = record.Reference.Provider;
             if (!succeeded.Contains(providerId) || !record.Available)
                 continue;
-            if (providers.Description(providerId) is not { Available: true })
+            // A custom pool voice plays its drawn reference clip as-is, so no recording is
+            // ever work for the warm-up.
+            if (providers.Resolve(providerId) is ICustomVoicePool)
                 continue;
             if (!accents.Allows(record.Accent) && !held.Contains(record.Reference))
                 continue;

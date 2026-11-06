@@ -204,10 +204,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Plays one voice's fixed-sentence recording through the audition: a cache hit plays at once
-    /// without synthesis, a miss shows Preparing and records it, a miss under the book lock is
-    /// refused with the lock's reason, and a voice whose provider cannot run returns silently
-    /// because the registry's captured description is the only availability answer.
+    /// Plays one voice's fixed-sentence recording through the audition, or a custom voice's
+    /// drawn reference clip as-is: a cache hit plays at once without synthesis, a miss shows
+    /// Preparing and records it, a miss under the book lock is refused with the lock's reason,
+    /// and a voice whose provider cannot run returns silently because the registry's captured
+    /// description is the only availability answer.
     /// </summary>
     public Task PreviewAsync(CastingRowViewModel row)
     {
