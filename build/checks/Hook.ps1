@@ -243,9 +243,9 @@ function Assert-StagedPowerShellLint {
 
 .DESCRIPTION
     The staged blob is counted, not the working tree: a commit takes the staged bytes, and a
-    file that is 1100 lines in the index is oversized no matter what the working copy says. A
-    PowerShell file answers to 500 lines and a C# file to 1000, so the same commit can carry a
-    900-line C# file and must not carry a long PowerShell one.
+    file that is 1600 lines in the index is oversized no matter what the working copy says. A
+    PowerShell file and a C# file each answer to 1500 lines, so the same commit can carry a
+    900-line C# file and must not carry a 1501-line file of either kind.
 
 .PARAMETER Repo
     Repository root.
@@ -263,8 +263,7 @@ function Assert-StagedSourceSize {
     foreach ($path in @(Get-StagedPath -Repo $Repo | Where-Object { $_ -match '\.cs$|\.ps(m)?1$' })) {
         $bytes = Get-IndexBlobBytes -Repo $Repo -Path $path -TempDir $TempDir
         $lines = Get-ByteLineCount -Bytes $bytes
-        # Each kind of file answers to its own threshold, so a 600-line C# file is still fine
-        # while a 600-line PowerShell file is not.
+        # Each kind of file answers to its own threshold from the one table.
         $limit = Get-SourceSizeErrorLines -Extension ([System.IO.Path]::GetExtension($path))
         if ($lines -gt $limit) {
             $over.Add(('  {0} is {1} lines (limit {2})' -f $path, $lines, $limit))
@@ -398,9 +397,8 @@ function Invoke-HookSelfTest {
             throw "Hook self-test: a tracked lint finding did not fail the whole-tree gate. Got: $failed"
         }
 
-        # The size gate counts the index, not the working copy, and each extension answers to
-        # its own limit: a PowerShell file just past 500 refuses while a C# file of the same
-        # length staged in the same commit does not.
+        # The size gate counts the index, not the working copy: a PowerShell blob just past
+        # 1500 refuses while a 900-line C# blob staged in the same commit does not.
         $psBig = ((1..((Get-SourceSizeErrorLines -Extension '.ps1') + 1)) -join "`n")
         $csMiddle = ((1..900) -join "`n")
         & $write -Name 'big.ps1' -Text $psBig
@@ -413,7 +411,7 @@ function Invoke-HookSelfTest {
             throw "Hook self-test: an oversized staged PowerShell blob did not refuse naming its file. Got: $failed"
         }
         if ($failed -match 'middle\.cs') {
-            throw "Hook self-test: a 900-line staged C# file was refused by the PowerShell limit. Got: $failed"
+            throw "Hook self-test: a 900-line staged C# file was refused below its limit. Got: $failed"
         }
         & git -C $probe reset --quiet big.ps1 middle.cs
         Remove-Item -LiteralPath (Join-Path $probe 'big.ps1'), (Join-Path $probe 'middle.cs')

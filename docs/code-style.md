@@ -15,16 +15,16 @@ Everything else follows the surrounding code: read the neighbours before adding 
 
 ## Size, not style
 
-`build/checks/SourceSize.ps1` warns past 500 lines and fails past the language's error threshold, counting `.cs` and PowerShell files; the warning is printed, never enforced, because a long file is a review prompt, not a defect.
+`build/checks/SourceSize.ps1` warns past 750 lines and fails past the language's error threshold, counting `.cs` and PowerShell files; the warning is printed, never enforced, because a long file is a review prompt, not a defect.
 
 | Extension | Warn | Error |
 | --- | --- | --- |
-| `.ps1` | 500 | 500 |
-| `.cs` | 500 | 1000 |
+| `.ps1` | 750 | 1500 |
+| `.cs` | 750 | 1500 |
 
-500 is the target for both: a PowerShell file has no excuse, and a C# file is split at 500 unless the split would invent a seam. 1000 is the C# backstop because splitting a large C# type is a design decision — a `partial` part, an extracted type whose constructor must thread state, or a helper that must stay private — and a file that reaches 1000 is evidence the seam has not been found.
+750 is the target for both: a PowerShell file has no excuse, and a C# file is split at 750 unless the split would invent a seam. 1500 is the C# backstop because splitting a large C# type is a design decision — a `partial` part, an extracted type whose constructor must thread state, or a helper that must stay private — and a file that reaches 1500 is evidence the seam has not been found.
 
-The 500 threshold applies to the file, not the original unit, so moving lines into `Thing.Part.cs` is only a split if the part fits. No numeric ceiling beyond the error threshold: parts are named for what they do, and a part that needs a second part is a wrong cut, not a bigger budget.
+The 750 threshold applies to the file, not the original unit, so moving lines into `Thing.Part.cs` is only a split if the part fits. No numeric ceiling beyond the error threshold: parts are named for what they do, and a part that needs a second part is a wrong cut, not a bigger budget.
 
 ## Where each gate runs
 

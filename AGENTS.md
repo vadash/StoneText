@@ -47,7 +47,7 @@ Read [DESIGN.md](DESIGN.md) before any UI or XAML edit: it owns the palette, typ
 
 Read [docs/code-style.md](docs/code-style.md) before editing C#. Two rules bind every change: no `//` comment inside a multi-line expression body, argument list, or literal (`dotnet format` reports a phantom `WHITESPACE` error for it that no re-indent fixes), and LF line endings everywhere.
 
-A C# file is split at 500 lines: a `partial` part when the members are another skin over one state bag, a real type when the members are independent, a parent plus listed parts for PowerShell. A part that crosses 500 splits again. The gate is `build/checks/SourceSize.ps1` — warn past 500, fail past the language's error threshold ([code-style.md](docs/code-style.md#size-not-style)).
+A C# file is split at 750 lines: a `partial` part when the members are another skin over one state bag, a real type when the members are independent, a parent plus listed parts for PowerShell. A part that crosses 750 splits again. The gate is `build/checks/SourceSize.ps1` — warn past 750, fail past the language's error threshold ([code-style.md](docs/code-style.md#size-not-style)).
 
 ## Dependency injection
 

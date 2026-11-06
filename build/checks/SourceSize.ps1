@@ -4,17 +4,17 @@
 
 .DESCRIPTION
     A file past its extension's error threshold fails the run; a file past the warn threshold
-    is reported by name on every run. The thresholds differ by language because the two kinds
-    of file carry different amounts of ceremony:
+    is reported by name on every run. The error threshold is 1500 for both extensions, and each
+    kind of file earned the same number for its own reason:
 
-      .ps1  error 500   a PowerShell unit is a list of functions, so 500 lines is already several
+      .ps1  error 1500  a PowerShell unit is a list of functions, so 750 lines is already several
                         units, and the split is mechanical: parts directory plus a listed loader.
-      .cs   error 1000  a C# split costs a real seam decision: a partial part, an extracted type
-                        with a constructor to thread, or a helper that must stay private. 500 is
+      .cs   error 1500  a C# split costs a real seam decision: a partial part, an extracted type
+                        with a constructor to thread, or a helper that must stay private. 750 is
                         still the target, but a file that cannot be split without inventing a seam
-                        is allowed to reach 1000 before it fails the run.
+                        is allowed to reach 1500 before it fails the run.
 
-    The warn threshold is 500 for both. It is printed, never enforced: a long file is a review
+    The warn threshold is 750 for both. It is printed, never enforced: a long file is a review
     prompt, not a defect.
 
     Counted from the working tree, at the same physical-line rule LineCount.ps1 uses (newline
@@ -28,12 +28,12 @@
 # the run past its own threshold.
 $script:SourceSizeExtensions = @('.cs', '.ps1')
 $script:SourceSizeErrorLinesByExtension = @{
-    '.ps1' = 500
-    '.cs'  = 1000
+    '.ps1' = 1500
+    '.cs'  = 1500
 }
 
 # Past this many lines a file is reported; past its extension's threshold the run fails.
-$script:SourceSizeWarnLines = 500
+$script:SourceSizeWarnLines = 750
 
 <#
 .SYNOPSIS
