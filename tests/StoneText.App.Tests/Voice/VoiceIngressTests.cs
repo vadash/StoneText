@@ -34,8 +34,8 @@ public sealed class VoiceIngressTests
             MarshalInline,
             TestSettings.For(workflow.DataRoot),
             new ScriptedPreviewPlayer(),
-            TestSettings.Document(workflow.DataRoot));
-        model.ClipTranscriber = (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(
+            TestSettings.Document(workflow.DataRoot),
+            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(
             [
                 new("alpha.", 0.0, 0.8),
                 new("bravo.", 1.0, 1.8),
@@ -44,7 +44,7 @@ public sealed class VoiceIngressTests
                 new("echo.", 4.0, 4.8),
                 new("foxtrot.", 5.0, 5.8),
                 new("golf.", 6.0, 6.8),
-            ]);
+            ]));
         return model;
     }
 

@@ -2,18 +2,14 @@ namespace StoneText.App.ViewModels;
 
 /// <summary>
 /// The STT worker launch facts the Voice transcription runs under: the bundled interpreter,
-/// the worker script, and its working directory. Seeded once from the application folder at
-/// startup; the default answers from the app base directory so detached compositions work.
+/// the worker script, and its working directory. Computed once at the composition root from
+/// the application folder and passed explicitly through constructors.
 /// </summary>
-internal static class VoiceSttLaunch
+internal sealed record VoiceSttLaunch(string AppRoot)
 {
-    private static string _root = AppContext.BaseDirectory;
+    public string PythonExecutable => Path.Combine(AppRoot, "runtime", "stt", "python.exe");
 
-    internal static void Seed(string appRoot) => _root = appRoot;
+    public string WorkerScript => Path.Combine(AppRoot, "workers", "stt", "worker.py");
 
-    public static string PythonExecutable => Path.Combine(_root, "runtime", "stt", "python.exe");
-
-    public static string WorkerScript => Path.Combine(_root, "workers", "stt", "worker.py");
-
-    public static string WorkingDirectory => _root;
+    public string WorkingDirectory => AppRoot;
 }

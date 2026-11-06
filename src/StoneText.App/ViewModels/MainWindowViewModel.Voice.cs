@@ -22,23 +22,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     internal Task VoiceTranscription => _voiceTranscription;
 
     /// <summary>
-    /// Overrides the transcription the Voice screen runs, so tests script words without a worker
-    /// process. The production transcription stays the constructor default.
-    /// </summary>
-    internal Func<string, CancellationToken, Task<IReadOnlyList<Stt.SttProtocol.SttWord>>> ClipTranscriber
-    {
-        set => Voice.Transcribe = value;
-    }
-
-    /// <summary>
-    /// Overrides the word slicer the Voice screen runs, so tests stage fixed clips.
-    /// </summary>
-    internal Func<IReadOnlyList<Stt.SttProtocol.SttWord>, IReadOnlyList<Voice.ReferenceClip>> ClipSlicerHook
-    {
-        set => Voice.Slice = value;
-    }
-
-    /// <summary>
     /// The Voice drop gate: one allow-listed chapter audio file is held by path, and every
     /// other payload is refused on the Voice line with the allow-list named. The live book
     /// never moves.
@@ -79,20 +62,21 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     /// <summary>
     /// The production transcription: one STT worker run inside its own kill-on-close job under
-    /// the shared worker deadlines, reporting its words. Cancellation abandons the run; every
+    /// the shared worker deadlines, reporting its words. The launch facts arrive from the
+    /// composition root through the constructor. Cancellation abandons the run; every
     /// failure carries the worker's own message so the Voice line names the cause.
     /// </summary>
     private static async Task<IReadOnlyList<Stt.SttProtocol.SttWord>> RunVoiceTranscription(
-        string path, CancellationToken cancellation)
+        VoiceSttLaunch launch, string path, CancellationToken cancellation)
     {
         using var job = ProcessControl.JobObject.CreateKillOnClose();
         var client = new Stt.SttWorkerClient(job);
         string correlationId = Guid.NewGuid().ToString("D");
         var options = new Stt.SttWorkerRunOptions
         {
-            PythonExecutable = VoiceSttLaunch.PythonExecutable,
-            WorkerScript = VoiceSttLaunch.WorkerScript,
-            WorkingDirectory = VoiceSttLaunch.WorkingDirectory,
+            PythonExecutable = launch.PythonExecutable,
+            WorkerScript = launch.WorkerScript,
+            WorkingDirectory = launch.WorkingDirectory,
             RequestLine = Stt.SttProtocol.TranscribeRequest(correlationId, path),
             CorrelationId = correlationId,
             HandshakeTimeout = WorkerClient.WorkerClientRun.DefaultHandshakeTimeout,

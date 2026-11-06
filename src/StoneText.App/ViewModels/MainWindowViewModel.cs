@@ -32,6 +32,10 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <paramref name="settings"/> is built from the config record already loaded at startup, so
     /// this type never reads the config file. <paramref name="document"/> is the same live record,
     /// passed to the casting screen so a ban or note is written as the user makes it.
+    /// <paramref name="sttLaunch"/> carries the STT worker launch facts from the composition root.
+    /// <paramref name="transcribe"/> and <paramref name="slice"/> override the Voice transcription
+    /// and word slicer; both default to the production runs, so tests script words through the
+    /// same constructor the app uses.
     /// </summary>
     public MainWindowViewModel(
         BookWorkflow workflow,
@@ -41,7 +45,10 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         IPreviewPlayer player,
         ConfigDocument document,
         bool isDarkTheme = true,
-        Action<bool>? applyTheme = null)
+        Action<bool>? applyTheme = null,
+        VoiceSttLaunch? sttLaunch = null,
+        Func<string, CancellationToken, Task<IReadOnlyList<Stt.SttProtocol.SttWord>>>? transcribe = null,
+        Func<IReadOnlyList<Stt.SttProtocol.SttWord>, IReadOnlyList<Voice.ReferenceClip>>? slice = null)
     {
         _workflow = workflow;
         _providers = providers;
@@ -51,7 +58,14 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         IsDarkTheme = isDarkTheme;
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
         Casting = new CastingViewModel(workflow, providers, marshal, player, document);
-        Voice = new VoiceViewModel(RunVoiceTranscription, StoneText.App.Voice.ClipSlicer.Slice, player);
+        Voice = new VoiceViewModel(
+            transcribe ?? ((path, cancellation) => RunVoiceTranscription(
+                sttLaunch ?? throw new InvalidOperationException(
+                    "Voice transcription needs its launch facts from the composition root."),
+                path,
+                cancellation)),
+            slice ?? StoneText.App.Voice.ClipSlicer.Slice,
+            player);
         Voice.FailureRecorded += message => NoteFailure(AppScreen.Voice, message);
         Casting.FailureRecorded += message => NoteFailure(AppScreen.Casting, message);
         Settings.FailureRecorded += message => NoteFailure(AppScreen.Settings, message);

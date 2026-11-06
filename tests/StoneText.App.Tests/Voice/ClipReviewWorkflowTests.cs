@@ -232,6 +232,7 @@ public sealed class ClipReviewWorkflowTests
     [Fact]
     public async Task Dropping_a_source_on_the_voice_screen_starts_its_transcription()
     {
+        var words = Words(14);
         var workflow = BookWorkflowFixture.Open(
             Path.Combine(WorkPaths.NewCaseDirectory("voice-review-drop"), "data"));
         var player = new SpanPlayer();
@@ -241,10 +242,9 @@ public sealed class ClipReviewWorkflowTests
             action => action(),
             TestSettings.For(workflow.DataRoot),
             player,
-            TestSettings.Document(workflow.DataRoot));
+            TestSettings.Document(workflow.DataRoot),
+            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(words));
         model.ShowVoiceCommand.Execute(null);
-        var words = Words(14);
-        model.ClipTranscriber = (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(words);
         string path = Path.Combine(WorkPaths.NewCaseDirectory("voice-review-drop-source"), "chapter.mp3");
 
         await model.DropAsync([path]);
@@ -258,6 +258,7 @@ public sealed class ClipReviewWorkflowTests
     [Fact]
     public async Task Picked_audio_starts_its_transcription_like_a_drop()
     {
+        var words = Words(14);
         var workflow = BookWorkflowFixture.Open(
             Path.Combine(WorkPaths.NewCaseDirectory("voice-review-pick"), "data"));
         var player = new SpanPlayer();
@@ -267,10 +268,9 @@ public sealed class ClipReviewWorkflowTests
             action => action(),
             TestSettings.For(workflow.DataRoot),
             player,
-            TestSettings.Document(workflow.DataRoot));
+            TestSettings.Document(workflow.DataRoot),
+            transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(words));
         model.ShowVoiceCommand.Execute(null);
-        var words = Words(14);
-        model.ClipTranscriber = (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(words);
         string path = Path.Combine(WorkPaths.NewCaseDirectory("voice-review-pick-source"), "chapter.wav");
         model.PickVoiceAudioPath = () => path;
 

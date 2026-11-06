@@ -24,8 +24,8 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
     public static string AudioFileFilter { get; } =
         "Chapter audio (*.mp3;*.wav;*.m4a;*.ogg;*.flac)|*.mp3;*.wav;*.m4a;*.ogg;*.flac|All files (*.*)|*.*";
 
-    private Func<string, CancellationToken, Task<IReadOnlyList<SttProtocol.SttWord>>> _transcribe;
-    private Func<IReadOnlyList<SttProtocol.SttWord>, IReadOnlyList<ReferenceClip>> _slice;
+    private readonly Func<string, CancellationToken, Task<IReadOnlyList<SttProtocol.SttWord>>> _transcribe;
+    private readonly Func<IReadOnlyList<SttProtocol.SttWord>, IReadOnlyList<ReferenceClip>> _slice;
     private readonly IPreviewPlayer _player;
     private readonly VoiceClipReview _review = new();
     private readonly List<VoiceClipRowViewModel> _clipRows = [];
@@ -117,10 +117,10 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         }
     }
 
-    /// <summary>Whether a transcription run is in flight.</summary>
+    /// <summary>Whether the stage line names the current transcription phase.</summary>
     public bool HasVoiceStage => _voiceStageText.Length > 0;
 
-    /// <summary>Whether a transcription run is in flight.</summary>
+    /// <summary>Whether a transcription run is active, from accept until its rows land or it fails.</summary>
     public bool IsTranscribing
     {
         get => _isTranscribing;
@@ -152,18 +152,6 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
 
     /// <summary>Commits the row's transcript verbatim; it never re-runs transcription.</summary>
     public ICommand CommitVoiceTranscriptCommand { get; }
-
-    /// <summary>Overrides the transcription run; tests script words without a worker process.</summary>
-    internal Func<string, CancellationToken, Task<IReadOnlyList<SttProtocol.SttWord>>> Transcribe
-    {
-        set => _transcribe = value;
-    }
-
-    /// <summary>Overrides the word slicer; tests stage fixed clips without wording words.</summary>
-    internal Func<IReadOnlyList<SttProtocol.SttWord>, IReadOnlyList<ReferenceClip>> Slice
-    {
-        set => _slice = value;
-    }
 
     /// <summary>Raised with the same message the Voice line shows.</summary>
     public event Action<string>? FailureRecorded;
@@ -281,18 +269,20 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
 
     private void PublishRows()
     {
-        _clipRows.Clear();
-        foreach (VoiceClipRow row in _review.Rows)
-            _clipRows.Add(new VoiceClipRowViewModel(row));
-        Raise(nameof(ClipRows));
-        Raise(nameof(KeptCount));
-        Raise(nameof(HasGolden));
+        RefreshRows(_review.Rows);
     }
 
     private void ClearRows()
     {
         _review.SetClips([]);
+        RefreshRows(_review.Rows);
+    }
+
+    private void RefreshRows(IReadOnlyList<VoiceClipRow> rows)
+    {
         _clipRows.Clear();
+        foreach (VoiceClipRow row in rows)
+            _clipRows.Add(new VoiceClipRowViewModel(row));
         Raise(nameof(ClipRows));
         Raise(nameof(KeptCount));
         Raise(nameof(HasGolden));

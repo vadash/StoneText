@@ -45,7 +45,6 @@ public partial class MainWindow : Window
         RestorePlacement(state?.Placement);
         Title = $"StoneText {typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown"}";
         _workflow = workflow;
-        ViewModels.VoiceSttLaunch.Seed(folder.Root);
         _model = new MainWindowViewModel(
             workflow,
             providers,
@@ -56,7 +55,8 @@ public partial class MainWindow : Window
                 () => new WinmmWaveOutDevice()),
             document,
             _theme == AppTheme.Dark,
-            ApplyTheme);
+            ApplyTheme,
+            sttLaunch: new ViewModels.VoiceSttLaunch(folder.Root));
         _model.PickEpubPath = PickEpubPath;
         _model.PickCarryOverPath = PickCarryOverPath;
         _model.PickVoiceAudioPath = PickVoiceAudioPath;
