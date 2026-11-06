@@ -51,7 +51,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         IsDarkTheme = isDarkTheme;
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
         Casting = new CastingViewModel(workflow, providers, marshal, player, document);
-        Voice = new VoiceViewModel();
+        Voice = new VoiceViewModel(RunVoiceTranscription, StoneText.App.Voice.ClipSlicer.Slice, player);
         Voice.FailureRecorded += message => NoteFailure(AppScreen.Voice, message);
         Casting.FailureRecorded += message => NoteFailure(AppScreen.Casting, message);
         Settings.FailureRecorded += message => NoteFailure(AppScreen.Settings, message);

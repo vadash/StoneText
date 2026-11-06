@@ -45,6 +45,7 @@ public partial class MainWindow : Window
         RestorePlacement(state?.Placement);
         Title = $"StoneText {typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown"}";
         _workflow = workflow;
+        ViewModels.VoiceSttLaunch.Seed(folder.Root);
         _model = new MainWindowViewModel(
             workflow,
             providers,
@@ -148,6 +149,7 @@ public partial class MainWindow : Window
         base.OnClosing(e);
         _model.Casting.StopWarmup();
         _model.Casting.StopPreview();
+        _model.Voice.CancelTranscription();
         if (_model.IsConverting)
         {
             // A second close during the drain is canceled too: the window may only close once the
@@ -327,6 +329,28 @@ public partial class MainWindow : Window
     /// A Settings field commits when it loses focus. The text binding updates the view model on each
     /// keystroke, so the commit here reads the edit the user left behind.
     /// </summary>
+    /// <summary>
+    /// A Voice transcript commits when it loses focus. The box holds the row snapshot text, so
+    /// the commit reads the edit the user left behind and hands it to the Voice command.
+    /// </summary>
+    private void OnVoiceTranscriptCommit(object sender, RoutedEventArgs e)
+    {
+        if (sender is TextBox box && box.DataContext is ViewModels.VoiceClipRowViewModel row)
+            _model.Voice.CommitVoiceTranscriptCommand.Execute(new ViewModels.VoiceTranscriptEdit(row.Index, box.Text));
+    }
+
+    /// <summary>
+    /// Enter commits the same transcript as lost focus, so a keyboard user does not have to leave
+    /// the field before the edit reaches the review state.
+    /// </summary>
+    private void OnVoiceTranscriptKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter)
+            return;
+        OnVoiceTranscriptCommit(sender, e);
+        e.Handled = true;
+    }
+
     private void OnSettingsFieldCommit(object sender, RoutedEventArgs e) => _model.Settings.Commit();
 
     /// <summary>

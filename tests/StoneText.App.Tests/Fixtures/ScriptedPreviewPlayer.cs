@@ -23,6 +23,8 @@ internal sealed class ScriptedPreviewPlayer : IPreviewPlayer
 
     public void Open(string path) => OpenedPaths.Add(path);
 
+    public void Open(string path, double startSeconds, double durationSeconds) => OpenedPaths.Add(path);
+
     public void Play()
     {
     }

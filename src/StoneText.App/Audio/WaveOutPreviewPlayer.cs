@@ -4,11 +4,12 @@ namespace StoneText.App.Audio;
 
 /// <summary>
 /// The production preview player: it decodes the preview through <see cref="IPreviewAudioDecoder"/>
-/// and hands the whole PCM buffer to one <see cref="IWaveOutDevice"/>. The decode and the playback
-/// both run on a background task, so opening and starting a preview leave the caller's thread at
-/// once; only <see cref="Close"/> waits, and it waits for a bounded time. The player holds no file
-/// handle, because the decoder's child releases the file when it exits and the buffer lives in
-/// memory; that is why the caller can delete the file after <see cref="Close"/> returns.
+/// and hands the PCM buffer to one <see cref="IWaveOutDevice"/>. A clip open plays only its audio
+/// window, sliced from the decoded buffer by byte offset. The decode and the playback both run on
+/// a background task, so opening and starting a preview leave the caller's thread at once; only
+/// <see cref="Close"/> waits, and it waits for a bounded time. The player holds no file handle,
+/// because the decoder's child releases the file when it exits and the buffer lives in memory;
+/// that is why the caller can delete the file after <see cref="Close"/> returns.
 /// </summary>
 /// <remarks>
 /// The two factories run on the first <see cref="Open"/> instead of in the constructor, so a
@@ -69,7 +70,9 @@ internal sealed class WaveOutPreviewPlayer(
     /// It never blocks and never throws; a decode failure arrives through
     /// <see cref="DecodeFailed"/> and every other failure through <see cref="OpenFailed"/>.
     /// </summary>
-    public void Open(string path)
+    public void Open(string path) => Open(path, 0, 0);
+
+    public void Open(string path, double startSeconds, double durationSeconds)
     {
         try
         {
@@ -82,13 +85,37 @@ internal sealed class WaveOutPreviewPlayer(
                 cancellation = new CancellationTokenSource();
                 _cancellation = cancellation;
                 _playRequested.Reset();
-                _work = Task.Run(() => Run(generation, path, cancellation.Token));
+                _work = Task.Run(() => Run(generation, path, SliceWindow(startSeconds, durationSeconds), cancellation.Token));
             }
         }
         catch (Exception failure)
         {
             Report(failure);
         }
+    }
+
+    private static (long Offset, long Length)? SliceWindow(double startSeconds, double durationSeconds)
+    {
+        if (startSeconds <= 0 && durationSeconds <= 0)
+            return null;
+        int frameBytes = DecodedPreviewAudio.Channels * (DecodedPreviewAudio.BitsPerSample / 8);
+        long offset = (long)(Math.Max(0, startSeconds) * DecodedPreviewAudio.BytesPerSecond);
+        offset -= offset % frameBytes;
+        if (durationSeconds <= 0)
+            return (offset, -1);
+        long length = (long)(durationSeconds * DecodedPreviewAudio.BytesPerSecond);
+        length -= length % frameBytes;
+        return length <= 0 ? (offset, -1) : (offset, length);
+    }
+
+    private static byte[] SliceBuffer(byte[] pcm, (long Offset, long Length)? window)
+    {
+        if (window is not { } slice)
+            return pcm;
+        if (slice.Offset >= pcm.Length)
+            return [];
+        long length = slice.Length < 0 ? pcm.Length - slice.Offset : Math.Min(slice.Length, pcm.Length - slice.Offset);
+        return pcm.AsSpan((int)slice.Offset, (int)length).ToArray();
     }
 
     /// <summary>
@@ -150,11 +177,12 @@ internal sealed class WaveOutPreviewPlayer(
         }
     }
 
-    private void Run(int generation, string path, CancellationToken cancellation)
+    private void Run(int generation, string path, (long Offset, long Length)? window, CancellationToken cancellation)
     {
         try
         {
-            DecodedPreviewAudio audio = decoderFactory().Decode(path, cancellation);
+            DecodedPreviewAudio decoded = decoderFactory().Decode(path, cancellation);
+            var audio = new DecodedPreviewAudio(SliceBuffer(decoded.Pcm, window));
             cancellation.ThrowIfCancellationRequested();
             if (!IsCurrent(generation))
                 return;

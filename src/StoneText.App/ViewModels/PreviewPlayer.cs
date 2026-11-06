@@ -3,7 +3,8 @@ namespace StoneText.App.ViewModels;
 /// <summary>
 /// The playback seam the casting preview drives: open, play, and close one preview. The
 /// production binding is <see cref="Audio.WaveOutPreviewPlayer"/>; the workflow-seam tests bind
-/// a stub. This is test-seam design, not product abstraction.
+/// a stub. This is test-seam design, not product abstraction. A clip open carries its audio
+/// window, so a review row plays its exact span instead of the whole source.
 /// </summary>
 internal interface IPreviewPlayer
 {
@@ -18,6 +19,13 @@ internal interface IPreviewPlayer
     event Action<string, string>? DecodeFailed;
 
     void Open(string path);
+
+    /// <summary>
+    /// Opens the source for one clip window: playback starts at <paramref name="startSeconds"/>
+    /// and runs <paramref name="durationSeconds"/>. A zero window plays the whole source, which
+    /// keeps the casting preview path unchanged.
+    /// </summary>
+    void Open(string path, double startSeconds, double durationSeconds);
 
     void Play();
 

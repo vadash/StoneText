@@ -145,6 +145,27 @@ public sealed class WaveOutPreviewPlayerTests
     }
 
     [Fact]
+    public void A_clip_open_writes_only_its_audio_window()
+    {
+        // 24 kHz mono 16-bit: one second is 48000 bytes. Ten seconds decode, clip plays [2s, 5s).
+        var pcm = new byte[48000 * 10];
+        for (int i = 0; i < pcm.Length; i++)
+            pcm[i] = (byte)(i % 251);
+        var decoder = new StubDecoder(new DecodedPreviewAudio(pcm));
+        var device = new RecordingDevice();
+        var player = Player(decoder, () => device);
+        using var opened = new FailureRecorder(player);
+
+        player.Open(@"C:\previews\chapter.mp3", 2.0, 3.0);
+        player.Play();
+
+        Assert.True(device.Written.Wait(SettleDeadline), "The clipped buffer never reached the device.");
+        Assert.Equal(pcm.AsSpan(48000 * 2, 48000 * 3).ToArray(), device.WrittenBytes);
+        player.Close();
+        Assert.Empty(opened.Messages);
+    }
+
+    [Fact]
     public void Close_closes_an_opened_device_once_and_a_second_close_does_not_repeat()
     {
         var decoder = new StubDecoder(new DecodedPreviewAudio([0x01, 0x02]));

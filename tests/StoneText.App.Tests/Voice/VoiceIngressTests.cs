@@ -1,4 +1,5 @@
 using StoneText.App.Speech;
+using StoneText.App.Stt;
 using StoneText.App.Tests.Conversion;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
@@ -25,13 +26,27 @@ public sealed class VoiceIngressTests
         return dataRoot;
     }
 
-    private static MainWindowViewModel Model(BookWorkflow workflow) => new(
-        workflow,
-        TtsProviderRegistry.Empty,
-        MarshalInline,
-        TestSettings.For(workflow.DataRoot),
-        new ScriptedPreviewPlayer(),
-        TestSettings.Document(workflow.DataRoot));
+    private static MainWindowViewModel Model(BookWorkflow workflow)
+    {
+        var model = new MainWindowViewModel(
+            workflow,
+            TtsProviderRegistry.Empty,
+            MarshalInline,
+            TestSettings.For(workflow.DataRoot),
+            new ScriptedPreviewPlayer(),
+            TestSettings.Document(workflow.DataRoot));
+        model.ClipTranscriber = (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>(
+            [
+                new("alpha.", 0.0, 0.8),
+                new("bravo.", 1.0, 1.8),
+                new("charlie.", 2.0, 2.8),
+                new("delta.", 3.0, 3.8),
+                new("echo.", 4.0, 4.8),
+                new("foxtrot.", 5.0, 5.8),
+                new("golf.", 6.0, 6.8),
+            ]);
+        return model;
+    }
 
     private static (MainWindowViewModel Model, BookWorkflow Workflow) VoiceSetup(string label)
     {

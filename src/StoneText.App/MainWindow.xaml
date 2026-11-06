@@ -941,14 +941,14 @@
                 </ScrollViewer>
                 <!-- Voice: the unnumbered helper screen beside Settings. Ingress holds one
                      chapter audio file from a drop or the browse command; every refusal is an
-                     in-window line naming the allow-list, never a dialog. -->
-                <ScrollViewer VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled"
-                              Visibility="{Binding IsVoiceActive, Converter={StaticResource BoolToVisibility}}">
-                    <ScrollViewer.Resources>
-                        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
-                    </ScrollViewer.Resources>
-                    <StackPanel>
+                     in-window line naming the allow-list, never a dialog. The review list owns
+                     its scroll and virtualizes, so the window stays usable at 500+ rows. -->
+                <Grid Visibility="{Binding IsVoiceActive, Converter={StaticResource BoolToVisibility}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+                    <StackPanel Grid.Row="0">
                         <TextBlock Text="Voice" Style="{StaticResource PageTitle}"
                                    AutomationProperties.AutomationId="VoiceHeader" />
                         <TextBlock Text="Build a custom voice from one chapter audio file."
@@ -978,13 +978,71 @@
                         <TextBlock Text="{Binding Voice.VoiceSourceName}" Style="{StaticResource BodyMuted}"
                                    Visibility="{Binding Voice.HasVoiceSource, Converter={StaticResource BoolToVisibility}}"
                                    AutomationProperties.AutomationId="VoiceSourceName" />
+                        <TextBlock Text="{Binding Voice.VoiceStageText}" Style="{StaticResource BodyMuted}"
+                                   Visibility="{Binding Voice.HasVoiceStage, Converter={StaticResource BoolToVisibility}}"
+                                   AutomationProperties.AutomationId="VoiceStage" />
                         <Border Style="{StaticResource FailureBorder}"
                                 Visibility="{Binding Voice.HasVoiceFailure, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Text="{Binding Voice.VoiceFailureText}" Style="{StaticResource FailureText}"
                                        AutomationProperties.AutomationId="VoiceFailure" />
                         </Border>
                     </StackPanel>
-                </ScrollViewer>
+                    <ListBox Grid.Row="1" ItemsSource="{Binding Voice.ClipRows}"
+                             BorderThickness="0" Background="Transparent" Padding="0"
+                             HorizontalContentAlignment="Stretch"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             VirtualizingPanel.IsVirtualizing="True"
+                             VirtualizingPanel.VirtualizationMode="Recycling"
+                             ItemContainerStyle="{StaticResource PlainListBoxItem}"
+                             AutomationProperties.AutomationId="VoiceClipList">
+                        <ListBox.Resources>
+                            <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                        </ListBox.Resources>
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Label Margin="2" HorizontalContentAlignment="Stretch"
+                                       AutomationProperties.AutomationId="VoiceClipRow">
+                                    <Grid HorizontalAlignment="Stretch">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="36" />
+                                            <ColumnDefinition Width="52" />
+                                            <ColumnDefinition Width="52" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Index}" Style="{StaticResource MetaText}"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="1" Text="{Binding StartLabel}" Style="{StaticResource MetaText}"
+                                                   VerticalAlignment="Center" />
+                                        <TextBlock Grid.Column="2" Text="{Binding DurationLabel}" Style="{StaticResource MetaText}"
+                                                   VerticalAlignment="Center" />
+                                        <TextBox Grid.Column="3" Text="{Binding Transcript, Mode=OneWay}"
+                                                 VerticalAlignment="Center" TextWrapping="Wrap"
+                                                 LostFocus="OnVoiceTranscriptCommit" KeyDown="OnVoiceTranscriptKeyDown"
+                                                 AutomationProperties.AutomationId="VoiceClipTranscript" />
+                                        <Button Grid.Column="4" Content="Play" Style="{StaticResource CompactButton}"
+                                                Command="{Binding DataContext.Voice.PlayVoiceClipCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                CommandParameter="{Binding Index}"
+                                                Margin="6,0,0,0" VerticalAlignment="Center"
+                                                AutomationProperties.AutomationId="VoiceClipPlay" />
+                                        <CheckBox Grid.Column="5" IsChecked="{Binding IsKept, Mode=OneWay}"
+                                                  Command="{Binding DataContext.Voice.ToggleVoiceKeepCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                  CommandParameter="{Binding Index}"
+                                                  VerticalAlignment="Center" Margin="6,0,0,0"
+                                                  AutomationProperties.AutomationId="VoiceClipKeep" />
+                                        <RadioButton Grid.Column="6" IsChecked="{Binding IsGolden, Mode=OneWay}"
+                                                     Command="{Binding DataContext.Voice.SetVoiceGoldenCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                     CommandParameter="{Binding Index}"
+                                                     VerticalAlignment="Center" Margin="6,0,0,0" GroupName="VoiceGolden"
+                                                     AutomationProperties.AutomationId="VoiceClipGolden" />
+                                    </Grid>
+                                </Label>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
             </Grid>
         </Grid>
         <!-- The bottom line: only what the active screen does not already show, plus an
