@@ -114,7 +114,7 @@ The pin records the archive by URL, archive root, staged path, tool and library 
 
 ## Owned patches
 
-Vendored packages stay upstream except for the narrow patches under `build/patches/`, each of which exists because a pinned dependency cannot meet a frozen contract. `build/patches/edge/select_96kbps_output.py` selects the 24 kHz 96 kbps mono MP3 output format that `edge-tts` hardcodes differently, and changes nothing else. Every patch fails loudly unless each target snippet matches exactly once and compiles when the runtime is assembled, so an upstream release either matches or breaks at fetch time, never ships half-patched.
+Vendored packages stay upstream except for the narrow patches under `build/patches/`, each of which exists because a pinned dependency cannot meet a frozen contract. `build/patches/edge/select_96kbps_output.py` selects the 24 kHz 96 kbps mono MP3 output format that `edge-tts` hardcodes differently, and changes nothing else. Every patch fails loudly unless each target snippet matches exactly once, so an upstream release either matches or breaks at fetch time, never ships half-patched.
 
 Prefer updating the dependency when the service changes; write a patch only for a contract upstream will not honour.
 
