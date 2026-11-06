@@ -78,6 +78,8 @@ public partial class App : Application
             ModelRevision = omniVoiceRuntime.ModelRevision,
             RuntimeRevision = omniVoiceRuntime.RuntimeRevision,
             WorkerCount = _bootstrap.Config.OmniVoiceGpuRequests,
+            CustomVoiceAreaRoot = Path.Combine(
+                Path.GetFullPath(_bootstrap.Config.DataRoot), "voices", OmniVoiceProvider.ProviderId),
         });
         var providers = new TtsProviderRegistry(
             edgeProvider,

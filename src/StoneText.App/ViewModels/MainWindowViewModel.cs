@@ -23,6 +23,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private readonly BookWorkflow _workflow;
     private readonly Action<Action> _marshal;
     private readonly Action<bool>? _applyTheme;
+    private readonly ConfigDocument _document;
     private bool _importing;
     private BookState.RunScope? _analysisRun;
 
@@ -51,6 +52,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Func<IReadOnlyList<Stt.SttProtocol.SttWord>, IReadOnlyList<Voice.ReferenceClip>>? slice = null,
         Func<VoiceSaveArguments, CancellationToken, Task<Voice.VoicePackageSaveResult>>? save = null)
     {
+        _document = document;
         _workflow = workflow;
         _providers = providers;
         _marshal = marshal;
@@ -73,6 +75,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 workflow.DataRoot,
                 arguments,
                 cancellation)));
+        Voice.SaveCompleted += SeedSavedVoiceNote;
         Voice.FailureRecorded += message => NoteFailure(AppScreen.Voice, message);
         Casting.FailureRecorded += message => NoteFailure(AppScreen.Casting, message);
         Settings.FailureRecorded += message => NoteFailure(AppScreen.Settings, message);

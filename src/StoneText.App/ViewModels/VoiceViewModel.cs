@@ -258,6 +258,9 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
     /// <summary>Saves the kept rows as one voice package; enabled by the save bar gate.</summary>
     public ICommand SaveVoiceCommand { get; }
 
+    /// <summary>Raised with the save result after a successful package save.</summary>
+    public event Action<Voice.VoicePackageSaveResult>? SaveCompleted;
+
     /// <summary>Raised with the same message the Voice line shows.</summary>
     public event Action<string>? FailureRecorded;
 
@@ -356,9 +359,10 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         {
             // The await captures the caller's context, so the stage and failure lines publish
             // where the save started, the way the transcription path publishes its rows.
-            await _save(arguments, window).ConfigureAwait(true);
+            Voice.VoicePackageSaveResult result = await _save(arguments, window).ConfigureAwait(true);
             VoiceFailureText = "";
             VoiceStageText = $"Saved {_voiceName.Trim()}: {kept.Count} clips.";
+            SaveCompleted?.Invoke(result);
         }
         catch (OperationCanceledException)
         {

@@ -25,6 +25,9 @@ internal sealed record OmniVoiceProviderOptions
     /// <summary>The revision of the provider's own worker manifest section.</summary>
     public required string RuntimeRevision { get; init; }
 
+    /// <summary>The custom voice area root the merged catalog reads, or null for no custom voices.</summary>
+    public string? CustomVoiceAreaRoot { get; init; }
+
     /// <summary>The pinned catalog, or null for catalog.jsonl beside the worker script.</summary>
     public string? CatalogPath { get; init; }
 

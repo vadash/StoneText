@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using StoneText.App.Bootstrap;
 
 namespace StoneText.App.ViewModels;
 
@@ -109,6 +110,26 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             areaRoot);
         return Task.Run(
             () => new Voice.BundledVoicePackageWriter(tools).Save(request, cancellation), cancellation);
+    }
+    /// <summary>
+    /// Records the save-time note in the configuration under the saved package slug, so the
+    /// picker row the merged catalog offers shows the note. An empty note seeds nothing, which
+    /// matches the picker's note semantics of showing none.
+    /// </summary>
+    private void SeedSavedVoiceNote(Voice.VoicePackageSaveResult result)
+    {
+        string slug = Path.GetFileName(result.PackageDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+        string note = Voice.VoiceNote.Trim();
+        if (slug.Length == 0 || note.Length == 0)
+            return;
+        try
+        {
+            _document.SetNote(new Speech.VoiceReference(OmniVoice.OmniVoiceProvider.ProviderId, slug), note);
+        }
+        catch (BootstrapFailedException failure)
+        {
+            NoteFailure(AppScreen.Voice, failure.Message);
+        }
     }
 
 }

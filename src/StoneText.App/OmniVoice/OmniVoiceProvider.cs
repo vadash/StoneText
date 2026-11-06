@@ -80,16 +80,25 @@ internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
     }
 
     /// <summary>
-    /// The pinned catalog read from disk on every call. A catalog the provider cannot use is a
-    /// named provider-unavailable failure, and a provider that cannot run here contributes no
-    /// voices at all.
+    /// The pinned catalog read from disk on every call, plus the custom voice area rows when one
+    /// is wired. A catalog the provider cannot use is a named provider-unavailable failure, and
+    /// a provider that cannot run here contributes no voices at all.
     /// </summary>
     public TtsCatalogResult Catalog(CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
         if (UnavailableReason() is { } reason)
             throw new TtsFailedException(reason, TtsFailureKind.WorkerReported, TtsFailureCategory.ProviderUnavailable);
-        return OmniVoiceCatalog.Read(_options.CatalogFile);
+        TtsCatalogResult shipped = OmniVoiceCatalog.Read(_options.CatalogFile);
+        if (string.IsNullOrWhiteSpace(_options.CustomVoiceAreaRoot))
+            return shipped;
+        Voice.CustomVoiceAreaResult area = Voice.CustomVoiceCatalog.Read(_options.CustomVoiceAreaRoot, ProviderId);
+        if (area.Records.Count == 0)
+            return shipped;
+        return new TtsCatalogResult(
+            [.. shipped.Records, .. area.Records],
+            shipped.SourceRevision + "+" + area.Revision,
+            shipped.RetrievedAt);
     }
 
     /// <summary>
