@@ -15,6 +15,9 @@
     because a mutated RECORD fails the manifest's own RECORD digest rule first. The bytecode-free
     rule's one proof is the staging scan, proven against Assert-WorkerBundleBytecodeFree directly
     for the same reason.
+    The fast path is proven beside the defect classes: a no-change verify performs one
+    enumeration and zero hashes, while size-changed, mtime-changed and new files are hashed
+    and a same-length swap with a preserved mtime passes silently.
 #>
 
 # Writes a RECORD line for one file, the way pip does for a --target install.
@@ -33,7 +36,10 @@ function New-BundleSelfTestRecordLine {
     deleted pin, a wrong layout kind, a deleted Phonon voice tensor, a deleted second-component tool,
     a deleted Phonon library, a library file no pin records and a drifted Phonon component byte
     total, a wrong RECORD size, a wrong RECORD hash, a RECORD entry that escapes the packages
-    root, an unsupported RECORD hash and a planted __pycache__/x.pyc.
+    root, an unsupported RECORD hash and a planted __pycache__/x.pyc, plus the fast-path proofs:
+    one enumeration and zero hashes on a no-change verify, named refusals for a size-changed
+    and a new file, one hash for an mtime-touched file, and a silent pass for a same-length
+    swap with the mtime restored.
 #>
 function Invoke-BundleManifestSelfTest {
     param([Parameter(Mandatory)] [string]$TempDir)
@@ -181,6 +187,33 @@ function Invoke-BundleManifestSelfTest {
         -OutputPath $manifestPath -SdkVersion '10.0.303'
     Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null
 
+    # Fast-path proof (a): one enumeration and zero hashes on a no-change verify. Both wrappers
+    # observe the seams the verifier must go through, so the counts are what it actually did.
+    $hashCount = @{ count = 0 }
+    $innerHash = (Get-Command Get-BuildSha256 -CommandType Function).ScriptBlock
+    function Get-BuildSha256 {
+        param([Parameter(Mandatory)] [string]$Path)
+        $hashCount.count++
+        & $innerHash $Path
+    }
+    $indexCount = @{ count = 0; files = 0 }
+    $innerIndex = (Get-Command Get-BundleDiskIndex -CommandType Function).ScriptBlock
+    function Get-BundleDiskIndex {
+        param([Parameter(Mandatory)] [string]$Release)
+        $indexCount.count++
+        $listing = @(& $innerIndex $Release)
+        $indexCount.files = $listing.Count
+        $listing
+    }
+    Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null
+    if ($indexCount.count -ne 1) {
+        throw "bundle manifest self-test: no-change verify enumerated the release $($indexCount.count) times, expected once."
+    }
+    if ($hashCount.count -ne 0) {
+        throw "bundle manifest self-test: no-change verify hashed $($hashCount.count) files, expected zero."
+    }
+    Write-Host ("bundle manifest fast verify: one enumeration of {0} files, zero Get-BuildSha256 calls on a no-change verify." -f $indexCount.files)
+
     # A newer SDK inside the accepted range must verify, and the manifest must record it.
     $newerSdkManifestPath = Join-Path $root 'bundle-manifest-10.0.400.json'
     $null = Write-BundleManifest -Release $release -PublishManifestPath (Join-Path $root 'publish.json') `
@@ -250,6 +283,53 @@ function Invoke-BundleManifestSelfTest {
     )
     Assert-FixtureRefusals -Label 'bundle manifest self-test' -Mutations $mutations `
         -Verify { Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null }
+
+    # Fast-path proofs (b) and (c): a size-changed file and a new file fail by name, through
+    # the same apply/verify/revert loop as the defect classes above.
+    $dllFull = Join-Path $release 'StoneText.dll'
+    $dllBytes = [System.IO.File]::ReadAllBytes($dllFull)
+    $unrecordedFull = Join-Path $release 'extra-unrecorded.txt'
+    $fastMutations = @(
+        @{ name = 'size-changed file'; needles = @('StoneText.dll', 'bytes')
+            apply  = { [System.IO.File]::WriteAllBytes($dllFull, [byte[]]($dllBytes + 0x41)) }
+            revert = { [System.IO.File]::WriteAllBytes($dllFull, $dllBytes) }
+        }
+        @{ name = 'new file'; needles = @('does not record', 'extra-unrecorded.txt')
+            apply  = { [System.IO.File]::WriteAllText($unrecordedFull, 'fixture', $utf8) }
+            revert = { Remove-Item -LiteralPath $unrecordedFull -Force }
+        }
+    )
+    Assert-FixtureRefusals -Label 'bundle manifest fast verify self-test' -Mutations $fastMutations `
+        -Verify { Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null }
+
+    # The refusal loops above revert content but leave newer mtimes, so re-baseline the sidecar
+    # timestamps before counting hashes: the content is intact, only the clock moved.
+    Write-BundleMtimeSidecar -DiskIndex @(Get-BundleDiskIndex -Release $release) `
+        -OutputPath (Join-Path (Split-Path -Parent $manifestPath) $script:BundleMtimeSidecarFileName)
+    # An mtime-changed file with identical bytes still verifies, and the verifier hashes exactly
+    # that one file to prove it rather than trusting the timestamp.
+    $hashBefore = $hashCount.count
+    $dllMtime = (Get-Item -LiteralPath $dllFull).LastWriteTimeUtc
+    (Get-Item -LiteralPath $dllFull).LastWriteTimeUtc = $dllMtime.AddHours(1)
+    Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null
+    if (($hashCount.count - $hashBefore) -ne 1) {
+        throw "bundle manifest self-test: mtime-touched StoneText.dll hashed $($hashCount.count - $hashBefore) files, expected exactly one."
+    }
+    (Get-Item -LiteralPath $dllFull).LastWriteTimeUtc = $dllMtime
+
+    # A same-length byte swap with the mtime restored passes silently with zero hashes: recovery
+    # is nuke-and-relink, never content heuristics.
+    $hashBefore = $hashCount.count
+    $swapped = [byte[]]$dllBytes.Clone()
+    $swapped[0] = $swapped[0] -bxor 0xFF
+    [System.IO.File]::WriteAllBytes($dllFull, $swapped)
+    (Get-Item -LiteralPath $dllFull).LastWriteTimeUtc = $dllMtime
+    Assert-BundleManifest -Release $release -ManifestPath $manifestPath | Out-Null
+    if (($hashCount.count - $hashBefore) -ne 0) {
+        throw "bundle manifest self-test: same-length swap with preserved mtime hashed $($hashCount.count - $hashBefore) files, expected zero."
+    }
+    [System.IO.File]::WriteAllBytes($dllFull, $dllBytes)
+    (Get-Item -LiteralPath $dllFull).LastWriteTimeUtc = $dllMtime
 
     # The bytecode-free rule's one proof is the staging scan, exercised directly against
     # Assert-WorkerBundleBytecodeFree for the same reason the RECORD refusals are direct.

@@ -72,6 +72,10 @@ function Write-BundleManifest {
     if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
     $utf8 = New-Object System.Text.UTF8Encoding -ArgumentList $false
     [System.IO.File]::WriteAllText($OutputPath, $json, $utf8)
+    $diskIndex = @(Get-BundleDiskIndex -Release $Release)
+    $sidecarDir = Split-Path -Parent $OutputPath
+    $sidecarPath = if ($sidecarDir) { Join-Path $sidecarDir $script:BundleMtimeSidecarFileName } else { $script:BundleMtimeSidecarFileName }
+    Write-BundleMtimeSidecar -DiskIndex $diskIndex -OutputPath $sidecarPath
 
     $reloaded = Get-Content -LiteralPath $OutputPath -Raw | ConvertFrom-Json
     if ([int]$reloaded.schema_version -ne $script:BundleManifestSchemaVersion) {

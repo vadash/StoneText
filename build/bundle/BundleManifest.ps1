@@ -12,21 +12,25 @@
 
     Every number here is computed by hashing the release's own files, never re-copied from the
     worker manifest: a staging step that landed the wrong bytes must be visible in this record,
-    not laundered through a pin. Assert-BundleManifest then re-derives each number from disk and
-    names the concrete path that disagreed.
+    not laundered through a pin. Assert-BundleManifest then verifies from one disk enumeration
+    plus the mtime sidecar, hashing only new, size-changed, or mtime-changed files, and names
+    the concrete path that disagreed.
 
     The layout section is the spec's 15.2 bundle table recorded as its own evidence: every
     required element with the kind it must have, the forbidden-element scan (machine state,
     ffplay, development-virtualenv markers, undeclared .pth files), the config.json data_root
-    contract, and each interpreter's canonical ._pth lines. Assert-BundleLayout re-walks the
-    same table, so a release that is missing an element - or carries one of the wrong kind -
-    fails by name instead of only as a byte-count drift in some other section.
+    contract, and each interpreter's canonical ._pth lines. Assert-BundleManifest derives the
+    same table from the one disk index, so a release that is missing an element - or carries one
+    of the wrong kind - fails by name instead of only as a byte-count drift in some other section.
 
     The one thing a manifest cannot record is itself, so the manifest file is excluded from the
     bundle totals on both the write and the verify side.
 
     Invoke-BundleManifestSelfTest proves the acceptance and one named rejection per defect class
-    the verifier owns, against a synthetic release, so the checks cannot rot into prose.
+    the verifier owns, against a synthetic release, so the checks cannot rot into prose. It also
+    proves the fast path: one enumeration and zero hashes on a no-change verify, named refusals
+    for size-changed, mtime-changed, and new files, and a silent pass for a same-length swap with
+    a preserved mtime.
 
     The parts live in build/bundle/manifest and are listed below in load order. This file is the unit
     callers dot-source; nothing outside it needs to know the parts exist.
@@ -64,6 +68,8 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'manife
             'Layout.ps1',
             'Write.ps1',
             'Comparisons.ps1',
+            'VerifyHelpers.ps1',
+            'VerifySections.ps1',
             'Assertions.ps1',
             'SelfTest.ps1'
         ))) { . $part }
@@ -77,7 +83,10 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'manife
 # Layout.ps1       the spec 15.2 required table, the canonical ._pth contract, the one release
 #                  walk behind every forbidden-element rule, and the config.json record
 # Write.ps1        New-BundleManifest and Write-BundleManifest
-# Comparisons.ps1  the record-versus-disk comparisons for packages, patches, models, FFmpeg,
-#                  Phonon, totals and the app files
-# Assertions.ps1   Assert-BundleManifest, payload purity, the interpreters and the layout re-walk
-# SelfTest.ps1     Invoke-BundleManifestSelfTest and its fixture RECORD lines
+# Comparisons.ps1  retired verify-only comparisons, kept as a load stub; the fast verifier owns
+#                  every check
+# VerifyHelpers.ps1 the fast verifier record map, the mtime rule and the index helpers
+# VerifySections.ps1 Assert-BundleVerifyLayout and Assert-BundleVerifyModels, the layout and
+#                  model section checks Assert-BundleManifest calls
+# Assertions.ps1   Assert-BundleManifest, the one-pass size-plus-mtime verifier entry
+# SelfTest.ps1     Invoke-BundleManifestSelfTest, its fixture RECORD lines, and the fast-path proofs
