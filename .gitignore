@@ -1,3 +1,4 @@
 /.work/
 /build/git-hooks/
-/local-voices/
+/local-voices/*
+!/local-voices/README.md
