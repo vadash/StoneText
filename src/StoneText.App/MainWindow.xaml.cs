@@ -326,10 +326,6 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// A Settings field commits when it loses focus. The text binding updates the view model on each
-    /// keystroke, so the commit here reads the edit the user left behind.
-    /// </summary>
-    /// <summary>
     /// A Voice transcript commits when it loses focus. The box holds the row snapshot text, so
     /// the commit reads the edit the user left behind and hands it to the Voice command.
     /// </summary>
@@ -351,6 +347,10 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    /// <summary>
+    /// A Settings field commits when it loses focus. The text binding updates the view model on each
+    /// keystroke, so the commit here reads the edit the user left behind.
+    /// </summary>
     private void OnSettingsFieldCommit(object sender, RoutedEventArgs e) => _model.Settings.Commit();
 
     /// <summary>
