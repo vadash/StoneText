@@ -691,6 +691,51 @@
       "path": "models/huggingface/hub/models--k2-fsa--OmniVoice/snapshots/c5fdb5ccb189668d56333f77ba2629f4cd7535f4/tokenizer.json",
       "sha256": "408f669b7e2b045fdf54201d815bd364e6667dbd845115da81239c40bc6dcfd1",
       "bytes": 11423986
+    },
+    "stt_distil_config.json": {
+      "path": "models/huggingface/hub/models--Systran--faster-distil-whisper-small.en/snapshots/ef77d90526ccd62cde3808ee70626a01e5cf83e4/config.json",
+      "sha256": "b571ae8022a34c1df50876a65b5f813a5c22e5ee3b87bc0e4db5662dfc9c2c3d",
+      "bytes": 2812
+    },
+    "stt_distil_model.bin": {
+      "path": "models/huggingface/hub/models--Systran--faster-distil-whisper-small.en/snapshots/ef77d90526ccd62cde3808ee70626a01e5cf83e4/model.bin",
+      "sha256": "1187de3982cdcf962a2fb8f797e429fb4651b875b18fe9ce50b58b52fc9072b7",
+      "bytes": 332308257
+    },
+    "stt_distil_preprocessor_config.json": {
+      "path": "models/huggingface/hub/models--Systran--faster-distil-whisper-small.en/snapshots/ef77d90526ccd62cde3808ee70626a01e5cf83e4/preprocessor_config.json",
+      "sha256": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d",
+      "bytes": 339
+    },
+    "stt_distil_tokenizer.json": {
+      "path": "models/huggingface/hub/models--Systran--faster-distil-whisper-small.en/snapshots/ef77d90526ccd62cde3808ee70626a01e5cf83e4/tokenizer.json",
+      "sha256": "c9c77688528c0509abbd41873edab16384b8f041531b1d3092ab4d1d83a02a50",
+      "bytes": 2405466
+    },
+    "stt_distil_vocabulary.json": {
+      "path": "models/huggingface/hub/models--Systran--faster-distil-whisper-small.en/snapshots/ef77d90526ccd62cde3808ee70626a01e5cf83e4/vocabulary.json",
+      "sha256": "4dadfee7c4a871665f65c06037f5f5ec893fb2d7f5eb4cf11063618e31dbe11a",
+      "bytes": 825480
+    },
+    "stt_tiny_config.json": {
+      "path": "models/huggingface/hub/models--Systran--faster-whisper-tiny/snapshots/d90ca5fe260221311c53c58e660288d3deb8d356/config.json",
+      "sha256": "a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8",
+      "bytes": 2249
+    },
+    "stt_tiny_model.bin": {
+      "path": "models/huggingface/hub/models--Systran--faster-whisper-tiny/snapshots/d90ca5fe260221311c53c58e660288d3deb8d356/model.bin",
+      "sha256": "dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1",
+      "bytes": 75538270
+    },
+    "stt_tiny_tokenizer.json": {
+      "path": "models/huggingface/hub/models--Systran--faster-whisper-tiny/snapshots/d90ca5fe260221311c53c58e660288d3deb8d356/tokenizer.json",
+      "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+      "bytes": 2203239
+    },
+    "stt_tiny_vocabulary.txt": {
+      "path": "models/huggingface/hub/models--Systran--faster-whisper-tiny/snapshots/d90ca5fe260221311c53c58e660288d3deb8d356/vocabulary.txt",
+      "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913",
+      "bytes": 459861
     }
   },
   "spacyModel": {
@@ -707,7 +752,8 @@
     "huggingface": "models/huggingface (offline refs/snapshots cache)",
     "spacy": "models/spacy/en_core_web_sm",
     "edge": "runtime/edge (embeddable CPython, vendored edge-tts) + workers/edge",
-    "omnivoice": "runtime/omnivoice (embeddable CPython, vendored CUDA torch) + workers/omnivoice"
+    "omnivoice": "runtime/omnivoice (embeddable CPython, vendored CUDA torch) + workers/omnivoice",
+    "stt": "runtime/stt (embeddable CPython, vendored faster-whisper CPU) + workers/stt"
   },
   "omnivoice": {
     "provider": "omnivoice",
@@ -1375,6 +1421,212 @@
       "path": "runtime/omnivoice/packages/webdataset-1.0.2.dist-info",
       "recordSha256": "eafb25273c724a3cea47a491be365fe2a5980de61f8459ac6885f7bf4479d775",
       "recordBytes": 4401
+    }
+  },
+  "stt": {
+    "provider": "stt",
+    "distribution": "faster-whisper==1.2.1",
+    "engine": "ctranslate2",
+    "defaultModel": "distil-small.en",
+    "fallbackModel": "tiny",
+    "device": "cpu",
+    "computeType": "int8",
+    "modelRevision": "ef77d90526ccd62cde3808ee70626a01e5cf83e4",
+    "fallbackRevision": "d90ca5fe260221311c53c58e660288d3deb8d356",
+    "launchArguments": "-B -I -X utf8 worker.py",
+    "pth": [
+      "python312.zip",
+      ".",
+      "packages",
+      "../../workers/stt"
+    ],
+    "pythonExePath": "runtime/stt/python.exe",
+    "pythonExeSha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+    "pythonExeBytes": 104952,
+    "pthPath": "runtime/stt/python312._pth"
+  },
+  "sttPackages": {
+    "anyio-4.15.1.dist-info": {
+      "distribution": "anyio",
+      "version": "4.15.1",
+      "path": "runtime/stt/packages/anyio-4.15.1.dist-info",
+      "recordSha256": "a6d76bf9fd7090d84b32341bd775fd3781ae57cb1a82588715dffc15d0440b42",
+      "recordBytes": 6782
+    },
+    "av-18.1.0.dist-info": {
+      "distribution": "av",
+      "version": "18.1.0",
+      "path": "runtime/stt/packages/av-18.1.0.dist-info",
+      "recordSha256": "10e090970e1b310fe2c0b084aa92d882625cf79046ffe23c06e37932dd92b266",
+      "recordBytes": 23148
+    },
+    "click-8.5.0.dist-info": {
+      "distribution": "click",
+      "version": "8.5.0",
+      "path": "runtime/stt/packages/click-8.5.0.dist-info",
+      "recordSha256": "9fca4932169704e4b2badc42f82e4b381fc9a96e860e818996dcfaf0063af104",
+      "recordBytes": 2578
+    },
+    "colorama-0.4.6.dist-info": {
+      "distribution": "colorama",
+      "version": "0.4.6",
+      "path": "runtime/stt/packages/colorama-0.4.6.dist-info",
+      "recordSha256": "1d43c2e24fdd444914557dedb7d7c463a2a67aae22a396aa6d93b81972b9da87",
+      "recordBytes": 2231
+    },
+    "ctranslate2-4.8.5.dist-info": {
+      "distribution": "ctranslate2",
+      "version": "4.8.5",
+      "path": "runtime/stt/packages/ctranslate2-4.8.5.dist-info",
+      "recordSha256": "4e27c4475014fa2112f79b6a6dbda04e08007978cbc84abb5581cb5cf4231a59",
+      "recordBytes": 5011
+    },
+    "faster_whisper-1.2.1.dist-info": {
+      "distribution": "faster_whisper",
+      "version": "1.2.1",
+      "path": "runtime/stt/packages/faster_whisper-1.2.1.dist-info",
+      "recordSha256": "29ed5a95b02eb8cec2a5167ffe2e0de885cc4012df9af523cefd4eeb20e2febe",
+      "recordBytes": 1953
+    },
+    "filelock-4.2.6.dist-info": {
+      "distribution": "filelock",
+      "version": "4.2.6",
+      "path": "runtime/stt/packages/filelock-4.2.6.dist-info",
+      "recordSha256": "46f260e571a44d8b11bb39a17c8f26349e79a95d77a382a0773c1e78353895d8",
+      "recordBytes": 3523
+    },
+    "flatbuffers-25.12.19.dist-info": {
+      "distribution": "flatbuffers",
+      "version": "25.12.19",
+      "path": "runtime/stt/packages/flatbuffers-25.12.19.dist-info",
+      "recordSha256": "88c68fec20b58236fddb7a201fd6f5e592e6d2278a688da92d5951a135c9d20e",
+      "recordBytes": 1811
+    },
+    "fsspec-2026.9.0.dist-info": {
+      "distribution": "fsspec",
+      "version": "2026.9.0",
+      "path": "runtime/stt/packages/fsspec-2026.9.0.dist-info",
+      "recordSha256": "4837cd67877a165626c542cb450b928fbab4b5fa75d8e6beadea8eff31946cd5",
+      "recordBytes": 8425
+    },
+    "h11-0.16.0.dist-info": {
+      "distribution": "h11",
+      "version": "0.16.0",
+      "path": "runtime/stt/packages/h11-0.16.0.dist-info",
+      "recordSha256": "fa83fcec506310ef27455d776ed1b5a86b14746f2c48bc7fd29f41d2320630ea",
+      "recordBytes": 1885
+    },
+    "hf_xet-1.8.0.dist-info": {
+      "distribution": "hf_xet",
+      "version": "1.8.0",
+      "path": "runtime/stt/packages/hf_xet-1.8.0.dist-info",
+      "recordSha256": "1f9f08c9a491ff938263e33df0105300924d7608aabc23c2b8b0bd92c56d7b68",
+      "recordBytes": 778
+    },
+    "httpcore2-2.16.0.dist-info": {
+      "distribution": "httpcore2",
+      "version": "2.16.0",
+      "path": "runtime/stt/packages/httpcore2-2.16.0.dist-info",
+      "recordSha256": "ee70b8da3bbeb58f8ccba668db6f474fd08295c2fb082cff89b07c63b57dbe80",
+      "recordBytes": 4859
+    },
+    "httpx2-2.16.0.dist-info": {
+      "distribution": "httpx2",
+      "version": "2.16.0",
+      "path": "runtime/stt/packages/httpx2-2.16.0.dist-info",
+      "recordSha256": "4043e26b64d89675fc256d84d9e676e94de30d94ab76458fc6b2aaab90143eac",
+      "recordBytes": 4601
+    },
+    "huggingface_hub-2.4.0.dist-info": {
+      "distribution": "huggingface_hub",
+      "version": "2.4.0",
+      "path": "runtime/stt/packages/huggingface_hub-2.4.0.dist-info",
+      "recordSha256": "4511576793e954fcd1038453290a55697f90d9f404aa4838914365fdf1bad2d0",
+      "recordBytes": 31517
+    },
+    "idna-3.20.dist-info": {
+      "distribution": "idna",
+      "version": "3.20",
+      "path": "runtime/stt/packages/idna-3.20.dist-info",
+      "recordSha256": "8886268965e55cc9586e4f3948fbb4465f2355b9a54bb71d924c4e8c9df1ece0",
+      "recordBytes": 1767
+    },
+    "mpmath-1.3.0.dist-info": {
+      "distribution": "mpmath",
+      "version": "1.3.0",
+      "path": "runtime/stt/packages/mpmath-1.3.0.dist-info",
+      "recordSha256": "98750bf09ab626059be2cd3aaa538eacb69bcaa508890257cb98157002fb9d7e",
+      "recordBytes": 12592
+    },
+    "numpy-2.5.4.dist-info": {
+      "distribution": "numpy",
+      "version": "2.5.4",
+      "path": "runtime/stt/packages/numpy-2.5.4.dist-info",
+      "recordSha256": "102041d552a40778dde77dd54baab55d662e48f31e96520d19d0481d845545a3",
+      "recordBytes": 111835
+    },
+    "onnxruntime-1.31.1.dist-info": {
+      "distribution": "onnxruntime",
+      "version": "1.31.1",
+      "path": "runtime/stt/packages/onnxruntime-1.31.1.dist-info",
+      "recordSha256": "bd56b814d71fdba117eb2bc4524c2920f284d2b77a3427dadf12a9d664ba8d1f",
+      "recordBytes": 60114
+    },
+    "packaging-26.3.dist-info": {
+      "distribution": "packaging",
+      "version": "26.3",
+      "path": "runtime/stt/packages/packaging-26.3.dist-info",
+      "recordSha256": "5de8ea71c96d768936032ff40fee8788b9df2907d23c959e0635c04f3eeafab1",
+      "recordBytes": 3617
+    },
+    "protobuf-7.36.2.dist-info": {
+      "distribution": "protobuf",
+      "version": "7.36.2",
+      "path": "runtime/stt/packages/protobuf-7.36.2.dist-info",
+      "recordSha256": "b70d4db6f4314d4568e5edae0530e2c9d8d2ca21696421885e87059803bd9d20",
+      "recordBytes": 9515
+    },
+    "pyyaml-6.0.3.dist-info": {
+      "distribution": "pyyaml",
+      "version": "6.0.3",
+      "path": "runtime/stt/packages/pyyaml-6.0.3.dist-info",
+      "recordSha256": "c55b91c92f924915927c027b1ffc40d102325d0ad29b4c89f0534ac977024f56",
+      "recordBytes": 2736
+    },
+    "sympy-1.14.0.dist-info": {
+      "distribution": "sympy",
+      "version": "1.14.0",
+      "path": "runtime/stt/packages/sympy-1.14.0.dist-info",
+      "recordSha256": "f3ffacf226a91c8938528617e721699a6f6025d8a46ac76af7fce0175639b1a2",
+      "recordBytes": 242489
+    },
+    "tokenizers-0.23.3.dist-info": {
+      "distribution": "tokenizers",
+      "version": "0.23.3",
+      "path": "runtime/stt/packages/tokenizers-0.23.3.dist-info",
+      "recordSha256": "b982b9532d256ae82b3343bb9a5ed092d90fd2db85c031331ed9d441556c8032",
+      "recordBytes": 4017
+    },
+    "tqdm-4.70.1.dist-info": {
+      "distribution": "tqdm",
+      "version": "4.70.1",
+      "path": "runtime/stt/packages/tqdm-4.70.1.dist-info",
+      "recordSha256": "7492f7c9c7886e545e4f05ec5bdfc98cf8f616d21c3a2f40c830fa093145f377",
+      "recordBytes": 4483
+    },
+    "truststore-0.10.5.dist-info": {
+      "distribution": "truststore",
+      "version": "0.10.5",
+      "path": "runtime/stt/packages/truststore-0.10.5.dist-info",
+      "recordSha256": "34fa467d62b1fbb7c0c12f3e36f2de351d7f771d98b19260d56cf88dd717d7ad",
+      "recordBytes": 1351
+    },
+    "typing_extensions-4.16.0.dist-info": {
+      "distribution": "typing_extensions",
+      "version": "4.16.0",
+      "path": "runtime/stt/packages/typing_extensions-4.16.0.dist-info",
+      "recordSha256": "b2b29b17130655534d101b05b9a37c58b63c51a0d9fa09dfd0a3e3a6881d6a23",
+      "recordBytes": 671
     }
   },
   "pins": [
@@ -2495,6 +2747,186 @@
       "what": "omnivoice package RECORD: webdataset 1.0.2"
     },
     {
+      "path": "runtime/stt/python.exe",
+      "bytes": 104952,
+      "sha256": "4d6f5f81a4bca11191c4c7c6b43632694d0a4ce74e068619d8fdc161d469859a",
+      "what": "stt interpreter python.exe"
+    },
+    {
+      "path": "runtime/stt/python312._pth",
+      "bytes": 44,
+      "sha256": "363e2eab4767a1ea6022a21181a9a1ea4c6b2df9f9504ef82435905dac1f9bda",
+      "what": "stt interpreter ._pth (no import site)"
+    },
+    {
+      "path": "runtime/stt/vcruntime140.dll",
+      "bytes": 120400,
+      "sha256": "052ad6a20d375957e82aa6a3c441ea548d89be0981516ca7eb306e063d5027f4",
+      "what": "stt native DLL vcruntime140.dll"
+    },
+    {
+      "path": "runtime/stt/vcruntime140_1.dll",
+      "bytes": 49776,
+      "sha256": "6a99bc0128e0c7d6cbbf615fcc26909565e17d4ca3451b97f8987f9c6acbc6c8",
+      "what": "stt native DLL vcruntime140_1.dll"
+    },
+    {
+      "path": "runtime/stt/packages/anyio-4.15.1.dist-info/RECORD",
+      "bytes": 6782,
+      "sha256": "a6d76bf9fd7090d84b32341bd775fd3781ae57cb1a82588715dffc15d0440b42",
+      "what": "stt package RECORD: anyio 4.15.1"
+    },
+    {
+      "path": "runtime/stt/packages/av-18.1.0.dist-info/RECORD",
+      "bytes": 23148,
+      "sha256": "10e090970e1b310fe2c0b084aa92d882625cf79046ffe23c06e37932dd92b266",
+      "what": "stt package RECORD: av 18.1.0"
+    },
+    {
+      "path": "runtime/stt/packages/click-8.5.0.dist-info/RECORD",
+      "bytes": 2578,
+      "sha256": "9fca4932169704e4b2badc42f82e4b381fc9a96e860e818996dcfaf0063af104",
+      "what": "stt package RECORD: click 8.5.0"
+    },
+    {
+      "path": "runtime/stt/packages/colorama-0.4.6.dist-info/RECORD",
+      "bytes": 2231,
+      "sha256": "1d43c2e24fdd444914557dedb7d7c463a2a67aae22a396aa6d93b81972b9da87",
+      "what": "stt package RECORD: colorama 0.4.6"
+    },
+    {
+      "path": "runtime/stt/packages/ctranslate2-4.8.5.dist-info/RECORD",
+      "bytes": 5011,
+      "sha256": "4e27c4475014fa2112f79b6a6dbda04e08007978cbc84abb5581cb5cf4231a59",
+      "what": "stt package RECORD: ctranslate2 4.8.5"
+    },
+    {
+      "path": "runtime/stt/packages/faster_whisper-1.2.1.dist-info/RECORD",
+      "bytes": 1953,
+      "sha256": "29ed5a95b02eb8cec2a5167ffe2e0de885cc4012df9af523cefd4eeb20e2febe",
+      "what": "stt package RECORD: faster_whisper 1.2.1"
+    },
+    {
+      "path": "runtime/stt/packages/filelock-4.2.6.dist-info/RECORD",
+      "bytes": 3523,
+      "sha256": "46f260e571a44d8b11bb39a17c8f26349e79a95d77a382a0773c1e78353895d8",
+      "what": "stt package RECORD: filelock 4.2.6"
+    },
+    {
+      "path": "runtime/stt/packages/flatbuffers-25.12.19.dist-info/RECORD",
+      "bytes": 1811,
+      "sha256": "88c68fec20b58236fddb7a201fd6f5e592e6d2278a688da92d5951a135c9d20e",
+      "what": "stt package RECORD: flatbuffers 25.12.19"
+    },
+    {
+      "path": "runtime/stt/packages/fsspec-2026.9.0.dist-info/RECORD",
+      "bytes": 8425,
+      "sha256": "4837cd67877a165626c542cb450b928fbab4b5fa75d8e6beadea8eff31946cd5",
+      "what": "stt package RECORD: fsspec 2026.9.0"
+    },
+    {
+      "path": "runtime/stt/packages/h11-0.16.0.dist-info/RECORD",
+      "bytes": 1885,
+      "sha256": "fa83fcec506310ef27455d776ed1b5a86b14746f2c48bc7fd29f41d2320630ea",
+      "what": "stt package RECORD: h11 0.16.0"
+    },
+    {
+      "path": "runtime/stt/packages/hf_xet-1.8.0.dist-info/RECORD",
+      "bytes": 778,
+      "sha256": "1f9f08c9a491ff938263e33df0105300924d7608aabc23c2b8b0bd92c56d7b68",
+      "what": "stt package RECORD: hf_xet 1.8.0"
+    },
+    {
+      "path": "runtime/stt/packages/httpcore2-2.16.0.dist-info/RECORD",
+      "bytes": 4859,
+      "sha256": "ee70b8da3bbeb58f8ccba668db6f474fd08295c2fb082cff89b07c63b57dbe80",
+      "what": "stt package RECORD: httpcore2 2.16.0"
+    },
+    {
+      "path": "runtime/stt/packages/httpx2-2.16.0.dist-info/RECORD",
+      "bytes": 4601,
+      "sha256": "4043e26b64d89675fc256d84d9e676e94de30d94ab76458fc6b2aaab90143eac",
+      "what": "stt package RECORD: httpx2 2.16.0"
+    },
+    {
+      "path": "runtime/stt/packages/huggingface_hub-2.4.0.dist-info/RECORD",
+      "bytes": 31517,
+      "sha256": "4511576793e954fcd1038453290a55697f90d9f404aa4838914365fdf1bad2d0",
+      "what": "stt package RECORD: huggingface_hub 2.4.0"
+    },
+    {
+      "path": "runtime/stt/packages/idna-3.20.dist-info/RECORD",
+      "bytes": 1767,
+      "sha256": "8886268965e55cc9586e4f3948fbb4465f2355b9a54bb71d924c4e8c9df1ece0",
+      "what": "stt package RECORD: idna 3.20"
+    },
+    {
+      "path": "runtime/stt/packages/mpmath-1.3.0.dist-info/RECORD",
+      "bytes": 12592,
+      "sha256": "98750bf09ab626059be2cd3aaa538eacb69bcaa508890257cb98157002fb9d7e",
+      "what": "stt package RECORD: mpmath 1.3.0"
+    },
+    {
+      "path": "runtime/stt/packages/numpy-2.5.4.dist-info/RECORD",
+      "bytes": 111835,
+      "sha256": "102041d552a40778dde77dd54baab55d662e48f31e96520d19d0481d845545a3",
+      "what": "stt package RECORD: numpy 2.5.4"
+    },
+    {
+      "path": "runtime/stt/packages/onnxruntime-1.31.1.dist-info/RECORD",
+      "bytes": 60114,
+      "sha256": "bd56b814d71fdba117eb2bc4524c2920f284d2b77a3427dadf12a9d664ba8d1f",
+      "what": "stt package RECORD: onnxruntime 1.31.1"
+    },
+    {
+      "path": "runtime/stt/packages/packaging-26.3.dist-info/RECORD",
+      "bytes": 3617,
+      "sha256": "5de8ea71c96d768936032ff40fee8788b9df2907d23c959e0635c04f3eeafab1",
+      "what": "stt package RECORD: packaging 26.3"
+    },
+    {
+      "path": "runtime/stt/packages/protobuf-7.36.2.dist-info/RECORD",
+      "bytes": 9515,
+      "sha256": "b70d4db6f4314d4568e5edae0530e2c9d8d2ca21696421885e87059803bd9d20",
+      "what": "stt package RECORD: protobuf 7.36.2"
+    },
+    {
+      "path": "runtime/stt/packages/pyyaml-6.0.3.dist-info/RECORD",
+      "bytes": 2736,
+      "sha256": "c55b91c92f924915927c027b1ffc40d102325d0ad29b4c89f0534ac977024f56",
+      "what": "stt package RECORD: pyyaml 6.0.3"
+    },
+    {
+      "path": "runtime/stt/packages/sympy-1.14.0.dist-info/RECORD",
+      "bytes": 242489,
+      "sha256": "f3ffacf226a91c8938528617e721699a6f6025d8a46ac76af7fce0175639b1a2",
+      "what": "stt package RECORD: sympy 1.14.0"
+    },
+    {
+      "path": "runtime/stt/packages/tokenizers-0.23.3.dist-info/RECORD",
+      "bytes": 4017,
+      "sha256": "b982b9532d256ae82b3343bb9a5ed092d90fd2db85c031331ed9d441556c8032",
+      "what": "stt package RECORD: tokenizers 0.23.3"
+    },
+    {
+      "path": "runtime/stt/packages/tqdm-4.70.1.dist-info/RECORD",
+      "bytes": 4483,
+      "sha256": "7492f7c9c7886e545e4f05ec5bdfc98cf8f616d21c3a2f40c830fa093145f377",
+      "what": "stt package RECORD: tqdm 4.70.1"
+    },
+    {
+      "path": "runtime/stt/packages/truststore-0.10.5.dist-info/RECORD",
+      "bytes": 1351,
+      "sha256": "34fa467d62b1fbb7c0c12f3e36f2de351d7f771d98b19260d56cf88dd717d7ad",
+      "what": "stt package RECORD: truststore 0.10.5"
+    },
+    {
+      "path": "runtime/stt/packages/typing_extensions-4.16.0.dist-info/RECORD",
+      "bytes": 671,
+      "sha256": "b2b29b17130655534d101b05b9a37c58b63c51a0d9fa09dfd0a3e3a6881d6a23",
+      "what": "stt package RECORD: typing_extensions 4.16.0"
+    },
+    {
       "path": "models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model",
       "bytes": 311346637,
       "sha256": "c67654ac10b3b49371544ccaf8ed76d224f0d274d23f7f7ea09e74f173ddbe06",
@@ -2595,6 +3027,60 @@
       "bytes": 11423986,
       "sha256": "408f669b7e2b045fdf54201d815bd364e6667dbd845115da81239c40bc6dcfd1",
       "what": "HF snapshot omni_tokenizer.json"
+    },
+    {
+      "path": "models/huggingface/hub/models--Systran--faster-distil-whisper-small.en/snapshots/ef77d90526ccd62cde3808ee70626a01e5cf83e4/config.json",
+      "bytes": 2812,
+      "sha256": "b571ae8022a34c1df50876a65b5f813a5c22e5ee3b87bc0e4db5662dfc9c2c3d",
+      "what": "HF snapshot stt_distil_config.json"
+    },
+    {
+      "path": "models/huggingface/hub/models--Systran--faster-distil-whisper-small.en/snapshots/ef77d90526ccd62cde3808ee70626a01e5cf83e4/model.bin",
+      "bytes": 332308257,
+      "sha256": "1187de3982cdcf962a2fb8f797e429fb4651b875b18fe9ce50b58b52fc9072b7",
+      "what": "HF snapshot stt_distil_model.bin"
+    },
+    {
+      "path": "models/huggingface/hub/models--Systran--faster-distil-whisper-small.en/snapshots/ef77d90526ccd62cde3808ee70626a01e5cf83e4/preprocessor_config.json",
+      "bytes": 339,
+      "sha256": "a6a76d28c93edb273669eb9e0b0636a2bddbb1272c3261e47b7ca6dfdbac1b8d",
+      "what": "HF snapshot stt_distil_preprocessor_config.json"
+    },
+    {
+      "path": "models/huggingface/hub/models--Systran--faster-distil-whisper-small.en/snapshots/ef77d90526ccd62cde3808ee70626a01e5cf83e4/tokenizer.json",
+      "bytes": 2405466,
+      "sha256": "c9c77688528c0509abbd41873edab16384b8f041531b1d3092ab4d1d83a02a50",
+      "what": "HF snapshot stt_distil_tokenizer.json"
+    },
+    {
+      "path": "models/huggingface/hub/models--Systran--faster-distil-whisper-small.en/snapshots/ef77d90526ccd62cde3808ee70626a01e5cf83e4/vocabulary.json",
+      "bytes": 825480,
+      "sha256": "4dadfee7c4a871665f65c06037f5f5ec893fb2d7f5eb4cf11063618e31dbe11a",
+      "what": "HF snapshot stt_distil_vocabulary.json"
+    },
+    {
+      "path": "models/huggingface/hub/models--Systran--faster-whisper-tiny/snapshots/d90ca5fe260221311c53c58e660288d3deb8d356/config.json",
+      "bytes": 2249,
+      "sha256": "a73a28cdfe1c43ccc7202fa333d1f89c202477271407ae9a7f19afa52039cac8",
+      "what": "HF snapshot stt_tiny_config.json"
+    },
+    {
+      "path": "models/huggingface/hub/models--Systran--faster-whisper-tiny/snapshots/d90ca5fe260221311c53c58e660288d3deb8d356/model.bin",
+      "bytes": 75538270,
+      "sha256": "dcb76c6586fc06cbdac6dd21f14cfd129cc4cdd9dce19bf4ffa62e59cbe6e6d1",
+      "what": "HF snapshot stt_tiny_model.bin"
+    },
+    {
+      "path": "models/huggingface/hub/models--Systran--faster-whisper-tiny/snapshots/d90ca5fe260221311c53c58e660288d3deb8d356/tokenizer.json",
+      "bytes": 2203239,
+      "sha256": "fb7b63191e9bb045082c79fd742a3106a12c99513ab30df4a0d47fa6cb6fd0ab",
+      "what": "HF snapshot stt_tiny_tokenizer.json"
+    },
+    {
+      "path": "models/huggingface/hub/models--Systran--faster-whisper-tiny/snapshots/d90ca5fe260221311c53c58e660288d3deb8d356/vocabulary.txt",
+      "bytes": 459861,
+      "sha256": "34ce3fe1c5041027b3f8d42912270993f986dbc4bb34cf27f951e34a1e453913",
+      "what": "HF snapshot stt_tiny_vocabulary.txt"
     },
     {
       "path": "models/spacy/en_core_web_sm/__init__.py",

@@ -35,23 +35,29 @@ function Get-BundleRequiredLayoutElements {
             @{ path = 'workers/booknlp'; kind = 'dir' }
             @{ path = 'workers/edge'; kind = 'dir' }
             @{ path = 'workers/omnivoice'; kind = 'dir' }
+            @{ path = 'workers/stt'; kind = 'dir' }
             @{ path = 'workers/booknlp/worker.py'; kind = 'file' }
             @{ path = 'workers/edge/worker.py'; kind = 'file' }
             @{ path = 'workers/omnivoice/worker.py'; kind = 'file' }
+            @{ path = 'workers/stt/worker.py'; kind = 'file' }
             @{ path = 'workers/booknlp/protocol.py'; kind = 'file' }
             @{ path = 'workers/edge/protocol.py'; kind = 'file' }
             @{ path = 'workers/omnivoice/protocol.py'; kind = 'file' }
+            @{ path = 'workers/stt/protocol.py'; kind = 'file' }
             @{ path = 'workers/shared/protocol.py'; kind = 'file' }
             @{ path = 'runtime/booknlp'; kind = 'dir' }
             @{ path = 'runtime/edge'; kind = 'dir' }
             @{ path = 'runtime/omnivoice'; kind = 'dir' }
+            @{ path = 'runtime/stt'; kind = 'dir' }
             @{ path = 'runtime/ffmpeg'; kind = 'dir' }
             @{ path = 'runtime/booknlp/python.exe'; kind = 'file' }
             @{ path = 'runtime/edge/python.exe'; kind = 'file' }
             @{ path = 'runtime/omnivoice/python.exe'; kind = 'file' }
+            @{ path = 'runtime/stt/python.exe'; kind = 'file' }
             @{ path = 'runtime/booknlp/python312._pth'; kind = 'file' }
             @{ path = 'runtime/edge/python312._pth'; kind = 'file' }
             @{ path = 'runtime/omnivoice/python312._pth'; kind = 'file' }
+            @{ path = 'runtime/stt/python312._pth'; kind = 'file' }
             @{ path = 'runtime/ffmpeg/ffmpeg.exe'; kind = 'file' }
             @{ path = 'runtime/ffmpeg/ffprobe.exe'; kind = 'file' }
             @{ path = 'models/booknlp/big'; kind = 'dir' }

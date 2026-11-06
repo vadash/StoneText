@@ -272,5 +272,86 @@ function Get-WorkerRuntimeSpecs {
                 }
             }
         }
+
+        # CPU-only speech-to-text: faster-whisper on ctranslate2 with int8 compute, so it never
+        # touches the CUDA synthesis context. The whole package closure is pinned in
+        # build/pip-stt-requirements.txt and installed --no-index from the download cache. It
+        # ships upstream bytes, so it declares no Patch; the self-check resolves both model
+        # snapshots offline through HF_HOME beside the bundle's models directory.
+        @{
+            Name                         = 'stt'
+            VendorDir                    = '{{CacheVendor}}/stt'
+            Constraints                  = 'build/pip-stt-requirements.txt'
+            WorkerSource                 = 'workers/stt'
+            WorkerData                   = @('fixture.wav')
+            SharedProtocol               = 'workers/shared/protocol.py'
+            GuardRelative                = 'faster_whisper'
+            EmbedZip                     = '{{Downloads}}/python-3.12.10-embed-amd64.zip'
+            PthLines                     = @('python312.zip', '.', 'packages', '../../workers/stt')
+            Resolve                      = @(
+                @{
+                    Arguments       = @('-m', 'pip', 'install', '--no-index', '--find-links', '{{Downloads}}',
+                        '--target', '{{ScratchVendor}}', '-r', '{{ConstraintsFile}}')
+                    DeadlineSeconds = 900
+                    LogName         = 'pip-stt'
+                    ErrorMessage    = 'stt vendored package resolution failed'
+                    Message         = 'resolving vendored stt packages into {{ScratchVendor}}'
+                    TailLines       = 5
+                }
+            )
+            DedupeDistInfos              = $true
+            PackageCopy                  = @{
+                ExcludeDirs     = @('__pycache__')
+                RemoveAfterCopy = @()
+            }
+            Compile                      = @{
+                Files           = @('{{Workers}}/worker.py', '{{Workers}}/protocol.py')
+                DeadlineSeconds = 300
+                LogName         = 'compile-stt'
+                ErrorMessage    = 'stt worker files do not compile'
+                SuccessMessage  = 'stt worker files compile'
+            }
+            PostChecks                   = @(
+                @{
+                    Exe             = '{{Runtime}}/python.exe'
+                    # -B: -I implies -E, so PYTHONDONTWRITEBYTECODE does not reach this child.
+                    Arguments       = @('-B', '-I', '-X', 'utf8', '{{Workers}}/worker.py', '--self-check')
+                    DeadlineSeconds = 900
+                    LogName         = 'stt-self-check'
+                    ErrorMessage    = 'stt worker self-check failed'
+                    EchoOutput      = $true
+                }
+            )
+            NativeDlls                   = @('vcruntime140.dll', 'vcruntime140_1.dll')
+            OptionalNativeDll            = 'msvcp140.dll'
+            MissingNativeDllErrorMessage = 'stt embeddable runtime is missing'
+            SelfContainmentProof         = $false
+            Manifest                     = @{
+                SectionName  = 'stt'
+                PackagesKey  = 'sttPackages'
+                StaticFields = [ordered]@{
+                    provider         = 'stt'
+                    distribution     = 'faster-whisper==1.2.1'
+                    engine           = 'ctranslate2'
+                    defaultModel     = 'distil-small.en'
+                    fallbackModel    = 'tiny'
+                    device           = 'cpu'
+                    computeType      = 'int8'
+                    modelRevision    = 'ef77d90526ccd62cde3808ee70626a01e5cf83e4'
+                    fallbackRevision = 'd90ca5fe260221311c53c58e660288d3deb8d356'
+                    launchArguments  = '-B -I -X utf8 worker.py'
+                }
+                Labels       = @{
+                    PythonExe          = 'stt interpreter python.exe'
+                    Pth                = 'stt interpreter ._pth (no import site)'
+                    NativeDll          = 'stt native DLL {0}'
+                    PackageRecord      = 'stt package RECORD: {0} {1}'
+                    PatchedFile        = 'stt owned patched file {0}'
+                    RecordSkip         = @()
+                    MissingRecordError = 'vendored stt distribution {0} has no RECORD.'
+                    MissingTargetError = 'stt patch target missing from the vendored tree: {0}'
+                }
+            }
+        }
     )
 }

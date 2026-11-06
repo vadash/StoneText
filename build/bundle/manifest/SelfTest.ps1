@@ -97,7 +97,7 @@ function Invoke-BundleManifestSelfTest {
             '{"voice_id":"fixture_d","filename":"voices/fixture_d.safetensors"}'
         ) -join "`n")
     $packageMaps = @{}
-    foreach ($name in @('booknlp', 'edge', 'omnivoice')) {
+    foreach ($name in @('booknlp', 'edge', 'omnivoice', 'stt')) {
         $packages = "runtime/$name/packages"
         foreach ($path in @("workers/$name/worker.py", "workers/$name/protocol.py",
                 "runtime/$name/python.exe", "$packages/fixturepkg/__init__.py", "$packages/$dist/METADATA")) {
@@ -144,17 +144,18 @@ function Invoke-BundleManifestSelfTest {
             )
         }
         'worker-manifest.json' = [ordered]@{
-            interpreter       = @{ pythonExePath = 'runtime/booknlp/python.exe'; pthPath = 'runtime/booknlp/python312._pth' }
-            edge              = @{ pythonExePath = 'runtime/edge/python.exe'; pthPath = 'runtime/edge/python312._pth' }
-            omnivoice         = @{ pythonExePath = 'runtime/omnivoice/python.exe'; pthPath = 'runtime/omnivoice/python312._pth' }
+            interpreter = @{ pythonExePath = 'runtime/booknlp/python.exe'; pthPath = 'runtime/booknlp/python312._pth' }
+            edge        = @{ pythonExePath = 'runtime/edge/python.exe'; pthPath = 'runtime/edge/python312._pth' }
+            omnivoice   = @{ pythonExePath = 'runtime/omnivoice/python.exe'; pthPath = 'runtime/omnivoice/python312._pth' }
+            stt         = @{ pythonExePath = 'runtime/stt/python.exe'; pthPath = 'runtime/stt/python312._pth' }
             packages    = $packageMaps['booknlp']; edgePackages = $packageMaps['edge']
-            omnivoicePackages = $packageMaps['omnivoice']
-            patches           = @(@{ source = 'build/patches/fixture.py'
-                    targets                 = @(@{ path = 'runtime/booknlp/packages/fixturepkg/patched.py' }) 
+            omnivoicePackages = $packageMaps['omnivoice']; sttPackages = $packageMaps['stt']
+            patches     = @(@{ source = 'build/patches/fixture.py'
+                    targets           = @(@{ path = 'runtime/booknlp/packages/fixturepkg/patched.py' }) 
                 })
-            models            = @{ fixture_checkpoint = @{ path = $checkpoint } }
-            spacyModel        = @{ name = 'fixture'; path = 'models/spacy/en_core_web_sm' }
-            pins              = @(@{ path = 'runtime/booknlp/python.exe' })
+            models      = @{ fixture_checkpoint = @{ path = $checkpoint } }
+            spacyModel  = @{ name = 'fixture'; path = 'models/spacy/en_core_web_sm' }
+            pins        = @(@{ path = 'runtime/booknlp/python.exe' })
         }
     }
     $documents.Keys | ForEach-Object { $documents[$_] | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath (Join-Path $root $_) -Encoding UTF8 }

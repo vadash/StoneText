@@ -118,6 +118,7 @@ $script:BundleWorkerRuntimeSections = @(
     @{ Name = 'booknlp'; Interpreter = 'interpreter'; Packages = 'packages' }
     @{ Name = 'edge'; Interpreter = 'edge'; Packages = 'edgePackages' }
     @{ Name = 'omnivoice'; Interpreter = 'omnivoice'; Packages = 'omnivoicePackages' }
+    @{ Name = 'stt'; Interpreter = 'stt'; Packages = 'sttPackages' }
 )
 
 # Every *.dll in the runtime root except the vendored tree: these are the app-local non-OS

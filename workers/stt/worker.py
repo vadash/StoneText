@@ -22,12 +22,28 @@ from protocol import ProtocolError, ProtocolStream, parse_request, redirect_stdo
 # The one op this worker serves.
 OPS = ("transcribe",)
 
-# The default engine and the zero-VRAM fallback, both CPU-only. Slice 2 pins the weights;
-# this slice only names the models the runtime spec must provide.
+# The default engine and the zero-VRAM fallback, both CPU-only; their weights ship as pinned
+# snapshots in the bundle's models/huggingface cache.
 DEFAULT_MODEL = "distil-small.en"
 FALLBACK_MODEL = "tiny"
 
 FIXTURE_NAME = "fixture.wav"
+
+# The offline model resolution must exist before faster_whisper is imported anywhere. HF_HOME
+# is assigned, not defaulted: the build harness and any developer shell carry an HF_HOME of
+# their own, and an inherited value would point the worker away from the bundle's pinned
+# snapshots (BookNLP's analysis runtime assigns it the same way). HF_HUB_OFFLINE turns a
+# missing snapshot into a named failure instead of a network fetch.
+os.environ["HF_HOME"] = os.path.join(
+    # workers/stt/worker.py: three dirnames up to the bundle root, then the pinned cache.
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+    "models", "huggingface",
+)
+# HF_HUB_CACHE outranks HF_HOME, and a parent shell (the build harness) may carry one; pin it
+# to the same cache or an inherited value silently points the worker off the bundle.
+os.environ["HF_HUB_CACHE"] = os.path.join(os.environ["HF_HOME"], "hub")
+os.environ["HF_HUB_OFFLINE"] = "1"
+os.environ["TRANSFORMERS_OFFLINE"] = "1"
 
 
 class TranscriptionFailure(Exception):
