@@ -155,7 +155,10 @@ function Assert-BundleManifest {
             if ($leaf -like '*.dist-info') { [void]$onDiskDirs.Add($leaf) }
         }
         Assert-BundleSet -Label "$runtime vendored distributions" -Recorded $recordedDirs -OnDisk @($onDiskDirs | Sort-Object)
-        foreach ($entry in (Get-BundleVerifyRecordEntries -Release $Release -PackagesRelative $packagesRelative -Paths $diskPaths).GetEnumerator()) {
+        $patchedRelative = @($manifest.patches | ForEach-Object { @($_.targets) } | ForEach-Object { [string]$_.path } |
+                Where-Object { $_.StartsWith("$packagesRelative/", [System.StringComparison]::Ordinal) } |
+                ForEach-Object { $_.Substring($packagesRelative.Length + 1) })
+        foreach ($entry in (Get-BundleVerifyRecordEntries -Release $Release -PackagesRelative $packagesRelative -Paths $diskPaths -PatchedRelative $patchedRelative).GetEnumerator()) {
             $recordEntries[$entry.Key] = $entry.Value
         }
     }
@@ -270,8 +273,7 @@ function Assert-BundleManifest {
         Assert-BundleSet -Label "$label directory $componentDirectory" -Recorded @($directFiles | Sort-Object) `
             -OnDisk (Get-BundleVerifyDirectoryNames -Paths $diskPaths -Directory $componentDirectory)
     }
-
-    # --- interpreters: native DLL sets from the index ---------------------------------------
+    # --- interpreters: native DLL and embed file sets from the index -------------------------
     foreach ($interpreter in $interpreters) {
         $label = "$($interpreter.name) interpreter"
         $runtimeDirectory = [string]$interpreter.runtime_path
@@ -284,12 +286,21 @@ function Assert-BundleManifest {
         }
         Assert-BundleSet -Label "$label native DLLs" `
             -Recorded @($recordedDlls | ForEach-Object { [string]$_.path }) -OnDisk @($onDiskDlls | Sort-Object)
+        Assert-BundleSet -Label "$label embed files" `
+            -Recorded @($interpreter.embed_files | ForEach-Object { [string]$_.path } | Sort-Object) `
+            -OnDisk @((Get-BundleVerifySubset -Paths $diskPaths -Prefix "$runtimeDirectory/") | Where-Object {
+                $rest = $_.Substring($runtimeDirectory.Length + 1)
+                -not ($rest -match '/') -and $_ -notlike '*.dll' -and
+                (Get-BundlePathLeaf $_) -ne 'python.exe' -and $_ -notlike '*._pth'
+            } | Sort-Object)
     }
+
 
     # --- the whole tree: nothing unaccounted, nothing missing --------------------------------
     # Every index path is either a hashed record, an interpreter ._pth, a hub ref, a file a
     # vendored RECORD describes, or a layout-table file the verifier proves by kind rather than
-    # by hash (worker sources, the worker manifest, the shipped configs). This is the one check
+    # by hash (the worker manifest, the shipped configs). Worker sources, publish outputs and
+    # embed files all carry their own hashes in the record map above. This is the one check
     # that catches drift anywhere, including files no section names.
     $expectedPaths = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::Ordinal)
     foreach ($path in $recordMap.Keys) { [void]$expectedPaths.Add([string]$path) }
@@ -392,6 +403,66 @@ function Assert-BundleManifest {
     if ([string]$app.framework_version -ne $version) {
         throw "the bundle manifest records framework version $($app.framework_version), the shipped runtimeconfig says $version."
     }
+    # --- app: publish outputs named by the shipped deps.json ----------------------------------
+    $publishFiles = @($app.publish_files)
+    if ($publishFiles.Count -lt 1 -and (Test-Path -LiteralPath ([System.IO.Path]::GetFullPath($Release)) -PathType Container)) {
+        $strayRoot = @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetFullPath($Release)) -File -Force |
+                Where-Object { @('StoneText.exe', 'StoneText.dll', 'StoneText.runtimeconfig.json', 'StoneText.deps.json',
+                        'config.json', 'worker-manifest.json', $script:BundleManifestFileName, $script:BundleMtimeSidecarFileName) -notcontains $_.Name })
+        if ($strayRoot.Count -gt 0) {
+            throw "the bundle manifest records no publish output files, but the release ships $($strayRoot.Count) at its root."
+        }
+    }
+    $localeDirs = @($diskDirs | Where-Object { $_ -notmatch '/' -and @('runtime', 'models', 'workers') -notcontains $_ } | Sort-Object)
+    $publishOnDisk = [System.Collections.Generic.List[string]]::new()
+    foreach ($path in $diskPaths) {
+        if ($path -match '/') {
+            $top = $path.Substring(0, $path.IndexOf('/'))
+            if ($localeDirs -contains $top) { $publishOnDisk.Add($path) }
+            continue
+        }
+        if (@('StoneText.exe', 'StoneText.dll', 'StoneText.runtimeconfig.json', 'StoneText.deps.json',
+                'config.json', 'worker-manifest.json', $script:BundleManifestFileName, $script:BundleMtimeSidecarFileName,
+                'hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll') -contains $path) { continue }
+        $publishOnDisk.Add($path)
+    }
+    Assert-BundleSet -Label 'publish output files' `
+        -Recorded @($publishFiles | ForEach-Object { [string]$_.path } | Sort-Object) `
+        -OnDisk @($publishOnDisk | Sort-Object)
+    foreach ($locale in $localeDirs) {
+        $onDiskLocale = @(Get-BundleVerifySubset -Paths $diskPaths -Prefix "$locale/" | Sort-Object)
+        $recordedLocale = @($publishFiles | Where-Object { [string]$_.path -like "$locale/*" } | ForEach-Object { [string]$_.path } | Sort-Object)
+        Assert-BundleSet -Label "locale directory $locale" -Recorded $recordedLocale -OnDisk $onDiskLocale
+    }
+    # The recorded publish files must be exactly the assets the shipped deps.json names: a
+    # manifest that lists a file the publish inventory does not name is hand-edited drift.
+    $deps = Get-Content -LiteralPath (Get-BundleFullPath -Release $Release -Relative 'StoneText.deps.json') -Raw | ConvertFrom-Json
+    $depsNames = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($property in @($deps.targets.PSObject.Properties)) {
+        foreach ($library in @($property.Value.PSObject.Properties)) {
+            foreach ($kind in @('runtime', 'native')) {
+                $section = $library.Value.$kind
+                if ($null -eq $section) { continue }
+                foreach ($asset in @($section.PSObject.Properties)) { [void]$depsNames.Add(($asset.Name -split '/')[-1]) }
+            }
+        }
+    }
+    $recordedRootNames = @($publishFiles | Where-Object { [string]$_.path -notmatch '/' } | ForEach-Object { [string]$_.path } | Sort-Object)
+    foreach ($name in $recordedRootNames) {
+        # Debug symbols ride with the publish but deps.json names no asset for them (see the writer).
+        if ($name -like '*.pdb') { continue }
+        if (-not $depsNames.Contains($name)) {
+            throw "the bundle manifest records publish output file $name, but the shipped StoneText.deps.json names no runtime or native asset for it."
+        }
+    }
+
+    # --- workers: staged sources from the index ------------------------------------------------
+    $workerFiles = @($manifest.worker_files)
+    if ($workerFiles.Count -lt 1) { throw 'the bundle manifest records no worker source files.' }
+    Assert-BundleSet -Label 'worker source files' `
+        -Recorded @($workerFiles | ForEach-Object { [string]$_.path } | Sort-Object) `
+        -OnDisk (Get-BundleVerifySubset -Paths $diskPaths -Prefix 'workers/')
+
 
     $runtimePin = $manifest.runtime_pin
     if ($null -eq $runtimePin) { throw 'the bundle manifest records no runtime pin.' }

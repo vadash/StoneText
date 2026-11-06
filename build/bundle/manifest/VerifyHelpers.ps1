@@ -23,7 +23,6 @@ function Add-BundleVerifyRecord {
     )
     $Map[$Path] = [pscustomobject]@{ bytes = $Bytes; sha256 = $Sha256; label = $Label }
 }
-
 function Get-BundleVerifyRecordMap {
     param([Parameter(Mandatory)] $Manifest)
 
@@ -31,6 +30,10 @@ function Get-BundleVerifyRecordMap {
     foreach ($record in @($Manifest.app.exe, $Manifest.app.dll, $Manifest.app.runtimeconfig)) {
         Add-BundleVerifyRecord -Map $map -Path ([string]$record.path) -Bytes ([long]$record.bytes) `
             -Sha256 ([string]$record.sha256) -Label 'application file'
+    }
+    foreach ($file in @($Manifest.app.publish_files | Where-Object { $_ -and $_.path })) {
+        Add-BundleVerifyRecord -Map $map -Path ([string]$file.path) -Bytes ([long]$file.bytes) `
+            -Sha256 ([string]$file.sha256) -Label 'publish output file'
     }
     foreach ($hostFile in @($Manifest.runtime_pin.files)) {
         Add-BundleVerifyRecord -Map $map -Path ([string]$hostFile.path) -Bytes ([long]$hostFile.bytes) `
@@ -44,6 +47,14 @@ function Get-BundleVerifyRecordMap {
             Add-BundleVerifyRecord -Map $map -Path ([string]$dll.path) -Bytes ([long]$dll.bytes) `
                 -Sha256 ([string]$dll.sha256) -Label "$label native DLL"
         }
+        foreach ($file in @($interpreter.embed_files | Where-Object { $_ -and $_.path })) {
+            Add-BundleVerifyRecord -Map $map -Path ([string]$file.path) -Bytes ([long]$file.bytes) `
+                -Sha256 ([string]$file.sha256) -Label "$label embed file"
+        }
+    }
+    foreach ($file in @($Manifest.worker_files | Where-Object { $_ -and $_.path })) {
+        Add-BundleVerifyRecord -Map $map -Path ([string]$file.path) -Bytes ([long]$file.bytes) `
+            -Sha256 ([string]$file.sha256) -Label 'worker source file'
     }
     foreach ($property in @($Manifest.packages.PSObject.Properties)) {
         foreach ($package in @($property.Value)) {
@@ -165,7 +176,8 @@ function Get-BundleVerifyRecordEntries {
     param(
         [Parameter(Mandatory)] [string]$Release,
         [Parameter(Mandatory)] [string]$PackagesRelative,
-        [string[]]$Paths = @()
+        [string[]]$Paths = @(),
+        [string[]]$PatchedRelative = @()
     )
 
     $root = [System.IO.Path]::GetFullPath($Release).TrimEnd('\') + '\'
@@ -181,6 +193,10 @@ function Get-BundleVerifyRecordEntries {
         if ($leaf -like '*.dist-info') { [void]$distInfos.Add($leaf) }
     }
     $entries = @{}
+    $patchedTargets = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($relative in @($PatchedRelative | Where-Object { $_ })) {
+        [void]$patchedTargets.Add([System.IO.Path]::GetFullPath((Resolve-BundleRecordTarget -PackagesRoot $packagesRoot -Relative ([string]$relative))))
+    }
     foreach ($leaf in @($distInfos | Sort-Object)) {
         $recordRelative = "$PackagesRelative/$leaf/RECORD"
         $recordFull = Get-BundleFullPath -Release $Release -Relative $recordRelative
@@ -194,6 +210,7 @@ function Get-BundleVerifyRecordEntries {
             $hashField = $fields[0].hash
             if (-not $hashField) { continue }
             $target = Resolve-BundleRecordTarget -PackagesRoot $packagesRoot -Relative $relative
+            if ($patchedTargets.Contains([System.IO.Path]::GetFullPath($target))) { continue }
             $manifestRelative = ([System.IO.Path]::GetFullPath($target).Substring($root.Length) -replace '\\', '/')
             $entries[$manifestRelative] = [pscustomobject]@{
                 dist     = $leaf

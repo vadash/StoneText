@@ -9,7 +9,8 @@
     release the layout table, the purity scan and every section accept, records it, re-verifies it, and
     then proves one named rejection per defect class: a flipped byte, a deleted pin, a wrong layout
     kind, a deleted Phonon voice tensor, a deleted second-component tool, a deleted Phonon library,
-    a library file no pin records and a drifted Phonon component byte total. The RECORD rule adds
+    a library file no pin records, an unpinned publish output, an unpinned embed file, an unpinned
+    worker source file and a drifted Phonon component byte total. The RECORD rule adds
     four more: a wrong recorded size, a wrong recorded hash, an entry that escapes the packages root
     and an unsupported hash prefix. Those four are proven against Test-PackageRecordTree directly,
     because a mutated RECORD fails the manifest's own RECORD digest rule first. The bytecode-free
@@ -19,7 +20,6 @@
     enumeration and zero hashes, while size-changed, mtime-changed and new files are hashed
     and a same-length swap with a preserved mtime passes silently.
 #>
-
 # Writes a RECORD line for one file, the way pip does for a --target install.
 function New-BundleSelfTestRecordLine {
     param([Parameter(Mandatory)] [string]$Root, [Parameter(Mandatory)] [string]$Relative)
@@ -75,12 +75,15 @@ function Invoke-BundleManifestSelfTest {
     # The smallest release the layout table, the purity scan and every section accept.
     $checkpoint = 'models/booknlp/big/fixture_checkpoint.model'
     $dist = 'fixturepkg-1.0.0.dist-info'
-    foreach ($path in @('StoneText.exe', 'StoneText.dll', 'StoneText.deps.json', 'hostfxr.dll', 'worker-manifest.json',
-            'workers/shared/protocol.py', 'runtime/ffmpeg/ffmpeg.exe', 'runtime/ffmpeg/ffprobe.exe',
+    foreach ($path in @('StoneText.exe', 'StoneText.dll', 'hostfxr.dll', 'worker-manifest.json',
+            'workers/shared/protocol.py', 'workers/booknlp/analysis.py', 'runtime/ffmpeg/ffmpeg.exe', 'runtime/ffmpeg/ffprobe.exe',
             'runtime/booknlp/packages/fixturepkg/patched.py', 'models/spacy/en_core_web_sm/config.cfg', $checkpoint,
-            'models/huggingface/hub/models--fixture--bert/snapshots/abc123/config.json')) {
+            'models/huggingface/hub/models--fixture--bert/snapshots/abc123/config.json',
+            'runtime/booknlp/python312.zip', 'runtime/edge/python312.zip',
+            'System.Text.Json.dll', 'cs/System.Text.Json.resources.dll')) {
         New-FixtureFile $path
     }
+    New-FixtureFile 'StoneText.deps.json' '{"targets":{".NETCoreApp,Version=v10.0":{"Fixture/1.0.0":{"runtime":{"System.Text.Json.dll":{},"cs/System.Text.Json.resources.dll":{}}}}}}'
     New-FixtureFile 'StoneText.runtimeconfig.json' ('{"runtimeOptions":{"includedFrameworks":[{"name":"Microsoft.NETCore.App","version":"10.0.13"}]}}')
     New-FixtureFile 'config.json' '{ "schema_version": 2, "data_root": "" }'
     New-FixtureFile 'models/huggingface/hub/models--fixture--bert/refs/main' 'abc123'
@@ -229,6 +232,7 @@ function Invoke-BundleManifestSelfTest {
     $pycache = Join-Path $release 'runtime/edge/packages/fixturepkg/__pycache__'
     $pycacheFile = Join-Path $pycache 'x.pyc'
     $depsFull = Join-Path $release 'StoneText.deps.json'
+    $depsBytes = [System.IO.File]::ReadAllBytes($depsFull)
     $voiceFull = Join-Path $release 'runtime/phonon/voices/fixture_a.safetensors'
     $voiceBytes = [System.IO.File]::ReadAllBytes($voiceFull)
     $cudaToolFull = Join-Path $release 'runtime/phonon-cuda/ptts-cuda.exe'
@@ -247,7 +251,7 @@ function Invoke-BundleManifestSelfTest {
         }
         @{ name = 'wrong layout kind'; needles = @('holds a directory there', 'StoneText.deps.json')
             apply  = { Remove-Item -LiteralPath $depsFull -Force; New-Item -ItemType Directory -Force -Path $depsFull | Out-Null }
-            revert = { Remove-Item -LiteralPath $depsFull -Recurse -Force; [System.IO.File]::WriteAllText($depsFull, 'fixture', $utf8) } 
+            revert = { Remove-Item -LiteralPath $depsFull -Recurse -Force; [System.IO.File]::WriteAllBytes($depsFull, $depsBytes) }
         }
         @{ name = 'deleted Phonon voice tensor'; needles = @('missing', 'fixture_a.safetensors')
             apply  = { Remove-Item -LiteralPath $voiceFull -Force }
@@ -265,20 +269,34 @@ function Invoke-BundleManifestSelfTest {
             apply  = { [System.IO.File]::WriteAllText($unpinnedFull, 'fixture', $utf8) }
             revert = { Remove-Item -LiteralPath $unpinnedFull -Force } 
         }
+        @{ name = 'unpinned publish output file'; needles = @('does not record', 'Evil.Publish.dll')
+            apply  = { [System.IO.File]::WriteAllText((Join-Path $release 'Evil.Publish.dll'), 'fixture', $utf8) }
+            revert = { Remove-Item -LiteralPath (Join-Path $release 'Evil.Publish.dll') -Force }
+        }
+        @{ name = 'unpinned embed file'; needles = @('embed files', 'evil-embed.pyd')
+            apply  = { [System.IO.File]::WriteAllText((Join-Path $release 'runtime/booknlp/evil-embed.pyd'), 'fixture', $utf8) }
+            revert = { Remove-Item -LiteralPath (Join-Path $release 'runtime/booknlp/evil-embed.pyd') -Force } 
+        }
+        @{ name = 'unpinned worker source file'; needles = @('does not record', 'evil-worker.py')
+            apply  = { [System.IO.File]::WriteAllText((Join-Path $release 'workers/booknlp/evil-worker.py'), 'fixture', $utf8) }
+            revert = { Remove-Item -LiteralPath (Join-Path $release 'workers/booknlp/evil-worker.py') -Force }
+        }
         @{ name = 'drifted Phonon component byte total'; needles = @("Phonon component 'cuda'", 'sum to')
             apply  = { $document = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
                 $component = @($document.phonon.components) | Where-Object { $_.id -eq 'cuda' }
                 $component.bytes = [long]$component.bytes + 1
-                $document | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+                $utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
+                [System.IO.File]::WriteAllText($manifestPath, ($document | ConvertTo-Json -Depth 12), $utf8NoBom)
             }
             revert = { [System.IO.File]::WriteAllBytes($manifestPath, $manifestBytes) }
         }
-        @{ name = 'SDK below the accepted floor'; needles = @('9.0.100', '10.0.303')
+        @{ name = 'SDK below the accepted floor'; needles = @('bundle manifest', '9.0.100')
             apply  = { $document = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
                 $document.sdk.observed = '9.0.100'
-                $document | ConvertTo-Json -Depth 12 | Set-Content -LiteralPath $manifestPath -Encoding UTF8
+                $utf8NoBom = New-Object System.Text.UTF8Encoding -ArgumentList $false
+                [System.IO.File]::WriteAllText($manifestPath, ($document | ConvertTo-Json -Depth 12), $utf8NoBom)
             }
-            revert = { [System.IO.File]::WriteAllBytes($manifestPath, $manifestBytes) } 
+            revert = { [System.IO.File]::WriteAllBytes($manifestPath, $manifestBytes) }
         }
     )
     Assert-FixtureRefusals -Label 'bundle manifest self-test' -Mutations $mutations `

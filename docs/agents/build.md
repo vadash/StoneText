@@ -30,7 +30,7 @@ Run them from the repository root under `pwsh` (PowerShell 7.4 or later). Each l
 | `build/Invoke-Init.ps1 -WorkerManifest` | re-derive `build/worker-manifest.json` from its pins | ~90 s |
 | `build/Invoke-Check.ps1` | one size-plus-mtime pass over the release inside a fixed 120 s budget (`-BudgetSeconds` 1..120); refuses a missing release by name | seconds warm |
 | `build/Invoke-Check.ps1 -Clear` | delete `.work/scratch` and `.work/portable`, keep the cache | seconds |
-| `build/Invoke-Check.ps1 -Clear -Force` | delete `.work/cache` after printing the re-download cost | seconds |
+| `build/Invoke-Ship.ps1` | publish the app and assemble the portable bundle from the source version; clears staging trash first, refuses a stale release with run-publish and never auto-publishes; a no-change publish re-verifies within 120 s (portable assembly is untimed) | 120 s publish, portable untimed |
 | `build/tools/Invoke-ContainmentProbe.ps1 -Phase Before\|After\|Compare` | capture machine state, then diff the captures | seconds |
 | `build/checks/Format-PowerShell.ps1` | rewrite every tracked PowerShell file to the settings layout; `-Check` reports instead | ~25 s |
 | `build/tools/Set-GitHooks.ps1` | point `core.hooksPath` at the generated `build/git-hooks`: pre-commit formats, lints and size-checks the staged files, pre-push runs the fast lane | instant |

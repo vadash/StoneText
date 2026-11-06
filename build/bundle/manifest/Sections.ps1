@@ -37,6 +37,53 @@ function Get-BundleFileVersion {
     return (($text -replace ',', '.') -replace '\s+', ' ').Trim()
 }
 
+# Every other file the self-contained publish wrote: the framework and dependency DLLs the
+# deps.json runtime and native asset lists name, hashed pin-by-pin from the release. The deps
+# file is the publish's own inventory, so the record follows it rather than a second list.
+function Get-BundlePublishFiles {
+    param([Parameter(Mandatory)] [string]$Release)
+
+    $deps = Get-Content -LiteralPath (Get-BundleFullPath -Release $Release -Relative 'StoneText.deps.json') -Raw | ConvertFrom-Json
+    $targets = $deps.targets
+    if ($null -eq $targets) { throw "StoneText.deps.json declares no targets; the publish outputs cannot be inventoried." }
+    $names = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($property in @($targets.PSObject.Properties)) {
+        foreach ($library in @($property.Value.PSObject.Properties)) {
+            foreach ($kind in @('runtime', 'native')) {
+                $section = $library.Value.$kind
+                if ($null -eq $section) { continue }
+                foreach ($asset in @($section.PSObject.Properties)) {
+                    [void]$names.Add(($asset.Name -split '/')[-1])
+                }
+            }
+        }
+    }
+    $files = [System.Collections.Generic.List[object]]::new()
+    foreach ($file in @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetFullPath($Release)) -File -Force | Sort-Object -Property Name)) {
+        if (@('StoneText.exe', 'StoneText.dll', 'StoneText.runtimeconfig.json', 'StoneText.deps.json',
+                'config.json', 'worker-manifest.json', 'bundle-manifest.json', 'bundle-manifest.mtimes.json',
+                'hostfxr.dll', 'hostpolicy.dll', 'coreclr.dll') -contains $file.Name) { continue }
+        # Debug symbols ride with the publish but deps.json names no asset for them: record by shape.
+        if ($file.Name -like '*.pdb') {
+            $files.Add((Get-BundleFileRecord -Release $Release -Relative $file.Name))
+            continue
+        }
+        if (-not $names.Contains($file.Name)) {
+            throw "the release ships $($file.Name) at the publish root, but StoneText.deps.json names no runtime or native asset for it."
+        }
+        $files.Add((Get-BundleFileRecord -Release $Release -Relative $file.Name))
+    }
+    foreach ($directory in @(Get-ChildItem -LiteralPath ([System.IO.Path]::GetFullPath($Release)) -Directory -Force | Sort-Object -Property Name)) {
+        if (@('runtime', 'models', 'workers') -contains $directory.Name) { continue }
+        foreach ($file in @(Get-ChildItem -LiteralPath $directory.FullName -File -Force | Sort-Object -Property Name)) {
+            if (-not $file.Name.EndsWith('.resources.dll', [System.StringComparison]::OrdinalIgnoreCase)) {
+                throw "the release ships $($directory.Name)/$($file.Name), which is neither a publish area nor a locale satellite assembly."
+            }
+            $files.Add((Get-BundleFileRecord -Release $Release -Relative "$($directory.Name)/$($file.Name)"))
+        }
+    }
+    return @($files | Sort-Object -Property path)
+}
 # The app binaries and what the runtimeconfig says they were built against.
 function Get-BundleAppSection {
     param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] $PublishPin)
@@ -61,6 +108,7 @@ function Get-BundleAppSection {
         exe                      = $files['StoneText.exe']
         dll                      = $files['StoneText.dll']
         runtimeconfig            = $files['StoneText.runtimeconfig.json']
+        publish_files            = @(Get-BundlePublishFiles -Release $Release)
         target_framework         = [string]$config.runtimeOptions.tfm
         framework                = [string]$frameworks[0].name
         framework_version        = [string]$frameworks[0].version
@@ -80,6 +128,20 @@ function Get-BundleSdkSection {
         runtime_identifier     = [string]$PublishPin.runtimeIdentifier
         configuration          = [string]$PublishPin.configuration
     }
+}
+# Every staged worker file the rail copies: each runtime's worker sources plus the shared
+# protocol and the runtime's data files. The record walks the staged workers tree, which the
+# rail builds from the worker sources, so no second list can fall out of step.
+function Get-BundleWorkerSourceFiles {
+    param([Parameter(Mandatory)] [string]$Release)
+
+    $files = [System.Collections.Generic.List[object]]::new()
+    foreach ($file in @(Get-ChildItem -LiteralPath (Get-BundleFullPath -Release $Release -Relative 'workers') `
+                -Recurse -File -Force -ErrorAction Stop | Sort-Object -Property FullName)) {
+        $files.Add((Get-BundleFileRecord -Release $Release `
+                    -Relative (Get-BundleRelativePath -Release $Release -Full $file.FullName)))
+    }
+    return @($files | Sort-Object -Property path)
 }
 
 # The host files shipped next to the exe that prove which .NET runtime patch is in the folder.
@@ -136,6 +198,23 @@ function Get-BundleNativeDlls {
     }
     return @($dlls | Sort-Object -Property path)
 }
+# Every other file staged at a runtime root: the embeddable distribution's own bytes beside
+# the interpreter (extension modules, the stdlib archive, the launcher). Native DLLs stay in
+# their own record; everything else lands here, hashed pin-by-pin from the release.
+function Get-BundleEmbedFiles {
+    param([Parameter(Mandatory)] [string]$Release, [Parameter(Mandatory)] [string]$RuntimeDirectory)
+
+    $files = [System.Collections.Generic.List[object]]::new()
+    foreach ($file in @(Get-ChildItem -LiteralPath (Get-BundleFullPath -Release $Release -Relative $RuntimeDirectory) `
+                -File -Force -ErrorAction Stop | Sort-Object -Property Name)) {
+        if ($file.Name -like '*.dll') { continue }
+        if ($file.Name -eq 'python.exe') { continue }
+        if ($file.Name -like '*._pth') { continue }
+        $files.Add((Get-BundleFileRecord -Release $Release `
+                    -Relative (Get-BundleRelativePath -Release $Release -Full $file.FullName)))
+    }
+    return @($files | Sort-Object -Property path)
+}
 
 # One entry per worker runtime: the interpreter, its ._pth as it exists on disk, and every
 # app-local native beside it. The section name and package map come from the worker manifest,
@@ -174,6 +253,7 @@ function Get-BundleInterpreterSection {
                 pth_lines    = $pthLines
                 pth_sha256   = Get-BuildSha256 $pthFull
                 native_dlls  = @(Get-BundleNativeDlls -Release $Release -RuntimeDirectory $runtimeDirectory)
+                embed_files  = @(Get-BundleEmbedFiles -Release $Release -RuntimeDirectory $runtimeDirectory)
             })
     }
     return @($interpreters)

@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     One build harness shared by every build entry point: build/Invoke-Init.ps1,
-    build/Invoke-Check.ps1, build/Invoke-Build.ps1, build/Invoke-Checks.ps1,
+    build/Invoke-Check.ps1, build/Invoke-Ship.ps1, build/Invoke-Build.ps1, build/Invoke-Checks.ps1,
     build/Invoke-Fast.ps1, build/smoke/Invoke-DesktopSmoke.ps1, and the pre-commit gate in
     build/checks/HookPreCommit.ps1.
 

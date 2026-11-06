@@ -40,6 +40,7 @@ function New-BundleManifest {
         runtime_pin    = Get-BundleRuntimePinSection -Release $Release -PublishPin $publishPin
         layout         = Get-BundleLayoutSection -Release $Release -Interpreters $interpreters -PhononComponents @($phononPin.components)
         interpreters   = $interpreters
+        worker_files   = @(Get-BundleWorkerSourceFiles -Release $Release)
         packages       = Get-BundlePackageSection -Release $Release -WorkerManifest $workerManifest
         patches        = @(Get-BundlePatchSection -Release $Release -WorkerManifest $workerManifest)
         models         = Get-BundleModelsSection -Release $Release -WorkerManifest $workerManifest
