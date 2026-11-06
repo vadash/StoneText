@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using StoneText.App.Speech;
 using StoneText.App.Stt;
 using StoneText.App.Voice;
 
@@ -6,6 +7,19 @@ namespace StoneText.App.ViewModels;
 
 /// <summary>One transcript commit: the row index and the verbatim text the row holds.</summary>
 internal sealed record VoiceTranscriptEdit(int Index, string Text);
+
+/// <summary>
+/// One voice save request the composition root runs: the held source, the kept rows in review
+/// order, the voice identity fields, and the golden row index the pool matches its loudness to.
+/// </summary>
+internal sealed record VoiceSaveArguments(
+    string SourcePath,
+    IReadOnlyList<VoicePackageClip> KeptClips,
+    string Name,
+    VoiceGender Gender,
+    VoiceAccent Accent,
+    string Note,
+    int GoldenIndex);
 
 /// <summary>
 /// The Voice screen: the unnumbered helper screen beside Settings. It holds one chapter audio
@@ -27,24 +41,33 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
     private readonly Func<string, CancellationToken, Task<IReadOnlyList<SttProtocol.SttWord>>> _transcribe;
     private readonly Func<IReadOnlyList<SttProtocol.SttWord>, IReadOnlyList<ReferenceClip>> _slice;
     private readonly IPreviewPlayer _player;
+    private readonly Func<VoiceSaveArguments, CancellationToken, Task<VoicePackageSaveResult>>? _save;
     private readonly VoiceClipReview _review = new();
     private readonly List<VoiceClipRowViewModel> _clipRows = [];
     private readonly CancellationTokenSource _disposal = new();
+    private Task _voiceSave = Task.CompletedTask;
 
     private string? _voiceSourcePath;
     private string _voiceFailureText = "";
     private string _voiceStageText = "";
     private bool _isTranscribing;
+    private bool _isSaving;
+    private string _voiceName = "";
+    private VoiceGender _voiceGender = VoiceGender.Unknown;
+    private VoiceAccent _voiceAccent = VoiceAccent.Unknown;
+    private string _voiceNote = "";
     private int _generation;
 
     public VoiceViewModel(
         Func<string, CancellationToken, Task<IReadOnlyList<SttProtocol.SttWord>>> transcribe,
         Func<IReadOnlyList<SttProtocol.SttWord>, IReadOnlyList<ReferenceClip>> slice,
-        IPreviewPlayer player)
+        IPreviewPlayer player,
+        Func<VoiceSaveArguments, CancellationToken, Task<VoicePackageSaveResult>>? save = null)
     {
         _transcribe = transcribe;
         _slice = slice;
         _player = player;
+        _save = save;
         ToggleVoiceKeepCommand = new RelayCommand(
             parameter => ToggleKeep(RowIndex(parameter)),
             _ => _clipRows.Count > 0);
@@ -61,6 +84,7 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
                     CommitTranscript(edit.Index, edit.Text);
             },
             parameter => parameter is VoiceTranscriptEdit edit && ValidRow(edit.Index));
+        SaveVoiceCommand = new RelayCommand(() => _ = SaveVoiceAsync(), () => CanSaveVoice);
     }
 
     public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
@@ -132,14 +156,90 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         }
     }
 
-    /// <summary>The chronological review rows; empty before the first transcription lands.</summary>
-    public IReadOnlyList<VoiceClipRowViewModel> ClipRows => _clipRows;
+    /// <summary>The voice display name the save writes into the package metadata.</summary>
+    public string VoiceName
+    {
+        get => _voiceName;
+        set
+        {
+            if (_voiceName == value) return;
+            _voiceName = value;
+            Raise(nameof(VoiceName));
+            Raise(nameof(CanSaveVoice));
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        }
+    }
 
+    /// <summary>The voice metadata gender the save writes into the package metadata.</summary>
+    public VoiceGender VoiceGender
+    {
+        get => _voiceGender;
+        set
+        {
+            if (_voiceGender == value) return;
+            _voiceGender = value;
+            Raise(nameof(VoiceGender));
+        }
+    }
+
+    /// <summary>The voice metadata accent the save writes into the package metadata.</summary>
+    public VoiceAccent VoiceAccent
+    {
+        get => _voiceAccent;
+        set
+        {
+            if (_voiceAccent == value) return;
+            _voiceAccent = value;
+            Raise(nameof(VoiceAccent));
+        }
+    }
+
+    /// <summary>The voice note the save writes into the package metadata.</summary>
+    public string VoiceNote
+    {
+        get => _voiceNote;
+        set
+        {
+            if (_voiceNote == value) return;
+            _voiceNote = value;
+            Raise(nameof(VoiceNote));
+        }
+    }
+
+    /// <summary>Whether a save run is active, from Save until the package lands or it fails.</summary>
+    public bool IsSaving
+    {
+        get => _isSaving;
+        private set
+        {
+            if (_isSaving == value) return;
+            _isSaving = value;
+            Raise(nameof(IsSaving));
+        }
+    }
     /// <summary>How many review rows are kept.</summary>
     public int KeptCount => _review.KeptCount;
 
     /// <summary>Whether exactly one golden row holds the star.</summary>
     public bool HasGolden => _review.HasGolden;
+
+    /// <summary>
+    /// Whether the save bar enables Save: two or more kept clips with a golden and a name.
+    /// </summary>
+    public bool CanSaveVoice => KeptCount >= 2 && HasGolden && !string.IsNullOrWhiteSpace(_voiceName);
+
+    /// <summary>The chronological review rows; empty before the first transcription lands.</summary>
+    public IReadOnlyList<VoiceClipRowViewModel> ClipRows => _clipRows;
+    /// <summary>The in-flight voice save, for tests to await; completed when idle.</summary>
+    internal Task VoiceSave => _voiceSave;
+
+    /// <summary>The gender choices the save bar offers; the catalog never infers these.</summary>
+    public IReadOnlyList<VoiceGender> VoiceGenderOptions { get; } =
+        [VoiceGender.Unknown, VoiceGender.Male, VoiceGender.Female];
+
+    /// <summary>The accent choices the save bar offers; the catalog never infers these.</summary>
+    public IReadOnlyList<VoiceAccent> VoiceAccentOptions { get; } =
+        [VoiceAccent.Unknown, VoiceAccent.Us, VoiceAccent.Uk];
 
     /// <summary>Toggles the row's Keep box; the star follows the review rule.</summary>
     public ICommand ToggleVoiceKeepCommand { get; }
@@ -152,6 +252,9 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
 
     /// <summary>Commits the row's transcript verbatim; it never re-runs transcription.</summary>
     public ICommand CommitVoiceTranscriptCommand { get; }
+
+    /// <summary>Saves the kept rows as one voice package; enabled by the save bar gate.</summary>
+    public ICommand SaveVoiceCommand { get; }
 
     /// <summary>Raised with the same message the Voice line shows.</summary>
     public event Action<string>? FailureRecorded;
@@ -215,6 +318,59 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         {
             if (generation == _generation)
                 IsTranscribing = false;
+        }
+    }
+
+    /// <summary>
+    /// Saves the kept rows as the one voice package through the injected save delegate: builds
+    /// the kept clips with the golden flag from the live review rows, reports the stage line on
+    /// success, and puts the writer's line on the Voice line on refusal. Cancelling abandons
+    /// the run and leaves the rows intact.
+    /// </summary>
+    internal Task SaveVoiceAsync()
+    {
+        _voiceSave = RunSaveAsync(_disposal.Token);
+        return _voiceSave;
+    }
+
+    private async Task RunSaveAsync(CancellationToken window)
+    {
+        if (!CanSaveVoice || VoiceSourcePath is null || _isSaving)
+            return;
+        if (_save is null)
+            return;
+        List<VoicePackageClip> kept = _review.Rows
+            .Where(row => row.IsKept)
+            .OrderBy(row => row.Index)
+            .Select(row => new VoicePackageClip(row.Index, row.Start, row.Duration, row.Transcript, row.IsGolden))
+            .ToList();
+        VoiceClipRow? golden = _review.Rows.FirstOrDefault(row => row.IsGolden);
+        if (kept.Count < 2 || golden is null)
+            return;
+        var arguments = new VoiceSaveArguments(
+            VoiceSourcePath, kept, _voiceName.Trim(), _voiceGender, _voiceAccent, _voiceNote, golden.Index);
+        IsSaving = true;
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
+        try
+        {
+            // The await captures the caller's context, so the stage and failure lines publish
+            // where the save started, the way the transcription path publishes its rows.
+            await _save(arguments, window).ConfigureAwait(true);
+            VoiceFailureText = "";
+            VoiceStageText = $"Saved {_voiceName.Trim()}: {kept.Count} clips.";
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (VoicePackageSaveException failure)
+        {
+            VoiceStageText = "";
+            Refuse(failure.Message);
+        }
+        finally
+        {
+            IsSaving = false;
+            System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         }
     }
 
@@ -286,6 +442,8 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         Raise(nameof(ClipRows));
         Raise(nameof(KeptCount));
         Raise(nameof(HasGolden));
+        Raise(nameof(CanSaveVoice));
+        System.Windows.Input.CommandManager.InvalidateRequerySuggested();
     }
 
     private void Fail(string message)

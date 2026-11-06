@@ -88,4 +88,27 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             () => client.Run(options, cancellation), cancellation).ConfigureAwait(false);
         return outcome.Words;
     }
+    /// <summary>
+    /// The production save: one voice package under the OmniVoice provider's custom voice area,
+    /// through the bundled FFmpeg pair resolved at save time, so a missing binary is a save-time
+    /// in-window line and never a startup failure. The pool serves the native OmniVoice shape.
+    /// </summary>
+    private static Task<Voice.VoicePackageSaveResult> RunVoiceSave(
+        VoiceSttLaunch launch, string dataRoot, VoiceSaveArguments arguments, CancellationToken cancellation)
+    {
+        Audio.FfmpegTools tools = Audio.FfmpegTools.Resolve(launch.AppRoot);
+        string areaRoot = Path.Combine(Path.GetFullPath(dataRoot), "voices", OmniVoice.OmniVoiceProvider.ProviderId);
+        var request = new Voice.VoicePackageRequest(
+            arguments.SourcePath,
+            arguments.KeptClips,
+            arguments.Name,
+            arguments.Gender,
+            arguments.Accent,
+            arguments.Note,
+            OmniVoice.OmniVoiceProvider.ProviderId,
+            areaRoot);
+        return Task.Run(
+            () => new Voice.BundledVoicePackageWriter(tools).Save(request, cancellation), cancellation);
+    }
+
 }

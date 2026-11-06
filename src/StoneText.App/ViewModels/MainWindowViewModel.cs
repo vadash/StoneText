@@ -33,9 +33,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// this type never reads the config file. <paramref name="document"/> is the same live record,
     /// passed to the casting screen so a ban or note is written as the user makes it.
     /// <paramref name="sttLaunch"/> carries the STT worker launch facts from the composition root.
-    /// <paramref name="transcribe"/> and <paramref name="slice"/> override the Voice transcription
-    /// and word slicer; both default to the production runs, so tests script words through the
-    /// same constructor the app uses.
+    /// <paramref name="transcribe"/>, <paramref name="slice"/>, and <paramref name="save"/>
+    /// override the Voice transcription, word slicer, and package save; all default to the
+    /// production runs, so tests script words through the same constructor the app uses.
     /// </summary>
     public MainWindowViewModel(
         BookWorkflow workflow,
@@ -48,7 +48,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Action<bool>? applyTheme = null,
         VoiceSttLaunch? sttLaunch = null,
         Func<string, CancellationToken, Task<IReadOnlyList<Stt.SttProtocol.SttWord>>>? transcribe = null,
-        Func<IReadOnlyList<Stt.SttProtocol.SttWord>, IReadOnlyList<Voice.ReferenceClip>>? slice = null)
+        Func<IReadOnlyList<Stt.SttProtocol.SttWord>, IReadOnlyList<Voice.ReferenceClip>>? slice = null,
+        Func<VoiceSaveArguments, CancellationToken, Task<Voice.VoicePackageSaveResult>>? save = null)
     {
         _workflow = workflow;
         _providers = providers;
@@ -65,7 +66,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 path,
                 cancellation)),
             slice ?? StoneText.App.Voice.ClipSlicer.Slice,
-            player);
+            player,
+            save ?? ((arguments, cancellation) => RunVoiceSave(
+                sttLaunch ?? throw new InvalidOperationException(
+                    "Voice save needs its launch facts from the composition root."),
+                workflow.DataRoot,
+                arguments,
+                cancellation)));
         Voice.FailureRecorded += message => NoteFailure(AppScreen.Voice, message);
         Casting.FailureRecorded += message => NoteFailure(AppScreen.Casting, message);
         Settings.FailureRecorded += message => NoteFailure(AppScreen.Settings, message);

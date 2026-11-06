@@ -947,6 +947,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
                     <StackPanel Grid.Row="0">
                         <TextBlock Text="Voice" Style="{StaticResource PageTitle}"
@@ -1042,6 +1043,49 @@
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
+                    <!-- The docked save bar: a sibling row below the scrolling review list, so
+                         Save stays pinned at 500+ rows. Counts and enablement read the live
+                         review through the Voice view model. -->
+                    <Border Grid.Row="2" BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,1,0,0"
+                            Padding="8,8,8,4"
+                            AutomationProperties.AutomationId="VoiceSaveBar">
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource MetaText}"
+                                       AutomationProperties.AutomationId="VoiceSaveCounts">
+                                <Run Text="{Binding Voice.KeptCount, Mode=OneWay}" />
+                                <Run Text=" kept" />
+                                <Run Text=" · " />
+                                <Run Text="golden: " />
+                                <Run Text="{Binding Voice.HasGolden, Mode=OneWay}" />
+                            </TextBlock>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <TextBlock Text="Name" Style="{StaticResource FieldLabel}" />
+                                <TextBox Width="180" VerticalAlignment="Center"
+                                         Text="{Binding Voice.VoiceName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.AutomationId="VoiceSaveName" />
+                                <TextBlock Text="Gender" Style="{StaticResource FieldLabel}" Margin="12,0,6,0" />
+                                <ComboBox ItemsSource="{Binding Voice.VoiceGenderOptions}"
+                                          SelectedItem="{Binding Voice.VoiceGender, Mode=TwoWay}"
+                                          Width="110" VerticalAlignment="Center"
+                                          AutomationProperties.AutomationId="VoiceSaveGender" />
+                                <TextBlock Text="Accent" Style="{StaticResource FieldLabel}" Margin="12,0,6,0" />
+                                <ComboBox ItemsSource="{Binding Voice.VoiceAccentOptions}"
+                                          SelectedItem="{Binding Voice.VoiceAccent, Mode=TwoWay}"
+                                          Width="110" VerticalAlignment="Center"
+                                          AutomationProperties.AutomationId="VoiceSaveAccent" />
+                            </StackPanel>
+                            <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                <TextBlock Text="Note" Style="{StaticResource FieldLabel}" />
+                                <TextBox Width="300" VerticalAlignment="Center"
+                                         Text="{Binding Voice.VoiceNote, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                         AutomationProperties.AutomationId="VoiceSaveNote" />
+                                <Button Content="Save voice" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding Voice.SaveVoiceCommand}"
+                                        Margin="12,0,0,0"
+                                        AutomationProperties.AutomationId="VoiceSaveButton" />
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
                 </Grid>
             </Grid>
         </Grid>
