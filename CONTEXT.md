@@ -302,6 +302,10 @@ _Avoid_: Sample triage, clip queue
 A custom voice's preview: a uniform-random pool clip played as-is, never synthesized or cached.
 _Avoid_: Voice demo, sample playback
 
+**Voice export**:
+One file carrying a voice package between data roots: the pool, the transcripts, and the metadata together.
+_Avoid_: Voice backup, seed folder
+
 **Assignment mark**:
 The auto or yours mark a voice assignment carries, saying whether automatic casting chose that voice or the user did. It marks the voice, never the casting preference, which carries a source of its own.
 _Avoid_: Provenance mark
