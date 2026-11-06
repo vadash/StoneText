@@ -1,0 +1,173 @@
+using System.Security.Cryptography;
+using System.Text;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Voice;
+using Xunit;
+
+namespace StoneText.App.Tests.Voice;
+
+/// <summary>
+/// The custom voice area reader at its own seam: real area folders, hand-written voice.json
+/// bytes, valid packages as usable records, malformed ones as named unavailable records.
+/// </summary>
+public sealed class CustomVoiceCatalogTests
+{
+    private const string ProviderId = "edge";
+
+    [Fact]
+    public void Valid_package_normalizes_with_note_and_revision()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-valid");
+        const string json = """
+            {
+              "schema_version": 1,
+              "id": "my-voice",
+              "provider": "edge",
+              "name": "My Voice",
+              "gender": "female",
+              "accent": "us",
+              "note": "A warm narrator.",
+              "built_in": false,
+              "clips": []
+            }
+            """;
+        WritePackage(area, "my-voice", json);
+
+        CustomVoiceAreaResult result = CustomVoiceCatalog.Read(area, ProviderId);
+
+        VoiceCatalogRecord record = Assert.Single(result.Records);
+        Assert.Equal(new VoiceReference(ProviderId, "my-voice"), record.Reference);
+        Assert.False(record.BuiltIn);
+        Assert.Equal("My Voice", record.DisplayName);
+        Assert.Equal("A warm narrator.", record.Description);
+        Assert.Equal(VoiceGender.Female, record.Gender);
+        Assert.Equal(VoiceAccent.Us, record.Accent);
+        Assert.True(record.Available);
+        Assert.Null(record.ProblemReason);
+        string expected = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(json)));
+        Assert.Equal(expected, record.SourceRevision);
+        Assert.Equal(expected, result.Revision);
+    }
+
+    [Fact]
+    public void Missing_area_reads_empty()
+    {
+        string missing = Path.Combine(WorkPaths.NewCaseDirectory("custom-voice-missing"), "no-such-area");
+
+        CustomVoiceAreaResult result = CustomVoiceCatalog.Read(missing, ProviderId);
+
+        Assert.Empty(result.Records);
+        Assert.Equal("", result.Revision);
+    }
+
+    [Fact]
+    public void Empty_area_reads_empty()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-empty");
+
+        CustomVoiceAreaResult result = CustomVoiceCatalog.Read(area, ProviderId);
+
+        Assert.Empty(result.Records);
+        Assert.Equal("", result.Revision);
+    }
+
+    [Fact]
+    public void Malformed_package_reports_its_name_while_a_valid_sibling_still_converts()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-malformed");
+        WritePackage(area, "good-voice", ValidJson("good-voice", "Good Voice"));
+        Directory.CreateDirectory(Path.Combine(area, "broken-voice"));
+        File.WriteAllText(Path.Combine(area, "broken-voice", "voice.json"), "{ not json");
+
+        CustomVoiceAreaResult result = CustomVoiceCatalog.Read(area, ProviderId);
+
+        Assert.Equal(2, result.Records.Count);
+        VoiceCatalogRecord broken = Assert.Single(result.Records, record => record.Reference.VoiceId == "broken-voice");
+        Assert.False(broken.Available);
+        Assert.Contains("broken-voice", broken.ProblemReason, StringComparison.Ordinal);
+        VoiceCatalogRecord good = Assert.Single(result.Records, record => record.Reference.VoiceId == "good-voice");
+        Assert.True(good.Available);
+        Assert.Null(good.ProblemReason);
+    }
+
+    [Fact]
+    public void Package_folder_without_metadata_reports_its_name()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-no-metadata");
+        Directory.CreateDirectory(Path.Combine(area, "ghost-voice"));
+
+        CustomVoiceAreaResult result = CustomVoiceCatalog.Read(area, ProviderId);
+
+        VoiceCatalogRecord record = Assert.Single(result.Records);
+        Assert.False(record.Available);
+        Assert.Contains("ghost-voice", record.ProblemReason, StringComparison.Ordinal);
+        Assert.Equal("", record.SourceRevision);
+        Assert.Equal("", result.Revision);
+    }
+
+    [Fact]
+    public void Package_for_another_provider_reports_its_name()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-provider");
+        WritePackage(area, "foreign-voice", ValidJson("foreign-voice", "Foreign Voice", provider: "other"));
+
+        CustomVoiceAreaResult result = CustomVoiceCatalog.Read(area, ProviderId);
+
+        VoiceCatalogRecord record = Assert.Single(result.Records);
+        Assert.False(record.Available);
+        Assert.Contains("foreign-voice", record.ProblemReason, StringComparison.Ordinal);
+        Assert.DoesNotContain(result.Records, record => record.Available);
+    }
+
+    [Fact]
+    public void Area_revision_is_stable_and_empty_without_packages()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-revision");
+        WritePackage(area, "b-voice", ValidJson("b-voice", "B Voice"));
+        WritePackage(area, "a-voice", ValidJson("a-voice", "A Voice"));
+
+        CustomVoiceAreaResult first = CustomVoiceCatalog.Read(area, ProviderId);
+        CustomVoiceAreaResult second = CustomVoiceCatalog.Read(area, ProviderId);
+
+        Assert.NotEqual("", first.Revision);
+        Assert.Equal(first.Revision, second.Revision);
+    }
+
+    [Fact]
+    public void Unknown_gender_and_accent_stay_available_as_unknown()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-unknown-enums");
+        WritePackage(area, "strange-voice", ValidJson("strange-voice", "Strange Voice", gender: "nonbinary", accent: "en-au", note: ""));
+
+        CustomVoiceAreaResult result = CustomVoiceCatalog.Read(area, ProviderId);
+
+        VoiceCatalogRecord record = Assert.Single(result.Records);
+        Assert.True(record.Available);
+        Assert.Null(record.ProblemReason);
+        Assert.Equal(VoiceGender.Unknown, record.Gender);
+        Assert.Equal(VoiceAccent.Unknown, record.Accent);
+        Assert.Null(record.Description);
+    }
+
+    private static string ValidJson(string id, string name, string provider = ProviderId, string gender = "female", string accent = "us", string note = "A note.") =>
+        $$"""
+        {
+          "schema_version": 1,
+          "id": "{{id}}",
+          "provider": "{{provider}}",
+          "name": "{{name}}",
+          "gender": "{{gender}}",
+          "accent": "{{accent}}",
+          "note": "{{note}}",
+          "built_in": false,
+          "clips": []
+        }
+        """;
+
+    private static void WritePackage(string area, string folder, string json)
+    {
+        Directory.CreateDirectory(Path.Combine(area, folder));
+        File.WriteAllText(Path.Combine(area, folder, "voice.json"), json);
+    }
+}
