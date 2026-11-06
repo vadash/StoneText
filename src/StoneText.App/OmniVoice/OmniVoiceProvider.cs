@@ -18,7 +18,7 @@ namespace StoneText.App.OmniVoice;
 /// as a fallback voice because it runs locally, and every check that needs no worker comes first,
 /// so a rejection never depends on the worker's wording.
 /// </summary>
-internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
+internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDisposable
 {
     public const string ProviderId = "omnivoice";
 
@@ -143,17 +143,25 @@ internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
         OmniVoiceDesignRow? row = OmniVoiceCatalog.ReadRows(_options.CatalogFile)
             .FirstOrDefault(candidate => string.Equals(
                 candidate.VoiceId, request.Voice.VoiceId, StringComparison.Ordinal));
-        if (row is null)
-        {
-            throw new TtsFailedException(
-                $"The OmniVoice catalog at {_options.CatalogFile} does not name the voice "
-                + $"'{request.Voice.VoiceId}'.",
-                TtsFailureKind.WorkerReported, TtsFailureCategory.VoiceUnusable);
-        }
         string correlationId = Guid.NewGuid().ToString("D");
         string destination = request.DestinationPath;
-        string requestLine = OmniVoiceProtocol.SynthesizeRequest(
-            correlationId, row.VoiceId, request.Text, row.Design, destination);
+        string requestLine;
+        if (row is not null)
+        {
+            requestLine = OmniVoiceProtocol.SynthesizeRequest(
+                correlationId, row.VoiceId, request.Text, row.Design, destination);
+        }
+        else
+        {
+            if (!TryDrawReferenceClip(request.Voice, out string audioPath, out string transcript))
+            {
+                throw new TtsFailedException(
+                    $"The OmniVoice voice pool for '{request.Voice.VoiceId}' is unavailable: it has no readable reference clip.",
+                    TtsFailureKind.WorkerReported, TtsFailureCategory.VoiceUnusable);
+            }
+            requestLine = OmniVoiceProtocol.CustomSynthesizeRequest(
+                correlationId, request.Voice.VoiceId, request.Text, audioPath, transcript, destination);
+        }
 
         // Acquired before the try: a cancelled or disposed wait never owns a permit, so the
         // single release in EndRequest exactly matches a successful acquisition.
@@ -178,6 +186,26 @@ internal sealed class OmniVoiceProvider : ITtsProvider, IDisposable
         {
             EndRequest(worker);
         }
+    }
+
+    /// <summary>
+    /// Draws one uniform-random reference clip from the voice's own pool. The pool folder is the
+    /// voice id under the area root, read from disk on every draw so a save lands immediately.
+    /// </summary>
+    public bool TryDrawReferenceClip(VoiceReference voice, out string audioPath, out string transcript)
+    {
+        audioPath = "";
+        transcript = "";
+        if (!string.Equals(voice.Provider, ProviderId, StringComparison.Ordinal))
+            return false;
+        if (string.IsNullOrWhiteSpace(_options.CustomVoiceAreaRoot))
+            return false;
+        if (!new Voice.CustomVoicePool(_options.CustomVoiceAreaRoot).TryDraw(voice, out Voice.CustomVoiceReferenceClip? clip)
+            || clip is null)
+            return false;
+        audioPath = clip.AudioPath;
+        transcript = clip.Transcript;
+        return true;
     }
 
     /// <summary>

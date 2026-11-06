@@ -158,6 +158,8 @@ internal sealed record OmniVoiceFixtureLogEntry(
     int Pid,
     string? Text,
     string? Instruct,
+    string? RefAudio,
+    string? RefText,
     string? HfHome,
     string? HfHubOffline,
     string? TransformersOffline,

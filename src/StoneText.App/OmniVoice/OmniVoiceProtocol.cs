@@ -54,6 +54,24 @@ internal static class OmniVoiceProtocol
             dest = destinationPath,
         });
 
+    /// <summary>
+    /// One custom-voice synthesize request line. The reference clip is drawn from the voice's own
+    /// pool at draw time, so the request carries the absolute clip path and its exact transcript.
+    /// </summary>
+    public static string CustomSynthesizeRequest(
+        string correlationId, string voice, string text, string refAudio, string refText, string destinationPath) =>
+        JsonSerializer.Serialize(new
+        {
+            protocol = Version,
+            id = correlationId,
+            op = "synthesize",
+            voice,
+            text,
+            ref_audio = refAudio,
+            ref_text = refText,
+            dest = destinationPath,
+        });
+
     /// <summary>The parsed line, or null when the line is not a JSON object the worker protocol describes.</summary>
     public static OmniVoiceEvent? Parse(string line)
     {

@@ -193,19 +193,32 @@ def discard(path):
         pass
 
 
+def _is_nonempty(value):
+    return isinstance(value, str) and bool(value.strip())
+
+
 def invalid_request_field(request):
-    for field in ("id", "text", "instruct", "dest"):
+    for field in ("id", "text", "dest"):
         value = request.get(field)
-        if not isinstance(value, str) or not value.strip():
+        if not _is_nonempty(value):
             return "%s must not be empty" % field
+    has_instruct = _is_nonempty(request.get("instruct"))
+    has_ref = _is_nonempty(request.get("ref_audio")) and _is_nonempty(request.get("ref_text"))
+    if has_instruct == has_ref:
+        return "exactly one of instruct or ref_audio with ref_text must be present"
+    if has_ref and not os.path.isabs(request["ref_audio"]):
+        return "ref_audio must be an absolute path"
     if not os.path.isabs(request["dest"]):
         return "dest must be an absolute path"
     return None
 
 
-def render(state, text, instruct):
+def render(state, text, instruct=None, ref_audio=None, ref_text=None):
     """Generates the one chunk this worker serves and returns its int16 PCM bytes."""
-    audio = state.model.generate(text=text, instruct=instruct)
+    if instruct is not None:
+        audio = state.model.generate(text=text, instruct=instruct)
+    else:
+        audio = state.model.generate(text=text, ref_audio=ref_audio, ref_text=ref_text)
     samples = state.numpy.asarray(audio, dtype=state.numpy.float32).reshape(-1)
     samples = state.numpy.clip(samples, -1.0, 1.0)
     return (samples * 32767.0).astype(state.numpy.int16).tobytes()
@@ -243,7 +256,10 @@ def synthesize(protocol_stream, request):
         return
 
     try:
-        pcm = render(state, request["text"], request["instruct"])
+        if _is_nonempty(request.get("instruct")):
+            pcm = render(state, request["text"], instruct=request["instruct"])
+        else:
+            pcm = render(state, request["text"], ref_audio=request["ref_audio"], ref_text=request["ref_text"])
     except Exception as error:
         empty_cache()
         protocol_stream.send("error", correlation_id, category="synthesis", message=str(error))

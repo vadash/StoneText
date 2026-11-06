@@ -1,6 +1,7 @@
 using System.Text;
 using StoneText.App.OmniVoice;
 using StoneText.App.Speech;
+using StoneText.App.Tests.Conversion;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
@@ -159,19 +160,40 @@ public sealed class OmniVoiceCatalogMergeTests
     }
 
     [Fact]
-    public void A_custom_voice_id_rejects_synthesis_as_unusable()
+    public void A_custom_voice_with_clips_converts_with_a_drawn_reference_clip()
     {
-        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-merge-custom-reject");
-        string area = Path.Combine(WorkPaths.NewCaseDirectory("omnivoice-merge-reject"), "voices", "omnivoice");
+        OmniVoiceFixture fixture = OmniVoiceFixture.Stage("omnivoice-merge-custom-convert");
+        string area = Path.Combine(WorkPaths.NewCaseDirectory("omnivoice-merge-convert"), "voices", "omnivoice");
         WritePackage(area, "my-voice", ValidJson("my-voice", "My Voice"));
+        string directory = Path.Combine(area, "my-voice");
+        File.WriteAllBytes(
+            Path.Combine(directory, "clip-000000.wav"), ConversionTestSupport.WavFrames(2400));
+        File.WriteAllBytes(
+            Path.Combine(directory, "clip-000001.wav"), ConversionTestSupport.WavFrames(2400));
+        File.WriteAllText(
+            Path.Combine(directory, "voice.json"),
+            OmniVoiceCustomSynthesisTests.PoolPackageJson("my-voice", [
+                ("clip-000000.wav", "The first pool clip."),
+                ("clip-000001.wav", "The second pool clip."),
+            ]),
+            new UTF8Encoding(false));
         using var provider = new OmniVoiceProvider(Options(fixture, area));
 
-        TtsFailedException failure = Assert.Throws<TtsFailedException>(() => provider.Synthesize(
+        TtsSynthesisResult result = provider.Synthesize(
             new TtsSynthesisRequest(new VoiceReference("omnivoice", "my-voice"), "Hello.", fixture.Destination("custom")),
             TtsSynthesisSettings.Default,
-            CancellationToken.None));
-        Assert.Equal(TtsFailureCategory.VoiceUnusable, failure.Category);
-        Assert.Contains("my-voice", failure.Message, StringComparison.Ordinal);
+            CancellationToken.None);
+
+        Assert.Equal(0.1, result.DurationSeconds, 9);
+        OmniVoiceFixtureLogEntry request = Assert.Single(
+            fixture.LogEntries(), entry => entry.Event == "request");
+        Assert.NotNull(request.RefAudio);
+        Assert.Equal(
+            Path.Combine(directory, Path.GetFileName(request.RefAudio)),
+            request.RefAudio,
+            StringComparer.Ordinal);
+        Assert.Contains("pool clip.", request.RefText, StringComparison.Ordinal);
+        Assert.Null(request.Instruct);
     }
 
     [Fact]
