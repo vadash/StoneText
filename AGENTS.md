@@ -18,7 +18,7 @@ Every run finishes inside 20 minutes, and the aim is 5 to 10. `build/Invoke-Fetc
 
 Start every test, build, and smoke run from a background or hidden console, so nothing steals focus from the user's active window. UI work runs on a separate Windows desktop or as a never-activating background process; only a step that genuinely needs the interactive desktop's render pipeline or OS file picker may show a window there, launched background and never activated, and the run fails if any smoke process ends up owning the user's foreground window.
 
-Every run finishes inside the build deadlines above. Keep only the most important end-to-end proofs in routine loops. A live-service scenario (Edge catalog, Edge synthesis, BookNLP big-model analysis) is once-and-done: it is not re-run unless the code it exercises changed.
+Keep only the most important end-to-end proofs in routine loops. A live-service scenario (Edge catalog, Edge synthesis, BookNLP big-model analysis) is once-and-done: it is not re-run unless the code it exercises changed.
 
 ## Verification lanes
 

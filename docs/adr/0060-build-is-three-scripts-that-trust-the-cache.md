@@ -4,7 +4,7 @@ Re-verifying every pinned byte by SHA-256 and proving every release by a manifes
 
 ## Status
 
-Accepted. Supersedes ADR-0015, ADR-0024, ADR-0056, ADR-0057, ADR-0058, and ADR-0059; those six files were deleted by this decision, which restates them in full. It also supersedes the hash-verification half of [ADR-0012](0012-runtime-components-are-built-here-and-pinned-by-hash.md).
+Accepted. Supersedes ADR-0015, ADR-0024, ADR-0056, ADR-0057, ADR-0058, and ADR-0059; those six files were deleted by this decision, which restates them in full. It also supersedes the hash-verification half of [ADR-0012](0012-runtime-components-are-built-here-and-pinned-by-url.md).
 
 ## Consequences
 

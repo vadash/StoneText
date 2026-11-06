@@ -2,4 +2,4 @@
 
 StoneText proves a rule in exactly one of three layers: a seam test, which owns logic, state transitions, and invariants over real files; a smoke scenario, which owns only what a seam cannot see — the real WPF surface, UIA reachability, the real process tree, and a real bundled binary; or a verdict, a pure function over recorded evidence that never restates a seam rule. A second proof of the same rule is deleted rather than trusted as extra safety, and so is a proof you cannot tie to a plausible consumer-visible bug it alone catches; a smoke criterion that repeats a seam assertion is a defect in the smoke.
 
-The contract budgets verification lines at or below the product's line count, and the deletion test is what holds that budget. The ratio is a review guide, never a gate, because a gate on a ratio buys tests written to pass the gate. Proof of byte identity lives at the finalization seam, where both metadata copies are written and compared.
+Proof of byte identity lives at the finalization seam, where both metadata copies are written and compared.

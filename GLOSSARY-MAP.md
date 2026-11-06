@@ -3,7 +3,7 @@
 ## Contexts
 
 - [Product](CONTEXT.md): the audiobook domain: books, casts, conversions, and exports.
-- [Build and release](GLOSSARY.md): the build cache, scratch root, worker bundle, release folder, and portable bundle.
+- [Build and release](GLOSSARY.md): the build cache, fetch units, the worker bundle, and the portable bundle.
 
 ## Relationships
 
