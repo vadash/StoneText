@@ -18,6 +18,8 @@ public sealed class PreviewCustomReferenceTests
 {
     private static readonly VoiceReference Custom = new("custom", "my-voice");
 
+    private static readonly VoiceReference Designed = new("custom", "designed-voice");
+
     private const string PackageRevision = "pkg-1";
 
     [Fact]
@@ -113,6 +115,64 @@ public sealed class PreviewCustomReferenceTests
     }
 
     [Fact]
+    public async Task A_designed_voice_on_a_pool_provider_still_synthesizes_into_the_cache()
+    {
+        string dataRoot = DataRoot("designed-preview-synth");
+        string clip = ClipFile(dataRoot);
+        var provider = new DesignedPoolProvider(clip);
+        var player = new ScriptedPreviewPlayer();
+        PreviewAudition audition = Audition(dataRoot, provider, player);
+
+        await audition.PlayAsync(Designed);
+
+        string entry = EntryPath(dataRoot, provider, Designed);
+        Assert.Equal(1, provider.SynthesizeCalls);
+        Assert.Equal([entry], player.OpenedPaths);
+        Assert.True(File.Exists(entry));
+        Assert.Equal(Designed, audition.Playing);
+        Assert.Null(audition.Preparing);
+    }
+
+    [Fact]
+    public async Task Warmup_records_a_designed_row_on_a_pool_provider()
+    {
+        string dataRoot = DataRoot("designed-warmup-record");
+        var provider = new DesignedPoolProvider(Path.Combine(dataRoot, "clip.wav"));
+        TtsProviderRegistry providers = new(provider);
+        var warmup = new PreviewWarmup(
+            new PreviewStore(new PreviewCache(dataRoot), providers, CastingViewModel.PreviewSentence),
+            providers,
+            new PreviewWorkPriority(),
+            () => false,
+            _ => Task.CompletedTask,
+            action => action());
+
+        warmup.Start(
+            new TtsCatalogResult(
+                [new VoiceCatalogRecord(
+                    Designed,
+                    BuiltIn: true,
+                    Designed.VoiceId,
+                    Description: null,
+                    VoiceGender.Unknown,
+                    VoiceAccent.Us,
+                    SourceRevision: "fixture-catalog-1",
+                    Available: true,
+                    ProblemReason: null)],
+                "fixture-catalog-1",
+                DateTimeOffset.UnixEpoch),
+            ["custom"],
+            new Dictionary<string, string>(StringComparer.Ordinal) { ["custom"] = PackageRevision },
+            new AccentSelection(Us: true, Uk: true, Other: false),
+            []);
+        await warmup.WaitForIdleAsync();
+
+        Assert.True(warmup.Total > 0);
+        Assert.Equal(1, provider.SynthesizeCalls);
+        Assert.True(File.Exists(EntryPath(dataRoot, provider, Designed)));
+    }
+
+    [Fact]
     public async Task Warmup_skips_custom_rows_without_synthesizing()
     {
         string dataRoot = DataRoot("custom-warmup-skip");
@@ -167,7 +227,7 @@ public sealed class PreviewCustomReferenceTests
 
     private static PreviewAudition Audition(
         string dataRoot,
-        PoolProvider provider,
+        ITtsProvider provider,
         ScriptedPreviewPlayer player,
         Func<BookLock?>? bookLock = null,
         Action<string>? failed = null,
@@ -187,6 +247,14 @@ public sealed class PreviewCustomReferenceTests
         if (synthesisFailed is not null)
             audition.SynthesisFailed += synthesisFailed;
         return audition;
+    }
+
+    private static string EntryPath(string dataRoot, ITtsProvider provider, VoiceReference voice)
+    {
+        var cache = new PreviewCache(dataRoot);
+        var store = new PreviewStore(cache, new TtsProviderRegistry(provider), CastingViewModel.PreviewSentence);
+        PreviewVoice described = store.Describe(voice, PackageRevision);
+        return cache.EntryPath(described.Key, described.Container);
     }
 
     /// <summary>
@@ -209,12 +277,43 @@ public sealed class PreviewCustomReferenceTests
             throw new InvalidOperationException("A custom preview never synthesizes.");
         }
 
+        public bool IsCustomVoice(VoiceReference voice) => voice == Custom;
+
         public bool TryDrawReferenceClip(VoiceReference voice, out string audioPath, out string transcript)
         {
             (bool ok, string path) = draw(voice);
             audioPath = ok ? path : "";
             transcript = "";
             return ok;
+        }
+    }
+
+    private sealed class DesignedPoolProvider(string clip) : ITtsProvider, ICustomVoicePool
+    {
+        public int SynthesizeCalls;
+
+        public TtsProviderDescription Describe() => ScriptedProviderDescriptions.Local("custom");
+
+        public TtsCatalogResult Catalog(CancellationToken cancellation) =>
+            new([], "fixture-catalog", DateTimeOffset.UnixEpoch);
+
+        public TtsSynthesisResult Synthesize(
+            TtsSynthesisRequest request, TtsSynthesisSettings settings, CancellationToken cancellation)
+        {
+            Interlocked.Increment(ref SynthesizeCalls);
+            Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+            File.WriteAllBytes(request.DestinationPath, [1, 2, 3, 4]);
+            return new TtsSynthesisResult(
+                request.Voice, request.DestinationPath, ScriptedProviderDescriptions.Local("custom").NativeFormat, 0.1);
+        }
+
+        public bool IsCustomVoice(VoiceReference voice) => voice == Custom;
+
+        public bool TryDrawReferenceClip(VoiceReference voice, out string audioPath, out string transcript)
+        {
+            audioPath = clip;
+            transcript = "";
+            return true;
         }
     }
 }

@@ -189,6 +189,23 @@ internal sealed class OmniVoiceProvider : ITtsProvider, ICustomVoicePool, IDispo
     }
 
     /// <summary>
+    /// True when the custom voice area holds a folder for the voice id, even when the pool inside is unreadable.
+    /// </summary>
+    public bool IsCustomVoice(VoiceReference voice)
+    {
+        if (string.IsNullOrWhiteSpace(_options.CustomVoiceAreaRoot))
+            return false;
+        try
+        {
+            return Directory.Exists(Path.Combine(_options.CustomVoiceAreaRoot, voice.VoiceId));
+        }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
     /// Draws one uniform-random reference clip from the voice's own pool. The pool folder is the
     /// voice id under the area root, read from disk on every draw so a save lands immediately.
     /// </summary>

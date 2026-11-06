@@ -107,7 +107,7 @@ internal sealed class PreviewAudition
     {
         if (_providers.Description(voice.Provider) is not { Available: true })
             return;
-        if (_providers.Resolve(voice.Provider) is ICustomVoicePool pool)
+        if (_providers.Resolve(voice.Provider) is ICustomVoicePool pool && pool.IsCustomVoice(voice))
         {
             PlayReferenceClip(voice, pool);
             return;
