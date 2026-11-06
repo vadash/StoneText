@@ -221,13 +221,13 @@ function Assert-FfmpegToolsRun {
     if (([string]$encoders.StdOut) -notmatch ('(?m)^\s*A\S*\s+' + [regex]::Escape([string]$Pin.required_encoder) + '\s')) {
         throw "Staged ffmpeg does not provide the pinned '$($Pin.required_encoder)' encoder."
     }
-    $filters = Invoke-TreeProcess -FilePath (Join-Path $BinDir 'ffmpeg.exe') -ArgumentList @('-hide_banner', '-filters') `
+    $filterResult = Invoke-TreeProcess -FilePath (Join-Path $BinDir 'ffmpeg.exe') -ArgumentList @('-hide_banner', '-filters') `
         -WorkingDirectory $BinDir -DeadlineSeconds 120 -StdoutFile $filterOut -StderrFile $filterErr
-    if ($filters.ExitCode -ne 0) {
-        throw "ffmpeg -filters failed with exit $($filters.ExitCode): $($filters.StdErr)"
+    if ($filterResult.ExitCode -ne 0) {
+        throw "ffmpeg -filters failed with exit $($filterResult.ExitCode): $($filterResult.StdErr)"
     }
     foreach ($name in @($Filters)) {
-        if (([string]$filters.StdOut) -notmatch ('(?m)^\s*\S+\s+' + [regex]::Escape([string]$name) + '\s')) {
+        if (([string]$filterResult.StdOut) -notmatch ('(?m)^\s*\S+\s+' + [regex]::Escape([string]$name) + '\s')) {
             throw "Staged ffmpeg does not provide the '$name' filter the voice pool match needs."
         }
     }
