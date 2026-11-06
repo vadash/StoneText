@@ -217,6 +217,9 @@ internal static class VoiceFileExchange
             || clips.GetArrayLength() == 0)
             throw new VoicePackageSaveException(
                 $"{importPath}: the voice package has no pool clips, so nothing was imported.");
+        string stagingPrefix =
+            staging.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+            + Path.DirectorySeparatorChar;
         foreach (JsonElement clip in clips.EnumerateArray())
         {
             if (clip.ValueKind != JsonValueKind.Object
@@ -224,16 +227,27 @@ internal static class VoiceFileExchange
                 || !IsNonEmptyString(clip, "transcript", out _))
                 throw new VoicePackageSaveException(
                     $"{importPath}: the voice package has a clip entry without its audio file or transcript, so nothing was imported.");
-            if (file is null)
+            if (file is null || !IsSafeFolderName(file))
                 throw new VoicePackageSaveException(
-                    $"{importPath}: the voice package has a clip entry without its audio file or transcript, so nothing was imported.");
-            if (!File.Exists(Path.Combine(staging, file)))
+                    $"{importPath}: the voice package names an unsafe clip file '{file}', so nothing was imported.");
+            string audioFull = Path.GetFullPath(Path.Combine(staging, file));
+            if (!audioFull.StartsWith(stagingPrefix, StringComparison.OrdinalIgnoreCase))
+                throw new VoicePackageSaveException(
+                    $"{importPath}: the voice package names an unsafe clip file '{file}', so nothing was imported.");
+            if (!File.Exists(audioFull))
                 throw new VoicePackageSaveException(
                     $"{importPath}: the voice package is missing pool audio '{file}', so nothing was imported.");
             string? sidecar = Path.ChangeExtension(file, ".txt");
-            if (string.IsNullOrWhiteSpace(sidecar) || !File.Exists(Path.Combine(staging, sidecar)))
+            if (string.IsNullOrWhiteSpace(sidecar) || !IsSafeFolderName(sidecar))
                 throw new VoicePackageSaveException(
-                    $"{importPath}: the voice package is missing the transcript '{sidecar ?? file}', so nothing was imported.");
+                    $"{importPath}: the voice package names an unsafe clip file '{sidecar ?? file}', so nothing was imported.");
+            string sidecarFull = Path.GetFullPath(Path.Combine(staging, sidecar));
+            if (!sidecarFull.StartsWith(stagingPrefix, StringComparison.OrdinalIgnoreCase))
+                throw new VoicePackageSaveException(
+                    $"{importPath}: the voice package names an unsafe clip file '{sidecar}', so nothing was imported.");
+            if (!File.Exists(sidecarFull))
+                throw new VoicePackageSaveException(
+                    $"{importPath}: the voice package is missing the transcript '{sidecar}', so nothing was imported.");
         }
         return id;
     }

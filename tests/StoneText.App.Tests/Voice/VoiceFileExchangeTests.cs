@@ -185,6 +185,49 @@ public sealed class VoiceFileExchangeTests
         Assert.Contains("clip-000", failure.Message, StringComparison.Ordinal);
         Assert.Empty(Directory.GetDirectories(area));
     }
+    [Fact]
+    public void Import_with_traversal_clip_names_the_path_and_creates_nothing()
+    {
+        string work = WorkPaths.NewCaseDirectory("voice-exchange-traversal-clip");
+        string parent = Path.Combine(work, "voices");
+        string area = Path.Combine(parent, Provider);
+        Directory.CreateDirectory(area);
+        File.WriteAllBytes(Path.Combine(parent, "escape-clip.wav"), FirstClipAudio);
+        File.WriteAllText(Path.Combine(parent, "escape-clip.txt"), "escaped transcript.");
+        string importPath = Path.Combine(work, "evil" + VoiceFileExchange.FileExtension);
+        WriteZip(importPath, new Dictionary<string, byte[]>
+        {
+            ["voice.json"] = System.Text.Encoding.UTF8.GetBytes(PackageJsonWithClipFile("../../escape-clip.wav")),
+        });
+
+        VoicePackageSaveException failure = ImportFails(importPath, area);
+
+        Assert.Contains("escape-clip", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetDirectories(area));
+        Assert.False(Directory.Exists(Path.Combine(area, "my-voice")));
+    }
+
+    [Fact]
+    public void Import_with_absolute_clip_names_the_path_and_creates_nothing()
+    {
+        string work = WorkPaths.NewCaseDirectory("voice-exchange-absolute-clip");
+        string area = Area(work);
+        Directory.CreateDirectory(area);
+        string outsideAudio = Path.Combine(work, "outside-abs.wav");
+        File.WriteAllBytes(outsideAudio, FirstClipAudio);
+        File.WriteAllText(Path.ChangeExtension(outsideAudio, ".txt"), "outside transcript.");
+        string importPath = Path.Combine(work, "evil" + VoiceFileExchange.FileExtension);
+        WriteZip(importPath, new Dictionary<string, byte[]>
+        {
+            ["voice.json"] = System.Text.Encoding.UTF8.GetBytes(PackageJsonWithClipFile(outsideAudio)),
+        });
+
+        VoicePackageSaveException failure = ImportFails(importPath, area);
+
+        Assert.Contains("outside-abs", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetDirectories(area));
+        Assert.False(Directory.Exists(Path.Combine(area, "my-voice")));
+    }
 
     [Fact]
     public void Failed_import_leaves_sibling_packages_untouched()
@@ -239,6 +282,19 @@ public sealed class VoiceFileExchangeTests
           "clips": [
             {"index": 0, "start": 0.0, "duration": 6.0, "transcript": "hello world, this is the golden clip.", "golden": true, "file": "clip-000000.wav"},
             {"index": 1, "start": 6.0, "duration": 6.2, "transcript": "the second clip carries on here.", "golden": false, "file": "clip-000001.wav"}
+          ]
+        }
+        """;
+
+    private static string PackageJsonWithClipFile(string file) =>
+        $$"""
+        {
+          "schema_version": 1,
+          "id": "my-voice",
+          "provider": "{{Provider}}",
+          "name": "My Voice",
+          "clips": [
+            {"index": 0, "start": 0.0, "duration": 6.0, "transcript": "hello world.", "golden": true, "file": "{{System.Text.Json.JsonEncodedText.Encode(file)}}"}
           ]
         }
         """;
