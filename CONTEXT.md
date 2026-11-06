@@ -333,3 +333,31 @@ _Avoid_: Imported voice, inherited voice, series voice
 **Carry-over stakes**:
 The dialogue-passage counts of one carried character added across the two books. It orders the Carry-over screen, so the voices whose loss would cost the most audio are reviewed first; it never ranks a role in automatic casting.
 _Avoid_: Score, confidence, weight
+
+**Chunk seam**:
+The boundary between two adjacent synthesis chunks of one chapter part.
+_Avoid_: Chunk boundary, join, merge point
+
+**Sentence seam**:
+A chunk seam where the source text ends a sentence.
+_Avoid_: Sentence break
+
+**Paragraph seam**:
+A chunk seam where the source text ends a paragraph.
+_Avoid_: Block seam, line break
+
+**Unclassified seam**:
+A chunk seam that ends neither a sentence nor a paragraph.
+_Avoid_: Mid-sentence seam
+
+**Chunk gap**:
+The silence the export adds at a chunk seam: the sentence gap at a sentence seam, the paragraph gap at a paragraph seam, and none at an unclassified seam.
+_Avoid_: Delay, pause, padding
+
+**Sentence gap**:
+The configured silence a sentence seam adds.
+_Avoid_: Sentence delay, sentence pause
+
+**Paragraph gap**:
+The configured silence a paragraph seam adds.
+_Avoid_: Paragraph delay, paragraph pause
