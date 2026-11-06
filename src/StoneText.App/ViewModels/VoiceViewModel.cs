@@ -390,6 +390,16 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         FailureRecorded?.Invoke(message);
     }
 
+    /// <summary>
+    /// Reports a completed voice file move on the stage line, clearing any failure line.
+    /// Success records no failure, so the bottom line keeps the last real failure.
+    /// </summary>
+    internal void ReportStage(string message)
+    {
+        VoiceFailureText = "";
+        VoiceStageText = message;
+    }
+
     internal void CancelTranscription() => _disposal.Cancel();
 
     private void ToggleKeep(int index)

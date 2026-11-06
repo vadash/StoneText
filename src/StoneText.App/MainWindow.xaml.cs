@@ -60,6 +60,8 @@ public partial class MainWindow : Window
         _model.PickEpubPath = PickEpubPath;
         _model.PickCarryOverPath = PickCarryOverPath;
         _model.PickVoiceAudioPath = PickVoiceAudioPath;
+        _model.PickVoiceExportPath = PickVoiceExportPath;
+        _model.PickVoiceImportPath = PickVoiceImportPath;
         _model.Settings.PickConfigImportPath = PickConfigImportPath;
         _model.Settings.PickConfigExportPath = PickConfigExportPath;
         _model.Casting.PropertyChanged += OnCastingPropertyChanged;
@@ -385,6 +387,33 @@ public partial class MainWindow : Window
         {
             Title = "Choose chapter audio",
             Filter = VoiceViewModel.AudioFileFilter,
+            InitialDirectory = Environment.CurrentDirectory,
+        };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    private string? PickVoiceImportPath()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Import voice",
+            Filter = StoneText.App.Voice.VoiceFileExchange.FileFilter,
+            InitialDirectory = Environment.CurrentDirectory,
+        };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    private string? PickVoiceExportPath()
+    {
+        // The default name follows the voice being exported, falling back to the
+        // extension-bearing placeholder when nothing names it yet.
+        string name = _model.Voice.VoiceName.Trim();
+        var dialog = new SaveFileDialog
+        {
+            Title = "Export voice",
+            FileName = name.Length > 0 ? name + StoneText.App.Voice.VoiceFileExchange.FileExtension : "voice" + StoneText.App.Voice.VoiceFileExchange.FileExtension,
+            DefaultExt = StoneText.App.Voice.VoiceFileExchange.FileExtension,
+            Filter = StoneText.App.Voice.VoiceFileExchange.FileFilter,
             InitialDirectory = Environment.CurrentDirectory,
         };
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;

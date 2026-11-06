@@ -81,6 +81,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Settings.FailureRecorded += message => NoteFailure(AppScreen.Settings, message);
         Casting.PropertyChanged += OnCastingPropertyChanged;
         VoiceAudioCommand = new RelayCommand(() => RequestVoiceAudio(), () => PickVoiceAudioPath is not null);
+        VoiceExportCommand = new RelayCommand(() => ExportVoice(), () => _lastSavedVoicePackage is not null && PickVoiceExportPath is not null);
+        VoiceImportCommand = new RelayCommand(() => ImportVoice(), () => PickVoiceImportPath is not null);
         ShowBookCommand = new RelayCommand(() => ShowScreen(AppScreen.Book));
         ShowReviewCommand = new RelayCommand(() => ShowScreen(AppScreen.Review));
         ShowCarryOverCommand = new RelayCommand(
