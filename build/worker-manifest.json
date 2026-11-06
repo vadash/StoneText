@@ -752,7 +752,7 @@
     "spacy": "models/spacy/en_core_web_sm",
     "edge": "runtime/edge (embeddable CPython, vendored edge-tts) + workers/edge",
     "omnivoice": "runtime/omnivoice (embeddable CPython, vendored CUDA torch) + workers/omnivoice",
-    "stt": "runtime/stt (embeddable CPython, vendored faster-whisper CPU) + workers/stt"
+    "stt": "runtime/stt (embeddable CPython, vendored faster-whisper, CUDA-first) + workers/stt"
   },
   "omnivoice": {
     "provider": "omnivoice",
@@ -1428,8 +1428,10 @@
     "engine": "ctranslate2",
     "defaultModel": "distil-small.en",
     "fallbackModel": "tiny",
-    "device": "cpu",
-    "computeType": "int8",
+    "device": "cuda",
+    "computeType": "float16",
+    "fallbackDevice": "cpu",
+    "fallbackCompute": "int8",
     "modelRevision": "ef77d90526ccd62cde3808ee70626a01e5cf83e4",
     "fallbackRevision": "d90ca5fe260221311c53c58e660288d3deb8d356",
     "launchArguments": "-B -I -X utf8 worker.py",
@@ -2768,6 +2770,24 @@
       "bytes": 49776,
       "sha256": "6a99bc0128e0c7d6cbbf615fcc26909565e17d4ca3451b97f8987f9c6acbc6c8",
       "what": "stt native DLL vcruntime140_1.dll"
+    },
+    {
+      "path": "runtime/stt/cublas64_12.dll",
+      "bytes": 113716224,
+      "sha256": "9513540e4ec4c51ee9e7304138c2cc255c29a8c181f9e80c38efa25738becd99",
+      "what": "stt native DLL cublas64_12.dll"
+    },
+    {
+      "path": "runtime/stt/cublasLt64_12.dll",
+      "bytes": 674667520,
+      "sha256": "b199d1ff892a81b7fd3d57ba1781549609b41500b36008fef326038393ad46c7",
+      "what": "stt native DLL cublasLt64_12.dll"
+    },
+    {
+      "path": "runtime/stt/cudart64_12.dll",
+      "bytes": 573952,
+      "sha256": "c2c9a9c22a9bcba90e261825968836787b331038047a26770cffb7a583c28344",
+      "what": "stt native DLL cudart64_12.dll"
     },
     {
       "path": "runtime/stt/packages/anyio-4.15.1.dist-info/RECORD",

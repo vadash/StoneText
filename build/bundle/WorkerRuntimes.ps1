@@ -272,11 +272,16 @@ function Get-WorkerRuntimeSpecs {
             }
         }
 
-        # CPU-only speech-to-text: faster-whisper on ctranslate2 with int8 compute, so it never
-        # touches the CUDA synthesis context. The whole package closure is pinned in
+        # CUDA-first speech-to-text: faster-whisper on ctranslate2 with float16 on the visible
+        # device and int8 on CPU as the fallback. The package closure is pinned in
         # build/pip-stt-requirements.txt and installed --no-index from the download cache. It
         # ships upstream bytes, so it declares no Patch; the self-check resolves both model
         # snapshots offline through HF_HOME beside the bundle's models directory.
+        #
+        # CTranslate2 loads cuBLAS lazily, so its own wheel cannot start a CUDA run on Windows
+        # without the runtime DLLs beside it. They are hard-linked from the omnivoice runtime's
+        # pinned torch wheel: same bytes, no second download, and no version drift between the
+        # two CUDA consumers.
         @{
             Name                         = 'stt'
             VendorDir                    = '{{CacheVendor}}/stt'
@@ -303,6 +308,11 @@ function Get-WorkerRuntimeSpecs {
                 ExcludeDirs     = @('__pycache__')
                 RemoveAfterCopy = @()
             }
+            CudaDlls                     = @{
+                SourceDir   = '{{CacheVendor}}/omnivoice/torch/lib'
+                Destination = '.'
+                Names       = @('cublas64_12.dll', 'cublasLt64_12.dll', 'cudart64_12.dll')
+            }
             Compile                      = @{
                 Files           = @('{{Workers}}/worker.py', '{{Workers}}/protocol.py')
                 DeadlineSeconds = 300
@@ -321,7 +331,8 @@ function Get-WorkerRuntimeSpecs {
                     EchoOutput      = $true
                 }
             )
-            NativeDlls                   = @('vcruntime140.dll', 'vcruntime140_1.dll')
+            NativeDlls                   = @('vcruntime140.dll', 'vcruntime140_1.dll',
+                'cublas64_12.dll', 'cublasLt64_12.dll', 'cudart64_12.dll')
             OptionalNativeDll            = 'msvcp140.dll'
             MissingNativeDllErrorMessage = 'stt embeddable runtime is missing'
             SelfContainmentProof         = $false
@@ -334,8 +345,10 @@ function Get-WorkerRuntimeSpecs {
                     engine           = 'ctranslate2'
                     defaultModel     = 'distil-small.en'
                     fallbackModel    = 'tiny'
-                    device           = 'cpu'
-                    computeType      = 'int8'
+                    device           = 'cuda'
+                    computeType      = 'float16'
+                    fallbackDevice   = 'cpu'
+                    fallbackCompute  = 'int8'
                     modelRevision    = 'ef77d90526ccd62cde3808ee70626a01e5cf83e4'
                     fallbackRevision = 'd90ca5fe260221311c53c58e660288d3deb8d356'
                     launchArguments  = '-B -I -X utf8 worker.py'

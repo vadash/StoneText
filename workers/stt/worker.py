@@ -4,8 +4,9 @@ Serves one op, ``transcribe``, over the shared JSON-lines protocol v1: one reque
 one chapter audio file, and the worker answers one ``done`` event carrying ordered words
 {text, start, end} with punctuation, or one ``error`` event with a named category.
 
-CPU-side by construction: the engine loads with device cpu and int8 compute, so the CUDA
-synthesis worker keeps its GPU context while this worker runs. No CUDA path is imported.
+CUDA first: the engine loads on the visible CUDA device with float16 compute, so a chapter
+transcribes at GPU speed. A machine with no usable device, or a CUDA build that cannot load,
+falls back to CPU int8, so the helper still works. The two paths share one pinned snapshot.
 Heavy engine imports happen after the ``started`` handshake, so the handshake stays timely.
 Machines without the engine or weights still behave: they answer a named error event.
 """
@@ -22,10 +23,17 @@ from protocol import ProtocolError, ProtocolStream, parse_request, redirect_stdo
 # The one op this worker serves.
 OPS = ("transcribe",)
 
-# The default engine and the zero-VRAM fallback, both CPU-only; their weights ship as pinned
-# snapshots in the bundle's models/huggingface cache.
+# The default engine and the smaller fallback; their weights ship as pinned snapshots in the
+# bundle's models/huggingface cache and both devices load the same files.
 DEFAULT_MODEL = "distil-small.en"
 FALLBACK_MODEL = "tiny"
+
+# The device policy: CUDA float16 is the intended path, and CPU int8 is the fallback for a
+# machine without a usable device or a CUDA runtime that cannot load.
+CUDA_DEVICE = "cuda"
+CUDA_COMPUTE_TYPE = "float16"
+CPU_DEVICE = "cpu"
+CPU_COMPUTE_TYPE = "int8"
 
 FIXTURE_NAME = "fixture.wav"
 
@@ -76,19 +84,52 @@ def read_audio_duration(path):
         ) from None
 
 
-def load_engine(model_name):
-    """Imports faster-whisper lazily and builds a CPU-only model, or raises a named failure."""
+def available_cuda_devices():
+    """Returns the visible CUDA device count; an absent or broken runtime is zero."""
+    try:
+        import ctranslate2
+
+        return int(ctranslate2.get_cuda_device_count())
+    except Exception:
+        return 0
+
+
+def faster_whisper_class():
+    """Imports faster-whisper lazily, or raises the named engine failure."""
     try:
         from faster_whisper import WhisperModel
     except ImportError as error:
         raise TranscriptionFailure(
             "engine_unavailable", "faster-whisper is not installed: %s" % error
         ) from None
+    return WhisperModel
+
+
+def load_cpu_engine(model_name):
+    """Builds the CPU int8 engine, or raises the named engine failure."""
     try:
-        # CPU-only with int8 compute: this worker never touches the CUDA synthesis context.
-        return WhisperModel(model_name, device="cpu", compute_type="int8")
+        return faster_whisper_class()(model_name, device=CPU_DEVICE, compute_type=CPU_COMPUTE_TYPE)
+    except TranscriptionFailure:
+        raise
     except Exception as error:
         raise TranscriptionFailure("engine_unavailable", "cannot load model %s: %s" % (model_name, error)) from None
+
+
+def load_engine(model_name):
+    """Builds the engine this machine runs and returns (model, device).
+
+    CUDA float16 is the intended path. A CUDA build that cannot load degrades to CPU int8 with
+    one stderr line, so a missing runtime library leaves the helper working instead of failing.
+    """
+    if available_cuda_devices() > 0:
+        try:
+            model = faster_whisper_class()(model_name, device=CUDA_DEVICE, compute_type=CUDA_COMPUTE_TYPE)
+            return model, CUDA_DEVICE
+        except TranscriptionFailure:
+            raise
+        except Exception as error:
+            print("stt: CUDA engine unavailable, falling back to CPU: %s" % error, file=sys.stderr)
+    return load_cpu_engine(model_name), CPU_DEVICE
 
 
 def order_words(raw_words):
@@ -110,20 +151,40 @@ def order_words(raw_words):
     return words
 
 
+def transcribe_on(model, path):
+    """Runs one engine over the file and returns its raw word objects."""
+    segments, _info = model.transcribe(path, word_timestamps=True)
+    raw_words = []
+    for segment in segments:
+        raw_words.extend(getattr(segment, "words", None) or [])
+    return raw_words
+
+
 def transcribe_file(model_name, path):
-    """Transcribes one chapter file through a CPU-only engine into ordered word dicts."""
+    """Transcribes one chapter file and returns (ordered word dicts, device that ran it).
+
+    A CUDA run that fails after the model loaded is retried once on CPU: a broken runtime
+    library or an exhausted card must not lose the chapter, and the retry is the only silent
+    degradation. A second failure is the real one.
+    """
     read_audio_duration(path)
-    model = load_engine(model_name)
+    model, device = load_engine(model_name)
     try:
-        segments, _info = model.transcribe(path, word_timestamps=True)
-        raw_words = []
-        for segment in segments:
-            raw_words.extend(getattr(segment, "words", None) or [])
+        raw_words = transcribe_on(model, path)
     except TranscriptionFailure:
         raise
     except Exception as error:
-        raise TranscriptionFailure("transcription_failed", str(error)) from None
-    return order_words(raw_words)
+        if device == CPU_DEVICE:
+            raise TranscriptionFailure("transcription_failed", str(error)) from None
+        print("stt: CUDA transcription failed, retrying on CPU: %s" % error, file=sys.stderr)
+        model, device = load_cpu_engine(model_name), CPU_DEVICE
+        try:
+            raw_words = transcribe_on(model, path)
+        except Exception as cpu_error:
+            raise TranscriptionFailure(
+                "transcription_failed", "%s (CPU fallback: %s)" % (error, cpu_error)
+            ) from None
+    return order_words(raw_words), device
 
 
 def transcribe_request(protocol_stream, request):
@@ -137,7 +198,7 @@ def transcribe_request(protocol_stream, request):
         return
     for model_name in (DEFAULT_MODEL, FALLBACK_MODEL):
         try:
-            words = transcribe_file(model_name, audio)
+            words, device = transcribe_file(model_name, audio)
         except TranscriptionFailure as failure:
             if failure.category == "audio_unreadable" or model_name == FALLBACK_MODEL:
                 protocol_stream.send(
@@ -145,7 +206,7 @@ def transcribe_request(protocol_stream, request):
                 )
                 return
             continue
-        protocol_stream.send("done", correlation_id, words=words)
+        protocol_stream.send("done", correlation_id, words=words, device=device)
         return
 
 
@@ -156,12 +217,17 @@ def self_check():
     if duration <= 0:
         raise AssertionError("fixture carries no audio")
     try:
-        words = transcribe_file(DEFAULT_MODEL, fixture)
+        words, device = transcribe_file(DEFAULT_MODEL, fixture)
     except TranscriptionFailure as failure:
         if failure.category != "engine_unavailable":
             raise
         print("stt worker self-check skipped: %s" % failure.reason)
         return
+    expected_device = CUDA_DEVICE if available_cuda_devices() > 0 else CPU_DEVICE
+    if device != expected_device:
+        raise AssertionError(
+            "self-check transcribed on %r though %r was available" % (device, expected_device)
+        )
     if not words:
         raise AssertionError("self-check transcribed no words")
     previous_end = 0.0
@@ -183,7 +249,7 @@ def self_check():
             raise AssertionError("malformed path must be audio_unreadable")
     else:
         raise AssertionError("malformed path must fail")
-    print("stt worker self-check ok: %d words, %.2fs fixture" % (len(words), duration))
+    print("stt worker self-check ok: %d words on %s, %.2fs fixture" % (len(words), device, duration))
 
 
 def main(protocol_stream):

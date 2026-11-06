@@ -266,7 +266,7 @@ function Install-WorkerBundle {
             spacy       = 'models/spacy/en_core_web_sm'
             edge        = 'runtime/edge (embeddable CPython, vendored edge-tts) + workers/edge'
             omnivoice   = 'runtime/omnivoice (embeddable CPython, vendored CUDA torch) + workers/omnivoice'
-            stt         = 'runtime/stt (embeddable CPython, vendored faster-whisper CPU) + workers/stt'
+            stt         = 'runtime/stt (embeddable CPython, vendored faster-whisper, CUDA-first) + workers/stt'
         }
     }
     foreach ($spec in $specs) {

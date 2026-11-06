@@ -107,6 +107,17 @@ function Get-WorkerRuntimePlan {
             RemoveAfterCopy = @(Expand-WorkerRuntimeList -Values @($Spec.PackageCopy.RemoveAfterCopy) -Context $expand -Pins $Pins)
         })
 
+    # A CUDA-enabled wheel whose vendor RECORD cannot carry the toolkit DLLs (CTranslate2) gets
+    # them hard-linked from another runtime's vendor tree, so the bytes stay single on disk.
+    if ($Spec.ContainsKey('CudaDlls') -and $Spec.CudaDlls) {
+        $plan.Add(@{
+                Kind           = 'cuda-dlls'
+                SourceDir      = Expand-WorkerRuntimeTemplate -Value $Spec.CudaDlls.SourceDir -Context $expand -Pins $Pins
+                DestinationDir = Join-Path $runtimeDir ([string]$Spec.CudaDlls.Destination)
+                Names          = @(Expand-WorkerRuntimeList -Values @($Spec.CudaDlls.Names) -Context $expand -Pins $Pins)
+            })
+    }
+
     $plan.Add(@{
             Kind                   = 'native-dlls'
             RuntimeDir             = $runtimeDir

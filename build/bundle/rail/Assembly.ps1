@@ -106,6 +106,15 @@ function Invoke-WorkerRuntimeAssembly {
                     Remove-Item (Join-Path $step.RuntimeDir $relative) -Recurse -Force -ErrorAction SilentlyContinue
                 }
             }
+            'cuda-dlls' {
+                foreach ($name in @($step.Names)) {
+                    $source = Join-Path $step.SourceDir $name
+                    if (-not (Test-Path -LiteralPath $source -PathType Leaf)) {
+                        throw "CUDA runtime DLL '$name' is absent from '$($step.SourceDir)'; the source runtime must stage it first."
+                    }
+                    New-BuildHardLink -Source $source -Destination (Join-Path $step.DestinationDir $name)
+                }
+            }
             'native-dlls' {
                 foreach ($dll in @($step.RequiredDlls)) {
                     if (-not (Test-Path (Join-Path $step.RuntimeDir $dll))) {
