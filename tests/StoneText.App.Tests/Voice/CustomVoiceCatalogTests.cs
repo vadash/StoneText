@@ -121,16 +121,24 @@ public sealed class CustomVoiceCatalogTests
     }
 
     [Fact]
-    public void Area_revision_is_stable_and_empty_without_packages()
+    public void Area_revision_is_stable_across_reads()
     {
         string area = WorkPaths.NewCaseDirectory("custom-voice-revision");
-        WritePackage(area, "b-voice", ValidJson("b-voice", "B Voice"));
-        WritePackage(area, "a-voice", ValidJson("a-voice", "A Voice"));
+        string jsonA = ValidJson("a-voice", "A Voice");
+        string jsonB = ValidJson("b-voice", "B Voice");
+        WritePackage(area, "b-voice", jsonB);
+        WritePackage(area, "a-voice", jsonA);
 
         CustomVoiceAreaResult first = CustomVoiceCatalog.Read(area, ProviderId);
         CustomVoiceAreaResult second = CustomVoiceCatalog.Read(area, ProviderId);
 
-        Assert.NotEqual("", first.Revision);
+        byte[] aBytes = Encoding.UTF8.GetBytes(jsonA);
+        byte[] bBytes = Encoding.UTF8.GetBytes(jsonB);
+        byte[] sortedPayload = new byte[aBytes.Length + bBytes.Length];
+        Buffer.BlockCopy(aBytes, 0, sortedPayload, 0, aBytes.Length);
+        Buffer.BlockCopy(bBytes, 0, sortedPayload, aBytes.Length, bBytes.Length);
+        string expected = "sha256:" + Convert.ToHexStringLower(SHA256.HashData(sortedPayload));
+        Assert.Equal(expected, first.Revision);
         Assert.Equal(first.Revision, second.Revision);
     }
 
