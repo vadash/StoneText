@@ -67,6 +67,8 @@ public sealed class VoiceExchangeWiringTests
     {
         await model.DropAsync([Path.Combine(work, "chapter.mp3")]);
         await model.VoiceTranscription;
+        model.Voice.ToggleVoiceKeepCommand.Execute(0);
+        model.Voice.ToggleVoiceKeepCommand.Execute(1);
         model.Voice.VoiceName = "My Voice";
         model.Voice.SetVoiceGoldenCommand.Execute(2);
         model.Voice.SaveVoiceCommand.Execute(null);

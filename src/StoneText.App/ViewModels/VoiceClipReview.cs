@@ -22,12 +22,12 @@ internal sealed class VoiceClipRow
     public bool IsGolden { get; internal set; }
 }
 
-/// <summary>The clip review list: the first 30 rows arrive kept with the star on the first
-/// kept row; unkeeping the starred row moves the star to the first kept row, or clears it
-/// when none is kept. Exactly one star; transcript edits commit verbatim with no STT.</summary>
+/// <summary>The clip review list: every row arrives unkept with no star; keeping a row makes
+/// the first kept row the golden one, unkeeping the starred row moves the star to the first
+/// kept row, and the star clears when none is kept. Exactly one star; transcript edits commit
+/// verbatim with no STT.</summary>
 internal sealed class VoiceClipReview
 {
-    private const int PrekeptRows = 30;
     private readonly List<VoiceClipRow> _rows = new();
 
     public IReadOnlyList<VoiceClipRow> Rows => _rows;
@@ -41,10 +41,7 @@ internal sealed class VoiceClipReview
         ArgumentNullException.ThrowIfNull(clips);
         _rows.Clear();
         foreach (ReferenceClip clip in clips)
-            _rows.Add(new VoiceClipRow(clip.Index, clip.Start, clip.Duration, clip.Transcript, _rows.Count < PrekeptRows, false));
-        VoiceClipRow? first = FirstKept();
-        if (first is not null)
-            first.IsGolden = true;
+            _rows.Add(new VoiceClipRow(clip.Index, clip.Start, clip.Duration, clip.Transcript, false, false));
     }
 
     public void SetKeep(int index, bool keep)

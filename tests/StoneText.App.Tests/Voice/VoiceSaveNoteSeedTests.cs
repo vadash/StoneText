@@ -52,6 +52,8 @@ public sealed class VoiceSaveNoteSeedTests
         await model.VoiceTranscription;
         model.Voice.VoiceName = "Test Voice";
         model.Voice.VoiceNote = "Warm and steady.";
+        model.Voice.ToggleVoiceKeepCommand.Execute(0);
+        model.Voice.ToggleVoiceKeepCommand.Execute(1);
         model.Voice.SetVoiceGoldenCommand.Execute(2);
 
         model.Voice.SaveVoiceCommand.Execute(null);
@@ -76,6 +78,8 @@ public sealed class VoiceSaveNoteSeedTests
         await model.VoiceTranscription;
         model.Voice.VoiceName = "Test Voice";
         model.Voice.VoiceNote = "   ";
+        model.Voice.ToggleVoiceKeepCommand.Execute(0);
+        model.Voice.ToggleVoiceKeepCommand.Execute(1);
         model.Voice.SetVoiceGoldenCommand.Execute(2);
 
         model.Voice.SaveVoiceCommand.Execute(null);
@@ -98,6 +102,8 @@ public sealed class VoiceSaveNoteSeedTests
         await model.VoiceTranscription;
         model.Voice.VoiceName = "Test Voice";
         model.Voice.VoiceNote = "Warm and steady.";
+        model.Voice.ToggleVoiceKeepCommand.Execute(0);
+        model.Voice.ToggleVoiceKeepCommand.Execute(1);
         model.Voice.SetVoiceGoldenCommand.Execute(2);
 
         model.Voice.SaveVoiceCommand.Execute(null);
@@ -134,6 +140,8 @@ public sealed class VoiceSaveNoteSeedTests
         await model.VoiceTranscription;
         model.Voice.VoiceName = "Test Voice";
         model.Voice.VoiceNote = "Packaged note.";
+        model.Voice.ToggleVoiceKeepCommand.Execute(0);
+        model.Voice.ToggleVoiceKeepCommand.Execute(1);
         model.Voice.SetVoiceGoldenCommand.Execute(2);
 
         model.Voice.SaveVoiceCommand.Execute(null);

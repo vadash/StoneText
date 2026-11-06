@@ -5,7 +5,7 @@ using Xunit;
 namespace StoneText.App.Tests.Voice;
 
 /// <summary>
-/// Clip review state: pre-kept rows, the one golden star, verbatim transcript edits.
+/// Clip review state: an unkept default, the one golden star, verbatim transcript edits.
 /// </summary>
 public sealed class ClipReviewStateTests
 {
@@ -21,20 +21,23 @@ public sealed class ClipReviewStateTests
     }
 
     [Fact]
-    public void SetClips_keeps_the_first_thirty_rows()
+    public void SetClips_leaves_every_row_unkept_without_a_star()
     {
         VoiceClipReview review = ReviewOf(35);
 
-        Assert.Equal(30, review.KeptCount);
-        Assert.All(review.Rows.Take(30), row => Assert.True(row.IsKept));
-        Assert.All(review.Rows.Skip(30), row => Assert.False(row.IsKept));
+        Assert.Equal(0, review.KeptCount);
+        Assert.All(review.Rows, row => Assert.False(row.IsKept));
+        Assert.False(review.HasGolden);
     }
 
     [Fact]
-    public void SetClips_stars_the_first_kept_row()
+    public void Keeping_the_first_row_stars_it()
     {
         VoiceClipReview review = ReviewOf(5);
 
+        review.SetKeep(0, true);
+
+        Assert.Equal(1, review.KeptCount);
         Assert.True(review.HasGolden);
         Assert.Single(review.Rows, row => row.IsGolden);
         Assert.True(review.Rows[0].IsGolden);
@@ -54,6 +57,9 @@ public sealed class ClipReviewStateTests
     public void Unkeeping_the_golden_row_moves_the_star_to_the_first_kept()
     {
         VoiceClipReview review = ReviewOf(3);
+        review.SetKeep(0, true);
+        review.SetKeep(1, true);
+        review.SetKeep(2, true);
 
         review.SetKeep(0, false);
 
@@ -67,9 +73,9 @@ public sealed class ClipReviewStateTests
     public void Unkeeping_every_row_clears_the_star()
     {
         VoiceClipReview review = ReviewOf(2);
+        review.SetKeep(0, true);
 
         review.SetKeep(0, false);
-        review.SetKeep(1, false);
 
         Assert.Equal(0, review.KeptCount);
         Assert.False(review.HasGolden);
@@ -85,7 +91,7 @@ public sealed class ClipReviewStateTests
         Assert.Single(review.Rows, row => row.IsGolden);
         Assert.True(review.Rows[33].IsGolden);
         Assert.True(review.Rows[33].IsKept);
-        Assert.Equal(31, review.KeptCount);
+        Assert.Equal(1, review.KeptCount);
     }
 
     [Fact]
@@ -97,7 +103,7 @@ public sealed class ClipReviewStateTests
 
         Assert.Equal("edited, with punctuation!", review.Rows[1].Transcript);
         Assert.Equal("clip 0", review.Rows[0].Transcript);
-        Assert.Equal(3, review.KeptCount);
+        Assert.Equal(0, review.KeptCount);
     }
 
     [Fact]
@@ -106,8 +112,8 @@ public sealed class ClipReviewStateTests
         VoiceClipReview review = ReviewOf(500);
 
         Assert.Equal(500, review.Rows.Count);
-        Assert.Equal(30, review.KeptCount);
-        Assert.True(review.HasGolden);
+        Assert.Equal(0, review.KeptCount);
+        Assert.False(review.HasGolden);
         review.EditTranscript(499, "tail edit");
         Assert.Equal("tail edit", review.Rows[499].Transcript);
     }

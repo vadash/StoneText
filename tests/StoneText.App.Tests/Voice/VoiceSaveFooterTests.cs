@@ -33,10 +33,13 @@ public sealed class VoiceSaveFooterTests
     private static async Task<VoiceViewModel> ReviewedAsync(
         IReadOnlyList<ReferenceClip>? clips = null,
         Func<VoiceSaveArguments, CancellationToken, Task<VoicePackageSaveResult>>? save = null,
-        string name = "Test Voice")
+        string name = "Test Voice",
+        IEnumerable<int>? kept = null)
     {
         VoiceViewModel model = Model(clips, save);
         await model.AcceptForReviewAsync("chapter.mp3");
+        foreach (int index in kept ?? [])
+            model.ToggleVoiceKeepCommand.Execute(index);
         model.VoiceName = name;
         return model;
     }
@@ -57,7 +60,7 @@ public sealed class VoiceSaveFooterTests
     [InlineData("   ")]
     public async Task Blank_name_blocks_save_until_named(string name)
     {
-        VoiceViewModel model = await ReviewedAsync(name: name);
+        VoiceViewModel model = await ReviewedAsync(name: name, kept: [0, 1]);
 
         Assert.False(model.CanSaveVoice);
         Assert.False(model.SaveVoiceCommand.CanExecute(null));
@@ -71,9 +74,9 @@ public sealed class VoiceSaveFooterTests
     [Fact]
     public async Task Two_kept_clips_with_a_golden_and_a_name_enable_save()
     {
-        VoiceViewModel model = await ReviewedAsync();
+        VoiceViewModel model = await ReviewedAsync(kept: [0, 1]);
 
-        Assert.Equal(3, model.KeptCount);
+        Assert.Equal(2, model.KeptCount);
         Assert.True(model.HasGolden);
         Assert.Equal(1, model.GoldenCount);
         Assert.True(model.CanSaveVoice);
@@ -91,22 +94,26 @@ public sealed class VoiceSaveFooterTests
         };
 
         model.ToggleVoiceKeepCommand.Execute(0);
-        model.ToggleVoiceKeepCommand.Execute(1);
 
         Assert.Equal(1, model.KeptCount);
         Assert.False(model.CanSaveVoice);
         Assert.False(model.SaveVoiceCommand.CanExecute(null));
         Assert.Contains(nameof(VoiceViewModel.CanSaveVoice), changed);
 
-        model.ToggleVoiceKeepCommand.Execute(0);
+        model.ToggleVoiceKeepCommand.Execute(1);
 
         Assert.Equal(2, model.KeptCount);
         Assert.True(model.CanSaveVoice);
         Assert.True(model.SaveVoiceCommand.CanExecute(null));
+
+        model.ToggleVoiceKeepCommand.Execute(0);
+
+        Assert.Equal(1, model.KeptCount);
+        Assert.False(model.CanSaveVoice);
     }
 
     [Fact]
-    public async Task Save_without_a_golden_is_blocked_and_calls_nothing()
+    public async Task Save_without_any_kept_clip_is_blocked_and_calls_nothing()
     {
         bool called = false;
         Task<VoicePackageSaveResult> Save(VoiceSaveArguments arguments, CancellationToken cancellation)
@@ -115,10 +122,6 @@ public sealed class VoiceSaveFooterTests
             return Task.FromResult(new VoicePackageSaveResult("", "", []));
         }
         VoiceViewModel model = await ReviewedAsync(save: Save);
-
-        model.ToggleVoiceKeepCommand.Execute(0);
-        model.ToggleVoiceKeepCommand.Execute(1);
-        model.ToggleVoiceKeepCommand.Execute(2);
 
         Assert.Equal(0, model.KeptCount);
         Assert.False(model.HasGolden);
@@ -135,6 +138,7 @@ public sealed class VoiceSaveFooterTests
     {
         const string line = "The golden clip could not be measured for loudness.";
         VoiceViewModel model = await ReviewedAsync(
+            kept: [0, 1, 2],
             save: (_, cancellation) => Task.FromException<VoicePackageSaveResult>(new VoicePackageSaveException(line)));
         await model.SaveVoiceAsync();
 
@@ -151,11 +155,15 @@ public sealed class VoiceSaveFooterTests
     {
         VoiceViewModel model = await ReviewedAsync();
 
-        Assert.Equal(1, model.GoldenCount);
+        Assert.Equal(0, model.GoldenCount);
+        Assert.False(model.HasGolden);
 
         model.ToggleVoiceKeepCommand.Execute(0);
-        model.ToggleVoiceKeepCommand.Execute(1);
-        model.ToggleVoiceKeepCommand.Execute(2);
+
+        Assert.Equal(1, model.GoldenCount);
+        Assert.True(model.HasGolden);
+
+        model.ToggleVoiceKeepCommand.Execute(0);
 
         Assert.Equal(0, model.GoldenCount);
         Assert.False(model.HasGolden);
@@ -166,6 +174,7 @@ public sealed class VoiceSaveFooterTests
     {
         const string line = "The bundled FFmpeg tools are missing: ffmpeg.exe.";
         VoiceViewModel model = await ReviewedAsync(
+            kept: [0, 1, 2],
             save: (_, _) => Task.FromException<VoicePackageSaveResult>(new InvalidOperationException(line)));
 
         await model.SaveVoiceAsync();
@@ -181,6 +190,7 @@ public sealed class VoiceSaveFooterTests
     public async Task Cancelled_save_leaves_rows_and_lines_intact()
     {
         VoiceViewModel model = await ReviewedAsync(
+            kept: [0, 1, 2],
             save: (_, cancellation) => Task.FromException<VoicePackageSaveResult>(new OperationCanceledException()));
 
         await model.SaveVoiceAsync();
@@ -203,7 +213,7 @@ public sealed class VoiceSaveFooterTests
             return Task.FromResult(new VoicePackageSaveResult(
                 Path.Combine("area", "test-voice"), Path.Combine("area", "test-voice", "voice.json"), []));
         }
-        VoiceViewModel model = await ReviewedAsync(save: Save);
+        VoiceViewModel model = await ReviewedAsync(kept: [0, 1, 2], save: Save);
         model.VoiceGender = VoiceGender.Female;
         model.VoiceAccent = VoiceAccent.Uk;
         model.VoiceNote = "A note on the voice.";
@@ -257,6 +267,9 @@ public sealed class VoiceSaveFooterTests
 
         await model.DropAsync([path]);
         await model.VoiceTranscription;
+        model.Voice.ToggleVoiceKeepCommand.Execute(0);
+        model.Voice.ToggleVoiceKeepCommand.Execute(1);
+        model.Voice.ToggleVoiceKeepCommand.Execute(2);
         model.Voice.VoiceName = "Shell Voice";
 
         Assert.True(model.Voice.SaveVoiceCommand.CanExecute(null));

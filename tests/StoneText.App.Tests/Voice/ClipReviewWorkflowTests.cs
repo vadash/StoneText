@@ -12,10 +12,10 @@ namespace StoneText.App.Tests.Voice;
 
 /// <summary>
 /// The Voice transcription-to-review workflow at the view-model seam: accepting a source
-/// transcribes scripted words, slices them into clips, and publishes the review rows with the
-/// first rows pre-kept and the star on the first kept row. Row play opens the source at the row
-/// span, keep/golden/edit delegate to the review state, and every transcription or slicing
-/// failure is an in-window Voice line. No worker process starts here.
+/// transcribes scripted words, slices them into clips, and publishes every review row unkept
+/// with no star. Row play opens the source at the row span, keep/golden/edit delegate to the
+/// review state, and every transcription or slicing failure is an in-window Voice line. No
+/// worker process starts here.
 /// </summary>
 public sealed class ClipReviewWorkflowTests
 {
@@ -52,7 +52,7 @@ public sealed class ClipReviewWorkflowTests
     }
 
     [Fact]
-    public async Task Accepting_a_source_transcribes_slices_and_publishes_prekept_rows()
+    public async Task Accepting_a_source_transcribes_slices_and_publishes_unkept_rows()
     {
         var words = Words(14);
         var expected = ClipSlicer.Slice(words);
@@ -70,13 +70,13 @@ public sealed class ClipReviewWorkflowTests
             Assert.Equal(expected[i].Duration, model.ClipRows[i].Duration, precision: 6);
             Assert.Equal(expected[i].Transcript, model.ClipRows[i].Transcript);
         }
-        Assert.All(model.ClipRows, row => Assert.True(row.IsKept));
-        Assert.True(model.ClipRows[0].IsGolden);
-        Assert.Single(model.ClipRows, row => row.IsGolden);
+        Assert.Equal(0, model.KeptCount);
+        Assert.All(model.ClipRows, row => Assert.False(row.IsKept));
+        Assert.False(model.HasGolden);
     }
 
     [Fact]
-    public async Task Beyond_thirty_rows_only_the_first_thirty_arrive_kept_with_golden_first()
+    public async Task Beyond_thirty_rows_publishes_every_row_unkept_with_no_star()
     {
         var clips = Enumerable.Range(0, 35)
             .Select(i => new ReferenceClip(i, i * 6.0, 6.0, $"clip {i}"))
@@ -86,11 +86,9 @@ public sealed class ClipReviewWorkflowTests
         await model.AcceptForReviewAsync("chapter.mp3");
 
         Assert.Equal(35, model.ClipRows.Count);
-        Assert.Equal(30, model.KeptCount);
-        Assert.All(model.ClipRows.Take(30), row => Assert.True(row.IsKept));
-        Assert.All(model.ClipRows.Skip(30), row => Assert.False(row.IsKept));
-        Assert.True(model.ClipRows[0].IsGolden);
-        Assert.Single(model.ClipRows, row => row.IsGolden);
+        Assert.Equal(0, model.KeptCount);
+        Assert.All(model.ClipRows, row => Assert.False(row.IsKept));
+        Assert.False(model.HasGolden);
     }
 
     [Fact]
@@ -102,17 +100,22 @@ public sealed class ClipReviewWorkflowTests
         var model = Model(slice: _ => clips);
 
         await model.AcceptForReviewAsync("chapter.mp3");
+        model.ToggleVoiceKeepCommand.Execute(0);
+        model.ToggleVoiceKeepCommand.Execute(1);
 
         model.ToggleVoiceKeepCommand.Execute(0);
 
         Assert.False(model.ClipRows[0].IsKept);
         Assert.False(model.ClipRows[0].IsGolden);
+        Assert.True(model.ClipRows[1].IsKept);
         Assert.True(model.ClipRows[1].IsGolden);
         Assert.Single(model.ClipRows, row => row.IsGolden);
 
         model.ToggleVoiceKeepCommand.Execute(0);
 
         Assert.True(model.ClipRows[0].IsKept);
+        Assert.False(model.ClipRows[0].IsGolden);
+        Assert.True(model.ClipRows[1].IsGolden);
     }
 
     [Fact]
