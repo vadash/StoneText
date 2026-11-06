@@ -15,7 +15,7 @@ One entry per failure, and one per fact no test states: the question names the s
 **A.** An overlong span without a sentence end cleared the pending span and restarted at the very next word, which could sit inside a sentence, so the review row opened mid-sentence. `ClipSlicer` now skips to the next sentence end after a drop, cuts only on terminal punctuation (closing quotes and brackets allowed), and no longer treats `;` or `:` as a cut point; `tests/StoneText.App.Tests/Voice/ClipSlicerTests.cs` holds it.
 
 **Q.** Why did every spaCy model load break?
-**A.** preshed 3.0.14 broke it: `build/pip-booknlp-constraints.txt` pins it out, and the publish's staged-pipeline load proof catches the regression.
+**A.** preshed 3.0.14 broke it: `build/pip-booknlp-constraints.txt` pins it out, and that pin is the guard; the publish proof that once caught it was deleted with the old build (historical).
 
 **Q.** Why did a review-rows wait return one row as a hashtable?
 **A.** A one-element array unrolls without the comma, so `.Count` reads the hashtable's keys: `return ,@($rows)` in `build/smoke/WorkerDesktop.ps1`.
@@ -26,19 +26,19 @@ One entry per failure, and one per fact no test states: the question names the s
 **Q.** Why did the picker selection desync when the workflow refused a voice?
 **A.** `CastingViewModel.RestoreSelection` restores it; the `CastingManual` smoke proves it with its `attemptedStillUnchecked`, `attemptedUnchecked`, and `ownerChecked` fields.
 
-**Q.** Why did `__pycache__` ship in the release?
-**A.** Bytecode was written into the staged tree: `-B` leads every spawn site, `sys.dont_write_bytecode` and a throwaway `cfile` cover the compile step, and `Assert-WorkerBundleBytecodeFree` refuses a bundle that carries one.
+**Q.** Why did `__pycache__` ship in the bundle?
+**A.** Bytecode was written into the staged tree: `-B` leads every spawn site and `sys.dont_write_bytecode` covers the compile step. The bytecode scan that once refused a bundle carrying one was deleted with the old build (historical).
 
 **Q.** Why did `dotnet format` report a phantom `WHITESPACE` error?
-**A.** The one-line rule in [code-style.md](code-style.md) avoids it; the `.gitattributes` LF pin keeps CRLF from masking it. Never convert a file to CRLF to make the gate pass.
+**A.** The one-line rule in [code-style.md](code-style.md) avoids it; the `.gitattributes` LF pin keeps CRLF from masking it. Never convert a file to CRLF to make a local format run pass.
 
-**Q.** Why did one `Invoke-Formatter` pass leave text the same formatter would change?
+**Q.** Why did one `Invoke-Formatter` pass leave text the same formatter would change? (Historical: the PowerShell formatter was deleted with the old build.)
 **A.** The whitespace rules rewrite a one-line block and the brace rules re-space it; `{param($x) return $x}` is rewritten by the whitespace rules and re-spaced by the brace rules, so `Get-FormattedText` reformats to a fixpoint.
 
 **Q.** Why did a captured `git cat-file blob` stream come back CRLF?
 **A.** PowerShell's text round-trip does that; `Get-IndexBlobBytes` reads the bytes through `git checkout-index --prefix`, the only capture that survives the formatter's mixed-ending refusal. A child's stdout is the same fact: `ToolProcess.Run` reads the pipe as bytes and decodes UTF-8 afterwards, so `RunBinary` hands audio through untouched.
 
-**Q.** Why did the pre-commit gate rewrite a partially staged file's unstaged half?
+**Q.** Why did the pre-commit gate rewrite a partially staged file's unstaged half? (Historical: the pre-commit gate was deleted.)
 **A.** `git diff --quiet` compares the working copy with the index, so the dirty check must be read before `update-index` moves it: `$worktreeClean` is read first.
 
 **Q.** Why could a cleanup marker not be found without a snapshot?
@@ -54,7 +54,7 @@ One entry per failure, and one per fact no test states: the question names the s
 **A.** The conversion branched on nothing and measured one container: `TtsProviderDescription.NativeFormat` now feeds `NativeAudio.Measure(path, format)`, dispatched on the declared container, with `tests/StoneText.App.Tests/Conversion/NativeContainerConversionTests.cs` holding it.
 
 **Q.** Why did "UIA cannot reach the Casting section" prove nothing?
-**A.** The release was stale. Publish before citing a smoke; that failure has no guard.
+**A.** The bundle was stale. Run `build/Invoke-Assemble.ps1` (which calls `build/Invoke-Publish.ps1`) before citing a smoke; that failure has no guard.
 
 **Q.** Why did `PROCESS_MODE_BACKGROUND_BEGIN` fail with `ERROR_INVALID_PARAMETER` (87) on every child?
 **A.** The mode is refused for a child this app creates, and the memory-priority variant returns `0xC000000D`; a class value carrying the background flag merely drops the flag. `ChildPriority.Apply` therefore sets `SetPriorityClass` and `NtSetInformationProcess(ProcessIoPriority)` as two calls, each read back before the resume, and the process-level IO hint covers threads the child creates later. A child inherits its parent's class, so read the values back through a separate process handle; `tests/StoneText.App.Tests/Audio/ToolProcessPriorityTests.cs` observes the running child from outside.
@@ -65,11 +65,11 @@ One entry per failure, and one per fact no test states: the question names the s
 **Q.** Why did the concat demuxer join eight mixed MP3/WAV part members to 6.05 s with exit code 0?
 **A.** `Header missing` on stderr was the only hint, and nothing compared the part with its inputs. One FFmpeg filter graph per part now normalizes each member, concatenates with one `concat` filter, and encodes once; `CommittedAudio.VerifyPart`, called from `ConversionExportRun.ExportPart`, fails the part when its duration disagrees with the summed 16.0065 s inputs, and `tests/StoneText.App.Tests/Audio/OpusPartEncoderTests.cs` plus `tests/StoneText.App.Tests/Conversion/ExportRealAudioWorkflowTests.cs` hold the proof.
 
-**Q.** Why could `build/worker-manifest.json` record a `spacyModel.sha256` the pin table disagreed with, and Verify still passed?
-**A.** The per-file `pins` hashes are computed from the staged file's bytes at write time, so the wrong value lives only in the record's own field. `Assert-WorkerManifestSpacyPin` in `build/bundle/manifest/Models.ps1` compares it with `Get-WorkerPins` and names both hashes on disagreement; `Invoke-WorkerManifestSpacyPinSelfTest` proves the refusal in Verify.
+**Q.** Why could the generated worker manifest record a `spacyModel.sha256` the pin table disagreed with, and no check caught it? (Historical: the manifest and its verifier were deleted with the old build.)
+**A.** The per-file `pins` hashes were computed from the staged file's bytes at write time, so the wrong value lived only in the record's own field. `Assert-WorkerManifestSpacyPin` in the deleted `build/bundle/manifest/Models.ps1` compared it with `Get-WorkerPins` and named both hashes on disagreement; `Invoke-WorkerManifestSpacyPinSelfTest` proved the refusal in the old check run.
 
 **Q.** Why could the committed `worker-manifest.json` only be reproduced on the machine that wrote it?
-**A.** pip's `--target` console-script launchers embed the installing interpreter's absolute path, so every dist-info RECORD listing one hashed per machine, and `generatedAt` was a clock read. `Remove-VendoredConsoleScripts` drops the launchers and their RECORD rows, `Test-VendoredConsoleScriptsAbsent` makes a pre-strip cache tree re-resolve, and the manifest carries no timestamp.
+**A.** pip's `--target` console-script launchers embed the installing interpreter's absolute path, so every dist-info RECORD listing one hashed per machine, and `generatedAt` was a clock read. `Remove-VendoredConsoleScripts` drops the launchers and their RECORD rows, and the generated manifest carries no timestamp; the old pre-strip re-resolve check was deleted with the old build (historical).
 
 **Q.** Why did chapter inclusion move a frozen book?
 **A.** The included set is what `Analyze` sends and what a conversion plans its chunks from, so a toggle is a book mutation like import or review. `BookSnapshot` publishes each chapter as a value — conversion identity, spine position, source href, inclusion — where only identity plus spine position names a chapter, so a stale row cannot read or move a chapter of a replaced book; `ChapterRowViewModel` holds the value for its position and label only and reads inclusion from the live snapshot. `BookWorkflow.SetChapterIncluded` applies the toggle through the book gate and returns the published snapshot; a frozen book or a value naming no live chapter takes nothing and returns the unchanged truth. `tests/StoneText.App.Tests/Conversion/ConversionLockTests.cs` holds it.
@@ -109,4 +109,4 @@ Meanwhile the analysis scenarios use the production offline path and record `net
 **A.** The client inherited a stale PATH missing the PowerShell 7 install dir, and the hook shim resolved `pwsh` from PATH alone: every shim in `build/tools/Set-GitHooks.ps1` now resolves it from PATH then the standard install location, and skips the gate loudly (exit 0 with a reason) instead of failing the push when no PowerShell 7 exists. Restarting the git client so it inherits the current PATH fixes the stale half.
 
 **Q.** Why did a fresh `.work` fail on `Pinned get-pip.py hash mismatch` days after the pin was recorded?
-**A.** `https://bootstrap.pypa.io/pip/get-pip.py` is a mutable URL: the host rewrites it whenever pip releases, so a hash pinned against it rots. It now carries no hash in `build/bundle/worker-install/Pins.ps1`, and `get_pip_sha256` is gone from the worker runtime spec and `build/worker-manifest.json`. Its bytes never ship: it only bootstraps pip, and `Stage.ps1` installs the pinned `pip-26.2.2` wheel with `--no-index --find-links`, so reproducibility still comes from that wheel's pin. Never re-pin this URL; the versioned `/pip/<version>/get-pip.py` path answers 404 for the pinned pip, so no immutable URL exists to pin.
+**A.** `https://bootstrap.pypa.io/pip/get-pip.py` is a mutable URL: the host rewrites it whenever pip releases, so a hash pinned against it rots. It now carries no hash in `build/bundle/worker-install/Pins.ps1`, and `get_pip_sha256` is gone from the worker runtime spec and the generated `.work/cache/worker/worker-manifest.json`. Its bytes never ship: it only bootstraps pip, and `Stage.ps1` installs the pinned `pip-26.2.2` wheel with `--no-index --find-links`, so reproducibility still comes from that wheel's pin. Never re-pin this URL; the versioned `/pip/<version>/get-pip.py` path answers 404 for the pinned pip, so no immutable URL exists to pin.

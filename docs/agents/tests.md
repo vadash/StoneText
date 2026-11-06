@@ -1,17 +1,28 @@
 # Tests
 
-The default tier is what both routine lanes prove. The fast lane is the default, `build/Invoke-Checks.ps1 -Mode Verify` is the full gate, and each lane builds once and then runs the tier with `--no-build`. A fresh clone bootstraps once through `build/Invoke-Build.ps1`. Get a change proven in the fast lane, and reach for the slow tier only when the code you touched is what makes the slow tier slow.
+`build/Invoke-Test.ps1` is the test lane. It builds the solution once in Debug, then runs the default tier against that build with `--no-build`, so the single build is the build for the whole run. It never downloads and never assembles: it needs a cache that `build/Invoke-Fetch.ps1` already materialized, and it points `STONETEXT_FFMPEG_DIR` at `.work/cache/vendor/ffmpeg/bin`.
+
+```powershell
+pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Test.ps1
+pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Test.ps1 -Slow
+```
+
+A fresh clone runs `build/Invoke-Fetch.ps1` once before its first test run. A change is proven by the default tier; reach for `-Slow` only when the code you touched is what makes the slow tier slow.
 
 ## Two tiers
 
 | Tier | Filter | Holds | Cost |
 | --- | --- | --- | --- |
-| Fast (default) | `Tier!=Slow` | the workflow seam, the scripted-transport matrix, pure units, real files and real work trees, and fixture workers and providers that run through the pinned embeddable interpreter | well inside the fast lane's 180 s budget |
+| Fast (default) | `Tier!=Slow` | the workflow seam, the scripted-transport matrix, pure units, real files and real work trees, and fixture workers and providers that run through the pinned embeddable interpreter | well inside 10 minutes |
 | Slow | `Tier=Slow` | the proofs that need a production artifact or minutes: the real worker bootstrap and stdio handshake, job ownership and kill with orphan reaping, the production Edge worker, real FFmpeg encode and decode, and the real import process | 8 files, minutes-scale |
 
 Declare slow with `[Trait("Tier", "Slow")]` on the class or method; it is the only trait in the suite. It marks the production artifact or the minutes, not the mere fact of a child process: a fixture worker or provider driven through the pinned embeddable interpreter is `Tier!=Slow`.
 
-Run `build/Invoke-Checks.ps1 -Mode Verify -Slow -EndOfBigTicket`, never ad hoc and only to close a big ticket, when you change process lifetime, worker bootstrap, worker-runtime launch arguments, FFmpeg invocation, or the real-import path; the harness supplies `STONETEXT_FFMPEG_DIR` and the fixture staging the slow tests expect. `-Slow` without `-EndOfBigTicket` is refused by name.
+Run `-Slow` to close a big ticket, not ad hoc, when you change process lifetime, worker bootstrap, worker-runtime launch arguments, FFmpeg invocation, or the real-import path. It runs every test, fast and slow together, and needs the same fetched cache the default tier uses.
+
+## The pre-push hook
+
+`build/tools/Set-GitHooks.ps1` installs one hook: pre-push. It resolves the source version, checks `.work/portable/.state/StoneText-<version>-win-x64.ready`, and exits 0 with `no portable bundle; skipping tests` when that marker is absent. When the marker exists it runs `build/Invoke-Test.ps1` and propagates the result as the hook's exit code. There is no pre-commit hook. The hook is a convenience; run the test entry directly when you want the proof.
 
 ## The seam
 

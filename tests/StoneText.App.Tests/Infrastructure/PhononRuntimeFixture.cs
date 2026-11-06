@@ -5,11 +5,11 @@ namespace StoneText.App.Tests.Infrastructure;
 /// <summary>
 /// Resolves the pinned Phonon CPU component (its tools, the quantized checkpoint, and the voice
 /// catalog) for the real-synthesis tests. A PHONON_RUNTIME_DIR in the environment wins, so a gate
-/// that exports one pins the copy under test; a direct `dotnet test` falls back to the verified
-/// cache copy and then the published release. Each candidate is verified against the checked-in
-/// manifest's component pin, and a missing runtime is a named failure rather than a skipped test,
-/// because the real synthesis is the only evidence that ptts writes the audio the provider
-/// declares.
+/// that exports one pins the copy under test; a direct `dotnet test` falls back to the cache copy
+/// build/Invoke-Fetch.ps1 stages. The manifest names the component, its staged path, and its
+/// tools; the staged copy must hold every tool. A missing runtime is a named failure rather than a
+/// skipped test, because the real synthesis is the only evidence that ptts writes the audio the
+/// provider declares.
 /// </summary>
 internal static class PhononRuntimeFixture
 {
@@ -19,7 +19,7 @@ internal static class PhononRuntimeFixture
 
     private static readonly Lazy<StagedRuntime> Resolved = new(Resolve);
 
-    /// <summary>The verified staged component folder that holds the pinned tools, model, and catalog.</summary>
+    /// <summary>The staged component folder that holds the pinned tools, model, and catalog.</summary>
     public static string RuntimeDirectory => Resolved.Value.Directory;
 
     public static string ExecutablePath => Path.Combine(RuntimeDirectory, Resolved.Value.Component.Tools[0].Name);
@@ -31,20 +31,10 @@ internal static class PhononRuntimeFixture
         Component component = ReadComponent();
         string? fromEnvironment = Environment.GetEnvironmentVariable(EnvironmentVariable);
         if (!string.IsNullOrWhiteSpace(fromEnvironment))
-            return new StagedRuntime(VerifyAgainstPin(fromEnvironment, component), component);
+            return new StagedRuntime(VerifyStaged(fromEnvironment, component), component);
 
         string cache = Path.Combine(WorkPaths.CacheRoot, "vendor", component.Id);
-        if (File.Exists(Path.Combine(cache, component.Tools[0].Name)))
-            return new StagedRuntime(VerifyAgainstPin(cache, component), component);
-
-        string release = Path.Combine(
-            WorkPaths.ScratchRoot, "release", "StoneText-win-x64", component.StagedPath);
-        if (File.Exists(Path.Combine(release, component.Tools[0].Name)))
-            return new StagedRuntime(VerifyAgainstPin(release, component), component);
-
-        throw new InvalidOperationException(
-            "The pinned Phonon runtime is not staged. Run build/Invoke-Checks.ps1 (it installs the "
-            + "verified cache copy), or build/Invoke-Checks.ps1 -Mode Publish -Manual.");
+        return new StagedRuntime(VerifyStaged(cache, component), component);
     }
 
     /// <summary>
@@ -59,53 +49,55 @@ internal static class PhononRuntimeFixture
         {
             if (element.GetProperty("id").GetString() != ComponentId)
                 continue;
+            string stagedPath = element.GetProperty("staged_path").GetString()!;
+            if (string.IsNullOrWhiteSpace(stagedPath))
+            {
+                throw new InvalidOperationException(
+                    $"The Phonon pin at {manifest} records no staged path for '{ComponentId}'; run build/Invoke-Fetch.ps1.");
+            }
             var tools = new List<Tool>();
             foreach (JsonElement tool in element.GetProperty("tools").EnumerateArray())
+                tools.Add(new Tool(tool.GetProperty("name").GetString()!));
+            if (tools.Count == 0)
             {
-                tools.Add(new Tool(
-                    tool.GetProperty("name").GetString()!,
-                    tool.GetProperty("sha256").GetString()!,
-                    tool.GetProperty("bytes").GetInt64()));
+                throw new InvalidOperationException(
+                    $"The Phonon pin at {manifest} records no tools for '{ComponentId}'; run build/Invoke-Fetch.ps1.");
             }
             return new Component(
                 ComponentId,
-                element.GetProperty("staged_path").GetString()!,
+                stagedPath,
                 element.GetProperty("catalog").GetProperty("name").GetString()!,
                 tools.ToArray());
         }
         throw new InvalidOperationException(
-            $"The Phonon pin at {manifest} records no '{ComponentId}' component; run build/Invoke-Checks.ps1.");
+            $"The Phonon pin at {manifest} records no '{ComponentId}' component; run build/Invoke-Fetch.ps1.");
     }
 
     /// <summary>
-    /// A direct `dotnet test` may pick up any copy of the bundle, so every tool the component
-    /// pins is checked against the checked-in manifest before a test is allowed to treat it as
-    /// the pinned tool.
+    /// The staged folder must exist and hold every tool the component pins, so a stale or partial
+    /// copy fails by name before a test treats it as the pinned runtime.
     /// </summary>
-    private static string VerifyAgainstPin(string directory, Component component)
+    private static string VerifyStaged(string directory, Component component)
     {
+        if (!Directory.Exists(directory))
+        {
+            throw new InvalidOperationException(
+                $"The Phonon runtime is not staged at {directory} (the manifest pins '{component.StagedPath}'); "
+                + "run build/Invoke-Fetch.ps1 to stage the cached component.");
+        }
         foreach (Tool tool in component.Tools)
         {
             string path = Path.Combine(directory, tool.Name);
             if (!File.Exists(path))
             {
                 throw new InvalidOperationException(
-                    $"The Phonon runtime at {directory} holds no {tool.Name}; run build/Invoke-Checks.ps1 to stage it.");
-            }
-
-            using FileStream stream = File.OpenRead(path);
-            string actual = Convert.ToHexStringLower(
-                System.Security.Cryptography.SHA256.HashData(stream));
-            if (actual != tool.Sha256 || new FileInfo(path).Length != tool.Bytes)
-            {
-                throw new InvalidOperationException(
-                    $"The staged {tool.Name} at {path} is not the pinned tool; run build/Invoke-Checks.ps1 to reinstall it.");
+                    $"The Phonon runtime at {directory} holds no {tool.Name}; run build/Invoke-Fetch.ps1 to stage it.");
             }
         }
         return directory;
     }
 
-    private sealed record Tool(string Name, string Sha256, long Bytes);
+    private sealed record Tool(string Name);
 
     private sealed record Component(string Id, string StagedPath, string CatalogName, Tool[] Tools);
 

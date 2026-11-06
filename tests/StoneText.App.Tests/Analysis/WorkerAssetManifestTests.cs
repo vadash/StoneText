@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using StoneText.App.Analysis;
 using StoneText.App.Tests.Infrastructure;
@@ -7,9 +6,9 @@ using Xunit;
 namespace StoneText.App.Tests.Analysis;
 
 /// <summary>
-/// The runtime bundle gate: every manifest pin must hold at its exact production path — right
-/// content at the right place — before any worker starts. Missing, corrupt, misplaced, or
-/// ambient-site-enabling assets are named failures; nothing downloads.
+/// The runtime bundle gate: every manifest pin must exist at its exact production path before any
+/// worker starts. Missing, misplaced, or ambient-site-enabling assets are named failures; pin
+/// contents are not re-hashed at runtime and nothing downloads.
 /// </summary>
 public sealed class WorkerAssetManifestTests
 {
@@ -18,7 +17,7 @@ public sealed class WorkerAssetManifestTests
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
     };
 
-    private sealed record Pin(string Path, long Bytes, string Sha256, string What);
+    private sealed record Pin(string Path, string What);
 
     private static (string AppDirectory, List<Pin> Pins) NewBundle(string label)
     {
@@ -47,7 +46,7 @@ public sealed class WorkerAssetManifestTests
             string full = Path.Combine(appDirectory, relativePath.Replace('/', Path.DirectorySeparatorChar));
             Directory.CreateDirectory(Path.GetDirectoryName(full)!);
             File.WriteAllBytes(full, content);
-            pins.Add(new Pin(relativePath, content.Length, Convert.ToHexStringLower(SHA256.HashData(content)), $"fixture {relativePath}"));
+            pins.Add(new Pin(relativePath, $"fixture {relativePath}"));
         }
         File.WriteAllBytes(Path.Combine(runtime, "python312._pth"), "python312.zip\n.\npackages\n../../workers/booknlp"u8.ToArray());
         WriteManifest(appDirectory, pins);
@@ -56,7 +55,7 @@ public sealed class WorkerAssetManifestTests
 
     private static void WriteManifest(string appDirectory, IReadOnlyList<Pin> pins)
     {
-        var document = new { pins = pins.Select(pin => new { path = pin.Path, bytes = pin.Bytes, sha256 = pin.Sha256, what = pin.What }) };
+        var document = new { pins = pins.Select(pin => new { path = pin.Path, what = pin.What }) };
         File.WriteAllText(
             Path.Combine(appDirectory, "worker-manifest.json"),
             JsonSerializer.Serialize(document, ManifestOptions));
@@ -88,40 +87,36 @@ public sealed class WorkerAssetManifestTests
     }
 
     [Fact]
-    public void Corrupt_pinned_asset_fails_at_its_exact_production_path()
+    public void Pin_naming_a_file_the_bundle_never_staged_is_a_named_missing_failure()
     {
-        (string appDirectory, _) = NewBundle("corrupt");
-        string checkpoint = Path.Combine(appDirectory, "models", "booknlp", "big", "entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model");
-        File.WriteAllBytes(checkpoint, [9, 9, 9, 9]);
+        (string appDirectory, List<Pin> pins) = NewBundle("unstaged-pin");
+        WriteManifest(appDirectory, [.. pins, new Pin("models/huggingface/never-staged.bin", "never staged")]);
 
         AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(
             () => WorkerAssets.Validate(WorkerAssets.Resolve(appDirectory)));
 
-        Assert.Equal(AnalysisFailureKind.AssetCorrupt, failure.Kind);
-        Assert.Contains("entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("sha256", failure.Message, StringComparison.Ordinal);
+        Assert.Equal(AnalysisFailureKind.AssetMissing, failure.Kind);
+        Assert.Contains("never staged", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("models/huggingface/never-staged.bin", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("nothing was downloaded", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Right_content_somewhere_else_never_satisfies_a_pin()
+    public void A_file_somewhere_else_never_satisfies_a_pin()
     {
         (string appDirectory, _) = NewBundle("misplaced");
-        // The pinned path receives a different file, while the pinned content legitimately
-        // exists somewhere else in the tree: the pin must still fail.
+        // The pinned path loses its file while an identical copy sits elsewhere in the tree: the
+        // pin is an exact path, so the copy must not satisfy it.
         string pinned = Path.Combine(appDirectory, "models", "booknlp", "big", "entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model");
         string elsewhere = Path.Combine(appDirectory, "models", "huggingface", "identity-copy.model");
-        File.WriteAllBytes(elsewhere, [5, 5, 5, 5]);
-        // Same length as the pin, different content: the gate must reach the hash comparison,
-        // not stop at the cheaper bytes check, for the wrong-file-at-right-name message to fire.
-        File.WriteAllBytes(pinned, [1, 2, 3, 4]);
+        File.Move(pinned, elsewhere);
 
         AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(
             () => WorkerAssets.Validate(WorkerAssets.Resolve(appDirectory)));
 
-        Assert.Equal(AnalysisFailureKind.AssetCorrupt, failure.Kind);
+        Assert.Equal(AnalysisFailureKind.AssetMissing, failure.Kind);
         Assert.Contains("entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model", failure.Message, StringComparison.Ordinal);
         Assert.True(File.Exists(elsewhere), "the elsewhere copy is not the pin; it must not satisfy it");
-        Assert.Contains("wrong file at the right name", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -140,8 +135,8 @@ public sealed class WorkerAssetManifestTests
     [Fact]
     public void Pin_escaping_the_application_folder_is_a_named_corrupt_failure()
     {
-        (string appDirectory, List<Pin> pins) = NewBundle("escape");
-        WriteManifest(appDirectory, [new Pin("../../outside.bin", 1, "00", "escaping pin")]);
+        (string appDirectory, _) = NewBundle("escape");
+        WriteManifest(appDirectory, [new Pin("../../outside.bin", "escaping pin")]);
 
         AnalysisFailedException failure = Assert.Throws<AnalysisFailedException>(
             () => WorkerAssets.Validate(WorkerAssets.Resolve(appDirectory)));

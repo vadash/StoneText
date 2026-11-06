@@ -1,7 +1,0 @@
-{
-  "sdkMinVersion": "10.0.303",
-  "runtimeVersion": "10.0.13",
-  "runtimeIdentifier": "win-x64",
-  "configuration": "Release",
-  "output": ".work/scratch/release/StoneText-win-x64"
-}

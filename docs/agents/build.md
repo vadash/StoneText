@@ -1,92 +1,123 @@
 # Build
 
-For anything that compiles, stages, or publishes. `build/BuildHarness.ps1` owns the work-root layout and environment redirection; never re-create either by hand.
+For anything that compiles, stages, or publishes. `build/BuildKit.ps1` owns the work-root layout, the environment redirect, the bounded child runner, the robocopy rule, the ready markers, and the source version. Never re-create any of them by hand.
 
 ## Prerequisites
 
-Two installs; the build downloads the rest into `.work/cache`.
+Two installs; Fetch downloads the rest into `.work/cache`.
 
 ```powershell
-winget install Microsoft.DotNet.SDK.10   # 10.x at or above 10.0.303 (global.json)
+winget install Microsoft.DotNet.SDK.10   # 10.x (global.json)
 winget install Microsoft.PowerShell      # 7.4 or later, as pwsh
 ```
 
-- `-Mode Publish -Manual` downloads the private CUDA component, so set `GH_TOKEN` (or `GITHUB_TOKEN`) with `repo` scope: `[Environment]::SetEnvironmentVariable('GH_TOKEN', (gh auth token), 'User')`. Without it the download fails.
+- Define `GH_TOKEN` (or `GITHUB_TOKEN`) with `repo` scope before Fetch when the pinned CUDA Phonon release is private: `[Environment]::SetEnvironmentVariable('GH_TOKEN', (gh auth token), 'User')`. Without it that download fails.
 - The CUDA toolkit, `nvcc`, Rust and Visual Studio are not needed: the pinned component ships its own executable and runtime DLLs.
-- `build/tools/Set-GitHooks.ps1` needs the pinned PSScriptAnalyzer, which the first `build/Invoke-Init.ps1` stages.
+- `build/tools/Set-GitHooks.ps1` needs no pinned tool; it writes the hook files and sets `core.hooksPath`.
 
 ## Entry points
 
-Run them from the repository root under `pwsh` (PowerShell 7.4 or later). Each loads `build/BuildHarness.ps1` before its first child, and that load refuses a Windows PowerShell host by name rather than failing later inside a dot-sourced part.
+Run them from the repository root under `pwsh` (PowerShell 7.4 or later). Every one dot-sources `build/BuildKit.ps1` before its first child; that load refuses a Windows PowerShell host by name.
 
 | Command | Does | Wall time |
 | --- | --- | --- |
-| `build/Invoke-Fast.ps1` | one Debug build, then the `Tier!=Slow` tier with `--no-build`, inside one 180 s budget (`-BudgetSeconds` 1..180); needs a tree `build/Invoke-Build.ps1` already bootstrapped; evidence lands in `.work/scratch/tmp/fast` | ≤180 s |
-| `build/Invoke-Checks.ps1 -Mode Verify` | self-tests, then `Invoke-Build -AppOnly`, `dotnet format --verify-no-changes`, PowerShell format and lint, the source-size gate, the fast test tier, and the line-count report | ~2 min |
-| `build/Invoke-Checks.ps1 -Mode Verify -Slow -EndOfBigTicket` | the same, then the slow tier | +8 test files |
-| `build/Invoke-Checks.ps1 -Mode Publish -Manual` | clears the release folder, then a self-contained `win-x64` publish, worker runtimes, FFmpeg, Phonon, bundle manifest, and re-verify every number; prints the exe path | 124–203 s warm; 19 min on this host after a release clear |
-| `build/Invoke-Portable.ps1` | hard-link the current release into `.work/portable/StoneText-<version>-win-x64`; the release need not match its manifest totals; copies the shipped `config.json` sample and ships an empty `data` folder; stages the tree, verifies it against the release, clears the whole portable root with the guarded clear, then swaps | ~7 min for 53k files on this host |
-| `build/Invoke-Init.ps1` | download every pinned tool into `.work/cache`, seed the cache on empty `.work` | ~3 min cold cache |
-| `build/Invoke-Init.ps1 -WorkerManifest` | re-derive `build/worker-manifest.json` from its pins | ~90 s |
-| `build/Invoke-Check.ps1` | one size-plus-mtime pass over the release inside a fixed 120 s budget (`-BudgetSeconds` 1..120); refuses a missing release by name | seconds warm |
-| `build/Invoke-Check.ps1 -Clear` | delete `.work/scratch` and `.work/portable`, keep the cache | seconds |
-| `build/Invoke-Ship.ps1` | publish the app and assemble the portable bundle from the source version; clears staging trash first, refuses a stale release with run-publish and never auto-publishes; a no-change publish re-verifies within 120 s (portable assembly is untimed) | 120 s publish, portable untimed |
-| `build/tools/Invoke-ContainmentProbe.ps1 -Phase Before\|After\|Compare` | capture machine state, then diff the captures | seconds |
-| `build/checks/Format-PowerShell.ps1` | rewrite every tracked PowerShell file to the settings layout; `-Check` reports instead | ~25 s |
-| `build/tools/Set-GitHooks.ps1` | point `core.hooksPath` at the generated `build/git-hooks`: pre-commit formats, lints and size-checks the staged files, pre-push runs the fast lane | instant |
+| `build/Invoke-Fetch.ps1` | materialize every fetch unit under `.work/cache`, once per unit; `-Force` runs every unit again | cold cache: download-bound; warm: seconds |
+| `build/Invoke-Fetch.ps1 -Force` | rerun every unit and rewrite the worker manifest | download-bound |
+| `build/Invoke-Assemble.ps1` | relink the cache into `.work/portable/StoneText-<version>-win-x64` when a stamp moved, then publish; skip the relink when it did not | minutes warm; the 20-minute budget is shared with Publish |
+| `build/Invoke-Publish.ps1` | one self-contained `win-x64` publish into the assembled folder; `-DeadlineSeconds` defaults to 1200 | ~2-3 min warm |
+| `build/Invoke-Test.ps1` | one Debug build, then the `Tier!=Slow` tier with `--no-build` | well inside 10 min |
+| `build/Invoke-Test.ps1 -Slow` | the same, then the slow tier | minutes-scale |
+| `build/tools/Set-GitHooks.ps1` | point `core.hooksPath` at `build/git-hooks`; the pre-push hook runs the tests only when an assemble marker exists | instant |
 
-Only `-Mode Publish -Manual` produces a release; Verify, the pre-push fast lane, and smoke never publish. Both modes require a .NET 10 SDK at or above 10.0.303, selected by `global.json`; Publish refuses one outside that range by name.
+The source version comes from `Directory.Build.props` (`<Version>`). Assemble and Publish derive the folder from it; no script reads a manifest for the version.
 
-Release staging hard-links the immutable worker assets and copies the rest ([ADR-0009](../adr/0009-hardlink-staging.md)): each worker runtime's packages link from its `.work/cache/vendor/<runtime>` tree, which a rebuild replaces whole by one move from `.work/scratch`, and the release links from that staged bundle. Publish clears its release folder before `dotnet publish`, so the folder is a delete-and-replace source and `build/Invoke-Portable.ps1` can hard-link the whole tree into `.work/portable` without copying a byte ([ADR-0024](../adr/0024-portable-assembly-trusts-the-release-folder.md)).
+## Shared contracts
 
-`-Mode Verify` calls `Invoke-Build.ps1 -AppOnly` for its build step, so one script owns every download. A cold `.work/cache` downloads the pinned Python, model, wheel and toolset assets; later runs stage only changes, and a staged worker bundle is reused until `-ForceResolve`.
+- `Get-BuildLayout` returns `Repo`, `Work`, `Cache`, `CacheDownloads`, `CacheVendor`, `CachePython`, `CacheWorker`, `Scratch`, `Temp`, `Portable`, `PortableState`, and `Generation`.
+- `Initialize-BuildEnv -EntryPoint <name>` creates the layout and the per-entry-point temp at `.work/scratch/tmp/<name>`, then points `TEMP`, `TMP`, `DOTNET_CLI_HOME`, `DOTNET_BUNDLE_EXTRACT_BASE_DIR`, `NUGET_PACKAGES`, `NUGET_HTTP_CACHE_PATH`, `PIP_CACHE_DIR`, `HF_HOME`, and `HF_HUB_CACHE` into the cache. The per-entry-point temp keeps two runs from sharing a directory.
+- `Invoke-Child` runs one child through `build/core/ProcessRunner.ps1` with a finite `-DeadlineSeconds`, throws on a nonzero exit, and prints a bounded output tail. `Invoke-Robocopy` runs one pass and fails only on exit 8 or higher.
+- `Get-BuildReady` / `Set-BuildReady` read and write a JSON marker with LF and no byte-order mark. An unreadable marker is a cache miss, never a failed build.
+- `Remove-BuildChildren -Root` removes a root's children with one `robocopy /MIR` pass from a fresh empty stage; the root itself stays.
+
+## Fetch units
+
+Units run in this fixed order, each once, and the first failure aborts the run:
+
+| Unit | Materializes |
+| --- | --- |
+| `downloads-python` | the Python embed zip, `get-pip.py`, and the pip wheel in `.work/cache/downloads` |
+| `python` | the build interpreter at `.work/cache/python/build/python.exe` |
+| `downloads-booknlp` | the BookNLP checkpoints |
+| `downloads-hf-bert` | the BERT snapshots |
+| `downloads-hf-omni` | the OmniVoice snapshots |
+| `downloads-hf-stt` | the STT snapshots |
+| `downloads-spacy` | the spaCy wheel |
+| `downloads-wheels` | every remaining pinned wheel |
+| `runtime-booknlp` | `.work/cache/worker/runtime/booknlp` |
+| `runtime-edge` | `.work/cache/worker/runtime/edge` |
+| `runtime-omnivoice` | `.work/cache/worker/runtime/omnivoice` |
+| `runtime-stt` | `.work/cache/worker/runtime/stt` |
+| `models` | `.work/cache/worker/models` |
+| `ffmpeg` | `.work/cache/vendor/ffmpeg/bin` |
+| `phonon-cpu` | `.work/cache/vendor/cpu` |
+| `phonon-cuda` | `.work/cache/vendor/cuda` |
+
+A unit is one marker, `.work/cache/.state/<unit>.ready`. A marker means the unit is materialized and is skipped. When the marker is absent but the unit's sentinel path already exists, Fetch adopts it: the marker is written and the unit is skipped, so a cache that predates the markers is not fetched again. `-Force` ignores both marker and sentinel. After a unit that actually ran, its marker is written and `.work/cache/.generation` is touched so Assemble sees the change.
+
+The worker manifest is rewritten at the end of every run from the cache tree to `.work/cache/worker/worker-manifest.json`; it carries paths only, with no hashes, so the walk is cheap. Assemble copies it to the bundle root.
+
+One-time migration: `.work/scratch/worker-bundle` is moved to `.work/cache/worker` when the destination is absent. Both sit on one volume, so the move is a rename.
+
+## Assemble and Publish
+
+The target is `.work/portable/StoneText-<version>-win-x64`. The marker lives beside it at `.work/portable/.state/<folder>.ready` and records the version, the newest write time under `workers/`, the newest write time of the pin files (`build/bundle/worker-install/Pins.ps1`, `build/bundle/WorkerRuntimes.ps1`, `build/ffmpeg-manifest.json`, `build/phonon-manifest.json`), and the cache generation.
+
+The bundle is up to date when the marker matches all four and the target exists. Then Assemble prints `portable up to date`, relinks nothing, and calls Publish. Otherwise it:
+
+1. wipes `.work/portable` with one `robocopy /MIR` pass, so exactly one versioned folder exists;
+2. hardlinks `.work/cache/worker/runtime` and `.work/cache/worker/models` into the target;
+3. copies the worker sources, the FFmpeg tree, both Phonon components, and the worker manifest in;
+4. creates an empty `data/`;
+5. writes the marker, then calls Publish.
+
+Publish is one `dotnet publish` of `src/StoneText.App` for `win-x64`, self-contained, at runtime `10.0.13`, into the target. It fails when the target carries no `StoneText.exe`. The build never publishes anywhere else, and the bundle is the only output.
+
+## Budgets
+
+Fetch has no whole-run budget: a cold cache is download-bound. Every fetch download still carries a finite deadline through `Get-BuildDownload`.
+
+Assemble and Publish share one 1200-second wall-clock budget. Assemble computes the seconds left before calling Publish and passes them as Publish's child deadline; a run with less than a second left fails as `ASSEMBLE EXPIRED`. A direct Publish run defaults to 1200 seconds. Every robocopy pass has a 600-second deadline. The test entry gives the Debug build 900 seconds and the test run 1800. Expiry kills the whole process tree and reaps it; it is a named failure, never a pass or a partial result.
+
+## Recovery
+
+A suspected corrupt cache is answered by deleting `.work`, running `build/Invoke-Fetch.ps1`, then `build/Invoke-Assemble.ps1`. Fetch re-downloads; Assemble relinks and publishes. There is no clear script and no partial-cache repair.
+
+## What the build no longer checks
+
+No SHA-256, byte count, manifest, release folder, staging move, version gate, SDK floor, reparse-point scan, or tree measure is written or verified. A child's exit code and one artifact existing per script are the whole verification floor: Fetch checks `python.exe`, Publish checks `StoneText.exe`, and Assemble checks its marker. There is no PowerShell formatter, analyzer, source-size, or line-count gate, and no self-test tier. A pin edited by hand reaches the downloader directly.
 
 ## The CUDA component
 
 The `cuda` Phonon component has no upstream build: `.github/workflows/phonon-cuda.yml` builds it from the pinned upstream commit on a dispatch, publishes the archive as an immutable release tagged for that build, and commits the consuming pin in the same run. Nothing local builds it or writes its pin; a rebuild means another dispatch under a new `-rN` tag, since the run refuses an existing one.
 
-`-Mode Publish -Manual` downloads that archive like any other pinned asset; the private release resolves through GitHub's REST endpoint with `GH_TOKEN` (or `GITHUB_TOKEN`), since the browser URL alone answers a token with a not-found. Model, catalog and voice assets stay on the public Hub and take no token.
+Fetch downloads that archive like any other pinned asset; the private release resolves through GitHub's REST endpoint with `GH_TOKEN` (or `GITHUB_TOKEN`), since the browser URL alone answers a token with a not-found. Model, catalog and voice assets stay on the public Hub and take no token.
 
-Two inputs live in the workflow and must move with the toolkit: the kernels compile as C++17 (`NVCC_APPEND_FLAGS`), and the executable delay-loads the CUDA driver so `--version` starts without a display driver while synthesis still requires one. The archive carries the executable's import closure, so the recorded `libraries` are what the binary loads, not a hand-written list.
+The pin records the archive by URL, archive root, staged path, tool and library names, reported version, model file names and catalog; it records no hash and no size. Two inputs live in the workflow and must move with the toolkit: the kernels compile as C++17 (`NVCC_APPEND_FLAGS`), and the executable delay-loads the CUDA driver so `--version` starts without a display driver while synthesis still requires one.
 
 ## Where the files live
 
-`build/` root holds the entry points and pinned records; each group's loader is the only file its callers dot-source. `build/core/` is the substrate every entry point loads — the process runner, `Download.ps1` (the one downloader), `Step.ps1`, evidence, verdicts, UIA, the part loader, and `core/harness/` for the layout, guarded clears and environment redirection. `build/bundle/` holds the pinned artifacts and release bundle, `build/phonon-cuda/` the CUDA composer and its self-test plus the entry point `.github/workflows/phonon-cuda.yml` runs to record its archive, `build/checks/` the gates, `build/tools/` the containment probe and git-hook installer. `build/smoke/`, `build/verdicts/`, `build/containment/` and `build/patches/` are unchanged locations.
+`build/` root holds the three entry points, the test entry, `BuildKit.ps1`, and the pinned records. `build/core/` holds the three substrates every entry point loads: `ProcessRunner.ps1`, `Download.ps1` (the one downloader), and `HardLinks.ps1`. `build/bundle/` holds the pinned artifacts and the worker staging: `WorkerInstall.ps1`, `PhononBundle.ps1`, `FfmpegBundle.ps1`, the `worker-install`, `rail`, and `phonon` parts. `build/phonon-cuda/` holds the CUDA pin composer and its self-test plus the entry point `.github/workflows/phonon-cuda.yml` runs. `build/smoke/` drives the built application, `build/tools/Set-GitHooks.ps1` installs the hook, and `build/patches/` owns the vendored patches.
 
 ## The work root
 
-`Get-BuildLayout` in `build/BuildHarness.ps1` drives the child directories: `.work/cache` keeps `downloads`, `pip`, `hf`, `nuget`, `nuget-http`, `dotnet-home`, `python`, `vendor`; `.work/scratch` holds `checks`, `release`, `worker-bundle`, `smoke`, `test-run`, `probe`, `containment`, `obj`, `bin`, `agent`, and `tmp/<entry point>`.
-
-`Initialize-BuildHarness` creates them all, migrates any legacy single-root path, and points `TEMP`, `TMP`, `DOTNET_CLI_HOME`, `DOTNET_BUNDLE_EXTRACT_BASE_DIR`, `NUGET_PACKAGES`, `NUGET_HTTP_CACHE_PATH`, `PIP_CACHE_DIR`, `HF_HOME`, `HF_HUB_CACHE`, `PYTHONDONTWRITEBYTECODE`, and the pip and dotnet no-prompt variables into them. The per-entry-point `tmp` child keeps two runs from sharing a temp directory.
-
-The clear stages from `.work/.clear` and refuses any target that is not the absolute layout root, a strict child of `.work`, inside this repository, and not a reparse point; leftover entries after a clear are a named failure listing them.
-
-## Deadlines
-
-Every child starts through `build/core/ProcessRunner.ps1` with kill-on-close job ownership and a `-DeadlineSeconds`; a new step without one is a defect.
-
-`build/Invoke-Fast.ps1` spends one budget for the whole invocation: it recomputes the seconds left before each step and passes that as the step's deadline, so the build and the test can never add up to more than `-BudgetSeconds`. A step that cannot start with at least one second left fails as `FAST LANE EXPIRED`. Expiry terminates the whole process tree and reaps it; it is a named failure, never a pass or a partial result.
-
-## Adding a self-test
-
-`Invoke-Checks.ps1 -Mode Verify` runs thirteen named checks before the build: the process-tree runner, build clear, build harness, evidence recorder, the verdict suite and its self-test, the smoke flow parts self-test, the bundle manifest, the Phonon bundle, the CUDA pin, the worker manifest's spaCy pin, the containment probe, and the hard-link self-test.
-
-`Invoke-HookSelfTest` runs after the PSSA import, not with the others, because the formatter and the linter resolve their rules from the pin; it proves the pre-commit gate's rejections — an unformatted file, a stray byte-order mark, a lint finding, an oversized staged blob, and a partially staged file whose unstaged half must survive.
-
-`-Mode Publish -Manual` runs `Invoke-HardLinkSelfTest` before the first staging step, so the linking mode proves the rule each link depends on; Verify runs it with the named checks before the build.
-
-A new guard belongs in that block: write `Invoke-<Thing>SelfTest` in its module, call it beside the others, and prove the rejection that guard exists to make, one per defect class. A guard that only re-states what the production path already refuses on every run is not a self-test; delete it.
-
-## Pinned facts
-
-Versions, hashes, pins, and thresholds live in the build records — `build/publish.json`, `build/worker-manifest.json`, `build/ffmpeg-manifest.json`, `build/phonon-manifest.json`, `build/bundle/WorkerRuntimes.ps1`, `build/pip-booknlp-constraints.txt`. Read the record; never restate the number in prose. Every number in `bundle-manifest.json` is computed by hashing the release's own bytes at write time, and `build/bundle/BundleManifest.ps1` re-verifies every hashed section in the same run, so a record that disagrees with the release fails the publish.
-
-Two record formats matter when you touch them: the layout table (`Get-BundleRequiredLayoutElements`) feeds both the writer and `Assert-BundleLayout`, so the record and the verifier cannot describe two layouts; and a manifest written before a section existed is a named failure telling you to re-publish, never a crash.
-
-`build/worker-manifest.json` is committed, so every field must follow from the pins alone: the resolve drops pip's console-script launchers, whose bytes embed the installing interpreter's absolute path and whose RECORD rows would otherwise hash per machine, and the writer carries no timestamp. A rebuild on a second machine reproduces the file byte for byte; a change means a pin moved.
+`.work/cache` keeps `downloads`, `vendor`, `python/build`, `worker` (with `runtime`, `models`, and the generated `worker-manifest.json`), `.state` for the per-unit markers, and `.generation`. `.work/scratch` holds MSBuild's `obj` and `bin` plus `tmp/<entry point>`. `.work/portable` holds `.state` and the one versioned bundle. Deleting `.work` is the full rebuild.
 
 ## Owned patches
 
-Vendored packages stay upstream except for the narrow patches under `build/patches/`, each of which exists because a pinned dependency cannot meet a frozen contract. `build/patches/edge/select_96kbps_output.py` selects the 24 kHz 96 kbps mono MP3 output format that `edge-tts` hardcodes differently, and changes nothing else. Every patch fails loudly unless each target snippet matches exactly once, compiles, and passes the staging step, so an upstream release either matches or breaks the bundle at build time, never ships half-patched.
+Vendored packages stay upstream except for the narrow patches under `build/patches/`, each of which exists because a pinned dependency cannot meet a frozen contract. `build/patches/edge/select_96kbps_output.py` selects the 24 kHz 96 kbps mono MP3 output format that `edge-tts` hardcodes differently, and changes nothing else. Every patch fails loudly unless each target snippet matches exactly once and compiles when the runtime is assembled, so an upstream release either matches or breaks at fetch time, never ships half-patched.
 
 Prefer updating the dependency when the service changes; write a patch only for a contract upstream will not honour.
+
+## Pinned facts
+
+Versions and URLs live in the build records: `build/ffmpeg-manifest.json`, `build/phonon-manifest.json`, `build/bundle/worker-install/Pins.ps1`, `build/bundle/WorkerRuntimes.ps1`, `build/pip-booknlp-constraints.txt`, `build/pip-omnivoice-requirements.txt`, and `build/pip-stt-requirements.txt`. Read the record; never restate the number in prose.

@@ -1,4 +1,3 @@
-using System.Security.Cryptography;
 using System.Text.Json;
 using StoneText.App.BookProcessing;
 using StoneText.App.Persistence;
@@ -21,8 +20,8 @@ public sealed record WorkerAssetPaths(
     string HuggingFaceCache,
     string SpacyModel);
 
-/// <summary>One manifest pin: an exact production-relative path with its identity.</summary>
-public sealed record WorkerManifestPin(string Path, long Bytes, string Sha256, string What);
+/// <summary>One manifest pin: an exact production-relative path with its label.</summary>
+public sealed record WorkerManifestPin(string Path, string What);
 
 internal sealed record WorkerManifestDocument(IReadOnlyList<WorkerManifestPin> Pins);
 
@@ -75,9 +74,9 @@ public static class WorkerAssets
     }
 
     /// <summary>
-    /// Fails naming every missing asset and verifying every manifest pin at its exact
-    /// production path; called before any process starts. A wrong file at the pinned name is a
-    /// failure even if the pinned content exists somewhere else in the tree.
+    /// Fails naming every missing asset and checking that every manifest pin exists at its exact
+    /// production path; called before any process starts. A file at another path does not
+    /// satisfy a pin, and pin contents are not re-hashed at runtime.
     /// </summary>
     public static void Validate(WorkerAssetPaths assets)
     {
@@ -130,8 +129,8 @@ public static class WorkerAssets
     }
 
     /// <summary>
-    /// Every manifest pin must match at its exact production path: right content, right place.
-    /// A file whose hash exists elsewhere in the bundle does not satisfy a pin.
+    /// Every manifest pin must name an existing file at its exact production path inside the
+    /// application folder. Presence is the gate: the pin is a path, not a content claim.
     /// </summary>
     private static void VerifyPinnedAssets(WorkerAssetPaths assets)
     {
@@ -179,25 +178,6 @@ public static class WorkerAssets
                     $"Missing pinned worker asset '{pin.What}' at its production path {pin.Path}; nothing was downloaded. "
                     + "Install the application bundle completely.",
                     AnalysisFailureKind.AssetMissing);
-            }
-            var info = new FileInfo(fullPath);
-            if (info.Length != pin.Bytes)
-            {
-                throw new AnalysisFailedException(
-                    $"Pinned worker asset '{pin.What}' at {pin.Path} is {info.Length} bytes; the manifest pins {pin.Bytes}. "
-                    + "The bundle is corrupt and nothing was downloaded.",
-                    AnalysisFailureKind.AssetCorrupt);
-            }
-            using (FileStream stream = File.OpenRead(fullPath))
-            {
-                string actualHash = Convert.ToHexStringLower(SHA256.HashData(stream));
-                if (!string.Equals(actualHash, pin.Sha256, StringComparison.OrdinalIgnoreCase))
-                {
-                    throw new AnalysisFailedException(
-                        $"Pinned worker asset '{pin.What}' at {pin.Path} has sha256 {actualHash}; the manifest pins {pin.Sha256}. "
-                        + "A wrong file at the right name is a corrupt bundle, and nothing was downloaded.",
-                        AnalysisFailureKind.AssetCorrupt);
-                }
             }
         }
     }

@@ -4,12 +4,12 @@
 
 .DESCRIPTION
     Runs after the workflow has published the archive: it expands that zip under this entry
-    point's own temp directory, hashes the archive and every file the archive root carries,
-    composes the cuda component from the cpu component the pin already holds, and appends it.
-    The pin is re-validated through Get-PhononPin before the run reports success.
+    point's own temp directory, reads the executable and DLL names it carries, composes the cuda
+    component from the cpu component the pin already holds, and appends it. The pin records names
+    only: no archive hash, no byte count, and no per-file digest is written or checked.
 
-    This script launches nothing, so it needs no deadline; the only work is reading and hashing
-    bytes this run already produced, and the workflow owns the build and release that made them.
+    This script launches nothing, so it needs no deadline; the only work is reading bytes this run
+    already produced, and the workflow owns the build and release that made them.
 
     A relative -ManifestPath is resolved against the repository root, not the caller's directory,
     because the workflow runs from the checkout root either way.
@@ -32,20 +32,13 @@
 .PARAMETER ModelFile
     The weights file name the CUDA build loads.
 
-.PARAMETER ModelBytes
-    The weights file's byte count, from the Hub's LFS record.
-
-.PARAMETER ModelSha256
-    The weights file's SHA-256, from the Hub's LFS record.
-
 .PARAMETER ManifestPath
     Path to build/phonon-manifest.json.
 
 .EXAMPLE
     pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/phonon-cuda/New-PhononCudaPin.ps1 `
         -Archive .\ptts.zip -ArchiveRoot ptts-0.6.0-cuda-sm80-x86_64-pc-windows-msvc `
-        -Url https://github.com/vadash/StoneText/releases/download/phonon-cuda-0.6.0-r2/ptts-0.6.0-cuda-sm80-x86_64-pc-windows-msvc.zip `
-        -ModelBytes 102823920 -ModelSha256 8a04cf833cfe69b67c2ec968b2d31244655b9accc84ade9c0ebcc176f2074607
+        -Url https://github.com/vadash/StoneText/releases/download/phonon-cuda-0.6.0-r2/ptts-0.6.0-cuda-sm80-x86_64-pc-windows-msvc.zip
 #>
 [CmdletBinding()]
 param(
@@ -55,20 +48,18 @@ param(
     [string]$Version = '0.6.0',
     [string]$ReportedVersion = 'ptts 0.6.0',
     [string]$ModelFile = 'model.safetensors',
-    [Parameter(Mandatory)] [long]$ModelBytes,
-    [Parameter(Mandatory)] [string]$ModelSha256,
     [string]$ManifestPath = 'build/phonon-manifest.json'
 )
 
 $ErrorActionPreference = 'Stop'
 
-. (Join-Path $PSScriptRoot '../BuildHarness.ps1')
+. (Join-Path $PSScriptRoot '../BuildKit.ps1')
 . (Join-Path $PSScriptRoot 'PhononCuda.ps1')
 
-# The entry point owns a temp child of its own under the checks root, cleared per run so a
-# previous extraction can never stand in for this archive.
-$paths = Initialize-BuildHarness -EntryPoint 'checks'
-$temp = Join-Path $paths.Temp 'phonon-cuda-pin'
+# The entry point owns a temp child of its own, cleared per run so a previous extraction can
+# never stand in for this archive.
+$paths = Initialize-BuildEnv -EntryPoint 'phonon-cuda'
+$temp = $paths.Temp
 if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $temp | Out-Null
 
@@ -94,20 +85,13 @@ if ($cpu.Count -ne 1) {
 }
 
 $archiveRecord = [ordered]@{
-    sha256           = Get-BuildSha256 -Path $archivePath
-    bytes            = [long](Get-Item -LiteralPath $archivePath).Length
     archive_root     = $ArchiveRoot
     url              = $Url
     version          = $Version
     reported_version = $ReportedVersion
 }
-$modelRecord = [ordered]@{
-    name   = $ModelFile
-    sha256 = $ModelSha256
-    bytes  = $ModelBytes
-}
 $component = New-PhononCudaComponent -CpuComponent $cpu[0] -Archive $archiveRecord `
-    -Tools $records.tools -Libraries $records.libraries -ModelFile $modelRecord
+    -Tools $records.tools -Libraries $records.libraries -ModelFile $ModelFile
 Add-PhononCudaComponent -ManifestPath $ManifestPath -Component $component
 
 Write-Host "Phonon cuda component recorded in $ManifestPath"

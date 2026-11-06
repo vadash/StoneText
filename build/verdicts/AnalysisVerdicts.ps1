@@ -148,7 +148,7 @@ function Invoke-AnalysisAssetsVerdict {
 
     foreach ($variant in @(
             @{ Tag = 'missing'; Pattern = 'Missing worker bundle assets' }
-            @{ Tag = 'corrupt'; Pattern = 'has sha256' })) {
+            @{ Tag = 'corrupt'; Pattern = 'Missing pinned worker asset' })) {
         $step = Get-VerdictStep -Steps $steps -Name $variant.Tag
         $worker = if ($null -ne $step) { $step.worker } else { $null }
         Add-VerdictFailure -Failed $Failed -Name "$($variant.Tag).worker.ok" `

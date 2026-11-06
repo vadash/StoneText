@@ -6,7 +6,7 @@ namespace StoneText.App.Tests.Infrastructure;
 /// <summary>
 /// Stages the pinned embeddable CPython interpreter and the real worker scripts for the
 /// deterministic worker-process tests. The interpreter zip is the same pinned artifact the
-/// worker bundle build downloads; if it is absent the prerequisite is named, nothing is fetched.
+/// worker fetch downloads; if it is absent the prerequisite is named, nothing is fetched.
 /// </summary>
 internal static class WorkerRuntimeFixture
 {
@@ -30,7 +30,7 @@ internal static class WorkerRuntimeFixture
             {
                 throw new InvalidOperationException(
                     $"The pinned worker interpreter is not staged: {zipPath} is missing. "
-                    + "Run build/Invoke-Build.ps1 once to acquire the pinned build-time assets into .work/cache.");
+                    + "Run build/Invoke-Fetch.ps1 to acquire the pinned build-time assets into .work/cache.");
             }
             byte[] hash = SHA256.HashData(File.ReadAllBytes(zipPath));
             string actual = Convert.ToHexStringLower(hash);

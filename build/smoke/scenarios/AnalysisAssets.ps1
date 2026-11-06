@@ -1,11 +1,12 @@
 <#
 .SYNOPSIS
-    AnalysisAssets: missing and corrupt worker assets fail visibly and keep analysis gated.
+    AnalysisAssets: a missing structural asset and a missing pinned production asset each fail
+    visibly and keep analysis gated.
 #>
 
 New-SmokeScenario -Name 'AnalysisAssets' -TimeoutSeconds 600 `
     -WorkerFields @('EvidenceTag', 'AppDir', 'AssetsMode') `
-    -Description 'Missing and corrupt model checkpoints fail with a visible error dialog and analysis stays gated.' `
+    -Description 'A missing model checkpoint and a missing pinned runtime asset each fail with a visible error dialog and analysis stays gated.' `
     -Prepare {
     param($smoke)
     # One file per folder: the picker view is virtualized, so the fixture must be the
@@ -21,18 +22,22 @@ New-SmokeScenario -Name 'AnalysisAssets' -TimeoutSeconds 600 `
     foreach ($variant in $variants) {
         $appDir = Join-Path (Join-Path $smoke.SmokeRoot 'asset-apps') $variant.dir
         New-Item -ItemType Directory -Force -Path (Split-Path -Parent $appDir) | Out-Null
-        Invoke-BuildRobocopy -Name "asset-app staging $($variant.tag)" -ArgumentList @(
-            $smoke.PublishDir, $appDir,
-            '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
+        Invoke-Robocopy -Name "asset-app staging $($variant.tag)" `
+            -Source $smoke.PublishDir -Destination $appDir `
+            -ArgumentList @('/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 600
         $checkpoint = Join-Path $appDir 'models/booknlp/big/entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model'
         if ($variant.corrupt) {
-            # Corrupt content in place: same file, garbage payload, non-zero size.
-            $stream = [System.IO.File]::Open($checkpoint, 'Open', 'Write')
-            try {
-                $stream.Write([byte[]](0xDE, 0xAD, 0xBE, 0xEF, 0xDE, 0xAD, 0xBE, 0xEF), 0, 8)
-            } finally {
-                $stream.Dispose()
+            # A pinned production asset the structural check does not name: the manifest pin at its
+            # exact path is what fails now that content is not hashed.
+            $manifest = Get-Content -LiteralPath (Join-Path $appDir 'worker-manifest.json') -Raw | ConvertFrom-Json
+            $pinned = @($manifest.pins | Where-Object {
+                    [string]$_.path -match '^runtime/.+/RECORD$' -and
+                    (Test-Path -LiteralPath (Join-Path $appDir ([string]$_.path).Replace('/', '\')))
+                })
+            if ($pinned.Count -eq 0) {
+                throw "the staged manifest pins no runtime RECORD file to remove for the '$($variant.tag)' variant."
             }
+            Remove-Item -LiteralPath (Join-Path $appDir ([string]$pinned[0].path).Replace('/', '\')) -Force
         } else {
             Remove-Item $checkpoint -Force
         }
@@ -95,10 +100,10 @@ New-SmokeScenario -Name 'AnalysisAssets' -TimeoutSeconds 600 `
     Invoke-AppButton $window 'AnalyzeButton'
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'analyze-clicked' })
 
-    # Both variants now fail at the application's pre-spawn asset validation: missing
-    # assets by the structural check, corrupt content by the manifest pin hash at the
-    # exact production path. Both fail in seconds; no model loads.
-    $requiredText = if ($worker.Job.AssetsMode -eq 'missing') { 'Missing worker bundle assets' } else { 'has sha256' }
+    # Both variants fail at the application's pre-spawn asset validation: the structural check
+    # names missing assets, and a missing manifest pin at its exact production path is named
+    # separately. Both fail in seconds; no model loads.
+    $requiredText = if ($worker.Job.AssetsMode -eq 'missing') { 'Missing worker bundle assets' } else { 'Missing pinned worker asset' }
     # Find, read, and dismiss in one fast pass: the dialog is the expected proof
     # artifact and must not sit around unread.
     $dialogState = @{ hwnd = [IntPtr]::Zero; lines = @() }

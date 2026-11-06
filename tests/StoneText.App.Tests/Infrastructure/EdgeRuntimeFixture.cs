@@ -5,9 +5,9 @@ namespace StoneText.App.Tests.Infrastructure;
 
 /// <summary>
 /// Stages the Edge worker's embeddable interpreter plus the vendored, patched edge-tts package
-/// tree produced by build/Invoke-Build.ps1. The vendored tree is the production bundle
-/// output; the pinned interpreter is the same artifact the bundle build downloads. If the
-/// bundle is absent the prerequisite is named, nothing is fetched.
+/// tree staged by build/Invoke-Fetch.ps1 under .work/cache/worker. The vendored tree is the
+/// production bundle input; the pinned interpreter is the same artifact the fetch downloads. If
+/// the tree is absent the prerequisite is named, nothing is fetched.
 /// </summary>
 internal static class EdgeRuntimeFixture
 {
@@ -21,12 +21,12 @@ internal static class EdgeRuntimeFixture
             if (_staged is not null)
                 return _staged.Value;
 
-            string bundlePackages = Path.Combine(WorkPaths.ScratchRoot, "worker-bundle", "runtime", "edge", "packages");
+            string bundlePackages = Path.Combine(WorkPaths.CacheWorker, "runtime", "edge", "packages");
             if (!Directory.Exists(Path.Combine(bundlePackages, "edge_tts")))
             {
                 throw new InvalidOperationException(
                     $"The vendored Edge worker runtime is not staged: {bundlePackages} is missing. "
-                    + "Run build/Invoke-Build.ps1 once to acquire the pinned Edge assets into .work/scratch.");
+                    + "Run build/Invoke-Fetch.ps1 to acquire the pinned Edge assets into .work/cache/worker.");
             }
 
             string runtime = Path.Combine(WorkPaths.TestRunRoot, "edge-runtime");
@@ -38,7 +38,7 @@ internal static class EdgeRuntimeFixture
                 {
                     throw new InvalidOperationException(
                         $"The pinned worker interpreter is not staged: {zipPath} is missing. "
-                        + "Run build/Invoke-Build.ps1 once to acquire the pinned build-time assets into .work/cache.");
+                        + "Run build/Invoke-Fetch.ps1 to acquire the pinned build-time assets into .work/cache.");
                 }
                 byte[] hash = SHA256.HashData(File.ReadAllBytes(zipPath));
                 string actual = Convert.ToHexStringLower(hash);

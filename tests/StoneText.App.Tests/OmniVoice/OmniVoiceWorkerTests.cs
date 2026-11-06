@@ -22,14 +22,14 @@ public sealed class OmniVoiceWorkerTests
     [Fact]
     public void Staged_runtime_fails_by_name_when_no_cuda_device_is_visible()
     {
-        string bundle = Path.Combine(WorkPaths.ScratchRoot, "worker-bundle");
+        string bundle = WorkPaths.CacheWorker;
         string python = Path.Combine(bundle, "runtime", "omnivoice", "python.exe");
         string worker = Path.Combine(bundle, "workers", "omnivoice", "worker.py");
         if (!File.Exists(python) || !File.Exists(worker))
         {
             throw new InvalidOperationException(
                 $"The vendored OmniVoice runtime is not staged: {python} or {worker} is missing. "
-                + "Run pwsh build/Invoke-Build.ps1 -WorkerManifest once to acquire the pinned CUDA assets into .work/scratch.");
+                + "Run build/Invoke-Fetch.ps1 to acquire the pinned CUDA assets into .work/cache/worker.");
         }
 
         string caseDirectory = WorkPaths.NewCaseDirectory("omnivoice-self-check");
@@ -46,14 +46,14 @@ public sealed class OmniVoiceWorkerTests
     [Fact]
     public void Resident_worker_answers_two_invalid_requests_and_stays_alive()
     {
-        string bundle = Path.Combine(WorkPaths.ScratchRoot, "worker-bundle");
+        string bundle = WorkPaths.CacheWorker;
         string python = Path.Combine(bundle, "runtime", "omnivoice", "python.exe");
         string worker = Path.Combine(bundle, "workers", "omnivoice", "worker.py");
         if (!File.Exists(python) || !File.Exists(worker))
         {
             throw new InvalidOperationException(
                 $"The vendored OmniVoice runtime is not staged: {python} or {worker} is missing. "
-                + "Run pwsh build/Invoke-Build.ps1 -WorkerManifest once to acquire the pinned CUDA assets into .work/scratch.");
+                + "Run build/Invoke-Fetch.ps1 to acquire the pinned CUDA assets into .work/cache/worker.");
         }
 
         string caseDirectory = WorkPaths.NewCaseDirectory("omnivoice-resident");

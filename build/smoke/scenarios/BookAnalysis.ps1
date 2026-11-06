@@ -11,11 +11,11 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
     # Relocated application path with spaces and non-ASCII, as a real copy.
     $appDir = Join-Path $smoke.SmokeRoot 'analysis-app\St one Tëxt Böök Äpp'
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $appDir) | Out-Null
-    Invoke-BuildRobocopy -Name 'relocated app staging' -ArgumentList @(
-        $smoke.PublishDir, $appDir,
-        '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
+    Invoke-Robocopy -Name 'relocated app staging' `
+        -Source $smoke.PublishDir -Destination $appDir `
+        -ArgumentList @('/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 600
     if (-not (Test-Path (Join-Path $appDir 'runtime/booknlp/python.exe'))) {
-        throw "publish output has no staged worker bundle; run build/Invoke-Checks.ps1 -Mode Publish -Manual first."
+        throw "publish output has no staged worker bundle; run build/Invoke-Assemble.ps1 first."
     }
 
     $dataRoot = Join-Path $smoke.SmokeRoot 'analysis-data'

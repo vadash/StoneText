@@ -14,11 +14,11 @@ New-SmokeScenario -Name 'BundleRelocation' -TimeoutSeconds 600 `
     # exactly the publish tree, so the invariance claim below is about this run only.
     $appDir = Join-Path $smoke.SmokeRoot 'bundle-relocation\Stöne Böök Äpp 27'
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $appDir) | Out-Null
-    Invoke-BuildRobocopy -Name 'relocated bundle staging' -ArgumentList @(
-        $smoke.PublishDir, $appDir,
-        '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
+    Invoke-Robocopy -Name 'relocated bundle staging' `
+        -Source $smoke.PublishDir -Destination $appDir `
+        -ArgumentList @('/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 600
     if (-not (Test-Path (Join-Path $appDir 'runtime/booknlp/python.exe'))) {
-        throw "publish output has no staged worker bundle; run build/Invoke-Checks.ps1 -Mode Publish -Manual first."
+        throw "publish output has no staged worker bundle; run build/Invoke-Assemble.ps1 first."
     }
 
     # The data root is its own spaced non-ASCII folder, deliberately NOT under the

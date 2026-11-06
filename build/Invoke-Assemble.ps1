@@ -1,0 +1,149 @@
+<#
+.SYNOPSIS
+    Links the cache's large trees into .work/portable/StoneText-<version>-win-x64 and publishes.
+
+.DESCRIPTION
+    The target folder comes from the source version. A marker beside the bundle records the
+    version, the newest write time under workers/, the newest pin-file write time, and the cache
+    generation. When the marker matches all four and the target exists, the bundle is up to date:
+    nothing is relinked and only Publish runs.
+
+    Otherwise .work/portable is wiped with one robocopy /MIR pass, the target is recreated, the
+    worker runtime and models trees are hard-linked from the cache, the worker sources and the
+    FFmpeg and Phonon trees are copied in, the worker manifest is copied to the bundle root, an
+    empty data folder is created, and the marker is written before Publish runs.
+
+    Assemble plus Publish share one twenty-minute wall-clock budget; the remaining seconds are
+    handed to Publish as its child deadline.
+
+.EXAMPLE
+    pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Assemble.ps1
+#>
+[CmdletBinding()]
+param()
+
+$ErrorActionPreference = 'Stop'
+
+. (Join-Path $PSScriptRoot 'BuildKit.ps1')
+. (Join-Path $PSScriptRoot 'bundle/WorkerInstall.ps1')
+. (Join-Path $PSScriptRoot 'bundle/FfmpegBundle.ps1')
+. (Join-Path $PSScriptRoot 'bundle/PhononBundle.ps1')
+
+$started = [DateTime]::UtcNow
+$paths = Initialize-BuildEnv -EntryPoint 'assemble'
+$repo = $paths.Repo
+
+$runtimeRoot = Join-Path $paths.CacheWorker 'runtime'
+if (-not (Test-Path -LiteralPath $runtimeRoot -PathType Container)) {
+    throw 'cache is not ready - run build/Invoke-Fetch.ps1'
+}
+
+$version = Get-BuildSourceVersion
+$folder = 'StoneText-{0}-{1}' -f $version, $script:BuildRuntimeIdentifier
+if ($folder -match '[\\/]') {
+    throw "the source version '$version' cannot name one portable folder."
+}
+$target = Join-Path $paths.Portable $folder
+$marker = Join-Path $paths.PortableState "$folder.ready"
+
+# The newest LastWriteTimeUtc of an existing file set, or $null when none exists.
+function Get-NewestWriteTime {
+    param([string[]]$Path)
+
+    $newest = $null
+    foreach ($candidate in $Path) {
+        if (-not (Test-Path -LiteralPath $candidate)) { continue }
+        $time = (Get-Item -LiteralPath $candidate).LastWriteTimeUtc
+        if ($null -eq $newest -or $time -gt $newest) { $newest = $time }
+    }
+    return $newest
+}
+
+# A marker stamp may come back from ConvertFrom-Json as a DateTime; both sides are normalized to
+# the one ISO-8601 UTC form the marker is written with.
+function Format-BuildStamp {
+    param($Time)
+
+    if ($null -eq $Time) { return '' }
+    if ($Time -is [datetime]) { return $Time.ToUniversalTime().ToString('o') }
+    if ($Time -is [string]) {
+        if (-not $Time) { return '' }
+        $parsed = [datetime]::MinValue
+        if ([datetime]::TryParse($Time, [System.Globalization.CultureInfo]::InvariantCulture,
+                [System.Globalization.DateTimeStyles]::RoundtripKind, [ref]$parsed)) {
+            return $parsed.ToUniversalTime().ToString('o')
+        }
+        return $Time
+    }
+    return [string]$Time
+}
+
+$workersRoot = Join-Path $repo 'workers'
+$workersNewest = $null
+if (Test-Path -LiteralPath $workersRoot) {
+    $workersNewest = (Get-ChildItem -LiteralPath $workersRoot -Recurse -File -Force |
+        Measure-Object -Property LastWriteTimeUtc -Maximum).Maximum
+}
+
+$pinsNewest = Get-NewestWriteTime -Path @(
+    (Join-Path $repo 'build/bundle/worker-install/Pins.ps1'),
+    (Join-Path $repo 'build/bundle/WorkerRuntimes.ps1'),
+    (Join-Path $repo 'build/ffmpeg-manifest.json'),
+    (Join-Path $repo 'build/phonon-manifest.json')
+)
+
+$stamps = [ordered]@{
+    version    = $version
+    workers    = Format-BuildStamp $workersNewest
+    pins       = Format-BuildStamp $pinsNewest
+    generation = Format-BuildStamp (Get-NewestWriteTime -Path @($paths.Generation))
+}
+
+$ready = Get-BuildReady -Path $marker
+$upToDate = $false
+if ($ready -and (Test-Path -LiteralPath $target -PathType Container)) {
+    $upToDate = ($ready.version -eq $stamps.version) -and
+        ((Format-BuildStamp $ready.workers) -eq $stamps.workers) -and
+        ((Format-BuildStamp $ready.pins) -eq $stamps.pins) -and
+        ((Format-BuildStamp $ready.generation) -eq $stamps.generation)
+}
+
+if ($upToDate) {
+    Write-Host 'portable up to date'
+} else {
+    Remove-BuildChildren -Root $paths.Portable
+    New-Item -ItemType Directory -Force -Path $target | Out-Null
+
+    New-BuildHardLinkTree -Source $runtimeRoot -Destination (Join-Path $target 'runtime')
+    New-BuildHardLinkTree -Source (Join-Path $paths.CacheWorker 'models') -Destination (Join-Path $target 'models')
+
+    Copy-WorkerSources -Repo $repo -Destination $target
+    Copy-FfmpegTree -Paths $paths -Destination $target
+    Copy-PhononTree -Paths $paths -Component 'cpu' -Destination $target
+    Copy-PhononTree -Paths $paths -Component 'cuda' -Destination $target
+
+    Copy-Item -LiteralPath (Join-Path $paths.CacheWorker 'worker-manifest.json') `
+        -Destination (Join-Path $target 'worker-manifest.json') -Force
+
+    New-Item -ItemType Directory -Force -Path (Join-Path $target 'data') | Out-Null
+
+    Set-BuildReady -Path $marker -Content ([ordered]@{
+            version    = $stamps.version
+            time       = [DateTime]::UtcNow.ToString('o')
+            workers    = $stamps.workers
+            pins       = $stamps.pins
+            generation = $stamps.generation
+        })
+}
+
+$remaining = [int][Math]::Floor(($started.AddSeconds($script:BuildAssembleBudgetSeconds) - [DateTime]::UtcNow).TotalSeconds)
+if ($remaining -lt 1) {
+    throw ("ASSEMBLE EXPIRED: the {0} s wall-clock budget was gone before publish; no bundle was published." -f
+        $script:BuildAssembleBudgetSeconds)
+}
+
+& (Join-Path $PSScriptRoot 'Invoke-Publish.ps1') -DeadlineSeconds $remaining
+
+if (-not (Test-Path -LiteralPath $marker -PathType Leaf)) {
+    throw "assemble wrote no marker at $marker."
+}

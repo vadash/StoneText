@@ -1,25 +1,25 @@
 <#
 .SYNOPSIS
-    Synthetic proof that the cuda component composes, validates, and refuses each bad shape.
+    Synthetic proof that the cuda component composes, loads, and refuses each bad shape.
 
 .DESCRIPTION
     Loaded last by build/phonon-cuda/PhononCuda.ps1, after the functions it exercises. Every byte
     is synthesized under the caller's temp directory, so the proof needs no network and no
     compiled artifact: a cpu component, a flat archive root holding ptts.exe and two DLLs, and a
-    safetensors weights record stand in for what the workflow measures.
+    safetensors weights name stand in for what the workflow measures.
 
-    It proves the composed component validates through Get-PhononPin once recorded in a schema 3
-    pin, that the cuda component keeps the cpu catalog byte-for-byte, carries both libraries with
-    the archive's own hashes, pins exactly one weights file, and clones the model repository and
-    revision. It also proves a repin of a second archive replaces the cuda component in place
-    instead of adding a second one, and that each refusal names its defect: a missing tool, a tool
-    set that does not match the archive, a non-DLL library, a library colliding with the tool, a
-    second weights file, and an empty library set.
+    It proves the composed component loads through Get-PhononPin once recorded in a schema 3 pin,
+    that the cuda component keeps the cpu catalog verbatim, carries both libraries by name, pins
+    exactly one weights file, and clones the model repository and revision. It also proves a
+    repin of a second archive replaces the cuda component in place instead of adding a second
+    one, and that each refusal names its defect: a missing tool, a tool set that does not match
+    the archive, a non-DLL library, a library colliding with the tool, a second weights file, and
+    an empty library set.
 #>
 
 <#
 .SYNOPSIS
-    Writes one synthetic fixture file and returns its name, byte count, and hash.
+    Writes one synthetic fixture file and returns its name.
 
 .PARAMETER Path
     The file to write.
@@ -37,11 +37,7 @@ function New-PhononCudaSelfTestFile {
     if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
     $bytes = [System.Text.UTF8Encoding]::new($false).GetBytes($Text)
     [System.IO.File]::WriteAllBytes($Path, $bytes)
-    return [pscustomobject]@{
-        name   = [System.IO.Path]::GetFileName($Path)
-        bytes  = [long]$bytes.Length
-        sha256 = Get-BuildSha256 -Path $Path
-    }
+    return [System.IO.Path]::GetFileName($Path)
 }
 
 <#
@@ -83,7 +79,7 @@ function Assert-PhononCudaRefusal {
 
 <#
 .SYNOPSIS
-    Proves the composed cuda component validates and keeps its contract.
+    Proves the composed cuda component loads and keeps its contract.
 
 .PARAMETER TempDir
     The build temp root; the fixture lives under $TempDir/phonon-cuda-pin-selftest.
@@ -98,8 +94,6 @@ function Invoke-PhononCudaPinSelfTest {
     $revision = '0000000000000000000000000000000000000000'
     $archiveRootName = 'ptts-0.6.0-cuda-sm80-x86_64-pc-windows-msvc'
     $archive = [ordered]@{
-        sha256           = ('c' * 64)
-        bytes            = 987654L
         archive_root     = $archiveRootName
         url              = "https://example.invalid/$archiveRootName.zip"
         version          = '0.6.0'
@@ -117,30 +111,20 @@ function Invoke-PhononCudaPinSelfTest {
     }
 
     $weights = New-PhononCudaSelfTestFile -Path (Join-Path $root 'model/model.safetensors') -Text 'fixture weights'
-    $modelFile = [ordered]@{
-        name   = $weights.name
-        sha256 = $weights.sha256
-        bytes  = $weights.bytes
-    }
 
     # A cpu component with one gguf weights file, so dropping it and adding the safetensors
     # record is a real substitution rather than an append.
     $voice = New-PhononCudaSelfTestFile -Path (Join-Path $root 'catalog/voices/fixture_a.safetensors') `
         -Text 'fixture tensor'
     $sourceText = '{"voice_id":"fixture_a","filename":"voices/fixture_a.safetensors"}' + "`n"
-    $source = New-PhononCudaSelfTestFile -Path (Join-Path $root 'catalog/voices.jsonl') -Text $sourceText
-    $stagedBytes = [System.Text.UTF8Encoding]::new($false).GetBytes($sourceText)
-    $stagedSha = [System.Convert]::ToHexString(
-        [System.Security.Cryptography.SHA256]::HashData($stagedBytes)).ToLowerInvariant()
+    New-PhononCudaSelfTestFile -Path (Join-Path $root 'catalog/voices.jsonl') -Text $sourceText | Out-Null
     $cpu = [ordered]@{
         id               = 'cpu'
         version          = '0.5.0'
         url              = 'https://example.invalid/cpu.zip'
-        sha256           = ('a' * 64)
-        bytes            = 1234L
         archive_root     = 'cpu-root'
         staged_path      = 'runtime/phonon'
-        tools            = @([pscustomobject][ordered]@{ name = 'ptts.exe'; sha256 = ('b' * 64); bytes = 42L })
+        tools            = @([pscustomobject][ordered]@{ name = 'ptts.exe' })
         libraries        = @()
         reported_version = 'ptts 0.5.0'
         model            = [ordered]@{
@@ -148,29 +132,19 @@ function Invoke-PhononCudaPinSelfTest {
             revision   = $revision
             directory  = 'model'
             files      = @(
-                [pscustomobject][ordered]@{ name = 'model.q8.gguf'; sha256 = ('d' * 64); bytes = 100L }
-                [pscustomobject][ordered]@{ name = 'config.json'; sha256 = ('e' * 64); bytes = 20L }
-                [pscustomobject][ordered]@{
-                    name   = 'default-voice.safetensors'
-                    sha256 = ('f' * 64)
-                    bytes  = 30L
-                }
+                [pscustomobject][ordered]@{ name = 'model.q8.gguf' }
+                [pscustomobject][ordered]@{ name = 'config.json' }
+                [pscustomobject][ordered]@{ name = 'default-voice.safetensors' }
             )
         }
         catalog          = [ordered]@{
-            repository    = 'fixture/voices'
-            revision      = $revision
-            name          = 'voices.jsonl'
-            directory     = 'voices'
-            source_bytes  = $source.bytes
-            source_sha256 = $source.sha256
-            staged_bytes  = [long]$stagedBytes.Length
-            staged_sha256 = $stagedSha
-            voices        = @([pscustomobject][ordered]@{
+            repository = 'fixture/voices'
+            revision   = $revision
+            name       = 'voices.jsonl'
+            directory  = 'voices'
+            voices     = @([pscustomobject][ordered]@{
                     voice_id = 'fixture_a'
                     filename = 'voices/fixture_a.safetensors'
-                    bytes    = $voice.bytes
-                    sha256   = $voice.sha256
                 })
         }
     }
@@ -180,7 +154,7 @@ function Invoke-PhononCudaPinSelfTest {
         [System.Text.UTF8Encoding]::new($false))
 
     $component = New-PhononCudaComponent -CpuComponent $cpu -Archive $archive -Tools $records.tools `
-        -Libraries $records.libraries -ModelFile $modelFile
+        -Libraries $records.libraries -ModelFile $weights
     Add-PhononCudaComponent -ManifestPath $pinPath -Component $component
     $pin = Get-PhononPin -ManifestPath $pinPath
     $components = @($pin.components)
@@ -200,6 +174,11 @@ function Invoke-PhononCudaPinSelfTest {
     if ($cuda.reported_version -ne 'ptts 0.6.0') {
         throw "Phonon cuda self-test: the component reports '$($cuda.reported_version)'."
     }
+    foreach ($property in @('sha256', 'bytes')) {
+        if ($null -ne $cuda.PSObject.Properties[$property]) {
+            throw "Phonon cuda self-test: the component still records '$property'."
+        }
+    }
 
     # The catalog is copied verbatim, so the two components describe one voice set identically.
     $cpuCatalog = $cpuPin.catalog | ConvertTo-Json -Depth 10 -Compress
@@ -217,9 +196,7 @@ function Invoke-PhononCudaPinSelfTest {
     }
     foreach ($library in @($cuda.libraries)) {
         $sourceRecord = @($records.libraries | Where-Object { $_.name -eq $library.name })
-        if ($sourceRecord.Count -ne 1 -or
-            $sourceRecord[0].sha256 -ne $library.sha256 -or
-            [long]$sourceRecord[0].bytes -ne [long]$library.bytes) {
+        if ($sourceRecord.Count -ne 1) {
             throw "Phonon cuda self-test: library '$($library.name)' does not match the archive it came from."
         }
     }
@@ -246,57 +223,53 @@ function Invoke-PhononCudaPinSelfTest {
     Assert-PhononCudaRefusal -Label 'a tools array without ptts.exe' -Expected 'no ''ptts\.exe'' tool' `
         -Subject 'ptts.exe' -Action {
         New-PhononCudaComponent -CpuComponent $cpu -Archive $archive -Tools @() `
-            -Libraries $records.libraries -ModelFile $modelFile | Out-Null
+            -Libraries $records.libraries -ModelFile $weights | Out-Null
     }
-    $extraTool = [pscustomobject][ordered]@{ name = 'helper.exe'; sha256 = ('d' * 64); bytes = 1L }
+    $extraTool = [pscustomobject][ordered]@{ name = 'helper.exe' }
     Assert-PhononCudaRefusal -Label 'a tools array not matching the archive' -Expected 'ships only ''ptts\.exe''' `
         -Subject 'helper.exe' -Action {
         New-PhononCudaComponent -CpuComponent $cpu -Archive $archive -Tools @(@($records.tools) + $extraTool) `
-            -Libraries $records.libraries -ModelFile $modelFile | Out-Null
+            -Libraries $records.libraries -ModelFile $weights | Out-Null
     }
-    $notADll = [pscustomobject][ordered]@{ name = 'cudart.txt'; sha256 = ('d' * 64); bytes = 1L }
+    $notADll = [pscustomobject][ordered]@{ name = 'cudart.txt' }
     Assert-PhononCudaRefusal -Label 'a non-DLL library' -Expected 'does not end in ''\.dll''' `
         -Subject 'cudart.txt' -Action {
         New-PhononCudaComponent -CpuComponent $cpu -Archive $archive -Tools $records.tools `
-            -Libraries @(@($records.libraries) + $notADll) -ModelFile $modelFile | Out-Null
+            -Libraries @(@($records.libraries) + $notADll) -ModelFile $weights | Out-Null
     }
-    $colliding = [pscustomobject][ordered]@{ name = 'ptts.exe'; sha256 = ('d' * 64); bytes = 1L }
+    $colliding = [pscustomobject][ordered]@{ name = 'ptts.exe' }
     Assert-PhononCudaRefusal -Label 'a library named like the tool' -Expected 'collides with the pinned tool' `
         -Subject 'ptts.exe' -Action {
         New-PhononCudaComponent -CpuComponent $cpu -Archive $archive -Tools $records.tools `
-            -Libraries @($colliding) -ModelFile $modelFile | Out-Null
+            -Libraries @($colliding) -ModelFile $weights | Out-Null
     }
     # A cpu component that already carries the shipped weights form would leave two weights
     # files after the safetensors record is added.
     $secondWeights = $cpu | ConvertTo-Json -Depth 20 | ConvertFrom-Json
     $secondWeights.model.files = @($secondWeights.model.files) + @([pscustomobject][ordered]@{
-            name   = 'model.safetensors'
-            sha256 = $weights.sha256
-            bytes  = $weights.bytes
+            name = 'model.safetensors'
         })
     Assert-PhononCudaRefusal -Label 'a second weights file' -Expected 'pins 2 weights files' `
         -Subject 'model.safetensors' -Action {
         New-PhononCudaComponent -CpuComponent $secondWeights -Archive $archive -Tools $records.tools `
-            -Libraries $records.libraries -ModelFile $modelFile | Out-Null
+            -Libraries $records.libraries -ModelFile $weights | Out-Null
     }
     Assert-PhononCudaRefusal -Label 'an empty library array' -Expected 'pins no libraries' `
         -Subject 'libraries' -Action {
         New-PhononCudaComponent -CpuComponent $cpu -Archive $archive -Tools $records.tools `
-            -Libraries @() -ModelFile $modelFile | Out-Null
+            -Libraries @() -ModelFile $weights | Out-Null
     }
     # A repin follows a new immutable release tag, so it replaces the component the pin already
     # carries instead of adding a second archive. The cpu component keeps its position and bytes.
     $cpuBefore = $cpuPin | ConvertTo-Json -Depth 20 -Compress
     $repinArchive = [ordered]@{
-        sha256           = ('9' * 64)
-        bytes            = 1234567L
         archive_root     = $archiveRootName
         url              = "https://example.invalid/$archiveRootName-r2.zip"
         version          = '0.6.0'
         reported_version = 'ptts 0.6.0'
     }
     $repinned = New-PhononCudaComponent -CpuComponent $cpu -Archive $repinArchive -Tools $records.tools `
-        -Libraries $records.libraries -ModelFile $modelFile
+        -Libraries $records.libraries -ModelFile $weights
     Add-PhononCudaComponent -ManifestPath $pinPath -Component $repinned
     $pin = Get-PhononPin -ManifestPath $pinPath
     $components = @($pin.components)
@@ -307,8 +280,7 @@ function Invoke-PhononCudaPinSelfTest {
         throw "Phonon cuda self-test: the repin reordered the pin as '$(@($components | ForEach-Object { $_.id }) -join ', ')'."
     }
     $cuda = $components[1]
-    if ($cuda.url -ne $repinArchive.url -or [long]$cuda.bytes -ne $repinArchive.bytes -or
-        $cuda.sha256 -ne $repinArchive.sha256) {
+    if ($cuda.url -ne $repinArchive.url) {
         throw "Phonon cuda self-test: the repin left the cuda component at '$($cuda.url)'; the second archive was not recorded."
     }
     if (($components[0] | ConvertTo-Json -Depth 20 -Compress) -ne $cpuBefore) {

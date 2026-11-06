@@ -12,7 +12,7 @@
 #>
 
 # The parts are listed through the one build loader. It is loaded on demand because a plain
-# dot-source of this file may run before build/BuildHarness.ps1 has loaded it.
+# dot-source of this file may run before build/BuildKit.ps1 has loaded it.
 if (-not (Get-Command Get-BuildPartPath -ErrorAction SilentlyContinue)) {
     . (Join-Path (Split-Path -Parent $PSScriptRoot) 'core/BuildParts.ps1')
 }

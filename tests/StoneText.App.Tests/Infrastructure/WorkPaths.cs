@@ -1,7 +1,8 @@
 namespace StoneText.App.Tests.Infrastructure;
 
+/// <summary>
 /// Paths inside the repository's disposable .work root: the build cache root that survives a
-/// scratch clear, and the scratch root that build/Invoke-Check.ps1 -Clear deletes.
+/// scratch clear, and the scratch root that holds disposable run output.
 /// </summary>
 internal static class WorkPaths
 {
@@ -9,10 +10,13 @@ internal static class WorkPaths
 
     internal static string WorkRoot { get; } = Path.Combine(RepoRoot, ".work");
 
-    /// <summary>Build caches shared with the build harness; they survive a scratch clear.</summary>
+    /// <summary>Build caches shared with the build kit; they survive a scratch clear.</summary>
     internal static string CacheRoot { get; } = Path.Combine(WorkRoot, "cache");
 
-    /// <summary>Disposable run output, cleared by build/Invoke-Check.ps1 -Clear.</summary>
+    /// <summary>The staged worker tree: runtime, models, and workers materialized by build/Invoke-Fetch.ps1.</summary>
+    internal static string CacheWorker { get; } = Path.Combine(CacheRoot, "worker");
+
+    /// <summary>Disposable run output.</summary>
     internal static string ScratchRoot { get; } = Path.Combine(WorkRoot, "scratch");
 
     internal static string TestRunRoot { get; } = Path.Combine(ScratchRoot, "test-run");

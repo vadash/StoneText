@@ -52,12 +52,12 @@ function New-SmokeStage {
 
     $appDir = Join-Path $Smoke.SmokeRoot "$Tag-app"
     New-Item -ItemType Directory -Force -Path $appDir | Out-Null
-    Invoke-BuildRobocopy -Name "$($Tag -replace '-', ' ') app staging" -ArgumentList @(
-        $Smoke.PublishDir, $appDir,
-        '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 1800
+    Invoke-Robocopy -Name "$($Tag -replace '-', ' ') app staging" `
+        -Source $Smoke.PublishDir -Destination $appDir `
+        -ArgumentList @('/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP') -DeadlineSeconds 600
     foreach ($required in $Bundle) {
         if (-not (Test-Path -LiteralPath (Join-Path $appDir $required))) {
-            throw "publish output has no $required; run build/Invoke-Checks.ps1 -Mode Publish -Manual first."
+            throw "publish output has no $required; run build/Invoke-Assemble.ps1 first."
         }
     }
 

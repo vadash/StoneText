@@ -1,7 +1,9 @@
-# Publish fast path assumes NTFS on Windows 11 with admin and skips filesystem checks
+# Assemble trusts NTFS on Windows 11 and skips filesystem checks
 
-A no-change re-publish must finish within 120 seconds over a 2.7M-entry `.work` tree, which per-file SHA-256 plus eight full-tree walks cannot meet. We assume NTFS on Windows 11 with admin and perform zero filesystem-type, OS, or privilege checks; the existing hard-link staging stays the only loud failure because a link either works or throws.
+Superseded in part by [ADR-0060](0060-build-is-three-scripts-that-trust-the-cache.md): no cache re-verify exists, and Assemble plus Publish share a 20-minute budget instead of 120 seconds; the no-filesystem-checks assumption stands.
+
+Assemble relinks a 2.7M-entry `.work` tree and publishes over it, and per-file hashing plus full-tree walks cannot meet the budget. We assume NTFS on Windows 11 with admin and perform zero filesystem-type, OS, or privilege checks; the hard-link pass stays the only loud failure because a link either works or throws.
 
 ## Consequences
 
-On a non-NTFS disk the size-plus-mtime check can pass a swapped or truncated file silently; the recovery is to nuke `.work` and redownload.
+On a non-NTFS disk no check catches a swapped or truncated file, because none reads the bytes; the recovery is to nuke `.work` and fetch again.

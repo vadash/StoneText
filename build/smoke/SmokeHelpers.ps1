@@ -5,9 +5,18 @@
 #>
 
 # The parts are listed through the one build loader. It is loaded on demand because a plain
-# dot-source of this file may run before build/BuildHarness.ps1 has loaded it.
+# dot-source of this file may run before build/BuildKit.ps1 has loaded it.
 if (-not (Get-Command Get-BuildPartPath -ErrorAction SilentlyContinue)) {
     . (Join-Path (Split-Path -Parent $PSScriptRoot) 'core/BuildParts.ps1')
+}
+
+# The build kit loads neither the evidence recorder nor the verdict seam, so the smoke lane
+# loads its own two helpers before the fixtures define steps.
+if (-not (Get-Command Add-EvidenceStep -ErrorAction SilentlyContinue)) {
+    . (Join-Path (Split-Path -Parent $PSScriptRoot) 'core/EvidenceRecorder.ps1')
+}
+if (-not (Get-Command Invoke-ScenarioVerdict -ErrorAction SilentlyContinue)) {
+    . (Join-Path (Split-Path -Parent $PSScriptRoot) 'core/Verdicts.ps1')
 }
 
 foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'fixtures') -Name @(
@@ -34,3 +43,20 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'fixtur
 #                      Get-AppBytecodePaths, Get-TempExecutableState, Compare-TempExecutableState
 # RelocationProbes.ps1 $relocationProbeSource, Invoke-RelocationRuntimeProbe,
 #                      Invoke-RelocationFfmpegProbe
+
+# Smoke evidence only: fixtures compare a tree before and after a run, so a changed file is named
+# by content. The build itself trusts markers and never hashes.
+function Get-BuildSha256 {
+    param([Parameter(Mandatory)] [string]$Path)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $stream = [System.IO.File]::OpenRead($Path)
+        try {
+            return ([System.BitConverter]::ToString($sha.ComputeHash($stream))).Replace('-', '').ToLowerInvariant()
+        } finally {
+            $stream.Dispose()
+        }
+    } finally {
+        $sha.Dispose()
+    }
+}

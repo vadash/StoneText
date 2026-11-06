@@ -1,220 +1,170 @@
 <#
 .SYNOPSIS
-    Reports whether the worker bundle is already staged and its committed manifest still names it.
+    Materializes the worker staging inputs: the build interpreter, one runtime, the model tree,
+    the worker sources and the path-only worker manifest.
 
 .DESCRIPTION
-    Assembly stages 3 GB and resolves packages; a run that only needs the staged runtimes (the
-    deterministic process tests, a repeat Publish) must not pay that again. The test is the same
-    one the publish stage trusts: the committed manifest exists and every runtime it names has
-    its interpreter on disk. A changed spec therefore needs -ForceResolve, exactly as before.
+    Loaded by build/bundle/WorkerInstall.ps1. Nothing here emits at load.
 
-.PARAMETER BundleRoot
-    .work/scratch/worker-bundle.
+    Build-time acquisition only: every download lands in .work/cache/downloads through
+    build/Invoke-Fetch.ps1 and every wheel resolves from that cache into a fresh scratch tree,
+    which then replaces the runtime's cache vendor tree in one move. The released application
+    performs zero downloads at runtime.
 
-.PARAMETER ManifestPath
-    build/worker-manifest.json.
-#>
-function Test-WorkerBundleStaged {
-    param(
-        [Parameter(Mandatory)] [string]$BundleRoot,
-        [Parameter(Mandatory)] [string]$ManifestPath
-    )
-
-    if (-not (Test-Path -LiteralPath $ManifestPath -PathType Leaf)) { return $false }
-    $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
-    foreach ($spec in @(Get-WorkerRuntimeSpecs)) {
-        $section = $manifest.($spec.Manifest.SectionName)
-        if (-not $section -or -not $section.pythonExePath) { return $false }
-        $exe = Join-Path $BundleRoot ($section.pythonExePath -replace '/', '\')
-        if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) { return $false }
-        # A bundle staged before the launcher strip carries RECORD hashes that name this machine,
-        # so it cannot be trusted against the committed manifest: it is re-staged, not reused.
-        $packages = Join-Path $BundleRoot ("runtime/$($spec.Name)/packages")
-        if (-not (Test-VendoredConsoleScriptsAbsent -PackagesRoot $packages)) {
-            Write-Host "worker bundle is stale: $packages still holds pip console-script launchers"
-            return $false
-        }
-    }
-    return $true
-}
-
-<#
-.SYNOPSIS
-    Assembles the pinned worker bundles under .work/scratch/worker-bundle and emits build/worker-manifest.json.
-
-.DESCRIPTION
-    Loaded by build/Invoke-Build.ps1 and, for Get-WorkerPins, by build/Invoke-Checks.ps1.
-    It never emits anything at load.
-
-    Build-time acquisition only: every download lands in .work/cache/downloads and is
-    hash-checked against the pins below; every wheel resolves from PyPI into a fresh scratch
-    tree, which then replaces the runtime's cache vendor tree in one move, with caches
-    redirected into the two work roots. The released application performs zero downloads at
-    runtime.
-
-    build/BuildHarness.ps1 sets the tool environment before any child runs and loads the one
-    bounded process runner: every child runs through build/core/ProcessRunner.ps1 with a finite
-    wall-clock deadline and kill-on-close job ownership, so deadline expiry terminates the
-    whole process tree and is a named failure.
-
-    Worker runtimes are assembled by build/bundle/WorkerRuntimeRail.ps1 from the spec records in
-    build/bundle/WorkerRuntimes.ps1. This file owns the product-wide assets (models, HF snapshots,
-    spaCy pipeline) and the manifest, and never repeats per-runtime assembly.
-
-    Output layout mirrors the portable <APP> folder:
-      .work/scratch/worker-bundle/runtime/<name>/     embeddable CPython + vendored packages (+ ._pth)
-      .work/scratch/worker-bundle/workers/<name>/     worker source
-      .work/scratch/worker-bundle/models/booknlp/big/ three big checkpoints
-      .work/scratch/worker-bundle/models/huggingface/ pinned offline HF snapshots
-      .work/scratch/worker-bundle/models/spacy/       en_core_web_sm pipeline extracted from its wheel
+    The cache layout mirrors the portable <APP> folder:
+      .work/cache/worker/runtime/<name>/     embeddable CPython + linked packages (+ ._pth)
+      .work/cache/worker/workers/<name>/     worker source
+      .work/cache/worker/models/booknlp/big/ three big checkpoints
+      .work/cache/worker/models/huggingface/ pinned offline HF snapshots
+      .work/cache/worker/models/spacy/       en_core_web_sm pipeline extracted from its wheel
 
     The runtime packages directory links every file from the runtime's cache vendor tree, so a
-    staged bundle shares those bytes and holds no copy. A resolve builds that tree from an empty
-    scratch tree and invalidates the staged runtime before the swap, so a stale bundle runtime
-    is never reused after the vendor tree changes.
+    staged runtime shares those bytes and holds no copy. A resolve builds that tree from an empty
+    scratch tree and invalidates the staged runtime before the swap, so a stale runtime is never
+    reused after the vendor tree changes.
 
-    The manifest pins every shipped asset at its exact production-relative path with bytes and
-    SHA-256 (interpreter, ._pth, package RECORDs, patched files, checkpoints, HF snapshot files,
-    the spaCy pipeline tree). "Anywhere hash-match" is never accepted: a pin is satisfied only
-    by the pinned content at the pinned path.
-
-    Clear the bundle with build/Invoke-Check.ps1 -Clear, which keeps .work/cache and so
-    rebuilds from the cached downloads.
+    The manifest carries paths and section data only: no byte counts, no hashes.
 
 .PARAMETER Repo
     The repository root.
 
 .PARAMETER Paths
-    The initialized harness record from Initialize-BuildHarness.
+    The build layout record from Initialize-BuildEnv.
 
-.PARAMETER ForceResolve
-    Re-resolves the package sets even when the vendor trees already satisfy their pins.
+.PARAMETER SpecId
+    The runtime spec name, one of Get-WorkerRuntimeSpecs.
 
-.EXAMPLE
-    pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Build.ps1 -WorkerManifest
+.PARAMETER BundleRoot
+    The staged worker root (.work/cache/worker).
+
+.PARAMETER Destination
+    The manifest file to write.
 #>
-function Install-WorkerBundle {
+
+<#
+.SYNOPSIS
+    Extracts the build-time interpreter and bootstraps pip from the pinned wheel.
+
+.DESCRIPTION
+    The build interpreter lives inside the cache root and never ships: it resolves packages into
+    the vendor trees. The shipped runtimes keep the locked-down ._pth.
+
+.PARAMETER Paths
+    The build layout record from Initialize-BuildEnv.
+#>
+function Install-WorkerBuildPython {
+    param([Parameter(Mandatory)] $Paths)
+
+    $downloads = $Paths.CacheDownloads
+    $buildPythonDir = Join-Path $Paths.CachePython 'build'
+    $buildPython = Join-Path $buildPythonDir 'python.exe'
+    if (Test-Path -LiteralPath $buildPython -PathType Leaf) { return }
+
+    New-Item -ItemType Directory -Force -Path $buildPythonDir | Out-Null
+    Expand-Archive -Force (Join-Path $downloads 'python-3.12.10-embed-amd64.zip') $buildPythonDir
+    Set-Content -Path (Join-Path $buildPythonDir 'python312._pth') -Value "python312.zip`n.`nLib\site-packages`nimport site" -Encoding ASCII
+    # get-pip bootstraps pip, and --no-index --find-links makes it install the pinned wheel from
+    # the cache instead of whatever PyPI serves today.
+    $bootstrap = Invoke-TreeProcess -FilePath $buildPython -ArgumentList @(
+        (Join-Path $downloads 'get-pip.py'),
+        '--no-index', '--find-links', $downloads, 'pip==26.2.2') `
+        -WorkingDirectory $buildPythonDir -DeadlineSeconds 1800 `
+        -StdoutFile (Join-Path $Paths.Temp 'get-pip.out') -StderrFile (Join-Path $Paths.Temp 'get-pip.err')
+    if ($bootstrap.ExitCode -ne 0) { throw "pip bootstrap failed (exit $($bootstrap.ExitCode)): $($bootstrap.StdErr)" }
+    Get-Content (Join-Path $Paths.Temp 'get-pip.out') -Tail 1 | Write-Host
+}
+
+<#
+.SYNOPSIS
+    Assembles one worker runtime end to end into the cache worker root.
+
+.DESCRIPTION
+    One spec record, one pass: pip resolve into a fresh scratch tree, dedupe the dist-infos, the
+    owned patch, the console-script strip, the vendor swap into the cache, the embeddable
+    scaffold, the package links, the STT CUDA DLL links, the native DLL copies and the worker
+    source copy.
+
+.PARAMETER Repo
+    The repository root.
+
+.PARAMETER Paths
+    The build layout record from Initialize-BuildEnv.
+
+.PARAMETER SpecId
+    The runtime spec name, one of Get-WorkerRuntimeSpecs.
+#>
+function Install-WorkerRuntimeUnit {
     param(
         [Parameter(Mandatory)] [string]$Repo,
         [Parameter(Mandatory)] $Paths,
-        [switch]$ForceResolve
+        [Parameter(Mandatory)] [string]$SpecId
     )
 
-    $work = $Paths.Work
+    $spec = @(Get-WorkerRuntimeSpecs) | Where-Object { $_.Name -eq $SpecId } | Select-Object -First 1
+    if (-not $spec) { throw "worker runtime spec not found: $SpecId" }
+
+    $context = @{
+        Repo          = $Repo
+        Work          = $Paths.Work
+        Downloads     = $Paths.CacheDownloads
+        Temp          = $Paths.Temp
+        CacheVendor   = $Paths.CacheVendor
+        ScratchVendor = Join-Path $Paths.Temp 'vendor'
+        Bundle        = $Paths.CacheWorker
+        Runtime       = Join-Path $Paths.CacheWorker ("runtime/" + $spec.Name)
+        Workers       = Join-Path $Paths.CacheWorker ("workers/" + $spec.Name)
+        BuildPython   = Join-Path $Paths.CachePython 'build/python.exe'
+    }
+    Invoke-WorkerRuntimeAssembly -Spec $spec -Context $context
+}
+
+<#
+.SYNOPSIS
+    Hard-links the BookNLP checkpoints, builds the HF hub snapshots and extracts the spaCy model.
+
+.DESCRIPTION
+    Every model byte comes from the download cache through a hard link, so the cache worker tree
+    holds no copy. The Hugging Face layout is the offline cache layout the worker resolves
+    against: refs/main names the pinned commit and the snapshot carries that commit's files.
+
+.PARAMETER Paths
+    The build layout record from Initialize-BuildEnv.
+#>
+function Install-WorkerModelsUnit {
+    param([Parameter(Mandatory)] $Paths)
+
     $downloads = $Paths.CacheDownloads
-    $vendor = $Paths.CacheVendor
-    $bundle = $Paths.ScratchWorkerBundle
-    $temp = $Paths.Temp
-    $buildPython = Join-Path $Paths.CachePython 'build/python.exe'
-    if (-not $ForceResolve -and
-        (Test-WorkerBundleStaged -BundleRoot $bundle -ManifestPath (Join-Path $Repo 'build/worker-manifest.json'))) {
-        Write-Host "worker bundle already staged: $bundle"
-        return
-    }
-
-    # --- Pinned artifacts: one table, one downloader. ---
-    $pinsByName = Get-WorkerPinnedDownloads -Paths $Paths
-
-    # --- Build-time interpreter: embeddable + pip, kept inside the cache root, never shipped. ---
-    $buildPythonDir = Join-Path $Paths.CachePython 'build'
-    if (-not (Test-Path $buildPython)) {
-        New-Item -ItemType Directory -Force -Path $buildPythonDir | Out-Null
-        Expand-Archive -Force (Join-Path $downloads 'python-3.12.10-embed-amd64.zip') $buildPythonDir
-        # The build interpreter needs pip; the shipped runtimes keep the locked-down ._pth.
-        Set-Content -Path (Join-Path $buildPythonDir 'python312._pth') -Value "python312.zip`n.`nLib\site-packages`nimport site" -Encoding ASCII
-        # get-pip bootstraps pip, and --no-index --find-links makes it install the pinned wheel
-        # instead of whatever PyPI serves today: pip writes every package RECORD, so an unpinned
-        # pip makes the committed manifest disagree with a rebuild on the next machine.
-        $bootstrap = Invoke-TreeProcess -FilePath $buildPython -ArgumentList @(
-            (Join-Path $downloads 'get-pip.py'),
-            '--no-index', '--find-links', $downloads, 'pip==26.2.2') `
-            -WorkingDirectory $buildPythonDir -DeadlineSeconds 1800 `
-            -StdoutFile (Join-Path $temp 'get-pip.out') -StderrFile (Join-Path $temp 'get-pip.err')
-        if ($bootstrap.ExitCode -ne 0) { throw "pip bootstrap failed (exit $($bootstrap.ExitCode)): $($bootstrap.StdErr)" }
-        Get-Content (Join-Path $temp 'get-pip.out') -Tail 1 | Write-Host
-    }
-
-    # --- Worker runtimes: one generic rail, one spec record per runtime. ---
-    $specs = @(Get-WorkerRuntimeSpecs)
-    $runtimeRecords = [System.Collections.Generic.List[object]]::new()
-    foreach ($spec in $specs) {
-        $context = @{
-            Repo          = $repo
-            Work          = $work
-            Downloads     = $downloads
-            Temp          = $temp
-            CacheVendor   = $vendor
-            ScratchVendor = Join-Path $temp 'vendor'
-            Bundle        = $bundle
-            Runtime       = Join-Path $bundle ("runtime/" + $spec.Name)
-            Workers       = Join-Path $bundle ("workers/" + $spec.Name)
-            ProbeRoot     = Join-Path $paths.ScratchProbe 'isolation-probe'
-            BuildPython   = $buildPython
-        }
-        [void]$runtimeRecords.Add((Invoke-WorkerRuntimeAssembly -Spec $spec -Context $context -Pins $pinsByName -ForceResolve:$ForceResolve))
-    }
-
-    # --- Models: three big checkpoints, offline HF snapshots, spaCy pipeline. ---
-    $models = Join-Path $bundle 'models'
-    Remove-Item $models -Recurse -Force -ErrorAction SilentlyContinue
+    $models = Join-Path $Paths.CacheWorker 'models'
+    Remove-Item -LiteralPath $models -Recurse -Force -ErrorAction SilentlyContinue
     New-Item -ItemType Directory -Force -Path (Join-Path $models 'booknlp/big') | Out-Null
-    foreach ($name in @('entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model', 'coref_google_bert_uncased_L-12_H-768_A-12-v1.0.model', 'speaker_google_bert_uncased_L-12_H-768_A-12-v1.0.1.model')) {
+
+    foreach ($name in @(Get-WorkerBookNlpModels)) {
         New-BuildHardLink -Source (Join-Path $downloads $name) -Destination (Join-Path $models "booknlp/big/$name")
     }
 
     # HF cache layout: refs/main names the pinned commit; the snapshot carries the pinned files.
-    $hfSnapshotSpecs = @(
-        @{ repo = 'google/bert_uncased_L-6_H-768_A-12'; commit = 'c132ecc85d3d73b460b741cc50aa9ed18446c335'; files = @{ 'config.json' = 'hf_L6_config.json'; 'vocab.txt' = 'hf_L6_vocab.txt'; 'pytorch_model.bin' = 'hf_L6_pytorch_model.bin' } }
-        @{ repo = 'google/bert_uncased_L-12_H-768_A-12'; commit = 'cc478efa3482fefe275eb2733363db9713d499ef'; files = @{ 'config.json' = 'hf_L12_config.json'; 'vocab.txt' = 'hf_L12_vocab.txt'; 'pytorch_model.bin' = 'hf_L12_pytorch_model.bin' } }
-        @{ repo = 'k2-fsa/OmniVoice'; commit = 'c5fdb5ccb189668d56333f77ba2629f4cd7535f4'; files = @{
-                'config.json'                              = 'omni_config.json'
-                'model.safetensors'                        = 'omni_model.safetensors'
-                'tokenizer.json'                           = 'omni_tokenizer.json'
-                'tokenizer_config.json'                    = 'omni_tokenizer_config.json'
-                'chat_template.jinja'                      = 'omni_chat_template.jinja'
-                'audio_tokenizer/config.json'              = 'omni_audio_tokenizer_config.json'
-                'audio_tokenizer/model.safetensors'        = 'omni_audio_tokenizer_model.safetensors'
-                'audio_tokenizer/preprocessor_config.json' = 'omni_audio_tokenizer_preprocessor_config.json'
-            }
-        }
-        @{ repo = 'Systran/faster-distil-whisper-small.en'; commit = 'ef77d90526ccd62cde3808ee70626a01e5cf83e4'; files = @{
-                'config.json'              = 'stt_distil_config.json'
-                'model.bin'                = 'stt_distil_model.bin'
-                'preprocessor_config.json' = 'stt_distil_preprocessor_config.json'
-                'tokenizer.json'           = 'stt_distil_tokenizer.json'
-                'vocabulary.json'          = 'stt_distil_vocabulary.json'
-            }
-        }
-        @{ repo = 'Systran/faster-whisper-tiny'; commit = 'd90ca5fe260221311c53c58e660288d3deb8d356'; files = @{
-                'config.json'    = 'stt_tiny_config.json'
-                'model.bin'      = 'stt_tiny_model.bin'
-                'tokenizer.json' = 'stt_tiny_tokenizer.json'
-                'vocabulary.txt' = 'stt_tiny_vocabulary.txt'
-            }
-        }
-    )
-    foreach ($spec in $hfSnapshotSpecs) {
-        $repoDir = Join-Path $models ("huggingface/hub/models--" + ($spec.repo -replace '/', '--'))
+    foreach ($snapshot in @(Get-WorkerModelSnapshots)) {
+        $repoDir = Join-Path $models ('huggingface/hub/models--' + ($snapshot.Repo -replace '/', '--'))
         New-Item -ItemType Directory -Force -Path (Join-Path $repoDir 'refs') | Out-Null
-        Set-Content -Path (Join-Path $repoDir 'refs/main') -Value $spec.commit -NoNewline -Encoding ASCII
-        $snapshot = Join-Path $repoDir ("snapshots/" + $spec.commit)
-        New-Item -ItemType Directory -Force -Path $snapshot | Out-Null
-        foreach ($fileName in @($spec.files.Keys | Sort-Object)) {
-            New-BuildHardLink -Source (Join-Path $downloads $spec.files[$fileName]) -Destination (Join-Path $snapshot $fileName)
+        Set-Content -Path (Join-Path $repoDir 'refs/main') -Value $snapshot.Commit -NoNewline -Encoding ASCII
+        $snapshotDir = Join-Path $repoDir ('snapshots/' + $snapshot.Commit)
+        New-Item -ItemType Directory -Force -Path $snapshotDir | Out-Null
+        foreach ($fileName in @($snapshot.Files.Keys | Sort-Object)) {
+            New-BuildHardLink -Source (Join-Path $downloads $snapshot.Files[$fileName]) -Destination (Join-Path $snapshotDir $fileName)
         }
     }
 
-    # Fresh extraction state: a stale spacy-model staging tree from an earlier run mixes old files
-    # into the wheel layout and breaks the flatten step.
-    $spacyStaging = Join-Path $temp 'spacy-model'
-    Remove-Item $spacyStaging -Recurse -Force -ErrorAction SilentlyContinue
+    # Fresh extraction state: a stale staging tree from an earlier run mixes old files into the
+    # wheel layout and breaks the flatten step.
+    $spacyStaging = Join-Path $Paths.Temp 'spacy-model'
+    Remove-Item -LiteralPath $spacyStaging -Recurse -Force -ErrorAction SilentlyContinue
     Expand-Archive -Force (Join-Path $downloads 'en_core_web_sm-3.8.0-py3-none-any.whl') $spacyStaging
     New-Item -ItemType Directory -Force -Path (Join-Path $models 'spacy') | Out-Null
-    Remove-Item (Join-Path $models 'spacy/en_core_web_sm') -Recurse -Force -ErrorAction SilentlyContinue
-    Move-Item (Join-Path $spacyStaging 'en_core_web_sm') (Join-Path $models 'spacy/en_core_web_sm')
+    $stagedModel = Join-Path $models 'spacy/en_core_web_sm'
+    Remove-Item -LiteralPath $stagedModel -Recurse -Force -ErrorAction SilentlyContinue
+    Move-Item (Join-Path $spacyStaging 'en_core_web_sm') $stagedModel
     # The wheel's package dir nests a duplicate loadable pipeline in a versioned subfolder; the app
     # and worker load the model by explicit path (spacy.load), which requires config.cfg at the root.
-    $stagedModel = Join-Path $models 'spacy/en_core_web_sm'
     if (-not (Test-Path (Join-Path $stagedModel 'config.cfg'))) {
         $versioned = @(Get-ChildItem $stagedModel -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'config.cfg') })
         if ($versioned.Count -ne 1) { throw 'spaCy wheel layout unexpected: no single versioned model folder with config.cfg.' }
@@ -224,41 +174,81 @@ function Install-WorkerBundle {
         Remove-Item $versioned[0].FullName -Recurse -Force
     }
     if (-not (Test-Path (Join-Path $stagedModel 'config.cfg'))) { throw 'staged spaCy model lacks config.cfg.' }
+}
 
-    # --- Manifest: exact interpreter/package/model pins and hashes (worker portion of the build). ---
-    # Every shipped asset is pinned at its exact production-relative path (bytes + SHA-256) in the
-    # top-level "pins" array; the published app and the C# runtime verify exactly those paths.
-    $manifestPins = [System.Collections.Generic.List[object]]::new()
-    # Keyed by runtime name: a runtime that owns no patch (the CUDA provider ships upstream
-    # bytes unchanged) contributes no entry, so worker-manifest.json never carries an empty patch.
-    $patchEntries = [ordered]@{}
-    foreach ($spec in $specs) {
-        if (-not ($spec.ContainsKey('Patch') -and $spec.Patch)) { continue }
-        $patchEntries[$spec.Name] = [ordered]@{
-            source  = $spec.Patch.Source
-            targets = @()
-        }
+<#
+.SYNOPSIS
+    Copies the worker sources and each runtime's protocol copy into a staged folder.
+
+.PARAMETER Repo
+    The repository root.
+
+.PARAMETER Destination
+    The folder that receives a workers/ tree.
+#>
+function Copy-WorkerSources {
+    param(
+        [Parameter(Mandatory)] [string]$Repo,
+        [Parameter(Mandatory)] [string]$Destination
+    )
+
+    $workers = Join-Path $Destination 'workers'
+    Remove-Item -LiteralPath $workers -Recurse -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force -Path $workers | Out-Null
+    Copy-Item (Join-Path (Join-Path $Repo 'workers') '*') $workers -Recurse -Force
+    # The single protocol source is vendored into each shipped worker tree under the name the
+    # worker imports, exactly as the runtime assembly does.
+    foreach ($spec in @(Get-WorkerRuntimeSpecs)) {
+        Copy-Item -LiteralPath (Join-Path $Repo $spec.SharedProtocol) `
+            -Destination (Join-Path $Destination ($spec.WorkerSource + '/protocol.py')) -Force
     }
+}
+
+<#
+.SYNOPSIS
+    Writes the app-facing worker manifest at its production path.
+
+.DESCRIPTION
+    The manifest names every shipped asset at its production-relative path with a description,
+    plus the section data the app reads (including the model revisions of the OmniVoice and STT
+    snapshots). It carries no byte counts and no hashes.
+
+.PARAMETER Repo
+    The repository root.
+
+.PARAMETER BundleRoot
+    The staged worker root the manifest describes.
+
+.PARAMETER Destination
+    The manifest file to write.
+#>
+function Write-WorkerManifest {
+    param(
+        [Parameter(Mandatory)] [string]$Repo,
+        [Parameter(Mandatory)] [string]$BundleRoot,
+        [Parameter(Mandatory)] [string]$Destination
+    )
+
+    $specs = @(Get-WorkerRuntimeSpecs)
+    $pins = [System.Collections.Generic.List[object]]::new()
+    $patches = [System.Collections.Generic.List[object]]::new()
+
+    # The fixed key order is the published manifest layout.
     $manifest = [ordered]@{
-        # No timestamp: every field here must be a function of the pins alone, or the committed
-        # file would differ on each machine and every rebuild would leave the tree dirty. Git
-        # answers "when" for the record.
-        # The fixed key order is the published manifest layout. Each runtime section and package
-        # map is filled from its spec record below; a further spec appends its own keys at the end.
-        interpreter  = [ordered]@{}
-        packages     = [ordered]@{}
-        edgePackages = [ordered]@{}
-        edge         = [ordered]@{}
-        patches      = @($patchEntries.Values)
-        models       = [ordered]@{}
-        spacyModel   = [ordered]@{
+        interpreter = [ordered]@{}
+        packages    = [ordered]@{}
+        edge        = [ordered]@{}
+        omnivoice   = [ordered]@{}
+        stt         = [ordered]@{}
+        spacyModel  = [ordered]@{
             name      = 'en_core_web_sm-3.8.0'
             wheel     = 'en_core_web_sm-3.8.0-py3-none-any.whl'
-            sha256    = $pinsByName['en_core_web_sm-3.8.0-py3-none-any.whl'].sha256
             loadedVia = 'explicit model location models/spacy/en_core_web_sm'
             path      = 'models/spacy/en_core_web_sm'
         }
-        layout       = [ordered]@{
+        models      = [ordered]@{}
+        patches     = @()
+        layout      = [ordered]@{
             runtime     = 'runtime/booknlp (embeddable CPython, packages, native DLLs)'
             workers     = 'workers/booknlp (worker.py, protocol.py, analysis.py, booknlp_result.py)'
             checkpoints = 'models/booknlp/big'
@@ -269,52 +259,191 @@ function Install-WorkerBundle {
             stt         = 'runtime/stt (embeddable CPython, vendored faster-whisper, CUDA-first) + workers/stt'
         }
     }
+
     foreach ($spec in $specs) {
-        foreach ($key in @($spec.Manifest.SectionName, $spec.Manifest.PackagesKey)) {
-            if (-not $manifest.Contains($key)) { $manifest[$key] = [ordered]@{} }
+        $runtimeRoot = "runtime/$($spec.Name)"
+        $section = [ordered]@{}
+        foreach ($key in $spec.Manifest.StaticFields.Keys) {
+            $section[$key] = [string]$spec.Manifest.StaticFields[$key]
         }
-    }
-    for ($index = 0; $index -lt $specs.Count; $index++) {
-        Add-WorkerRuntimeManifestPins -Spec $specs[$index] -Runtime $runtimeRecords[$index] `
-            -Manifest $manifest -PatchEntry $patchEntries[$specs[$index].Name] -ManifestPins $manifestPins -Pins $pinsByName
-    }
+        $section['pth'] = @($spec.PthLines)
+        $section['pythonExePath'] = "$runtimeRoot/python.exe"
+        $section['pthPath'] = "$runtimeRoot/python312._pth"
+        $manifest[$spec.Manifest.SectionName] = $section
 
-    # Model pins: exact production paths, including the HF snapshot layout.
-    foreach ($name in @('entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model', 'coref_google_bert_uncased_L-12_H-768_A-12-v1.0.model', 'speaker_google_bert_uncased_L-12_H-768_A-12-v1.0.1.model')) {
-        $manifest.models[$name] = [ordered]@{
-            path   = "models/booknlp/big/$name"
-            sha256 = $pinsByName[$name].sha256
-            bytes  = (Get-Item (Join-Path $downloads $name)).Length
+        Add-WorkerManifestPin -Pins $pins -Path "$runtimeRoot/python.exe" -What "$($spec.Name) interpreter python.exe"
+        Add-WorkerManifestPin -Pins $pins -Path "$runtimeRoot/python312._pth" -What "$($spec.Name) interpreter ._pth (no import site)"
+        foreach ($dll in @($spec.NativeDlls)) {
+            Add-WorkerManifestPin -Pins $pins -Path "$runtimeRoot/$dll" -What "$($spec.Name) native DLL $dll"
         }
-        Add-WorkerManifestPin -ManifestPins $manifestPins -Path "models/booknlp/big/$name" -File (Join-Path $models "booknlp/big/$name") -What "BookNLP checkpoint $name"
-    }
-    foreach ($spec in $hfSnapshotSpecs) {
-        $repoDirName = "models--" + ($spec.repo -replace '/', '--')
-        foreach ($fileName in @($spec.files.Keys | Sort-Object)) {
-            $downloadName = $spec.files[$fileName]
-            $productionPath = "models/huggingface/hub/$repoDirName/snapshots/$($spec.commit)/$fileName"
-            $productionFile = Join-Path (Join-Path (Join-Path (Join-Path $models 'huggingface/hub') $repoDirName) "snapshots/$($spec.commit)") $fileName
-            $manifest.models[$downloadName] = [ordered]@{
-                path   = $productionPath
-                sha256 = $pinsByName[$downloadName].sha256
-                bytes  = (Get-Item (Join-Path $downloads $downloadName)).Length
+        if ($spec.ContainsKey('OptionalNativeDll') -and $spec.OptionalNativeDll) {
+            $optional = Join-Path $BundleRoot "$runtimeRoot/$($spec.OptionalNativeDll)"
+            if (Test-Path -LiteralPath $optional -PathType Leaf) {
+                Add-WorkerManifestPin -Pins $pins -Path "$runtimeRoot/$($spec.OptionalNativeDll)" -What "$($spec.Name) native DLL $($spec.OptionalNativeDll)"
             }
-            Add-WorkerManifestPin -ManifestPins $manifestPins -Path $productionPath -File $productionFile -What "HF snapshot $downloadName"
+        }
+
+        # One map entry per dist-info directory name: two versions of one distribution coexist
+        # (e.g. setuptools), and a distribution-name key would drop all but the last version.
+        $packages = [ordered]@{}
+        $packagesRoot = Join-Path $BundleRoot "$runtimeRoot/packages"
+        foreach ($distInfo in @(Get-ChildItem -LiteralPath $packagesRoot -Directory -Filter '*.dist-info' -Force | Sort-Object Name)) {
+            $parts = ($distInfo.Name -replace '\.dist-info$', '') -split '-'
+            $distribution = $parts[0..($parts.Count - 2)] -join '-'
+            $version = $parts[-1]
+            $packages[$distInfo.Name] = [ordered]@{
+                distribution = $distribution
+                version      = $version
+                path         = "$runtimeRoot/packages/$($distInfo.Name)"
+            }
+            Add-WorkerManifestPin -Pins $pins -Path "$runtimeRoot/packages/$($distInfo.Name)/RECORD" -What "$($spec.Name) package RECORD: $distribution $version"
+        }
+        if ($spec.Manifest.ContainsKey('PackagesKey')) {
+            $manifest[$spec.Manifest.PackagesKey] = $packages
+        }
+
+        if ($spec.ContainsKey('Patch') -and $spec.Patch) {
+            $targets = [System.Collections.Generic.List[object]]::new()
+            foreach ($target in @($spec.Patch.Targets)) {
+                $relative = $target -replace '\\', '/'
+                $targets.Add([ordered]@{ path = "$runtimeRoot/packages/$relative" })
+                Add-WorkerManifestPin -Pins $pins -Path "$runtimeRoot/packages/$relative" -What "$($spec.Name) owned patched file $relative"
+            }
+            $patches.Add([ordered]@{
+                    source  = ($spec.Patch.Source -replace '\\', '/')
+                    targets = @($targets)
+                })
+        }
+    }
+    $manifest.patches = @($patches)
+
+    foreach ($name in @(Get-WorkerBookNlpModels)) {
+        $manifest.models[$name] = [ordered]@{ path = "models/booknlp/big/$name" }
+        Add-WorkerManifestPin -Pins $pins -Path "models/booknlp/big/$name" -What "BookNLP checkpoint $name"
+    }
+    foreach ($snapshot in @(Get-WorkerModelSnapshots)) {
+        $repoDirName = 'models--' + ($snapshot.Repo -replace '/', '--')
+        foreach ($fileName in @($snapshot.Files.Keys | Sort-Object)) {
+            $downloadName = $snapshot.Files[$fileName]
+            $productionPath = "models/huggingface/hub/$repoDirName/snapshots/$($snapshot.Commit)/$fileName"
+            $manifest.models[$downloadName] = [ordered]@{ path = $productionPath }
+            Add-WorkerManifestPin -Pins $pins -Path $productionPath -What "HF snapshot $downloadName"
         }
     }
 
-    # spaCy pipeline pins: every shipped file of the staged model at its exact production path.
-    foreach ($modelFile in @(Get-ChildItem $stagedModel -Recurse -File | Sort-Object FullName)) {
-        $relative = $modelFile.FullName.Substring($stagedModel.Length).TrimStart('\').Replace('\', '/')
-        Add-WorkerManifestPin -ManifestPins $manifestPins -Path "models/spacy/en_core_web_sm/$relative" -File $modelFile.FullName -What "spaCy pipeline file $relative"
+    $spacyRoot = Join-Path $BundleRoot 'models/spacy/en_core_web_sm'
+    foreach ($file in @(Get-ChildItem -LiteralPath $spacyRoot -Recurse -File -Force | Sort-Object FullName)) {
+        $relative = [System.IO.Path]::GetRelativePath($spacyRoot, $file.FullName).Replace('\', '/')
+        Add-WorkerManifestPin -Pins $pins -Path "models/spacy/en_core_web_sm/$relative" -What "spaCy pipeline file $relative"
     }
 
-    $manifest.pins = $manifestPins
+    $workerRoot = Join-Path $Repo 'workers'
+    foreach ($file in @(Get-ChildItem -LiteralPath $workerRoot -Recurse -File -Force | Sort-Object FullName)) {
+        $relative = [System.IO.Path]::GetRelativePath($workerRoot, $file.FullName).Replace('\', '/')
+        Add-WorkerManifestPin -Pins $pins -Path "workers/$relative" -What "worker source $relative"
+    }
+    foreach ($spec in $specs) {
+        $protocolPath = ($spec.WorkerSource -replace '\\', '/') + '/protocol.py'
+        Add-WorkerManifestPin -Pins $pins -Path $protocolPath -What "worker protocol copy $protocolPath"
+    }
+
+    $manifest.pins = @($pins)
     # The manifest is a committed record, so it is written with LF like every other tracked file:
     # Set-Content would emit CRLF on this platform and leave the working copy at odds with the index.
-    $manifestText = ($manifest | ConvertTo-Json -Depth 6) -replace "`r`n", "`n"
-    [System.IO.File]::WriteAllText((Join-Path $repo 'build/worker-manifest.json'), $manifestText + "`n", [System.Text.UTF8Encoding]::new($false))
+    $manifestText = ($manifest | ConvertTo-Json -Depth 8) -replace "`r`n", "`n"
+    $directory = Split-Path -Parent $Destination
+    if ($directory) { New-Item -ItemType Directory -Force -Path $directory | Out-Null }
+    [System.IO.File]::WriteAllText($Destination, $manifestText + "`n", [System.Text.UTF8Encoding]::new($false))
+    Write-Host "Worker manifest: $Destination ($($pins.Count) pinned paths)"
+}
 
-    Write-Host "Worker bundle ready: $bundle ($($manifestPins.Count) pinned production assets)"
-    Write-Host 'Manifest: build/worker-manifest.json'
+<#
+.SYNOPSIS
+    Appends one path-only pin to the manifest pin list.
+
+.PARAMETER Pins
+    The pin list being built.
+
+.PARAMETER Path
+    The production-relative path.
+
+.PARAMETER What
+    What the path is, for the app's failure text.
+#>
+function Add-WorkerManifestPin {
+    param(
+        [Parameter(Mandatory)] $Pins,
+        [Parameter(Mandatory)] [string]$Path,
+        [Parameter(Mandatory)] [string]$What
+    )
+
+    [void]$Pins.Add([ordered]@{
+            path = $Path
+            what = $What
+        })
+}
+
+<#
+.SYNOPSIS
+    The BookNLP checkpoints the worker loads from models/booknlp/big.
+
+.OUTPUT
+    The pin names of the three big model files.
+#>
+function Get-WorkerBookNlpModels {
+    return @(
+        'entities_google_bert_uncased_L-6_H-768_A-12-v1.0.model'
+        'coref_google_bert_uncased_L-12_H-768_A-12-v1.0.model'
+        'speaker_google_bert_uncased_L-12_H-768_A-12-v1.0.1.model'
+    )
+}
+
+<#
+.SYNOPSIS
+    The Hugging Face snapshots the offline cache carries, each pinned to one commit.
+
+.OUTPUT
+    Records with Repo, Commit and Files (snapshot path to pin name).
+#>
+function Get-WorkerModelSnapshots {
+    return @(
+        @{ Repo = 'google/bert_uncased_L-6_H-768_A-12'; Commit = 'c132ecc85d3d73b460b741cc50aa9ed18446c335'; Files = [ordered]@{
+                'config.json'       = 'hf_L6_config.json'
+                'vocab.txt'         = 'hf_L6_vocab.txt'
+                'pytorch_model.bin' = 'hf_L6_pytorch_model.bin'
+            }
+        }
+        @{ Repo = 'google/bert_uncased_L-12_H-768_A-12'; Commit = 'cc478efa3482fefe275eb2733363db9713d499ef'; Files = [ordered]@{
+                'config.json'       = 'hf_L12_config.json'
+                'vocab.txt'         = 'hf_L12_vocab.txt'
+                'pytorch_model.bin' = 'hf_L12_pytorch_model.bin'
+            }
+        }
+        @{ Repo = 'k2-fsa/OmniVoice'; Commit = 'c5fdb5ccb189668d56333f77ba2629f4cd7535f4'; Files = [ordered]@{
+                'config.json'                              = 'omni_config.json'
+                'model.safetensors'                        = 'omni_model.safetensors'
+                'tokenizer.json'                           = 'omni_tokenizer.json'
+                'tokenizer_config.json'                    = 'omni_tokenizer_config.json'
+                'chat_template.jinja'                      = 'omni_chat_template.jinja'
+                'audio_tokenizer/config.json'              = 'omni_audio_tokenizer_config.json'
+                'audio_tokenizer/model.safetensors'        = 'omni_audio_tokenizer_model.safetensors'
+                'audio_tokenizer/preprocessor_config.json' = 'omni_audio_tokenizer_preprocessor_config.json'
+            }
+        }
+        @{ Repo = 'Systran/faster-distil-whisper-small.en'; Commit = 'ef77d90526ccd62cde3808ee70626a01e5cf83e4'; Files = [ordered]@{
+                'config.json'              = 'stt_distil_config.json'
+                'model.bin'                = 'stt_distil_model.bin'
+                'preprocessor_config.json' = 'stt_distil_preprocessor_config.json'
+                'tokenizer.json'           = 'stt_distil_tokenizer.json'
+                'vocabulary.json'          = 'stt_distil_vocabulary.json'
+            }
+        }
+        @{ Repo = 'Systran/faster-whisper-tiny'; Commit = 'd90ca5fe260221311c53c58e660288d3deb8d356'; Files = [ordered]@{
+                'config.json'    = 'stt_tiny_config.json'
+                'model.bin'      = 'stt_tiny_model.bin'
+                'tokenizer.json' = 'stt_tiny_tokenizer.json'
+                'vocabulary.txt' = 'stt_tiny_vocabulary.txt'
+            }
+        }
+    )
 }

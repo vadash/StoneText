@@ -5,47 +5,43 @@ Build and release vocabulary. Product language lives in [CONTEXT.md](CONTEXT.md)
 ## Language
 
 **Build cache**:
-The build area that a scratch clear keeps.
+The area `Invoke-Fetch` leaves its fetch units in; no clear deletes it.
 _Avoid_: Downloads folder, vendor folder
 
-**Scratch root**:
-The build area that a scratch clear deletes.
-_Avoid_: Temp folder, work root
+**Fetch unit**:
+One artifact group Fetch materializes as a single directory under the build cache: a Python runtime, a model set, a tool pair, or a wheel closure.
+_Avoid_: Download, package
+
+**Ready marker**:
+The `.ready` file a fetch unit carries only after Fetch finished writing it; its presence is the only freshness test the build performs.
+_Avoid_: Stamp, checksum file
 
 **Worker bundle**:
-The staged Python runtime, worker source, and models that the release carries.
+The runtime, worker source, and model trees a portable bundle carries.
 _Avoid_: Runtime folder, Python folder
 
-**Release folder**:
-The self-contained application folder Publish stages and verifies under the scratch root; it is torn down and rebuilt whole by the next publish.
-_Avoid_: Output folder, publish folder
-
 **Application folder**:
-The folder the StoneText executable runs from; it carries the staged runtime components, the worker sources, the models, and the FFmpeg pair. It is the release folder once deployed, or the portable bundle when one is run.
+The folder the StoneText executable runs from: the portable bundle, or a development copy.
 _Avoid_: Install directory, app directory, bundle root
 
 **Portable bundle**:
-The folder assembled from the published release folder for distribution: one versioned folder whose files are hard links into the release, so it runs without a machine-wide .NET, Python, or FFmpeg install and costs no second copy on disk.
+The one versioned folder the build produces for distribution: large trees hard-linked from the build cache with the published application written over them, so it runs without a machine-wide .NET, Python, or FFmpeg install and costs no second copy on disk.
 _Avoid_: Installer, package, output folder
 
 **Portable config**:
-The `config.json` a portable bundle ships, copied from the application's shipped sample with an empty `data_root` so the portable data folder sits beside the executable. It is not the release folder's copy.
-_Avoid_: Release config, user config
+The `config.json` a portable bundle ships, from the application's shipped sample with an empty `data_root` so the portable data folder sits beside the executable.
+_Avoid_: User config
 
 **Portable data folder**:
 The `data` folder beside a portable bundle's executable, chosen by an empty `data_root` and created on first start.
 _Avoid_: Default root, AppData folder
 
-**Staging**:
-Placing build outputs into the release folder.
-_Avoid_: Deployment, install
-
 **Runtime component**:
-One archive that the pin names and the bundle stages as a unit: its tools, its model set, and the runtime libraries it loads, sized and hashed apart from every other component.
+One fetch unit that ships whole: its tools, its model set, and the runtime libraries it loads.
 _Avoid_: Package, runtime folder
 
 **Artifact release**:
-A release that carries a runtime component this repository built, tagged per build and never overwritten, so the pinned bytes stay the bytes the pin names.
+A release that carries a runtime component this repository built, tagged per build and never overwritten.
 _Avoid_: Latest release, nightly
 
 **Proving machine**:
@@ -57,29 +53,25 @@ The machine an evidence entry was actually recorded on, named in the entry's hos
 _Avoid_: This machine, local machine
 
 **Fast path**:
-The publish and portable path that assumes NTFS on Windows 11 with admin and performs no filesystem checks.
+The assemble and publish path that assumes NTFS on Windows 11 with admin and performs no filesystem checks.
 _Avoid_: Quick mode, admin mode
 
-**No-change re-publish**:
-A publish with no source, pin, or model change that finishes within 120 seconds wall clock.
-_Avoid_: Incremental build, cached publish
-
 **Source version**:
-The version in `Directory.Build.props` that names the portable folder and the bundle manifest.
-_Avoid_: Manifest version, folder version
+The version in `Directory.Build.props` that names the portable folder.
+_Avoid_: Folder version
 
-**Rare publish**:
-A publish that runs only on empty `.work`, a broken tree, or a TTS pin change.
-_Avoid_: Regular publish, auto publish
+**Fetch script**:
+The script that materializes fetch units in the build cache and skips every unit whose ready marker exists.
+_Avoid_: Init script, setup script
 
-**Init script**:
-The script that downloads pins and seeds the cache on empty `.work`.
-_Avoid_: Bootstrap, setup script
+**Assemble script**:
+The script that hardlinks the build cache into the portable bundle and calls the publish script.
+_Avoid_: Ship script, portable script
 
-**Check script**:
-The fast verify script that passes size-plus-mtime within 120 seconds and owns clear-scratch-but-cache.
-_Avoid_: Verify lane, test lane
+**Publish script**:
+The script that publishes the application into the portable bundle.
+_Avoid_: Publish lane
 
-**Ship script**:
-The script that builds the app and assembles the portable bundle from the source version and cleans staging trash first.
-_Avoid_: Publish lane, release script
+**Assemble marker**:
+The file beside a portable bundle that records the source version, the time the link pass finished, and the input times that decide whether the next run may skip the link pass.
+_Avoid_: Build stamp, lock file

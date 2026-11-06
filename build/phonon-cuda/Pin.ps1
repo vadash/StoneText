@@ -8,10 +8,10 @@
     staged, and the model record it read from the Hub. Nothing here downloads, executes, or stages
     a file; build/bundle/phonon installs and publishes whatever the pin lists.
 
-    The cuda component is staged beside the cpu component under runtime/phonon-cuda. Its archive
-    is flat: ptts.exe and the CUDA runtime DLLs that executable loads. The DLLs are hashed and
-    verified exactly like a tool, but they are never executed, because only tools[] answers
-    --version.
+    The pin records names, never bytes: no hash and no size is written or checked. The cuda
+    component is staged beside the cpu component under runtime/phonon-cuda. Its archive is flat:
+    ptts.exe and the CUDA runtime DLLs that executable loads. The DLLs are listed beside the
+    tools and never executed, because only tools[] answers --version.
 
     The model section is cloned from the cpu component because both components speak the same
     model; only the weights file differs. The CUDA build loads the safetensors weights, so the
@@ -21,21 +21,16 @@
 
 <#
 .SYNOPSIS
-    Copies one pinned record into the ordered shape a component writes: name, sha256, bytes.
+    Copies one pinned record into the ordered shape a component writes: name.
 
 .PARAMETER Record
-    A record carrying name, sha256, and bytes, from the archive walk or a pin.
-
-.OUTPUT
-    An ordered record whose property order is the pin's own.
+    A record carrying a name, from the archive walk or a pin.
 #>
 function ConvertTo-PhononCudaFileRecord {
     param([Parameter(Mandatory)] $Record)
 
     return [pscustomobject][ordered]@{
-        name   = [string]$Record.name
-        sha256 = [string]$Record.sha256
-        bytes  = [long]$Record.bytes
+        name = [string]$Record.name
     }
 }
 
@@ -51,7 +46,7 @@ function ConvertTo-PhononCudaFileRecord {
 
 .OUTPUT
     A record with .tools (one tool record) and .libraries (one record per *.dll at the root,
-    sorted by name), each carrying name, sha256, and bytes.
+    sorted by name), each carrying only a name.
 #>
 function Get-PhononArchiveRecords {
     param(
@@ -66,19 +61,11 @@ function Get-PhononArchiveRecords {
     if (-not (Test-Path -LiteralPath $toolPath -PathType Leaf)) {
         throw "Phonon cuda archive root $Directory does not carry '$ToolName'."
     }
-    $tool = ConvertTo-PhononCudaFileRecord -Record @{
-        name   = $ToolName
-        sha256 = Get-BuildSha256 -Path $toolPath
-        bytes  = [long](Get-Item -LiteralPath $toolPath).Length
-    }
+    $tool = ConvertTo-PhononCudaFileRecord -Record @{ name = $ToolName }
 
     $libraries = @()
     foreach ($file in @(Get-ChildItem -LiteralPath $Directory -Filter '*.dll' -File | Sort-Object -Property Name)) {
-        $libraries += ConvertTo-PhononCudaFileRecord -Record @{
-            name   = $file.Name
-            sha256 = Get-BuildSha256 -Path $file.FullName
-            bytes  = [long]$file.Length
-        }
+        $libraries += ConvertTo-PhononCudaFileRecord -Record @{ name = $file.Name }
     }
     return [pscustomobject]@{
         tools     = @($tool)
@@ -91,12 +78,11 @@ function Get-PhononArchiveRecords {
     Composes the cuda component from the cpu component, the archive identity, and its records.
 
 .PARAMETER CpuComponent
-    The validated cpu component; its model section and catalog are the template, and its staged
-    path keeps the two components apart.
+    The cpu component; its model section and catalog are the template, and its staged path keeps
+    the two components apart.
 
 .PARAMETER Archive
-    The published archive identity: sha256, bytes, archive_root, url, version, and
-    reported_version.
+    The published archive identity: archive_root, url, version, and reported_version.
 
 .PARAMETER Tools
     The archive's tool records, from Get-PhononArchiveRecords. The archive publishes exactly one.
@@ -105,11 +91,11 @@ function Get-PhononArchiveRecords {
     The archive's DLL records, from Get-PhononArchiveRecords. They are staged beside the tools.
 
 .PARAMETER ModelFile
-    The weights record this component loads, name, sha256, and bytes.
+    The weights file name this component loads.
 
 .OUTPUT
-    The ordered cuda component: id, version, url, sha256, bytes, archive_root, staged_path, tools,
-    libraries, reported_version, model, and catalog.
+    The ordered cuda component: id, version, url, archive_root, staged_path, tools, libraries,
+    reported_version, model, and catalog.
 #>
 function New-PhononCudaComponent {
     param(
@@ -117,7 +103,7 @@ function New-PhononCudaComponent {
         [Parameter(Mandatory)] $Archive,
         [Parameter(Mandatory)][AllowEmptyCollection()] [object[]]$Tools,
         [Parameter(Mandatory)][AllowEmptyCollection()] [object[]]$Libraries,
-        [Parameter(Mandatory)] $ModelFile
+        [Parameter(Mandatory)] [string]$ModelFile
     )
 
     $toolRecords = @($Tools)
@@ -151,7 +137,7 @@ function New-PhononCudaComponent {
         $name = [string]$library.name
         foreach ($tool in $toolList) {
             # A library and a tool land in the same staged folder, so a shared name would let one
-            # file stand in for the other during staging and verification.
+            # file stand in for the other during staging.
             if ([string]::Equals($name, [string]$tool.name, [System.StringComparison]::OrdinalIgnoreCase)) {
                 throw "Phonon cuda library '$name' collides with the pinned tool '$($tool.name)'."
             }
@@ -170,7 +156,7 @@ function New-PhononCudaComponent {
         if ([string]$file.name -like '*.gguf') { continue }
         $modelFiles.Add((ConvertTo-PhononCudaFileRecord -Record $file))
     }
-    $modelFiles.Add((ConvertTo-PhononCudaFileRecord -Record $ModelFile))
+    $modelFiles.Add((ConvertTo-PhononCudaFileRecord -Record @{ name = $ModelFile }))
     $files = @($modelFiles | Sort-Object -Property name)
     $weightsNames = @($files | Where-Object {
             [string]$_.name -like '*.gguf' -or [string]$_.name -eq 'model.safetensors'
@@ -190,8 +176,6 @@ function New-PhononCudaComponent {
         id               = 'cuda'
         version          = [string]$Archive.version
         url              = [string]$Archive.url
-        sha256           = [string]$Archive.sha256
-        bytes            = [long]$Archive.bytes
         archive_root     = [string]$Archive.archive_root
         staged_path      = 'runtime/phonon-cuda'
         tools            = @($toolList)
@@ -204,8 +188,8 @@ function New-PhononCudaComponent {
 
 <#
 .SYNOPSIS
-    Records the cuda component in the pin: replaces the pinned one, or appends it, then
-    re-validates the written file.
+    Records the cuda component in the pin: replaces the pinned one, or appends it, then reads the
+    written file back.
 
 .PARAMETER ManifestPath
     Path to build/phonon-manifest.json.
@@ -218,8 +202,8 @@ function New-PhononCudaComponent {
     component in the same position instead of adding a duplicate. A repin follows a new immutable
     release tag, which is what refuses a rerun: the workflow fails on a tag it has already spent
     before it builds anything, so the component written here always describes a distinct archive.
-    The written file is read back through Get-PhononPin, the one validator, and restored as it was
-    when that validation rejects it.
+    The written file is read back through Get-PhononPin and restored as it was when that read
+    rejects it.
 #>
 function Add-PhononCudaComponent {
     param(

@@ -109,11 +109,15 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
-# The harness sets every tool environment variable before anything runs, creates the scratch
-# layout, and loads the one bounded process runner. Its temp dir is already redirected when the
-# Add-Type blocks below compile, and every child started later inherits it; worker mode re-runs
-# this whole script, so the worker's own Add-Type calls are contained too.
-. (Join-Path (Split-Path -Parent $PSScriptRoot) 'BuildHarness.ps1')
+# The build environment sets every tool environment variable before anything runs, creates the
+# scratch layout, and loads the one bounded process runner. Its temp dir is already redirected
+# when the Add-Type blocks below compile, and every child started later inherits it; worker mode
+# re-runs this whole script, so the worker's own Add-Type calls are contained too.
+. (Join-Path (Split-Path -Parent $PSScriptRoot) 'BuildKit.ps1')
+# The registry validates every scenario record against the verdict seam, so the seam loads first.
+if (-not (Get-Command Assert-VerdictScenarioRecord -ErrorAction SilentlyContinue)) {
+    . (Join-Path (Split-Path -Parent $PSScriptRoot) 'core/Verdicts.ps1')
+}
 . (Join-Path $PSScriptRoot 'ScenarioRegistry.ps1')
 
 if ($ListScenarios) {
@@ -125,10 +129,12 @@ if ($ListScenarios) {
 # any Add-Type, publish check, or desktop work.
 $scenarios = Get-SmokeScenarioSelection -Scenario $Scenario
 
-$paths = Initialize-BuildHarness -EntryPoint 'smoke'
+$paths = Initialize-BuildEnv -EntryPoint 'smoke'
 $repo = $paths.Repo
-if (-not $PublishDir) { $PublishDir = Join-Path $paths.ScratchRelease 'StoneText-win-x64' }
-if (-not $SmokeRoot) { $SmokeRoot = $paths.ScratchSmoke }
+if (-not $PublishDir) {
+    $PublishDir = Join-Path $paths.Portable ('StoneText-{0}-{1}' -f (Get-BuildSourceVersion), $script:BuildRuntimeIdentifier)
+}
+if (-not $SmokeRoot) { $SmokeRoot = Join-Path $paths.Scratch 'smoke' }
 $evidenceDir = Join-Path $SmokeRoot 'evidence'
 $smokeTemp = $paths.Temp
 

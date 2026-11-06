@@ -1,20 +1,17 @@
 function Get-WorkerRuntimePlan {
     param(
         [Parameter(Mandatory)] [hashtable]$Spec,
-        [Parameter(Mandatory)] [hashtable]$Context,
-        [Parameter(Mandatory)] [hashtable]$Pins
+        [Parameter(Mandatory)] [hashtable]$Context
     )
 
     $expand = @{}
     foreach ($key in $Context.Keys) { $expand[$key] = [string]$Context[$key] }
-    $vendor = Expand-WorkerRuntimeTemplate -Value $Spec.VendorDir -Context $expand -Pins $Pins
+    $vendor = Expand-WorkerRuntimeTemplate -Value $Spec.VendorDir -Context $expand
     $expand['Vendor'] = $vendor
     $scratchVendor = Join-Path $Context.ScratchVendor $Spec.Name
     $expand['ScratchVendor'] = $scratchVendor
-    $constraintsFile = ''
     if ($Spec.ContainsKey('Constraints') -and $Spec.Constraints) {
-        $constraintsFile = Join-Path $expand['Repo'] ([string]$Spec.Constraints)
-        $expand['ConstraintsFile'] = $constraintsFile
+        $expand['ConstraintsFile'] = Join-Path $expand['Repo'] ([string]$Spec.Constraints)
     }
     $runtimeDir = $expand['Runtime']
     $workersDir = $expand['Workers']
@@ -23,23 +20,15 @@ function Get-WorkerRuntimePlan {
     $plan = [System.Collections.Generic.List[object]]::new()
 
     foreach ($command in @($Spec.Resolve)) {
-        $commandArguments = @(Expand-WorkerRuntimeList -Values @($command.Arguments) -Context $expand -Pins $Pins)
-        # Only the pip command that consumes the constraints file is guarded by it; the
-        # separate fixed-version install keeps its own guard folder.
-        $commandConstraints = if ($constraintsFile -and ($commandArguments -contains $constraintsFile)) { $constraintsFile } else { '' }
         $plan.Add(@{
                 Kind            = 'resolve'
                 Exe             = $expand['BuildPython']
-                Arguments       = $commandArguments
+                Arguments       = @(Expand-WorkerRuntimeList -Values @($command.Arguments) -Context $expand)
                 DeadlineSeconds = [int]$command.DeadlineSeconds
                 LogName         = $command.LogName
                 ErrorMessage    = $command.ErrorMessage
-                Message         = Expand-WorkerRuntimeTemplate -Value $command.Message -Context $expand -Pins $Pins
+                Message         = Expand-WorkerRuntimeTemplate -Value $command.Message -Context $expand
                 TailLines       = [int]$command.TailLines
-                Vendor          = $vendor
-                ScratchVendor   = $scratchVendor
-                GuardPath       = Join-Path $vendor $Spec.GuardRelative
-                ConstraintsFile = $commandConstraints
                 StdoutFile      = Join-Path $tempDir ($command.LogName + '.out')
                 StderrFile      = Join-Path $tempDir ($command.LogName + '.err')
             })
@@ -71,7 +60,7 @@ function Get-WorkerRuntimePlan {
             })
     }
 
-    # Stripped before the swap, so the cache tree a later rebuild hashes never holds a launcher
+    # Stripped before the swap, so the cache tree a later rebuild links never holds a launcher
     # whose bytes name the machine that resolved it.
     $plan.Add(@{
             Kind          = 'strip-console-scripts'
@@ -80,7 +69,7 @@ function Get-WorkerRuntimePlan {
         })
 
     # The cache tree changes only by this one move, and the staged runtime goes first, so a crash
-    # between the two cannot leave a bundle runtime that still names the previous tree.
+    # between the two cannot leave a runtime that still names the previous tree.
     $plan.Add(@{
             Kind        = 'vendor-swap'
             Source      = $scratchVendor
@@ -93,8 +82,8 @@ function Get-WorkerRuntimePlan {
             Bundle     = $expand['Bundle']
             RuntimeDir = $runtimeDir
             WorkersDir = $workersDir
-            EmbedZip   = Expand-WorkerRuntimeTemplate -Value $Spec.EmbedZip -Context $expand -Pins $Pins
-            PthLines   = @(Expand-WorkerRuntimeList -Values @($Spec.PthLines) -Context $expand -Pins $Pins)
+            EmbedZip   = Expand-WorkerRuntimeTemplate -Value $Spec.EmbedZip -Context $expand
+            PthLines   = @(Expand-WorkerRuntimeList -Values @($Spec.PthLines) -Context $expand)
             PthPath    = Join-Path $runtimeDir 'python312._pth'
         })
 
@@ -103,8 +92,8 @@ function Get-WorkerRuntimePlan {
             Source          = $vendor
             RuntimeDir      = $runtimeDir
             Destination     = Join-Path $runtimeDir 'packages'
-            ExcludeDirs     = @(Expand-WorkerRuntimeList -Values @($Spec.PackageCopy.ExcludeDirs) -Context $expand -Pins $Pins)
-            RemoveAfterCopy = @(Expand-WorkerRuntimeList -Values @($Spec.PackageCopy.RemoveAfterCopy) -Context $expand -Pins $Pins)
+            ExcludeDirs     = @(Expand-WorkerRuntimeList -Values @($Spec.PackageCopy.ExcludeDirs) -Context $expand)
+            RemoveAfterCopy = @(Expand-WorkerRuntimeList -Values @($Spec.PackageCopy.RemoveAfterCopy) -Context $expand)
         })
 
     # A CUDA-enabled wheel whose vendor RECORD cannot carry the toolkit DLLs (CTranslate2) gets
@@ -112,9 +101,9 @@ function Get-WorkerRuntimePlan {
     if ($Spec.ContainsKey('CudaDlls') -and $Spec.CudaDlls) {
         $plan.Add(@{
                 Kind           = 'cuda-dlls'
-                SourceDir      = Expand-WorkerRuntimeTemplate -Value $Spec.CudaDlls.SourceDir -Context $expand -Pins $Pins
+                SourceDir      = Expand-WorkerRuntimeTemplate -Value $Spec.CudaDlls.SourceDir -Context $expand
                 DestinationDir = Join-Path $runtimeDir ([string]$Spec.CudaDlls.Destination)
-                Names          = @(Expand-WorkerRuntimeList -Values @($Spec.CudaDlls.Names) -Context $expand -Pins $Pins)
+                Names          = @(Expand-WorkerRuntimeList -Values @($Spec.CudaDlls.Names) -Context $expand)
             })
     }
 
@@ -127,7 +116,7 @@ function Get-WorkerRuntimePlan {
             MissingDllErrorMessage = $Spec.MissingNativeDllErrorMessage
         })
 
-    $dataFiles = if ($Spec.ContainsKey('WorkerData') -and $Spec.WorkerData) { @(Expand-WorkerRuntimeList -Values @($Spec.WorkerData) -Context $expand -Pins $Pins) } else { @() }
+    $dataFiles = if ($Spec.ContainsKey('WorkerData') -and $Spec.WorkerData) { @(Expand-WorkerRuntimeList -Values @($Spec.WorkerData) -Context $expand) } else { @() }
 
     $plan.Add(@{
             Kind           = 'worker-source'
@@ -135,56 +124,6 @@ function Get-WorkerRuntimePlan {
             SharedProtocol = Join-Path $expand['Repo'] $Spec.SharedProtocol
             WorkersDir     = $workersDir
             DataFiles      = $dataFiles
-        })
-
-    $compileFiles = @(Expand-WorkerRuntimeList -Values @($Spec.Compile.Files) -Context $expand -Pins $Pins)
-    $fileLines = @(foreach ($file in $compileFiles) { "    r'" + $file + "'," })
-    # py_compile without an explicit cfile writes __pycache__/<name>.<tag>.pyc beside each
-    # source; for the worker trees that source lives inside the staged bundle, so the shipped
-    # tree gained bytecode. The launch flags cannot prevent this: they govern the launched
-    # interpreter, not this build-time compile. So the script disables bytecode writing and
-    # sends every compiled file to one throwaway path under the run's temp dir.
-    $compileCfile = Join-Path $tempDir 'rail-compile.pyc'
-    $compileScript = "import sys`nsys.dont_write_bytecode = True`nimport py_compile" +
-    "`ncfile = r'" + $compileCfile + "'`nfiles = [`n" + ($fileLines -join "`n") + "`n]" +
-    "`nfor f in files:`n    py_compile.compile(f, cfile=cfile, doraise=True)" +
-    "`nprint('" + $Spec.Compile.SuccessMessage + "')"
-    $plan.Add(@{
-            Kind            = 'compile'
-            Exe             = $expand['BuildPython']
-            Arguments       = @('-c', $compileScript)
-            Files           = $compileFiles
-            DeadlineSeconds = [int]$Spec.Compile.DeadlineSeconds
-            LogName         = $Spec.Compile.LogName
-            ErrorMessage    = $Spec.Compile.ErrorMessage
-            StdoutFile      = Join-Path $tempDir ($Spec.Compile.LogName + '.out')
-            StderrFile      = Join-Path $tempDir ($Spec.Compile.LogName + '.err')
-        })
-
-    foreach ($check in @($Spec.PostChecks)) {
-        $plan.Add(@{
-                Kind            = 'post-check'
-                Exe             = Expand-WorkerRuntimeTemplate -Value $check.Exe -Context $expand -Pins $Pins
-                Arguments       = @(Expand-WorkerRuntimeList -Values @($check.Arguments) -Context $expand -Pins $Pins)
-                DeadlineSeconds = [int]$check.DeadlineSeconds
-                LogName         = $check.LogName
-                ErrorMessage    = $check.ErrorMessage
-                EchoOutput      = [bool]$check.EchoOutput
-                StdoutFile      = Join-Path $tempDir ($check.LogName + '.out')
-                StderrFile      = Join-Path $tempDir ($check.LogName + '.err')
-            })
-    }
-
-    $probeRoot = Join-Path $expand['ProbeRoot'] $Spec.Name
-    $plan.Add(@{
-            Kind             = 'isolation-probe'
-            RuntimeDir       = $runtimeDir
-            Bundle           = $expand['Bundle']
-            ProbeRoot        = $probeRoot
-            ProbeScriptFile  = Join-Path $tempDir ('isolation-probe-' + $Spec.Name + '.py')
-            StdoutFile       = Join-Path $tempDir ('isolation-probe-' + $Spec.Name + '.out')
-            StderrFile       = Join-Path $tempDir ('isolation-probe-' + $Spec.Name + '.err')
-            WorkingDirectory = $expand['Repo']
         })
 
     return @($plan)
