@@ -55,3 +55,31 @@ _Avoid_: Target machine, test rig
 **Development host**:
 The machine an evidence entry was actually recorded on, named in the entry's host line. It never substitutes for a proving machine.
 _Avoid_: This machine, local machine
+
+**Fast path**:
+The publish and portable path that assumes NTFS on Windows 11 with admin and performs no filesystem checks.
+_Avoid_: Quick mode, admin mode
+
+**No-change re-publish**:
+A publish with no source, pin, or model change that finishes within 120 seconds wall clock.
+_Avoid_: Incremental build, cached publish
+
+**Source version**:
+The version in `Directory.Build.props` that names the portable folder and the bundle manifest.
+_Avoid_: Manifest version, folder version
+
+**Rare publish**:
+A publish that runs only on empty `.work`, a broken tree, or a TTS pin change.
+_Avoid_: Regular publish, auto publish
+
+**Init script**:
+The script that downloads pins and seeds the cache on empty `.work`.
+_Avoid_: Bootstrap, setup script
+
+**Check script**:
+The fast verify script that passes size-plus-mtime within 120 seconds and owns clear-scratch-but-cache.
+_Avoid_: Verify lane, test lane
+
+**Ship script**:
+The script that builds the app and assembles the portable bundle from the source version and cleans staging trash first.
+_Avoid_: Publish lane, release script
