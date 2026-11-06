@@ -274,6 +274,34 @@ A custom voice's synthesis asset and descriptive metadata saved together. The me
 **Custom voice area**:
 The reserved folder under the data root that holds user-supplied voice packages, one folder per provider. It is never conversion work, so no cleanup or discard deletes it, and it sits outside the application folder, so replacing the application cannot delete a voice.
 
+**Voice screen**:
+The unnumbered rail screen beside Settings that builds custom voices outside the five numbered work areas; it writes voice packages, never the live book.
+_Avoid_: Voice tab, voice app, helper exe
+
+**Voice source**:
+The single chapter-length audio file the Voice screen slices into reference clips; one file per voice, never DRM.
+_Avoid_: Sample dump, input folder
+
+**Voice pool**:
+The reference clips one custom voice draws from at synthesis: one folder, one voice identity, a uniform-random clip per chunk, each clip carrying its exact transcript. The user's save-time comment on the voice is a voice note.
+_Avoid_: Sample folder, prompt set
+
+**Reference clip**:
+A 5–9 second slice of one voice source ending at punctuation, carrying its exact transcript.
+_Avoid_: Chunk, sample, prompt
+
+**Golden clip**:
+The reference clip one voice measures loudness from; every kept clip matches its level, never its tone.
+_Avoid_: Master sample, norm target
+
+**Clip review**:
+The chronological Voice screen list where each reference clip is kept, corrected, or starred golden before save.
+_Avoid_: Sample triage, clip queue
+
+**Reference preview**:
+A custom voice's preview: a uniform-random pool clip played as-is, never synthesized or cached.
+_Avoid_: Voice demo, sample playback
+
 **Assignment mark**:
 The auto or yours mark a voice assignment carries, saying whether automatic casting chose that voice or the user did. It marks the voice, never the casting preference, which carries a source of its own.
 _Avoid_: Provenance mark

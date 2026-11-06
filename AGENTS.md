@@ -37,6 +37,10 @@ A pre-commit hook runs on every commit once `build/tools/Set-GitHooks.ps1` has b
 
 Each rule is proven once, by the layer that can see it ([ADR-0002](docs/adr/0002-prove-each-rule-once.md)); delete a proof when you cannot name a plausible consumer-visible bug it alone catches. The verification-to-product line ratio is printed, never enforced, because a gate on a ratio buys tests written to pass a gate.
 
+## Helper surface
+
+The custom-voice helper ships lightly tested: unit coverage for slicing, normalization, and package merge only. No UI-simulation or full end-to-end proofs for helper flows; helper failures surface as in-window lines, never dialogs.
+
 ## C# style
 
 Read [DESIGN.md](DESIGN.md) before any UI or XAML edit: it owns the palette, type scale, control styles, and the visual rules an agent must not re-invent.
