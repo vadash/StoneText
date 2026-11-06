@@ -114,17 +114,23 @@ if (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) {
 
 $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
 # Build metadata after '+' names the source revision, not the product, so it never reaches a path.
-$version = (([string]$manifest.app.version) -split '\+', 2)[0]
-if (-not $version) {
+$manifestVersion = (([string]$manifest.app.version) -split '\+', 2)[0]
+if (-not $manifestVersion) {
     throw 'The release records no app version. Set <Version> in Directory.Build.props and re-publish.'
+}
+# The folder name comes from the source version, never the staged manifest. A stale release
+# refuses here and never auto-publishes.
+$version = Get-BuildSourceVersion
+if ($manifestVersion -ne $version) {
+    throw ("release is {0}, source is {1} — run publish" -f $manifestVersion, $version)
 }
 
 $folder = 'StoneText-{0}-{1}' -f $version, [string]$publish.runtimeIdentifier
 # The clear step deletes every entry under the portable root and the folder name comes from the
-# manifest, so a version that names a path instead of one segment is refused here.
+# source version, so a version that names a path instead of one segment is refused here.
 $portableRoot = [System.IO.Path]::GetFullPath($paths.Portable).TrimEnd('\')
 if ($folder -match '[\\/]') {
-    throw "the release records version '$version', which cannot name one portable folder."
+    throw "the source version '$version' cannot name one portable folder."
 }
 $target = [System.IO.Path]::GetFullPath((Join-Path $portableRoot $folder))
 if ([System.IO.Path]::GetDirectoryName($target) -ne $portableRoot) {

@@ -101,6 +101,7 @@ if ($Mode -ne 'Publish') {
     # Permanent deadline proof: a fixture child/grandchild must die with the runner's deadline.
     Invoke-Step 'process-tree-runner-selftest' { Invoke-TreeRunnerSelfTest }
     Invoke-Step 'build-clear-selftest' { Invoke-BuildClearSelfTest }
+    Invoke-Step 'build-clear-trash-selftest' { Invoke-BuildClearTrashSelfTest -TempDir $paths.Temp }
     Invoke-Step 'build-harness-selftest' { Invoke-BuildHarnessSelfTest -TempDir $paths.Temp }
     Invoke-Step 'evidence-recorder-selftest' { Invoke-EvidenceRecorderSelfTest -TempDir $paths.Temp }
     Invoke-Step 'verdict-suite' { Invoke-VerdictSuite }
@@ -128,7 +129,9 @@ if ($Mode -eq 'Publish') {
     $release = Join-Path $repo $manifest.output
     # Delete-and-replace: the portable bundle links from these bytes, and ADR-0009 permits a link
     # only from a source that is never rewritten in place. Clearing first also means no stale file
-    # from an earlier publish can survive into the manifest totals.
+    # from an earlier publish can survive into the manifest totals. The trash pass clears the
+    # checks temp litter alongside test-run and compiler litter, so repeated publishes stay bounded.
+    Invoke-Step 'clear-staging-trash' { Clear-BuildStagingTrash -EntryPoint 'checks' }
     Invoke-Step 'clear-release' { Remove-BuildChildren -Root $paths.ScratchRelease }
     Invoke-ToolStep -Name 'publish' -FilePath 'dotnet' -ArgumentList @(
         'publish', (Join-Path $repo 'src/StoneText.App'),

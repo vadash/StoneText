@@ -149,6 +149,109 @@ function Remove-BuildChildren {
     Write-Host ("cleared {0} in {1:N1}s" -f $target, ((Get-Date) - $started).TotalSeconds)
 }
 
+# The one application version: Directory.Build.props <Version> names the portable folder and the
+# stale-manifest comparison. Read here so portable and ship share one reader.
+function Get-BuildSourceVersion {
+    $props = Join-Path (Get-BuildLayout).Repo 'Directory.Build.props'
+    $xml = [xml](Get-Content -LiteralPath $props -Raw)
+    $version = [string]$xml.Project.PropertyGroup.Version
+    if (-not $version) {
+        throw 'Directory.Build.props records no <Version>. Set it and re-publish.'
+    }
+    return $version
+}
+
+# The three staging trash paths, derived from the layout so no caller names them. The MarkupCompiler
+# litter is matching children of scratch/bin only, never bin itself; cache paths never appear here.
+function Get-BuildStagingTrashTargets {
+    $layout = Get-BuildLayout
+    $wpfTemp = @()
+    if (Test-Path -LiteralPath $layout.ScratchBin) {
+        $wpfTemp = @(Get-ChildItem -LiteralPath $layout.ScratchBin -Force -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -like '*_wpftmp' } |
+                ForEach-Object { $_.FullName })
+    }
+    return [pscustomobject]@{
+        TestRun    = $layout.ScratchTestRun
+        ScratchTmp = $layout.TempRoot
+        WpfTemp    = $wpfTemp
+    }
+}
+
+<#
+.SYNOPSIS
+    Deletes the three staging trash paths before a publish or ship stages a release.
+
+.DESCRIPTION
+    Test output, MarkupCompiler litter, and per-entry-point temp folders accumulate every run,
+    so repeated runs stay bounded only when each staging run clears them first. The scratch
+    root itself passes Assert-BuildClearTarget first, and every trash path reuses its semantics:
+    a strict child of .work, never under the cache, and never a reparse point.
+    scratch/test-run goes whole, scratch/bin loses its *_wpftmp children only, and scratch/tmp
+    goes whole (the caller's own temp directory is recreated empty so its capture folder survives
+    the pass). A missing trash path is a silent skip, so repeated runs stay bounded without a
+    manual full clear. An open handle is a named failure, like the guarded clear. cache/downloads
+    and cache/vendor are never deleted here; the next build would re-download them from the network.
+#>
+function Remove-BuildTrashTree {
+    param([Parameter(Mandatory)] [string]$Path, [Parameter(Mandatory)] [string]$Stage, [Parameter(Mandatory)] [string]$Empty)
+    $result = Invoke-TreeProcess -FilePath 'robocopy.exe' `
+        -ArgumentList @($Empty, $Path, '/MIR', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:1', '/W:1', '/XJ') `
+        -WorkingDirectory $Stage -DeadlineSeconds 1800 `
+        -StdoutFile (Join-Path $Stage 'robocopy.out') -StderrFile (Join-Path $Stage 'robocopy.err')
+    if ($result.ExitCode -ge 8) {
+        $diagnostics = (Format-RunnerDiagnostics 'stdout' $result.StdOut) + (Format-RunnerDiagnostics 'stderr' $result.StdErr)
+        throw "staging trash clear of $Path failed with robocopy exit code $($result.ExitCode).$diagnostics"
+    }
+    $left = @(Get-ChildItem -LiteralPath $Path -Force)
+    if ($left.Count -gt 0) {
+        $names = @($left | Select-Object -First 5 | ForEach-Object { $_.Name })
+        throw ("staging trash clear of $Path left $($left.Count) entries (a file is probably open): " +
+            ($names -join ', '))
+    }
+    Remove-Item -LiteralPath $Path -Force
+}
+
+function Clear-BuildStagingTrash {
+    param([string]$EntryPoint)
+    $layout = Get-BuildLayout
+    Assert-BuildClearTarget -Root $layout.Scratch | Out-Null
+    $work = [System.IO.Path]::GetFullPath($layout.Work).TrimEnd('\')
+    $targets = Get-BuildStagingTrashTargets
+    $delete = @($targets.TestRun, $targets.ScratchTmp) + @($targets.WpfTemp)
+    $ownTemp = if ($EntryPoint) { Join-Path $targets.ScratchTmp $EntryPoint } else { '' }
+    foreach ($path in $delete + @($ownTemp | Where-Object { $_ })) {
+        $full = [System.IO.Path]::GetFullPath($path).TrimEnd('\')
+        if (-not $full.StartsWith($work + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "refusing to delete staging trash '$path': that is not inside the work root $work."
+        }
+        if ($full.Equals([System.IO.Path]::GetFullPath($layout.Cache).TrimEnd('\'), [System.StringComparison]::OrdinalIgnoreCase) -or
+            $full.StartsWith([System.IO.Path]::GetFullPath($layout.Cache).TrimEnd('\') + '\', [System.StringComparison]::OrdinalIgnoreCase)) {
+            throw "refusing to delete staging trash '$path': the cache is never staging trash."
+        }
+    }
+    $stage = Get-BuildClearStaging
+    $empty = Join-Path $stage 'empty'
+    New-Item -ItemType Directory -Force -Path $empty | Out-Null
+    $removed = 0
+    foreach ($path in $delete) {
+        if (-not (Test-Path -LiteralPath $path)) { continue }
+        $item = Get-Item -LiteralPath $path -Force
+        if ($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) {
+            throw "refusing to delete staging trash '$path': the target is a reparse point."
+        }
+        Remove-BuildTrashTree -Path $path -Stage $stage -Empty $empty
+        $removed++
+    }
+    Remove-Item -LiteralPath $stage -Recurse -Force -ErrorAction SilentlyContinue
+    if ($ownTemp) { New-Item -ItemType Directory -Force -Path $ownTemp | Out-Null }
+    if ($removed -gt 0) {
+        Write-Host ("removed {0} staging trash paths" -f $removed)
+    } else {
+        Write-Host 'no staging trash to remove'
+    }
+}
+
 function Write-BuildCacheCost {
     $layout = Get-BuildLayout
     $files = @(Get-ChildItem -LiteralPath $layout.Cache -Recurse -File -Force -ErrorAction SilentlyContinue)
