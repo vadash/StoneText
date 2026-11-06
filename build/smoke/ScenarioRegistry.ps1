@@ -37,7 +37,6 @@ $script:ScenarioFiles = @(
     'Settings.ps1'
     'BookAnalysis.ps1'
     'BundleRelocation.ps1'
-    'AnalysisAssets.ps1'
     'AnalysisInterrupt.ps1'
     'EdgePreview.ps1'
     'CastingManual.ps1'

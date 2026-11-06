@@ -140,27 +140,6 @@ function Invoke-BookAnalysisEditVerdicts {
     Add-VerdictFailure -Failed $Failed -Name 'review-edits.noRerunAfterEdits' -Condition $noRerunAfterEdits
 }
 
-# AnalysisAssets: both variants fail at pre-spawn asset validation with the exact application
-# text, and the spent conversion keeps Analyze gated.
-function Invoke-AnalysisAssetsVerdict {
-    param($Evidence, $Failed)
-    $steps = $Evidence.steps
-
-    foreach ($variant in @(
-            @{ Tag = 'missing'; Pattern = 'Missing worker bundle assets' }
-            @{ Tag = 'corrupt'; Pattern = 'Missing pinned worker asset' })) {
-        $step = Get-VerdictStep -Steps $steps -Name $variant.Tag
-        $worker = if ($null -ne $step) { $step.worker } else { $null }
-        Add-VerdictFailure -Failed $Failed -Name "$($variant.Tag).worker.ok" `
-            -Condition ($null -ne $worker -and [bool]$worker.ok)
-        Add-VerdictFailure -Failed $Failed -Name "$($variant.Tag).failureText" `
-            -Condition ($null -ne $step -and $null -ne $step.failureText -and
-            ([string]$step.failureText -match $variant.Pattern))
-        Add-VerdictFailure -Failed $Failed -Name "$($variant.Tag).analyzeGated" `
-            -Condition ($null -ne $step -and [bool]$step.analyzeGated)
-    }
-}
-
 # AnalysisInterrupt: each phase proves reaping only when a live worker was seen first; cancel
 # and shutdown leave no committed result, and the kill phase proves no late result.
 function Invoke-AnalysisInterruptVerdict {

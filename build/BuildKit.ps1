@@ -51,6 +51,19 @@ $script:BuildKitTemp = $script:BuildKitBootstrapTemp
 . (Join-Path $PSScriptRoot 'core/Download.ps1')
 . (Join-Path $PSScriptRoot 'core/HardLinks.ps1')
 
+# The host executable for spawning another PowerShell (smoke worker mode). Written as a function
+# because a git client or a scheduled task can start the parent from a different install root.
+function Get-PowerShellHostPath {
+    param([string]$ProcessPath, [string]$InstallRoot)
+
+    if (-not $PSBoundParameters.ContainsKey('ProcessPath')) { $ProcessPath = [Environment]::ProcessPath }
+    if (-not $PSBoundParameters.ContainsKey('InstallRoot')) { $InstallRoot = $PSHOME }
+    if ($ProcessPath -and (Test-Path -LiteralPath $ProcessPath -PathType Leaf)) { return $ProcessPath }
+    $candidate = Join-Path $InstallRoot 'pwsh.exe'
+    if (Test-Path -LiteralPath $candidate -PathType Leaf) { return $candidate }
+    throw "No PowerShell host found: '$ProcessPath' and '$candidate' are both absent."
+}
+
 <#
 .SYNOPSIS
     Read-only description of the repository work layout.
@@ -241,7 +254,6 @@ function Invoke-Child {
     The child's working directory.
 #>
 function Invoke-Robocopy {
-    [OutputType([pscustomobject])]
     param(
         [Parameter(Mandatory = $true)] [string]$Name,
         [Parameter(Mandatory = $true)] [string]$Source,
@@ -261,7 +273,6 @@ function Invoke-Robocopy {
         throw ("robocopy {0} failed with exit code {1}.{2}" -f
             $Name, $result.ExitCode, (Format-BuildChildTail -StdOut $result.StdOut -StdErr $result.StdErr))
     }
-    return $result
 }
 
 <#

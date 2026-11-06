@@ -58,7 +58,7 @@ function Install-FfmpegUnit {
         throw "FFmpeg manifest URL does not name an archive: $($pin.url)"
     }
     $archive = Join-Path $Paths.CacheDownloads $archiveName
-    Get-BuildDownload -Uri ([string]$pin.url) -Path $archive -Label "FFmpeg archive $archiveName"
+    Get-BuildDownload -Uri ([string]$pin.url) -Path $archive -Label "FFmpeg archive $archiveName" | Out-Null
 
     $toolsPresent = $true
     foreach ($tool in $tools) {

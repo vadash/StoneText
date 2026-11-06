@@ -63,6 +63,6 @@ function Get-BuildDownload {
         throw
     }
 
-    Move-Item -LiteralPath "$Path.part" -Destination $Path -Force
+    Move-Item -LiteralPath "$Path.part" -Destination $Path -Force | Out-Null
     return $Path
 }

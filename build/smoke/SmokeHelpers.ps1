@@ -18,6 +18,9 @@ if (-not (Get-Command Add-EvidenceStep -ErrorAction SilentlyContinue)) {
 if (-not (Get-Command Invoke-ScenarioVerdict -ErrorAction SilentlyContinue)) {
     . (Join-Path (Split-Path -Parent $PSScriptRoot) 'core/Verdicts.ps1')
 }
+if (-not (Get-Command New-UiaDriver -ErrorAction SilentlyContinue)) {
+    . (Join-Path (Split-Path -Parent $PSScriptRoot) 'core/UiaDriver.ps1')
+}
 
 foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'fixtures') -Name @(
             'AppLifecycle.ps1',

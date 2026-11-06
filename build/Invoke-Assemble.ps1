@@ -117,10 +117,10 @@ if ($upToDate) {
     New-BuildHardLinkTree -Source $runtimeRoot -Destination (Join-Path $target 'runtime')
     New-BuildHardLinkTree -Source (Join-Path $paths.CacheWorker 'models') -Destination (Join-Path $target 'models')
 
-    Copy-WorkerSources -Repo $repo -Destination $target
-    Copy-FfmpegTree -Paths $paths -Destination $target
-    Copy-PhononTree -Paths $paths -Component 'cpu' -Destination $target
-    Copy-PhononTree -Paths $paths -Component 'cuda' -Destination $target
+    Copy-WorkerSources -Repo $repo -Destination $target | Out-Null
+    Copy-FfmpegTree -Paths $paths -Destination $target | Out-Null
+    Copy-PhononTree -Paths $paths -Component 'cpu' -Destination $target | Out-Null
+    Copy-PhononTree -Paths $paths -Component 'cuda' -Destination $target | Out-Null
 
     Copy-Item -LiteralPath (Join-Path $paths.CacheWorker 'worker-manifest.json') `
         -Destination (Join-Path $target 'worker-manifest.json') -Force

@@ -18,8 +18,8 @@
     so its functions land in this session, and no part emits anything at load.
 #>
 
-# The parts are listed through the one build loader. It is loaded on demand because this
-# file is dot-sourced ahead of build/core/BuildParts.ps1 in build/BuildHarness.ps1.
+# The parts are listed through the one loader. It is loaded on demand because this file may be
+# dot-sourced before build/core/BuildParts.ps1 has loaded (the smoke lane loads both directly).
 if (-not (Get-Command Get-BuildPartPath -ErrorAction SilentlyContinue)) {
     . (Join-Path $PSScriptRoot 'BuildParts.ps1')
 }
