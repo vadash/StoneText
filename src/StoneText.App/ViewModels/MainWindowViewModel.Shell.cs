@@ -4,7 +4,7 @@ using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
 
-/// <summary>Which screen the one window shows: the five numbered steps and Settings.</summary>
+/// <summary>Which screen the one window shows: the five numbered steps, Settings, and Voice.</summary>
 internal enum AppScreen
 {
     Book,
@@ -13,6 +13,7 @@ internal enum AppScreen
     Casting,
     Conversion,
     Settings,
+    Voice,
 }
 
 /// <summary>
@@ -39,6 +40,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public bool IsConversionActive => ActiveScreen == AppScreen.Conversion;
 
     public bool IsSettingsActive => ActiveScreen == AppScreen.Settings;
+
+    public bool IsVoiceActive => ActiveScreen == AppScreen.Voice;
 
     /// <summary>The Book line under its rail name: the chapters included, or that no book is open.</summary>
     public string BookScreenStatus
@@ -147,6 +150,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     public ICommand ShowSettingsCommand { get; }
 
+    public ICommand ShowVoiceCommand { get; }
+
     /// <summary>Whether the window paints the dark palette; the rail toggle flips it.</summary>
     public bool IsDarkTheme { get; private set; }
 
@@ -230,6 +235,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Raise(nameof(IsCastingActive));
         Raise(nameof(IsConversionActive));
         Raise(nameof(IsSettingsActive));
+        Raise(nameof(IsVoiceActive));
         Raise(nameof(BottomStatusText));
     }
 
@@ -256,6 +262,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         AppScreen.Casting => "Casting",
         AppScreen.Conversion => "Conversion",
         AppScreen.Settings => "Settings",
+        AppScreen.Voice => "Voice",
         _ => throw new InvalidOperationException($"No screen name is defined for {screen}."),
     };
 

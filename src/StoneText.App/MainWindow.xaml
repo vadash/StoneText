@@ -160,6 +160,18 @@
                                            FontWeight="SemiBold" TextWrapping="Wrap" />
                             </Grid>
                         </Button>
+                        <Button Style="{StaticResource RailButton}" Command="{Binding ShowVoiceCommand}"
+                                Tag="{Binding IsVoiceActive}"
+                                AutomationProperties.AutomationId="RailVoice">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="1" Text="Voice" FontSize="13"
+                                           FontWeight="SemiBold" TextWrapping="Wrap" />
+                            </Grid>
+                        </Button>
                         <Border Style="{StaticResource NoticeBorder}"
                                 Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Text="{Binding BookLockReason}" TextWrapping="Wrap"
@@ -925,6 +937,39 @@
 
                         <TextBlock Text="{Binding Settings.StatusText}" TextWrapping="Wrap" Margin="0,16,0,0"
                                    AutomationProperties.AutomationId="SettingsStatus" />
+                    </StackPanel>
+                </ScrollViewer>
+                <!-- Voice: the unnumbered helper screen beside Settings. This slice owns only the
+                     empty state; ingress arrives in the next slice. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Visibility="{Binding IsVoiceActive, Converter={StaticResource BoolToVisibility}}">
+                    <ScrollViewer.Resources>
+                        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                    </ScrollViewer.Resources>
+                    <StackPanel>
+                        <TextBlock Text="Voice" Style="{StaticResource PageTitle}"
+                                   AutomationProperties.AutomationId="VoiceHeader" />
+                        <TextBlock Text="Build a custom voice from one chapter audio file."
+                                   Style="{StaticResource PagePurpose}" />
+                        <Border>
+                            <Border.Style>
+                                <Style TargetType="Border" BasedOn="{StaticResource EmptyStateBorder}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding Voice.HasVoiceSource}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                            <StackPanel>
+                                <TextBlock Text="No voice audio yet" Style="{StaticResource EmptyStateTitle}"
+                                           AutomationProperties.AutomationId="VoiceEmptyTitle" />
+                                <TextBlock Text="Drop one chapter audio file (mp3, wav, m4a, ogg, flac) anywhere in this window, or choose a file."
+                                           Style="{StaticResource EmptyStateBody}"
+                                           AutomationProperties.AutomationId="VoiceEmptyBody" />
+                            </StackPanel>
+                        </Border>
                     </StackPanel>
                 </ScrollViewer>
             </Grid>

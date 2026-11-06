@@ -51,6 +51,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         IsDarkTheme = isDarkTheme;
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
         Casting = new CastingViewModel(workflow, providers, marshal, player, document);
+        Voice = new VoiceViewModel();
         Casting.FailureRecorded += message => NoteFailure(AppScreen.Casting, message);
         Settings.FailureRecorded += message => NoteFailure(AppScreen.Settings, message);
         Casting.PropertyChanged += OnCastingPropertyChanged;
@@ -68,6 +69,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         ShowCastingCommand = new RelayCommand(() => ShowScreen(AppScreen.Casting));
         ShowConversionCommand = new RelayCommand(() => ShowScreen(AppScreen.Conversion));
         ShowSettingsCommand = new RelayCommand(() => ShowScreen(AppScreen.Settings));
+        ShowVoiceCommand = new RelayCommand(() => ShowScreen(AppScreen.Voice));
         ImportCommand = new RelayCommand(
             () => _ = ImportAsync(), () => !_importing && CanImport);
         CarryOverCommand = new RelayCommand(
@@ -137,6 +139,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     /// <summary>The casting screen; it works on the live import because previews go to its preview area.</summary>
     public CastingViewModel Casting { get; }
+
+    /// <summary>The Voice screen; this slice owns only its empty state, never the live book.</summary>
+    public VoiceViewModel Voice { get; }
 
     /// <summary>
     /// The window has loaded: run the one automatic catalog read, after the provider availability
