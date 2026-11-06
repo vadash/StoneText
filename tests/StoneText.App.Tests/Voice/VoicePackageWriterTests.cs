@@ -1,0 +1,346 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using StoneText.App.Audio;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Voice;
+using Xunit;
+
+namespace StoneText.App.Tests.Voice;
+
+/// <summary>
+/// The voice package writer at its own seam: one package folder per save, kept clips only,
+/// verbatim transcripts, golden-frozen loudness, mono 24 kHz pool audio, and user-line failures.
+/// The recording runner stands in for the bundled FFmpeg child, so no process spawns.
+/// </summary>
+public sealed class VoicePackageWriterTests
+{
+    private const string MeasureJson = """
+        {
+          "input_i" : "-20.50",
+          "input_tp" : "-2.00",
+          "input_lra" : "8.00",
+          "input_thresh" : "-34.20",
+          "target_offset" : "0.50"
+        }
+        """;
+
+    private static readonly string[] AllowedFilters = ["loudnorm", "highpass", "lowpass", "aresample", "aformat", "ebur128"];
+
+    private static readonly string[] ForbiddenFilters =
+    [
+        "ffmpeg-normalize", "ffmpeg_normalize", "afftdn", "arnndn", "anlmdn",
+        "equalizer", "firequalizer", "highshelf", "lowshelf", "acompressor",
+        "aecho", "areverb", "adereverb", "treble=", "bass=",
+    ];
+
+    [Fact]
+    public void Save_writes_one_package_folder_with_kept_clips_verbatim_transcripts_and_metadata()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-package");
+        Fixture fixture = Fixture.Create(area);
+        VoicePackageRequest request = fixture.Request("Test Voice", "A note on the voice.");
+
+        VoicePackageSaveResult result = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
+            .Save(request, CancellationToken.None);
+
+        string[] subfolders = Directory.GetDirectories(area);
+        Assert.Single(subfolders);
+        Assert.Equal(subfolders[0], result.PackageDirectory);
+        Assert.Equal(
+            ["clip-000000.wav", "clip-000001.wav", "clip-000002.wav"],
+            result.ClipFiles.Select(Path.GetFileName).OrderBy(name => name));
+        foreach (VoicePackageClip clip in request.KeptClips)
+        {
+            string sidecar = Path.Combine(result.PackageDirectory, $"clip-{clip.Index:D6}.txt");
+            Assert.Equal(clip.Transcript, File.ReadAllText(sidecar));
+        }
+        using JsonDocument metadata = JsonDocument.Parse(File.ReadAllBytes(result.MetadataPath));
+        JsonElement root = metadata.RootElement;
+        Assert.Equal("Test Voice", root.GetProperty("name").GetString());
+        Assert.Equal("A note on the voice.", root.GetProperty("note").GetString());
+        Assert.False(root.GetProperty("built_in").GetBoolean());
+        string[] transcripts = root.GetProperty("clips").EnumerateArray()
+            .OrderBy(entry => entry.GetProperty("index").GetInt32())
+            .Select(entry => entry.GetProperty("transcript").GetString()!)
+            .ToArray();
+        Assert.Equal(request.KeptClips.Select(clip => clip.Transcript), transcripts);
+        Assert.Single(root.GetProperty("clips").EnumerateArray(), entry => entry.GetProperty("golden").GetBoolean());
+    }
+
+    [Fact]
+    public void Measure_scans_the_golden_clip_once_and_encodes_carry_those_values()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-golden");
+        Fixture fixture = Fixture.Create(area);
+        VoicePackageRequest request = fixture.Request("Golden Match", "");
+
+        new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run).Save(request, CancellationToken.None);
+
+        List<RecordedCall> measures = fixture.Runner.Measures;
+        Assert.Single(measures);
+        Assert.Equal(
+            [request.KeptClips[0].Start.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+            FlagValues(measures[0].Arguments, "-ss"));
+        Assert.Equal(
+            [request.KeptClips[0].Duration.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+            FlagValues(measures[0].Arguments, "-t"));
+        Assert.Equal(3, fixture.Runner.Encodes.Count);
+        foreach (RecordedCall encode in fixture.Runner.Encodes)
+        {
+            string graph = FlagValues(encode.Arguments, "-af").Single();
+            Assert.Contains("I=-20.50", graph);
+            Assert.Contains("TP=-2.00", graph);
+            Assert.Contains("LRA=8.00", graph);
+            Assert.Contains("linear=true", graph);
+        }
+    }
+
+    [Fact]
+    public void Encodes_are_mono_24khz_wav()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-shape");
+        Fixture fixture = Fixture.Create(area);
+
+        new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
+            .Save(fixture.Request("Native Shape", ""), CancellationToken.None);
+
+        Assert.Equal(3, fixture.Runner.Encodes.Count);
+        foreach (RecordedCall encode in fixture.Runner.Encodes)
+        {
+            Assert.Equal(["1"], FlagValues(encode.Arguments, "-ac"));
+            Assert.Equal(["24000"], FlagValues(encode.Arguments, "-ar"));
+            Assert.Equal(["pcm_s16le"], FlagValues(encode.Arguments, "-c:a"));
+            string graph = FlagValues(encode.Arguments, "-af").Single();
+            Assert.Contains("aresample=24000", graph);
+            Assert.Contains("channel_layouts=mono", graph);
+            Assert.Contains("highpass=f=80", graph);
+            Assert.Contains("lowpass=f=10000", graph);
+        }
+    }
+
+    [Fact]
+    public void Filter_graphs_name_only_the_allow_listed_filters_through_the_bundled_binary()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-filters");
+        Fixture fixture = Fixture.Create(area);
+
+        new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
+            .Save(fixture.Request("Filter Watch", ""), CancellationToken.None);
+
+        Assert.NotEmpty(fixture.Runner.Calls);
+        foreach (RecordedCall call in fixture.Runner.Calls)
+        {
+            Assert.Equal(fixture.FfmpegPath, call.Executable);
+            foreach (string graph in FlagValues(call.Arguments, "-af"))
+            {
+                foreach (string name in FilterNames(graph))
+                    Assert.Contains(name, AllowedFilters);
+            }
+        }
+        string joined = string.Join(" ", fixture.Runner.Calls.SelectMany(call => call.Arguments)).ToLowerInvariant();
+        foreach (string forbidden in ForbiddenFilters)
+            Assert.DoesNotContain(forbidden, joined);
+    }
+
+    [Fact]
+    public void Missing_source_fails_with_a_user_line()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-missing-source");
+        Fixture fixture = Fixture.Create(area);
+        VoicePackageRequest request = fixture.Request("Gone Source", "") with
+        {
+            SourcePath = Path.Combine(area, "no-such-chapter.mp3"),
+        };
+
+        VoicePackageSaveException failure = Assert.Throws<VoicePackageSaveException>(() =>
+            new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run).Save(request, CancellationToken.None));
+
+        Assert.NotEqual("", failure.Message);
+        Assert.Empty(fixture.Runner.Calls);
+    }
+
+    [Fact]
+    public void Missing_golden_fails_with_a_user_line()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-missing-golden");
+        Fixture fixture = Fixture.Create(area);
+        VoicePackageRequest request = fixture.Request("No Golden", "") with
+        {
+            KeptClips = Fixture.Clips().Select(clip => clip with { IsGolden = false }).ToList(),
+        };
+
+        VoicePackageSaveException failure = Assert.Throws<VoicePackageSaveException>(() =>
+            new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run).Save(request, CancellationToken.None));
+
+        Assert.Contains("golden", failure.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Empty(fixture.Runner.Calls);
+    }
+
+    [Fact]
+    public void Failed_encode_fails_with_a_user_line_and_commits_no_metadata()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-encode-fails");
+        Fixture fixture = Fixture.Create(area);
+        fixture.Runner.FailEncodes = true;
+
+        VoicePackageSaveException failure = Assert.Throws<VoicePackageSaveException>(() =>
+            new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
+                .Save(fixture.Request("Broken Encode", ""), CancellationToken.None));
+
+        Assert.NotEqual("", failure.Message);
+        Assert.False(File.Exists(Path.Combine(area, "broken-encode", "voice.json")));
+    }
+
+    [Fact]
+    public void Unreadable_tools_fail_with_a_user_line_before_any_child_runs()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-tools-missing");
+        Fixture fixture = Fixture.Create(area);
+        var tools = new FfmpegTools(
+            Path.Combine(area, "no-ffmpeg.exe"),
+            Path.Combine(area, "no-ffprobe.exe"));
+
+        VoicePackageSaveException failure = Assert.Throws<VoicePackageSaveException>(() =>
+            new BundledVoicePackageWriter(tools, fixture.Runner.Run)
+                .Save(fixture.Request("No Tools", ""), CancellationToken.None));
+
+        Assert.NotEqual("", failure.Message);
+        Assert.Empty(fixture.Runner.Calls);
+    }
+
+    [Fact]
+    public void Resaving_the_same_name_replaces_content_in_the_same_folder()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-identity");
+        Fixture fixture = Fixture.Create(area);
+        var writer = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run);
+
+        VoicePackageSaveResult first = writer.Save(fixture.Request("Same Voice", ""), CancellationToken.None);
+        VoicePackageRequest second = fixture.Request("Same Voice", "") with
+        {
+            KeptClips = Fixture.Clips().Select(clip => clip.Index == 1
+                ? clip with { Transcript = "edited second clip." }
+                : clip).ToList(),
+        };
+        VoicePackageSaveResult resaved = writer.Save(second, CancellationToken.None);
+
+        Assert.Equal(first.PackageDirectory, resaved.PackageDirectory);
+        Assert.Single(Directory.GetDirectories(area));
+        Assert.Equal(
+            "edited second clip.",
+            File.ReadAllText(Path.Combine(resaved.PackageDirectory, "clip-000001.txt")));
+    }
+
+    [Fact]
+    public void Renaming_with_the_saved_id_keeps_the_same_folder()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-rename");
+        Fixture fixture = Fixture.Create(area);
+        var writer = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run);
+
+        VoicePackageSaveResult first = writer.Save(fixture.Request("First Name", ""), CancellationToken.None);
+        string savedId = Path.GetFileName(first.PackageDirectory);
+        VoicePackageSaveResult renamed = writer.Save(
+            fixture.Request("Second Name", "") with { PackageId = savedId }, CancellationToken.None);
+
+        Assert.Equal(first.PackageDirectory, renamed.PackageDirectory);
+        Assert.Single(Directory.GetDirectories(area));
+    }
+
+    private static List<string> FlagValues(IReadOnlyList<string> arguments, string flag)
+    {
+        var values = new List<string>();
+        for (int index = 0; index + 1 < arguments.Count; index++)
+        {
+            if (arguments[index] == flag)
+                values.Add(arguments[index + 1]);
+        }
+        return values;
+    }
+
+    private static IEnumerable<string> FilterNames(string graph)
+    {
+        foreach (string link in graph.Split(','))
+        {
+            string head = link.Split('=')[0].Split(':')[0].Trim();
+            if (Regex.IsMatch(head, "^[A-Za-z][A-Za-z0-9_]*$"))
+                yield return head;
+        }
+    }
+
+    private sealed record RecordedCall(string Executable, IReadOnlyList<string> Arguments, string WorkingDirectory);
+
+    private sealed class RecordingRunner(string measureJson)
+    {
+        public readonly List<RecordedCall> Calls = new();
+
+        public bool FailEncodes { get; set; }
+
+        public List<RecordedCall> Measures =>
+            Calls.Where(call => call.Arguments.Any(argument => argument.Contains("loudnorm=print_format=json", StringComparison.Ordinal))).ToList();
+
+        public List<RecordedCall> Encodes =>
+            Calls.Where(call => call.Arguments.Contains("pcm_s16le")).ToList();
+
+        public ToolRunResult Run(
+            string executable,
+            IReadOnlyList<string> arguments,
+            string workingDirectory,
+            TimeSpan deadline,
+            CancellationToken cancellation)
+        {
+            Calls.Add(new RecordedCall(executable, arguments.ToArray(), workingDirectory));
+            if (arguments.Any(argument => argument.Contains("loudnorm=print_format=json", StringComparison.Ordinal)))
+                return new ToolRunResult(0, "", measureJson);
+            if (FailEncodes)
+                return new ToolRunResult(1, "", "mock ffmpeg could not encode the clip");
+            string destination = arguments[^1];
+            Directory.CreateDirectory(Path.GetDirectoryName(destination)!);
+            File.WriteAllBytes(destination, [1, 2, 3, 4]);
+            return new ToolRunResult(0, "", "");
+        }
+    }
+
+    private sealed class Fixture
+    {
+        private Fixture(string area, string source, FfmpegTools tools, RecordingRunner runner)
+        {
+            Area = area;
+            Source = source;
+            Tools = tools;
+            Runner = runner;
+        }
+
+        public string Area { get; }
+
+        public string Source { get; }
+
+        public FfmpegTools Tools { get; }
+
+        public RecordingRunner Runner { get; }
+
+        public string FfmpegPath => Tools.FfmpegPath;
+
+        public static Fixture Create(string area)
+        {
+            string source = Path.Combine(area, "chapter.mp3");
+            File.WriteAllText(source, "fake chapter audio");
+            string ffmpeg = Path.Combine(area, "ffmpeg.exe");
+            string ffprobe = Path.Combine(area, "ffprobe.exe");
+            File.WriteAllBytes(ffmpeg, [9]);
+            File.WriteAllBytes(ffprobe, [9]);
+            return new Fixture(area, source, new FfmpegTools(ffmpeg, ffprobe), new RecordingRunner(MeasureJson));
+        }
+
+        public static List<VoicePackageClip> Clips() =>
+        [
+            new VoicePackageClip(0, 0, 6.0, "hello world, this is the golden clip.", true),
+            new VoicePackageClip(1, 6.0, 6.2, "the second clip carries on here.", false),
+            new VoicePackageClip(2, 12.2, 5.5, "the third clip ends the set.", false),
+        ];
+
+        public VoicePackageRequest Request(string name, string note) =>
+            new(Source, Clips(), name, VoiceGender.Female, VoiceAccent.Us, note, "edge", Area);
+    }
+}

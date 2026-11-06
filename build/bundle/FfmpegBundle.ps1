@@ -184,7 +184,8 @@ function Assert-FfmpegToolsRun {
     param(
         [Parameter(Mandatory)] [string]$BinDir,
         [Parameter(Mandatory)] $Pin,
-        [Parameter(Mandatory)] [string]$TempDir
+        [Parameter(Mandatory)] [string]$TempDir,
+        [string[]]$Filters = @('loudnorm', 'ebur128')
     )
 
     New-Item -ItemType Directory -Force -Path $TempDir | Out-Null
@@ -195,6 +196,8 @@ function Assert-FfmpegToolsRun {
     $encoderErr = Join-Path $tempRoot 'ffmpeg-encoders.err'
     $probeOut = Join-Path $tempRoot 'ffprobe-version.out'
     $probeErr = Join-Path $tempRoot 'ffprobe-version.err'
+    $filterOut = Join-Path $tempRoot 'ffmpeg-filters.out'
+    $filterErr = Join-Path $tempRoot 'ffmpeg-filters.err'
 
     $version = Invoke-TreeProcess -FilePath (Join-Path $BinDir 'ffmpeg.exe') -ArgumentList @('-hide_banner', '-version') `
         -WorkingDirectory $BinDir -DeadlineSeconds 120 -StdoutFile $versionOut -StderrFile $versionErr
@@ -217,6 +220,16 @@ function Assert-FfmpegToolsRun {
     }
     if (([string]$encoders.StdOut) -notmatch ('(?m)^\s*A\S*\s+' + [regex]::Escape([string]$Pin.required_encoder) + '\s')) {
         throw "Staged ffmpeg does not provide the pinned '$($Pin.required_encoder)' encoder."
+    }
+    $filters = Invoke-TreeProcess -FilePath (Join-Path $BinDir 'ffmpeg.exe') -ArgumentList @('-hide_banner', '-filters') `
+        -WorkingDirectory $BinDir -DeadlineSeconds 120 -StdoutFile $filterOut -StderrFile $filterErr
+    if ($filters.ExitCode -ne 0) {
+        throw "ffmpeg -filters failed with exit $($filters.ExitCode): $($filters.StdErr)"
+    }
+    foreach ($name in @($Filters)) {
+        if (([string]$filters.StdOut) -notmatch ('(?m)^\s*\S+\s+' + [regex]::Escape([string]$name) + '\s')) {
+            throw "Staged ffmpeg does not provide the '$name' filter the voice pool match needs."
+        }
     }
 }
 
