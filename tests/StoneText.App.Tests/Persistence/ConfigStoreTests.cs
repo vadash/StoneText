@@ -212,6 +212,32 @@ public sealed partial class ConfigStoreTests
     }
 
     [Fact]
+    public void Absolute_data_root_loads_verbatim_without_creating_the_folder()
+    {
+        string dataRoot = Path.Combine(WorkPaths.NewCaseDirectory("config-store-absolute"), "voices")
+            .Replace(Path.DirectorySeparatorChar, '/');
+        string directory = WriteConfig(DefaultPhonon, dataRoot: dataRoot);
+
+        AppConfig config = ConfigStore.Load(directory);
+
+        Assert.Equal(dataRoot, config.DataRoot);
+        Assert.False(Directory.Exists(dataRoot), $"the loader created the data folder: {dataRoot}");
+    }
+
+    [Fact]
+    public void Absolute_data_root_with_surrounding_whitespace_loads_trimmed()
+    {
+        string dataRoot = Path.Combine(WorkPaths.NewCaseDirectory("config-store-absolute-trim"), "voices")
+            .Replace(Path.DirectorySeparatorChar, '/');
+        string directory = WriteConfig(DefaultPhonon, dataRoot: $"  {dataRoot}  ");
+
+        AppConfig config = ConfigStore.Load(directory);
+
+        Assert.Equal(dataRoot, config.DataRoot);
+    }
+
+
+    [Fact]
     public void Save_then_load_round_trips_the_full_record()
     {
         string directory = WorkPaths.NewCaseDirectory("config-store-save");
