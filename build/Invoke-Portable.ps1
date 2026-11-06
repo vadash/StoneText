@@ -1,36 +1,36 @@
 <#
 .SYNOPSIS
-    Assembles the portable bundle under .work/portable from a release, by hard link.
+    Builds the application from source and assembles the portable bundle under .work/portable.
 
 .DESCRIPTION
     Loads build/BuildHarness.ps1, which redirects every tool cache, home, and temp variable into
     the repository's work roots before any child runs, and gives this entry point its own temp
     directory.
 
-    A release is Publish's staging output and is disposable. This script turns it into the folder
-    the user zips and distributes: one folder named for the app version and the runtime identifier,
-    where every file is a hard link into the release, so the second tree costs no copy of the bytes
-    (ADR-0009 and ADR-0024). Both trees live under .work, so every link is a same-volume link.
+    Every run publishes src/StoneText.App into this entry point's temp directory, so an
+    application change never needs a full release publish. The release supplies the large staged
+    trees (worker runtimes, models, Phonon, FFmpeg) and is hard-linked into the staged bundle;
+    those bytes are expensive to copy and do not change for an application-only edit. The app
+    files are the one part rebuilt here, so they are copied over the linked tree instead: a link
+    into a release that still carries the previous build would ship that build.
 
-    bundle-manifest.json only proves that a publish finished and supplies the app version. Its
-    recorded totals are not compared, so a release whose files changed after publish still
-    assembles; differing DLL bytes are accepted.
+    The release must exist and record the source version. It is Publish's staging output and
+    stays disposable; this script never rewrites it, so the previous bundle keeps running until
+    the new one is complete.
 
-    The bundle owns its config.json. It is copied from the application's shipped sample rather than
-    from the release, and the assembly refuses a sample whose data_root is not empty. A smoke run
-    rewrites the release copy, so that copy can never reach a user. The data folder ships empty,
-    because it holds the installation's state and never the build's.
+    The bundle owns its config.json. It is copied from the application's shipped sample rather
+    than from the release, and the assembly refuses a sample whose data_root is not empty. A
+    smoke run rewrites the release copy, so that copy can never reach a user. The data folder
+    ships empty, because it holds the installation's state and never the build's.
 
-    The assembly stages the hard-linked tree under this entry point's temp directory, then verifies
-    the staged tree against the release measured before linking: the same relative paths and byte
-    lengths, with config.json excluded because the bundle replaces it. A mismatch names the
-    changed, extra, and missing paths, capped so the message stays readable. Only after that check
-    does it clear the whole .work/portable root through the guarded clear and move the staged
-    folder into place, so a failed run keeps the previous bundle.
+    Verification compares every large path with the release it was linked from, every app path
+    with the fresh publish, and refuses an extra path. Only after that check does it clear the
+    whole .work/portable root through the guarded clear and move the staged folder into place, so
+    a failed run keeps the previous bundle.
 
     It never starts the application and never touches the network. Run it from a background or
-    hidden console so nothing steals focus. Zip the printed folder yourself; a zip stores one copy
-    of the bytes, so the hard links save disk only in place.
+    hidden console so nothing steals focus. Zip the printed folder yourself; the large trees stay
+    hard links, so the second copy costs disk only in place.
 
 .EXAMPLE
     pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Portable.ps1
@@ -42,8 +42,16 @@ $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'BuildHarness.ps1')
 
+# Top-level directories that belong to the release's large staged trees. Everything else at the
+# top level is the application area this script rebuilds.
+$script:PortableLargeDirectories = @('runtime', 'models', 'workers', 'data')
+
+# Top-level files the release owns and this script never rebuilds.
+$script:PortableBundleFiles = @(
+    'config.json', 'worker-manifest.json', 'bundle-manifest.json', 'bundle-manifest.mtimes.json')
+
 # One walk of a tree by metadata only. config.json is excluded at the root because the bundle
-# replaces it, so the file is not part of the release-versus-bundle comparison.
+# replaces it, so the file is not part of the comparison.
 function Measure-PortableTree {
     param([Parameter(Mandatory)] [string]$Root)
 
@@ -62,11 +70,30 @@ function Measure-PortableTree {
     }
 }
 
+# The first path segment, or an empty string for a file at the tree root.
+function Get-PortableTopSegment {
+    param([Parameter(Mandatory)] [string]$Relative)
+
+    $index = $Relative.IndexOfAny([char[]]@('\', '/'))
+    if ($index -lt 0) { return '' }
+    return $Relative.Substring(0, $index)
+}
+
+# Whether a relative path is an application file this script rebuilds rather than a large tree
+# or a bundle-owned file it links from the release.
+function Test-PortableAppPath {
+    param([Parameter(Mandatory)] [string]$Relative)
+
+    $segment = Get-PortableTopSegment -Relative $Relative
+    if (-not $segment) { return $script:PortableBundleFiles -notcontains $Relative }
+    return $script:PortableLargeDirectories -notcontains $segment
+}
+
 # An unnamed byte delta cost several runs, so a mismatch names the paths. The cap keeps the
 # message readable when a whole tree differs.
 function Format-PortableMismatch {
     param(
-        [Parameter(Mandatory)] $Release,
+        [Parameter(Mandatory)] $Expected,
         [Parameter(Mandatory)] $Staged,
         [int]$Cap = 10
     )
@@ -74,16 +101,16 @@ function Format-PortableMismatch {
     $changed = [System.Collections.Generic.List[string]]::new()
     $missing = [System.Collections.Generic.List[string]]::new()
     $extra = [System.Collections.Generic.List[string]]::new()
-    foreach ($path in $Release.Lengths.Keys) {
+    foreach ($path in $Expected.Lengths.Keys) {
         if (-not $Staged.Lengths.ContainsKey($path)) {
             $missing.Add($path)
-        } elseif ($Staged.Lengths[$path] -ne $Release.Lengths[$path]) {
-            $changed.Add(('{0} ({1} bytes in the release, {2} bytes in the bundle)' -f
-                    $path, $Release.Lengths[$path], $Staged.Lengths[$path]))
+        } elseif ($Staged.Lengths[$path] -ne $Expected.Lengths[$path]) {
+            $changed.Add(('{0} ({1} bytes expected, {2} bytes in the bundle)' -f
+                    $path, $Expected.Lengths[$path], $Staged.Lengths[$path]))
         }
     }
     foreach ($path in $Staged.Lengths.Keys) {
-        if (-not $Release.Lengths.ContainsKey($path)) { $extra.Add($path) }
+        if (-not $Expected.Lengths.ContainsKey($path)) { $extra.Add($path) }
     }
 
     $parts = [System.Collections.Generic.List[string]]::new()
@@ -103,6 +130,7 @@ function Format-PortableMismatch {
 
 $paths = Initialize-BuildHarness -EntryPoint 'portable'
 $repo = $paths.Repo
+$temp = $paths.Temp
 
 $publish = Get-Content (Join-Path $PSScriptRoot 'publish.json') -Raw | ConvertFrom-Json
 $release = Join-Path $repo $publish.output
@@ -140,9 +168,37 @@ if ([System.IO.Path]::GetDirectoryName($target) -ne $portableRoot) {
 $started = Get-Date
 $releaseTree = Invoke-Step 'measure-release' { Measure-PortableTree -Root $release }
 
+Invoke-ToolStep -Name 'dotnet-version' -FilePath 'dotnet' -ArgumentList '--version' -DeadlineSeconds 120 `
+    -StdoutFile (Join-Path $temp 'dotnet-version.out') | Out-Null
+$sdkActual = (Get-Content (Join-Path $temp 'dotnet-version.out') -Raw).Trim()
+Assert-BuildSdkVersion -Version $sdkActual -Minimum ([string]$publish.sdkMinVersion) -Context 'Invoke-Portable'
+Write-Host "dotnet SDK: $sdkActual"
+
+# The application is the one rebuilt part. Publish before the link so a compile failure costs
+# seconds, not the release walk.
+$appOutput = Join-Path $temp 'app-publish'
+Invoke-Step 'publish-app' {
+    if (Test-Path -LiteralPath $appOutput) {
+        Remove-Item -LiteralPath $appOutput -Recurse -Force
+    }
+    New-Item -ItemType Directory -Path $appOutput | Out-Null
+    Invoke-ToolStep -Name 'dotnet-publish' -FilePath 'dotnet' -ArgumentList @(
+        'publish', (Join-Path $repo 'src/StoneText.App'),
+        '-c', $publish.configuration,
+        '-r', $publish.runtimeIdentifier,
+        '--self-contained', 'true',
+        "-p:RuntimeFrameworkVersion=$($publish.runtimeVersion)",
+        '-o', $appOutput) -DeadlineSeconds 1800 -WorkingDirectory $repo | Out-Null
+    $exe = Join-Path $appOutput 'StoneText.exe'
+    if (-not (Test-Path -LiteralPath $exe -PathType Leaf)) {
+        throw "the app publish produced no $exe."
+    }
+}
+$appTree = Invoke-Step 'measure-app' { Measure-PortableTree -Root $appOutput }
+
 # The staged tree lives under this entry point's temp directory, outside the portable root, so the
 # guarded clear at swap time can never touch it.
-$staging = Join-Path $paths.Temp $folder
+$staging = Join-Path $temp $folder
 Invoke-Step 'clear-staging' {
     if (Test-Path -LiteralPath $staging) {
         Remove-Item -LiteralPath $staging -Recurse -Force
@@ -150,6 +206,45 @@ Invoke-Step 'clear-staging' {
     New-Item -ItemType Directory -Path $staging | Out-Null
 }
 Invoke-Step 'link-portable' { New-BuildHardLinkTree -Source $release -Destination $staging }
+
+# Replace the linked application area with the fresh publish. Every destination is deleted before
+# the copy, so a write can never reach the release through a hard link.
+Invoke-Step 'replace-app' {
+    $appFiles = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($relative in $appTree.Lengths.Keys) {
+        if ($relative -eq 'config.json') { continue }
+        [void]$appFiles.Add($relative)
+    }
+    $appDirectories = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    foreach ($relative in $appFiles) {
+        $segment = Get-PortableTopSegment -Relative $relative
+        if ($segment) { [void]$appDirectories.Add($segment) }
+    }
+
+    # A file the previous build had and this one does not must not survive as a link.
+    foreach ($file in @(Get-ChildItem -LiteralPath $staging -File -Force)) {
+        if ($script:PortableBundleFiles -contains $file.Name) { continue }
+        if (-not $appFiles.Contains($file.Name)) {
+            Remove-Item -LiteralPath $file.FullName -Force
+        }
+    }
+    foreach ($directory in @(Get-ChildItem -LiteralPath $staging -Directory -Force)) {
+        if ($script:PortableLargeDirectories -contains $directory.Name) { continue }
+        if (-not $appDirectories.Contains($directory.Name)) {
+            Remove-Item -LiteralPath $directory.FullName -Recurse -Force
+        }
+    }
+
+    foreach ($relative in $appFiles) {
+        $destination = Join-Path $staging $relative
+        if (Test-Path -LiteralPath $destination) {
+            Remove-Item -LiteralPath $destination -Force
+        }
+        $parent = Split-Path -Parent $destination
+        if ($parent) { New-Item -ItemType Directory -Force -Path $parent | Out-Null }
+        Copy-Item -LiteralPath (Join-Path $appOutput $relative) -Destination $destination
+    }
+}
 
 # config.json is the one bundle file a user edits, so a link would write that edit through to the
 # release. The bundle carries the application's shipped sample instead, and the sample must point
@@ -187,12 +282,33 @@ Invoke-Step 'clear-data' {
     }
 }
 
+# The expected tree is the release minus its application area, plus the fresh publish. The
+# release manifest and worker manifest stay as linked.
+$expectedLengths = [System.Collections.Generic.Dictionary[string, long]]::new([System.StringComparer]::OrdinalIgnoreCase)
+foreach ($path in $releaseTree.Lengths.Keys) {
+    if (Test-PortableAppPath -Relative $path) { continue }
+    $expectedLengths[$path] = $releaseTree.Lengths[$path]
+}
+[long]$expectedBytes = 0
+foreach ($path in $expectedLengths.Keys) { $expectedBytes += $expectedLengths[$path] }
+foreach ($path in $appTree.Lengths.Keys) {
+    if ($path -eq 'config.json') { continue }
+    if ($expectedLengths.ContainsKey($path)) { $expectedBytes -= $expectedLengths[$path] }
+    $expectedLengths[$path] = $appTree.Lengths[$path]
+    $expectedBytes += $appTree.Lengths[$path]
+}
+$expectedTree = [pscustomobject]@{
+    Files   = $expectedLengths.Count
+    Bytes   = $expectedBytes
+    Lengths = $expectedLengths
+}
+
 $stagedTree = Invoke-Step 'verify-staged' { Measure-PortableTree -Root $staging }
-$mismatch = Format-PortableMismatch -Release $releaseTree -Staged $stagedTree
+$mismatch = Format-PortableMismatch -Expected $expectedTree -Staged $stagedTree
 if ($mismatch) {
-    throw (('the staged bundle does not match the release it was linked from ({0} files / {1} bytes ' +
-            'staged, {2} files / {3} bytes released). {4}') -f
-        $stagedTree.Files, $stagedTree.Bytes, $releaseTree.Files, $releaseTree.Bytes, $mismatch)
+    throw (('the staged bundle does not match the release plus the fresh publish ({0} files / {1} bytes ' +
+            'staged, {2} files / {3} bytes expected). {4}') -f
+        $stagedTree.Files, $stagedTree.Bytes, $expectedTree.Files, $expectedTree.Bytes, $mismatch)
 }
 
 Invoke-Step 'clear-portable' { Remove-BuildChildren -Root $paths.Portable }
@@ -202,6 +318,6 @@ if (-not (Test-Path -LiteralPath $portableRoot)) {
 Invoke-Step 'move-portable' { Move-Item -LiteralPath $staging -Destination $target }
 
 Write-Host ("portable bundle: {0}" -f $target)
-Write-Host ("{0} files, {1} bytes, hard-linked from {2} in {3:N1}s; config.json is the shipped sample" -f
-    $stagedTree.Files, $stagedTree.Bytes, $release, ((Get-Date) - $started).TotalSeconds)
+Write-Host ("{0} files, {1} bytes in {2:N1}s; app rebuilt from source, large trees hard-linked from {3}" -f
+    $stagedTree.Files, $stagedTree.Bytes, ((Get-Date) - $started).TotalSeconds, $release)
 Write-Host 'zip the folder yourself; the archive stores one copy, so the links save disk only in place'
