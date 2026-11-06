@@ -69,7 +69,7 @@ public sealed class VoicePackageWriterTests
     }
 
     [Fact]
-    public void Measure_scans_the_golden_clip_once_and_encodes_carry_those_values()
+    public void Loudnorm_is_two_pass_with_frozen_golden_targets_and_measured_values()
     {
         string area = WorkPaths.NewCaseDirectory("voice-golden");
         Fixture fixture = Fixture.Create(area);
@@ -77,14 +77,24 @@ public sealed class VoicePackageWriterTests
 
         new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run).Save(request, CancellationToken.None);
 
+        List<VoicePackageClip> ordered = request.KeptClips.OrderBy(clip => clip.Index).ToList();
         List<RecordedCall> measures = fixture.Runner.Measures;
-        Assert.Single(measures);
+        Assert.Equal(1 + ordered.Count, measures.Count);
         Assert.Equal(
-            [request.KeptClips[0].Start.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+            [ordered[0].Start.ToString(System.Globalization.CultureInfo.InvariantCulture)],
             FlagValues(measures[0].Arguments, "-ss"));
         Assert.Equal(
-            [request.KeptClips[0].Duration.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+            [ordered[0].Duration.ToString(System.Globalization.CultureInfo.InvariantCulture)],
             FlagValues(measures[0].Arguments, "-t"));
+        for (int index = 0; index < ordered.Count; index++)
+        {
+            Assert.Equal(
+                [ordered[index].Start.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+                FlagValues(measures[index + 1].Arguments, "-ss"));
+            Assert.Equal(
+                [ordered[index].Duration.ToString(System.Globalization.CultureInfo.InvariantCulture)],
+                FlagValues(measures[index + 1].Arguments, "-t"));
+        }
         Assert.Equal(3, fixture.Runner.Encodes.Count);
         foreach (RecordedCall encode in fixture.Runner.Encodes)
         {
@@ -93,6 +103,19 @@ public sealed class VoicePackageWriterTests
             Assert.Contains("TP=-2.00", graph);
             Assert.Contains("LRA=8.00", graph);
             Assert.Contains("linear=true", graph);
+            Assert.Contains("measured_I=-20.50", graph);
+            Assert.Contains("measured_TP=-2.00", graph);
+            Assert.Contains("measured_LRA=8.00", graph);
+            Assert.Contains("measured_thresh=-34.20", graph);
+        }
+        foreach (VoicePackageClip clip in ordered)
+        {
+            string start = clip.Start.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            RecordedCall measure = fixture.Runner.Measures.First(call =>
+                FlagValues(call.Arguments, "-ss").SequenceEqual([start]));
+            RecordedCall encode = fixture.Runner.Encodes.Single(call =>
+                FlagValues(call.Arguments, "-ss").SequenceEqual([start]));
+            Assert.True(fixture.Runner.Calls.IndexOf(measure) < fixture.Runner.Calls.IndexOf(encode));
         }
     }
 
@@ -246,6 +269,45 @@ public sealed class VoicePackageWriterTests
 
         Assert.Equal(first.PackageDirectory, renamed.PackageDirectory);
         Assert.Single(Directory.GetDirectories(area));
+    }
+
+    [Theory]
+    [InlineData("con", "voice-con")]
+    [InlineData("aux", "voice-aux")]
+    [InlineData("COM1", "voice-com1")]
+    public void Slug_never_returns_a_reserved_device_name(string name, string expected)
+    {
+        Assert.Equal(expected, BundledVoicePackageWriter.ToSlug(name));
+    }
+
+    [Fact]
+    public void Slug_caps_at_eighty_characters()
+    {
+        Assert.Equal(80, BundledVoicePackageWriter.ToSlug(new string('a', 200)).Length);
+    }
+
+    [Fact]
+    public void Resaving_with_fewer_keeps_removes_the_stale_pool_files()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-prune");
+        Fixture fixture = Fixture.Create(area);
+        var writer = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run);
+
+        VoicePackageSaveResult first = writer.Save(fixture.Request("Prune Voice", ""), CancellationToken.None);
+        string savedId = Path.GetFileName(first.PackageDirectory);
+        VoicePackageRequest second = fixture.Request("Prune Voice", "") with
+        {
+            PackageId = savedId,
+            KeptClips = Fixture.Clips().Take(2).ToList(),
+        };
+        VoicePackageSaveResult resaved = writer.Save(second, CancellationToken.None);
+
+        Assert.Equal(first.PackageDirectory, resaved.PackageDirectory);
+        Assert.False(File.Exists(Path.Combine(resaved.PackageDirectory, "clip-000002.wav")));
+        Assert.False(File.Exists(Path.Combine(resaved.PackageDirectory, "clip-000002.txt")));
+        Assert.Equal(
+            ["clip-000000.wav", "clip-000001.wav"],
+            resaved.ClipFiles.Select(Path.GetFileName).OrderBy(name => name));
     }
 
     private static List<string> FlagValues(IReadOnlyList<string> arguments, string flag)

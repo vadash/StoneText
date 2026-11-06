@@ -10,7 +10,7 @@ internal sealed record VoiceTranscriptEdit(int Index, string Text);
 
 /// <summary>
 /// One voice save request the composition root runs: the held source, the kept rows in review
-/// order, the voice identity fields, and the golden row index the pool matches its loudness to.
+/// order with their golden flags, and the voice identity fields.
 /// </summary>
 internal sealed record VoiceSaveArguments(
     string SourcePath,
@@ -18,8 +18,7 @@ internal sealed record VoiceSaveArguments(
     string Name,
     VoiceGender Gender,
     VoiceAccent Accent,
-    string Note,
-    int GoldenIndex);
+    string Note);
 
 /// <summary>
 /// The Voice screen: the unnumbered helper screen beside Settings. It holds one chapter audio
@@ -223,6 +222,9 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
     /// <summary>Whether exactly one golden row holds the star.</summary>
     public bool HasGolden => _review.HasGolden;
 
+    /// <summary>How many golden rows hold the star: one when starred, zero without.</summary>
+    public int GoldenCount => HasGolden ? 1 : 0;
+
     /// <summary>
     /// Whether the save bar enables Save: two or more kept clips with a golden and a name.
     /// </summary>
@@ -344,11 +346,10 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
             .OrderBy(row => row.Index)
             .Select(row => new VoicePackageClip(row.Index, row.Start, row.Duration, row.Transcript, row.IsGolden))
             .ToList();
-        VoiceClipRow? golden = _review.Rows.FirstOrDefault(row => row.IsGolden);
-        if (kept.Count < 2 || golden is null)
+        if (kept.Count < 2 || !_review.HasGolden)
             return;
         var arguments = new VoiceSaveArguments(
-            VoiceSourcePath, kept, _voiceName.Trim(), _voiceGender, _voiceAccent, _voiceNote, golden.Index);
+            VoiceSourcePath, kept, _voiceName.Trim(), _voiceGender, _voiceAccent, _voiceNote);
         IsSaving = true;
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
         try
@@ -363,6 +364,11 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         {
         }
         catch (VoicePackageSaveException failure)
+        {
+            VoiceStageText = "";
+            Refuse(failure.Message);
+        }
+        catch (Exception failure)
         {
             VoiceStageText = "";
             Refuse(failure.Message);
@@ -442,6 +448,7 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
         Raise(nameof(ClipRows));
         Raise(nameof(KeptCount));
         Raise(nameof(HasGolden));
+        Raise(nameof(GoldenCount));
         Raise(nameof(CanSaveVoice));
         System.Windows.Input.CommandManager.InvalidateRequerySuggested();
     }

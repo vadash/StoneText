@@ -1056,7 +1056,7 @@
                                 <Run Text=" kept" />
                                 <Run Text=" · " />
                                 <Run Text="golden: " />
-                                <Run Text="{Binding Voice.HasGolden, Mode=OneWay}" />
+                                <Run Text="{Binding Voice.GoldenCount, Mode=OneWay}" />
                             </TextBlock>
                             <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
                                 <TextBlock Text="Name" Style="{StaticResource FieldLabel}" />

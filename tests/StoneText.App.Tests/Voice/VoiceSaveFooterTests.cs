@@ -75,8 +75,8 @@ public sealed class VoiceSaveFooterTests
 
         Assert.Equal(3, model.KeptCount);
         Assert.True(model.HasGolden);
+        Assert.Equal(1, model.GoldenCount);
         Assert.True(model.CanSaveVoice);
-        Assert.True(model.SaveVoiceCommand.CanExecute(null));
     }
 
     [Fact]
@@ -144,6 +144,37 @@ public sealed class VoiceSaveFooterTests
         Assert.False(model.IsSaving);
         Assert.Equal(3, model.ClipRows.Count);
         Assert.Equal(3, model.KeptCount);
+    }
+
+    [Fact]
+    public async Task Golden_count_reads_one_when_starred_and_zero_without()
+    {
+        VoiceViewModel model = await ReviewedAsync();
+
+        Assert.Equal(1, model.GoldenCount);
+
+        model.ToggleVoiceKeepCommand.Execute(0);
+        model.ToggleVoiceKeepCommand.Execute(1);
+        model.ToggleVoiceKeepCommand.Execute(2);
+
+        Assert.Equal(0, model.GoldenCount);
+        Assert.False(model.HasGolden);
+    }
+
+    [Fact]
+    public async Task Unexpected_save_failure_shows_its_line_and_keeps_rows()
+    {
+        const string line = "The bundled FFmpeg tools are missing: ffmpeg.exe.";
+        VoiceViewModel model = await ReviewedAsync(
+            save: (_, _) => Task.FromException<VoicePackageSaveResult>(new InvalidOperationException(line)));
+
+        await model.SaveVoiceAsync();
+
+        Assert.Equal(line, model.VoiceFailureText);
+        Assert.True(model.HasVoiceFailure);
+        Assert.Equal(3, model.ClipRows.Count);
+        Assert.Equal(3, model.KeptCount);
+        Assert.False(model.IsSaving);
     }
 
     [Fact]

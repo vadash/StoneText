@@ -50,12 +50,14 @@ internal sealed class BundledVoicePackageWriter(
             {
                 string fileName = $"clip-{clip.Index:D6}.wav";
                 string destination = Path.Combine(packageDirectory, fileName);
-                EncodeKeptClip(clip, target, request, destination, cancellation);
+                LoudnessMeasurement measured = MeasureClip(clip, request, cancellation);
+                EncodeKeptClip(clip, target, measured, request, destination, cancellation);
                 File.WriteAllText(Path.Combine(packageDirectory, $"clip-{clip.Index:D6}.txt"), clip.Transcript);
                 clipFiles.Add(destination);
                 metadataClips.Add(new VoicePackageClipMetadata(
                     clip.Index, clip.Start, clip.Duration, clip.Transcript, clip.IsGolden, fileName));
             }
+            PruneStaleClips(packageDirectory, ordered);
             var metadata = new VoicePackageMetadata(
                 SchemaVersion: 1,
                 Id: slug,
@@ -98,7 +100,24 @@ internal sealed class BundledVoicePackageWriter(
         string slug = new string(letters).Trim('-');
         while (slug.Contains("--", StringComparison.Ordinal))
             slug = slug.Replace("--", "-", StringComparison.Ordinal);
-        return slug.Length == 0 ? "voice" : slug;
+        if (slug.Length == 0)
+            slug = "voice";
+        if (slug.Length > 80)
+            slug = slug[..80].TrimEnd('-');
+        if (slug.Length == 0)
+            slug = "voice";
+        if (IsReservedDevice(slug))
+            slug = "voice-" + slug;
+        return slug;
+    }
+
+    private static bool IsReservedDevice(string slug)
+    {
+        string upper = slug.ToUpperInvariant();
+        if (upper is "CON" or "PRN" or "AUX" or "NUL")
+            return true;
+        return (upper.StartsWith("COM", StringComparison.Ordinal) || upper.StartsWith("LPT", StringComparison.Ordinal))
+            && upper.Length == 4 && upper[3] is >= '0' and <= '9';
     }
 
     private void EnsureToolsReadable()
@@ -118,13 +137,21 @@ internal sealed class BundledVoicePackageWriter(
 
     private LoudnessTarget MeasureGolden(VoicePackageClip golden, VoicePackageRequest request, CancellationToken cancellation)
     {
+        LoudnessMeasurement measured = MeasureClip(
+            golden, request, cancellation, "The golden clip could not be measured for loudness");
+        return new LoudnessTarget(measured.Integrated, measured.TruePeak, measured.Range);
+    }
+
+    private LoudnessMeasurement MeasureClip(
+        VoicePackageClip clip, VoicePackageRequest request, CancellationToken cancellation, string failurePrefix = "")
+    {
         List<string> arguments =
         [
             "-hide_banner",
             "-nostdin",
             "-v", "error",
-            "-ss", golden.Start.ToString(CultureInfo.InvariantCulture),
-            "-t", golden.Duration.ToString(CultureInfo.InvariantCulture),
+            "-ss", clip.Start.ToString(CultureInfo.InvariantCulture),
+            "-t", clip.Duration.ToString(CultureInfo.InvariantCulture),
             "-i", Path.GetFullPath(request.SourcePath),
             "-af", "ebur128=peak=true:framelog=quiet,loudnorm=print_format=json",
             "-f", "null",
@@ -133,48 +160,44 @@ internal sealed class BundledVoicePackageWriter(
         ToolRunResult result = Run(tools.FfmpegPath, arguments, request.DestinationRoot, MeasureDeadline, cancellation);
         if (result.ExitCode != 0)
         {
+            string prefix = failurePrefix.Length > 0
+                ? failurePrefix
+                : $"The clip at {clip.Start:0.0} s could not be measured for loudness";
             throw new VoicePackageSaveException(
-                ToolErrorText.Append("The golden clip could not be measured for loudness", result.StandardError));
+                ToolErrorText.Append(prefix, result.StandardError));
         }
         try
         {
             using JsonDocument document = JsonDocument.Parse(result.StandardError);
             JsonElement root = document.RootElement;
-            return new LoudnessTarget(
+            return new LoudnessMeasurement(
                 ReadNumber(root, "input_i"),
                 ReadNumber(root, "input_tp"),
-                ReadNumber(root, "input_lra"));
+                ReadNumber(root, "input_lra"),
+                ReadNumber(root, "input_thresh"));
         }
         catch (JsonException failure)
         {
-            throw new VoicePackageSaveException(
-                "The golden clip loudness scan returned no usable measurement; save again.", failure);
+            string message = failurePrefix.Length > 0
+                ? "The golden clip loudness scan returned no usable measurement; save again."
+                : $"The clip at {clip.Start:0.0} s returned no usable loudness measurement; save again.";
+            throw new VoicePackageSaveException(message, failure);
         }
-    }
-
-    private static string ReadNumber(JsonElement root, string name)
-    {
-        if (root.TryGetProperty(name, out JsonElement value))
-        {
-            string text = value.ValueKind == JsonValueKind.String
-                ? value.GetString() ?? ""
-                : value.ToString();
-            if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out _))
-                return text;
-        }
-        throw new JsonException($"The loudness scan is missing '{name}'.");
     }
 
     private void EncodeKeptClip(
         VoicePackageClip clip,
         LoudnessTarget target,
+        LoudnessMeasurement measured,
         VoicePackageRequest request,
         string destination,
         CancellationToken cancellation)
     {
         string graph =
             $"highpass=f=80,lowpass=f=10000,"
-            + $"loudnorm=I={target.Integrated}:TP={target.TruePeak}:LRA={target.Range}:linear=true,"
+            + $"loudnorm=I={target.Integrated}:TP={target.TruePeak}:LRA={target.Range}"
+            + $":measured_I={measured.Integrated}:measured_TP={measured.TruePeak}"
+            + $":measured_LRA={measured.Range}:measured_thresh={measured.Threshold}:linear=true,"
             + $"aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono";
         List<string> arguments =
         [
@@ -200,6 +223,28 @@ internal sealed class BundledVoicePackageWriter(
         }
     }
 
+    private static void PruneStaleClips(string packageDirectory, IReadOnlyList<VoicePackageClip> kept)
+    {
+        var live = new HashSet<string>(kept.Select(clip => $"clip-{clip.Index:D6}"), StringComparer.Ordinal);
+        foreach (string path in Directory.EnumerateFiles(packageDirectory, "clip-*.wav"))
+        {
+            if (!live.Contains(Path.GetFileNameWithoutExtension(path)))
+                File.Delete(path);
+        }
+        foreach (string path in Directory.EnumerateFiles(packageDirectory, "clip-*.txt"))
+        {
+            if (!live.Contains(Path.GetFileNameWithoutExtension(path)))
+                File.Delete(path);
+        }
+    }
+
+    private static string ReadNumber(JsonElement element, string name) =>
+        element.TryGetProperty(name, out JsonElement value)
+            ? value.ValueKind == JsonValueKind.String
+                ? value.GetString() ?? ""
+                : value.ToString()
+            : "";
+
     private ToolRunResult Run(
         string executable,
         IReadOnlyList<string> arguments,
@@ -214,4 +259,6 @@ internal sealed class BundledVoicePackageWriter(
     }
 
     private sealed record LoudnessTarget(string Integrated, string TruePeak, string Range);
+
+    private sealed record LoudnessMeasurement(string Integrated, string TruePeak, string Range, string Threshold);
 }
