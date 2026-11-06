@@ -52,9 +52,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
         Casting = new CastingViewModel(workflow, providers, marshal, player, document);
         Voice = new VoiceViewModel();
+        Voice.FailureRecorded += message => NoteFailure(AppScreen.Voice, message);
         Casting.FailureRecorded += message => NoteFailure(AppScreen.Casting, message);
         Settings.FailureRecorded += message => NoteFailure(AppScreen.Settings, message);
         Casting.PropertyChanged += OnCastingPropertyChanged;
+        VoiceAudioCommand = new RelayCommand(() => RequestVoiceAudio(), () => PickVoiceAudioPath is not null);
         ShowBookCommand = new RelayCommand(() => ShowScreen(AppScreen.Book));
         ShowReviewCommand = new RelayCommand(() => ShowScreen(AppScreen.Review));
         ShowCarryOverCommand = new RelayCommand(

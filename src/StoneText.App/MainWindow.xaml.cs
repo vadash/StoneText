@@ -58,6 +58,7 @@ public partial class MainWindow : Window
             ApplyTheme);
         _model.PickEpubPath = PickEpubPath;
         _model.PickCarryOverPath = PickCarryOverPath;
+        _model.PickVoiceAudioPath = PickVoiceAudioPath;
         _model.Settings.PickConfigImportPath = PickConfigImportPath;
         _model.Settings.PickConfigExportPath = PickConfigExportPath;
         _model.Casting.PropertyChanged += OnCastingPropertyChanged;
@@ -349,6 +350,17 @@ public partial class MainWindow : Window
             // Start in the directory the app was launched from, not the shell's per-executable
             // last-visited folder, so the picker is predictable when StoneText is started from
             // a book folder.
+            InitialDirectory = Environment.CurrentDirectory,
+        };
+        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+    }
+
+    private string? PickVoiceAudioPath()
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "Choose chapter audio",
+            Filter = VoiceViewModel.AudioFileFilter,
             InitialDirectory = Environment.CurrentDirectory,
         };
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;

@@ -939,8 +939,9 @@
                                    AutomationProperties.AutomationId="SettingsStatus" />
                     </StackPanel>
                 </ScrollViewer>
-                <!-- Voice: the unnumbered helper screen beside Settings. This slice owns only the
-                     empty state; ingress arrives in the next slice. -->
+                <!-- Voice: the unnumbered helper screen beside Settings. Ingress holds one
+                     chapter audio file from a drop or the browse command; every refusal is an
+                     in-window line naming the allow-list, never a dialog. -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsVoiceActive, Converter={StaticResource BoolToVisibility}}">
@@ -952,6 +953,10 @@
                                    AutomationProperties.AutomationId="VoiceHeader" />
                         <TextBlock Text="Build a custom voice from one chapter audio file."
                                    Style="{StaticResource PagePurpose}" />
+                        <Button Content="Choose audio…" Style="{StaticResource SecondaryButton}"
+                                Command="{Binding VoiceAudioCommand}" HorizontalAlignment="Left"
+                                Margin="0,0,0,8"
+                                AutomationProperties.AutomationId="VoiceBrowseButton" />
                         <Border>
                             <Border.Style>
                                 <Style TargetType="Border" BasedOn="{StaticResource EmptyStateBorder}">
@@ -969,6 +974,14 @@
                                            Style="{StaticResource EmptyStateBody}"
                                            AutomationProperties.AutomationId="VoiceEmptyBody" />
                             </StackPanel>
+                        </Border>
+                        <TextBlock Text="{Binding Voice.VoiceSourceName}" Style="{StaticResource BodyMuted}"
+                                   Visibility="{Binding Voice.HasVoiceSource, Converter={StaticResource BoolToVisibility}}"
+                                   AutomationProperties.AutomationId="VoiceSourceName" />
+                        <Border Style="{StaticResource FailureBorder}"
+                                Visibility="{Binding Voice.HasVoiceFailure, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Text="{Binding Voice.VoiceFailureText}" Style="{StaticResource FailureText}"
+                                       AutomationProperties.AutomationId="VoiceFailure" />
                         </Border>
                     </StackPanel>
                 </ScrollViewer>

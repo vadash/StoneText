@@ -185,11 +185,18 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     }
 
     /// <summary>
-    /// A file drop is an Import. The payload is refused by kind before the gate, because a wrong
-    /// drop is a request error rather than a Book state, then the single entry runs the import.
+    /// A file drop is an Import, except on the Voice screen, where it is voice ingress: the
+    /// Voice gate holds one chapter audio file and refuses the rest with the allow-list line.
+    /// The payload is refused by kind before the gate, because a wrong drop is a request error
+    /// rather than a Book state, then the single entry runs the import.
     /// </summary>
     public async Task DropAsync(IReadOnlyList<string> paths)
     {
+        if (IsVoiceActive)
+        {
+            DropVoice(paths);
+            return;
+        }
         ShowScreen(AppScreen.Book);
         if (paths.Count == 0)
             return;
