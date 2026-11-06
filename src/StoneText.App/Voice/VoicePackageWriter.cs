@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using Serilog;
 using StoneText.App.Audio;
 using StoneText.App.Conversion;
 
@@ -18,6 +19,8 @@ internal sealed class BundledVoicePackageWriter(
     FfmpegTools tools,
     Func<string, IReadOnlyList<string>, string, TimeSpan, CancellationToken, ToolRunResult>? run = null)
 {
+    private static readonly ILogger Log = Serilog.Log.ForContext<BundledVoicePackageWriter>();
+
     public static readonly TimeSpan MeasureDeadline = TimeSpan.FromMinutes(5);
 
     public static readonly TimeSpan EncodeDeadline = TimeSpan.FromMinutes(30);
@@ -42,7 +45,7 @@ internal sealed class BundledVoicePackageWriter(
         try
         {
             Directory.CreateDirectory(packageDirectory);
-            LoudnessTarget target = MeasureGolden(golden, request, cancellation);
+            LoudnessTarget? target = MeasureGolden(golden, request, cancellation);
             List<VoicePackageClip> ordered = request.KeptClips.OrderBy(clip => clip.Index).ToList();
             var clipFiles = new List<string>(ordered.Count);
             var metadataClips = new List<VoicePackageClipMetadata>(ordered.Count);
@@ -50,7 +53,7 @@ internal sealed class BundledVoicePackageWriter(
             {
                 string fileName = $"clip-{clip.Index:D6}.wav";
                 string destination = Path.Combine(packageDirectory, fileName);
-                LoudnessMeasurement measured = MeasureClip(clip, request, cancellation);
+                LoudnessMeasurement? measured = MeasureClip(clip, request, cancellation);
                 EncodeKeptClip(clip, target, measured, request, destination, cancellation);
                 File.WriteAllText(Path.Combine(packageDirectory, $"clip-{clip.Index:D6}.txt"), clip.Transcript);
                 clipFiles.Add(destination);
@@ -135,21 +138,36 @@ internal sealed class BundledVoicePackageWriter(
         }
     }
 
-    private LoudnessTarget MeasureGolden(VoicePackageClip golden, VoicePackageRequest request, CancellationToken cancellation)
+    private LoudnessTarget? MeasureGolden(VoicePackageClip golden, VoicePackageRequest request, CancellationToken cancellation)
     {
-        LoudnessMeasurement measured = MeasureClip(
-            golden, request, cancellation, "The golden clip could not be measured for loudness");
-        return new LoudnessTarget(measured.Integrated, measured.TruePeak, measured.Range);
+        LoudnessMeasurement? measured = MeasureClip(golden, request, cancellation);
+        return measured is null
+            ? null
+            : new LoudnessTarget(
+                Clamp(measured.Integrated, -70, -5),
+                Clamp(measured.TruePeak, -9, 0),
+                Clamp(measured.Range, 1, 50));
     }
 
-    private LoudnessMeasurement MeasureClip(
-        VoicePackageClip clip, VoicePackageRequest request, CancellationToken cancellation, string failurePrefix = "")
+    /// <summary>
+    /// loudnorm refuses a target outside its own parameter ranges (I -70..-5, TP -9..0, LRA 1..50),
+    /// so a very quiet or very steady golden clip is clamped to the nearest accepted target rather
+    /// than failing the whole save.
+    /// </summary>
+    private static string Clamp(string value, double minimum, double maximum) =>
+        Math.Clamp(double.Parse(value, CultureInfo.InvariantCulture), minimum, maximum)
+            .ToString("0.00", CultureInfo.InvariantCulture);
+
+    private LoudnessMeasurement? MeasureClip(
+        VoicePackageClip clip, VoicePackageRequest request, CancellationToken cancellation)
     {
         List<string> arguments =
         [
             "-hide_banner",
             "-nostdin",
-            "-v", "error",
+            "-nostats",
+            // loudnorm writes its JSON summary at INFO, so -v error would capture an empty scan.
+            "-v", "info",
             "-ss", clip.Start.ToString(CultureInfo.InvariantCulture),
             "-t", clip.Duration.ToString(CultureInfo.InvariantCulture),
             "-i", Path.GetFullPath(request.SourcePath),
@@ -158,47 +176,80 @@ internal sealed class BundledVoicePackageWriter(
             "-",
         ];
         ToolRunResult result = Run(tools.FfmpegPath, arguments, request.DestinationRoot, MeasureDeadline, cancellation);
-        if (result.ExitCode != 0)
-        {
-            string prefix = failurePrefix.Length > 0
-                ? failurePrefix
-                : $"The clip at {clip.Start:0.0} s could not be measured for loudness";
-            throw new VoicePackageSaveException(
-                ToolErrorText.Append(prefix, result.StandardError));
-        }
+        if (result.ExitCode == 0 && TryReadMeasurement(result.StandardError, out LoudnessMeasurement? measured))
+            return measured;
+
+        string reason = result.ExitCode == 0
+            ? "the scan produced no readable loudnorm measurement"
+            : $"FFmpeg exited with code {result.ExitCode}: {ToolErrorText.Tail(result.StandardError)}";
+        Log.Error(
+            "The loudness scan for the clip at {Start:0.0} s was unusable; the voice is saved without loudness normalization: {Reason}",
+            clip.Start,
+            reason);
+        return null;
+    }
+
+    /// <summary>
+    /// loudnorm prints its JSON summary to stderr among FFmpeg's own INFO lines, so the object is
+    /// located by its first key and parsed on its own; a scan with no object, or one whose values
+    /// are not finite numbers, is unusable.
+    /// </summary>
+    private static bool TryReadMeasurement(string standardError, out LoudnessMeasurement? measurement)
+    {
+        measurement = null;
+        int key = standardError.IndexOf("\"input_i\"", StringComparison.Ordinal);
+        if (key < 0)
+            return false;
+        int open = standardError.LastIndexOf('{', key);
+        int close = standardError.IndexOf('}', key);
+        if (open < 0 || close < open)
+            return false;
         try
         {
-            using JsonDocument document = JsonDocument.Parse(result.StandardError);
+            using JsonDocument document = JsonDocument.Parse(standardError[open..(close + 1)]);
             JsonElement root = document.RootElement;
-            return new LoudnessMeasurement(
+            var candidate = new LoudnessMeasurement(
                 ReadNumber(root, "input_i"),
                 ReadNumber(root, "input_tp"),
                 ReadNumber(root, "input_lra"),
                 ReadNumber(root, "input_thresh"));
+            if (!IsFiniteNumber(candidate.Integrated)
+                || !IsFiniteNumber(candidate.TruePeak)
+                || !IsFiniteNumber(candidate.Range)
+                || !IsFiniteNumber(candidate.Threshold))
+            {
+                return false;
+            }
+            measurement = candidate;
+            return true;
         }
-        catch (JsonException failure)
+        catch (JsonException)
         {
-            string message = failurePrefix.Length > 0
-                ? "The golden clip loudness scan returned no usable measurement; save again."
-                : $"The clip at {clip.Start:0.0} s returned no usable loudness measurement; save again.";
-            throw new VoicePackageSaveException(message, failure);
+            return false;
         }
     }
 
+    private static bool IsFiniteNumber(string value) =>
+        double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out double parsed)
+        && double.IsFinite(parsed);
+
     private void EncodeKeptClip(
         VoicePackageClip clip,
-        LoudnessTarget target,
-        LoudnessMeasurement measured,
+        LoudnessTarget? target,
+        LoudnessMeasurement? measured,
         VoicePackageRequest request,
         string destination,
         CancellationToken cancellation)
     {
-        string graph =
-            $"highpass=f=80,lowpass=f=10000,"
-            + $"loudnorm=I={target.Integrated}:TP={target.TruePeak}:LRA={target.Range}"
-            + $":measured_I={measured.Integrated}:measured_TP={measured.TruePeak}"
-            + $":measured_LRA={measured.Range}:measured_thresh={measured.Threshold}:linear=true,"
-            + $"aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono";
+        string graph = "highpass=f=80,lowpass=f=10000,";
+        if (target is not null && measured is not null)
+        {
+            graph +=
+                $"loudnorm=I={target.Integrated}:TP={target.TruePeak}:LRA={target.Range}"
+                + $":measured_I={measured.Integrated}:measured_TP={measured.TruePeak}"
+                + $":measured_LRA={measured.Range}:measured_thresh={measured.Threshold}:linear=true,";
+        }
+        graph += "aresample=24000,aformat=sample_fmts=s16:channel_layouts=mono";
         List<string> arguments =
         [
             "-hide_banner",

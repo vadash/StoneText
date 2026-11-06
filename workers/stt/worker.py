@@ -14,7 +14,6 @@ Machines without the engine or weights still behave: they answer a named error e
 import json
 import os
 import sys
-import wave
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -36,6 +35,10 @@ CPU_DEVICE = "cpu"
 CPU_COMPUTE_TYPE = "int8"
 
 FIXTURE_NAME = "fixture.wav"
+
+# The same fixture as an AAC/MP4 container: the duration pre-check must accept every container
+# PyAV decodes, not RIFF only.
+CONTAINER_FIXTURE_NAME = "fixture.m4a"
 
 # The offline model resolution must exist before faster_whisper is imported anywhere. HF_HOME
 # is assigned, not defaulted: the build harness and any developer shell carry an HF_HOME of
@@ -64,21 +67,46 @@ class TranscriptionFailure(Exception):
 
 
 def read_audio_duration(path):
-    """Returns the duration of a WAV chapter file, or raises TranscriptionFailure."""
+    """Returns the duration of a decodable audio file, or raises TranscriptionFailure."""
     if not isinstance(path, str) or not path:
         raise TranscriptionFailure("invalid_request", "transcribe needs an audio file path")
     if not os.path.exists(path):
         raise TranscriptionFailure("audio_unreadable", "audio file not found: %s" % path)
     try:
-        with wave.open(path, "rb") as audio:
-            frames = audio.getnframes()
-            framerate = audio.getframerate()
-            if framerate <= 0 or frames <= 0:
+        import av
+    except ImportError:
+        raise TranscriptionFailure(
+            "engine_unavailable", "the audio decoder 'av' is not installed"
+        ) from None
+    try:
+        # PyAV is the same decoder faster-whisper uses, so every container it can decode
+        # (WAV, MP3, M4A/AAC) passes this pre-check; the wave module accepted RIFF only.
+        with av.open(path) as container:
+            if not container.streams.audio:
+                raise TranscriptionFailure(
+                    "audio_unreadable", "audio file carries no audio stream: %s" % path
+                )
+            if container.duration is not None:
+                duration = container.duration / av.time_base
+            else:
+                stream = container.streams.audio[0]
+                duration = (
+                    float(stream.duration * stream.time_base)
+                    if stream.duration is not None and stream.time_base is not None
+                    else 0.0
+                )
+                if duration <= 0:
+                    for frame in container.decode(stream):
+                        if frame.time is not None:
+                            duration = max(duration, frame.time)
+            if duration <= 0:
                 raise TranscriptionFailure(
                     "audio_unreadable", "audio file carries no decodable frames: %s" % path
                 )
-            return frames / framerate
-    except (wave.Error, EOFError, OSError) as error:
+            return duration
+    except TranscriptionFailure:
+        raise
+    except Exception as error:
         raise TranscriptionFailure(
             "audio_unreadable", "audio file is not decodable: %s (%s)" % (path, error)
         ) from None
@@ -216,6 +244,12 @@ def self_check():
     duration = read_audio_duration(fixture)
     if duration <= 0:
         raise AssertionError("fixture carries no audio")
+    container_fixture = os.path.join(
+        os.path.dirname(os.path.abspath(__file__)), CONTAINER_FIXTURE_NAME
+    )
+    container_duration = read_audio_duration(container_fixture)
+    if container_duration <= 0:
+        raise AssertionError("m4a fixture carries no audio")
     try:
         words, device = transcribe_file(DEFAULT_MODEL, fixture)
     except TranscriptionFailure as failure:

@@ -287,7 +287,7 @@ function Get-WorkerRuntimeSpecs {
             VendorDir                    = '{{CacheVendor}}/stt'
             Constraints                  = 'build/pip-stt-requirements.txt'
             WorkerSource                 = 'workers/stt'
-            WorkerData                   = @('fixture.wav')
+            WorkerData                   = @('fixture.wav', 'fixture.m4a')
             SharedProtocol               = 'workers/shared/protocol.py'
             GuardRelative                = 'faster_whisper'
             EmbedZip                     = '{{Downloads}}/python-3.12.10-embed-amd64.zip'

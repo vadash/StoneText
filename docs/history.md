@@ -5,6 +5,15 @@ One entry per failure, and one per fact no test states: the question names the s
 **Q.** Why did Casting open with empty provider columns until Refresh voices?
 **A.** An import cleared the in-memory voice catalog and nothing saved it across launches: `BookWorkflow.Import`, reset, and recovery restore keep it, `CatalogCache` publishes the last completed read on the first frame, and `CatalogCacheTests` plus the `CastingManual` smoke guard both boundaries ([ADR-0029](adr/0029-catalog-survives-import-and-publishes-from-cache.md)).
 
+**Q.** Why did Voice transcription reject an `.m4a` chapter with "file does not start with RIFF id"?
+**A.** The STT worker's duration pre-check used Python's `wave` module, which opens RIFF/WAV only, even though `faster-whisper` decodes every container through PyAV. `workers/stt/worker.py` now reads duration through `av.open`, so WAV, MP3, and M4A/AAC pass the pre-check, and the worker self-check asserts the new `workers/stt/fixture.m4a` beside the WAV fixture; `build/bundle/WorkerRuntimes.ps1` stages both as worker data.
+
+**Q.** Why did every custom-voice save fail with "The golden clip loudness scan returned no usable measurement"?
+**A.** `loudnorm` writes its JSON summary at INFO and the scan ran at `-v error`, so stderr was empty and the writer parsed nothing. The scan now runs at INFO, locates the object by its `input_i` key, clamps golden targets into `loudnorm`'s ranges (I -70..-5, TP -9..0, LRA 1..50), and falls back to encoding without `loudnorm` while logging the scan failure at Error. `tests/StoneText.App.Tests/Voice/VoicePackageWriterRealAudioTests.cs` proves the real FFmpeg path; `VoicePackageWriterTests` holds the extraction, clamp, and fallback rules.
+
+**Q.** Why did Voice review clips begin mid-sentence?
+**A.** An overlong span without a sentence end cleared the pending span and restarted at the very next word, which could sit inside a sentence, so the review row opened mid-sentence. `ClipSlicer` now skips to the next sentence end after a drop, cuts only on terminal punctuation (closing quotes and brackets allowed), and no longer treats `;` or `:` as a cut point; `tests/StoneText.App.Tests/Voice/ClipSlicerTests.cs` holds it.
+
 **Q.** Why did every spaCy model load break?
 **A.** preshed 3.0.14 broke it: `build/pip-booknlp-constraints.txt` pins it out, and the publish's staged-pipeline load proof catches the regression.
 

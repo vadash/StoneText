@@ -25,6 +25,27 @@ public sealed class VoicePackageWriterTests
         }
         """;
 
+    private const string MeasureNoise = """
+        [Parsed_ebur128_0 @ 00000201535110c0] Summary:
+
+          Integrated loudness:
+            I:         -15.7 LUFS
+            Threshold: -26.0 LUFS
+
+          Loudness range:
+            LRA:         1.3 LU
+            Threshold: -35.7 LUFS
+
+          True peak:
+            Peak:       -3.5 dBFS
+        [Parsed_loudnorm_1 @ 00000201535111c0]
+        """;
+
+    private const string MeasureTail = """
+        [out#0/null @ 0000020153510b80] video:0KiB audio:3750KiB subtitle:0KiB other streams:0KiB global headers:0KiB muxing overhead: unknown
+        size=N/A time=00:00:06.00 bitrate=N/A speed=33.7x elapsed=0:00:00.14
+        """;
+
     private static readonly string[] AllowedFilters = ["loudnorm", "highpass", "lowpass", "aresample", "aformat", "ebur128"];
 
     private static readonly string[] ForbiddenFilters =
@@ -201,6 +222,68 @@ public sealed class VoicePackageWriterTests
     }
 
     [Fact]
+    public void Golden_targets_outside_loudnorm_ranges_are_clamped_but_measured_values_are_verbatim()
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-clamp");
+        Fixture fixture = Fixture.Create(area);
+        fixture.Runner.MeasureOutput = """
+            [Parsed_loudnorm_1 @ 0x0]
+            {
+              "input_i" : "-40.00",
+              "input_tp" : "-20.00",
+              "input_lra" : "0.00",
+              "input_thresh" : "-50.00"
+            }
+            """;
+
+        new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
+            .Save(fixture.Request("Quiet Voice", ""), CancellationToken.None);
+
+        foreach (RecordedCall encode in fixture.Runner.Encodes)
+        {
+            string graph = FlagValues(encode.Arguments, "-af").Single();
+            Assert.Contains("I=-40.00", graph);
+            Assert.Contains("TP=-9.00", graph);
+            Assert.Contains("LRA=1.00", graph);
+            Assert.Contains("measured_TP=-20.00", graph);
+            Assert.Contains("measured_LRA=0.00", graph);
+        }
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("""
+        {
+          "input_i" : "-inf",
+          "input_tp" : "-inf",
+          "input_lra" : "0.00",
+          "input_thresh" : "-inf",
+          "target_offset" : "0.00"
+        }
+        """)]
+    public void Unusable_loudness_scan_saves_the_pool_without_normalization(string scanOutput)
+    {
+        string area = WorkPaths.NewCaseDirectory("voice-no-measure");
+        Fixture fixture = Fixture.Create(area);
+        fixture.Runner.MeasureOutput = scanOutput;
+
+        VoicePackageSaveResult result = new BundledVoicePackageWriter(fixture.Tools, fixture.Runner.Run)
+            .Save(fixture.Request("Unmeasured Voice", ""), CancellationToken.None);
+
+        Assert.Equal(3, result.ClipFiles.Count);
+        Assert.True(File.Exists(result.MetadataPath));
+        Assert.Equal(3, fixture.Runner.Encodes.Count);
+        foreach (RecordedCall encode in fixture.Runner.Encodes)
+        {
+            string graph = FlagValues(encode.Arguments, "-af").Single();
+            Assert.DoesNotContain("loudnorm", graph);
+            Assert.Contains("highpass=f=80", graph);
+            Assert.Contains("aresample=24000", graph);
+            Assert.Contains("channel_layouts=mono", graph);
+        }
+    }
+
+    [Fact]
     public void Failed_encode_fails_with_a_user_line_and_commits_no_metadata()
     {
         string area = WorkPaths.NewCaseDirectory("voice-encode-fails");
@@ -339,6 +422,9 @@ public sealed class VoicePackageWriterTests
 
         public bool FailEncodes { get; set; }
 
+        /// <summary>The real scan stream: FFmpeg's INFO lines around loudnorm's JSON object.</summary>
+        public string MeasureOutput { get; set; } = MeasureNoise + measureJson + "\n" + MeasureTail;
+
         public List<RecordedCall> Measures =>
             Calls.Where(call => call.Arguments.Any(argument => argument.Contains("loudnorm=print_format=json", StringComparison.Ordinal))).ToList();
 
@@ -354,7 +440,7 @@ public sealed class VoicePackageWriterTests
         {
             Calls.Add(new RecordedCall(executable, arguments.ToArray(), workingDirectory));
             if (arguments.Any(argument => argument.Contains("loudnorm=print_format=json", StringComparison.Ordinal)))
-                return new ToolRunResult(0, "", measureJson);
+                return new ToolRunResult(0, "", MeasureOutput);
             if (FailEncodes)
                 return new ToolRunResult(1, "", "mock ffmpeg could not encode the clip");
             string destination = arguments[^1];

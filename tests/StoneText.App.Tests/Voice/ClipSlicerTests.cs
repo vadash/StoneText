@@ -81,6 +81,7 @@ public sealed class ClipSlicerTests
         var words = new List<SttProtocol.SttWord>();
         for (int i = 0; i < 10; i++)
             words.Add(Word($"b{i}", i, i + 1));
+        words.Add(Word("Cut.", 10, 11));
         words.Add(Word("Fresh", 12, 13));
         words.Add(Word("start", 13, 14));
         words.Add(Word("here", 14, 15));
@@ -92,6 +93,55 @@ public sealed class ClipSlicerTests
 
         Assert.Single(clips);
         Assert.Equal("Fresh start here at last line.", clips[0].Transcript);
+    }
+
+    [Fact]
+    public void Clip_after_a_dropped_span_starts_at_the_next_sentence()
+    {
+        var words = new List<SttProtocol.SttWord>
+        {
+            Word("This", 0, 1), Word("run", 1, 2), Word("has", 2, 3), Word("no", 3, 4),
+            Word("stop", 4, 5), Word("at", 5, 6), Word("all", 6, 7), Word("and", 7, 8),
+            Word("keeps", 8, 9), Word("going", 9, 10), Word("past", 10, 11),
+            Word("the", 11, 12), Word("limit.", 12, 13),
+            Word("Fresh", 13, 14), Word("start", 14, 15), Word("at", 15, 16),
+            Word("the", 16, 17), Word("end.", 17, 18),
+        };
+
+        IReadOnlyList<ReferenceClip> clips = ClipSlicer.Slice(words);
+
+        Assert.Single(clips);
+        Assert.Equal("Fresh start at the end.", clips[0].Transcript);
+    }
+
+    [Fact]
+    public void Closing_quote_after_a_period_ends_the_sentence()
+    {
+        var words = new List<SttProtocol.SttWord>
+        {
+            Word("Excuse", 0, 1), Word("me", 1, 2), Word("now", 2, 3), Word("please", 3, 4),
+            Word("at", 4, 5), Word("once.\"", 5, 6), Word("Next", 6, 7), Word("line.", 7, 8),
+        };
+
+        IReadOnlyList<ReferenceClip> clips = ClipSlicer.Slice(words);
+
+        Assert.Single(clips);
+        Assert.Equal("Excuse me now please at once.\"", clips[0].Transcript);
+    }
+
+    [Fact]
+    public void Semicolon_does_not_cut_a_sentence()
+    {
+        var words = new List<SttProtocol.SttWord>
+        {
+            Word("This", 0, 1), Word("clause", 1, 2), Word("runs", 2, 3), Word("on;", 3, 4),
+            Word("the", 4, 5), Word("sentence", 5, 6), Word("ends", 6, 7), Word("here.", 7, 8),
+        };
+
+        IReadOnlyList<ReferenceClip> clips = ClipSlicer.Slice(words);
+
+        Assert.Single(clips);
+        Assert.Equal("This clause runs on; the sentence ends here.", clips[0].Transcript);
     }
 
     [Fact]
@@ -152,6 +202,5 @@ public sealed class ClipSlicerTests
         Assert.Empty(ClipSlicer.Slice(words));
     }
 
-    private static bool IsCut(char c) =>
-        c == '.' || c == '?' || c == '!' || c == ';' || c == ':' || c == '…';
+    private static bool IsCut(char c) => c == '.' || c == '?' || c == '!' || c == '…';
 }
