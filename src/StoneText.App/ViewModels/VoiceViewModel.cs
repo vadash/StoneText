@@ -258,8 +258,8 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
     /// <summary>Saves the kept rows as one voice package; enabled by the save bar gate.</summary>
     public ICommand SaveVoiceCommand { get; }
 
-    /// <summary>Raised with the save result after a successful package save.</summary>
-    public event Action<Voice.VoicePackageSaveResult>? SaveCompleted;
+    /// <summary>Raised with the save result and the packaged note after a successful package save.</summary>
+    public event Action<Voice.VoicePackageSaveResult, string>? SaveCompleted;
 
     /// <summary>Raised with the same message the Voice line shows.</summary>
     public event Action<string>? FailureRecorded;
@@ -362,7 +362,7 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
             Voice.VoicePackageSaveResult result = await _save(arguments, window).ConfigureAwait(true);
             VoiceFailureText = "";
             VoiceStageText = $"Saved {_voiceName.Trim()}: {kept.Count} clips.";
-            SaveCompleted?.Invoke(result);
+            SaveCompleted?.Invoke(result, arguments.Note);
         }
         catch (OperationCanceledException)
         {

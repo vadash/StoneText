@@ -112,15 +112,14 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             () => new Voice.BundledVoicePackageWriter(tools).Save(request, cancellation), cancellation);
     }
     /// <summary>
-    /// Records the save-time note in the configuration under the saved package slug, so the
-    /// picker row the merged catalog offers shows the note. An empty note seeds nothing, which
+    /// Records the packaged note in the configuration under the saved package slug, so the
+    /// picker row the merged catalog offers shows the note. A cleared note removes it, which
     /// matches the picker's note semantics of showing none.
     /// </summary>
-    private void SeedSavedVoiceNote(Voice.VoicePackageSaveResult result)
+    private void SeedSavedVoiceNote(Voice.VoicePackageSaveResult result, string note)
     {
         string slug = Path.GetFileName(result.PackageDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        string note = Voice.VoiceNote.Trim();
-        if (slug.Length == 0 || note.Length == 0)
+        if (slug.Length == 0)
             return;
         try
         {
