@@ -349,6 +349,40 @@ public sealed class SnapshotCheckpointTests
     }
 
     [Fact]
+    public async Task Serialized_chunks_pin_their_property_name_contract()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("conversion-chunk-names");
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            caseDirectory,
+            new ScriptedProvider(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)));
+        using var retained = new WorkTreeCapture(
+            ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));
+        await ready.Workflow.StartConversionAsync(CancellationToken.None, retained.AtFinalized);
+
+        using JsonDocument document = JsonDocument.Parse(
+            File.ReadAllBytes(ConversionWorkTree.Open(retained.CopyRoot).Snapshot));
+        JsonElement[] chunks = Array(document.RootElement, "chunks");
+        Assert.NotEmpty(chunks);
+        string[] expected =
+        [
+            "chunk_id",
+            "index",
+            "role",
+            "seam",
+            "spine_index",
+            "text",
+            "text_sha256",
+        ];
+        foreach (JsonElement chunk in chunks)
+        {
+            Assert.Equal(
+                expected,
+                chunk.EnumerateObject().Select(property => property.Name).OrderBy(name => name).ToArray());
+            Assert.False(chunk.TryGetProperty("chapter_spine_index", out _));
+        }
+    }
+
+    [Fact]
     public async Task A_merged_character_row_freezes_its_membership_aliases_and_preference()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("conversion-merged-character");
