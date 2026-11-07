@@ -105,12 +105,7 @@ public sealed class ChapterPartSpawnBudgetTests
     {
         foreach (SynthesisChunk chunk in chunks)
         {
-            int gap = chunk.Seam switch
-            {
-                SeamClass.Paragraph => policy.ParagraphGapMs,
-                SeamClass.Sentence => policy.SentenceGapMs,
-                _ => 0,
-            };
+            int gap = policy.GapAfterMs(chunk.Seam);
             if (gap <= 0)
                 continue;
             yield return "-f";

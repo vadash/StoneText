@@ -381,12 +381,8 @@ public sealed class ExportRealAudioWorkflowTests
             chunkDurations[input.ChunkId] + GapSeconds(frozen.OutputPolicy, seams[input.ChunkId]));
     }
 
-    private static double GapSeconds(OutputPolicy policy, SeamClass seam) => seam switch
-    {
-        SeamClass.Paragraph => policy.ParagraphGapMs / 1000.0,
-        SeamClass.Sentence => policy.SentenceGapMs / 1000.0,
-        _ => 0,
-    };
+    private static double GapSeconds(OutputPolicy policy, SeamClass seam) =>
+        policy.GapAfterMs(seam) / 1000.0;
 
     private static ProbedPart Probe(string path)
     {
