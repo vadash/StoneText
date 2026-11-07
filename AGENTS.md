@@ -53,7 +53,7 @@ Accept collaborators in constructors at real seams (`ApplicationFolder`, `IPrevi
 
 ## Resolved failures
 
-[docs/history.md](docs/history.md) indexes every failure that is already guarded, names the guard, and records the constraints a test cannot state. Read the entry whose guard you are about to touch; do not re-debug any of them.
+Each failure lives where its guard lives: the module comment states the constraint, the test pins the regression, the ADR records the trade-off a future reader would re-litigate, and the agent doc owns the lane's durable rules. Read the guard you are about to touch; do not re-debug it.
 
 ## Skills
 
