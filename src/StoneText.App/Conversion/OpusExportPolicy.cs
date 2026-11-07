@@ -50,12 +50,36 @@ internal static class OpusExportPolicy
 
     /// <summary>
     /// The part identity recorded beside each output: every frozen value that shaped the encode.
-    /// A resumed conversion never reallocates a recorded part against a different identity.
+    /// A resumed conversion never reallocates a recorded part against a different identity. The
+    /// six chain flags ride the same string when any effect is on; chain-off keeps today's
+    /// identity, so recorded parts from before the chain reuse byte-identically, and any toggle
+    /// flip forces a re-encode.
     /// </summary>
     public static string Identity(OutputPolicy policy) =>
         $"{policy.Container}/{policy.RateControl}/{policy.Channels}/{policy.NominalBitrateBps}bps"
         + $"/level-{policy.CompressionLevel}/gap-{policy.SentenceGapMs}-{policy.ParagraphGapMs}"
-        + $"/{policy.NamingScheme}-{policy.NamingWidth}-{policy.ChapterStep}";
+        + $"/{policy.NamingScheme}-{policy.NamingWidth}-{policy.ChapterStep}{ChainSuffix(policy)}";
+
+    private static string ChainSuffix(OutputPolicy policy)
+    {
+        if (!policy.EqualizerEnabled
+            && !policy.DeEsserEnabled
+            && !policy.CompressorEnabled
+            && !policy.SilenceRemovalEnabled
+            && !policy.NormalizeEnabled
+            && !policy.FadeInEnabled)
+        {
+            return "";
+        }
+        return string.Concat(
+            "/chain-",
+            policy.EqualizerEnabled ? "1" : "0",
+            policy.DeEsserEnabled ? "1" : "0",
+            policy.CompressorEnabled ? "1" : "0",
+            policy.SilenceRemovalEnabled ? "1" : "0",
+            policy.NormalizeEnabled ? "1" : "0",
+            policy.FadeInEnabled ? "1" : "0");
+    }
 
     private static void Require(bool condition, string actual, string expected)
     {

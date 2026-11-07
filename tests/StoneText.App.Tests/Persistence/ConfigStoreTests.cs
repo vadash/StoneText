@@ -456,7 +456,7 @@ public sealed partial class ConfigStoreTests
         ConfigImport imported = ConfigStore.Import(json, current);
 
         Assert.Equal(8, imported.Applied);
-        Assert.Equal(5, imported.Kept);
+        Assert.Equal(11, imported.Kept);
         Assert.Equal(3, imported.Ignored);
         Assert.Equal(9, imported.Config.EdgeConcurrency);
         Assert.Equal(4, imported.Config.PhononCpuThreads);
@@ -501,7 +501,7 @@ public sealed partial class ConfigStoreTests
         ConfigImport imported = ConfigStore.Import(json, current);
 
         Assert.Equal(13, imported.Applied);
-        Assert.Equal(0, imported.Kept);
+        Assert.Equal(6, imported.Kept);
         Assert.Equal(2, imported.Ignored);
         Assert.Equal(current.DataRoot, imported.Config.DataRoot);
         Assert.Equal(150, imported.Config.SentenceGapMs);

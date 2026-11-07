@@ -2,9 +2,12 @@ namespace StoneText.App.Conversion;
 
 /// <summary>
 /// The frozen output policy of the finished audiobook: the container and codec settings the later
-/// export slice will use, the sentence and paragraph gaps between speech chunks, plus the numeric
-/// naming scheme. It is created from configuration before
-/// a conversion starts and written into the checkpoint, so later slices never re-read settings.
+/// export slice will use, the sentence and paragraph gaps between speech chunks, the six audio
+/// chain toggles in fixed effect order, plus the numeric naming scheme. It is created from
+/// configuration before a conversion starts and written into the checkpoint, so later slices never
+/// re-read settings. The toggles default to off in this record shape, so a checkpoint written
+/// before the chain existed resumes chain-off with today's identity; Create defaults them to on
+/// for new conversions.
 /// </summary>
 public sealed record OutputPolicy(
     string Container,
@@ -16,7 +19,13 @@ public sealed record OutputPolicy(
     int ParagraphGapMs,
     string NamingScheme,
     int NamingWidth,
-    int ChapterStep)
+    int ChapterStep,
+    bool EqualizerEnabled = false,
+    bool DeEsserEnabled = false,
+    bool CompressorEnabled = false,
+    bool SilenceRemovalEnabled = false,
+    bool NormalizeEnabled = false,
+    bool FadeInEnabled = false)
 {
     public const string OpusContainer = "ogg_opus";
 
@@ -42,9 +51,18 @@ public sealed record OutputPolicy(
 
     public const int MaximumGapMs = 1000;
 
-    /// <summary>Builds the one v1 output policy from the configured encode and gap values.</summary>
+    /// <summary>Builds the one v1 output policy from the configured encode, gap, and chain values.</summary>
     public static OutputPolicy Create(
-        int nominalBitrateBps, int compressionLevel, int sentenceGapMs, int paragraphGapMs)
+        int nominalBitrateBps,
+        int compressionLevel,
+        int sentenceGapMs,
+        int paragraphGapMs,
+        bool equalizerEnabled = true,
+        bool deEsserEnabled = true,
+        bool compressorEnabled = true,
+        bool silenceRemovalEnabled = true,
+        bool normalizeEnabled = true,
+        bool fadeInEnabled = true)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(nominalBitrateBps, MinimumBitrateBps, nameof(nominalBitrateBps));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(nominalBitrateBps, MaximumBitrateBps, nameof(nominalBitrateBps));
@@ -64,7 +82,13 @@ public sealed record OutputPolicy(
             paragraphGapMs,
             NumericNamingScheme,
             NumericNamingWidth,
-            NamingChapterStep);
+            NamingChapterStep,
+            equalizerEnabled,
+            deEsserEnabled,
+            compressorEnabled,
+            silenceRemovalEnabled,
+            normalizeEnabled,
+            fadeInEnabled);
     }
 
     /// <summary>The silence after a chunk with this seam: the paragraph gap after a paragraph break, the sentence gap after a sentence end, and no gap after anything else.</summary>

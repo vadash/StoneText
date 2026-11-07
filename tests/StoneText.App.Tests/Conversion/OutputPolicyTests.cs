@@ -75,4 +75,71 @@ public sealed class OutputPolicyTests
 
         Assert.Equal(expected, policy.GapAfterMs(seam));
     }
+
+    [Fact]
+    public void Create_defaults_all_six_chain_effects_to_on()
+    {
+        OutputPolicy policy = OutputPolicy.Create(48000, 7, 200, 600);
+
+        Assert.True(policy.EqualizerEnabled);
+        Assert.True(policy.DeEsserEnabled);
+        Assert.True(policy.CompressorEnabled);
+        Assert.True(policy.SilenceRemovalEnabled);
+        Assert.True(policy.NormalizeEnabled);
+        Assert.True(policy.FadeInEnabled);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    [InlineData(4)]
+    [InlineData(5)]
+    public void The_identity_changes_when_any_chain_toggle_flips(int effect)
+    {
+        OutputPolicy baseline = OutputPolicy.Create(48000, 7, 200, 600);
+        OutputPolicy flipped = Flip(baseline, effect);
+
+        Assert.NotEqual(OpusExportPolicy.Identity(baseline), OpusExportPolicy.Identity(flipped));
+    }
+
+    private static OutputPolicy Flip(OutputPolicy baseline, int effect) => effect switch
+    {
+        0 => baseline with { EqualizerEnabled = false },
+        1 => baseline with { DeEsserEnabled = false },
+        2 => baseline with { CompressorEnabled = false },
+        3 => baseline with { SilenceRemovalEnabled = false },
+        4 => baseline with { NormalizeEnabled = false },
+        _ => baseline with { FadeInEnabled = false },
+    };
+
+    [Fact]
+    public void Chain_off_identity_equals_today_identity()
+    {
+        OutputPolicy policy = OutputPolicy.Create(48000, 7, 200, 600, false, false, false, false, false, false);
+        Assert.Equal(
+            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600/numeric-6-100",
+            OpusExportPolicy.Identity(policy));
+    }
+
+    [Fact]
+    public void Policy_frozen_before_the_chain_loads_chain_off_and_keeps_today_identity()
+    {
+        const string beforeChain = """{"container":"ogg_opus","rate_control":"vbr","channels":"mono","nominal_bitrate_bps":48000,"compression_level":7,"sentence_gap_ms":200,"paragraph_gap_ms":600,"naming_scheme":"numeric","naming_width":6,"chapter_step":100}""";
+
+        OutputPolicy? frozen = System.Text.Json.JsonSerializer.Deserialize<OutputPolicy>(
+            beforeChain, ConversionJson.Options);
+        Assert.NotNull(frozen);
+
+        Assert.False(frozen.EqualizerEnabled);
+        Assert.False(frozen.DeEsserEnabled);
+        Assert.False(frozen.CompressorEnabled);
+        Assert.False(frozen.SilenceRemovalEnabled);
+        Assert.False(frozen.NormalizeEnabled);
+        Assert.False(frozen.FadeInEnabled);
+        Assert.Equal(
+            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600/numeric-6-100",
+            OpusExportPolicy.Identity(frozen));
+    }
 }

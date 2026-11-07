@@ -42,9 +42,8 @@ public sealed partial class ConfigStoreTests
             """;
 
         ConfigImport imported = ConfigStore.Import(json, current);
-
         Assert.Equal(0, imported.Applied);
-        Assert.Equal(13, imported.Kept);
+        Assert.Equal(19, imported.Kept);
         Assert.Equal(current.RememberedVoices, imported.Config.RememberedVoices);
     }
 }

@@ -166,6 +166,36 @@ public static partial class ConfigStore
         IReadOnlyList<RememberedVoice> rememberedVoices = root.TryGetProperty("remembered_voices", out _)
             ? Read(() => RequireRememberedVoices(root, path), current.RememberedVoices, ref applied, ref kept)
             : Keep(current.RememberedVoices, ref kept);
+        bool equalizerEnabled = Read(
+            () => RequireChainFlag(root, path, "equalizer_enabled"),
+            current.EqualizerEnabled,
+            ref applied,
+            ref kept);
+        bool deEsserEnabled = Read(
+            () => RequireChainFlag(root, path, "deesser_enabled"),
+            current.DeEsserEnabled,
+            ref applied,
+            ref kept);
+        bool compressorEnabled = Read(
+            () => RequireChainFlag(root, path, "compressor_enabled"),
+            current.CompressorEnabled,
+            ref applied,
+            ref kept);
+        bool silenceRemovalEnabled = Read(
+            () => RequireChainFlag(root, path, "silence_removal_enabled"),
+            current.SilenceRemovalEnabled,
+            ref applied,
+            ref kept);
+        bool normalizeEnabled = Read(
+            () => RequireChainFlag(root, path, "normalize_enabled"),
+            current.NormalizeEnabled,
+            ref applied,
+            ref kept);
+        bool fadeInEnabled = Read(
+            () => RequireChainFlag(root, path, "fade_in_enabled"),
+            current.FadeInEnabled,
+            ref applied,
+            ref kept);
 
         return new ConfigImport(
             new AppConfig(
@@ -182,7 +212,13 @@ public static partial class ConfigStore
                 paragraphGapMs,
                 logLevel,
                 voices,
-                rememberedVoices),
+                rememberedVoices,
+                equalizerEnabled,
+                deEsserEnabled,
+                compressorEnabled,
+                silenceRemovalEnabled,
+                normalizeEnabled,
+                fadeInEnabled),
             applied,
             kept,
             ignored);
@@ -202,13 +238,19 @@ public static partial class ConfigStore
                 gpu_requests = config.PhononGpuRequests,
             },
             ["omnivoice"] = new { gpu_requests = config.OmniVoiceGpuRequests },
-            ["export"] = new
+            ["export"] = new Dictionary<string, object?>
             {
-                concurrency = config.ExportConcurrency,
-                bitrate_bps = config.ExportBitrateBps,
-                compression_level = config.ExportCompressionLevel,
-                sentence_gap_ms = config.SentenceGapMs,
-                paragraph_gap_ms = config.ParagraphGapMs,
+                ["concurrency"] = config.ExportConcurrency,
+                ["bitrate_bps"] = config.ExportBitrateBps,
+                ["compression_level"] = config.ExportCompressionLevel,
+                ["sentence_gap_ms"] = config.SentenceGapMs,
+                ["paragraph_gap_ms"] = config.ParagraphGapMs,
+                ["equalizer_enabled"] = config.EqualizerEnabled,
+                ["deesser_enabled"] = config.DeEsserEnabled,
+                ["compressor_enabled"] = config.CompressorEnabled,
+                ["silence_removal_enabled"] = config.SilenceRemovalEnabled,
+                ["normalize_enabled"] = config.NormalizeEnabled,
+                ["fade_in_enabled"] = config.FadeInEnabled,
             },
             ["log"] = new { level = LogLevelName(config.LogLevel) },
         };
@@ -257,7 +299,6 @@ public static partial class ConfigStore
 
         RequireSchemaVersion(root, path);
         string dataRoot = RequireDataRoot(root, path, appDirectory);
-
         return new AppConfig(
             dataRoot,
             RequireInteger(root, path, "edge", "concurrency", 1, 16),
@@ -272,7 +313,33 @@ public static partial class ConfigStore
             RequireInteger(root, path, "export", "paragraph_gap_ms", 0, 1000),
             RequireLogLevel(root, path),
             RequireVoices(root, path),
-            RequireRememberedVoices(root, path));
+            RequireRememberedVoices(root, path),
+            OptionalChainFlag(root, path, "equalizer_enabled"),
+            OptionalChainFlag(root, path, "deesser_enabled"),
+            OptionalChainFlag(root, path, "compressor_enabled"),
+            OptionalChainFlag(root, path, "silence_removal_enabled"),
+            OptionalChainFlag(root, path, "normalize_enabled"),
+            OptionalChainFlag(root, path, "fade_in_enabled"));
+    }
+
+    private static bool RequireChainFlag(JsonElement root, string path, string field)
+    {
+        JsonElement section = Section(root, path, "export");
+        if (!section.TryGetProperty(field, out JsonElement value))
+            throw new BootstrapFailedException($"{path}: export.{field} is missing and keeps the current value.");
+        if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new BootstrapFailedException($"{path}: export.{field} must be true or false.");
+        return value.GetBoolean();
+    }
+
+    private static bool OptionalChainFlag(JsonElement root, string path, string field)
+    {
+        JsonElement section = Section(root, path, "export");
+        if (!section.TryGetProperty(field, out JsonElement value))
+            return true;
+        if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new BootstrapFailedException($"{path}: export.{field} must be true or false.");
+        return value.GetBoolean();
     }
 
     private static JsonDocument ReadDocument(string json, string path)
