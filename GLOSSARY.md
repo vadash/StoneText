@@ -75,3 +75,15 @@ _Avoid_: Publish lane
 **Assemble marker**:
 The file beside a portable bundle that records the source version, the time the link pass finished, and the input times that decide whether the next run may skip the link pass.
 _Avoid_: Build stamp, lock file
+
+**Disposal lane**:
+The script or lane that deletes a disposable tree; an explicit never-delete reason counts as one.
+_Avoid_: Cleanup step, clear script
+
+**Test lane**:
+The script that builds the solution once and runs the test tiers; it owns the test-run tree's disposal.
+_Avoid_: Test script, test runner
+
+**Test-run tree**:
+The disposable per-case directories the test lane leaves under the scratch root.
+_Avoid_: Test output, case folders

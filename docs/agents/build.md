@@ -112,7 +112,22 @@ The pin records the archive by URL, archive root, staged path, tool and library 
 
 ## The work root
 
-`.work/cache` keeps `downloads`, `vendor`, `python/build`, `worker` (with `runtime`, `models`, and the generated `worker-manifest.json`), `.state` for the per-unit markers, and `.generation`. `.work/scratch` holds MSBuild's `obj` and `bin` plus `tmp/<entry point>`. `.work/portable` holds `.state` and the one versioned bundle. Deleting `.work` is the full rebuild.
+| Path | Writer | Cleaner |
+| --- | --- | --- |
+| `.work/cache/downloads` | Fetch Pins + Download.ps1 | none, trust-the-cache |
+| `.work/cache/vendor` | Fetch rail/Phonon/Ffmpeg units | in-place replace only |
+| `.work/cache/python` | Fetch Stage.ps1 | none, trust-the-cache |
+| `.work/cache/worker` runtime+models+manifest | Fetch Stage/Assembly.ps1 | whole-tree rebuild on refetch |
+| `.work/cache` nuget/dotnet-home/pip/hf + `.state`/`.generation` | tooling / Set-BuildReady | none, overwrite-only |
+| `.work/scratch/bin+obj` | MSBuild via Directory.Build.props | none, delete `.work` to reclaim |
+| `.work/scratch/tmp/<entry>` | Initialize-BuildEnv per entry | none, overwritten; test entry wiped at lane start |
+| `.work/scratch/tmp/tests` incl workflow-child | WorkflowChildFixture TEMP + child build | test lane wipe at start |
+| `.work/scratch/test-run` incl worker-runtime/edge-runtime/omnivoice cases | WorkPaths.NewCaseDirectory + fixtures | test lane wipe at start |
+| `.work/scratch/smoke` | smoke harness | leaf-only, none at root |
+| `.work/portable` bundle | Assemble hardlink+copy, Publish overlay | Remove-BuildChildren in Assemble |
+| retired: `scratch/release`, `checks`, `probe-golden`, `containment`, `agent` | no writer anywhere | one-off delete |
+
+Deleting `.work` is the full rebuild.
 
 ## Owned patches
 

@@ -21,6 +21,9 @@ internal static class WorkPaths
 
     internal static string TestRunRoot { get; } = Path.Combine(ScratchRoot, "test-run");
 
+    /// <summary>Stable child-build area for test-spawned MSBuild projects; reused incrementally.</summary>
+    internal static string ChildBuildRoot { get; } = Path.Combine(ScratchRoot, "tmp", "tests");
+
     internal static string NewCaseDirectory(string label)
     {
         string dir = Path.Combine(TestRunRoot, $"{label}-{Guid.NewGuid():N}");

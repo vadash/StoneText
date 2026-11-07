@@ -26,7 +26,7 @@ internal static class WorkflowChildFixture
             if (_hostPath is not null && _childDllPath is not null)
                 return (_hostPath, _childDllPath);
 
-            string root = Path.Combine(WorkPaths.TestRunRoot, "workflow-child");
+            string root = Path.Combine(WorkPaths.ChildBuildRoot, "workflow-child");
             string projectDirectory = Path.Combine(root, "child");
             string projectPath = Path.Combine(projectDirectory, "StoneText.TestChild.csproj");
             // Generated sources are rewritten only when their content changes, so unchanged
@@ -115,7 +115,7 @@ internal static class WorkflowChildFixture
     {
         get
         {
-            string temp = Path.Combine(WorkPaths.ScratchRoot, "tmp", "tests");
+            string temp = WorkPaths.ChildBuildRoot;
             string packages = Path.Combine(WorkPaths.CacheRoot, "nuget");
             string cliHome = Path.Combine(WorkPaths.CacheRoot, "dotnet-home");
             Directory.CreateDirectory(temp);
