@@ -261,16 +261,16 @@ public sealed partial class BookWorkflow
         {
             if (problemByRole.ContainsKey(role.RoleKey))
                 continue;
-            if (_providers.Description(voice.Provider) is { Available: false } provider)
+            VoiceFacts.VoiceFact voiceFacts = VoiceFacts.For(voice, catalog, _providers);
+            if (!voiceFacts.ProviderAvailable)
             {
                 problemByRole[role.RoleKey] = new CastRoleProblem(
                     role, CastProblemKind.VoiceUnavailable,
-                    provider.AvailabilityReason
+                    voiceFacts.AvailabilityReason
                         ?? $"{voice.VoiceId} cannot be used because its provider {voice.Provider} is unavailable.");
                 continue;
             }
-            VoiceCatalogRecord? record = catalog?.Records
-                .FirstOrDefault(candidate => candidate.Reference == voice);
+            VoiceCatalogRecord? record = voiceFacts.Record;
             if (record is null)
             {
                 problemByRole[role.RoleKey] = new CastRoleProblem(

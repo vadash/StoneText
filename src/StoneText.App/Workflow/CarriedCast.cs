@@ -148,11 +148,10 @@ internal static class CarriedCast
         IReadOnlySet<VoiceReference> banned,
         TtsProviderRegistry providers)
     {
-        if (providers.Description(voice.Provider) is { Available: false } description)
-            return description.AvailabilityReason ?? $"The {voice.Provider} provider cannot run.";
-
-        VoiceCatalogRecord? record = catalog?.Records
-            .FirstOrDefault(candidate => candidate.Reference == voice);
+        VoiceFacts.VoiceFact facts = VoiceFacts.For(voice, catalog, providers);
+        if (!facts.ProviderAvailable)
+            return facts.AvailabilityReason ?? $"The {voice.Provider} provider cannot run.";
+        VoiceCatalogRecord? record = facts.Record;
         if (record is null)
             return $"{voice.VoiceId} is not in the current voice catalog.";
         if (record.Multilingual)

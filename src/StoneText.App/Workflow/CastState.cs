@@ -314,10 +314,11 @@ internal static class VoiceAssignability
     {
         if (snapshot.StateOf(forRole) is null)
             return new VoiceRefusal(RoleGone(forRole), ParameterName: null);
-        if (providers.Description(voice.Provider) is { Available: false } description)
+        VoiceFacts.VoiceFact facts = VoiceFacts.For(voice, snapshot.Catalog, providers);
+        if (!facts.ProviderAvailable)
         {
             return new VoiceRefusal(
-                description.AvailabilityReason
+                facts.AvailabilityReason
                     ?? $"The voice {voice.Provider}/{voice.VoiceId} cannot be used because its provider cannot run.",
                 nameof(voice));
         }
@@ -350,10 +351,10 @@ internal static class VoiceAssignability
         TtsProviderRegistry providers)
     {
         VoiceRefusal? refusal = Refusal(forRole, voice, snapshot, providers);
-        if (snapshot.StateOf(forRole) is null || providers.Description(voice.Provider) is { Available: false })
+        VoiceFacts.VoiceFact facts = VoiceFacts.For(voice, snapshot.Catalog, providers);
+        if (snapshot.StateOf(forRole) is null || !facts.ProviderAvailable)
             return new VoiceMark(VoiceMarkKind.Unavailable, null, refusal?.Reason);
-        VoiceCatalogRecord? record = snapshot.Catalog?.Records
-            .FirstOrDefault(candidate => candidate.Reference == voice);
+        VoiceCatalogRecord? record = facts.Record;
         if (record is not { Available: true })
         {
             return new VoiceMark(
@@ -415,11 +416,12 @@ internal static class VoiceAssignability
         TtsCatalogResult? catalog,
         TtsProviderRegistry providers)
     {
-        if (assignment is null
-            || !ProviderPolicy.RequiresFallbackVoices(providers.Description(assignment.Voice.Provider)))
+        if (assignment is null)
             return null;
-        VoiceGender gender = catalog?.Records
-            .FirstOrDefault(record => record.Reference == assignment.Voice)?.Gender ?? VoiceGender.Unknown;
+        VoiceFacts.VoiceFact facts = VoiceFacts.For(assignment.Voice, catalog, providers);
+        if (!facts.RequiresFallbackVoices)
+            return null;
+        VoiceGender gender = facts.Record?.Gender ?? VoiceGender.Unknown;
         return gender == VoiceGender.Male ? CastRoleKind.FallbackMale : CastRoleKind.FallbackFemale;
     }
 
@@ -440,9 +442,9 @@ internal static class VoiceAssignability
         TtsProviderRegistry providers)
     {
         VoiceGender gender = kind == CastRoleKind.FallbackFemale ? VoiceGender.Female : VoiceGender.Male;
-        if (catalog?.Records.FirstOrDefault(record => record.Reference == voice) is not { } record)
+        VoiceFacts.VoiceFact facts = VoiceFacts.For(voice, catalog, providers);
+        if (facts.Record is not { } record)
             return false;
-        return record.Gender == gender
-            && ProviderPolicy.MayServeAsFallback(providers.Description(voice.Provider));
+        return record.Gender == gender && facts.MayServeAsFallback;
     }
 }
