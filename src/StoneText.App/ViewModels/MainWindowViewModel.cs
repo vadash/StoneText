@@ -23,7 +23,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private readonly BookWorkflow _workflow;
     private readonly Action<Action> _marshal;
     private readonly Action<bool>? _applyTheme;
-    private readonly ConfigDocument _document;
     private bool _importing;
     private BookState.RunScope? _analysisRun;
 
@@ -52,7 +51,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Func<IReadOnlyList<Stt.SttProtocol.SttWord>, IReadOnlyList<Voice.ReferenceClip>>? slice = null,
         Func<VoiceSaveArguments, CancellationToken, Task<Voice.VoicePackageSaveResult>>? save = null)
     {
-        _document = document;
         _workflow = workflow;
         _providers = providers;
         _marshal = marshal;
@@ -61,27 +59,22 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         IsDarkTheme = isDarkTheme;
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
         Casting = new CastingViewModel(workflow, providers, marshal, player, document);
+        _voiceLifecycle = new StoneText.App.Voice.VoiceLifecycle(
+            workflow.DataRoot,
+            document,
+            message => NoteFailure(AppScreen.Voice, message));
         Voice = new VoiceViewModel(
-            transcribe ?? ((path, cancellation) => RunVoiceTranscription(
-                sttLaunch ?? throw new InvalidOperationException(
-                    "Voice transcription needs its launch facts from the composition root."),
-                path,
-                cancellation)),
+            transcribe ?? StoneText.App.Voice.VoiceLifecycle.TranscriberFor(sttLaunch),
             slice ?? StoneText.App.Voice.ClipSlicer.Slice,
             player,
-            save ?? ((arguments, cancellation) => RunVoiceSave(
-                sttLaunch ?? throw new InvalidOperationException(
-                    "Voice save needs its launch facts from the composition root."),
-                workflow.DataRoot,
-                arguments,
-                cancellation)));
-        Voice.SaveCompleted += SeedSavedVoiceNote;
+            save ?? StoneText.App.Voice.VoiceLifecycle.SaverFor(sttLaunch, workflow.DataRoot));
+        Voice.SaveCompleted += _voiceLifecycle.SeedSavedVoiceNote;
         Voice.FailureRecorded += message => NoteFailure(AppScreen.Voice, message);
         Casting.FailureRecorded += message => NoteFailure(AppScreen.Casting, message);
         Settings.FailureRecorded += message => NoteFailure(AppScreen.Settings, message);
         Casting.PropertyChanged += OnCastingPropertyChanged;
         VoiceAudioCommand = new RelayCommand(() => RequestVoiceAudio(), () => PickVoiceAudioPath is not null);
-        VoiceExportCommand = new RelayCommand(() => ExportVoice(), () => _lastSavedVoicePackage is not null && PickVoiceExportPath is not null);
+        VoiceExportCommand = new RelayCommand(() => ExportVoice(), () => _voiceLifecycle.LastSavedVoicePackage is not null && PickVoiceExportPath is not null);
         VoiceImportCommand = new RelayCommand(() => ImportVoice(), () => PickVoiceImportPath is not null);
         ShowBookCommand = new RelayCommand(() => ShowScreen(AppScreen.Book));
         ShowReviewCommand = new RelayCommand(() => ShowScreen(AppScreen.Review));

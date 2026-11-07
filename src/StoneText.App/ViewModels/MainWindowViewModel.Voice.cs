@@ -1,5 +1,4 @@
 using System.Windows.Input;
-using StoneText.App.Bootstrap;
 
 namespace StoneText.App.ViewModels;
 
@@ -9,18 +8,19 @@ namespace StoneText.App.ViewModels;
 /// export/import pair the view injects its voice file pickers into. Accepting one allow-listed
 /// file holds its path and starts its transcription; the review rows publish when it lands.
 /// Export moves the most recently saved package as one .stonevoice file; import restores one back
-/// under the custom voice area as a working voice.
+/// under the custom voice area as a working voice. The lifecycle steps themselves live in the
+/// voice lifecycle module; this slice keeps only the gate, the pickers, and the commands.
 /// </summary>
 internal sealed partial class MainWindowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
     private Task _voiceTranscription = Task.CompletedTask;
 
     /// <summary>
-    /// The most recently saved voice package folder in this session, or null before the first
-    /// save lands. Export moves this package rather than the name box slug, so the file always
-    /// matches a package the save wrote.
+    /// The voice lifecycle the drop gate, pickers, and commands delegate to: it computes the
+    /// custom voice area, runs the production transcription and save, moves voice files through
+    /// the exchange, and tracks the most recently saved package with its note seed.
     /// </summary>
-    private string? _lastSavedVoicePackage;
+    private readonly Voice.VoiceLifecycle _voiceLifecycle;
 
     /// <summary>Set by the view; returns the picked chapter audio path or null when cancelled.</summary>
     public Func<string?>? PickVoiceAudioPath { get; set; }
@@ -89,11 +89,11 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             return;
         if (pick() is not { } path)
             return;
-        if (_lastSavedVoicePackage is not { } package)
+        if (_voiceLifecycle.LastSavedVoicePackage is not { } package)
             return;
         try
         {
-            StoneText.App.Voice.VoiceFileExchange.Export(package, path);
+            StoneText.App.Voice.VoiceLifecycle.ExportPackage(package, path);
         }
         catch (Voice.VoicePackageSaveException failure)
         {
@@ -125,7 +125,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         string restored;
         try
         {
-            restored = StoneText.App.Voice.VoiceFileExchange.Import(path, VoiceAreaRoot);
+            restored = _voiceLifecycle.ImportPackage(path);
         }
         catch (Voice.VoicePackageSaveException failure)
         {
@@ -138,90 +138,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             return;
         }
         string id = Path.GetFileName(restored.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        var record = StoneText.App.Voice.CustomVoiceCatalog.Read(VoiceAreaRoot, OmniVoice.OmniVoiceProvider.ProviderId).Records.FirstOrDefault(candidate => candidate.Reference.VoiceId == id);
-        SeedSavedVoiceNote(new StoneText.App.Voice.VoicePackageSaveResult(restored, Path.Combine(restored, "voice.json"), []), record?.Description ?? "");
+        var record = _voiceLifecycle.FindImportedRecord(id);
+        _voiceLifecycle.SeedSavedVoiceNote(new Voice.VoicePackageSaveResult(restored, Path.Combine(restored, "voice.json"), []), record?.Description ?? "");
         Voice.ReportStage($"Imported {record?.DisplayName ?? id} from {path}.");
     }
-
-    /// <summary>The OmniVoice custom voice area the save writes and the import restores under.</summary>
-    private string VoiceAreaRoot => Path.Combine(Path.GetFullPath(_workflow.DataRoot), "voices", OmniVoice.OmniVoiceProvider.ProviderId);
 
     private void StartVoiceTranscription(string path)
     {
         _voiceTranscription = Voice.AcceptForReviewAsync(path);
     }
-
-    /// <summary>
-    /// The production transcription: one STT worker run inside its own kill-on-close job under
-    /// the shared worker deadlines, reporting its words. The launch facts arrive from the
-    /// composition root through the constructor. Cancellation abandons the run; every
-    /// failure carries the worker's own message so the Voice line names the cause.
-    /// </summary>
-    private static async Task<IReadOnlyList<Stt.SttProtocol.SttWord>> RunVoiceTranscription(
-        VoiceSttLaunch launch, string path, CancellationToken cancellation)
-    {
-        using var job = ProcessControl.JobObject.CreateKillOnClose();
-        var client = new Stt.SttWorkerClient(job);
-        string correlationId = Guid.NewGuid().ToString("D");
-        var options = new Stt.SttWorkerRunOptions
-        {
-            PythonExecutable = launch.PythonExecutable,
-            WorkerScript = launch.WorkerScript,
-            WorkingDirectory = launch.WorkingDirectory,
-            RequestLine = Stt.SttProtocol.TranscribeRequest(correlationId, path),
-            CorrelationId = correlationId,
-            HandshakeTimeout = WorkerClient.WorkerClientRun.DefaultHandshakeTimeout,
-            TotalTimeout = WorkerClient.WorkerClientRun.DefaultTotalTimeout,
-            ExitTimeout = WorkerClient.WorkerClientRun.DefaultExitTimeout,
-            CancelGracePeriod = WorkerClient.WorkerClientRun.DefaultCancelGracePeriod,
-        };
-        Stt.SttWorkerOutcome outcome = await Task.Run(
-            () => client.Run(options, cancellation), cancellation).ConfigureAwait(false);
-        return outcome.Words;
-    }
-    /// <summary>
-    /// The production save: one voice package under the OmniVoice provider's custom voice area,
-    /// through the bundled FFmpeg pair resolved at save time, so a missing binary is a save-time
-    /// in-window line and never a startup failure. The pool serves the native OmniVoice shape.
-    /// </summary>
-    private static Task<Voice.VoicePackageSaveResult> RunVoiceSave(
-        VoiceSttLaunch launch, string dataRoot, VoiceSaveArguments arguments, CancellationToken cancellation)
-    {
-        Audio.FfmpegTools tools = Audio.FfmpegTools.Resolve(launch.AppRoot);
-        string areaRoot = Path.Combine(Path.GetFullPath(dataRoot), "voices", OmniVoice.OmniVoiceProvider.ProviderId);
-        var request = new Voice.VoicePackageRequest(
-            arguments.SourcePath,
-            arguments.KeptClips,
-            arguments.Name,
-            arguments.Gender,
-            arguments.Accent,
-            arguments.Note,
-            OmniVoice.OmniVoiceProvider.ProviderId,
-            areaRoot);
-        return Task.Run(
-            () => new Voice.BundledVoicePackageWriter(tools).Save(request, cancellation), cancellation);
-    }
-    /// <summary>
-    /// Records the packaged note in the configuration under the saved package slug, so the
-    /// picker row the merged catalog offers shows the note. A cleared note removes it, which
-    /// matches the picker's note semantics of showing none.
-    /// </summary>
-    private void SeedSavedVoiceNote(Voice.VoicePackageSaveResult result, string note)
-    {
-        string slug = Path.GetFileName(result.PackageDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        if (slug.Length == 0)
-            return;
-        // Export moves the most recent package, so every save refreshes it here on the
-        // composition-root context, the same place the note seed runs.
-        _lastSavedVoicePackage = result.PackageDirectory;
-        try
-        {
-            _document.SetNote(new Speech.VoiceReference(OmniVoice.OmniVoiceProvider.ProviderId, slug), note);
-        }
-        catch (BootstrapFailedException failure)
-        {
-            NoteFailure(AppScreen.Voice, failure.Message);
-        }
-    }
-
 }

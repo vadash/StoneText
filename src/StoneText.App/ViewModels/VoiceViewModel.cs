@@ -57,6 +57,13 @@ internal sealed class VoiceViewModel : System.ComponentModel.INotifyPropertyChan
     private string _voiceNote = "";
     private int _generation;
 
+    /// <summary>
+    /// Builds the screen: <paramref name="transcribe"/> runs the transcription,
+    /// <paramref name="slice"/> cuts words into review clips, <paramref name="player"/> plays row
+    /// spans, and <paramref name="save"/> writes the kept rows as one package, or null when the
+    /// screen has no save. The composition root passes the voice lifecycle delegates in
+    /// production, so tests script words through these same parameters.
+    /// </summary>
     public VoiceViewModel(
         Func<string, CancellationToken, Task<IReadOnlyList<SttProtocol.SttWord>>> transcribe,
         Func<IReadOnlyList<SttProtocol.SttWord>, IReadOnlyList<ReferenceClip>> slice,
