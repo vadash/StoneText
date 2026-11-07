@@ -2,17 +2,8 @@
 
 One entry per failure, and one per fact no test states: the question names the symptom, the answer names the guard. Narrative belongs in the commit that fixed it; the guard is the truth, and nothing here is an instruction to change code. Read an entry only when its guard is what you are about to touch.
 
-**Q.** Why did a conversion fail with "nothing to synthesize: the text is empty" at one chunk?
-**A.** BookNLP can emit a quotation record whose span is only the quotation marks, and the planner accepted it as dialogue, so ptts normalized that chunk to empty and exited. `SynthesisChunkPlanner.IsSpeakable` now keeps every segment and split piece with no letter or digit out of the frozen stream, and `ConversionRecovery.TryLoad` drops such chunks from a checkpoint written before that rule so the unfinished conversion resumes; `ChunkPlannerTests` and `ConversionResumeTests.UnspeakableChunk` hold both.
-
 **Q.** Why did Voice transcription reject an `.m4a` chapter with "file does not start with RIFF id"?
 **A.** The STT worker's duration pre-check used Python's `wave` module, which opens RIFF/WAV only, even though `faster-whisper` decodes every container through PyAV. `workers/stt/worker.py` now reads duration through `av.open`, so WAV, MP3, and M4A/AAC pass the pre-check; `build/bundle/WorkerRuntimes.ps1` stages `workers/stt/fixture.m4a` beside the WAV fixture.
-
-**Q.** Why did every custom-voice save fail with "The golden clip loudness scan returned no usable measurement"?
-**A.** `loudnorm` writes its JSON summary at INFO and the scan ran at `-v error`, so stderr was empty and the writer parsed nothing. The scan now runs at INFO, locates the object by its `input_i` key, clamps golden targets into `loudnorm`'s ranges (I -70..-5, TP -9..0, LRA 1..50), and falls back to encoding without `loudnorm` while logging the scan failure at Error. `tests/StoneText.App.Tests/Voice/VoicePackageWriterRealAudioTests.cs` proves the real FFmpeg path; `VoicePackageWriterTests` holds the extraction, clamp, and fallback rules.
-
-**Q.** Why did Voice review clips begin mid-sentence?
-**A.** An overlong span without a sentence end cleared the pending span and restarted at the very next word, which could sit inside a sentence, so the review row opened mid-sentence. `ClipSlicer` now skips to the next sentence end after a drop, cuts only on terminal punctuation (closing quotes and brackets allowed), and no longer treats `;` or `:` as a cut point; `tests/StoneText.App.Tests/Voice/ClipSlicerTests.cs` holds it.
 
 **Q.** Why did every spaCy model load break?
 **A.** preshed 3.0.14 broke it: `build/pip-booknlp-constraints.txt` pins it out, and that pin is the guard.
