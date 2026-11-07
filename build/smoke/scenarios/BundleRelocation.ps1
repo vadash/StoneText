@@ -229,7 +229,7 @@ New-SmokeScenario -Name 'BundleRelocation' -TimeoutSeconds 600 `
                 }
                 network            = [ordered]@{
                     exercised = $false
-                    mechanism = 'kernel-enforced AppContainer block NOT exercised this run: it needs elevated ancestor traverse grants and no scenario attempts it (docs/history.md, Prerequisite: the AppContainer network block)'
+                    mechanism = 'kernel-enforced AppContainer block NOT exercised this run: no scenario attempts the elevated-grant network denial (docs/agents/smoke.md, Honesty fields)'
                     thisRun   = 'sys.addaudithook counted socket.connect/socket.getaddrinfo/urllib.Request/http.client.connect across the real import stack (recorded, not blocked); the probe ran with HF_HUB_OFFLINE=1/TRANSFORMERS_OFFLINE=1, and the worker sets the same offline flags plus HF_DATASETS_OFFLINE=1 before any transformers import; the application folder is byte-for-byte unchanged, so no first-run download landed'
                 }
             }

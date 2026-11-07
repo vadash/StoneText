@@ -488,8 +488,8 @@ function Invoke-ConversionRecoveryWorkerFlow {
             workTrees = @(Get-ChildItem -LiteralPath $workParent -Directory -ErrorAction SilentlyContinue | ForEach-Object { [string]$_.Name }) 
         })
 
-    # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/history.md), so post
-    # WM_CLOSE and prove the window gone; the parent's exit code is the proof.
+    # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/agents/smoke.md,
+    # Isolation), so post WM_CLOSE and prove the window gone; the parent's exit code is the proof.
     Close-AppWindow $window
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
 }

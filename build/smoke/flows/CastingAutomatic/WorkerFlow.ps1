@@ -12,8 +12,8 @@ function Invoke-CastingAutomaticWorkerFlow {
     $driver = $worker.Driver
     $steps = $worker.Steps
     # Sibling of CastingManual over the same hoisted helpers and fixture catalog. The ghost
-    # desktop's frames are blank by design (docs/history.md), so the UIA reads below are this
-    # scenario's evidence of record and the flow takes no screenshots.
+    # desktop's frames are blank by design (docs/agents/smoke.md, Isolation), so the UIA reads
+    # below are this scenario's evidence of record and the flow takes no screenshots.
 
     $booknlpMarker = 'workers\booknlp\worker.py'
 
@@ -401,9 +401,9 @@ function Invoke-CastingAutomaticWorkerFlow {
     $workersGone = [bool](Wait-WorkerPythonGone -Seconds 90 -Marker $booknlpMarker)
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'workers-gone'; marker = $booknlpMarker; workerGone = $workersGone })
 
-    # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/history.md), so the
-    # shared helper posts WM_CLOSE and proves the window gone; the parent's exit code is the
-    # process proof.
+    # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/agents/smoke.md,
+    # Isolation), so the shared helper posts WM_CLOSE and proves the window gone; the parent's
+    # exit code is the process proof.
     Close-AppWindow $window
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
 }

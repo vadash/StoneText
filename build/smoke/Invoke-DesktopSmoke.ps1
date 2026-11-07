@@ -65,11 +65,10 @@
     non-empty audio, the observed speech and export children's real scheduling class while the
     host stayed out of it, and the network state.
     The worker runs the production offline path (HF_HUB_OFFLINE=1 et al.). Kernel-enforced
-    network denial is not provable on this repo layout without elevated traverse grants, so no
-    scenario attempts it; the unmet prerequisite is recorded in docs/history.md, "Prerequisite:
-    the AppContainer network block", and the analysis scenarios record the block as unexercised.
-    App launches run with DOTNET_ROOT poisoned and DOTNET_MULTILEVEL_LOOKUP=0, proving the
-    self-contained bundle starts from its bundled runtime only.
+    network denial needs elevated ancestor traverse grants on this layout, so no scenario
+    attempts it (docs/agents/smoke.md, Honesty fields); the analysis scenarios record the
+    block as unexercised. App launches run with DOTNET_ROOT poisoned and
+    DOTNET_MULTILEVEL_LOOKUP=0, proving the self-contained bundle starts from its bundled runtime only.
 
     Registry audit: neither this script nor the application reads or writes the registry. The
     Windows shell itself maintains its per-user Open/Save dialog MRU (Explorer ComDlg32 keys

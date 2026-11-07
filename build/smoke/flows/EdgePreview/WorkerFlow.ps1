@@ -431,8 +431,8 @@ print(json.dumps({"sourceRevision": "edge-tts %s" % importlib.metadata.version("
             castReset         = (@($rolesAfterReplace | ForEach-Object { (Get-RoleRowState $mainHwnd $_).assignment } | Where-Object { $_ -ne 'not chosen' }).Count -eq 0)
         })
 
-    # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/history.md), so the
-    # helper posts WM_CLOSE; the parent's exit code is the process proof.
+    # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/agents/smoke.md,
+    # Isolation), so the helper posts WM_CLOSE; the parent's exit code is the process proof.
     Close-AppWindow $window
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
     # The one-shot edge worker: after the window closed its pass is cancelled, so this is the

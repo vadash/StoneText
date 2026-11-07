@@ -32,9 +32,8 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
 
     # Kernel-enforced network denial needs traverse grants for the container SID along
     # the repo's whole ancestor chain, which needs an elevated console on this layout
-    # (docs/history.md, "Prerequisite: the AppContainer network block"). No scenario
-    # attempts it; this one exercises the production offline path and records the
-    # unexercised block honestly.
+    # (docs/agents/smoke.md, Honesty fields). No scenario attempts it; this one exercises
+    # the production offline path and records the unexercised block honestly.
     $app = $smoke.StartApp(@{
             AppDir = $appDir; DataRoot = $dataRoot; Tag = 'analysis-run'
             WorkingDirectory = (Join-Path $smoke.SmokeRoot 'book-launch')
@@ -89,7 +88,7 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
                 cwd                       = (Join-Path $smoke.SmokeRoot 'book-launch')
                 network                   = [ordered]@{
                     exercised  = $false
-                    mechanism  = 'kernel-enforced AppContainer block NOT exercised this run: it needs elevated ancestor traverse grants and no scenario attempts it (docs/history.md, Prerequisite: the AppContainer network block)'
+                    mechanism  = 'kernel-enforced AppContainer block NOT exercised this run: no scenario attempts the elevated-grant network denial (docs/agents/smoke.md, Honesty fields)'
                     offlineEnv = 'worker sets HF_HUB_OFFLINE=1, TRANSFORMERS_OFFLINE=1, HF_DATASETS_OFFLINE=1 before any transformers import (env-only, not a kernel block)'
                 }
                 worker                    = $job

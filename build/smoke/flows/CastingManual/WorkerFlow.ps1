@@ -21,7 +21,7 @@ function Invoke-CastingManualWorkerFlow {
 
     # No screenshots: PrintWindow hands this process's device context to the window's process,
     # which cannot be drawn into, and the ghost desktop's frames are blank by design anyway
-    # (docs/history.md), so the UIA reads below are this scenario's evidence of record.
+    # (docs/agents/smoke.md, Isolation), so the UIA reads below are this scenario's evidence of record.
     $window = Get-MainWindow
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
 
@@ -429,8 +429,8 @@ function Invoke-CastingManualWorkerFlow {
     Invoke-CastingReplaceProof -Window $window -MainHwnd $mainHwnd -Steps $steps `
         -ReplacementPath $replacementPath -NonCharacterRoleIds $nonCharacterRoleIds
 
-    # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/history.md),
-    # so post WM_CLOSE and prove the window gone; the parent's exit code is the proof.
+    # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/agents/smoke.md,
+    # Isolation), so post WM_CLOSE and prove the window gone; the parent's exit code is the proof.
     Close-AppWindow $window
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
 }

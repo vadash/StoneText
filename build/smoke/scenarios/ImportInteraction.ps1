@@ -188,8 +188,8 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 90 -WorkerFields @('
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'toggle-states-verified'; toggledOff = @($worker.Job.ToggleRows) })
     Save-UiaScreenshot -Driver $worker.Driver -Element $window -Name 'edge-rows-toggled'
 
-    # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/history.md),
-    # so post WM_CLOSE and prove the window gone; the parent's exit code is the proof.
+    # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/agents/smoke.md,
+    # Isolation), so post WM_CLOSE and prove the window gone; the parent's exit code is the proof.
     Close-AppWindow $window
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'window-closed' })
 } `

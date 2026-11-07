@@ -5,9 +5,9 @@
 #>
 
 # UIA WindowPattern.Close() is lossy on a ghost desktop: it reports success while the window
-# stays open and the process stays alive (docs/history.md, "UIA WindowPattern.Close() is
-# lossy on a ghost win32 desktop"). Close requests therefore post WM_CLOSE directly; the
-# parent's app-exit and exit-code evidence remains the process proof, not these helpers.
+# stays open and the process stays alive (docs/agents/smoke.md, Isolation). Close requests
+# therefore post WM_CLOSE directly; the parent's app-exit and exit-code evidence remains
+# the process proof, not these helpers.
 function Request-AppClose {
     param([System.Windows.Automation.AutomationElement]$Window)
     [void][StoneTextSmoke.DialogNative]::PostMessageW([IntPtr]$Window.Current.NativeWindowHandle, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)

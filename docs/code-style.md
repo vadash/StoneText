@@ -1,6 +1,6 @@
 # Code style
 
-These are conventions, not gates: no build script formats, lints, or rejects a file. Three come from a failure that cost real debugging time ([history.md](history.md)).
+These are conventions, not gates: no build script formats, lints, or rejects a file. Three come from a failure that cost real debugging time (a phantom `WHITESPACE` error and CRLF masking it, proven by the rules below).
 
 - **No `//` comment inside a multi-line expression-bodied member, argument list, or collection/tuple literal.** `dotnet format --verify-no-changes` reports a phantom `error WHITESPACE` for it ([dotnet/format#1566](https://github.com/dotnet/format/issues/1566)) that no re-indent can fix; put the rationale above the statement or in the XML doc comment.
 - **LF line endings everywhere, on every platform.** `.gitattributes` pins `text=auto eol=lf`, `.editorconfig` sets `end_of_line = lf`, and the repo config sets `core.autocrlf=false` / `core.eol=lf`. Never convert a file to CRLF to make a check pass: CRLF masks the phantom error above, so a green local format run on a CRLF checkout proves nothing.
