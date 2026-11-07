@@ -227,6 +227,64 @@ public sealed class ChunkPlannerTests
         Assert.Contains("overlap", failure.Reason, StringComparison.OrdinalIgnoreCase);
     }
 
+    [Fact]
+    public void A_source_paragraph_break_between_chunks_outranks_the_sentence_end()
+    {
+        IReadOnlyList<SynthesisChunk> chunks = PlanWithBreaks("One.Two.", [4], limit: 4);
+
+        Assert.Equal(2, chunks.Count);
+        Assert.Equal("One.", chunks[0].Text);
+        Assert.Equal("Two.", chunks[1].Text);
+        Assert.Equal(SeamClass.Paragraph, chunks[0].Seam);
+        Assert.Equal(SeamClass.None, chunks[1].Seam);
+    }
+
+    [Fact]
+    public void A_sentence_end_without_a_paragraph_break_is_a_sentence_seam()
+    {
+        IReadOnlyList<SynthesisChunk> chunks = PlanWithBreaks("One. Two.", [], limit: 6);
+
+        Assert.Equal("One.", chunks[0].Text);
+        Assert.Equal(SeamClass.Sentence, chunks[0].Seam);
+    }
+
+    [Fact]
+    public void A_sentence_end_inside_closing_quotes_is_a_sentence_seam()
+    {
+        IReadOnlyList<SynthesisChunk> chunks = PlanWithBreaks("He said \"Stop!\" Next.", [], limit: 16);
+
+        Assert.Equal("He said \"Stop!\" ", chunks[0].Text);
+        Assert.Equal(SeamClass.Sentence, chunks[0].Seam);
+    }
+
+    [Fact]
+    public void A_comma_or_space_split_is_no_seam()
+    {
+        IReadOnlyList<SynthesisChunk> comma = PlanWithBreaks("One, Two, Three.", [], limit: 6);
+        IReadOnlyList<SynthesisChunk> space = PlanWithBreaks("One Two Three", [], limit: 4);
+
+        Assert.Equal("One,", comma[0].Text);
+        Assert.Equal(SeamClass.None, comma[0].Seam);
+        Assert.Equal("One ", space[0].Text);
+        Assert.Equal(SeamClass.None, space[0].Seam);
+    }
+
+    [Fact]
+    public void The_last_chunk_of_a_chapter_has_no_seam()
+    {
+        IReadOnlyList<SynthesisChunk> chunks = PlanWithBreaks("One.", [3]);
+
+        SynthesisChunk chunk = Assert.Single(chunks);
+        Assert.Equal(SeamClass.None, chunk.Seam);
+    }
+
+    private static IReadOnlyList<SynthesisChunk> PlanWithBreaks(
+        string chapterText, int[] paragraphBreaks, int limit = Limit) =>
+        SynthesisChunkPlanner.Plan(
+            [new Chapter(0, "h", chapterText, paragraphBreaks: paragraphBreaks)],
+            Analysis("[]"),
+            limit);
+
     private static string Hash(string text) =>
         Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
 }

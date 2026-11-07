@@ -119,7 +119,13 @@ internal sealed record ConversionSnapshot(
                 .ToArray(),
             chunks
                 .Select(chunk => new SnapshotChunk(
-                    chunk.Index, chunk.ChunkId, chunk.SpineIndex, chunk.Role, chunk.Text, chunk.TextSha256))
+                    chunk.Index,
+                    chunk.ChunkId,
+                    chunk.SpineIndex,
+                    chunk.Role,
+                    chunk.Text,
+                    chunk.TextSha256,
+                    chunk.Seam))
                 .ToArray(),
             analysis.Characters
                 .Select(character => new SnapshotCharacter(
@@ -165,7 +171,14 @@ internal sealed record SnapshotRevisions(
 
 internal sealed record SnapshotChapter(int SpineIndex, string SourceHref, string? Title, bool Included);
 
-internal sealed record SnapshotChunk(int Index, string ChunkId, int ChapterSpineIndex, string Role, string Text, string TextSha256);
+internal sealed record SnapshotChunk(
+    int Index,
+    string ChunkId,
+    int ChapterSpineIndex,
+    string Role,
+    string Text,
+    string TextSha256,
+    SeamClass Seam = SeamClass.None);
 
 internal sealed record SnapshotCharacter(
     string CharacterId,

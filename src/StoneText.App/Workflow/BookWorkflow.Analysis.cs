@@ -184,7 +184,13 @@ public sealed partial class BookWorkflow
     private static SynthesisChunk[] SnapshotChunks(ConversionSnapshot snapshot) =>
         snapshot.Chunks
             .Select(chunk => new SynthesisChunk(
-                chunk.Index, chunk.ChunkId, chunk.ChapterSpineIndex, chunk.Role, chunk.Text, chunk.TextSha256))
+                chunk.Index,
+                chunk.ChunkId,
+                chunk.ChapterSpineIndex,
+                chunk.Role,
+                chunk.Text,
+                chunk.TextSha256,
+                chunk.Seam))
             .ToArray();
 
     public ImportResult Import(string epubPath)

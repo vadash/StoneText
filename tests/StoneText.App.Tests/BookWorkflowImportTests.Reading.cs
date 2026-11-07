@@ -98,6 +98,31 @@ public sealed partial class BookWorkflowImportTests
     }
 
     [Fact]
+    public void Import_records_paragraph_breaks_between_blocks_and_after_line_break_runs()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("paragraph-breaks");
+        string dataRoot = CreateDataRoot(caseDirectory);
+        const string rawDocument =
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <html xmlns="http://www.w3.org/1999/xhtml"><head><title>T</title></head><body><p>Alpha.</p><p>Beta.</p><div>Gamma.</div>Delta.<br/>Epsilon.<br/><br/>Zeta.</body></html>
+            """;
+        string epub = EpubBuilder.Book()
+            .AddRawDocument("Text/breaks.xhtml", rawDocument)
+            .SetSpineOrder("Text/breaks.xhtml")
+            .Build(caseDirectory, "breaks.epub");
+
+        ImportResult result = BookWorkflowFixture.Open(dataRoot).Import(epub);
+
+        Chapter chapter = Assert.Single(result.Chapters);
+        // Text stays exact: breaks are offsets beside it, never invented separators.
+        Assert.Equal("Alpha.Beta.Gamma.Delta.Epsilon.Zeta.", chapter.Text);
+        // A break after each contributing block and after the two-line-break run; the single br
+        // between Delta. and Epsilon. is a line break, not a paragraph.
+        Assert.Equal([6, 11, 17, 31], chapter.ParagraphBreaks.ToArray());
+    }
+
+    [Fact]
     public void Empty_chapter_body_stays_an_included_chapter_with_empty_text()
     {
         // An empty body is a real spine document, not a reason to renumber or drop rows: the

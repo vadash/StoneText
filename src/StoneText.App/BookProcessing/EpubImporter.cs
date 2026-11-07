@@ -154,7 +154,8 @@ public static class EpubImporter
         {
             (string href, string path) = spineDocuments[index];
             XDocument document = LoadXml(path, $"EPUB spine document is malformed: {href}");
-            chapters.Add(new Chapter(index, href, ExtractText(document), ExtractTitle(document)));
+            (string text, IReadOnlyList<int> paragraphBreaks) = ExtractContent(document);
+            chapters.Add(new Chapter(index, href, text, ExtractTitle(document), paragraphBreaks));
         }
         return chapters;
     }
@@ -214,18 +215,25 @@ public static class EpubImporter
     /// are document metadata or code, never speech, and are excluded; body content — including
     /// headings and footnotes — is kept. Text nodes are concatenated exactly as they appear in
     /// document order: no normalization, no invented separators, no removal.
+    /// Paragraph breaks are recorded beside the text, never inside it: after a block-level element
+    /// that contributed text, and after a run of two or more line breaks separated only by
+    /// whitespace. A pending break lands where the next content starts, so it falls in the gap a
+    /// chunk boundary would occupy. A single line break is a line break, not a paragraph.
     /// </summary>
-    private static string ExtractText(XDocument document)
+    private static (string Text, IReadOnlyList<int> ParagraphBreaks) ExtractContent(XDocument document)
     {
         XElement? body = document.Root?
             .Elements()
             .FirstOrDefault(element => element.Name.LocalName == "body");
         XElement? scope = body ?? document.Root;
         if (scope is null)
-            return string.Empty;
+            return (string.Empty, []);
         var text = new StringBuilder();
-        AppendText(scope, text);
-        return text.ToString();
+        var breaks = new List<int>();
+        bool pendingBreak = false;
+        AppendText(scope, text, breaks, ref pendingBreak);
+        FlushBreak(text, breaks, ref pendingBreak);
+        return (text.ToString(), breaks);
     }
 
     /// <summary>
@@ -244,22 +252,72 @@ public static class EpubImporter
         return string.IsNullOrEmpty(title) ? null : title;
     }
 
-    private static void AppendText(XElement element, StringBuilder text)
+    private static void AppendText(XElement element, StringBuilder text, List<int> breaks, ref bool pendingBreak)
     {
+        int lineBreakRun = 0;
         foreach (XNode node in element.Nodes())
         {
             if (node is XElement child)
             {
-                if (child.Name.LocalName is "script" or "style")
+                string name = child.Name.LocalName;
+                if (name is "script" or "style")
                     continue;
-                AppendText(child, text);
+                if (name == "br")
+                {
+                    lineBreakRun++;
+                    if (lineBreakRun >= 2)
+                        pendingBreak = true;
+                    continue;
+                }
+                lineBreakRun = 0;
+                FlushBreak(text, breaks, ref pendingBreak);
+                int before = text.Length;
+                bool childPending = false;
+                AppendText(child, text, breaks, ref childPending);
+                if ((IsBlockLevel(name) && text.Length > before) || childPending)
+                    pendingBreak = true;
             }
             else if (node is XText value)
             {
-                text.Append(value.Value);
+                if (string.IsNullOrWhiteSpace(value.Value))
+                {
+                    text.Append(value.Value);
+                    continue;
+                }
+                lineBreakRun = 0;
+                AppendContent(value.Value, text, breaks, ref pendingBreak);
             }
         }
     }
+
+    private static void AppendContent(string value, StringBuilder text, List<int> breaks, ref bool pendingBreak)
+    {
+        if (!pendingBreak)
+        {
+            text.Append(value);
+            return;
+        }
+        int contentStart = 0;
+        while (contentStart < value.Length && char.IsWhiteSpace(value[contentStart]))
+            contentStart++;
+        text.Append(value, 0, contentStart);
+        FlushBreak(text, breaks, ref pendingBreak);
+        text.Append(value, contentStart, value.Length - contentStart);
+    }
+
+    private static void FlushBreak(StringBuilder text, List<int> breaks, ref bool pendingBreak)
+    {
+        if (!pendingBreak)
+            return;
+        pendingBreak = false;
+        if (text.Length == 0 || (breaks.Count > 0 && breaks[^1] == text.Length))
+            return;
+        breaks.Add(text.Length);
+    }
+
+    private static bool IsBlockLevel(string localName) =>
+        localName is "p" or "div" or "section" or "article" or "blockquote" or "pre"
+            or "h1" or "h2" or "h3" or "h4" or "h5" or "h6" or "li" or "dt" or "dd" or "hr";
 
     private static XDocument LoadXml(string path, string failureMessage)
     {

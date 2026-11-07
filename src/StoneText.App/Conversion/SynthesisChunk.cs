@@ -7,9 +7,29 @@ using StoneText.App.Workflow;
 
 namespace StoneText.App.Conversion;
 
-/// <summary>One planned speech unit: the exact text the provider receives, its role, and the
-/// chapter it came from. Index and id are the book-wide streaming order.</summary>
-internal sealed record SynthesisChunk(int Index, string ChunkId, int SpineIndex, string Role, string Text, string TextSha256);
+/// <summary>
+/// What the source says about the boundary after a chunk: a paragraph break, a sentence end, or
+/// nothing a listener would notice. The last chunk of a chapter is always <see cref="None"/>,
+/// because the chapter boundary ends the stream.
+/// </summary>
+internal enum SeamClass
+{
+    None,
+    Sentence,
+    Paragraph,
+}
+
+/// <summary>One planned speech unit: the exact text the provider receives, its role, the chapter
+/// it came from, and the seam class of the boundary after it. Index and id are the book-wide
+/// streaming order.</summary>
+internal sealed record SynthesisChunk(
+    int Index,
+    string ChunkId,
+    int SpineIndex,
+    string Role,
+    string Text,
+    string TextSha256,
+    SeamClass Seam = SeamClass.None);
 
 /// <summary>
 /// Plans the lossless speech chunk stream of a conversion: included chapters in spine order,
@@ -31,22 +51,61 @@ internal static class SynthesisChunkPlanner
         var chunks = new List<SynthesisChunk>();
         foreach (Chapter chapter in includedChapters)
         {
+            var planned = new List<Segment>();
             foreach (Segment segment in OrderedSegments(chapter, passages))
             {
-                foreach (string text in Split(segment.Text, chunkLimitCharacters))
+                foreach ((int start, int end) in
+                    Split(chapter.Text, segment.Start, segment.End, chunkLimitCharacters))
                 {
-                    int index = chunks.Count;
-                    chunks.Add(new SynthesisChunk(
-                        index,
-                        ChunkId(index),
-                        chapter.SpineIndex,
-                        segment.Role,
-                        text,
-                        Sha256Hex(text)));
+                    planned.Add(new Segment(segment.Role, start, end));
                 }
+            }
+
+            for (int position = 0; position < planned.Count; position++)
+            {
+                int index = chunks.Count;
+                Segment segment = planned[position];
+                string text = chapter.Text[segment.Start..segment.End];
+                SeamClass seam = position + 1 < planned.Count
+                    ? ClassifySeam(chapter, segment.End, planned[position + 1].Start, text)
+                    : SeamClass.None;
+                chunks.Add(new SynthesisChunk(
+                    index,
+                    ChunkId(index),
+                    chapter.SpineIndex,
+                    segment.Role,
+                    text,
+                    Sha256Hex(text),
+                    seam));
             }
         }
         return chunks;
+    }
+
+    /// <summary>
+    /// The seam after a chunk: a source paragraph break in the gap up to the next chunk's start
+    /// wins over a sentence end; a comma, a space, or a split inside a clause reads as none.
+    /// </summary>
+    private static SeamClass ClassifySeam(Chapter chapter, int previousEnd, int nextStart, string previousText)
+    {
+        foreach (int paragraphBreak in chapter.ParagraphBreaks)
+        {
+            if (paragraphBreak > nextStart)
+                break;
+            if (paragraphBreak >= previousEnd)
+                return SeamClass.Paragraph;
+        }
+        return EndsSentence(previousText) ? SeamClass.Sentence : SeamClass.None;
+    }
+
+    private static bool EndsSentence(string text)
+    {
+        int end = text.Length;
+        while (end > 0 && char.IsWhiteSpace(text[end - 1]))
+            end--;
+        while (end > 0 && text[end - 1] is '"' or '\'' or ')' or ']' or '}' or '”' or '’' or '»' or '›')
+            end--;
+        return end > 0 && text[end - 1] is '.' or '!' or '?' or '…';
     }
 
     public static string ChunkId(int index) => $"chunk-{index:D6}";
@@ -78,14 +137,16 @@ internal static class SynthesisChunkPlanner
 
         Segment? narrationFor(int start, int end) =>
             end > start && !string.IsNullOrWhiteSpace(chapter.Text[start..end])
-                ? new Segment(NarratorRole, chapter.Text[start..end])
+                ? new Segment(NarratorRole, start, end)
                 : null;
 
-        Segment? dialogueFor(DialoguePassage passage)
-        {
-            string text = chapter.Text[passage.Span.CharStart..passage.Span.CharEnd];
-            return text.Length == 0 ? null : new Segment(passage.CharacterId ?? UnknownSpeakerRole, text);
-        }
+        Segment? dialogueFor(DialoguePassage passage) =>
+            passage.Span.CharEnd > passage.Span.CharStart
+                ? new Segment(
+                    passage.CharacterId ?? UnknownSpeakerRole,
+                    passage.Span.CharStart,
+                    passage.Span.CharEnd)
+                : null;
     }
 
     private static void ValidateSpan(Chapter chapter, SourceSpan span, int cursor)
@@ -107,25 +168,25 @@ internal static class SynthesisChunkPlanner
     }
 
     /// <summary>
-    /// Splits one oversized segment at the last sentence-ending period inside the limit, else the
-    /// last comma, else the last space, else the hard limit. The split keeps its separator. The
-    /// limit counts Unicode scalar values, so a split never lands inside a surrogate pair.
+    /// Splits one source span at the last sentence-ending period inside the limit, else the last
+    /// comma, else the last space, else the hard limit, yielding offsets into <paramref name="text"/>.
+    /// The split keeps its separator. The limit counts Unicode scalar values, so a split never
+    /// lands inside a surrogate pair.
     /// </summary>
-    private static IEnumerable<string> Split(string text, int limit)
+    private static IEnumerable<(int Start, int End)> Split(string text, int start, int end, int limit)
     {
-        int start = 0;
-        while (start < text.Length)
+        while (start < end)
         {
-            int remaining = UnicodeText.ScalarCount(text.AsSpan(start));
+            int remaining = UnicodeText.ScalarCount(text.AsSpan(start, end - start));
             if (remaining <= limit)
             {
-                yield return text[start..];
+                yield return (start, end);
                 yield break;
             }
 
             int boundary = Utf16OffsetAfterScalars(text, start, limit);
             int split = LastSeparatorBefore(text, start, boundary);
-            yield return text[start..split];
+            yield return (start, split);
             start = split;
         }
     }
@@ -160,5 +221,5 @@ internal static class SynthesisChunkPlanner
     private static string Sha256Hex(string text) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
-    private sealed record Segment(string Role, string Text);
+    private sealed record Segment(string Role, int Start, int End);
 }

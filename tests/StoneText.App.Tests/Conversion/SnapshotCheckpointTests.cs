@@ -110,6 +110,12 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal(
             Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(chunks[0].GetProperty("text").GetString()!))),
             chunks[0].GetProperty("text_sha256").GetString());
+        // The planner's seam class is frozen as a readable value; the chapter's last chunk has none.
+        Assert.Equal("sentence", chunks[1].GetProperty("seam").GetString());
+        Assert.Equal("none", chunks[^1].GetProperty("seam").GetString());
+        ConversionSnapshot frozen = JsonSerializer.Deserialize<ConversionSnapshot>(bytes, ConversionJson.Options)!;
+        Assert.Equal(SeamClass.Sentence, frozen.Chunks[1].Seam);
+        Assert.Equal(SeamClass.None, frozen.Chunks[^1].Seam);
 
         JsonElement character = Assert.Single(Array(root, "characters"));
         Assert.Equal("1", character.GetProperty("character_id").GetString());
