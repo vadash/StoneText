@@ -269,12 +269,7 @@ internal static class ChapterPartPlanner
         foreach (SynthesisChunk chunk in chunks)
         {
             sources.Add(Path.Combine(budget.Paths.NativeDirectory, chunk.ChunkId + extension));
-            gaps.Add(chunk.Seam switch
-            {
-                SeamClass.Paragraph => budget.Policy.ParagraphGapMs,
-                SeamClass.Sentence => budget.Policy.SentenceGapMs,
-                _ => 0,
-            });
+            gaps.Add(budget.Policy.GapAfterMs(chunk.Seam));
         }
 
         string destination = Path.Combine(budget.Paths.BookDirectory, budget.Stem + ".opus");

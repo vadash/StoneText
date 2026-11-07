@@ -63,4 +63,16 @@ public sealed class OutputPolicyTests
             OpusExportPolicy.Identity(baseline),
             OpusExportPolicy.Identity(OutputPolicy.Create(48000, 7, 200, 1000)));
     }
+
+    [Theory]
+    [InlineData(SeamClass.Paragraph, 600)]
+    [InlineData(SeamClass.Sentence, 200)]
+    [InlineData(SeamClass.None, 0)]
+    [InlineData((SeamClass)99, 0)]
+    public void Gap_lookup_owns_the_seam_map(SeamClass seam, int expected)
+    {
+        OutputPolicy policy = OutputPolicy.Create(48000, 7, 200, 600);
+
+        Assert.Equal(expected, policy.GapAfterMs(seam));
+    }
 }

@@ -66,4 +66,12 @@ public sealed record OutputPolicy(
             NumericNamingWidth,
             NamingChapterStep);
     }
+
+    /// <summary>The silence after a chunk with this seam: the paragraph gap after a paragraph break, the sentence gap after a sentence end, and no gap after anything else.</summary>
+    public int GapAfterMs(SeamClass seam) => seam switch
+    {
+        SeamClass.Paragraph => ParagraphGapMs,
+        SeamClass.Sentence => SentenceGapMs,
+        _ => 0,
+    };
 }

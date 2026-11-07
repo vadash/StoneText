@@ -157,12 +157,7 @@ internal sealed partial class ConversionExportRun
         OutputPolicy policy = _snapshot.OutputPolicy;
         int[] gaps =
         [
-            .. part.Chunks.Select(chunk => chunk.Seam switch
-            {
-                SeamClass.Paragraph => policy.ParagraphGapMs,
-                SeamClass.Sentence => policy.SentenceGapMs,
-                _ => 0,
-            }),
+            .. part.Chunks.Select(chunk => policy.GapAfterMs(chunk.Seam)),
         ];
         string folder = EnsureBookDirectory();
         string destination = Path.Combine(folder, part.FileName);

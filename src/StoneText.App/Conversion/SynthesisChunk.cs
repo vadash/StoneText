@@ -12,7 +12,7 @@ namespace StoneText.App.Conversion;
 /// nothing a listener would notice. The last chunk of a chapter is always <see cref="None"/>,
 /// because the chapter boundary ends the stream.
 /// </summary>
-internal enum SeamClass
+public enum SeamClass
 {
     None,
     Sentence,
