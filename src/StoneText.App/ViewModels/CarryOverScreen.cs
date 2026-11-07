@@ -4,19 +4,6 @@ using StoneText.App.Workflow;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// The state the Carry-over screen shows for one carried row: the voice stayed as it was, moved to
-/// another voice, stayed the user's own choice, or did not reach the cast. The screen derives this
-/// from the cast for display only, so the value never travels back into the book.
-/// </summary>
-internal enum CarryOverRowState
-{
-    Kept,
-    Moved,
-    Yours,
-    Dropped,
-}
-
-/// <summary>
 /// One row of the Carry-over screen: the role and both books' display lines, the match evidence,
 /// the voice to show, the state word, and which of the two actions the row offers. Each book line
 /// ends with its passage count, because the count is the stake the ordering uses. The actions are
@@ -47,10 +34,8 @@ internal sealed record CarryOverRow(
 /// The Carry-over screen projection: what the applied layer did to the cast, counted by outcome and
 /// ordered so the largest stakes read first. It takes one snapshot and never edits the cast and
 /// never reads the picked document; the view model's drop and restore commands write through the
-/// workflow and project again. A row that carried no voice, and an automatic row with too few
-/// passages to matter, are counted but not shown, because the screen exists to show what changed
-/// in the cast and what is at stake in it. A user-dropped row stays listed whatever its stakes,
-/// because its Restore must stay reachable.
+/// workflow and project again. The rows and their counts come from the layer's own projection, so
+/// this record only maps carried rows to display lines.
 /// </summary>
 internal sealed record CarryOverScreen(
     int Kept,
@@ -69,61 +54,16 @@ internal sealed record CarryOverScreen(
     {
         if (book.CarriedCast is not { } layer)
             return new CarryOverScreen(0, 0, 0, 0, 0, 0, []);
-
-        int minor = 0;
-        int matchedWithoutVoice = 0;
-        var visible = new List<CarriedCastRow>(layer.Rows.Count);
-        foreach (CarriedCastRow row in layer.Rows)
+        CarriedCastProjection projection = layer.Project(book.Cast);
+        var rows = new List<CarryOverRow>(projection.Rows.Count);
+        foreach (CarriedRowProjection projected in projection.Rows)
         {
-            if (row.Voice is null)
-            {
-                matchedWithoutVoice++;
-                continue;
-            }
-            if (row.Provenance == VoiceProvenance.Automatic && Stakes(row) <= 2 && !row.UserDropped)
-            {
-                minor++;
-                continue;
-            }
-            visible.Add(row);
-        }
-
-        CarriedCastRow[] ordered = visible
-            .OrderByDescending(Stakes)
-            .ThenByDescending(row => row.Ambiguous)
-            .ThenByDescending(row => row.Band)
-            .ThenBy(ThisBookText, StringComparer.Ordinal)
-            .ThenBy(PreviousBookText, StringComparer.Ordinal)
-            .ThenBy(row => row.RoleKey, StringComparer.Ordinal)
-            .ToArray();
-
-        int kept = 0;
-        int moved = 0;
-        int dropped = 0;
-        int yours = 0;
-        var rows = new List<CarryOverRow>(ordered.Length);
-        foreach (CarriedCastRow row in ordered)
-        {
-            CarryOverRowState state = StateOf(book, row);
-            switch (state)
-            {
-                case CarryOverRowState.Kept:
-                    kept++;
-                    break;
-                case CarryOverRowState.Moved:
-                    moved++;
-                    break;
-                case CarryOverRowState.Yours:
-                    yours++;
-                    break;
-                default:
-                    dropped++;
-                    break;
-            }
+            CarriedCastRow row = projected.Row;
+            CarryOverRowState state = projected.State;
             rows.Add(new CarryOverRow(
                 row.RoleKey,
-                ThisBookText(row),
-                PreviousBookText(row),
+                CarriedCastLayer.ThisBookText(row),
+                CarriedCastLayer.PreviousBookText(row),
                 MatchTextOf(row.Band),
                 row.Ambiguous,
                 VoiceTextOf(book, row, state),
@@ -132,7 +72,14 @@ internal sealed record CarryOverScreen(
                 CanRestore: row.UserDropped));
         }
 
-        return new CarryOverScreen(kept, moved, dropped, yours, minor, matchedWithoutVoice, rows.ToArray());
+        return new CarryOverScreen(
+            projection.Kept,
+            projection.Moved,
+            projection.Dropped,
+            projection.Yours,
+            projection.Minor,
+            projection.MatchedWithoutVoice,
+            rows.ToArray());
     }
 
     /// <summary>
@@ -144,20 +91,6 @@ internal sealed record CarryOverScreen(
         $"{Kept} kept · {Moved} moved · {Dropped} dropped · {Yours} yours · {Minor} minor · {MatchedWithoutVoice} matched without a voice";
 
     internal bool IsEmpty => Rows.Count == 0;
-
-    private static CarryOverRowState StateOf(BookSnapshot book, CarriedCastRow row)
-    {
-        if (row.DropReason is not null || row.UserDropped)
-            return CarryOverRowState.Dropped;
-        CastRoleState? state = book.Cast.RoleStates.FirstOrDefault(candidate => candidate.Role.RoleKey == row.RoleKey);
-        return state?.Assignment switch
-        {
-            null => CarryOverRowState.Dropped,
-            { Provenance: VoiceProvenance.Manual } => CarryOverRowState.Yours,
-            { } assignment when assignment.Voice == row.Voice => CarryOverRowState.Kept,
-            _ => CarryOverRowState.Moved,
-        };
-    }
 
     private static string VoiceTextOf(BookSnapshot book, CarriedCastRow row, CarryOverRowState state)
     {
@@ -183,10 +116,4 @@ internal sealed record CarryOverScreen(
         CarryOverBand.Partial => "partial",
         _ => "none",
     };
-
-    private static int Stakes(CarriedCastRow row) => row.PassageCount + row.PreviousPassageCount;
-
-    private static string ThisBookText(CarriedCastRow row) => $"{row.DisplayName} · {row.PassageCount}";
-
-    private static string PreviousBookText(CarriedCastRow row) => $"{row.PreviousDisplayName} · {row.PreviousPassageCount}";
 }

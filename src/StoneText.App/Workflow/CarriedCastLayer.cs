@@ -35,7 +35,65 @@ internal sealed record CarriedCastRow(
         Applied && Voice is { } voice && Provenance is { } provenance
             ? new CastAssignment(voice, provenance)
             : null;
+
+    /// <summary>
+    /// The state the Carry-over screen shows for this row, read against the cast snapshot: the
+    /// voice stayed as it was, moved to another voice, stayed the user's own choice, or did not
+    /// reach the cast. A row with a drop reason or a user drop reads as dropped without ever
+    /// consulting the cast, so a lost voice stays lost whatever the cast now holds; otherwise the
+    /// cast's own assignment answers, and a role the cast no longer names reads as dropped. The
+    /// value is display only and never travels back into the book.
+    /// </summary>
+    internal CarryOverRowState StateOf(CastSnapshot cast)
+    {
+        if (DropReason is not null || UserDropped)
+            return CarryOverRowState.Dropped;
+        CastRoleState? state = cast.RoleStates.FirstOrDefault(candidate => candidate.Role.RoleKey == RoleKey);
+        return state?.Assignment switch
+        {
+            null => CarryOverRowState.Dropped,
+            { Provenance: VoiceProvenance.Manual } => CarryOverRowState.Yours,
+            { } assignment when assignment.Voice == Voice => CarryOverRowState.Kept,
+            _ => CarryOverRowState.Moved,
+        };
+    }
 }
+
+/// <summary>
+/// The state the Carry-over screen shows for one carried row: the voice stayed as it was, moved to
+/// another voice, stayed the user's own choice, or did not reach the cast. The row derives this
+/// from the cast for display only, so the value never travels back into the book.
+/// </summary>
+internal enum CarryOverRowState
+{
+    Kept,
+    Moved,
+    Yours,
+    Dropped,
+}
+
+/// <summary>
+/// One visible row of the carried-cast projection: the carried row in display order and the state
+/// it read against the cast snapshot the projection was taken with. The state travels with the row
+/// so a display mapping can count and render without re-reading the cast.
+/// </summary>
+internal sealed record CarriedRowProjection(CarriedCastRow Row, CarryOverRowState State);
+
+/// <summary>
+/// The carried-cast projection one snapshot's cast answers: every visible row in display order,
+/// counted by outcome, with the hidden rows counted by why they hid. A row that carried no voice,
+/// and an automatic row with too few passages to matter, are counted but not shown, because the
+/// screen exists to show what changed in the cast and what is at stake in it. A user-dropped row
+/// stays listed whatever its stakes, because its Restore must stay reachable.
+/// </summary>
+internal sealed record CarriedCastProjection(
+    int Kept,
+    int Moved,
+    int Dropped,
+    int Yours,
+    int Minor,
+    int MatchedWithoutVoice,
+    IReadOnlyList<CarriedRowProjection> Rows);
 
 /// <summary>
 /// The carry-over one successful analysis applied, as one value the book snapshot publishes: the
@@ -82,4 +140,87 @@ internal sealed record CarriedCastLayer(
     /// </summary>
     internal CarriedCastLayer WithoutRow(string roleKey) =>
         new(SourceFileName, Rows.Where(row => row.RoleKey != roleKey).ToArray(), MatchCount);
+
+    /// <summary>
+    /// Projects the layer's rows into display order against the cast snapshot: the visible rows
+    /// with the state each one reads, counted by outcome, with the hidden rows counted by why they
+    /// hid. The projection takes one snapshot and never edits the cast and never reads the picked
+    /// document; drop and restore write through the workflow and project again.
+    /// </summary>
+    internal CarriedCastProjection Project(CastSnapshot cast)
+    {
+        int minor = 0;
+        int matchedWithoutVoice = 0;
+        var visible = new List<CarriedCastRow>(Rows.Count);
+        foreach (CarriedCastRow row in Rows)
+        {
+            if (row.Voice is null)
+            {
+                matchedWithoutVoice++;
+                continue;
+            }
+            if (row.Provenance == VoiceProvenance.Automatic && Stakes(row) <= 2 && !row.UserDropped)
+            {
+                minor++;
+                continue;
+            }
+            visible.Add(row);
+        }
+
+        CarriedCastRow[] ordered = visible
+            .OrderByDescending(Stakes)
+            .ThenByDescending(row => row.Ambiguous)
+            .ThenByDescending(row => row.Band)
+            .ThenBy(ThisBookText, StringComparer.Ordinal)
+            .ThenBy(PreviousBookText, StringComparer.Ordinal)
+            .ThenBy(row => row.RoleKey, StringComparer.Ordinal)
+            .ToArray();
+
+        int kept = 0;
+        int moved = 0;
+        int dropped = 0;
+        int yours = 0;
+        var rows = new List<CarriedRowProjection>(ordered.Length);
+        foreach (CarriedCastRow row in ordered)
+        {
+            CarryOverRowState state = row.StateOf(cast);
+            switch (state)
+            {
+                case CarryOverRowState.Kept:
+                    kept++;
+                    break;
+                case CarryOverRowState.Moved:
+                    moved++;
+                    break;
+                case CarryOverRowState.Yours:
+                    yours++;
+                    break;
+                default:
+                    dropped++;
+                    break;
+            }
+            rows.Add(new CarriedRowProjection(row, state));
+        }
+
+        return new CarriedCastProjection(kept, moved, dropped, yours, minor, matchedWithoutVoice, rows.ToArray());
+    }
+
+    /// <summary>
+    /// The stake the ordering reads first: both books' passage counts together, because the count
+    /// is what is at stake in the cast for that row.
+    /// </summary>
+    private static int Stakes(CarriedCastRow row) => row.PassageCount + row.PreviousPassageCount;
+
+    /// <summary>
+    /// This book's display line for the row: the name with its passage count, because the count is
+    /// the stake the ordering uses. The screen shows this same line, so the ordering tiebreak and
+    /// the display can never disagree.
+    /// </summary>
+    internal static string ThisBookText(CarriedCastRow row) => $"{row.DisplayName} · {row.PassageCount}";
+
+    /// <summary>
+    /// The previous book's display line for the row, named the same way as this book's line. The
+    /// screen shows this same line, so the ordering tiebreak and the display can never disagree.
+    /// </summary>
+    internal static string PreviousBookText(CarriedCastRow row) => $"{row.PreviousDisplayName} · {row.PreviousPassageCount}";
 }
