@@ -1,4 +1,5 @@
 using Serilog;
+using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
@@ -35,6 +36,7 @@ internal sealed class PreviewAudition
     private int _generation;
     private CancellationTokenSource? _cancellation;
     private string? _openedPath;
+    private string? _processedPath;
     private VoiceReference? _preparing;
     private VoiceReference? _playing;
 
@@ -189,6 +191,63 @@ internal sealed class PreviewAudition
                 _marshal(() => StateChanged?.Invoke());
         }
     }
+    /// <summary>
+    /// Plays the fixed sentence through the current chain with the gap forced to zero: the
+    /// recording is processed into a temporary file outside the cache, played through the same
+    /// player, and deleted when stopped or replaced. No cache entry is read or written.
+    /// </summary>
+    public async Task PlayProcessedAsync(
+        VoiceReference voice,
+        StoneText.App.Conversion.OutputPolicy policy,
+        Func<string, string, string> process,
+        CancellationToken cancellation)
+    {
+        if (_providers.Description(voice.Provider) is not { Available: true })
+            return;
+        PreviewVoice preview = _store.Describe(voice, _packageRevision(voice.Provider));
+        Stop();
+        int generation;
+        lock (_gate)
+            generation = ++_generation;
+        _marshal(() => StateChanged?.Invoke());
+        string processed;
+        try
+        {
+            using (_priority.BeginUser())
+            {
+                processed = await Task.Run(
+                    () => _store.SynthesizeProcessed(preview, policy, process), cancellation).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        catch (Exception failure)
+        {
+            if (IsCurrent(generation))
+            {
+                _marshal(() =>
+                {
+                    if (IsCurrent(generation))
+                    {
+                        SynthesisFailed?.Invoke(voice, failure.Message);
+                        Failed?.Invoke($"Voice preview failed: {failure.Message}");
+                    }
+                });
+            }
+            return;
+        }
+        lock (_gate)
+        {
+            if (_generation == generation)
+                _processedPath = processed;
+            else
+                AtomicFile.DeleteQuietly(processed);
+        }
+        PlayEntry(generation, voice, processed);
+    }
+
 
     /// <summary>
     /// Stops the preview: every later reply is below the advanced generation, the pending
@@ -214,6 +273,7 @@ internal sealed class PreviewAudition
             _playing = null;
             _openedPath = null;
         }
+        DeleteProcessed();
         _marshal(() => StateChanged?.Invoke());
     }
 
@@ -300,12 +360,27 @@ internal sealed class PreviewAudition
             _openedPath = null;
             _playing = null;
         }
-        _store.Evict(path);
+        if (string.Equals(_processedPath, path, StringComparison.Ordinal))
+            DeleteProcessed();
+        else
+            _store.Evict(path);
         _marshal(() =>
         {
             StateChanged?.Invoke();
             ReportPlaybackFailure(message);
         });
+    }
+
+    private void DeleteProcessed()
+    {
+        string? processed;
+        lock (_gate)
+        {
+            processed = _processedPath;
+            _processedPath = null;
+        }
+        if (processed is not null)
+            AtomicFile.DeleteQuietly(processed);
     }
 
     /// <summary>

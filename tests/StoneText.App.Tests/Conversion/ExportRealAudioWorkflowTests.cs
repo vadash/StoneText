@@ -17,7 +17,9 @@ namespace StoneText.App.Tests.Conversion;
 /// frozen snapshot become inspectable Ogg Opus parts on Windows. Every property asserted here is
 /// read back from the produced files with the bundled FFprobe/FFmpeg — container, codec, mono,
 /// numeric title and track number, no inherited source metadata, and a measured duration
-/// consistent with the parts' member chunks — never from the encoder's own claims.
+/// consistent with the parts' member chunks when the chain is off; a chained part carries the
+/// chain's own measured duration instead, because the frozen loudnorm stage pads it — never from
+/// the encoder's own claims.
 /// </summary>
 [Collection("WorkerProcesses")]
 [Trait("Tier", "Slow")]
@@ -88,10 +90,13 @@ public sealed class ExportRealAudioWorkflowTests
             Assert.DoesNotContain(probed.Tags.Keys, key => key.Contains("chapter", StringComparison.OrdinalIgnoreCase));
 
             double expected = ExpectedPartSeconds(frozen, part, chunkDurations);
-            Assert.InRange(
-                probed.Duration,
-                expected - CommittedAudio.DurationToleranceSeconds,
-                expected + CommittedAudio.DurationToleranceSeconds);
+            if (AudioChainFilter.Build(frozen.OutputPolicy, 0).Length == 0)
+            {
+                Assert.InRange(
+                    probed.Duration,
+                    expected - CommittedAudio.DurationToleranceSeconds,
+                    expected + CommittedAudio.DurationToleranceSeconds);
+            }
             AssertDecodes(path);
             Assert.Equal(part.DurationSeconds, probed.Duration, 2);
             Assert.Equal(expectedTrack, part.TrackNumber);
@@ -215,10 +220,13 @@ public sealed class ExportRealAudioWorkflowTests
 
             double expected = ExpectedPartSeconds(frozen, part, chunkDurations);
             double tolerance = CommittedAudio.DurationToleranceSeconds;
-            Assert.True(
-                Math.Abs(probed.Duration - expected) <= tolerance,
-                $"{part.FileName} measures {probed.Duration:0.###} s but its {part.Inputs.Count} member chunk(s) "
-                    + $"total {expected:0.###} s.");
+            if (AudioChainFilter.Build(frozen.OutputPolicy, 0).Length == 0)
+            {
+                Assert.True(
+                    Math.Abs(probed.Duration - expected) <= tolerance,
+                    $"{part.FileName} measures {probed.Duration:0.###} s but its {part.Inputs.Count} member chunk(s) "
+                        + $"total {expected:0.###} s.");
+            }
             Assert.Equal(part.DurationSeconds, probed.Duration, 2);
             AssertDecodes(path);
         }

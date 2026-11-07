@@ -162,36 +162,40 @@ internal sealed partial class ConversionExportRun
         string folder = EnsureBookDirectory();
         string destination = Path.Combine(folder, part.FileName);
         string temporary = AtomicFile.TemporarySibling(destination);
+        double gapSeconds = gaps.Length == 0 ? 0 : gaps.Max() / 1000.0;
+        string chain = AudioChainFilter.Build(_snapshot.OutputPolicy, gapSeconds);
+        var request = new PartEncodingRequest(
+            temporary,
+            [.. inputs.Select(chunk => _tree.RecordedNativeAudio(chunk.RelativeNativePath)
+                ?? throw new ConversionFailedException(
+                    ConversionStage.Export,
+                    $"Chapter {chapter.SpineIndex} part {part.PartIndex + 1} records the committed audio of "
+                    + $"{chunk.Chunk.ChunkId} outside the conversion's native area, so it cannot be exported.",
+                    chapterSpineIndex: chapter.SpineIndex,
+                    partFileName: part.FileName))],
+            _tree.Temp,
+            _snapshot.OutputPolicy.NominalBitrateBps,
+            _snapshot.OutputPolicy.CompressionLevel,
+            part.FileStem,
+            part.TrackNumber)
+        {
+            GapAfterSourceMs = gaps,
+        };
         try
         {
-            EncodedPart encoded = _encoder.Encode(
-                new PartEncodingRequest(
-                    temporary,
-                    [.. inputs.Select(chunk => _tree.RecordedNativeAudio(chunk.RelativeNativePath)
-                        ?? throw new ConversionFailedException(
-                            ConversionStage.Export,
-                            $"Chapter {chapter.SpineIndex} part {part.PartIndex + 1} records the committed audio of "
-                            + $"{chunk.Chunk.ChunkId} outside the conversion's native area, so it cannot be exported.",
-                            chapterSpineIndex: chapter.SpineIndex,
-                            partFileName: part.FileName))],
-                    _tree.Temp,
-                    _snapshot.OutputPolicy.NominalBitrateBps,
-                    _snapshot.OutputPolicy.CompressionLevel,
-                    part.FileStem,
-                    part.TrackNumber)
-                {
-                    GapAfterSourceMs = gaps,
-                },
-                _cancellation);
+            (EncodedPart encoded, bool chainRan) = EncodeThroughChain(request, chain, _cancellation);
             // The encode can outlive the cancellation that stopped the conversion, so its late
             // result must not be moved or recorded.
             _cancellation.ThrowIfCancellationRequested();
             string hash = AtomicFile.Sha256HexOfFile(temporary);
             double memberDuration = inputs.Sum(input => input.DurationSeconds) + gaps.Sum() / 1000.0;
+            CommittedPartExpectation expectation = chainRan
+                ? new CommittedPartExpectation(part.FileName, encoded.DurationSeconds, inputs.Count)
+                : new CommittedPartExpectation(part.FileName, memberDuration, inputs.Count);
             if (CommittedAudio.VerifyPart(
                     encoded,
                     hash,
-                    new CommittedPartExpectation(part.FileName, memberDuration, inputs.Count),
+                    expectation,
                     recorded: null) is CommittedPartVerdict.Repair repair)
             {
                 throw new OpusEncodingException(repair.Reason);
@@ -228,6 +232,14 @@ internal sealed partial class ConversionExportRun
         {
             AtomicFile.DeleteQuietly(temporary);
         }
+    }
+
+    private (EncodedPart Encoded, bool ChainRan) EncodeThroughChain(
+        PartEncodingRequest request, string chain, CancellationToken cancellation)
+    {
+        if (chain.Length != 0 && _encoder is BundledOpusPartEncoder bundled)
+            return (bundled.EncodeChained(request, chain, cancellation), true);
+        return (_encoder.Encode(request, cancellation), false);
     }
 
     private void RecordFailure(PlannedChapter? chapter, PlannedPart? part, Exception failure)

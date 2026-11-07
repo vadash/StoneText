@@ -98,6 +98,46 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         }
     }
 
+    public EncodedPart EncodeChained(
+        PartEncodingRequest request, string chainFilter, CancellationToken cancellation)
+    {
+        EncodedPart verified = Encode(request, cancellation);
+        if (chainFilter.Length == 0)
+            return verified;
+        ApplyChain(request, chainFilter, cancellation);
+        EncodedPart measured = Probe(request.DestinationPath, cancellation);
+        AssertMatchesPolicy(measured, request);
+        VerifyDecodes(request.DestinationPath, cancellation);
+        return measured;
+    }
+
+    /// <summary>
+    /// Runs the frozen chain over the already verified part in place: the same Opus settings,
+    /// one audio-filter pass. An empty chain spawns no process and leaves the file untouched,
+    /// so chain-off output is byte-identical to the first pass.
+    /// </summary>
+    internal void ApplyChain(PartEncodingRequest request, string chainFilter, CancellationToken cancellation)
+    {
+        if (chainFilter.Length == 0)
+            return;
+        string chainedPath = request.DestinationPath + ".chained.tmp";
+        try
+        {
+            RunChain(request, chainFilter, chainedPath, cancellation);
+            EncodedPart measured = Probe(chainedPath, cancellation);
+            AssertMatchesPolicy(measured, request);
+            VerifyDecodes(chainedPath, cancellation);
+            if (File.Exists(request.DestinationPath))
+                File.Delete(request.DestinationPath);
+            File.Move(chainedPath, request.DestinationPath);
+        }
+        finally
+        {
+            if (File.Exists(chainedPath))
+                File.Delete(chainedPath);
+        }
+    }
+
     public EncodedPart Inspect(string path, string expectedTitle, int expectedTrack, CancellationToken cancellation)
     {
         EncodedPart measured = Probe(path, cancellation);
@@ -164,7 +204,6 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
     [
         "-hide_banner",
         "-nostdin",
-        "-v", "error",
         "-y",
         .. request.SourceAudioPaths.SelectMany(source => new[] { "-i", Path.GetFullPath(source) }),
         .. GapInputs(request),
@@ -192,6 +231,39 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         {
             throw new OpusEncodingException(
                 ToolErrorText.Append($"FFmpeg could not encode {request.Title}: exit {result.ExitCode}", result.StandardError));
+        }
+    }
+
+    private void RunChain(
+        PartEncodingRequest request, string chainFilter, string chainedPath, CancellationToken cancellation)
+    {
+        List<string> arguments =
+        [
+            "-hide_banner",
+            "-nostdin",
+            "-v", "error",
+            "-y",
+            "-i", Path.GetFullPath(request.DestinationPath),
+            "-af", chainFilter,
+            "-map", "0:a",
+            "-map_metadata", "-1",
+            "-c:a", "libopus",
+            "-b:a", request.NominalBitrateBps.ToString(CultureInfo.InvariantCulture),
+            "-vbr", "on",
+            "-ac", "1",
+            "-compression_level", request.CompressionLevel.ToString(CultureInfo.InvariantCulture),
+            "-application", "audio",
+            "-metadata", "title=" + request.Title,
+            "-metadata", "track=" + request.TrackNumber.ToString(CultureInfo.InvariantCulture),
+            "-f", "ogg",
+            chainedPath,
+        ];
+        ToolRunResult result = _process.Run(
+            tools.FfmpegPath, arguments, request.WorkDirectory, EncodeDeadline, cancellation);
+        if (result.ExitCode != 0)
+        {
+            throw new OpusEncodingException(
+                ToolErrorText.Append($"FFmpeg could not process {request.Title}: exit {result.ExitCode}", result.StandardError));
         }
     }
 

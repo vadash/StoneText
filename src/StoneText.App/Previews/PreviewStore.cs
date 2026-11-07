@@ -89,4 +89,34 @@ internal sealed class PreviewStore(PreviewCache cache, TtsProviderRegistry provi
     /// Only a path inside the previews root is deleted.
     /// </summary>
     public void Evict(string path) => cache.Evict(path);
+
+    /// <summary>
+    /// Records the fixed sentence and runs it through the current chain with the chunk gap
+    /// forced to zero, into a temporary file outside the cache. Nothing is committed, so the
+    /// entry never becomes a hit. A chain-off policy plays the raw recording untouched.
+    /// </summary>
+    public string SynthesizeProcessed(
+        PreviewVoice voice, StoneText.App.Conversion.OutputPolicy policy, Func<string, string, string> process)
+    {
+        ITtsProvider provider = providers.Resolve(voice.Voice.Provider)
+            ?? throw new PreviewUnavailableException($"No provider is wired for '{voice.Voice.Provider}'.");
+        Directory.CreateDirectory(cache.ProviderDirectory(voice.Key.ProviderId));
+        string temporary = cache.NewTemporaryPath(voice.Key, voice.Container);
+        try
+        {
+            provider.Synthesize(
+                new TtsSynthesisRequest(voice.Voice, sentence, temporary),
+                TtsSynthesisSettings.Default,
+                CancellationToken.None);
+            string chain = StoneText.App.Conversion.AudioChainFilter.Build(policy, 0);
+            if (chain.Length == 0)
+                return temporary;
+            return process(temporary, chain);
+        }
+        catch
+        {
+            AtomicFile.DeleteQuietly(temporary);
+            throw;
+        }
+    }
 }
