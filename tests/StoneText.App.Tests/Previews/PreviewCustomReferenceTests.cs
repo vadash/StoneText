@@ -115,6 +115,17 @@ public sealed class PreviewCustomReferenceTests
     }
 
     [Fact]
+    public void The_helper_reports_the_empty_pool_reason_verbatim()
+    {
+        var provider = new PoolProvider(_ => (false, ""));
+        var providers = new TtsProviderRegistry(provider);
+        bool custom = CustomPreview.TryHandleCustomVoice(providers, Custom, out string path, out string reason);
+        Assert.True(custom);
+        Assert.Empty(path);
+        Assert.Equal($"The voice pool for '{Custom.VoiceId}' is unavailable: it has no readable reference clip.", reason);
+    }
+
+    [Fact]
     public async Task A_designed_voice_on_a_pool_provider_still_synthesizes_into_the_cache()
     {
         string dataRoot = DataRoot("designed-preview-synth");

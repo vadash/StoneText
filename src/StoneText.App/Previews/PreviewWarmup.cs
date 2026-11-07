@@ -449,7 +449,7 @@ internal sealed partial class PreviewWarmup(
                 continue;
             // A custom pool voice plays its drawn reference clip as-is, so no recording is
             // ever work for the warm-up.
-            if (providers.Resolve(providerId) is ICustomVoicePool pool && pool.IsCustomVoice(record.Reference))
+            if (CustomPreview.IsCustomVoice(providers, record.Reference))
                 continue;
             if (!accents.Allows(record.Accent) && !held.Contains(record.Reference))
                 continue;

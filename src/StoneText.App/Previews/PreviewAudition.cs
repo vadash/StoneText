@@ -107,9 +107,9 @@ internal sealed class PreviewAudition
     {
         if (_providers.Description(voice.Provider) is not { Available: true })
             return;
-        if (_providers.Resolve(voice.Provider) is ICustomVoicePool pool && pool.IsCustomVoice(voice))
+        if (CustomPreview.TryHandleCustomVoice(_providers, voice, out string clipPath, out string emptyReason))
         {
-            PlayReferenceClip(voice, pool);
+            PlayCustomClip(voice, clipPath, emptyReason);
             return;
         }
         PreviewVoice preview = _store.Describe(voice, _packageRevision(voice.Provider));
@@ -218,20 +218,20 @@ internal sealed class PreviewAudition
     }
 
     /// <summary>
-    /// Plays one drawn reference clip as-is: no store, no cache entry, no Preparing, and no
-    /// work gate, because nothing synthesizes. An empty pool raises the voice with its reason
-    /// beside the failure line and plays nothing, like a failed synthesis of a miss.
+    /// Plays one custom result the shared helper drew: the clip as-is with no store, no cache
+    /// entry, no Preparing, and no work gate, because nothing synthesizes. An empty pool raises
+    /// the voice with its reason beside the failure line and plays nothing, like a failed
+    /// synthesis of a miss.
     /// </summary>
-    private void PlayReferenceClip(VoiceReference voice, ICustomVoicePool pool)
+    private void PlayCustomClip(VoiceReference voice, string clipPath, string emptyReason)
     {
-        if (!pool.TryDrawReferenceClip(voice, out string audioPath, out string _))
+        if (emptyReason.Length != 0)
         {
-            string reason = $"The voice pool for '{voice.VoiceId}' is unavailable: it has no readable reference clip.";
             Stop();
             _marshal(() =>
             {
-                SynthesisFailed?.Invoke(voice, reason);
-                Failed?.Invoke($"Voice preview failed: {reason}");
+                SynthesisFailed?.Invoke(voice, emptyReason);
+                Failed?.Invoke($"Voice preview failed: {emptyReason}");
             });
             return;
         }
@@ -239,7 +239,7 @@ internal sealed class PreviewAudition
         int generation;
         lock (_gate)
             generation = _generation;
-        PlayEntry(generation, voice, audioPath);
+        PlayEntry(generation, voice, clipPath);
     }
 
     private bool IsCurrent(int generation)
