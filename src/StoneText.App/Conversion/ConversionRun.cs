@@ -71,14 +71,14 @@ internal sealed partial class ConversionRun
     }
 
     /// <summary>
-    /// One provider's batch: the unseeded chunks it owns, ascending, the width it runs at, and the
-    /// dispatch group it belongs to.
+    /// One provider's batch: the unseeded chunks it owns, ascending by chunk index, the width it
+    /// runs at, and the dispatch group it belongs to.
     /// </summary>
     private sealed record SynthesisBatch(
         string ProviderId,
         SynthesisGroup Group,
         int Width,
-        IReadOnlyList<int> ChunkIndices);
+        IReadOnlyList<SynthesisChunk> Chunks);
 
     /// <summary>
     /// Seeds the validated committed chunks of a resumed conversion. A seeded index is never
@@ -87,11 +87,13 @@ internal sealed partial class ConversionRun
     /// </summary>
     private void SeedExisting(IReadOnlyList<RecoveryChunk> existing)
     {
+        // The snapshot can carry a hole: an unspeakable chunk is dropped when the checkpoint is
+        // read, so a chunk's index is no longer its position in the list.
+        Dictionary<int, SynthesisChunk> byIndex = _chunks.ToDictionary(chunk => chunk.Index);
         foreach (RecoveryChunk entry in existing.OrderBy(candidate => candidate.ChunkIndex))
         {
-            if (entry.ChunkIndex < 0 || entry.ChunkIndex >= _chunks.Count)
+            if (!byIndex.TryGetValue(entry.ChunkIndex, out SynthesisChunk? chunk))
                 continue;
-            SynthesisChunk chunk = _chunks[entry.ChunkIndex];
             if (!string.Equals(chunk.ChunkId, entry.ChunkId, StringComparison.Ordinal))
                 continue;
             _seeded.Add(entry.ChunkIndex);
@@ -169,10 +171,10 @@ internal sealed partial class ConversionRun
     private async Task RunBatchAsync(SynthesisBatch batch)
     {
         int position = -1;
-        int Next()
+        SynthesisChunk? Next()
         {
             int at = Interlocked.Increment(ref position);
-            return at < batch.ChunkIndices.Count ? batch.ChunkIndices[at] : -1;
+            return at < batch.Chunks.Count ? batch.Chunks[at] : null;
         }
 
         try
@@ -187,7 +189,7 @@ internal sealed partial class ConversionRun
     }
 
     /// <summary>
-    /// One batch per participating provider that owns an unseeded chunk, its indices ascending.
+    /// One batch per participating provider that owns an unseeded chunk, ascending by chunk index.
     /// The chunks of a provider the identity does not name, and of a role with no voice, join the
     /// first section's batch, so the worker reports the missing voice instead of dropping the
     /// chunk. Batches are ordered by group, then by each provider's lowest chunk index, with the
@@ -197,18 +199,18 @@ internal sealed partial class ConversionRun
     {
         if (_identity.Providers.Count == 0)
             return [];
-        var owned = new Dictionary<string, List<int>>(StringComparer.Ordinal);
-        for (int index = 0; index < _chunks.Count; index++)
+        var owned = new Dictionary<string, List<SynthesisChunk>>(StringComparer.Ordinal);
+        foreach (SynthesisChunk chunk in _chunks)
         {
-            if (_seeded.Contains(index))
+            if (_seeded.Contains(chunk.Index))
                 continue;
-            string? provider = ProviderFor(_chunks[index]);
+            string? provider = ProviderFor(chunk);
             string owner = provider is not null && _identity.TrySection(provider) is not null
                 ? provider
                 : _identity.Providers[0].ProviderId;
-            if (!owned.TryGetValue(owner, out List<int>? indices))
-                owned[owner] = indices = [];
-            indices.Add(index);
+            if (!owned.TryGetValue(owner, out List<SynthesisChunk>? chunks))
+                owned[owner] = chunks = [];
+            chunks.Add(chunk);
         }
 
         return
@@ -221,24 +223,23 @@ internal sealed partial class ConversionRun
                         pair.Key, section.Group, Math.Max(1, section.UsableConcurrency), pair.Value);
                 })
                 .OrderBy(batch => batch.Group)
-                .ThenBy(batch => batch.ChunkIndices[0])
+                .ThenBy(batch => batch.Chunks[0].Index)
                 .ThenBy(batch => batch.ProviderId, StringComparer.Ordinal),
         ];
     }
 
-    private async Task WorkerAsync(Func<int> next)
+    private async Task WorkerAsync(Func<SynthesisChunk?> next)
     {
         while (true)
         {
             if (StopRequested)
                 return;
-            int index = next();
-            if (index < 0)
+            SynthesisChunk? chunk = next();
+            if (chunk is null)
                 return;
-            if (!IdentityHolds(_chunks[index]))
+            if (!IdentityHolds(chunk))
                 return;
 
-            SynthesisChunk chunk = _chunks[index];
             SynthesisAttempt? attempt = null;
             try
             {

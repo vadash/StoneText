@@ -35,7 +35,7 @@ internal sealed record ConversionSnapshot(
     public const string ExtractionRevision = "epub-spine-v1";
     public const string AnalysisRevision = "booknlp-attribution-v1";
     public const string ModelRevision = "booknlp-big";
-    public const string ChunkingRevision = "lossless-chunk-v1";
+    public const string ChunkingRevision = "lossless-chunk-v2";
     public const string CastingRevision = "automatic-casting-v1";
 
     /// <summary>The revision of the synthesis-profile rules: one native format per participating

@@ -84,7 +84,7 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal("epub-spine-v1", revisions.GetProperty("extraction").GetString());
         Assert.Equal("booknlp-attribution-v1", revisions.GetProperty("analysis").GetString());
         Assert.Equal("booknlp-big", revisions.GetProperty("model").GetString());
-        Assert.Equal("lossless-chunk-v1", revisions.GetProperty("chunking").GetString());
+        Assert.Equal("lossless-chunk-v2", revisions.GetProperty("chunking").GetString());
         Assert.Equal("automatic-casting-v1", revisions.GetProperty("casting").GetString());
         Assert.Equal("provider-native-formats-v1", revisions.GetProperty("profile").GetString());
         Assert.Equal("fixture-catalog-1", revisions.GetProperty("package").GetString());

@@ -2,6 +2,9 @@
 
 One entry per failure, and one per fact no test states: the question names the symptom, the answer names the guard. Narrative belongs in the commit that fixed it; the guard is the truth, and nothing here is an instruction to change code. Read an entry only when its guard is what you are about to touch.
 
+**Q.** Why did a conversion fail with "nothing to synthesize: the text is empty" at one chunk?
+**A.** BookNLP can emit a quotation record whose span is only the quotation marks, and the planner accepted it as dialogue, so ptts normalized that chunk to empty and exited. `SynthesisChunkPlanner.IsSpeakable` now keeps every segment and split piece with no letter or digit out of the frozen stream, and `ConversionRecovery.TryLoad` drops such chunks from a checkpoint written before that rule so the unfinished conversion resumes; `ChunkPlannerTests` and `ConversionResumeTests.UnspeakableChunk` hold both.
+
 **Q.** Why did Casting open with empty provider columns until Refresh voices?
 **A.** An import cleared the in-memory voice catalog and nothing saved it across launches: `BookWorkflow.Import`, reset, and recovery restore keep it, `CatalogCache` publishes the last completed read on the first frame, and `CatalogCacheTests` plus the `CastingManual` smoke guard both boundaries ([ADR-0029](adr/0029-catalog-survives-import-and-publishes-from-cache.md)).
 

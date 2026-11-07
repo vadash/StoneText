@@ -142,6 +142,14 @@ internal static class ConversionRecovery
         string snapshotSha256 = AtomicFile.Sha256Hex(snapshotBytes);
         if (!string.Equals(recovery.SnapshotSha256, snapshotSha256, StringComparison.OrdinalIgnoreCase))
             return null;
+        // A checkpoint written before the planner refused unspeakable chunks can carry one, and
+        // no provider synthesizes it. It never has committed audio, so removing it from the frozen
+        // view lets the resume finish; the part plan is rebuilt over the remaining chunks, and the
+        // snapshot file itself is never rewritten.
+        snapshot = snapshot with
+        {
+            Chunks = [.. snapshot.Chunks.Where(chunk => SynthesisChunkPlanner.IsSpeakable(chunk.Text))],
+        };
         return new ConversionRecoveryRecord(snapshot, recovery, tree, snapshotSha256);
     }
 

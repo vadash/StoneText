@@ -163,6 +163,24 @@ public sealed class ChunkPlannerTests
     }
 
     [Fact]
+    public void A_punctuation_only_dialogue_span_emits_no_chunk_and_leaves_its_text_to_narration()
+    {
+        const string text = "He said “Hi.” She left.";
+        AnalysisResult analysis = Analysis(
+            ConversionTestSupport.Characters(
+                ConversionTestSupport.Character("1", $"[{ConversionTestSupport.Span(0, 12, 13)}]")));
+
+        IReadOnlyList<SynthesisChunk> chunks = Plan(text, analysis);
+
+        Assert.All(chunks, chunk => Assert.True(
+            chunk.Text.Any(char.IsLetterOrDigit),
+            $"The chunk '{chunk.Text}' has nothing a provider can speak."));
+        Assert.DoesNotContain(chunks, chunk => chunk.Role == "1");
+        Assert.Equal(text, string.Concat(chunks.Select(chunk => chunk.Text)));
+        Assert.Equal([0, 1], chunks.Select(chunk => chunk.Index).ToArray());
+    }
+
+    [Fact]
     public void A_merged_character_row_uses_the_surviving_id_and_its_explicit_merge_membership()
     {
         var merged = new CharacterReview(

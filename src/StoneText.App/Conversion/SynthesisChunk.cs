@@ -35,13 +35,29 @@ internal sealed record SynthesisChunk(
 /// Plans the lossless speech chunk stream of a conversion: included chapters in spine order,
 /// narration and dialogue as ordered source-role segments that never cross a chapter, speaker,
 /// or role boundary, and oversized segments split at a sentence, clause, or word boundary.
-/// Whitespace-only narration emits no chunk, because there is nothing to speak.
+/// A segment with no speakable character emits no chunk, because every provider normalizes such
+/// text to nothing: BookNLP quote records that span only quotation marks never reach synthesis.
 /// </summary>
 internal static class SynthesisChunkPlanner
 {
     public const string NarratorRole = "narrator";
 
     public const string UnknownSpeakerRole = "unknown-speaker";
+
+    /// <summary>
+    /// Whether a provider can speak the text: it carries at least one Unicode letter or digit.
+    /// A chunk of quotation marks, dashes, symbols, or emoji normalizes to empty in ptts, and
+    /// every compliant provider refuses it, so it must never enter a frozen chunk stream.
+    /// </summary>
+    public static bool IsSpeakable(string text)
+    {
+        foreach (Rune rune in text.EnumerateRunes())
+        {
+            if (Rune.IsLetterOrDigit(rune))
+                return true;
+        }
+        return false;
+    }
 
     public static IReadOnlyList<SynthesisChunk> Plan(
         IReadOnlyList<Chapter> includedChapters, AnalysisResult analysis, int chunkLimitCharacters)
@@ -57,7 +73,9 @@ internal static class SynthesisChunkPlanner
                 foreach ((int start, int end) in
                     Split(chapter.Text, segment.Start, segment.End, chunkLimitCharacters))
                 {
-                    planned.Add(new Segment(segment.Role, start, end));
+                    // A split piece that is only punctuation has nothing to speak either.
+                    if (IsSpeakable(chapter.Text[start..end]))
+                        planned.Add(new Segment(segment.Role, start, end));
                 }
             }
 
@@ -125,16 +143,26 @@ internal static class SynthesisChunkPlanner
             .ToList();
 
         int cursor = 0;
+        int previousEnd = 0;
         foreach (DialoguePassage passage in chapterPassages)
         {
-            ValidateSpan(chapter, passage.Span, cursor);
+            ValidateSpan(chapter, passage.Span, previousEnd);
             Segment? narration = narrationFor(cursor, passage.Span.CharStart);
             if (narration is not null)
                 yield return narration;
-            Segment? dialogue = dialogueFor(passage);
-            if (dialogue is not null)
-                yield return dialogue;
-            cursor = passage.Span.CharEnd;
+            cursor = passage.Span.CharStart;
+            // A span of only quotation marks is a BookNLP record, not speech. It stays unspoken
+            // and unconsumed, so the narration that follows keeps its characters instead of
+            // losing them, and no provider ever receives text it would normalize to nothing.
+            if (IsSpeakable(chapter.Text[passage.Span.CharStart..passage.Span.CharEnd]))
+            {
+                yield return new Segment(
+                    passage.CharacterId ?? UnknownSpeakerRole,
+                    passage.Span.CharStart,
+                    passage.Span.CharEnd);
+                cursor = passage.Span.CharEnd;
+            }
+            previousEnd = passage.Span.CharEnd;
         }
 
         Segment? trailing = narrationFor(cursor, chapter.Text.Length);
@@ -142,20 +170,12 @@ internal static class SynthesisChunkPlanner
             yield return trailing;
 
         Segment? narrationFor(int start, int end) =>
-            end > start && !string.IsNullOrWhiteSpace(chapter.Text[start..end])
+            end > start && IsSpeakable(chapter.Text[start..end])
                 ? new Segment(NarratorRole, start, end)
-                : null;
-
-        Segment? dialogueFor(DialoguePassage passage) =>
-            passage.Span.CharEnd > passage.Span.CharStart
-                ? new Segment(
-                    passage.CharacterId ?? UnknownSpeakerRole,
-                    passage.Span.CharStart,
-                    passage.Span.CharEnd)
                 : null;
     }
 
-    private static void ValidateSpan(Chapter chapter, SourceSpan span, int cursor)
+    private static void ValidateSpan(Chapter chapter, SourceSpan span, int previousEnd)
     {
         if (span.CharStart < 0 || span.CharEnd > chapter.Text.Length || span.CharStart > span.CharEnd)
         {
@@ -164,12 +184,12 @@ internal static class SynthesisChunkPlanner
                 $"A dialogue span [{span.CharStart}, {span.CharEnd}) lies outside chapter {chapter.SpinePosition} "
                 + $"({chapter.SourceHref}), whose text is {chapter.Text.Length} characters.");
         }
-        if (span.CharStart < cursor)
+        if (span.CharStart < previousEnd)
         {
             throw new ConversionFailedException(
                 ConversionStage.Chunking,
                 $"Dialogue spans overlap in chapter {chapter.SpinePosition} ({chapter.SourceHref}): "
-                + $"a span starting at {span.CharStart} overlaps the span ending at {cursor}.");
+                + $"a span starting at {span.CharStart} overlaps the span ending at {previousEnd}.");
         }
     }
 
