@@ -82,6 +82,8 @@ The bundle is up to date when the marker matches all four and the target exists.
 
 Publish is one `dotnet publish` of `src/StoneText.App` for `win-x64`, self-contained, at runtime `10.0.13`, into the target. It fails when the target carries no `StoneText.exe`. The build never publishes anywhere else, and the bundle is the only output.
 
+An app-only change runs `Invoke-Publish.ps1` alone: it overwrites the app in the existing bundle and keeps its `data/`. An Assemble relink wipes `.work/portable`, and the bundle's `data/` with it.
+
 ## Budgets
 
 Fetch has no whole-run budget: a cold cache is download-bound. Every fetch download still carries a finite deadline through `Get-BuildDownload`.

@@ -7,7 +7,8 @@ namespace StoneText.App.Phonon;
 /// The ptts command line for one chunk. Every value ptts would otherwise guess is passed
 /// explicitly, so a chunk's audio depends on the pinned bundle alone and never on a Hugging Face
 /// default. The text is positional: ptts has no text flag, and quoting is Windows command-line
-/// quoting, not shell quoting.
+/// quoting, not shell quoting. <c>-m</c> is a checkpoint path, and <c>--weights</c> resolves
+/// relative to that root, so the weights value is the bare file name; ptts rejects an absolute one.
 /// </summary>
 internal static class PhononCommandLine
 {
