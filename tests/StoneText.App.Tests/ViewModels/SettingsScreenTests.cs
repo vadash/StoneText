@@ -1,3 +1,4 @@
+using System.Windows.Threading;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
@@ -10,9 +11,10 @@ namespace StoneText.App.Tests.ViewModels;
 
 /// <summary>
 /// The Settings screen at the ViewModel seam: the rail entry, the seven rows seeded from the loaded
-/// config, the automatic CPU budget resolved through the same launch plan the app uses, a commit
-/// that writes the validated document and names the restart, and every refusal keeping the edits
-/// while the file stays untouched. A commit with no change writes nothing.
+/// config, the six chain toggles defaulting on, the automatic CPU budget resolved through the same
+/// launch plan the app uses, a commit that writes the validated document and names the restart, a
+/// preview that invokes the processed path once with gap zero and no cache write, and every refusal
+/// keeping the edits while the file stays untouched. A commit with no change writes nothing.
 /// </summary>
 public sealed class SettingsScreenTests
 {
@@ -126,7 +128,128 @@ public sealed class SettingsScreenTests
 
         Assert.Equal(4, settings.CpuPlanThreads);
     }
+    [Fact]
+    public void Six_chain_toggles_seed_on_from_a_record_without_them()
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-chain-seed");
+        var settings = new SettingsViewModel(
+            new ConfigDocument(Config(directory), directory), TestSettings.Topology);
 
+        Assert.True(settings.EqualizerEnabled);
+        Assert.True(settings.DeEsserEnabled);
+        Assert.True(settings.CompressorEnabled);
+        Assert.True(settings.SilenceRemovalEnabled);
+        Assert.True(settings.NormalizeEnabled);
+        Assert.True(settings.FadeInEnabled);
+    }
+
+    [Fact]
+    public void Chain_toggle_commit_writes_the_file_and_states_the_restart_requirement()
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-chain-commit");
+        SettingsViewModel settings = SavedSettings(directory);
+        settings.EqualizerEnabled = false;
+        settings.CompressorEnabled = false;
+
+        Assert.Equal(SettingsViewModel.RestartRequirement, settings.StatusText);
+        AppConfig saved = ConfigStore.Load(directory);
+        Assert.False(saved.EqualizerEnabled);
+        Assert.True(saved.DeEsserEnabled);
+        Assert.False(saved.CompressorEnabled);
+        Assert.True(saved.SilenceRemovalEnabled);
+        Assert.True(saved.NormalizeEnabled);
+        Assert.True(saved.FadeInEnabled);
+    }
+
+    [Fact]
+    public void Preview_command_stays_disabled_until_a_runner_is_assigned()
+    {
+        SettingsViewModel settings = Settings(WorkPaths.NewCaseDirectory("settings-preview-gate"));
+
+        Assert.False(settings.PreviewAudioProcessingCommand.CanExecute(null));
+
+        settings.PreviewRunner = (_, _) => Task.CompletedTask;
+
+        Assert.True(settings.PreviewAudioProcessingCommand.CanExecute(null));
+
+        settings.PreviewRunner = null;
+
+        Assert.False(settings.PreviewAudioProcessingCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void Assigning_the_runner_refreshes_the_preview_command()
+    {
+        SettingsViewModel settings = Settings(WorkPaths.NewCaseDirectory("settings-preview-refresh"));
+        int changed = 0;
+        settings.PreviewAudioProcessingCommand.CanExecuteChanged += (_, _) => changed++;
+
+        settings.PreviewRunner = (_, _) => Task.CompletedTask;
+        // CommandManager posts the requery instead of raising it at once, so run the queue first.
+        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+
+        Assert.Equal(1, changed);
+        Assert.True(settings.PreviewAudioProcessingCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Preview_command_runs_the_processed_path_once_with_gap_zero_and_no_cache_write()
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-preview-command");
+        SettingsViewModel settings = SavedSettings(directory);
+        int calls = 0;
+        string? seenChain = null;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        settings.PreviewRunner = (policy, process) =>
+        {
+            calls++;
+            seenChain = StoneText.App.Conversion.AudioChainFilter.Build(policy, 0);
+            entered.TrySetResult();
+            return Task.CompletedTask;
+        };
+
+        Assert.True(settings.PreviewAudioProcessingCommand.CanExecute(null));
+        settings.PreviewAudioProcessingCommand.Execute(null);
+        await entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(1, calls);
+        Assert.NotNull(seenChain);
+        Assert.Contains("silenceremove", seenChain, StringComparison.Ordinal);
+        Assert.Contains("stop_silence=0.3", seenChain, StringComparison.Ordinal);
+        Assert.DoesNotContain("stop_silence=0.6", seenChain, StringComparison.Ordinal);
+        string previewsRoot = Path.Combine(Path.GetFullPath(Path.Combine(directory, "data")), "previews");
+        Assert.False(
+            Directory.Exists(previewsRoot)
+            && Directory.EnumerateFiles(previewsRoot, "*", SearchOption.AllDirectories)
+                .Any(path => !path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)));
+    }
+
+    [Fact]
+    public async Task Preview_invokes_the_processed_path_once_with_gap_zero_and_no_cache_write()
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-chain-preview");
+        SettingsViewModel settings = SavedSettings(directory);
+        int calls = 0;
+        string? seenChain = null;
+        settings.PreviewRunner = (policy, process) =>
+        {
+            calls++;
+            seenChain = StoneText.App.Conversion.AudioChainFilter.Build(policy, 0);
+            return Task.CompletedTask;
+        };
+
+        await settings.PreviewAudioProcessingAsync();
+        Assert.Equal(1, calls);
+        Assert.NotNull(seenChain);
+        Assert.Contains("silenceremove", seenChain, StringComparison.Ordinal);
+        Assert.Contains("stop_silence=0.3", seenChain, StringComparison.Ordinal);
+        Assert.DoesNotContain("stop_silence=0.6", seenChain, StringComparison.Ordinal);
+        string previewsRoot = Path.Combine(Path.GetFullPath(Path.Combine(directory, "data")), "previews");
+        Assert.False(
+            Directory.Exists(previewsRoot)
+                && Directory.EnumerateFiles(previewsRoot, "*", SearchOption.AllDirectories)
+                    .Any(path => !path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)));
+    }
     [Fact]
     public void Commit_writes_all_seven_values_and_states_the_restart_requirement()
     {

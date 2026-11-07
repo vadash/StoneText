@@ -8,10 +8,11 @@ using StoneText.App.ProcessControl;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// The Settings screen: the seven tunable config values edited as text, the automatic CPU budget
-/// resolved through the same launch plan the app uses, and a commit that writes the validated
-/// document through <see cref="ConfigDocument"/>. The view commits on lost focus, on Enter, and at
-/// once when the automatic CPU toggle changes. The store owns every range rule, so a rejected value
+/// The Settings screen: the seven tunable config values edited as text, the six audio chain
+/// toggles, the automatic CPU budget resolved through the same launch plan the app uses, a
+/// processed-audio preview through the injected slice-2 entry, and a commit that writes the
+/// validated document through <see cref="ConfigDocument"/>. The view commits on lost focus, on
+/// Enter, and at once when the automatic CPU toggle or a chain toggle changes. The store owns every range rule, so a rejected value
 /// surfaces the store's own message; this screen only refuses text that is not a whole number and a
 /// manual CPU budget above the automatic maximum, which the file itself cannot express.
 /// Every refusal keeps the edits and leaves the file untouched. A commit that matches the running
@@ -38,6 +39,13 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     private string _sentenceGapMs;
     private string _paragraphGapMs;
     private bool _isCpuAuto;
+    private bool _equalizerEnabled;
+    private bool _deEsserEnabled;
+    private bool _compressorEnabled;
+    private bool _silenceRemovalEnabled;
+    private bool _normalizeEnabled;
+    private bool _fadeInEnabled;
+    private Func<Conversion.OutputPolicy, Func<string, string, string>, Task>? _previewRunner;
     private string _statusText = "";
 
     /// <summary>
@@ -57,10 +65,19 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _phononGpuRequests = Text(config.PhononGpuRequests);
         _omniVoiceGpuRequests = Text(config.OmniVoiceGpuRequests);
         _exportConcurrency = Text(config.ExportConcurrency);
+        _equalizerEnabled = config.EqualizerEnabled;
+        _deEsserEnabled = config.DeEsserEnabled;
+        _compressorEnabled = config.CompressorEnabled;
+        _silenceRemovalEnabled = config.SilenceRemovalEnabled;
+        _normalizeEnabled = config.NormalizeEnabled;
+        _fadeInEnabled = config.FadeInEnabled;
         _sentenceGapMs = Text(config.SentenceGapMs);
         _paragraphGapMs = Text(config.ParagraphGapMs);
         ImportConfigCommand = new RelayCommand(ImportConfig);
         ExportConfigCommand = new RelayCommand(ExportConfig);
+        PreviewAudioProcessingCommand = new RelayCommand(
+            () => _ = PreviewAudioProcessingAsync(),
+            () => _previewRunner is not null);
     }
 
     public string EdgeSockets
@@ -68,7 +85,6 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         get => _edgeSockets;
         set => Set(ref _edgeSockets, value);
     }
-
     /// <summary>
     /// True while the disk value is automatic; the text then only shows the resolved count. The
     /// toggle commits at once, because it is the one control whose change is already a whole value.
@@ -150,6 +166,67 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         set => Set(ref _paragraphGapMs, value);
     }
 
+    /// <summary>Each chain toggle commits at once: a check change is already a whole value.</summary>
+    public bool EqualizerEnabled
+    {
+        get => _equalizerEnabled;
+        set
+        {
+            if (Set(ref _equalizerEnabled, value))
+                Commit();
+        }
+    }
+
+    public bool DeEsserEnabled
+    {
+        get => _deEsserEnabled;
+        set
+        {
+            if (Set(ref _deEsserEnabled, value))
+                Commit();
+        }
+    }
+
+    public bool CompressorEnabled
+    {
+        get => _compressorEnabled;
+        set
+        {
+            if (Set(ref _compressorEnabled, value))
+                Commit();
+        }
+    }
+
+    public bool SilenceRemovalEnabled
+    {
+        get => _silenceRemovalEnabled;
+        set
+        {
+            if (Set(ref _silenceRemovalEnabled, value))
+                Commit();
+        }
+    }
+
+    public bool NormalizeEnabled
+    {
+        get => _normalizeEnabled;
+        set
+        {
+            if (Set(ref _normalizeEnabled, value))
+                Commit();
+        }
+    }
+
+    public bool FadeInEnabled
+    {
+        get => _fadeInEnabled;
+        set
+        {
+            if (Set(ref _fadeInEnabled, value))
+                Commit();
+        }
+    }
+
     /// <summary>The one line: a write's restart requirement, an import or export result, or a refusal.</summary>
     public string StatusText
     {
@@ -168,14 +245,70 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     public ICommand ExportConfigCommand { get; }
 
     /// <summary>
+    /// Runs the fixed preview sentence through the current chain with the gap forced to zero.
+    /// The composition root wires the slice-2 processed-preview entry; tests bind a recorder.
+    /// Null means no preview voice is available, and the button stays disabled.
+    /// </summary>
+    public Func<Conversion.OutputPolicy, Func<string, string, string>, Task>? PreviewRunner
+    {
+        get => _previewRunner;
+        set
+        {
+            _previewRunner = value;
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    public ICommand PreviewAudioProcessingCommand { get; }
+
+    /// <summary>
+    /// Builds the frozen chain policy from the running document: the committed encode and gap
+    /// values with the current toggle states, so the preview hears the edits under test.
+    /// </summary>
+    public Conversion.OutputPolicy ChainPolicyForPreview()
+    {
+        AppConfig config = _document.Current;
+        return Conversion.OutputPolicy.Create(
+            config.ExportBitrateBps,
+            config.ExportCompressionLevel,
+            config.SentenceGapMs,
+            config.ParagraphGapMs,
+            _equalizerEnabled,
+            _deEsserEnabled,
+            _compressorEnabled,
+            _silenceRemovalEnabled,
+            _normalizeEnabled,
+            _fadeInEnabled);
+    }
+
+    /// <summary>
+    /// Runs the preview once through the injected slice-2 entry with the toggle states under
+    /// test. The zero-gap filter string belongs to the entry point; this call only passes the
+    /// chain delegate through. A failure lands on the Settings line like any other failure.
+    /// </summary>
+    public async Task PreviewAudioProcessingAsync(CancellationToken cancellation = default)
+    {
+        if (_previewRunner is null)
+            return;
+        try
+        {
+            await _previewRunner(ChainPolicyForPreview(), (source, chain) => source).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            Fail(new Bootstrap.BootstrapFailedException($"Voice preview failed: {failure.Message}"));
+        }
+    }
+
+    /// <summary>
     /// Raised with the same message a failed write puts on the Settings line, so the window's
     /// bottom line names Settings when the user is looking at another screen.
     /// </summary>
     public event Action<string>? FailureRecorded;
 
     /// <summary>
-    /// Writes the seven edited values as one validated document. The view calls this when a field
-    /// loses focus, on Enter, and from the CPU toggle. A draft equal to the running document is not
+    /// Writes the edited values as one validated document. The view calls this when a field
+    /// loses focus, on Enter, and from the CPU and chain toggles. A draft equal to the running document is not
     /// written and clears the line, so focus movement alone never touches the file. A refusal keeps
     /// every edit and leaves the file at the last value that passed.
     /// </summary>
@@ -261,6 +394,12 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _exportConcurrency = Text(config.ExportConcurrency);
         _sentenceGapMs = Text(config.SentenceGapMs);
         _paragraphGapMs = Text(config.ParagraphGapMs);
+        _equalizerEnabled = config.EqualizerEnabled;
+        _deEsserEnabled = config.DeEsserEnabled;
+        _compressorEnabled = config.CompressorEnabled;
+        _silenceRemovalEnabled = config.SilenceRemovalEnabled;
+        _normalizeEnabled = config.NormalizeEnabled;
+        _fadeInEnabled = config.FadeInEnabled;
 
         Raise(nameof(EdgeSockets));
         Raise(nameof(IsCpuAuto));
@@ -273,6 +412,12 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         Raise(nameof(ExportConcurrency));
         Raise(nameof(SentenceGapMs));
         Raise(nameof(ParagraphGapMs));
+        Raise(nameof(EqualizerEnabled));
+        Raise(nameof(DeEsserEnabled));
+        Raise(nameof(CompressorEnabled));
+        Raise(nameof(SilenceRemovalEnabled));
+        Raise(nameof(NormalizeEnabled));
+        Raise(nameof(FadeInEnabled));
     }
 
     private bool TryBuildDraft(out AppConfig draft)
@@ -317,6 +462,12 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             ExportConcurrency = export,
             SentenceGapMs = sentenceGap,
             ParagraphGapMs = paragraphGap,
+            EqualizerEnabled = _equalizerEnabled,
+            DeEsserEnabled = _deEsserEnabled,
+            CompressorEnabled = _compressorEnabled,
+            SilenceRemovalEnabled = _silenceRemovalEnabled,
+            NormalizeEnabled = _normalizeEnabled,
+            FadeInEnabled = _fadeInEnabled,
         };
         return true;
     }

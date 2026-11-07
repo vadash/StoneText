@@ -858,9 +858,10 @@
                         </Border>
                     </StackPanel>
                 </ScrollViewer>
-                <!-- Settings: the seven tunable values, each field writing the whole validated document
-                     the next launch reads when it commits. The screen never claims a live change; a
-                     write names the restart, and a refusal keeps every edit on screen. -->
+                <!-- Settings: the tunable values plus the six audio chain toggles, each field writing
+                     the whole validated document the next launch reads when it commits. The screen
+                     never claims a live change; a write names the restart, and a refusal keeps
+                     every edit on screen. -->
                 <ScrollViewer VerticalScrollBarVisibility="Auto"
                               HorizontalScrollBarVisibility="Disabled"
                               Visibility="{Binding IsSettingsActive, Converter={StaticResource BoolToVisibility}}">
@@ -935,6 +936,40 @@
                                      Text="{Binding Settings.ParagraphGapMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                      LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
                                      AutomationProperties.AutomationId="SettingsParagraphGap" />
+                        </StackPanel>
+
+                        <Border Height="1" Margin="0,20,0,0"
+                                Background="{DynamicResource ThemeDividerBrush}" />
+
+                        <StackPanel Margin="0,12,0,0">
+                            <TextBlock Text="Audio processing" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="A fixed second pass over each exported part, in this order. Changes write config.json and apply on restart."
+                                       Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="EQ &#8594; De-Ess &#8594; Compress &#8594; Silence &#8594; Normalize &#8594; Fade-In"
+                                       Style="{StaticResource MetaText}" Margin="0,4,0,0"
+                                       AutomationProperties.AutomationId="SettingsChainOrder" />
+                            <CheckBox Content="EQ Broadcast" Margin="0,8,0,0"
+                                      IsChecked="{Binding Settings.EqualizerEnabled, Mode=TwoWay}"
+                                      AutomationProperties.AutomationId="SettingsEqualizer" />
+                            <CheckBox Content="De-Ess" Margin="0,4,0,0"
+                                      IsChecked="{Binding Settings.DeEsserEnabled, Mode=TwoWay}"
+                                      AutomationProperties.AutomationId="SettingsDeEsser" />
+                            <CheckBox Content="Compressor" Margin="0,4,0,0"
+                                      IsChecked="{Binding Settings.CompressorEnabled, Mode=TwoWay}"
+                                      AutomationProperties.AutomationId="SettingsCompressor" />
+                            <CheckBox Content="Remove Silence" Margin="0,4,0,0"
+                                      IsChecked="{Binding Settings.SilenceRemovalEnabled, Mode=TwoWay}"
+                                      AutomationProperties.AutomationId="SettingsSilenceRemoval" />
+                            <CheckBox Content="Normalize Audio" Margin="0,4,0,0"
+                                      IsChecked="{Binding Settings.NormalizeEnabled, Mode=TwoWay}"
+                                      AutomationProperties.AutomationId="SettingsNormalize" />
+                            <CheckBox Content="Fade-In" Margin="0,4,0,0"
+                                      IsChecked="{Binding Settings.FadeInEnabled, Mode=TwoWay}"
+                                      AutomationProperties.AutomationId="SettingsFadeIn" />
+                            <Button Content="Preview Audio Processing" Style="{StaticResource SecondaryButton}"
+                                    HorizontalAlignment="Left" Margin="0,8,0,0"
+                                    Command="{Binding Settings.PreviewAudioProcessingCommand}"
+                                    AutomationProperties.AutomationId="SettingsPreviewAudio" />
                         </StackPanel>
 
                         <StackPanel Margin="0,20,0,0">

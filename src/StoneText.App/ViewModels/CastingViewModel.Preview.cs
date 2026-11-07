@@ -140,9 +140,22 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         }
         return PreviewAsync(row);
     }
-
     /// <summary>Leaving Casting stops the one player, so no preview plays under another screen.</summary>
     public void NotifyCastingClosed() => StopPreview();
+
+    /// <summary>
+    /// Plays the fixed sentence through the chain policy with the gap forced to zero, over the
+    /// screen's one audition. The Settings screen borrows this so two auditions never share the
+    /// player; the first offered row voices it, and an empty offer plays nothing.
+    /// </summary>
+    public Task PreviewProcessedAsync(Conversion.OutputPolicy policy, Func<string, string, string> process)
+    {
+        CastingRowViewModel? row = Rows.FirstOrDefault();
+        if (row is null)
+            return Task.CompletedTask;
+        CastingFailureText = "";
+        return _audition.PlayProcessedAsync(row.Reference, policy, process, CancellationToken.None);
+    }
 
     /// <summary>
     /// After a voice lands on the active role the user has finished auditioning: a pending

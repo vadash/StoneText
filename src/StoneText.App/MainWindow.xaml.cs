@@ -64,6 +64,9 @@ public partial class MainWindow : Window
         _model.PickVoiceImportPath = PickVoiceImportPath;
         _model.Settings.PickConfigImportPath = PickConfigImportPath;
         _model.Settings.PickConfigExportPath = PickConfigExportPath;
+        FfmpegTools ffmpeg = folder.ResolveFfmpeg();
+        _model.Settings.PreviewRunner = (policy, process) =>
+            _model.Casting.PreviewProcessedAsync(policy, (source, chain) => RunPreviewChain(ffmpeg, source, chain));
         _model.Casting.PropertyChanged += OnCastingPropertyChanged;
         // Every failure is a non-modal line on its owning screen; the window subscribes to none of
         // them, so no message box can open over the window.
@@ -354,6 +357,47 @@ public partial class MainWindow : Window
     /// keystroke, so the commit here reads the edit the user left behind.
     /// </summary>
     private void OnSettingsFieldCommit(object sender, RoutedEventArgs e) => _model.Settings.Commit();
+
+    /// <summary>
+    /// Runs the slice-2 zero-gap chain over the preview recording in place: the raw temporary
+    /// is replaced by the chained file, so the audition's tracked path stays the only file and
+    /// stopping still deletes it. An empty chain plays the recording untouched.
+    /// </summary>
+    private static string RunPreviewChain(FfmpegTools ffmpeg, string source, string chain)
+    {
+        if (chain.Length == 0)
+            return source;
+        string chainedPath = source + ".preview.opus";
+        using var process = new ToolProcess();
+        ToolRunResult result = process.Run(
+            ffmpeg.FfmpegPath,
+            [
+                "-hide_banner",
+                "-nostdin",
+                "-v", "error",
+                "-y",
+                "-i", Path.GetFullPath(source),
+                "-af", chain,
+                "-map", "0:a",
+                "-map_metadata", "-1",
+                "-c:a", "libopus",
+                "-b:a", "48000",
+                "-vbr", "on",
+                "-ac", "1",
+                "-application", "audio",
+                "-f", "ogg",
+                chainedPath,
+            ],
+            Path.GetDirectoryName(source)!,
+            TimeSpan.FromMinutes(2),
+            CancellationToken.None);
+        if (result.ExitCode != 0)
+            throw new OpusEncodingException(
+                ToolErrorText.Append($"FFmpeg could not process the preview: exit {result.ExitCode}", result.StandardError));
+        File.Delete(source);
+        File.Move(chainedPath, source);
+        return source;
+    }
 
     /// <summary>
     /// Enter commits the same document as lost focus, so a keyboard user does not have to leave the

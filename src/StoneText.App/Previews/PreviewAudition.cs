@@ -204,6 +204,12 @@ internal sealed class PreviewAudition
     {
         if (_providers.Description(voice.Provider) is not { Available: true })
             return;
+        if (_bookLock() is BookLock gateLock)
+        {
+            string reason = LockReason(gateLock);
+            _marshal(() => Failed?.Invoke(reason));
+            return;
+        }
         PreviewVoice preview = _store.Describe(voice, _packageRevision(voice.Provider));
         Stop();
         int generation;
