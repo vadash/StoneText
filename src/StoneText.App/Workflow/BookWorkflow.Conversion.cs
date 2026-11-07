@@ -264,7 +264,7 @@ public sealed partial class BookWorkflow
             RecoveryValidation validation = ConversionRecovery.ValidateAndRepair(record, frozen);
             IReadOnlyList<RecoveryPart> recordedParts = record.Recovery.Parts ?? [];
             ConversionRecovery.WriteRecovery(record, validation.Entries, recordedParts);
-            SynthesisChunk[] chunks = SnapshotChunks(record.Snapshot);
+            SynthesisChunk[] chunks = [.. record.Snapshot.Chunks];
             var validIndices = validation.Entries.Select(entry => entry.ChunkIndex).ToHashSet();
             SynthesisChunk[] remaining = chunks
                 .Where(chunk => !validIndices.Contains(chunk.Index))

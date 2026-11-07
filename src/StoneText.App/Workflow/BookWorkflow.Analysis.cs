@@ -181,18 +181,6 @@ public sealed partial class BookWorkflow
                         : SynthesisGroups.OfDevice(section.Device));
             })]);
 
-    private static SynthesisChunk[] SnapshotChunks(ConversionSnapshot snapshot) =>
-        snapshot.Chunks
-            .Select(chunk => new SynthesisChunk(
-                chunk.Index,
-                chunk.ChunkId,
-                chunk.ChapterSpineIndex,
-                chunk.Role,
-                chunk.Text,
-                chunk.TextSha256,
-                chunk.Seam))
-            .ToArray();
-
     public ImportResult Import(string epubPath)
     {
         _state.RequireUnlocked("Import");

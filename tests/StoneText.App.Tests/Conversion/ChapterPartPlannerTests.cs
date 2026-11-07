@@ -51,17 +51,17 @@ public sealed class ChapterPartPlannerTests
         Assert.Equal(1, longest - shortest);
         for (int index = 1; index < plan.Parts.Count; index++)
         {
-            SnapshotChunk previous = plan.Parts[index - 1].Chunks[^1];
-            SnapshotChunk next = plan.Parts[index].Chunks[0];
+            SynthesisChunk previous = plan.Parts[index - 1].Chunks[^1];
+            SynthesisChunk next = plan.Parts[index].Chunks[0];
             Assert.Equal(previous.Index + 1, next.Index);
-            Assert.Equal(previous.ChapterSpineIndex, next.ChapterSpineIndex);
+            Assert.Equal(previous.SpineIndex, next.SpineIndex);
         }
     }
 
     [Fact]
     public void A_chapter_whose_command_line_would_overflow_splits_until_every_part_fits_the_budget()
     {
-        SnapshotChunk[] chunks = ChunksAcross(65, 174, 13_993);
+        SynthesisChunk[] chunks = ChunksAcross(65, 174, 13_993);
         for (int index = 0; index < chunks.Length; index++)
         {
             chunks[index] = chunks[index] with
@@ -87,8 +87,8 @@ public sealed class ChapterPartPlannerTests
     [Fact]
     public void Only_the_over_budget_chapter_gains_parts_and_the_other_keeps_its_identity()
     {
-        SnapshotChunk[] opening = ChunksAcross(0, 30, ChapterPartPlanner.PlanningCharactersPerPart);
-        SnapshotChunk[] closing = ChunksAcross(1, 174, 13_993);
+        SynthesisChunk[] opening = ChunksAcross(0, 30, ChapterPartPlanner.PlanningCharactersPerPart);
+        SynthesisChunk[] closing = ChunksAcross(1, 174, 13_993);
         for (int index = 0; index < closing.Length; index++)
         {
             closing[index] = closing[index] with
@@ -234,7 +234,7 @@ public sealed class ChapterPartPlannerTests
     [Fact]
     public void The_plan_is_independent_of_chunk_input_order()
     {
-        SnapshotChunk[] chunks = ChunksAcross(0, 40, 72_000);
+        SynthesisChunk[] chunks = ChunksAcross(0, 40, 72_000);
         ConversionSnapshot ordered = Snapshot([Chapter(0)], chunks);
         ConversionSnapshot reversed = Snapshot([Chapter(0)], chunks.Reverse().ToArray());
 
@@ -301,15 +301,15 @@ public sealed class ChapterPartPlannerTests
 
     internal static SnapshotChapter Chapter(int spine) => new(spine, $"Text/ch{spine:D2}.xhtml", $"Chapter {spine}", true);
 
-    internal static SnapshotChunk Chunk(int index, int spine, int characters, char fill = 'a') =>
+    internal static SynthesisChunk Chunk(int index, int spine, int characters, char fill = 'a') =>
         new(index, $"chunk-{index:D6}", spine, "narrator", new string(fill, characters), $"sha-{index}");
 
     /// <summary>Chunks whose texts total exactly the requested character count.</summary>
-    internal static SnapshotChunk[] ChunksAcross(int spine, int count, long characters)
+    internal static SynthesisChunk[] ChunksAcross(int spine, int count, long characters)
     {
         long baseLength = characters / count;
         long remainder = characters % count;
-        var chunks = new SnapshotChunk[count];
+        var chunks = new SynthesisChunk[count];
         for (int index = 0; index < count; index++)
         {
             int length = checked((int)(baseLength + (index < remainder ? 1 : 0)));
@@ -322,7 +322,7 @@ public sealed class ChapterPartPlannerTests
 
     internal static ConversionSnapshot Snapshot(
         IReadOnlyList<SnapshotChapter> chapters,
-        IReadOnlyList<SnapshotChunk> chunks,
+        IReadOnlyList<SynthesisChunk> chunks,
         OutputPolicy? policy = null) =>
         new(
             ConversionSnapshot.CurrentSchemaVersion,

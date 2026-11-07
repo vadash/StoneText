@@ -32,7 +32,7 @@ public sealed class ChapterPartSpawnBudgetTests
     [Fact]
     public void Every_planned_part_fits_one_Windows_command_line()
     {
-        SnapshotChunk[] chunks = ChapterPartPlannerTests.ChunksAcross(65, 174, 13_993);
+        SynthesisChunk[] chunks = ChapterPartPlannerTests.ChunksAcross(65, 174, 13_993);
         for (int index = 0; index < chunks.Length; index++)
         {
             chunks[index] = chunks[index] with
@@ -97,13 +97,13 @@ public sealed class ChapterPartSpawnBudgetTests
     /// is a fixed extension here because only the path length is measured and every native format
     /// uses a three-letter extension.
     /// </summary>
-    private static string NativeAudioPath(string workDirectory, SnapshotChunk chunk) =>
+    private static string NativeAudioPath(string workDirectory, SynthesisChunk chunk) =>
         Path.GetFullPath(Path.Combine(workDirectory, "native", chunk.ChunkId + ".wav"));
 
     /// <summary>One lavfi silence input per positive seam gap, exactly as RunEncode appends them.</summary>
-    private static IEnumerable<string> GapArguments(IReadOnlyList<SnapshotChunk> chunks, OutputPolicy policy)
+    private static IEnumerable<string> GapArguments(IReadOnlyList<SynthesisChunk> chunks, OutputPolicy policy)
     {
-        foreach (SnapshotChunk chunk in chunks)
+        foreach (SynthesisChunk chunk in chunks)
         {
             int gap = chunk.Seam switch
             {

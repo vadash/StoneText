@@ -140,7 +140,7 @@ internal sealed partial class ConversionExportRun
         var inputs = new List<CommittedChunk>(part.Chunks.Count);
         lock (_lock)
         {
-            foreach (SnapshotChunk chunk in part.Chunks)
+            foreach (SynthesisChunk chunk in part.Chunks)
             {
                 if (!_committed.TryGetValue(chunk.Index, out CommittedChunk? committed))
                 {

@@ -206,7 +206,7 @@ internal static class ConversionRecovery
         ConversionRecoveryRecord record, SynthesisIdentity identity)
     {
         ConversionSnapshot snapshot = record.Snapshot;
-        Dictionary<int, SnapshotChunk> chunksByIndex;
+        Dictionary<int, SynthesisChunk> chunksByIndex;
         Dictionary<string, SnapshotAssignment> assignments;
         try
         {
@@ -227,7 +227,7 @@ internal static class ConversionRecovery
 
         foreach (RecoveryChunk entry in record.Recovery.Chunks.OrderBy(chunk => chunk.ChunkIndex))
         {
-            if (!chunksByIndex.TryGetValue(entry.ChunkIndex, out SnapshotChunk? snapshotChunk)
+            if (!chunksByIndex.TryGetValue(entry.ChunkIndex, out SynthesisChunk? snapshotChunk)
                 || !string.Equals(snapshotChunk.ChunkId, entry.ChunkId, StringComparison.Ordinal))
             {
                 record.Tree.DeleteRecordedFile(entry.RelativeNativePath);
@@ -307,14 +307,7 @@ internal static class ConversionRecovery
 
             entries.Add(entry);
             committed.Add(new CommittedChunk(
-                new SynthesisChunk(
-                    snapshotChunk.Index,
-                    snapshotChunk.ChunkId,
-                    snapshotChunk.ChapterSpineIndex,
-                    snapshotChunk.Role,
-                    snapshotChunk.Text,
-                    snapshotChunk.TextSha256,
-                    snapshotChunk.Seam),
+                snapshotChunk,
                 accepted.Facts.RelativeNativePath,
                 accepted.Facts.ContentSha256,
                 entry.DurationSeconds,
@@ -336,7 +329,7 @@ internal static class ConversionRecovery
     /// format fact, so a chunk whose provider has none cannot be validated at all.
     /// </summary>
     private static SynthesisProviderIdentity FrozenSection(
-        ConversionSnapshot snapshot, SynthesisIdentity identity, SnapshotChunk chunk, string providerId)
+        ConversionSnapshot snapshot, SynthesisIdentity identity, SynthesisChunk chunk, string providerId)
     {
         if (snapshot.Synthesis.Section(providerId) is null || identity.TrySection(providerId) is not { } section)
         {

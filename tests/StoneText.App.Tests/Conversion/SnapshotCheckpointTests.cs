@@ -69,7 +69,7 @@ public sealed class SnapshotCheckpointTests
         using JsonDocument document = JsonDocument.Parse(bytes);
         JsonElement root = document.RootElement;
 
-        Assert.Equal(6, root.GetProperty("schema_version").GetInt32());
+        Assert.Equal(7, root.GetProperty("schema_version").GetInt32());
         Assert.Equal(ReadyWorkflow.ConversionId, root.GetProperty("conversion_id").GetString());
         Assert.NotEqual(0xEF, bytes[0]);
 
@@ -105,7 +105,7 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal(
             firstChapterText,
             string.Concat(chunks
-                .Where(chunk => chunk.GetProperty("chapter_spine_index").GetInt32() == 0)
+                .Where(chunk => chunk.GetProperty("spine_index").GetInt32() == 0)
                 .Select(chunk => chunk.GetProperty("text").GetString())));
         Assert.Equal(
             Convert.ToHexStringLower(SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(chunks[0].GetProperty("text").GetString()!))),
@@ -344,7 +344,7 @@ public sealed class SnapshotCheckpointTests
         Assert.Equal([true, false], chapters.Select(chapter => chapter.GetProperty("included").GetBoolean()).ToArray());
         JsonElement[] chunks = Array(document.RootElement, "chunks");
         Assert.Equal(5, chunks.Length);
-        Assert.All(chunks, chunk => Assert.Equal(0, chunk.GetProperty("chapter_spine_index").GetInt32()));
+        Assert.All(chunks, chunk => Assert.Equal(0, chunk.GetProperty("spine_index").GetInt32()));
         Assert.Equal(5, ready.Workflow.ReadSnapshot().Conversion.TotalChunks);
     }
 

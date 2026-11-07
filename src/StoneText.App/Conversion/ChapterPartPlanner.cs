@@ -15,7 +15,7 @@ internal sealed record PlannedPart(
     int PartIndex,
     int PartCount,
     int TrackNumber,
-    IReadOnlyList<SnapshotChunk> Chunks);
+    IReadOnlyList<SynthesisChunk> Chunks);
 
 /// <summary>One nonempty chapter's export identity: its numeric base and its parts in order.</summary>
 internal sealed record PlannedChapter(
@@ -25,7 +25,7 @@ internal sealed record PlannedChapter(
     string? Title,
     long CharacterCount,
     int BaseFileNumber,
-    IReadOnlyList<SnapshotChunk> Chunks,
+    IReadOnlyList<SynthesisChunk> Chunks,
     IReadOnlyList<PlannedPart> Parts);
 
 /// <summary>The whole book's export plan: parts in export order, and the one zero-padding width.</summary>
@@ -96,8 +96,8 @@ internal static class ChapterPartPlanner
     public static PartPlan Plan(ConversionSnapshot snapshot, string dataRoot)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
-        var chunksBySpine = new Dictionary<int, SnapshotChunk[]>();
-        foreach (IGrouping<int, SnapshotChunk> group in snapshot.Chunks.GroupBy(chunk => chunk.ChapterSpineIndex))
+        var chunksBySpine = new Dictionary<int, SynthesisChunk[]>();
+        foreach (IGrouping<int, SynthesisChunk> group in snapshot.Chunks.GroupBy(chunk => chunk.SpineIndex))
         {
             chunksBySpine[group.Key] = group.OrderBy(chunk => chunk.Index).ToArray();
         }
@@ -112,7 +112,7 @@ internal static class ChapterPartPlanner
         {
             if (!seenSpines.Add(chapter.SpineIndex))
                 continue;
-            if (!chunksBySpine.TryGetValue(chapter.SpineIndex, out SnapshotChunk[]? chunks) || chunks.Length == 0)
+            if (!chunksBySpine.TryGetValue(chapter.SpineIndex, out SynthesisChunk[]? chunks) || chunks.Length == 0)
                 continue;
 
             chapterOrdinal++;
@@ -142,7 +142,7 @@ internal static class ChapterPartPlanner
                 trackNumber + draft.Chunks.Length,
                 snapshot.OutputPolicy,
                 paths);
-            List<SnapshotChunk[]> runs = FitCommandLineBudget(draft.Chunks, draft.PartCount, budget);
+            List<SynthesisChunk[]> runs = FitCommandLineBudget(draft.Chunks, draft.PartCount, budget);
             var parts = new List<PlannedPart>(runs.Count);
             for (int partIndex = 0; partIndex < runs.Count; partIndex++)
             {
@@ -224,11 +224,11 @@ internal static class ChapterPartPlanner
     /// would push the chapter past its own 100-number file block is an error, never a silently
     /// relocated file name.
     /// </summary>
-    private static List<SnapshotChunk[]> FitCommandLineBudget(
-        SnapshotChunk[] chunks, int partCount, PartBudget budget)
+    private static List<SynthesisChunk[]> FitCommandLineBudget(
+        SynthesisChunk[] chunks, int partCount, PartBudget budget)
     {
         int[] sizes = GroupSizes(chunks.Length, partCount);
-        var runs = new List<SnapshotChunk[]>(partCount);
+        var runs = new List<SynthesisChunk[]>(partCount);
         int cursor = 0;
         foreach (int size in sizes)
         {
@@ -248,7 +248,7 @@ internal static class ChapterPartPlanner
                         + $"{OutputPolicy.NamingChapterStep}-number file block.");
                 }
                 int middle = runs[index].Length / 2;
-                SnapshotChunk[] run = runs[index];
+                SynthesisChunk[] run = runs[index];
                 runs[index] = run[..middle];
                 runs.Insert(index + 1, run[middle..]);
             }
@@ -261,12 +261,12 @@ internal static class ChapterPartPlanner
     /// input per positive seam gap, the filter-graph script, and the fixed encode options, exactly
     /// as the encoder builds them for a part with this stem and track number.
     /// </summary>
-    private static int Estimate(SnapshotChunk[] chunks, PartBudget budget)
+    private static int Estimate(SynthesisChunk[] chunks, PartBudget budget)
     {
         string extension = "." + new string('w', budget.Paths.ExtensionLength - 1);
         var sources = new List<string>(chunks.Length);
         var gaps = new List<int>(chunks.Length);
-        foreach (SnapshotChunk chunk in chunks)
+        foreach (SynthesisChunk chunk in chunks)
         {
             sources.Add(Path.Combine(budget.Paths.NativeDirectory, chunk.ChunkId + extension));
             gaps.Add(chunk.Seam switch
@@ -323,7 +323,7 @@ internal static class ChapterPartPlanner
         string? Title,
         long CharacterCount,
         int BaseFileNumber,
-        SnapshotChunk[] Chunks,
+        SynthesisChunk[] Chunks,
         int PartCount);
 
     /// <summary>What one part's estimate needs beyond its own chunks: its name, track, and the real layout.</summary>

@@ -22,7 +22,7 @@ internal sealed record ConversionSnapshot(
     SnapshotBook Book,
     SnapshotRevisions Revisions,
     IReadOnlyList<SnapshotChapter> Chapters,
-    IReadOnlyList<SnapshotChunk> Chunks,
+    IReadOnlyList<SynthesisChunk> Chunks,
     IReadOnlyList<SnapshotCharacter> Characters,
     IReadOnlyList<SnapshotAssignment> Assignments,
     int CastRound,
@@ -30,7 +30,7 @@ internal sealed record ConversionSnapshot(
     SnapshotSynthesis Synthesis,
     OutputPolicy OutputPolicy)
 {
-    public const int CurrentSchemaVersion = 6;
+    public const int CurrentSchemaVersion = 7;
 
     public const string ExtractionRevision = "epub-spine-v1";
     public const string AnalysisRevision = "booknlp-attribution-v1";
@@ -117,16 +117,7 @@ internal sealed record ConversionSnapshot(
             import.Chapters
                 .Select(chapter => new SnapshotChapter(chapter.SpineIndex, chapter.SourceHref, chapter.Title, chapter.Included))
                 .ToArray(),
-            chunks
-                .Select(chunk => new SnapshotChunk(
-                    chunk.Index,
-                    chunk.ChunkId,
-                    chunk.SpineIndex,
-                    chunk.Role,
-                    chunk.Text,
-                    chunk.TextSha256,
-                    chunk.Seam))
-                .ToArray(),
+            [.. chunks],
             analysis.Characters
                 .Select(character => new SnapshotCharacter(
                     character.CharacterId,
@@ -170,15 +161,6 @@ internal sealed record SnapshotRevisions(
     string Runtime);
 
 internal sealed record SnapshotChapter(int SpineIndex, string SourceHref, string? Title, bool Included);
-
-internal sealed record SnapshotChunk(
-    int Index,
-    string ChunkId,
-    int ChapterSpineIndex,
-    string Role,
-    string Text,
-    string TextSha256,
-    SeamClass Seam = SeamClass.None);
 
 internal sealed record SnapshotCharacter(
     string CharacterId,

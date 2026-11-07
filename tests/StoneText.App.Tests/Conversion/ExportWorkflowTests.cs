@@ -492,8 +492,7 @@ public sealed partial class ExportWorkflowTests
     private static CommittedChunk[] CommittedChunks(ConversionSnapshot snapshot, double durationSeconds) =>
         snapshot.Chunks
             .Select(chunk => new CommittedChunk(
-                new SynthesisChunk(
-                    chunk.Index, chunk.ChunkId, chunk.ChapterSpineIndex, chunk.Role, chunk.Text, chunk.TextSha256),
+                chunk,
                 $"native/{chunk.ChunkId}.mp3",
                 $"sha-{chunk.Index}",
                 durationSeconds))
