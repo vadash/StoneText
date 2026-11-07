@@ -64,7 +64,7 @@ public sealed class BootstrapProcessTests : IDisposable
     [Fact]
     public async Task Wrong_schema_version_is_rejected_by_field()
     {
-        BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(CreateDataRoot("schema")).Replace("\"schema_version\": 7", "\"schema_version\": 1", StringComparison.Ordinal));
+        BootstrapHelpers.WriteConfig(BootstrapHelpers.ValidConfig(CreateDataRoot("schema")).Replace("\"schema_version\": 8", "\"schema_version\": 1", StringComparison.Ordinal));
 
         await AssertBootstrapFailsAsync(
             null,

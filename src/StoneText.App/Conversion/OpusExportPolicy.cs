@@ -4,8 +4,8 @@ namespace StoneText.App.Conversion;
 internal sealed class InvalidOutputPolicyException(string message) : Exception(message);
 
 /// <summary>
-/// The one gate over the frozen Opus output policy. Bitrate and compression level come from the
-/// conversion snapshot and never from live configuration, so a mid-conversion config edit cannot
+/// The one gate over the frozen Opus output policy. Bitrate, compression level, and the two speech
+/// gaps come from the conversion snapshot and never from live configuration, so a mid-conversion config edit cannot
 /// change a running or resumed conversion. Values are validated against the bundled libopus
 /// mono/VBR wrapper ranges; an invalid frozen value is a visible failure, never a silent
 /// re-encode with defaults or a fallback.
@@ -30,6 +30,16 @@ internal static class OpusExportPolicy
             && policy.CompressionLevel <= OutputPolicy.MaximumCompressionLevel,
             $"compression level {policy.CompressionLevel}",
             $"{OutputPolicy.MinimumCompressionLevel}-{OutputPolicy.MaximumCompressionLevel}");
+        Require(
+            policy.SentenceGapMs >= OutputPolicy.MinimumGapMs
+            && policy.SentenceGapMs <= OutputPolicy.MaximumGapMs,
+            $"sentence gap {policy.SentenceGapMs} ms",
+            $"{OutputPolicy.MinimumGapMs}-{OutputPolicy.MaximumGapMs} ms");
+        Require(
+            policy.ParagraphGapMs >= OutputPolicy.MinimumGapMs
+            && policy.ParagraphGapMs <= OutputPolicy.MaximumGapMs,
+            $"paragraph gap {policy.ParagraphGapMs} ms",
+            $"{OutputPolicy.MinimumGapMs}-{OutputPolicy.MaximumGapMs} ms");
         Require(policy.NamingScheme == OutputPolicy.NumericNamingScheme,
             $"naming scheme '{policy.NamingScheme}'", OutputPolicy.NumericNamingScheme);
         Require(policy.NamingWidth >= OutputPolicy.NumericNamingWidth,
@@ -44,7 +54,8 @@ internal static class OpusExportPolicy
     /// </summary>
     public static string Identity(OutputPolicy policy) =>
         $"{policy.Container}/{policy.RateControl}/{policy.Channels}/{policy.NominalBitrateBps}bps"
-        + $"/level-{policy.CompressionLevel}/{policy.NamingScheme}-{policy.NamingWidth}-{policy.ChapterStep}";
+        + $"/level-{policy.CompressionLevel}/gap-{policy.SentenceGapMs}-{policy.ParagraphGapMs}"
+        + $"/{policy.NamingScheme}-{policy.NamingWidth}-{policy.ChapterStep}";
 
     private static void Require(bool condition, string actual, string expected)
     {

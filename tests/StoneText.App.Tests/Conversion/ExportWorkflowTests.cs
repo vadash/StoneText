@@ -312,7 +312,7 @@ public sealed partial class ExportWorkflowTests
         BookWorkflow reopened = ReadyWorkflow.Open(
             ready.DataRoot,
             Scripted(),
-            outputPolicy: OutputPolicy.Create(64000, 3),
+            outputPolicy: OutputPolicy.Create(64000, 3, 200, 600),
             encoder: reuseEncoder);
         await reopened.ResumeConversionAsync(CancellationToken.None);
 
@@ -339,7 +339,7 @@ public sealed partial class ExportWorkflowTests
         BookWorkflow repaired = ReadyWorkflow.Open(
             interrupted.DataRoot,
             Scripted(),
-            outputPolicy: OutputPolicy.Create(64000, 3),
+            outputPolicy: OutputPolicy.Create(64000, 3, 200, 600),
             encoder: repairEncoder);
         await repaired.ResumeConversionAsync(CancellationToken.None);
 

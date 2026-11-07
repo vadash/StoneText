@@ -30,7 +30,7 @@ internal sealed record ConversionSnapshot(
     SnapshotSynthesis Synthesis,
     OutputPolicy OutputPolicy)
 {
-    public const int CurrentSchemaVersion = 5;
+    public const int CurrentSchemaVersion = 6;
 
     public const string ExtractionRevision = "epub-spine-v1";
     public const string AnalysisRevision = "booknlp-attribution-v1";

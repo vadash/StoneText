@@ -9,7 +9,7 @@ namespace StoneText.App.Persistence;
 /// unknown schema, a relative root, and out-of-range values are rejected by field name with the
 /// full config path in every message; there is no fallback, no AppData path, and no hidden default,
 /// so edits apply only after a restart. Older schemas are refused by name; schema 5 names the
-/// one-line edit that moves it to this build's schema 7, and every other version names schema 7 and
+/// one-line edit that moves it to this build's schema 8, and every other version names schema 8 and
 /// the shape. There is no migration. The one default is the portable one: an empty
 /// <c>data_root</c> means the <c>data</c> folder beside the executable. The optional
 /// <c>voices</c> array carries per-voice preferences that outlive the catalog and are only read by
@@ -19,7 +19,7 @@ namespace StoneText.App.Persistence;
 /// </summary>
 public static partial class ConfigStore
 {
-    private const int SchemaVersion = 7;
+    private const int SchemaVersion = 8;
 
     private static readonly JsonSerializerOptions SerializerOptions = new() { WriteIndented = true };
 
@@ -36,8 +36,8 @@ public static partial class ConfigStore
         "remembered_voices",
     };
 
-    private const string SchemaSevenShape =
-        """{ "schema_version": 7, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [] }""";
+    private const string SchemaEightShape =
+        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [] }""";
 
     public static AppConfig Load(string appDirectory)
     {
@@ -59,7 +59,7 @@ public static partial class ConfigStore
     }
 
     /// <summary>
-    /// Writes the record as the schema-7 document beside the executable. The document runs through
+    /// Writes the record as the schema-8 document beside the executable. The document runs through
     /// <see cref="Parse"/> before the file is touched, so a rejected value never replaces the
     /// previous bytes. A write failure surfaces as a configuration error with the file untouched.
     /// </summary>
@@ -145,6 +145,16 @@ public static partial class ConfigStore
             current.ExportCompressionLevel,
             ref applied,
             ref kept);
+        int sentenceGapMs = Read(
+            () => RequireInteger(root, path, "export", "sentence_gap_ms", 0, 1000),
+            current.SentenceGapMs,
+            ref applied,
+            ref kept);
+        int paragraphGapMs = Read(
+            () => RequireInteger(root, path, "export", "paragraph_gap_ms", 0, 1000),
+            current.ParagraphGapMs,
+            ref applied,
+            ref kept);
         LogLevelSetting logLevel = Read(
             () => RequireLogLevel(root, path),
             current.LogLevel,
@@ -168,6 +178,8 @@ public static partial class ConfigStore
                 exportConcurrency,
                 bitrate,
                 compression,
+                sentenceGapMs,
+                paragraphGapMs,
                 logLevel,
                 voices,
                 rememberedVoices),
@@ -195,6 +207,8 @@ public static partial class ConfigStore
                 concurrency = config.ExportConcurrency,
                 bitrate_bps = config.ExportBitrateBps,
                 compression_level = config.ExportCompressionLevel,
+                sentence_gap_ms = config.SentenceGapMs,
+                paragraph_gap_ms = config.ParagraphGapMs,
             },
             ["log"] = new { level = LogLevelName(config.LogLevel) },
         };
@@ -254,6 +268,8 @@ public static partial class ConfigStore
             RequireInteger(root, path, "export", "concurrency", 1, 16),
             RequireInteger(root, path, "export", "bitrate_bps", 500, 256_000),
             RequireInteger(root, path, "export", "compression_level", 0, 10),
+            RequireInteger(root, path, "export", "sentence_gap_ms", 0, 1000),
+            RequireInteger(root, path, "export", "paragraph_gap_ms", 0, 1000),
             RequireLogLevel(root, path),
             RequireVoices(root, path),
             RequireRememberedVoices(root, path));
@@ -304,10 +320,10 @@ public static partial class ConfigStore
             throw new BootstrapFailedException($"{path}: schema_version must be an integer, not {value.GetRawText()}.");
         if (version == 5)
             throw new BootstrapFailedException(
-                $"{path}: schema 5 is not migrated; set schema_version to 7: {SchemaSevenShape}");
+                $"{path}: schema 5 is not migrated; set schema_version to 8: {SchemaEightShape}");
         if (version != SchemaVersion)
             throw new BootstrapFailedException(
-                $"{path}: schema_version {version} is not supported; this build reads schema {SchemaVersion}: {SchemaSevenShape}");
+                $"{path}: schema_version {version} is not supported; this build reads schema {SchemaVersion}: {SchemaEightShape}");
     }
 
     private static IReadOnlyList<VoicePreference> RequireVoices(JsonElement root, string path)

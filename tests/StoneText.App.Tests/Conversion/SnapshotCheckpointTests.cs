@@ -69,7 +69,7 @@ public sealed class SnapshotCheckpointTests
         using JsonDocument document = JsonDocument.Parse(bytes);
         JsonElement root = document.RootElement;
 
-        Assert.Equal(5, root.GetProperty("schema_version").GetInt32());
+        Assert.Equal(6, root.GetProperty("schema_version").GetInt32());
         Assert.Equal(ReadyWorkflow.ConversionId, root.GetProperty("conversion_id").GetString());
         Assert.NotEqual(0xEF, bytes[0]);
 
@@ -295,7 +295,7 @@ public sealed class SnapshotCheckpointTests
         ReadyWorkflow first = ReadyWorkflow.Create(
             firstCase,
             new ScriptedProvider(ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2)),
-            outputPolicy: OutputPolicy.Create(64000, 9));
+            outputPolicy: OutputPolicy.Create(64000, 9, 200, 600));
         using var firstRetained = new WorkTreeCapture(
             first.Tree.Root, Path.Combine(firstCase, "retained-work"));
         await first.Workflow.StartConversionAsync(CancellationToken.None, firstRetained.AtFinalized);

@@ -169,7 +169,7 @@ public sealed class ChapterPartPlannerTests
     {
         OutputPolicy valid = DefaultPolicy();
         OpusExportPolicy.RequireValid(valid);
-        Assert.Equal("ogg_opus/vbr/mono/48000bps/level-7/numeric-6-100", OpusExportPolicy.Identity(valid));
+        Assert.Equal("ogg_opus/vbr/mono/48000bps/level-7/gap-200-600/numeric-6-100", OpusExportPolicy.Identity(valid));
 
         AssertPolicyRejected(valid with { NominalBitrateBps = 499 }, "nominal bitrate");
         AssertPolicyRejected(valid with { NominalBitrateBps = 256_001 }, "nominal bitrate");
@@ -230,7 +230,7 @@ public sealed class ChapterPartPlannerTests
         return chunks;
     }
 
-    internal static OutputPolicy DefaultPolicy() => OutputPolicy.Create(48000, 7);
+    internal static OutputPolicy DefaultPolicy() => OutputPolicy.Create(48000, 7, 200, 600);
 
     internal static ConversionSnapshot Snapshot(
         IReadOnlyList<SnapshotChapter> chapters,

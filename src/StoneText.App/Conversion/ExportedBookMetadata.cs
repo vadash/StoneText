@@ -19,6 +19,11 @@ internal sealed record ExportedBookMetadata(
     ExportedCasting Casting,
     IReadOnlyList<ExportedPart> Parts)
 {
+    /// <summary>
+    /// The exported shape stays at its first version because every added field is optional: an
+    /// older exported book still carries over, and the carry-over reader ignores fields it does
+    /// not know.
+    /// </summary>
     public const int CurrentSchemaVersion = 1;
 
     /// <summary>
@@ -84,6 +89,8 @@ internal sealed record ExportedBookMetadata(
                     snapshot.OutputPolicy.Channels,
                     snapshot.OutputPolicy.NominalBitrateBps,
                     snapshot.OutputPolicy.CompressionLevel,
+                    snapshot.OutputPolicy.SentenceGapMs,
+                    snapshot.OutputPolicy.ParagraphGapMs,
                     snapshot.OutputPolicy.NamingScheme,
                     plan.NamingWidth,
                     snapshot.OutputPolicy.ChapterStep)));
@@ -166,6 +173,8 @@ internal sealed record ExportedOutputPolicy(
     string Channels,
     int NominalBitrateBps,
     int CompressionLevel,
+    int SentenceGapMs,
+    int ParagraphGapMs,
     string NamingScheme,
     int NamingWidth,
     int ChapterStep);

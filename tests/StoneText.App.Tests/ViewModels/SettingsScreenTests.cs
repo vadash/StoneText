@@ -9,7 +9,7 @@ using Xunit;
 namespace StoneText.App.Tests.ViewModels;
 
 /// <summary>
-/// The Settings screen at the ViewModel seam: the rail entry, the five rows seeded from the loaded
+/// The Settings screen at the ViewModel seam: the rail entry, the seven rows seeded from the loaded
 /// config, the automatic CPU budget resolved through the same launch plan the app uses, a commit
 /// that writes the validated document and names the restart, and every refusal keeping the edits
 /// while the file stays untouched. A commit with no change writes nothing.
@@ -28,6 +28,8 @@ public sealed class SettingsScreenTests
         ExportConcurrency: 4,
         ExportBitrateBps: 48_000,
         ExportCompressionLevel: 7,
+        SentenceGapMs: 200,
+        ParagraphGapMs: 600,
         LogLevelSetting.Error,
         Array.Empty<VoicePreference>(),
         Array.Empty<RememberedVoice>());
@@ -75,7 +77,7 @@ public sealed class SettingsScreenTests
     }
 
     [Fact]
-    public void Five_rows_seed_from_the_loaded_config()
+    public void Seven_rows_seed_from_the_loaded_config()
     {
         string directory = WorkPaths.NewCaseDirectory("settings-seed");
         AppConfig config = Config(directory) with
@@ -84,6 +86,8 @@ public sealed class SettingsScreenTests
             PhononGpuRequests = 3,
             OmniVoiceGpuRequests = 1,
             ExportConcurrency = 5,
+            SentenceGapMs = 0,
+            ParagraphGapMs = 1000,
         };
 
         var settings = new SettingsViewModel(
@@ -96,6 +100,8 @@ public sealed class SettingsScreenTests
         Assert.Equal("3", settings.PhononGpuRequests);
         Assert.Equal("1", settings.OmniVoiceGpuRequests);
         Assert.Equal("5", settings.ExportConcurrency);
+        Assert.Equal("0", settings.SentenceGapMs);
+        Assert.Equal("1000", settings.ParagraphGapMs);
         Assert.Equal("", settings.StatusText);
     }
 
@@ -122,7 +128,7 @@ public sealed class SettingsScreenTests
     }
 
     [Fact]
-    public void Commit_writes_all_five_values_and_states_the_restart_requirement()
+    public void Commit_writes_all_seven_values_and_states_the_restart_requirement()
     {
         string directory = WorkPaths.NewCaseDirectory("settings-commit");
         SettingsViewModel settings = SavedSettings(directory);
@@ -132,6 +138,8 @@ public sealed class SettingsScreenTests
         settings.PhononGpuRequests = "3";
         settings.OmniVoiceGpuRequests = "1";
         settings.ExportConcurrency = "5";
+        settings.SentenceGapMs = "0";
+        settings.ParagraphGapMs = "1000";
 
         settings.Commit();
 
@@ -142,6 +150,8 @@ public sealed class SettingsScreenTests
         Assert.Equal(3, saved.PhononGpuRequests);
         Assert.Equal(1, saved.OmniVoiceGpuRequests);
         Assert.Equal(5, saved.ExportConcurrency);
+        Assert.Equal(0, saved.SentenceGapMs);
+        Assert.Equal(1000, saved.ParagraphGapMs);
         Assert.Equal(Config(directory).DataRoot, saved.DataRoot);
         Assert.Equal(Config(directory).PhononDevice, saved.PhononDevice);
         Assert.Equal(48_000, saved.ExportBitrateBps);
@@ -291,7 +301,7 @@ public sealed class SettingsScreenTests
         settings.ImportConfigCommand.Execute(null);
 
         Assert.Equal(
-            "Imported 11 values, kept 0, ignored 3. Saved. Restart StoneText to apply the new values.",
+            "Imported 11 values, kept 2, ignored 3. Saved. Restart StoneText to apply the new values.",
             settings.StatusText);
         AppConfig saved = ConfigStore.Load(directory);
         Assert.Equal(7, saved.EdgeConcurrency);
@@ -338,7 +348,7 @@ public sealed class SettingsScreenTests
     }
 
     [Fact]
-    public void Export_writes_a_schema_7_document_with_an_empty_data_root()
+    public void Export_writes_a_schema_8_document_with_an_empty_data_root()
     {
         string directory = WorkPaths.NewCaseDirectory("settings-export");
         SettingsViewModel settings = SavedSettings(directory);
@@ -349,7 +359,7 @@ public sealed class SettingsScreenTests
 
         Assert.Equal($"Exported the configuration to {exportPath}.", settings.StatusText);
         string text = File.ReadAllText(exportPath);
-        Assert.Contains("\"schema_version\": 7", text, StringComparison.Ordinal);
+        Assert.Contains("\"schema_version\": 8", text, StringComparison.Ordinal);
         Assert.Contains("\"data_root\": \"\"", text, StringComparison.Ordinal);
 
         string reloadDirectory = WorkPaths.NewCaseDirectory("settings-export-reload");

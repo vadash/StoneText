@@ -96,7 +96,10 @@ public partial class App : Application
         // The policy is created once here and frozen into the conversion checkpoint, so later
         // slices never re-read configuration.
         var outputPolicy = OutputPolicy.Create(
-            _bootstrap.Config.ExportBitrateBps, _bootstrap.Config.ExportCompressionLevel);
+            _bootstrap.Config.ExportBitrateBps,
+            _bootstrap.Config.ExportCompressionLevel,
+            _bootstrap.Config.SentenceGapMs,
+            _bootstrap.Config.ParagraphGapMs);
         // The Settings screen edits the record loaded above through one document; it never reads
         // config.json itself. The workflow reads the same document's bans when it plans a cast.
         var document = new ConfigDocument(_bootstrap.Config, AppContext.BaseDirectory);

@@ -6,7 +6,7 @@ using Xunit;
 namespace StoneText.App.Tests.Persistence;
 
 /// <summary>
-/// The config.json field contract at schema 7: both phonon device shapes load, every request
+/// The config.json field contract at schema 8: both phonon device shapes load, every request
 /// width is bounded, the log level is required, remembered static voices round-trip and are
 /// strictly validated, and the shipped sample loads with the documented values.
 /// </summary>
@@ -48,8 +48,8 @@ public sealed partial class ConfigStoreTests
 
         Assert.Equal(
             new AppConfig(
-                "C:/stonetext-data", 2, -1, 2, expectedDevice, 2, 4, 48000, 7, LogLevelSetting.Error,
-                Array.Empty<VoicePreference>(), Array.Empty<RememberedVoice>()),
+                "C:/stonetext-data", 2, -1, 2, expectedDevice, 2, 4, 48000, 7, 200, 600,
+                LogLevelSetting.Error, Array.Empty<VoicePreference>(), Array.Empty<RememberedVoice>()),
             config);
     }
 
@@ -90,8 +90,40 @@ public sealed partial class ConfigStoreTests
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(0, 0)]
+    [InlineData(1000, 1000)]
+    public void Gap_values_at_the_edges_load(int sentence, int paragraph)
+    {
+        string directory = WriteConfig(
+            DefaultPhonon,
+            export: $$"""{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": {{sentence}}, "paragraph_gap_ms": {{paragraph}} }""");
+
+        AppConfig config = ConfigStore.Load(directory);
+
+        Assert.Equal(sentence, config.SentenceGapMs);
+        Assert.Equal(paragraph, config.ParagraphGapMs);
+    }
+
+    [Theory]
+    [InlineData(-1, 600, "export.sentence_gap_ms")]
+    [InlineData(1001, 600, "export.sentence_gap_ms")]
+    [InlineData(200, -1, "export.paragraph_gap_ms")]
+    [InlineData(200, 1001, "export.paragraph_gap_ms")]
+    public void Out_of_range_gap_is_rejected_by_field(int sentence, int paragraph, string field)
+    {
+        string directory = WriteConfig(
+            DefaultPhonon,
+            export: $$"""{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": {{sentence}}, "paragraph_gap_ms": {{paragraph}} }""");
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains(field, error.Message, StringComparison.Ordinal);
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
-    public void Shipped_sample_is_schema_7_and_loads()
+    public void Shipped_sample_is_schema_8_and_loads()
     {
         string directory = WorkPaths.NewCaseDirectory("config-store-sample");
         File.Copy(
@@ -102,13 +134,13 @@ public sealed partial class ConfigStoreTests
 
         Assert.Equal(
             new AppConfig(
-                Path.Combine(directory, "data"), 10, -1, 2, PhononDevice.Cpu, 2, 4, 48000, 7,
+                Path.Combine(directory, "data"), 10, -1, 2, PhononDevice.Cpu, 2, 4, 48000, 7, 200, 600,
                 LogLevelSetting.Error, Array.Empty<VoicePreference>(), Array.Empty<RememberedVoice>()),
             config);
     }
 
     [Fact]
-    public void Schema_five_is_refused_with_the_one_line_edit_to_schema_seven()
+    public void Schema_five_is_refused_with_the_one_line_edit_to_schema_eight()
     {
         string directory = WriteConfig(DefaultPhonon, schemaVersion: 5);
 
@@ -116,23 +148,23 @@ public sealed partial class ConfigStoreTests
 
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
         Assert.Contains("schema 5", error.Message, StringComparison.Ordinal);
-        Assert.Contains("set schema_version to 7", error.Message, StringComparison.Ordinal);
+        Assert.Contains("set schema_version to 8", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Schema_six_is_refused_by_name_with_the_schema_seven_shape()
+    public void Schema_seven_is_refused_by_name_with_the_schema_eight_shape()
     {
-        string directory = WriteConfig(DefaultPhonon, schemaVersion: 6);
+        string directory = WriteConfig(DefaultPhonon, schemaVersion: 7);
 
         BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
 
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
-        Assert.Contains("schema_version 6", error.Message, StringComparison.Ordinal);
-        Assert.Contains("schema 7", error.Message, StringComparison.Ordinal);
+        Assert.Contains("schema_version 7", error.Message, StringComparison.Ordinal);
+        Assert.Contains("schema 8", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Schema_four_is_refused_by_name_with_the_schema_seven_shape()
+    public void Schema_four_is_refused_by_name_with_the_schema_eight_shape()
     {
         string directory = WriteConfig(DefaultPhonon, schemaVersion: 4);
 
@@ -140,7 +172,7 @@ public sealed partial class ConfigStoreTests
 
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
         Assert.Contains("schema_version 4", error.Message, StringComparison.Ordinal);
-        Assert.Contains("schema 7", error.Message, StringComparison.Ordinal);
+        Assert.Contains("schema 8", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -180,12 +212,12 @@ public sealed partial class ConfigStoreTests
     [Fact]
     public void Unknown_schema_is_refused()
     {
-        string directory = WriteConfig(DefaultPhonon, schemaVersion: 8);
+        string directory = WriteConfig(DefaultPhonon, schemaVersion: 9);
 
         BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
 
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
-        Assert.Contains("schema_version 8", error.Message, StringComparison.Ordinal);
+        Assert.Contains("schema_version 9", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -251,6 +283,8 @@ public sealed partial class ConfigStoreTests
             ExportConcurrency: 5,
             ExportBitrateBps: 96_000,
             ExportCompressionLevel: 3,
+            SentenceGapMs: 250,
+            ParagraphGapMs: 750,
             LogLevel: LogLevelSetting.Debug,
             Voices: Array.Empty<VoicePreference>(),
             RememberedVoices: [new RememberedVoice("narrator", "edge", "en-US-AvaNeural")]);
@@ -267,6 +301,8 @@ public sealed partial class ConfigStoreTests
         Assert.Equal(config.ExportConcurrency, loaded.ExportConcurrency);
         Assert.Equal(config.ExportBitrateBps, loaded.ExportBitrateBps);
         Assert.Equal(config.ExportCompressionLevel, loaded.ExportCompressionLevel);
+        Assert.Equal(config.SentenceGapMs, loaded.SentenceGapMs);
+        Assert.Equal(config.ParagraphGapMs, loaded.ParagraphGapMs);
         Assert.Equal(config.Voices, loaded.Voices);
         Assert.Equal(config.RememberedVoices, loaded.RememberedVoices);
         Assert.Equal(LogLevelSetting.Debug, loaded.LogLevel);
@@ -289,6 +325,10 @@ public sealed partial class ConfigStoreTests
     [InlineData("omnivoice.gpu_requests", 5)]
     [InlineData("export.concurrency", 0)]
     [InlineData("export.concurrency", 17)]
+    [InlineData("export.sentence_gap_ms", -1)]
+    [InlineData("export.sentence_gap_ms", 1001)]
+    [InlineData("export.paragraph_gap_ms", -1)]
+    [InlineData("export.paragraph_gap_ms", 1001)]
     public void Save_refuses_an_out_of_range_field_by_name_without_touching_the_file(string field, int value)
     {
         string directory = WorkPaths.NewCaseDirectory("config-store-save-range");
@@ -302,6 +342,8 @@ public sealed partial class ConfigStoreTests
             "phonon.cpu_threads" => ValidConfig(directory) with { PhononCpuThreads = value },
             "phonon.gpu_requests" => ValidConfig(directory) with { PhononGpuRequests = value },
             "omnivoice.gpu_requests" => ValidConfig(directory) with { OmniVoiceGpuRequests = value },
+            "export.sentence_gap_ms" => ValidConfig(directory) with { SentenceGapMs = value },
+            "export.paragraph_gap_ms" => ValidConfig(directory) with { ParagraphGapMs = value },
             _ => ValidConfig(directory) with { ExportConcurrency = value },
         };
         BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Save(invalid, directory));
@@ -354,6 +396,8 @@ public sealed partial class ConfigStoreTests
             ExportConcurrency: 4,
             ExportBitrateBps: 48_000,
             ExportCompressionLevel: 7,
+            SentenceGapMs: 200,
+            ParagraphGapMs: 600,
             LogLevel: LogLevelSetting.Error,
             Voices:
             [
@@ -412,7 +456,7 @@ public sealed partial class ConfigStoreTests
         ConfigImport imported = ConfigStore.Import(json, current);
 
         Assert.Equal(8, imported.Applied);
-        Assert.Equal(3, imported.Kept);
+        Assert.Equal(5, imported.Kept);
         Assert.Equal(3, imported.Ignored);
         Assert.Equal(9, imported.Config.EdgeConcurrency);
         Assert.Equal(4, imported.Config.PhononCpuThreads);
@@ -441,7 +485,7 @@ public sealed partial class ConfigStoreTests
               "edge": { "concurrency": 5 },
               "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 3 },
               "omnivoice": { "gpu_requests": 3 },
-              "export": { "concurrency": 5, "bitrate_bps": 96000, "compression_level": 4 },
+              "export": { "concurrency": 5, "bitrate_bps": 96000, "compression_level": 4, "sentence_gap_ms": 150, "paragraph_gap_ms": 0 },
               "log": { "level": "debug" },
               "voices": [
                 { "provider": "edge", "voice_id": "en-US-AvaNeural", "banned": true },
@@ -456,10 +500,12 @@ public sealed partial class ConfigStoreTests
 
         ConfigImport imported = ConfigStore.Import(json, current);
 
-        Assert.Equal(11, imported.Applied);
+        Assert.Equal(13, imported.Applied);
         Assert.Equal(0, imported.Kept);
         Assert.Equal(2, imported.Ignored);
         Assert.Equal(current.DataRoot, imported.Config.DataRoot);
+        Assert.Equal(150, imported.Config.SentenceGapMs);
+        Assert.Equal(0, imported.Config.ParagraphGapMs);
         Assert.Equal(
             [
                 new VoicePreference("edge", "en-US-AvaNeural", Banned: true, Note: null),
@@ -484,6 +530,8 @@ public sealed partial class ConfigStoreTests
         ExportConcurrency: 4,
         ExportBitrateBps: 48_000,
         ExportCompressionLevel: 7,
+        SentenceGapMs: 200,
+        ParagraphGapMs: 600,
         LogLevel: LogLevelSetting.Error,
         Voices: Array.Empty<VoicePreference>(),
         RememberedVoices: Array.Empty<RememberedVoice>());
@@ -491,10 +539,10 @@ public sealed partial class ConfigStoreTests
     private static string WriteConfig(
         string phonon,
         string dataRoot = "C:/stonetext-data",
-        int schemaVersion = 7,
+        int schemaVersion = 8,
         string edge = """{ "concurrency": 2 }""",
         string omniVoice = """{ "gpu_requests": 2 }""",
-        string export = """{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 }""",
+        string export = """{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600 }""",
         string? log = """{ "level": "error" }""",
         string? voices = null,
         string? remembered = null)

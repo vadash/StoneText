@@ -2,7 +2,8 @@ namespace StoneText.App.Conversion;
 
 /// <summary>
 /// The frozen output policy of the finished audiobook: the container and codec settings the later
-/// export slice will use, plus the numeric naming scheme. It is created from configuration before
+/// export slice will use, the sentence and paragraph gaps between speech chunks, plus the numeric
+/// naming scheme. It is created from configuration before
 /// a conversion starts and written into the checkpoint, so later slices never re-read settings.
 /// </summary>
 public sealed record OutputPolicy(
@@ -11,6 +12,8 @@ public sealed record OutputPolicy(
     string Channels,
     int NominalBitrateBps,
     int CompressionLevel,
+    int SentenceGapMs,
+    int ParagraphGapMs,
     string NamingScheme,
     int NamingWidth,
     int ChapterStep)
@@ -35,19 +38,30 @@ public sealed record OutputPolicy(
 
     public const int MaximumCompressionLevel = 10;
 
-    /// <summary>Builds the one v1 output policy from the configured bitrate and compression level.</summary>
-    public static OutputPolicy Create(int nominalBitrateBps, int compressionLevel)
+    public const int MinimumGapMs = 0;
+
+    public const int MaximumGapMs = 1000;
+
+    /// <summary>Builds the one v1 output policy from the configured encode and gap values.</summary>
+    public static OutputPolicy Create(
+        int nominalBitrateBps, int compressionLevel, int sentenceGapMs, int paragraphGapMs)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(nominalBitrateBps, MinimumBitrateBps, nameof(nominalBitrateBps));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(nominalBitrateBps, MaximumBitrateBps, nameof(nominalBitrateBps));
         ArgumentOutOfRangeException.ThrowIfLessThan(compressionLevel, MinimumCompressionLevel, nameof(compressionLevel));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(compressionLevel, MaximumCompressionLevel, nameof(compressionLevel));
+        ArgumentOutOfRangeException.ThrowIfLessThan(sentenceGapMs, MinimumGapMs, nameof(sentenceGapMs));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(sentenceGapMs, MaximumGapMs, nameof(sentenceGapMs));
+        ArgumentOutOfRangeException.ThrowIfLessThan(paragraphGapMs, MinimumGapMs, nameof(paragraphGapMs));
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(paragraphGapMs, MaximumGapMs, nameof(paragraphGapMs));
         return new OutputPolicy(
             OpusContainer,
             VbrRateControl,
             MonoChannels,
             nominalBitrateBps,
             compressionLevel,
+            sentenceGapMs,
+            paragraphGapMs,
             NumericNamingScheme,
             NumericNamingWidth,
             NamingChapterStep);

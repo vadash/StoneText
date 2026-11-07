@@ -39,7 +39,7 @@ internal static class BookWorkflowFixture
             NewConversionId = newConversionId ?? (() => Guid.NewGuid().ToString("D")),
             Analyze = analyzeRun ?? MissingAnalyze,
             Providers = providers ?? TtsProviderRegistry.Empty,
-            OutputPolicy = outputPolicy ?? OutputPolicy.Create(48000, 7),
+            OutputPolicy = outputPolicy ?? OutputPolicy.Create(48000, 7, 200, 600),
             RequestedConcurrency = requestedConcurrency,
             ExportConcurrency = exportConcurrency,
             CreateExportEncoder = exportEncoderFactory ?? MissingEncoder,

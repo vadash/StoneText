@@ -225,7 +225,7 @@ internal static class WorkflowChildFixture
                     NewConversionId = () => Guid.NewGuid().ToString("D"),
                     Analyze = (_, _, _) => throw new InvalidOperationException("the import child never analyzes"),
                     Providers = new TtsProviderRegistry(),
-                    OutputPolicy = OutputPolicy.Create(48000, 7),
+                    OutputPolicy = OutputPolicy.Create(48000, 7, 200, 600),
                     RequestedConcurrency = 2,
                     ExportConcurrency = 4,
                     CreateExportEncoder = () => throw new InvalidOperationException("the import child never exports"),

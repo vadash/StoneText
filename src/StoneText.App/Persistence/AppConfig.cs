@@ -11,6 +11,8 @@ public sealed record AppConfig(
     int ExportConcurrency,
     int ExportBitrateBps,
     int ExportCompressionLevel,
+    int SentenceGapMs,
+    int ParagraphGapMs,
     LogLevelSetting LogLevel,
     IReadOnlyList<VoicePreference> Voices,
     IReadOnlyList<RememberedVoice> RememberedVoices);

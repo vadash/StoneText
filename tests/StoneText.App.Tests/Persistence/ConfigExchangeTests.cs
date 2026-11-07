@@ -6,7 +6,7 @@ using Xunit;
 namespace StoneText.App.Tests.Persistence;
 
 /// <summary>
-/// The configuration file exchange at the file seam: export writes a schema-7 document with an
+/// The configuration file exchange at the file seam: export writes a schema-8 document with an
 /// empty <c>data_root</c> and carries the voice and remembered-voice records, import delegates to
 /// the relaxed merge and keeps its counts, and every read or JSON failure names the picked path.
 /// </summary>
@@ -22,12 +22,14 @@ public sealed class ConfigExchangeTests
         ExportConcurrency: 4,
         ExportBitrateBps: 48_000,
         ExportCompressionLevel: 7,
+        SentenceGapMs: 200,
+        ParagraphGapMs: 600,
         LogLevelSetting.Error,
         [new VoicePreference("edge", "en-US-AvaNeural", Banned: true, Note: "narration")],
         [new RememberedVoice("narrator", "edge", "en-US-AvaNeural")]);
 
     [Fact]
-    public void Export_writes_schema_seven_with_an_empty_data_root_and_the_voice_records()
+    public void Export_writes_schema_eight_with_an_empty_data_root_and_the_voice_records()
     {
         string directory = WorkPaths.NewCaseDirectory("config-exchange-export");
         string path = Path.Combine(directory, "stonetext-config.json");
@@ -35,7 +37,7 @@ public sealed class ConfigExchangeTests
         ConfigExchange.Export(Config(directory), path);
 
         string text = File.ReadAllText(path);
-        Assert.Contains("\"schema_version\": 7", text, StringComparison.Ordinal);
+        Assert.Contains("\"schema_version\": 8", text, StringComparison.Ordinal);
         Assert.Contains("\"data_root\": \"\"", text, StringComparison.Ordinal);
         Assert.Contains("\"voice_id\": \"en-US-AvaNeural\"", text, StringComparison.Ordinal);
         Assert.Contains("\"banned\": true", text, StringComparison.Ordinal);
@@ -85,7 +87,7 @@ public sealed class ConfigExchangeTests
               "edge": { "concurrency": 8 },
               "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 },
               "omnivoice": { "gpu_requests": 2 },
-              "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 },
+              "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 0, "paragraph_gap_ms": 1000 },
               "log": { "level": "warning" },
               "voices": [ { "provider": "edge", "voice_id": "en-US-AvaNeural", "banned": true } ],
               "remembered_voices": [
@@ -96,11 +98,13 @@ public sealed class ConfigExchangeTests
 
         ConfigImport imported = ConfigExchange.Import(path, Config(directory));
 
-        Assert.Equal(11, imported.Applied);
+        Assert.Equal(13, imported.Applied);
         Assert.Equal(0, imported.Kept);
         Assert.Equal(2, imported.Ignored);
         Assert.Equal(8, imported.Config.EdgeConcurrency);
         Assert.Equal(LogLevelSetting.Warning, imported.Config.LogLevel);
+        Assert.Equal(0, imported.Config.SentenceGapMs);
+        Assert.Equal(1000, imported.Config.ParagraphGapMs);
         Assert.Equal(Config(directory).DataRoot, imported.Config.DataRoot);
         Assert.Equal(new VoicePreference("edge", "en-US-AvaNeural", Banned: true, Note: null), Assert.Single(imported.Config.Voices));
         Assert.Equal(

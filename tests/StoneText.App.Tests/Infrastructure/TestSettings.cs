@@ -34,6 +34,8 @@ internal static class TestSettings
         ExportConcurrency: 4,
         ExportBitrateBps: 48_000,
         ExportCompressionLevel: 7,
+        SentenceGapMs: 200,
+        ParagraphGapMs: 600,
         LogLevelSetting.Error,
         Array.Empty<VoicePreference>(),
         Array.Empty<RememberedVoice>());

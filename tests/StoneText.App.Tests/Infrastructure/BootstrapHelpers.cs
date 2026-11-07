@@ -9,12 +9,12 @@ internal static class BootstrapHelpers
     internal static string ValidConfig(string dataRoot) =>
         $$"""
         {
-          "schema_version": 7,
+          "schema_version": 8,
           "data_root": "{{dataRoot.Replace('\\', '/')}}",
           "edge": { "concurrency": 2 },
           "phonon": { "device": "cpu", "cpu_threads": 3, "gpu_requests": 2 },
           "omnivoice": { "gpu_requests": 2 },
-          "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7 },
+          "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600 },
           "log": { "level": "error" }
         }
         """;
@@ -34,7 +34,7 @@ internal static class BootstrapHelpers
                 .Split('\n')
                 .Where(line => !line.Contains("\"log\"", StringComparison.Ordinal)));
         return withoutSection.Replace(
-            "\"compression_level\": 7 },", "\"compression_level\": 7 }", StringComparison.Ordinal);
+            "\"paragraph_gap_ms\": 600 },", "\"paragraph_gap_ms\": 600 }", StringComparison.Ordinal);
     }
 
     /// <summary>True when no process holds the DATA root lock file exclusively.</summary>

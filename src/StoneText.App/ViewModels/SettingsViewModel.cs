@@ -8,7 +8,7 @@ using StoneText.App.ProcessControl;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// The Settings screen: the five tunable config values edited as text, the automatic CPU budget
+/// The Settings screen: the seven tunable config values edited as text, the automatic CPU budget
 /// resolved through the same launch plan the app uses, and a commit that writes the validated
 /// document through <see cref="ConfigDocument"/>. The view commits on lost focus, on Enter, and at
 /// once when the automatic CPU toggle changes. The store owns every range rule, so a rejected value
@@ -35,6 +35,8 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     private string _phononGpuRequests;
     private string _omniVoiceGpuRequests;
     private string _exportConcurrency;
+    private string _sentenceGapMs;
+    private string _paragraphGapMs;
     private bool _isCpuAuto;
     private string _statusText = "";
 
@@ -55,6 +57,8 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _phononGpuRequests = Text(config.PhononGpuRequests);
         _omniVoiceGpuRequests = Text(config.OmniVoiceGpuRequests);
         _exportConcurrency = Text(config.ExportConcurrency);
+        _sentenceGapMs = Text(config.SentenceGapMs);
+        _paragraphGapMs = Text(config.ParagraphGapMs);
         ImportConfigCommand = new RelayCommand(ImportConfig);
         ExportConfigCommand = new RelayCommand(ExportConfig);
     }
@@ -134,6 +138,18 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         set => Set(ref _exportConcurrency, value);
     }
 
+    public string SentenceGapMs
+    {
+        get => _sentenceGapMs;
+        set => Set(ref _sentenceGapMs, value);
+    }
+
+    public string ParagraphGapMs
+    {
+        get => _paragraphGapMs;
+        set => Set(ref _paragraphGapMs, value);
+    }
+
     /// <summary>The one line: a write's restart requirement, an import or export result, or a refusal.</summary>
     public string StatusText
     {
@@ -158,7 +174,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     public event Action<string>? FailureRecorded;
 
     /// <summary>
-    /// Writes the five edited values as one validated document. The view calls this when a field
+    /// Writes the seven edited values as one validated document. The view calls this when a field
     /// loses focus, on Enter, and from the CPU toggle. A draft equal to the running document is not
     /// written and clears the line, so focus movement alone never touches the file. A refusal keeps
     /// every edit and leaves the file at the last value that passed.
@@ -243,6 +259,8 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _phononGpuRequests = Text(config.PhononGpuRequests);
         _omniVoiceGpuRequests = Text(config.OmniVoiceGpuRequests);
         _exportConcurrency = Text(config.ExportConcurrency);
+        _sentenceGapMs = Text(config.SentenceGapMs);
+        _paragraphGapMs = Text(config.ParagraphGapMs);
 
         Raise(nameof(EdgeSockets));
         Raise(nameof(IsCpuAuto));
@@ -253,6 +271,8 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         Raise(nameof(PhononGpuRequests));
         Raise(nameof(OmniVoiceGpuRequests));
         Raise(nameof(ExportConcurrency));
+        Raise(nameof(SentenceGapMs));
+        Raise(nameof(ParagraphGapMs));
     }
 
     private bool TryBuildDraft(out AppConfig draft)
@@ -274,7 +294,9 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
 
         if (!TryRead(PhononGpuRequests, "Phonon GPU requests", out int phononGpu)
             || !TryRead(OmniVoiceGpuRequests, "OmniVoice GPU requests", out int omniVoiceGpu)
-            || !TryRead(ExportConcurrency, "Export concurrency", out int export))
+            || !TryRead(ExportConcurrency, "Export concurrency", out int export)
+            || !TryRead(SentenceGapMs, "Sentence gap (ms)", out int sentenceGap)
+            || !TryRead(ParagraphGapMs, "Paragraph gap (ms)", out int paragraphGap))
         {
             return false;
         }
@@ -293,6 +315,8 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             PhononGpuRequests = phononGpu,
             OmniVoiceGpuRequests = omniVoiceGpu,
             ExportConcurrency = export,
+            SentenceGapMs = sentenceGap,
+            ParagraphGapMs = paragraphGap,
         };
         return true;
     }
