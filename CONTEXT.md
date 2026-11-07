@@ -227,6 +227,34 @@ _Avoid_: Chunk, when referring to an output audio file
 **Audio export**:
 The conversion phase that turns each ready chapter's committed synthesis chunks into the book's final Ogg Opus chapter parts while other chapters may still be synthesizing. It ends when every planned part is committed and validated.
 
+**Chunk seam**:
+The boundary between two adjacent synthesis chunks of one chapter part.
+_Avoid_: Chunk boundary, join, merge point
+
+**Sentence seam**:
+A chunk seam where the source text ends a sentence.
+_Avoid_: Sentence break
+
+**Paragraph seam**:
+A chunk seam where the source text ends a paragraph.
+_Avoid_: Block seam, line break
+
+**Unclassified seam**:
+A chunk seam that ends neither a sentence nor a paragraph.
+_Avoid_: Mid-sentence seam
+
+**Chunk gap**:
+The silence the export adds at a chunk seam: the sentence gap at a sentence seam, the paragraph gap at a paragraph seam, and none at an unclassified seam.
+_Avoid_: Delay, pause, padding
+
+**Sentence gap**:
+The configured silence a sentence seam adds.
+_Avoid_: Sentence delay, sentence pause
+
+**Paragraph gap**:
+The configured silence a paragraph seam adds.
+_Avoid_: Paragraph delay, paragraph pause
+
 **Finalization**:
 The conversion phase that writes the exported book metadata twice — beside the audio parts and under the books root — and marks the conversion finalize-complete while cleanup is still pending. It runs only after every planned chapter part is committed and validated. Two durable states follow: a *finalized* conversion has both metadata copies committed, while a *finalize-pending* conversion has a recorded finalization attempt still to complete.
 
@@ -333,31 +361,3 @@ _Avoid_: Imported voice, inherited voice, series voice
 **Carry-over stakes**:
 The dialogue-passage counts of one carried character added across the two books. It orders the Carry-over screen, so the voices whose loss would cost the most audio are reviewed first; it never ranks a role in automatic casting.
 _Avoid_: Score, confidence, weight
-
-**Chunk seam**:
-The boundary between two adjacent synthesis chunks of one chapter part.
-_Avoid_: Chunk boundary, join, merge point
-
-**Sentence seam**:
-A chunk seam where the source text ends a sentence.
-_Avoid_: Sentence break
-
-**Paragraph seam**:
-A chunk seam where the source text ends a paragraph.
-_Avoid_: Block seam, line break
-
-**Unclassified seam**:
-A chunk seam that ends neither a sentence nor a paragraph.
-_Avoid_: Mid-sentence seam
-
-**Chunk gap**:
-The silence the export adds at a chunk seam: the sentence gap at a sentence seam, the paragraph gap at a paragraph seam, and none at an unclassified seam.
-_Avoid_: Delay, pause, padding
-
-**Sentence gap**:
-The configured silence a sentence seam adds.
-_Avoid_: Sentence delay, sentence pause
-
-**Paragraph gap**:
-The configured silence a paragraph seam adds.
-_Avoid_: Paragraph delay, paragraph pause

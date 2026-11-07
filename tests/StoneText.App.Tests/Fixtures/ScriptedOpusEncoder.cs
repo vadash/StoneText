@@ -86,11 +86,16 @@ internal sealed class ScriptedOpusEncoder : IOpusPartEncoder
     private EncodedPart DefaultEncode(PartEncodingRequest request, CancellationToken cancellation)
     {
         cancellation.ThrowIfCancellationRequested();
-        double duration = request.SourceAudioPaths.Sum(ConversionTestSupport.MeasuredDurationOf);
+        double duration = request.SourceAudioPaths.Sum(ConversionTestSupport.MeasuredDurationOf)
+            + GapSecondsOf(request);
         EncodedPart part = WritePart(request, duration);
         Interlocked.Exchange(ref _lastSize, part.SizeBytes);
         return part;
     }
+
+    /// <summary>The silence one request asks the encoder to add after its sources.</summary>
+    public static double GapSecondsOf(PartEncodingRequest request) =>
+        request.GapAfterSourceMs.Sum() / 1000.0;
 
     /// <summary>Writes a self-describing fake part with the given measured duration.</summary>
     public static EncodedPart WritePart(PartEncodingRequest request, double duration)

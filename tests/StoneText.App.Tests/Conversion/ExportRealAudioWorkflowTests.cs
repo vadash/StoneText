@@ -69,6 +69,7 @@ public sealed class ExportRealAudioWorkflowTests
             .ToDictionary(
                 chunk => chunk.GetProperty("chunk_id").GetString()!,
                 chunk => chunk.GetProperty("duration_seconds").GetDouble());
+        ConversionSnapshot frozen = FrozenSnapshot(ConversionWorkTree.Open(retained.CopyRoot));
         RecoveryPart[] parts = recovery.RootElement.GetProperty("parts")
             .Deserialize<RecoveryPart[]>(ConversionJson.Options)!;
 
@@ -86,7 +87,7 @@ public sealed class ExportRealAudioWorkflowTests
             Assert.All(probed.Tags.Keys, key => Assert.Contains(key, PartTags));
             Assert.DoesNotContain(probed.Tags.Keys, key => key.Contains("chapter", StringComparison.OrdinalIgnoreCase));
 
-            double expected = part.Inputs.Sum(input => chunkDurations[input.ChunkId]);
+            double expected = ExpectedPartSeconds(frozen, part, chunkDurations);
             Assert.InRange(
                 probed.Duration,
                 expected - CommittedAudio.DurationToleranceSeconds,
@@ -94,7 +95,8 @@ public sealed class ExportRealAudioWorkflowTests
             AssertDecodes(path);
             Assert.Equal(part.DurationSeconds, probed.Duration, 2);
             Assert.Equal(expectedTrack, part.TrackNumber);
-            Assert.Equal("ogg_opus/vbr/mono/48000bps/level-7/numeric-6-100", part.OutputPolicyIdentity);
+            Assert.Equal(
+                "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600/numeric-6-100", part.OutputPolicyIdentity);
             Assert.Equal("opus", part.Format.Codec);
             Assert.Equal(1, part.Format.Channels);
             Assert.Equal(48000, part.Format.NominalBitrateBps);
@@ -196,6 +198,7 @@ public sealed class ExportRealAudioWorkflowTests
         }
         RecoveryPart[] parts = recovery.RootElement.GetProperty("parts")
             .Deserialize<RecoveryPart[]>(ConversionJson.Options)!;
+        ConversionSnapshot frozen = FrozenSnapshot(captured);
 
         foreach ((RecoveryPart part, int expectedTrack) in parts.Select((part, index) => (part, index + 1)))
         {
@@ -210,7 +213,7 @@ public sealed class ExportRealAudioWorkflowTests
             Assert.Equal(expectedTrack, part.TrackNumber);
             Assert.All(probed.Tags.Keys, key => Assert.Contains(key, PartTags));
 
-            double expected = part.Inputs.Sum(input => chunkDurations[input.ChunkId]);
+            double expected = ExpectedPartSeconds(frozen, part, chunkDurations);
             double tolerance = CommittedAudio.DurationToleranceSeconds;
             Assert.True(
                 Math.Abs(probed.Duration - expected) <= tolerance,
@@ -366,6 +369,24 @@ public sealed class ExportRealAudioWorkflowTests
         Assert.True(result.ExitCode == 0, result.StandardError);
         return destination;
     }
+
+    private static ConversionSnapshot FrozenSnapshot(ConversionWorkTree tree) =>
+        JsonSerializer.Deserialize<ConversionSnapshot>(File.ReadAllBytes(tree.Snapshot), ConversionJson.Options)!;
+
+    private static double ExpectedPartSeconds(
+        ConversionSnapshot frozen, RecoveryPart part, Dictionary<string, double> chunkDurations)
+    {
+        var seams = frozen.Chunks.ToDictionary(chunk => chunk.ChunkId, chunk => chunk.Seam);
+        return part.Inputs.Sum(input =>
+            chunkDurations[input.ChunkId] + GapSeconds(frozen.OutputPolicy, seams[input.ChunkId]));
+    }
+
+    private static double GapSeconds(OutputPolicy policy, SeamClass seam) => seam switch
+    {
+        SeamClass.Paragraph => policy.ParagraphGapMs / 1000.0,
+        SeamClass.Sentence => policy.SentenceGapMs / 1000.0,
+        _ => 0,
+    };
 
     private static ProbedPart Probe(string path)
     {

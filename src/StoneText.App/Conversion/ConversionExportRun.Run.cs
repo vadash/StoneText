@@ -154,6 +154,16 @@ internal sealed partial class ConversionExportRun
             }
         }
 
+        OutputPolicy policy = _snapshot.OutputPolicy;
+        int[] gaps =
+        [
+            .. part.Chunks.Select(chunk => chunk.Seam switch
+            {
+                SeamClass.Paragraph => policy.ParagraphGapMs,
+                SeamClass.Sentence => policy.SentenceGapMs,
+                _ => 0,
+            }),
+        ];
         string folder = EnsureBookDirectory();
         string destination = Path.Combine(folder, part.FileName);
         string temporary = AtomicFile.TemporarySibling(destination);
@@ -173,13 +183,16 @@ internal sealed partial class ConversionExportRun
                     _snapshot.OutputPolicy.NominalBitrateBps,
                     _snapshot.OutputPolicy.CompressionLevel,
                     part.FileStem,
-                    part.TrackNumber),
+                    part.TrackNumber)
+                {
+                    GapAfterSourceMs = gaps,
+                },
                 _cancellation);
             // The encode can outlive the cancellation that stopped the conversion, so its late
             // result must not be moved or recorded.
             _cancellation.ThrowIfCancellationRequested();
             string hash = AtomicFile.Sha256HexOfFile(temporary);
-            double memberDuration = inputs.Sum(input => input.DurationSeconds);
+            double memberDuration = inputs.Sum(input => input.DurationSeconds) + gaps.Sum() / 1000.0;
             if (CommittedAudio.VerifyPart(
                     encoded,
                     hash,

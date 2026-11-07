@@ -12,7 +12,14 @@ internal sealed record PartEncodingRequest(
     int NominalBitrateBps,
     int CompressionLevel,
     string Title,
-    int TrackNumber);
+    int TrackNumber)
+{
+    /// <summary>
+    /// The silence to add after each source, in milliseconds, aligned with
+    /// <see cref="SourceAudioPaths"/>. Empty means the part is encoded with no gaps.
+    /// </summary>
+    public IReadOnlyList<int> GapAfterSourceMs { get; init; } = [];
+}
 
 /// <summary>The measured result of one encoded part: what the container declares, not what was requested.</summary>
 internal sealed record EncodedPart(
@@ -43,7 +50,9 @@ internal interface IOpusPartEncoder : IDisposable
 /// One decode-to-encode pass through the bundled FFmpeg into Ogg Opus. Every ordered committed
 /// native chunk is its own FFmpeg input, and one filter graph gives each input its own
 /// normalization link (float planar, 24 kHz, mono) before a single concat joins those links into
-/// one stream, so no byte-level joining and no intermediate audio file is needed. The graph
+/// one stream, so no byte-level joining and no intermediate audio file is needed. A requested
+/// gap is one lavfi silence input of that exact length, normalized the same way and concatenated
+/// after its chunk. The graph
 /// travels in a script file because the concat demuxer adopted the first file's stream
 /// parameters and then reported success while dropping samples from the rest (#61). libopus
 /// encodes that one output stream once: mono, VBR on, the frozen nominal bitrate and compression
@@ -76,7 +85,7 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         string graphPath = Path.Combine(request.WorkDirectory, $"part-{stem}-{Guid.NewGuid():N}.filtergraph");
         try
         {
-            WriteFilterGraph(graphPath, request.SourceAudioPaths.Count);
+            WriteFilterGraph(graphPath, request);
             RunEncode(request, graphPath, cancellation);
             EncodedPart measured = Probe(request.DestinationPath, cancellation);
             AssertMatchesPolicy(measured, request);
@@ -99,18 +108,44 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
 
     public void Dispose() => _process.Dispose();
 
-    private static void WriteFilterGraph(string graphPath, int sourceCount)
+    private static void WriteFilterGraph(string graphPath, PartEncodingRequest request)
     {
         const string normalize = "aresample=24000,aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono";
-        var labels = new string[sourceCount];
-        var lines = new List<string>(sourceCount + 1);
+        int sourceCount = request.SourceAudioPaths.Count;
+        var labels = new List<string>(sourceCount * 2);
+        var lines = new List<string>(sourceCount * 2 + 1);
+        int gapInput = sourceCount;
         for (int index = 0; index < sourceCount; index++)
         {
             lines.Add($"[{index}:a]{normalize}[in{index}];");
-            labels[index] = $"[in{index}]";
+            labels.Add($"[in{index}]");
+            if (HasGap(request, index))
+            {
+                lines.Add($"[{gapInput}:a]{normalize}[gap{gapInput}];");
+                labels.Add($"[gap{gapInput}]");
+                gapInput++;
+            }
         }
-        lines.Add($"{string.Join("", labels)}concat=n={sourceCount}:v=0:a=1[out]");
+        lines.Add($"{string.Join("", labels)}concat=n={labels.Count}:v=0:a=1[out]");
         File.WriteAllLines(graphPath, lines, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+    }
+
+    private static bool HasGap(PartEncodingRequest request, int index) =>
+        index < request.GapAfterSourceMs.Count && request.GapAfterSourceMs[index] > 0;
+
+    private static IEnumerable<string> GapInputs(PartEncodingRequest request)
+    {
+        for (int index = 0; index < request.SourceAudioPaths.Count; index++)
+        {
+            if (!HasGap(request, index))
+                continue;
+            yield return "-f";
+            yield return "lavfi";
+            yield return "-t";
+            yield return (request.GapAfterSourceMs[index] / 1000.0).ToString(CultureInfo.InvariantCulture);
+            yield return "-i";
+            yield return "anullsrc=channel_layout=mono:sample_rate=24000";
+        }
     }
 
     private void RunEncode(PartEncodingRequest request, string graphPath, CancellationToken cancellation)
@@ -122,6 +157,7 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
             "-v", "error",
             "-y",
             .. request.SourceAudioPaths.SelectMany(source => new[] { "-i", Path.GetFullPath(source) }),
+            .. GapInputs(request),
             "-/filter_complex", Path.GetFullPath(graphPath),
             "-map", "[out]",
             "-map_metadata", "-1",

@@ -477,7 +477,9 @@ public sealed partial class ExportWorkflowTests
 
     private static EncodedPart WriteMeasured(PartEncodingRequest request) =>
         ScriptedOpusEncoder.WritePart(
-            request, request.SourceAudioPaths.Sum(path => ConversionTestSupport.MeasuredDurationOf(path)));
+            request,
+            request.SourceAudioPaths.Sum(path => ConversionTestSupport.MeasuredDurationOf(path))
+                + ScriptedOpusEncoder.GapSecondsOf(request));
 
     private static string BookDirectory(ReadyWorkflow ready) =>
         Path.Combine(ready.DataRoot, "books", $"ready--{ReadyWorkflow.ConversionId}");

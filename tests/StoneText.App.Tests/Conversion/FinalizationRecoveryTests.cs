@@ -304,7 +304,8 @@ public sealed class FinalizationRecoveryTests
             Handler = (request, cancellation) => ScriptedOpusEncoder.WritePart(
                 request,
                 request.SourceAudioPaths.Sum(path => ConversionTestSupport.MeasuredDurationOf(path))
-                    + CommittedAudio.DurationToleranceSeconds),
+                    + ScriptedOpusEncoder.GapSecondsOf(request)
+                    + CommittedAudio.DurationToleranceSeconds / 2),
         };
         BookWorkflow reopened = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: encoder);
         using var finalized = new WorkTreeCapture(
@@ -320,7 +321,7 @@ public sealed class FinalizationRecoveryTests
             ConversionWorkTree.Open(finalized.CopyRoot).Recovery)["finalization"]!;
         Assert.True(finalization["finalize_complete"]!.GetValue<bool>());
         Assert.Equal(ConversionTestSupport.Sha256Of(audioCopy), finalization["content_sha256"]!.GetValue<string>());
-        Assert.Equal(durationBefore + CommittedAudio.DurationToleranceSeconds, PartDuration(audioCopy, "000100.opus"), 9);
+        Assert.Equal(durationBefore + CommittedAudio.DurationToleranceSeconds / 2, PartDuration(audioCopy, "000100.opus"), 9);
         Assert.False(Directory.Exists(ready.Tree.Root));
     }
 
@@ -354,7 +355,8 @@ public sealed class FinalizationRecoveryTests
             Handler = (request, cancellation) => ScriptedOpusEncoder.WritePart(
                 request,
                 request.SourceAudioPaths.Sum(path => ConversionTestSupport.MeasuredDurationOf(path))
-                    + CommittedAudio.DurationToleranceSeconds),
+                    + ScriptedOpusEncoder.GapSecondsOf(request)
+                    + CommittedAudio.DurationToleranceSeconds / 2),
         };
         BookWorkflow firstResume = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: firstEncoder);
         ConversionFailedException stillBlocked = await Assert.ThrowsAsync<ConversionFailedException>(
@@ -374,7 +376,7 @@ public sealed class FinalizationRecoveryTests
         Assert.Equal(
             ConversionTestSupport.Sha256Of(first),
             intermediate["content_sha256"]!.GetValue<string>());
-        Assert.Equal(firstPartBefore + CommittedAudio.DurationToleranceSeconds, PartDuration(second, "000100.opus"), 9);
+        Assert.Equal(firstPartBefore + CommittedAudio.DurationToleranceSeconds / 2, PartDuration(second, "000100.opus"), 9);
 
         // Second re-encode generation: part B again measures within the tolerance of its members,
         // and the unblocked resume must replace the H2 inner copy because its parsed document
@@ -386,7 +388,8 @@ public sealed class FinalizationRecoveryTests
             Handler = (request, cancellation) => ScriptedOpusEncoder.WritePart(
                 request,
                 request.SourceAudioPaths.Sum(path => ConversionTestSupport.MeasuredDurationOf(path))
-                    + CommittedAudio.DurationToleranceSeconds),
+                    + ScriptedOpusEncoder.GapSecondsOf(request)
+                    + CommittedAudio.DurationToleranceSeconds / 2),
         };
         BookWorkflow secondResume = ReadyWorkflow.Open(ready.DataRoot, Scripted(), encoder: secondEncoder);
         using var finalized = new WorkTreeCapture(
@@ -412,8 +415,8 @@ public sealed class FinalizationRecoveryTests
         JsonNode finalization = recovery["finalization"]!;
         Assert.True(finalization["finalize_complete"]!.GetValue<bool>());
         Assert.Equal(ConversionTestSupport.Sha256Of(audioCopy), finalization["content_sha256"]!.GetValue<string>());
-        Assert.Equal(firstPartBefore + CommittedAudio.DurationToleranceSeconds, PartDuration(audioCopy, "000100.opus"), 9);
-        Assert.Equal(secondPartBefore + CommittedAudio.DurationToleranceSeconds, PartDuration(audioCopy, "000200.opus"), 9);
+        Assert.Equal(firstPartBefore + CommittedAudio.DurationToleranceSeconds / 2, PartDuration(audioCopy, "000100.opus"), 9);
+        Assert.Equal(secondPartBefore + CommittedAudio.DurationToleranceSeconds / 2, PartDuration(audioCopy, "000200.opus"), 9);
         Assert.Null(recovery["failure"]);
         Assert.False(Directory.Exists(ready.Tree.Root));
     }

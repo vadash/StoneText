@@ -148,6 +148,39 @@ public sealed class OpusPartEncoderTests
         ProbePaths(destination, part, "000100", "1");
     }
 
+    [Fact]
+    public void A_two_source_part_with_a_sentence_gap_measures_the_summed_sources_plus_the_silence()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("opus-encoder-gap");
+        string[] sources =
+        [
+            CreateNativeChunk(caseDirectory, "chunk-000000.mp3", "", seconds: 0.5),
+            CreateNativeChunk(caseDirectory, "chunk-000001.mp3", "", seconds: 0.5),
+        ];
+        double expectedSeconds = sources.Sum(MeasureSeconds) + 0.2;
+        string destination = Path.Combine(caseDirectory, "000100.opus.working.tmp");
+        using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
+
+        EncodedPart part = encoder.Encode(
+            new PartEncodingRequest(
+                destination,
+                sources,
+                Path.Combine(caseDirectory, "work"),
+                NominalBitrateBps: 48000,
+                CompressionLevel: 7,
+                Title: "000100",
+                TrackNumber: 1)
+            {
+                GapAfterSourceMs = [200, 0],
+            },
+            CancellationToken.None);
+
+        Assert.InRange(part.DurationSeconds, expectedSeconds - 0.05, expectedSeconds + 0.05);
+        Assert.Equal("000100", part.Tags["title"]);
+        Assert.Equal("1", part.Tags["track"]);
+        ProbePaths(destination, part, "000100", "1");
+    }
+
     /// <summary>
     /// The largest part the planner can build: 27 chunks, because a part holds at most 54 000
     /// planned characters and one chunk holds at most 2 000. Alternating the two native containers

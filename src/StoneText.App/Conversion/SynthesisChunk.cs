@@ -101,10 +101,16 @@ internal static class SynthesisChunkPlanner
     private static bool EndsSentence(string text)
     {
         int end = text.Length;
-        while (end > 0 && char.IsWhiteSpace(text[end - 1]))
+        while (end > 0)
+        {
+            char last = text[end - 1];
+            if (!char.IsWhiteSpace(last)
+                && last is not ('"' or '\'' or ')' or ']' or '}' or '”' or '’' or '»' or '›'))
+            {
+                break;
+            }
             end--;
-        while (end > 0 && text[end - 1] is '"' or '\'' or ')' or ']' or '}' or '”' or '’' or '»' or '›')
-            end--;
+        }
         return end > 0 && text[end - 1] is '.' or '!' or '?' or '…';
     }
 

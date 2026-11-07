@@ -10,12 +10,14 @@ namespace StoneText.App.Tests.Conversion;
 
 /// <summary>
 /// What the export hands the encoder: one request per planned part holding that part's member
-/// sources in the frozen order whatever container each member was written in, and a part
-/// duration that must match what its members measure — a disagreement fails the export visibly
-/// and leaves no part or partial file behind.
+/// sources in the frozen order whatever container each member was written in, the frozen silence
+/// after each member, and a part duration that must match what its members and gaps measure — a
+/// disagreement fails the export visibly and leaves no part or partial file behind.
 /// </summary>
 public sealed partial class ExportWorkflowTests
 {
+    private static readonly int[] ChapterOneChunkGaps = [200, 200, 200, 200, 0];
+
     [Fact]
     public async Task A_part_that_measures_another_duration_than_its_members_fails_and_leaves_no_file()
     {
@@ -50,6 +52,7 @@ public sealed partial class ExportWorkflowTests
             Handler = (request, _) => ScriptedOpusEncoder.WritePart(
                 request,
                 request.SourceAudioPaths.Sum(ConversionTestSupport.MeasuredDurationOf)
+                    + ScriptedOpusEncoder.GapSecondsOf(request)
                     + CommittedAudio.DurationToleranceSeconds + 0.01),
         };
         ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted(), encoder: encoder);
@@ -112,5 +115,24 @@ public sealed partial class ExportWorkflowTests
             encoder.Requests,
             request => request.SourceAudioPaths.Any(path => path.EndsWith(".mp3", StringComparison.Ordinal))
                 && request.SourceAudioPaths.Any(path => path.EndsWith(".wav", StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public async Task A_chapter_part_requests_the_frozen_gap_after_every_chunk_except_the_chapters_last()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("export-gaps");
+        var encoder = new ScriptedOpusEncoder();
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, Scripted(), encoder: encoder);
+        foreach (ChapterInclusion chapter in ready.Workflow.ReadSnapshot().Chapters)
+            ready.Workflow.SetChapterIncluded(chapter, chapter.SpinePosition == 1);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(30));
+
+        PartEncodingRequest request = Assert.Single(encoder.Requests);
+        Assert.Equal("000100", request.Title);
+        // The fixture freezes two sentence seams at 200 ms each; the unclassified seams and the
+        // chapter's last chunk add no silence.
+        Assert.Equal(request.SourceAudioPaths.Count, request.GapAfterSourceMs.Count);
+        Assert.Equal(ChapterOneChunkGaps, request.GapAfterSourceMs);
     }
 }
