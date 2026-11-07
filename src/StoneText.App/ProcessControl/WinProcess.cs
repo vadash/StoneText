@@ -253,9 +253,10 @@ public static class WinProcess
             };
 
             environmentBlock = BuildEnvironmentBlock(environment);
+            string commandLine = $"\"{executable}\" {arguments}".TrimEnd();
             if (!CreateProcessW(
                     executable,
-                    $"\"{executable}\" {arguments}".TrimEnd(),
+                    commandLine,
                     IntPtr.Zero,
                     IntPtr.Zero,
                     inheritHandles: true,
@@ -266,7 +267,7 @@ public static class WinProcess
                     out PROCESS_INFORMATION info))
             {
                 throw new System.ComponentModel.Win32Exception(
-                    Marshal.GetLastWin32Error(), $"Could not start worker process '{executable}'.");
+                    Marshal.GetLastWin32Error(), StartFailureMessage(executable, commandLine));
             }
 
             child = new StartedChild(info.hProcess, info.hThread, stdinWrite, stdoutRead, stderrRead)
@@ -331,6 +332,13 @@ public static class WinProcess
             if (environmentBlock != IntPtr.Zero)
                 Marshal.FreeHGlobal(environmentBlock);
         }
+    }
+
+    internal static string StartFailureMessage(string executable, string commandLine)
+    {
+        if (commandLine.Length >= 30000)
+            return $"Could not start worker process '{executable}'. The command line is {commandLine.Length} characters; Windows caps one process command line at 32767.";
+        return $"Could not start worker process '{executable}'.";
     }
 
     private sealed class ThreadResumer : ISuspendedChildResumer

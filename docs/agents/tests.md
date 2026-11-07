@@ -9,6 +9,16 @@ pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Test.
 
 A fresh clone runs `build/Invoke-Fetch.ps1` once before its first test run. A change is proven by the default tier; reach for `-Slow` only when the code you touched is what makes the slow tier slow.
 
+## -Filter
+
+Narrow a run with `-Filter '<vstest expression>'`, e.g. a Conversion-only run:
+
+```powershell
+pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/Invoke-Test.ps1 -Filter 'FullyQualifiedName~Conversion'
+```
+
+Without `-Slow` the filter narrows the default tier (`(<Filter>)&(Tier!=Slow)`); with `-Slow` it narrows the full suite, so `-Slow` still means every test unless `-Filter` narrows it.
+
 ## Two tiers
 
 | Tier | Filter | Holds | Cost |

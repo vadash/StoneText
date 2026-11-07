@@ -54,6 +54,17 @@ public sealed class ChildAffinityTests
     }
 
     [Fact]
+    public void An_over_long_command_line_names_its_length_in_the_start_failure()
+    {
+        string line = new('a', 30001);
+        string message = WinProcess.StartFailureMessage("ffmpeg.exe", line);
+        Assert.Contains("Could not start worker process 'ffmpeg.exe'.", message);
+        Assert.Contains("30001 characters", message);
+        Assert.Contains("32767", message);
+        Assert.Equal("Could not start worker process 'ffmpeg.exe'.", WinProcess.StartFailureMessage("ffmpeg.exe", "short"));
+    }
+
+    [Fact]
     public void A_pinned_child_resumes_on_the_planned_core_and_exits()
     {
         string comspec = Environment.GetEnvironmentVariable("COMSPEC")
