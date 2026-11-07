@@ -142,7 +142,7 @@ Free text the user keeps on a catalog voice for later recall. The picker shows i
 _Avoid_: Voice tag, comment, annotation
 
 **Settings screen**:
-The unnumbered rail screen that edits the seven values the next launch reads: the Edge socket count, the CPU thread budget, the Phonon GPU request count, the OmniVoice GPU request count, the export concurrency, the sentence gap, and the paragraph gap. Each field writes the validated configuration when it commits — lost focus, Enter, or at once for the CPU automatic toggle — so no save action exists and leaving the screen loses no edit. It also exports the whole configuration to one file and imports one: an import overrides each value the file carries, keeps every value it does not, ignores what it cannot read, never imports the data root, and writes the merged document once. Bans, notes, and remembered static-role voices travel in that file but are edited in the casting picker, not here. It names the restart the written values need, because the running app keeps the old values until then, and it never claims a live change. A refused value keeps its text on screen while the file keeps the last value that passed.
+The unnumbered rail screen that edits the values the next launch reads: the Edge socket count, the CPU thread budget, the Phonon GPU request count, the OmniVoice GPU request count, the export concurrency, the sentence gap, the paragraph gap, and the six audio processing toggles in their own separated section. Each field writes the validated configuration when it commits — lost focus, Enter, or at once for the CPU automatic toggle — so no save action exists and leaving the screen loses no edit. It also exports the whole configuration to one file and imports one: an import overrides each value the file carries, keeps every value it does not, ignores what it cannot read, never imports the data root, and writes the merged document once. Bans, notes, and remembered static-role voices travel in that file but are edited in the casting picker, not here. It names the restart the written values need, because the running app keeps the old values until then, and it never claims a live change. A refused value keeps its text on screen while the file keeps the last value that passed.
 _Avoid_: Preferences, options, live settings
 
 **Theme mode**:
@@ -246,6 +246,15 @@ _Avoid_: Mid-sentence seam
 **Chunk gap**:
 The silence the export adds at a chunk seam: the sentence gap at a sentence seam, the paragraph gap at a paragraph seam, and none at an unclassified seam.
 _Avoid_: Delay, pause, padding
+
+**Audio processing chain**:
+The fixed-order FFmpeg filter stage the export applies as a second pass over each verified chapter part: EQ, De-Ess, Compressor, Silence removal, Normalize, Fade-In. All six default on, including for configurations written before the toggles existed, and each effect carries fixed parameters with no per-effect tuning.
+Its six toggles are frozen output policy covered by the part identity, so a toggle change re-encodes rather than reusing recorded parts, and chain-off output is byte-identical to today.
+_Avoid_: Post-processing, mastering
+
+**Processing preview**:
+The uncached playback of the fixed preview sentence through the current audio processing chain with the chunk gap forced to zero.
+_Avoid_: Test render, sample export
 
 **Sentence gap**:
 The configured silence a sentence seam adds.
