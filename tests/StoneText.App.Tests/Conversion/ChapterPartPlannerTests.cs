@@ -7,9 +7,10 @@ namespace StoneText.App.Tests.Conversion;
 
 /// <summary>
 /// The fixed part-plan policy: the exact 54,000-character formula and its acceptance edges,
-/// contiguous chunk groups that never cut a chunk, empty-speech chapters that produce no part
-/// and consume no number, the numeric naming/allocation scheme including >100-part overflow and
-/// whole-book widened padding, and the frozen-policy gate.
+/// contiguous chunk groups that never cut a chunk, the command-line budget that splits a group
+/// until one FFmpeg spawn fits, empty-speech chapters that produce no part and consume no number,
+/// the numeric naming/allocation scheme including >100-part overflow and whole-book widened
+/// padding, and the frozen-policy gate.
 /// </summary>
 public sealed class ChapterPartPlannerTests
 {
@@ -55,6 +56,93 @@ public sealed class ChapterPartPlannerTests
             Assert.Equal(previous.Index + 1, next.Index);
             Assert.Equal(previous.ChapterSpineIndex, next.ChapterSpineIndex);
         }
+    }
+
+    [Fact]
+    public void A_chapter_whose_command_line_would_overflow_splits_until_every_part_fits_the_budget()
+    {
+        SnapshotChunk[] chunks = ChunksAcross(65, 174, 13_993);
+        for (int index = 0; index < chunks.Length; index++)
+        {
+            chunks[index] = chunks[index] with
+            {
+                Seam = index < 44 ? SeamClass.Paragraph : index < 150 ? SeamClass.Sentence : SeamClass.None,
+            };
+        }
+        ConversionSnapshot snapshot = Snapshot([Chapter(65)], chunks);
+
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+
+        Assert.Equal([87, 87], plan.Parts.Select(part => part.Chunks.Count).ToArray());
+        Assert.Equal(["000100.opus", "000101.opus"], plan.Parts.Select(part => part.FileName).ToArray());
+        Assert.Equal([1, 2], plan.Parts.Select(part => part.TrackNumber).ToArray());
+        Assert.All(plan.Parts, part => Assert.Equal(2, part.PartCount));
+        Assert.Equal(Enumerable.Range(0, 174), plan.Parts.SelectMany(part => part.Chunks).Select(chunk => chunk.Index));
+        Assert.All(plan.Parts, part =>
+            Assert.True(
+                ChapterPartPlanner.EstimatedCommandLineLength(snapshot, part) < ChapterPartPlanner.PlanningCommandLineBudget,
+                $"Part {part.FileName} reaches the command-line budget; the spawn-budget test measures the real vector."));
+    }
+
+    [Fact]
+    public void Only_the_over_budget_chapter_gains_parts_and_the_other_keeps_its_identity()
+    {
+        SnapshotChunk[] opening = ChunksAcross(0, 30, ChapterPartPlanner.PlanningCharactersPerPart);
+        SnapshotChunk[] closing = ChunksAcross(1, 174, 13_993);
+        for (int index = 0; index < closing.Length; index++)
+        {
+            closing[index] = closing[index] with
+            {
+                Index = opening.Length + index,
+                Seam = index < 44 ? SeamClass.Paragraph : index < 150 ? SeamClass.Sentence : SeamClass.None,
+            };
+        }
+        ConversionSnapshot snapshot = Snapshot([Chapter(0), Chapter(1)], [.. opening, .. closing]);
+
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+
+        PlannedPart single = Assert.Single(plan.Chapters[0].Parts);
+        Assert.Equal("000100.opus", single.FileName);
+        Assert.Equal(0, single.PartIndex);
+        Assert.Equal(1, single.PartCount);
+        Assert.Equal(1, single.TrackNumber);
+        Assert.Equal(opening.Select(chunk => chunk.Index), single.Chunks.Select(chunk => chunk.Index));
+
+        Assert.True(plan.Chapters[1].Parts.Count > 1);
+        Assert.Equal(
+            Enumerable.Range(200, plan.Chapters[1].Parts.Count),
+            plan.Chapters[1].Parts.Select(part => part.FileNumber));
+        Assert.All(plan.Chapters[1].Parts, part => Assert.Equal(plan.Chapters[1].Parts.Count, part.PartCount));
+        Assert.Equal([2, 3], plan.Chapters[1].Parts.Select(part => part.TrackNumber).ToArray());
+        Assert.All(plan.Chapters[1].Parts, part =>
+            Assert.True(
+                ChapterPartPlanner.EstimatedCommandLineLength(snapshot, part) < ChapterPartPlanner.PlanningCommandLineBudget));
+    }
+
+    [Fact]
+    public void A_chapter_that_fits_the_command_line_budget_keeps_its_length_groups()
+    {
+        ConversionSnapshot snapshot = Snapshot([Chapter(0)], ChunksAcross(0, 40, 72_000));
+
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+
+        Assert.Equal([20, 20], plan.Parts.Select(part => part.Chunks.Count).ToArray());
+        Assert.All(plan.Parts, part =>
+            Assert.True(
+                ChapterPartPlanner.EstimatedCommandLineLength(snapshot, part) < ChapterPartPlanner.PlanningCommandLineBudget));
+    }
+
+    [Theory]
+    [InlineData(174, 2)]
+    [InlineData(174, 3)]
+    [InlineData(63, 3)]
+    public void GroupSizes_max_group_is_the_ceiling_and_the_sizes_cover_every_chunk(int chunkCount, int partCount)
+    {
+        int[] sizes = ChapterPartPlanner.GroupSizes(chunkCount, partCount);
+
+        Assert.Equal(chunkCount, sizes.Sum());
+        Assert.Equal(chunkCount / partCount, sizes.Min());
+        Assert.Equal((chunkCount + partCount - 1) / partCount, sizes.Max());
     }
 
     [Fact]

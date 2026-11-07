@@ -81,8 +81,7 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         }
 
         Directory.CreateDirectory(request.WorkDirectory);
-        string stem = Path.GetFileNameWithoutExtension(request.DestinationPath);
-        string graphPath = Path.Combine(request.WorkDirectory, $"part-{stem}-{Guid.NewGuid():N}.filtergraph");
+        string graphPath = FilterGraphPath(request.WorkDirectory, request.DestinationPath, Guid.NewGuid().ToString("N"));
         try
         {
             WriteFilterGraph(graphPath, request);
@@ -148,30 +147,45 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
         }
     }
 
+    /// <summary>
+    /// The filter-graph script path of one encode: the part stem keeps concurrent encodes of
+    /// different parts apart, and the token makes every attempt its own file.
+    /// </summary>
+    internal static string FilterGraphPath(string workDirectory, string destinationPath, string graphToken) =>
+        Path.Combine(workDirectory, $"part-{Path.GetFileNameWithoutExtension(destinationPath)}-{graphToken}.filtergraph");
+
+    /// <summary>
+    /// The exact FFmpeg argument vector one part encode hands the process, in order: the fixed
+    /// head, every ordered source, its seam silence, the filter-graph script, and the output
+    /// settings. The export planner measures this same vector, so a split decision mirrors what
+    /// will actually spawn.
+    /// </summary>
+    internal static List<string> EncodeArguments(PartEncodingRequest request, string graphPath) =>
+    [
+        "-hide_banner",
+        "-nostdin",
+        "-v", "error",
+        "-y",
+        .. request.SourceAudioPaths.SelectMany(source => new[] { "-i", Path.GetFullPath(source) }),
+        .. GapInputs(request),
+        "-/filter_complex", Path.GetFullPath(graphPath),
+        "-map", "[out]",
+        "-map_metadata", "-1",
+        "-c:a", "libopus",
+        "-b:a", request.NominalBitrateBps.ToString(CultureInfo.InvariantCulture),
+        "-vbr", "on",
+        "-ac", "1",
+        "-compression_level", request.CompressionLevel.ToString(CultureInfo.InvariantCulture),
+        "-application", "audio",
+        "-metadata", "title=" + request.Title,
+        "-metadata", "track=" + request.TrackNumber.ToString(CultureInfo.InvariantCulture),
+        "-f", "ogg",
+        request.DestinationPath,
+    ];
+
     private void RunEncode(PartEncodingRequest request, string graphPath, CancellationToken cancellation)
     {
-        List<string> arguments =
-        [
-            "-hide_banner",
-            "-nostdin",
-            "-v", "error",
-            "-y",
-            .. request.SourceAudioPaths.SelectMany(source => new[] { "-i", Path.GetFullPath(source) }),
-            .. GapInputs(request),
-            "-/filter_complex", Path.GetFullPath(graphPath),
-            "-map", "[out]",
-            "-map_metadata", "-1",
-            "-c:a", "libopus",
-            "-b:a", request.NominalBitrateBps.ToString(CultureInfo.InvariantCulture),
-            "-vbr", "on",
-            "-ac", "1",
-            "-compression_level", request.CompressionLevel.ToString(CultureInfo.InvariantCulture),
-            "-application", "audio",
-            "-metadata", "title=" + request.Title,
-            "-metadata", "track=" + request.TrackNumber.ToString(CultureInfo.InvariantCulture),
-            "-f", "ogg",
-            request.DestinationPath,
-        ];
+        List<string> arguments = EncodeArguments(request, graphPath);
         ToolRunResult result = _process.Run(
             tools.FfmpegPath, arguments, request.WorkDirectory, EncodeDeadline, cancellation);
         if (result.ExitCode != 0)

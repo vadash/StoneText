@@ -37,7 +37,9 @@ public sealed partial class BookWorkflow
             IProgress<ConversionProgress>? progress,
             string? recoveryPhase,
             RecoveryFinalization? finalization) = request;
-        PartPlan plan = ChapterPartPlanner.Plan(snapshot);
+        // The plan measures the real spawn command line, so it needs the DATA root the export's
+        // work tree and book folder live under; tree.Root is DataRoot/work/<conversion id>.
+        PartPlan plan = ChapterPartPlanner.Plan(snapshot, DataRoot);
         // The reservations the checkpoint froze: the voices a role switches to once its online
         // voice failed twice, so a resume never re-derives them from the cast.
         Dictionary<string, VoiceReference> reserved = snapshot.Assignments

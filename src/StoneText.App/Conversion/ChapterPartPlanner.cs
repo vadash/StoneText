@@ -1,5 +1,7 @@
 using System.Globalization;
+using StoneText.App.Audio;
 using StoneText.App.Text;
+using StoneText.App.Workspace;
 
 namespace StoneText.App.Conversion;
 
@@ -38,22 +40,62 @@ internal sealed record PartPlan(
 /// <summary>
 /// The one deterministic part plan of a frozen conversion. The 54,000-character constant is
 /// fixed code policy — an approximate hour of narration, not a user setting and not a measured
-/// rate. A nonempty chapter with C characters and N ordered synthesis chunks becomes
+/// rate. A nonempty chapter with C characters and N ordered synthesis chunks starts as
 /// P = min(N, max(1, ceiling(C / 54,000))) contiguous groups; every group has floor(N/P)
 /// chunks and the first N mod P groups get one extra. A boundary never falls inside a chunk, a
 /// single oversized chunk stays one intact part, and an empty-speech chapter produces no part
-/// and consumes no number. File numbers are deterministic from the frozen snapshot alone:
-/// chapter base = chapter number × 100, part file = base + zero-based part index, the next
-/// chapter starts at the next multiple of 100 above the preceding chapter's final number, and
-/// the whole book shares one zero-padding width of at least six digits.
+/// and consumes no number. The length groups are only the starting point: one part is one
+/// FFmpeg process spawn, so any group whose joined, quoted command line would reach
+/// <see cref="PlanningCommandLineBudget"/> characters is halved at its midpoint until it fits,
+/// well clear of CreateProcessW's 32,767-character limit. File numbers are deterministic from
+/// the frozen snapshot alone: chapter base = chapter number × 100, part file = base + zero-based
+/// part index, budget-driven extra parts stay inside the chapter's own 100-number block, the
+/// next chapter starts at the next multiple of 100 above the preceding chapter's final number,
+/// and the whole book shares one zero-padding width of at least six digits.
 /// </summary>
 internal static class ChapterPartPlanner
 {
     /// <summary>Fixed planning policy, not a configuration value.</summary>
     public const int PlanningCharactersPerPart = 54_000;
 
-    public static PartPlan Plan(ConversionSnapshot snapshot)
+    /// <summary>
+    /// Fixed command-line budget for one planned part. A group whose FFmpeg argument line would
+    /// reach this many characters is split again, so a planned part stays clear of the
+    /// 32,767-character limit Windows puts on one process's command line.
+    /// </summary>
+    public const int PlanningCommandLineBudget = 30_000;
+
+    /// <summary>
+    /// The DATA root the single-argument plan assumes. A caller that plans without a filesystem
+    /// layout — a test fixture — still gets real command-line arithmetic; this synthetic root is
+    /// longer than the portable install's own data folder, so the estimate never understates the
+    /// line the export spawns.
+    /// </summary>
+    private const string PlanningFallbackDataRoot =
+        @"C:\Users\owner\AppData\Local\Programs\StoneText\StoneText-6.0.0-win-x64\data";
+
+    /// <summary>
+    /// A conservative allowance for the quoted executable CreateProcess receives ahead of the
+    /// argument line: a full 260-character path, its two quotes, and the separating space.
+    /// </summary>
+    private const int PlanningExecutableAllowance = 263;
+
+    /// <summary>A fixed stand-in for the GUIDs in the temporary output and filter-graph names.</summary>
+    private const string PlanningGuid = "00000000000000000000000000000000";
+
+    /// <summary>
+    /// Plans against <see cref="PlanningFallbackDataRoot"/>. The export always plans against its
+    /// own DATA root; this form exists for callers that hold no filesystem layout.
+    /// </summary>
+    public static PartPlan Plan(ConversionSnapshot snapshot) => Plan(snapshot, PlanningFallbackDataRoot);
+
+    /// <summary>
+    /// Plans the whole book against the layout under one DATA root, because the command-line
+    /// budget measures the real absolute chunk and output paths the export will spawn.
+    /// </summary>
+    public static PartPlan Plan(ConversionSnapshot snapshot, string dataRoot)
     {
+        ArgumentException.ThrowIfNullOrWhiteSpace(dataRoot);
         var chunksBySpine = new Dictionary<int, SnapshotChunk[]>();
         foreach (IGrouping<int, SnapshotChunk> group in snapshot.Chunks.GroupBy(chunk => chunk.ChapterSpineIndex))
         {
@@ -65,7 +107,7 @@ internal static class ChapterPartPlanner
         var seenSpines = new HashSet<int>();
         int nextBase = step;
         int chapterOrdinal = 0;
-        int trackNumber = 1;
+        int maxFileNumber = 0;
         foreach (SnapshotChapter chapter in snapshot.Chapters)
         {
             if (!seenSpines.Add(chapter.SpineIndex))
@@ -77,45 +119,45 @@ internal static class ChapterPartPlanner
             long characters = chunks.Sum(chunk => (long)UnicodeText.ScalarCount(chunk.Text));
             int partCount = PartsFor(characters, chunks.Length);
             int baseNumber = nextBase;
-            int[] sizes = GroupSizes(chunks.Length, partCount);
-            var parts = new List<DraftPart>(partCount);
-            int cursor = 0;
-            for (int partIndex = 0; partIndex < partCount; partIndex++)
-            {
-                SnapshotChunk[] members = chunks[cursor..(cursor + sizes[partIndex])];
-                cursor += sizes[partIndex];
-                parts.Add(new DraftPart(
-                    baseNumber + partIndex, chapterOrdinal, chapter.SpineIndex, partIndex, partCount, trackNumber++, members));
-            }
             int finalNumber = baseNumber + partCount - 1;
+            maxFileNumber = Math.Max(maxFileNumber, finalNumber);
             nextBase = (((finalNumber / step) + 1) * step);
             drafts.Add(new DraftChapter(
-                chapterOrdinal, chapter.SpineIndex, chapter.SourceHref, chapter.Title, characters, baseNumber, chunks, parts));
+                chapterOrdinal, chapter.SpineIndex, chapter.SourceHref, chapter.Title, characters, baseNumber, chunks, partCount));
         }
 
-        int maxFileNumber = drafts.Count == 0 ? 0 : drafts[^1].Parts[^1].FileNumber;
         int width = Math.Max(
             snapshot.OutputPolicy.NamingWidth,
             maxFileNumber == 0 ? 1 : maxFileNumber.ToString(CultureInfo.InvariantCulture).Length);
+        EstimatePaths paths = PathsFor(snapshot, dataRoot);
 
         var chapters = new List<PlannedChapter>(drafts.Count);
-        var allParts = new List<PlannedPart>(drafts.Sum(chapter => chapter.Parts.Count));
+        var allParts = new List<PlannedPart>(drafts.Sum(chapter => chapter.PartCount));
+        int trackNumber = 1;
         foreach (DraftChapter draft in drafts)
         {
-            var parts = new List<PlannedPart>(draft.Parts.Count);
-            foreach (DraftPart part in draft.Parts)
+            string baseStem = Number(draft.BaseFileNumber, width);
+            var budget = new PartBudget(
+                baseStem,
+                trackNumber + draft.Chunks.Length,
+                snapshot.OutputPolicy,
+                paths);
+            List<SnapshotChunk[]> runs = FitCommandLineBudget(draft.Chunks, draft.PartCount, budget);
+            var parts = new List<PlannedPart>(runs.Count);
+            for (int partIndex = 0; partIndex < runs.Count; partIndex++)
             {
-                string stem = part.FileNumber.ToString("D" + width.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+                int number = draft.BaseFileNumber + partIndex;
+                string stem = Number(number, width);
                 var planned = new PlannedPart(
                     stem,
                     stem + ".opus",
-                    part.FileNumber,
-                    part.ChapterOrdinal,
-                    part.SpineIndex,
-                    part.PartIndex,
-                    part.PartCount,
-                    part.TrackNumber,
-                    part.Chunks);
+                    number,
+                    draft.ChapterOrdinal,
+                    draft.SpineIndex,
+                    partIndex,
+                    runs.Count,
+                    trackNumber++,
+                    runs[partIndex]);
                 parts.Add(planned);
                 allParts.Add(planned);
             }
@@ -133,7 +175,10 @@ internal static class ChapterPartPlanner
         return new PartPlan(chapters, allParts, width);
     }
 
-    /// <summary>The exact formula: P = min(chunk count, max(1, ceiling(characters / 54,000))).</summary>
+    /// <summary>
+    /// The length-based part count: P = min(chunk count, max(1, ceiling(characters / 54,000))).
+    /// It is only the starting point; the command-line budget can split these groups further.
+    /// </summary>
     public static int PartsFor(long characterCount, int chunkCount)
     {
         if (chunkCount <= 0)
@@ -155,14 +200,121 @@ internal static class ChapterPartPlanner
         return sizes;
     }
 
-    private sealed record DraftPart(
-        int FileNumber,
-        int ChapterOrdinal,
-        int SpineIndex,
-        int PartIndex,
-        int PartCount,
-        int TrackNumber,
-        IReadOnlyList<SnapshotChunk> Chunks);
+    /// <summary>
+    /// The command-line length the export would spawn for one planned part: the quoted executable
+    /// prefix plus the exact argument vector <see cref="BundledOpusPartEncoder.EncodeArguments"/>
+    /// builds, every argument quoted by <see cref="ToolProcess.QuoteArgument"/> and joined by one
+    /// space. The single-argument plan measures with
+    /// <see cref="PlanningFallbackDataRoot"/>, so a fixture gets the same arithmetic it plans by.
+    /// </summary>
+    internal static int EstimatedCommandLineLength(ConversionSnapshot snapshot, PlannedPart part) =>
+        Estimate(
+            [.. part.Chunks],
+            new PartBudget(
+                part.FileStem,
+                part.TrackNumber,
+                snapshot.OutputPolicy,
+                PathsFor(snapshot, PlanningFallbackDataRoot)));
+
+    /// <summary>
+    /// The chapter's chunk runs after the spawn budget is applied. The length groups start the
+    /// plan; a run whose estimated command line reaches <see cref="PlanningCommandLineBudget"/>
+    /// characters is halved at its midpoint and both halves are measured again, so no boundary
+    /// ever falls inside a chunk. A one-chunk run cannot be halved and stays intact. A split that
+    /// would push the chapter past its own 100-number file block is an error, never a silently
+    /// relocated file name.
+    /// </summary>
+    private static List<SnapshotChunk[]> FitCommandLineBudget(
+        SnapshotChunk[] chunks, int partCount, PartBudget budget)
+    {
+        int[] sizes = GroupSizes(chunks.Length, partCount);
+        var runs = new List<SnapshotChunk[]>(partCount);
+        int cursor = 0;
+        foreach (int size in sizes)
+        {
+            runs.Add(chunks[cursor..(cursor + size)]);
+            cursor += size;
+        }
+
+        for (int index = 0; index < runs.Count; index++)
+        {
+            while (runs[index].Length > 1 && Estimate(runs[index], budget) >= PlanningCommandLineBudget)
+            {
+                if (runs.Count >= OutputPolicy.NamingChapterStep)
+                {
+                    throw new InvalidOperationException(
+                        $"Chapter base {budget.Stem} needs more than {OutputPolicy.NamingChapterStep} parts to keep every "
+                        + $"FFmpeg command line under {PlanningCommandLineBudget} characters, which leaves its "
+                        + $"{OutputPolicy.NamingChapterStep}-number file block.");
+                }
+                int middle = runs[index].Length / 2;
+                SnapshotChunk[] run = runs[index];
+                runs[index] = run[..middle];
+                runs.Insert(index + 1, run[middle..]);
+            }
+        }
+        return runs;
+    }
+
+    /// <summary>
+    /// The one estimate: the absolute native path of every chunk in the run, one lavfi silence
+    /// input per positive seam gap, the filter-graph script, and the fixed encode options, exactly
+    /// as the encoder builds them for a part with this stem and track number.
+    /// </summary>
+    private static int Estimate(SnapshotChunk[] chunks, PartBudget budget)
+    {
+        string extension = "." + new string('w', budget.Paths.ExtensionLength - 1);
+        var sources = new List<string>(chunks.Length);
+        var gaps = new List<int>(chunks.Length);
+        foreach (SnapshotChunk chunk in chunks)
+        {
+            sources.Add(Path.Combine(budget.Paths.NativeDirectory, chunk.ChunkId + extension));
+            gaps.Add(chunk.Seam switch
+            {
+                SeamClass.Paragraph => budget.Policy.ParagraphGapMs,
+                SeamClass.Sentence => budget.Policy.SentenceGapMs,
+                _ => 0,
+            });
+        }
+
+        string destination = Path.Combine(budget.Paths.BookDirectory, budget.Stem + ".opus");
+        string temporary = destination + "." + PlanningGuid + ".tmp";
+        var request = new PartEncodingRequest(
+            temporary,
+            sources,
+            budget.Paths.TempDirectory,
+            budget.Policy.NominalBitrateBps,
+            budget.Policy.CompressionLevel,
+            budget.Stem,
+            budget.TrackNumber)
+        {
+            GapAfterSourceMs = gaps,
+        };
+        string graphPath = BundledOpusPartEncoder.FilterGraphPath(
+            budget.Paths.TempDirectory, temporary, PlanningGuid);
+        List<string> arguments = BundledOpusPartEncoder.EncodeArguments(request, graphPath);
+        return PlanningExecutableAllowance
+            + string.Join(' ', arguments.Select(ToolProcess.QuoteArgument)).Length;
+    }
+
+    private static EstimatePaths PathsFor(ConversionSnapshot snapshot, string dataRoot)
+    {
+        string root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(dataRoot));
+        string workRoot = Path.Combine(root, "work", snapshot.ConversionId);
+        return new EstimatePaths(
+            Path.Combine(workRoot, "native"),
+            Path.Combine(workRoot, "tmp"),
+            Path.Combine(
+                root,
+                BookOutput.RootFolderName,
+                BookOutput.FolderName(snapshot.Book.BookStem, snapshot.ConversionId)),
+            snapshot.Synthesis.Providers.Count == 0
+                ? ".wav".Length
+                : snapshot.Synthesis.Providers.Max(provider => provider.NativeFormat.Container.Length + 1));
+    }
+
+    private static string Number(int fileNumber, int width) =>
+        fileNumber.ToString("D" + width.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
 
     private sealed record DraftChapter(
         int ChapterOrdinal,
@@ -171,6 +323,20 @@ internal static class ChapterPartPlanner
         string? Title,
         long CharacterCount,
         int BaseFileNumber,
-        IReadOnlyList<SnapshotChunk> Chunks,
-        IReadOnlyList<DraftPart> Parts);
+        SnapshotChunk[] Chunks,
+        int PartCount);
+
+    /// <summary>What one part's estimate needs beyond its own chunks: its name, track, and the real layout.</summary>
+    private sealed record PartBudget(
+        string Stem,
+        int TrackNumber,
+        OutputPolicy Policy,
+        EstimatePaths Paths);
+
+    /// <summary>The absolute export layout one DATA root implies, and the longest native extension.</summary>
+    private sealed record EstimatePaths(
+        string NativeDirectory,
+        string TempDirectory,
+        string BookDirectory,
+        int ExtensionLength);
 }

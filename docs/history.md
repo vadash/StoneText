@@ -2,6 +2,9 @@
 
 One entry per failure, and one per fact no test states: the question names the symptom, the answer names the guard. Narrative belongs in the commit that fixed it; the guard is the truth, and nothing here is an instruction to change code. Read an entry only when its guard is what you are about to touch.
 
+**Q.** Why did a resume-export fail with "Could not start worker process ...ffmpeg.exe"?
+**A.** Chapter 217 of conversion 03e06bd2 is 174 chunks and 13,993 characters, so the 54,000-character rule planned it as one part, and 174 input paths plus 150 seam gaps built a command line past CreateProcessW's 32,767-character limit. `ChapterPartPlanner.Plan` now measures the exact `BundledOpusPartEncoder.EncodeArguments` vector of every planned part against a 30,000-character budget and halves an over-budget chunk run until every part fits, inside the chapter's own file-number block; `ChapterPartSpawnBudgetTests.Every_planned_part_fits_one_Windows_command_line` holds the literal vector and `ChapterPartPlannerTests` holds the split, the untouched chapters, and the group sizing.
+
 **Q.** Why did a conversion fail with "nothing to synthesize: the text is empty" at one chunk?
 **A.** BookNLP can emit a quotation record whose span is only the quotation marks, and the planner accepted it as dialogue, so ptts normalized that chunk to empty and exited. `SynthesisChunkPlanner.IsSpeakable` now keeps every segment and split piece with no letter or digit out of the frozen stream, and `ConversionRecovery.TryLoad` drops such chunks from a checkpoint written before that rule so the unfinished conversion resumes; `ChunkPlannerTests` and `ConversionResumeTests.UnspeakableChunk` hold both.
 
