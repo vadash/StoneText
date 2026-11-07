@@ -2,14 +2,8 @@
 
 One entry per failure, and one per fact no test states: the question names the symptom, the answer names the guard. Narrative belongs in the commit that fixed it; the guard is the truth, and nothing here is an instruction to change code. Read an entry only when its guard is what you are about to touch.
 
-**Q.** Why did a resume-export fail with "Could not start worker process ...ffmpeg.exe"?
-**A.** Chapter 217 of conversion 03e06bd2 is 174 chunks and 13,993 characters, so the 54,000-character rule planned it as one part, and 174 input paths plus 150 seam gaps built a command line past CreateProcessW's 32,767-character limit. `ChapterPartPlanner.Plan` now measures the exact `BundledOpusPartEncoder.EncodeArguments` vector of every planned part against a 30,000-character budget and halves an over-budget chunk run until every part fits, inside the chapter's own file-number block; `ChapterPartSpawnBudgetTests.Every_planned_part_fits_one_Windows_command_line` holds the literal vector and `ChapterPartPlannerTests` holds the split, the untouched chapters, and the group sizing.
-
 **Q.** Why did a conversion fail with "nothing to synthesize: the text is empty" at one chunk?
 **A.** BookNLP can emit a quotation record whose span is only the quotation marks, and the planner accepted it as dialogue, so ptts normalized that chunk to empty and exited. `SynthesisChunkPlanner.IsSpeakable` now keeps every segment and split piece with no letter or digit out of the frozen stream, and `ConversionRecovery.TryLoad` drops such chunks from a checkpoint written before that rule so the unfinished conversion resumes; `ChunkPlannerTests` and `ConversionResumeTests.UnspeakableChunk` hold both.
-
-**Q.** Why was a chunk measured and committed as the one MP3 profile, whatever its provider wrote?
-**A.** The conversion branched on nothing and measured one container: `TtsProviderDescription.NativeFormat` now feeds `NativeAudio.Measure(path, format)`, dispatched on the declared container, with `tests/StoneText.App.Tests/Conversion/NativeContainerConversionTests.cs` holding it.
 
 **Q.** Why did Voice transcription reject an `.m4a` chapter with "file does not start with RIFF id"?
 **A.** The STT worker's duration pre-check used Python's `wave` module, which opens RIFF/WAV only, even though `faster-whisper` decodes every container through PyAV. `workers/stt/worker.py` now reads duration through `av.open`, so WAV, MP3, and M4A/AAC pass the pre-check; `build/bundle/WorkerRuntimes.ps1` stages `workers/stt/fixture.m4a` beside the WAV fixture.
@@ -47,20 +41,9 @@ One entry per failure, and one per fact no test states: the question names the s
 **Q.** Why did the `ConversionRecovery` smoke assert the pre-#26 world?
 **A.** Its scenario lacked the `cleanup-blocked` step and the verdict criteria that read it.
 
-**Q.** Why was a chunk measured and committed as the one MP3 profile, whatever its provider wrote?
-**A.** The conversion branched on nothing and measured one container: `TtsProviderDescription.NativeFormat` now feeds `NativeAudio.Measure(path, format)`, dispatched on the declared container, with `tests/StoneText.App.Tests/Conversion/NativeContainerConversionTests.cs` holding it.
 
 **Q.** Why did "UIA cannot reach the Casting section" prove nothing?
 **A.** The bundle was stale. Run `build/Invoke-Assemble.ps1` (which calls `build/Invoke-Publish.ps1`) before citing a smoke; that failure has no guard.
-
-**Q.** Why did `PROCESS_MODE_BACKGROUND_BEGIN` fail with `ERROR_INVALID_PARAMETER` (87) on every child?
-**A.** The mode is refused for a child this app creates, and the memory-priority variant returns `0xC000000D`; a class value carrying the background flag merely drops the flag. `ChildPriority.Apply` therefore sets `SetPriorityClass` and `NtSetInformationProcess(ProcessIoPriority)` as two calls, each read back before the resume, and the process-level IO hint covers threads the child creates later. A child inherits its parent's class, so read the values back through a separate process handle; `tests/StoneText.App.Tests/Audio/ToolProcessPriorityTests.cs` observes the running child from outside.
-
-**Q.** Why did a fast provider eat a slow provider's chunks in a multi-provider book?
-**A.** One shared position lets whichever lane reaches an index first take it, and a book-wide minimum capacity makes the slowest provider throttle every other one. Each provider's chunks now drain as one batch inside that provider's synthesis group, ordered by its lowest chunk index and at its own request width; groups run concurrently, one provider at a time inside a group, and the outgoing provider's resident workers are released at the batch boundary. `tests/StoneText.App.Tests/Conversion/SynthesisGroupTests.cs` proves it.
-
-**Q.** Why did the concat demuxer join eight mixed MP3/WAV part members to 6.05 s with exit code 0?
-**A.** `Header missing` on stderr was the only hint, and nothing compared the part with its inputs. One FFmpeg filter graph per part now normalizes each member, concatenates with one `concat` filter, and encodes once; `CommittedAudio.VerifyPart`, called from `ConversionExportRun.ExportPart`, fails the part when its duration disagrees with the summed 16.0065 s inputs, and `tests/StoneText.App.Tests/Audio/OpusPartEncoderTests.cs` plus `tests/StoneText.App.Tests/Conversion/ExportRealAudioWorkflowTests.cs` hold the proof.
 
 **Q.** Why must the vendored tree drop console-script launchers?
 **A.** pip's `--target` launchers embed the installing interpreter's absolute path in every dist-info RECORD row, so a bundle copied from the build machine would carry that path; `Remove-VendoredConsoleScripts` drops the launchers and their RECORD rows in every runtime unit.
