@@ -178,4 +178,36 @@ public sealed class CustomVoiceCatalogTests
         Directory.CreateDirectory(Path.Combine(area, folder));
         File.WriteAllText(Path.Combine(area, folder, "voice.json"), json);
     }
+
+    [Fact]
+    public void Package_with_malformed_clips_reports_its_name_while_a_valid_sibling_still_converts()
+    {
+        string area = WorkPaths.NewCaseDirectory("custom-voice-bad-clips");
+        WritePackage(area, "good-voice", ValidJson("good-voice", "Good Voice"));
+        WritePackage(area, "bad-clips-voice", """
+            {
+              "schema_version": 1,
+              "id": "bad-clips-voice",
+              "provider": "edge",
+              "name": "Bad Clips Voice",
+              "gender": "female",
+              "accent": "us",
+              "note": "A note.",
+              "built_in": false,
+              "clips": [
+                {"index": 0, "start": 0.0, "duration": 6.0, "golden": true, "file": "clip-000000.wav"}
+              ]
+            }
+            """);
+
+        CustomVoiceAreaResult result = CustomVoiceCatalog.Read(area, ProviderId);
+
+        Assert.Equal(2, result.Records.Count);
+        VoiceCatalogRecord bad = Assert.Single(result.Records, record => record.Reference.VoiceId == "bad-clips-voice");
+        Assert.False(bad.Available);
+        Assert.Contains("bad-clips-voice", bad.ProblemReason, StringComparison.Ordinal);
+        VoiceCatalogRecord good = Assert.Single(result.Records, record => record.Reference.VoiceId == "good-voice");
+        Assert.True(good.Available);
+        Assert.Null(good.ProblemReason);
+    }
 }

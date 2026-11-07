@@ -248,6 +248,36 @@ public sealed class VoiceFileExchangeTests
         Assert.True(good.Available);
     }
 
+    [Fact]
+    public void Import_with_a_malformed_clip_entry_names_the_path_and_creates_nothing()
+    {
+        string work = WorkPaths.NewCaseDirectory("voice-exchange-bad-clip-entry");
+        string importPath = Path.Combine(work, "my-voice" + VoiceFileExchange.FileExtension);
+        WriteZip(importPath, new Dictionary<string, byte[]>
+        {
+            ["voice.json"] = System.Text.Encoding.UTF8.GetBytes("""
+                {
+                  "schema_version": 1,
+                  "id": "my-voice",
+                  "provider": "omnivoice",
+                  "name": "My Voice",
+                  "clips": [
+                    {"index": 0, "start": 0.0, "duration": 6.0, "golden": true, "file": "clip-000000.wav"}
+                  ]
+                }
+                """),
+            ["clip-000000.wav"] = FirstClipAudio,
+            ["clip-000000.txt"] = System.Text.Encoding.UTF8.GetBytes("hello world, this is the golden clip."),
+        });
+        string area = Area(work);
+        Directory.CreateDirectory(area);
+
+        VoicePackageSaveException failure = ImportFails(importPath, area);
+
+        Assert.Contains("clip entry", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(Directory.GetDirectories(area));
+    }
+
     private static string Area(string work) => Path.Combine(work, "voices", Provider);
     private static VoicePackageSaveException ImportFails(string importPath, string area)
     {

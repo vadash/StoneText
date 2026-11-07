@@ -83,6 +83,8 @@ internal static class CustomVoiceCatalog
         string? name = OptionalString(root, "name");
         if (string.IsNullOrWhiteSpace(name))
             return Unavailable(providerId, folderName, $"Package '{folderName}' has malformed voice.json: name is missing.", revision);
+        if (VoicePackageClips.ParseClips(root) is null)
+            return Unavailable(providerId, folderName, $"Package '{folderName}' has malformed voice.json: the clips array is missing or a clip entry is missing its audio file or transcript.", revision);
         string? note = OptionalString(root, "note");
         return new VoiceCatalogRecord(
             new VoiceReference(providerId, id),

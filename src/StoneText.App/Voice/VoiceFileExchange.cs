@@ -212,22 +212,22 @@ internal static class VoiceFileExchange
         if (string.IsNullOrWhiteSpace(OptionalString(root, "name")))
             throw new VoicePackageSaveException(
                 $"{importPath}: the voice package has malformed voice.json: name is missing, so nothing was imported.");
-        if (!root.TryGetProperty("clips", out JsonElement clips)
-            || clips.ValueKind != JsonValueKind.Array
-            || clips.GetArrayLength() == 0)
+        if (!root.TryGetProperty("clips", out JsonElement raw)
+            || raw.ValueKind != JsonValueKind.Array
+            || raw.GetArrayLength() == 0)
             throw new VoicePackageSaveException(
                 $"{importPath}: the voice package has no pool clips, so nothing was imported.");
+        List<VoicePackageClipMetadata>? parsed = VoicePackageClips.ParseClips(root);
+        if (parsed is null)
+            throw new VoicePackageSaveException(
+                $"{importPath}: the voice package has a clip entry without its audio file or transcript, so nothing was imported.");
         string stagingPrefix =
             staging.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
             + Path.DirectorySeparatorChar;
-        foreach (JsonElement clip in clips.EnumerateArray())
+        foreach (VoicePackageClipMetadata clip in parsed)
         {
-            if (clip.ValueKind != JsonValueKind.Object
-                || !IsNonEmptyString(clip, "file", out string? file)
-                || !IsNonEmptyString(clip, "transcript", out _))
-                throw new VoicePackageSaveException(
-                    $"{importPath}: the voice package has a clip entry without its audio file or transcript, so nothing was imported.");
-            if (file is null || !IsSafeFolderName(file))
+            string file = clip.File;
+            if (!IsSafeFolderName(file))
                 throw new VoicePackageSaveException(
                     $"{importPath}: the voice package names an unsafe clip file '{file}', so nothing was imported.");
             string audioFull = Path.GetFullPath(Path.Combine(staging, file));
@@ -263,12 +263,6 @@ internal static class VoiceFileExchange
         root.TryGetProperty(property, out JsonElement value) && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
-
-    private static bool IsNonEmptyString(JsonElement element, string property, out string? value)
-    {
-        value = OptionalString(element, property);
-        return !string.IsNullOrWhiteSpace(value);
-    }
 
     private static bool TryInt(JsonElement root, string property, out int value)
     {
