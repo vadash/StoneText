@@ -8,8 +8,8 @@ One entry per failure, and one per fact no test states: the question names the s
 **Q.** Why did a conversion fail with "nothing to synthesize: the text is empty" at one chunk?
 **A.** BookNLP can emit a quotation record whose span is only the quotation marks, and the planner accepted it as dialogue, so ptts normalized that chunk to empty and exited. `SynthesisChunkPlanner.IsSpeakable` now keeps every segment and split piece with no letter or digit out of the frozen stream, and `ConversionRecovery.TryLoad` drops such chunks from a checkpoint written before that rule so the unfinished conversion resumes; `ChunkPlannerTests` and `ConversionResumeTests.UnspeakableChunk` hold both.
 
-**Q.** Why did Casting open with empty provider columns until Refresh voices?
-**A.** An import cleared the in-memory voice catalog and nothing saved it across launches: `BookWorkflow.Import`, reset, and recovery restore keep it, `CatalogCache` publishes the last completed read on the first frame, and `CatalogCacheTests` plus the `CastingManual` smoke guard both boundaries ([ADR-0029](adr/0029-catalog-survives-import-and-publishes-from-cache.md)).
+**Q.** Why was a chunk measured and committed as the one MP3 profile, whatever its provider wrote?
+**A.** The conversion branched on nothing and measured one container: `TtsProviderDescription.NativeFormat` now feeds `NativeAudio.Measure(path, format)`, dispatched on the declared container, with `tests/StoneText.App.Tests/Conversion/NativeContainerConversionTests.cs` holding it.
 
 **Q.** Why did Voice transcription reject an `.m4a` chapter with "file does not start with RIFF id"?
 **A.** The STT worker's duration pre-check used Python's `wave` module, which opens RIFF/WAV only, even though `faster-whisper` decodes every container through PyAV. `workers/stt/worker.py` now reads duration through `av.open`, so WAV, MP3, and M4A/AAC pass the pre-check; `build/bundle/WorkerRuntimes.ps1` stages `workers/stt/fixture.m4a` beside the WAV fixture.
