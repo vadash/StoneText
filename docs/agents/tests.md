@@ -50,6 +50,8 @@ Do not add a pass-through interface so a test can call a private step. If a rule
 
 A smoke criterion that restates a seam assertion is a defect in the smoke, not extra safety.
 
+Test helpers call the seam under test, never mirror its logic locally — a mirror passes while disagreeing with the seam.
+
 ## Adapters you get for free
 
 - `ScriptedWorkerTransport` (`Infrastructure/`) satisfies the worker-client transport seam in-process: script malformed responses, version mismatches, EOF, out-of-order correlation, and cancel failures with no interpreter spawn. `Tier!=Slow`.
