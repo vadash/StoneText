@@ -8,17 +8,8 @@ One entry per failure, and one per fact no test states: the question names the s
 **Q.** Why does `WindowPattern.Close()` no-op on a ghost desktop?
 **A.** It returns success without closing; close through `Request-AppClose` / `Close-AppWindow`, a raw `WM_CLOSE`.
 
-**Q.** Why did the picker selection desync when the workflow refused a voice?
-**A.** `CastingViewModel.RestoreSelection` restores it; the `CastingManual` smoke proves it with its `attemptedStillUnchecked`, `attemptedUnchecked`, and `ownerChecked` fields.
-
 **Q.** Why did `dotnet format` report a phantom `WHITESPACE` error?
 **A.** The one-line rule in [code-style.md](code-style.md) avoids it; the `.gitattributes` LF pin keeps CRLF from masking it. Never convert a file to CRLF to make a local format run pass.
-
-**Q.** Why could a cleanup marker not be found without a snapshot?
-**A.** `recovery.json` is the marker, deleted last and resolved through the conversion's own identity.
-
-**Q.** Why could a screen pair two facts from two states of the book?
-**A.** A conversion settles on a background thread and clears the book, so two readers can each be right and still describe a book that never existed. Take one `BookSnapshot` per screen update — `BookWorkflow.ReadSnapshot()` publishes the whole book under one gate, and `tests/StoneText.App.Tests/Casting/CastSnapshotRaceTests.cs` proves it.
 
 **Q.** Why did the `ConversionRecovery` smoke assert the pre-#26 world?
 **A.** Its scenario lacked the `cleanup-blocked` step and the verdict criteria that read it.
@@ -27,13 +18,7 @@ One entry per failure, and one per fact no test states: the question names the s
 **Q.** Why did "UIA cannot reach the Casting section" prove nothing?
 **A.** The bundle was stale. Run `build/Invoke-Assemble.ps1` (which calls `build/Invoke-Publish.ps1`) before citing a smoke; that failure has no guard.
 
-**Q.** Why did chapter inclusion move a frozen book?
-**A.** The included set is what `Analyze` sends and what a conversion plans its chunks from, so a toggle is a book mutation like import or review. `BookSnapshot` publishes each chapter as a value — conversion identity, spine position, source href, inclusion — where only identity plus spine position names a chapter, so a stale row cannot read or move a chapter of a replaced book; `ChapterRowViewModel` holds the value for its position and label only and reads inclusion from the live snapshot. `BookWorkflow.SetChapterIncluded` applies the toggle through the book gate and returns the published snapshot; a frozen book or a value naming no live chapter takes nothing and returns the unchanged truth. `tests/StoneText.App.Tests/Conversion/ConversionLockTests.cs` holds it.
-
 The answers below cost a day to rediscover and no test states them.
-
-**Q.** When is a ready cast not a convertible cast?
-**A.** `CastingReadiness` accepts empty reserved fallback rows when no participating provider declares `RequiresFallbackVoices`, but the conversion freeze still refuses while either fallback row has no voice. Only the `ConversionFailure` element names that reason; the status line names the stage alone.
 
 **Q.** What is the conversion smoke's cleanup-pending state for?
 **A.** The scenario holds `analysis/cleanup-lock.bin` open without sharing, so the run's single deletion site cannot remove the area while synthesis, export, and finalization complete: a cleanup that succeeds is invisible, because the success path ends at `Completed` with the work tree gone, and the blocked run settles at `Cleanup pending`. The resume in `build/smoke/scenarios/ConversionRecovery.ps1` does this, and regenerating `build/smoke/samples/ConversionRecovery.json` is what makes the sample the #26 proof. Do not "fix" a pending result by removing the lock: a run that reaches `Book complete` there proved nothing about cleanup failure.
