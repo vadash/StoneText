@@ -22,13 +22,19 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         _providerIds ??= [.. _providers.Descriptions.Select(description => description.ProviderId)];
 
     /// <summary>
-    /// Rebuilds the picker's one voice offer from one cast snapshot's catalog: every column's
-    /// female and male sections are the catalog records narrowed by the accent selection and the
-    /// name filter alone, so a role change never changes the rows. Each row then carries the
-    /// selected role's mark, and the role's current choice is the selection. Without an active
-    /// role the same rows are offered for audition only: no mark, no choice, never selectable.
-    /// The snapshot's roles are matched by identity, so a role the snapshot does not hold is
-    /// simply never rendered.
+    /// Rebuilds the picker's one voice offer from one cast snapshot: every column's female and
+    /// male sections are the planner's per-preference eligible pools, narrowed by the display
+    /// filters alone, so a role change never changes the rows. The planner owns eligibility
+    /// truth (accent, preference, multilingual, ban, reservation); this rebuild only decides
+    /// display shape: disabled provider columns stay empty, and the name filter decides which
+    /// eligible voices are shown. An excluded voice stays visible when its exclusion is a
+    /// display tag (ban, multilingual) or the selected role's own mark (held, reserved,
+    /// unavailable), and the role's own held voice is always shown, so the picker never hides
+    /// the current choice or the reason it cannot be taken. Each row then carries the selected
+    /// role's mark, and the role's current choice is the selection. Without an active role the
+    /// same rows are offered for audition only: no mark, no choice, never selectable. The
+    /// snapshot's roles are matched by identity, so a role the snapshot does not hold is simply
+    /// never rendered.
     /// </summary>
     private void RebuildPickerColumns() => RebuildPickerColumns(_workflow.ReadSnapshot().Cast);
 
@@ -50,17 +56,17 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         CastRole? activeRole = _selectedRoleRow?.Role;
         CastRoleState? activeState = activeRole is null ? null : snapshot.StateOf(activeRole);
         string[] providers = ProviderIds;
-        // The registry's captured description is the one availability answer, both for a column's
-        // enabled state and for whether a catalog record may be offered at all.
         bool[] available = [.. providers.Select(provider => _providers.Description(provider)?.Available == true)];
         var female = providers.Select(_ => new List<CastingRowViewModel>()).ToArray();
         var male = providers.Select(_ => new List<CastingRowViewModel>()).ToArray();
-        // Unknown-gender voices follow the known ones of their provider's female section, because
-        // a gender section can only hold a voice whose catalog gender is that gender truthfully.
         var unknownGender = providers.Select(_ => new List<CastingRowViewModel>()).ToArray();
         if (catalog is not null)
         {
             AccentSelection accentSelection = AccentSelection;
+            HashSet<VoiceReference> eligible = EligibleOffer(
+                catalog,
+                accentSelection,
+                snapshot);
             VoiceReference? ownChoice = activeState?.Assignment?.Voice;
             foreach (VoiceCatalogRecord record in catalog.Records)
             {
@@ -72,6 +78,13 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 if (!NameMatches(row))
                     continue;
                 SyncRowMark(row, snapshot, activeRole);
+                if (activeRole is not null
+                    && !eligible.Contains(record.Reference)
+                    && ownChoice != record.Reference
+                    && !row.IsBanned
+                    && !row.IsMultilingual
+                    && row.MarkKind is not VoiceMarkKind.Reserved and not VoiceMarkKind.Unavailable)
+                    continue;
                 row.IsCurrentChoice = ownChoice == record.Reference;
                 if (record.Gender == VoiceGender.Unknown)
                     unknownGender[index].Add(row);
@@ -103,6 +116,41 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 Rows.Add(row);
         }
         _selectedRow = Rows.FirstOrDefault(row => row.IsCurrentChoice);
+    }
+
+    /// <summary>
+    /// The planner's eligible voices over this snapshot's catalog: the accent selection this
+    /// screen edits, the document's bans, and the fallback voices the snapshot's assignments
+    /// reserve, joined across the per-preference pools. The pools are the planner's own filter
+    /// truth, so the picker never re-derives eligibility.
+    /// </summary>
+    private HashSet<VoiceReference> EligibleOffer(
+        TtsCatalogResult catalog,
+        AccentSelection accentSelection,
+        CastSnapshot snapshot)
+    {
+        IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> offer = AutomaticCasting.Offer(
+            catalog,
+            accentSelection,
+            _document.BannedReferences,
+            ReservedVoices(snapshot));
+        return [.. offer.Values.SelectMany(pool => pool)];
+    }
+
+    /// <summary>
+    /// The fallback voices the snapshot holds, consumed as the reservation input to the
+    /// planner's offer. A non-fallback holder never reserves, because the plan may repeat an
+    /// already-used voice once the unused ones are exhausted.
+    /// </summary>
+    private static HashSet<VoiceReference> ReservedVoices(CastSnapshot snapshot)
+    {
+        var reserved = new HashSet<VoiceReference>();
+        foreach (CastRoleState state in snapshot.RoleStates)
+        {
+            if (state.Assignment is { } assignment && VoiceAssignability.IsFallbackRole(state.Role))
+                reserved.Add(assignment.Voice);
+        }
+        return reserved;
     }
 
     /// <summary>

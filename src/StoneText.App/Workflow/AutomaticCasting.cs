@@ -226,6 +226,44 @@ internal static class AutomaticCasting
     }
 
     /// <summary>
+    /// The picker's eligibility truth from the planner's own code path: the per-preference
+    /// eligible pools a plan would build over these inputs, keyed by casting preference. Each
+    /// pool is built by the same filter the plan reads, so the picker marks from this offer
+    /// instead of rebuilding the accent, preference, multilingual, ban, and reservation filters.
+    /// A null catalog offers nothing, because a plan over nothing fills nothing.
+    /// </summary>
+    internal static IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> Offer(
+        TtsCatalogResult? catalog,
+        AccentSelection accents,
+        IReadOnlySet<VoiceReference> banned,
+        IReadOnlySet<VoiceReference> reserved)
+    {
+        if (catalog is null)
+            return new Dictionary<CastingPreference, IReadOnlyList<VoiceReference>>();
+        return new Dictionary<CastingPreference, IReadOnlyList<VoiceReference>>
+        {
+            [CastingPreference.Unrestricted] = EligibleVoices(
+                catalog,
+                CastingPreference.Unrestricted,
+                accents,
+                banned,
+                reserved),
+            [CastingPreference.Male] = EligibleVoices(
+                catalog,
+                CastingPreference.Male,
+                accents,
+                banned,
+                reserved),
+            [CastingPreference.Female] = EligibleVoices(
+                catalog,
+                CastingPreference.Female,
+                accents,
+                banned,
+                reserved),
+        };
+    }
+
+    /// <summary>
     /// The eligible pools, one per preference the candidates use: unrestricted (including a null
     /// preference), male, and female. Every candidate with a preference shares its one list
     /// instance, so the catalog is scanned at most three times and nothing mutates a pool.

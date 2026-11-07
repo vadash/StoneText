@@ -10,7 +10,8 @@ namespace StoneText.App.ViewModels;
 
 /// <summary>
 /// Keeping the role rows, the picker columns, the name filter, and the mirrored readiness in step
-/// with the workflow's cast.
+/// with the workflow's cast. The picker renders the planner's eligible pools; this file keeps
+/// only display state (role rows, name filter, mirrored readiness), never eligibility truth.
 /// </summary>
 internal sealed partial class CastingViewModel : INotifyPropertyChanged
 {
