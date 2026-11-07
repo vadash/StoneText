@@ -100,7 +100,7 @@ public sealed class VoiceExchangeWiringTests
         string source = WriteSourcePackage(Path.Combine(work, "source"));
         string exportPath = Path.Combine(work, "my-voice" + VoiceFileExchange.FileExtension);
         VoiceFileExchange.Export(source, exportPath);
-        model.PickVoiceImportPath = () => exportPath;
+        model.PickVoiceImportPath = () => new[] { exportPath };
 
         Assert.True(model.VoiceImportCommand.CanExecute(null));
         model.VoiceImportCommand.Execute(null);
@@ -148,13 +148,61 @@ public sealed class VoiceExchangeWiringTests
         MainWindowViewModel model = FreshModel("voice-exchange-import-bad", out string work, out string dataRoot);
         string importPath = Path.Combine(work, "broken" + VoiceFileExchange.FileExtension);
         File.WriteAllText(importPath, "this is not a voice file");
-        model.PickVoiceImportPath = () => importPath;
+        model.PickVoiceImportPath = () => new[] { importPath };
 
         model.VoiceImportCommand.Execute(null);
 
         Assert.StartsWith(importPath, model.Voice.VoiceFailureText, StringComparison.Ordinal);
         string area = Path.Combine(dataRoot, "voices", "omnivoice");
         Assert.Empty(Directory.GetDirectories(area));
+    }
+
+    [Fact]
+    public void Import_restores_two_voices_and_names_both_on_the_stage_line()
+    {
+        MainWindowViewModel model = FreshModel("voice-exchange-import-two", out string work, out string dataRoot);
+        string first = WriteSourcePackage(Path.Combine(work, "first"));
+        string second = WriteSourcePackage(Path.Combine(work, "second"));
+        string metadataPath = Path.Combine(second, "voice.json");
+        string metadata = File.ReadAllText(metadataPath);
+        metadata = metadata.Replace("my-voice", "second-voice", StringComparison.Ordinal);
+        metadata = metadata.Replace("My Voice", "Second Voice", StringComparison.Ordinal);
+        File.WriteAllText(metadataPath, metadata);
+        string firstPath = Path.Combine(work, "first" + VoiceFileExchange.FileExtension);
+        string secondPath = Path.Combine(work, "second" + VoiceFileExchange.FileExtension);
+        VoiceFileExchange.Export(first, firstPath);
+        VoiceFileExchange.Export(second, secondPath);
+        model.PickVoiceImportPath = () => new[] { firstPath, secondPath };
+
+        model.VoiceImportCommand.Execute(null);
+
+        string area = Path.Combine(dataRoot, "voices", "omnivoice");
+        IReadOnlyList<VoiceCatalogRecord> records = CustomVoiceCatalog.Read(area, "omnivoice").Records;
+        Assert.Equal(2, records.Count);
+        Assert.Contains(records, record => record.DisplayName == "My Voice");
+        Assert.Contains(records, record => record.DisplayName == "Second Voice");
+        Assert.Equal("Imported 2 voices: My Voice, Second Voice.", model.Voice.VoiceStageText);
+        Assert.False(model.Voice.HasVoiceFailure);
+    }
+
+    [Fact]
+    public void A_partially_failed_import_keeps_the_good_voice_and_names_the_bad_path()
+    {
+        MainWindowViewModel model = FreshModel("voice-exchange-import-partial", out string work, out string dataRoot);
+        string source = WriteSourcePackage(Path.Combine(work, "source"));
+        string goodPath = Path.Combine(work, "my-voice" + VoiceFileExchange.FileExtension);
+        VoiceFileExchange.Export(source, goodPath);
+        string badPath = Path.Combine(work, "broken" + VoiceFileExchange.FileExtension);
+        File.WriteAllText(badPath, "this is not a voice file");
+        model.PickVoiceImportPath = () => new[] { goodPath, badPath };
+
+        model.VoiceImportCommand.Execute(null);
+
+        string area = Path.Combine(dataRoot, "voices", "omnivoice");
+        VoiceCatalogRecord record = Assert.Single(CustomVoiceCatalog.Read(area, "omnivoice").Records);
+        Assert.Equal(new VoiceReference("omnivoice", "my-voice"), record.Reference);
+        Assert.Contains("My Voice", model.Voice.VoiceStageText, StringComparison.Ordinal);
+        Assert.StartsWith(badPath, model.Voice.VoiceFailureText, StringComparison.Ordinal);
     }
 
     [Fact]

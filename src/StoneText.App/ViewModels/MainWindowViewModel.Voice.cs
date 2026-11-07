@@ -31,13 +31,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <summary>Set by the view; returns the picked voice export path or null when cancelled.</summary>
     public Func<string?>? PickVoiceExportPath { get; set; }
 
-    /// <summary>Set by the view; returns the picked voice import path or null when cancelled.</summary>
-    public Func<string?>? PickVoiceImportPath { get; set; }
+    /// <summary>Set by the view; returns the picked voice import paths, or null or empty when cancelled.</summary>
+    public Func<IReadOnlyList<string>?>? PickVoiceImportPath { get; set; }
 
     /// <summary>Exports the most recently saved voice package; enabled once a save lands and the view injects its picker.</summary>
     public ICommand VoiceExportCommand { get; }
 
-    /// <summary>Imports one voice file as a working voice; enabled once the view injects its picker.</summary>
+    /// <summary>Imports voice files as working voices; enabled once the view injects its picker.</summary>
     public ICommand VoiceImportCommand { get; }
 
     /// <summary>The in-flight Voice transcription, for tests to await; completed when idle.</summary>
@@ -110,37 +110,57 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     }
 
     /// <summary>
-    /// The voice import entry. A null picker or path is a cancelled picker and changes nothing,
-    /// exactly like the audio entry. The file restores under the OmniVoice custom voice area, so
-    /// the merged catalog offers it as a working voice; its packaged note seeds the configuration
-    /// through the save path. A malformed file refuses the Voice line verbatim with the picked
-    /// path first and imports nothing.
+    /// The voice import entry. A null picker or a null or empty pick is a cancelled picker and
+    /// changes nothing, exactly like the audio entry. Each picked file restores under the
+    /// OmniVoice custom voice area, so the merged catalog offers it as a working voice; its
+    /// packaged note seeds the configuration through the save path. One success reports the
+    /// legacy single line; several successes report the count with their display names, and any
+    /// failures then refuse the Voice line with each picked path first while the stage stands.
     /// </summary>
     internal void ImportVoice()
     {
         if (PickVoiceImportPath is not { } pick)
             return;
-        if (pick() is not { } path)
+        if (pick() is not { } paths || paths.Count == 0)
             return;
-        string restored;
-        try
+        var displayNames = new List<string>(paths.Count);
+        var failureMessages = new List<string>();
+        foreach (string path in paths)
         {
-            restored = _voiceLifecycle.ImportPackage(path);
+            string restored;
+            try
+            {
+                restored = _voiceLifecycle.ImportPackage(path);
+            }
+            catch (Voice.VoicePackageSaveException failure)
+            {
+                failureMessages.Add(failure.Message);
+                continue;
+            }
+            catch (Exception failure)
+            {
+                failureMessages.Add(failure.Message);
+                continue;
+            }
+            string id = Path.GetFileName(restored.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
+            var record = _voiceLifecycle.FindImportedRecord(id);
+            _voiceLifecycle.SeedSavedVoiceNote(new Voice.VoicePackageSaveResult(restored, Path.Combine(restored, "voice.json"), []), record?.Description ?? "");
+            displayNames.Add(record?.DisplayName ?? id);
         }
-        catch (Voice.VoicePackageSaveException failure)
+        if (displayNames.Count == 0)
         {
-            Voice.Refuse(failure.Message);
+            if (failureMessages.Count > 0)
+                Voice.Refuse(string.Join("; ", failureMessages));
             return;
         }
-        catch (Exception failure)
+        if (displayNames.Count == 1 && failureMessages.Count == 0)
         {
-            Voice.Refuse(failure.Message);
+            Voice.ReportStage($"Imported {displayNames[0]} from {paths[0]}.");
             return;
         }
-        string id = Path.GetFileName(restored.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
-        var record = _voiceLifecycle.FindImportedRecord(id);
-        _voiceLifecycle.SeedSavedVoiceNote(new Voice.VoicePackageSaveResult(restored, Path.Combine(restored, "voice.json"), []), record?.Description ?? "");
-        Voice.ReportStage($"Imported {record?.DisplayName ?? id} from {path}.");
+        Voice.ReportStage($"Imported {displayNames.Count} voices: {string.Join(", ", displayNames)}.");
+        if (failureMessages.Count > 0)
+            Voice.Refuse(string.Join("; ", failureMessages));
     }
 
     private void StartVoiceTranscription(string path)

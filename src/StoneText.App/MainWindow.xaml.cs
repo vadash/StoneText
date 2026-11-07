@@ -392,15 +392,22 @@ public partial class MainWindow : Window
         return dialog.ShowDialog(this) == true ? dialog.FileName : null;
     }
 
-    private string? PickVoiceImportPath()
+    /// <summary>
+    /// Picks voice packages to import. Multiple selection is enabled, and the picker opens in the
+    /// local-voices folder when it exists, because that is where exported packages land; otherwise
+    /// it starts in the directory the app was launched from, like the other pickers.
+    /// </summary>
+    private string[]? PickVoiceImportPath()
     {
+        string localVoices = Path.Combine(Environment.CurrentDirectory, "local-voices");
         var dialog = new OpenFileDialog
         {
             Title = "Import voice",
             Filter = StoneText.App.Voice.VoiceFileExchange.FileFilter,
-            InitialDirectory = Environment.CurrentDirectory,
+            Multiselect = true,
+            InitialDirectory = Directory.Exists(localVoices) ? localVoices : Environment.CurrentDirectory,
         };
-        return dialog.ShowDialog(this) == true ? dialog.FileName : null;
+        return dialog.ShowDialog(this) == true ? dialog.FileNames : null;
     }
 
     private string? PickVoiceExportPath()
