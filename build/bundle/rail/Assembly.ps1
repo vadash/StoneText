@@ -23,8 +23,9 @@ function Invoke-WorkerRuntimeAssembly {
                 if ($step.TailLines -gt 0) { Get-Content -LiteralPath $step.StdoutFile -Tail $step.TailLines | Write-Host }
             }
             'dedupe' {
-                # pip --target can leave two versions of one distribution; the newest dist-info
-                # RECORD is the one that describes the tree after the later install overwrote it.
+                # pip --target can leave two versions of one distribution; the lexicographically last
+                # dist-info RECORD is the one kept, which is the newest only when the version sorts
+                # that way — recheck the keep whenever a pinned package version moves.
                 foreach ($group in @(Get-ChildItem -LiteralPath $step.VendorDir -Directory -Filter '*.dist-info' |
                             Group-Object { ($_.Name -replace '\.dist-info$', '') -replace '-[^-]+$', '' })) {
                     if ($group.Count -gt 1) {

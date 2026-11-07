@@ -2,12 +2,6 @@
 
 One entry per failure, and one per fact no test states: the question names the symptom, the answer names the guard. Narrative belongs in the commit that fixed it; the guard is the truth, and nothing here is an instruction to change code. Read an entry only when its guard is what you are about to touch.
 
-**Q.** Why did Voice transcription reject an `.m4a` chapter with "file does not start with RIFF id"?
-**A.** The STT worker's duration pre-check used Python's `wave` module, which opens RIFF/WAV only, even though `faster-whisper` decodes every container through PyAV. `workers/stt/worker.py` now reads duration through `av.open`, so WAV, MP3, and M4A/AAC pass the pre-check; `build/bundle/WorkerRuntimes.ps1` stages `workers/stt/fixture.m4a` beside the WAV fixture.
-
-**Q.** Why did every spaCy model load break?
-**A.** preshed 3.0.14 broke it: `build/pip-booknlp-constraints.txt` pins it out, and that pin is the guard.
-
 **Q.** Why did a review-rows wait return one row as a hashtable?
 **A.** A one-element array unrolls without the comma, so `.Count` reads the hashtable's keys: `return ,@($rows)` in `build/smoke/WorkerDesktop.ps1`.
 
@@ -16,9 +10,6 @@ One entry per failure, and one per fact no test states: the question names the s
 
 **Q.** Why did the picker selection desync when the workflow refused a voice?
 **A.** `CastingViewModel.RestoreSelection` restores it; the `CastingManual` smoke proves it with its `attemptedStillUnchecked`, `attemptedUnchecked`, and `ownerChecked` fields.
-
-**Q.** Why did `__pycache__` ship in the bundle?
-**A.** Bytecode was written into the staged tree. `-B` leads every worker spawn site, in `WorkerLaunchOptions.cs` and in each runtime spec's launch arguments, so a fetched runtime tree stays free of `__pycache__`.
 
 **Q.** Why did `dotnet format` report a phantom `WHITESPACE` error?
 **A.** The one-line rule in [code-style.md](code-style.md) avoids it; the `.gitattributes` LF pin keeps CRLF from masking it. Never convert a file to CRLF to make a local format run pass.
@@ -36,22 +27,10 @@ One entry per failure, and one per fact no test states: the question names the s
 **Q.** Why did "UIA cannot reach the Casting section" prove nothing?
 **A.** The bundle was stale. Run `build/Invoke-Assemble.ps1` (which calls `build/Invoke-Publish.ps1`) before citing a smoke; that failure has no guard.
 
-**Q.** Why must the vendored tree drop console-script launchers?
-**A.** pip's `--target` launchers embed the installing interpreter's absolute path in every dist-info RECORD row, so a bundle copied from the build machine would carry that path; `Remove-VendoredConsoleScripts` drops the launchers and their RECORD rows in every runtime unit.
-
 **Q.** Why did chapter inclusion move a frozen book?
 **A.** The included set is what `Analyze` sends and what a conversion plans its chunks from, so a toggle is a book mutation like import or review. `BookSnapshot` publishes each chapter as a value — conversion identity, spine position, source href, inclusion — where only identity plus spine position names a chapter, so a stale row cannot read or move a chapter of a replaced book; `ChapterRowViewModel` holds the value for its position and label only and reads inclusion from the live snapshot. `BookWorkflow.SetChapterIncluded` applies the toggle through the book gate and returns the published snapshot; a frozen book or a value naming no live chapter takes nothing and returns the unchanged truth. `tests/StoneText.App.Tests/Conversion/ConversionLockTests.cs` holds it.
 
 The answers below cost a day to rediscover and no test states them.
-
-**Q.** Why can `PYTHONDONTWRITEBYTECODE` never reach a worker child?
-**A.** `-I` implies `-E`. `-B` is the only lever, and it must lead the argument list.
-
-**Q.** Which dist-info does the vendor dedupe keep?
-**A.** The lexicographically last, not the newest version. Check it whenever a pinned package version moves.
-
-**Q.** What does a hard link mean for a staged tree?
-**A.** A name, not a copy: replacing the vendor tree leaves every earlier bundle name reading the old bytes, so the whole-tree swap must drop the staged runtime in the same step; deleting the staged worker tree never touches the cache bytes.
 
 **Q.** When is a ready cast not a convertible cast?
 **A.** `CastingReadiness` accepts empty reserved fallback rows when no participating provider declares `RequiresFallbackVoices`, but the conversion freeze still refuses while either fallback row has no voice. Only the `ConversionFailure` element names that reason; the status line names the stage alone.

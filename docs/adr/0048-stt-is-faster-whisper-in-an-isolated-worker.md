@@ -13,5 +13,5 @@ The engine runs CUDA first: `device=cuda` with `float16` on the first visible de
 ## Consequences
 
 - The CUDA path needs a working driver and the three toolkit DLLs staged beside CTranslate2. The worker self-check fails by name when a visible device exists but the CUDA engine cannot load, so a bundle that lost the links cannot ship.
-- A machine without an NVIDIA device still transcribes; the `done` event reports `device: "cpu"`.
+- A machine without an NVIDIA device still transcribes; the `done` event reports `device: "cpu"`. The duration pre-check reads through `av.open`, the same decoder faster-whisper uses, so WAV, MP3, and M4A/AAC pass it; Python's `wave` module opens RIFF only.
 - CTranslate2 has no Ampere floor here: the pinned runtime loads on Turing (7.5) and newer, unlike the Phonon runtime ([ADR-0011](0011-cuda-is-the-only-gpu-backend.md)).
