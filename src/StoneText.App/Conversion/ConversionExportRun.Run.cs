@@ -180,10 +180,12 @@ internal sealed partial class ConversionExportRun
             part.TrackNumber)
         {
             GapAfterSourceMs = gaps,
+            ChainFilter = chain,
         };
         try
         {
-            (EncodedPart encoded, bool chainRan) = EncodeThroughChain(request, chain, _cancellation);
+            EncodedPart encoded = _encoder.Encode(request, _cancellation);
+            bool chainRan = chain.Length != 0 && _encoder is BundledOpusPartEncoder;
             // The encode can outlive the cancellation that stopped the conversion, so its late
             // result must not be moved or recorded.
             _cancellation.ThrowIfCancellationRequested();
@@ -232,14 +234,6 @@ internal sealed partial class ConversionExportRun
         {
             AtomicFile.DeleteQuietly(temporary);
         }
-    }
-
-    private (EncodedPart Encoded, bool ChainRan) EncodeThroughChain(
-        PartEncodingRequest request, string chain, CancellationToken cancellation)
-    {
-        if (chain.Length != 0 && _encoder is BundledOpusPartEncoder bundled)
-            return (bundled.EncodeChained(request, chain, cancellation), true);
-        return (_encoder.Encode(request, cancellation), false);
     }
 
     private void RecordFailure(PlannedChapter? chapter, PlannedPart? part, Exception failure)
