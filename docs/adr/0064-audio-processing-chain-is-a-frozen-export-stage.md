@@ -1,3 +1,4 @@
+Status: mechanism superseded by ADR-0066; order/parameters rationale stands.
 # Audio processing chain is a frozen export stage
 
 The export applies one fixed-order FFmpeg filter chain over each assembled chapter part, because per-chunk processing would multiply encode passes and drift from the edgetts reference the chain is ported from. All six effects default on; the order is EQ, De-Ess, Compressor, Silence removal, Normalize, Fade-In; the preview forces the chunk gap to zero so it carries no leading or trailing silence.

@@ -1,6 +1,4 @@
-using System.Diagnostics;
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text.Json;
 using StoneText.App.Audio;
 using StoneText.App.Tests.Infrastructure;
@@ -20,7 +18,7 @@ public sealed class AudioChainWholeChainTests
     private readonly Xunit.Abstractions.ITestOutputHelper _output;
 
     [Fact]
-    public void Whole_chain_shortens_silence_keeps_mono_24k_opus_near_minus_20_lufs_and_chain_off_is_byte_identical()
+    public void Whole_chain_shortens_silence_keeps_mono_24k_opus_near_minus_20_lufs_and_chain_off_keeps_the_pre_chain_graph()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("audio-chain");
         string input = BuildSpeechWithSilenceEnds(caseDirectory);
@@ -35,17 +33,15 @@ public sealed class AudioChainWholeChainTests
             "000100",
             1);
         encoder.Encode(request, CancellationToken.None);
-        string hashAfterFirstPass = HashOf(request.DestinationPath);
-        encoder.ApplyChain(request, string.Empty, CancellationToken.None);
 
-        Assert.Equal(hashAfterFirstPass, HashOf(request.DestinationPath));
-        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(request.DestinationPath)!, "*.chained.tmp"));
+        string preChain = EncodeThroughPreChainGraph(caseDirectory, request);
+        Assert.Equal(DecodedMd5(preChain), DecodedMd5(request.DestinationPath));
 
-        encoder.ApplyChain(
-            request,
-            StoneText.App.Conversion.AudioChainFilter.Build(ChainOnPolicy(), 0.6),
-            CancellationToken.None);
-        EncodedPart chained = encoder.Inspect(request.DestinationPath, "000100", 1, CancellationToken.None);
+        var chainedRequest = request with
+        {
+            ChainFilter = StoneText.App.Conversion.AudioChainFilter.Build(ChainOnPolicy(), 0.6),
+        };
+        EncodedPart chained = encoder.Encode(chainedRequest, CancellationToken.None);
 
         Assert.True(File.Exists(request.DestinationPath));
         Assert.True(chained.DurationSeconds < inputSeconds);
@@ -176,10 +172,39 @@ public sealed class AudioChainWholeChainTests
             stream.GetProperty("channels").GetInt32());
     }
 
-    private static string HashOf(string path)
+    /// <summary>
+    /// Encodes the part through the chain-less filter graph: one normalized input, concat, no
+    /// chain segment. The Ogg muxer stamps a random stream serial into every file, so two encodes
+    /// never match byte for byte. The decoded stream is the comparable evidence that a chain-off
+    /// part still takes this graph.
+    /// </summary>
+    private static string EncodeThroughPreChainGraph(string directory, PartEncodingRequest request)
     {
-        using var stream = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(stream));
+        string graphPath = Path.Combine(directory, "pre-chain.filtergraph");
+        File.WriteAllLines(
+            graphPath,
+            [
+                "[0:a]aresample=24000,aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono[in0];",
+                "[in0]concat=n=1:v=0:a=1[out]",
+            ]);
+        string destination = Path.Combine(directory, "pre-chain.opus");
+        RunFfmpeg(
+            directory,
+            BundledOpusPartEncoder.EncodeArguments(request with { DestinationPath = destination }, graphPath));
+        return destination;
+    }
+
+    private static string DecodedMd5(string path)
+    {
+        using var process = new ToolProcess();
+        ToolRunResult result = process.Run(
+            FfmpegFixture.Tools.FfmpegPath,
+            ["-hide_banner", "-nostdin", "-v", "error", "-i", path, "-f", "md5", "-"],
+            Path.GetDirectoryName(path)!,
+            TimeSpan.FromMinutes(2),
+            CancellationToken.None);
+        Assert.True(result.ExitCode == 0, result.StandardError);
+        return result.StandardOutput.Trim();
     }
 
     private sealed record ProbedPart(string Container, string Codec, int SampleRate, int Channels);
