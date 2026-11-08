@@ -173,24 +173,18 @@ public sealed class AudioChainWholeChainTests
     }
 
     /// <summary>
-    /// Encodes the part through the chain-less filter graph: one normalized input, concat, no
-    /// chain segment. The Ogg muxer stamps a random stream serial into every file, so two encodes
-    /// never match byte for byte. The decoded stream is the comparable evidence that a chain-off
-    /// part still takes this graph.
+    /// Encodes the part through the encoder's own chain-less filter graph and the argument vector
+    /// production spawns, so the helper never restates the graph. The Ogg muxer stamps a random
+    /// stream serial into every file, so two encodes never match byte for byte. The decoded stream
+    /// is the comparable evidence that a chain-off part still takes this graph.
     /// </summary>
     private static string EncodeThroughPreChainGraph(string directory, PartEncodingRequest request)
     {
-        string graphPath = Path.Combine(directory, "pre-chain.filtergraph");
-        File.WriteAllLines(
-            graphPath,
-            [
-                "[0:a]aresample=24000,aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono[in0];",
-                "[in0]concat=n=1:v=0:a=1[out]",
-            ]);
         string destination = Path.Combine(directory, "pre-chain.opus");
-        RunFfmpeg(
-            directory,
-            BundledOpusPartEncoder.EncodeArguments(request with { DestinationPath = destination }, graphPath));
+        PartEncodingRequest chainless = request with { DestinationPath = destination, ChainFilter = "" };
+        string graphPath = BundledOpusPartEncoder.FilterGraphPath(directory, destination, "pre");
+        BundledOpusPartEncoder.WriteFilterGraph(graphPath, chainless);
+        RunFfmpeg(directory, BundledOpusPartEncoder.EncodeArguments(chainless, graphPath));
         return destination;
     }
 

@@ -118,7 +118,7 @@ internal sealed class BundledOpusPartEncoder(FfmpegTools tools) : IOpusPartEncod
     /// Writes the one filter graph of a part. A non-empty chain filters the concatenated stream
     /// at 24 kHz before libopus encodes it, so the chain adds no second encode and no file.
     /// </summary>
-    private static void WriteFilterGraph(string graphPath, PartEncodingRequest request)
+    internal static void WriteFilterGraph(string graphPath, PartEncodingRequest request)
     {
         const string normalize = "aresample=24000,aformat=sample_fmts=fltp:sample_rates=24000:channel_layouts=mono";
         int sourceCount = request.SourceAudioPaths.Count;
