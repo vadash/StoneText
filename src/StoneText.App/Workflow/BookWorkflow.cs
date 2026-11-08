@@ -97,6 +97,7 @@ public sealed partial class BookWorkflow
     private readonly int _requestedConcurrency;
     private readonly int _exportConcurrency;
     private readonly Func<IOpusPartEncoder> _exportEncoderFactory;
+    private readonly Func<ISampleDecoder>? _createSampleDecoder;
     private readonly Func<IReadOnlyCollection<string>, SynthesisIdentity> _identitySource;
     private readonly Func<IReadOnlySet<VoiceReference>> _excludedVoices;
     private readonly Func<IReadOnlyList<RememberedVoice>> _rememberedVoices;
@@ -142,6 +143,7 @@ public sealed partial class BookWorkflow
         _requestedConcurrency = dependencies.RequestedConcurrency;
         _exportConcurrency = dependencies.ExportConcurrency;
         _exportEncoderFactory = dependencies.CreateExportEncoder;
+        _createSampleDecoder = dependencies.CreateSampleDecoder;
         _identitySource = dependencies.IdentitySource
             ?? (participating => SynthesisIdentity.Capture(CatalogRevisions(), _providers, participating));
         _excludedVoices = dependencies.ExcludedVoices ?? (() => NoExcludedVoices);

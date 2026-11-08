@@ -125,7 +125,9 @@ public sealed partial class BookWorkflow
                     _identitySource,
                     runCancellation,
                     committed => OnChunkCommitted(
-                        committed, tally, channel.Writer, widths, chunks.Count, progress));
+                        committed, tally, channel.Writer, widths, chunks.Count, progress),
+                    sampleDecoder: CreateSampleDecoder(),
+                    popKept: OnChunkPopKept);
             }
 
             if (run is null)
@@ -278,6 +280,44 @@ public sealed partial class BookWorkflow
         commits.TryWrite(committed);
         progress?.Report(new ConversionProgress(
             "synthesizing", status.CompletedChunks, totalChunks, status.CompletedParts, status.TotalParts));
+    }
+
+    /// <summary>
+    /// The decoder the commit gate's pop check scans with, or null when the composition bound none
+    /// or the bundled tools are missing. A missing pair warns and leaves the check unbound: the
+    /// export already names that failure, and a synthesis run must not stop over a diagnostic.
+    /// </summary>
+    private ISampleDecoder? CreateSampleDecoder()
+    {
+        try
+        {
+            return _createSampleDecoder?.Invoke();
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Log.Warning(ex, "The native pop check is unavailable for this conversion.");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// Records one chunk whose first attempt was kept because a native pop came back after the one
+    /// regeneration. The warning names the chunk in the log and on the stage line, and it never
+    /// stops the run: the audio is committed and the export proceeds.
+    /// </summary>
+    private void OnChunkPopKept(string chunkId)
+    {
+        Log.Warning(
+            "Chunk {ChunkId} kept its first attempt: a native pop came back after its one regeneration.",
+            chunkId);
+        _state.Update(facts =>
+        {
+            ConversionStatus status = facts.ConversionStatus;
+            facts.ConversionStatus = status with
+            {
+                PopKeptChunks = [.. status.PopKeptChunks, chunkId],
+            };
+        });
     }
 
     private void OnPartsCommitted(int completed, int totalChunks, IProgress<ConversionProgress>? progress)

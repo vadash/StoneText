@@ -24,6 +24,17 @@ internal static class CommittedAudio
     internal const double DurationToleranceSeconds = 0.05;
 
     /// <summary>
+    /// The words that mark a repair as the native pop gate's refusal. The run regenerates a chunk
+    /// only for this repair, so the marker is written once, here, beside the verdict that carries
+    /// it, and the run matches the same words instead of restating them.
+    /// </summary>
+    internal const string NativePopMarker = "carries a native pop at";
+
+    /// <summary>Whether a repair reason is the native pop gate's refusal.</summary>
+    internal static bool IsNativePopRepair(string reason) =>
+        reason.Contains(NativePopMarker, StringComparison.Ordinal);
+
+    /// <summary>
     /// The one chunk input fingerprint formula: the provider, voice, output profile, runtime
     /// revision, and frozen text hash joined with newlines, UTF-8, lowercase hex SHA-256. Commit
     /// and recovery validation both call it so the two can never drift.
@@ -59,11 +70,18 @@ internal static class CommittedAudio
     /// equal the measured one. Comparing the record with the measured file is the same as comparing
     /// it with the frozen section, because the file has already had to match that section. Anything
     /// else is repairable.
+    /// A fresh commit supplies a <paramref name="sampleDecoder"/>, and the decoded audio is then
+    /// the last check: an isolated full-scale transient is a native pop and a repair, because the
+    /// audio a listener would hear carries a defect the provider never reported. A recorded claim
+    /// is never scanned, because committed audio a resume finds is reused as it is; a file the
+    /// decoder cannot read is no evidence of a pop, so it stays accepted.
     /// </summary>
     internal static CommittedAudioVerdict Verify(
         string audioPath,
         CommittedAudioExpectation expectation,
-        CommittedAudioClaim claim)
+        CommittedAudioClaim claim,
+        ISampleDecoder? sampleDecoder = null,
+        CancellationToken cancellation = default)
     {
         if (ResolveSection(expectation, claim.Voice) is not { } section)
             return Conflict(expectation.ChunkId, "voice_id", expectation.AssignedVoice.VoiceId, claim.Voice.VoiceId);
@@ -151,6 +169,14 @@ internal static class CommittedAudio
                 + $"but the provider declared {declared:0.###} s.");
         }
 
+        ISampleDecoder? decoder = claim.Recorded ? null : sampleDecoder;
+        if (decoder is not null && FirstNativePop(audioPath, decoder, cancellation) is { } popSeconds)
+        {
+            return new CommittedAudioVerdict.Repair(
+                $"The audio for {expectation.ChunkId} {NativePopMarker} {popSeconds:0.###} s; "
+                + "the chunk is synthesized once more with the same voice.");
+        }
+
         return new CommittedAudioVerdict.Accepted(
             new CommittedAudioFacts(measured, relativePath, contentSha256, fingerprint));
     }
@@ -207,6 +233,28 @@ internal static class CommittedAudio
                 + "audio was not preserved.");
         }
         return new CommittedPartVerdict.Accepted();
+    }
+
+    /// <summary>
+    /// The first pop the decoded audio carries, in seconds, or null when it carries none. A decode
+    /// the gate cannot read is no evidence of a pop: the file already measured as the frozen
+    /// format, so re-synthesizing it would spend a request on intact audio. A cancellation is not
+    /// a decode failure and propagates.
+    /// </summary>
+    private static double? FirstNativePop(
+        string audioPath, ISampleDecoder decoder, CancellationToken cancellation)
+    {
+        DecodedSamples decoded;
+        try
+        {
+            decoded = decoder.Decode(audioPath, cancellation);
+        }
+        catch (SampleDecodingException)
+        {
+            return null;
+        }
+        IReadOnlyList<double> hits = NativePopDetector.Scan(decoded.Samples, decoded.SampleRateHz);
+        return hits.Count == 0 ? null : hits[0];
     }
 
     private static string? MissingRecordedEvidence(CommittedAudioClaim claim) =>

@@ -264,6 +264,10 @@ _Avoid_: Sentence delay, sentence pause
 The configured silence a paragraph seam adds.
 _Avoid_: Paragraph delay, paragraph pause
 
+**Native pop**:
+The defect one committed synthesis chunk carries: an isolated full-scale transient inside the provider's own audio, caught by the detector's concentrated loud samples in a quiet window. It trips the commit-time repair and one same-voice regeneration; a double trip keeps the first attempt and warns by chunk.
+_Avoid_: Click, glitch, artifact
+
 **Finalization**:
 The conversion phase that writes the exported book metadata twice — beside the audio parts and under the books root — and marks the conversion finalize-complete while cleanup is still pending. It runs only after every planned chapter part is committed and validated. Two durable states follow: a *finalized* conversion has both metadata copies committed, while a *finalize-pending* conversion has a recorded finalization attempt still to complete.
 

@@ -154,11 +154,19 @@ public sealed record ConversionStatus(
     public ConversionFailure? DiscardFailure { get; init; }
 
     /// <summary>
+    /// The chunks whose first attempt was kept because a native pop came back after the one
+    /// regeneration. The stage line names them, so a defect the listener will hear stays visible
+    /// after the work tree is gone; a chunk that regenerated clean names nothing.
+    /// </summary>
+    public IReadOnlyList<string> PopKeptChunks { get; init; } = [];
+
+    /// <summary>
     /// The line the screen shows for this status. A run that reached its fallback voices appends
     /// how many chunks they voiced and which roles, because the substitution changes what the
-    /// listener hears; the suffix is empty for a run that needed none.
+    /// listener hears; a run that kept a chunk's first attempt over a repeated native pop names
+    /// those chunks for the same reason. Each suffix is empty when its fact does not apply.
     /// </summary>
-    public string StageText => CoreText + FallbackText;
+    public string StageText => CoreText + FallbackText + PopText;
 
     /// <summary>
     /// The line the screen shows for a failed or stopped attempt, and the text the
@@ -246,6 +254,19 @@ public sealed record ConversionStatus(
             return FallbackChunks == 1
                 ? $" 1 chunk was voiced by its role's fallback voice ({roles})."
                 : $" {FallbackChunks} chunks were voiced by their roles' fallback voices ({roles}).";
+        }
+    }
+
+    private string PopText
+    {
+        get
+        {
+            if (PopKeptChunks.Count == 0)
+                return "";
+            string chunks = string.Join(", ", PopKeptChunks);
+            return PopKeptChunks.Count == 1
+                ? $" 1 chunk kept its first attempt because a native pop came back ({chunks})."
+                : $" {PopKeptChunks.Count} chunks kept their first attempt because a native pop came back ({chunks}).";
         }
     }
 }

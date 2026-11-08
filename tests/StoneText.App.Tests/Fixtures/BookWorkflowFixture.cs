@@ -32,7 +32,8 @@ internal static class BookWorkflowFixture
         int exportConcurrency = 4,
         Func<IOpusPartEncoder>? exportEncoderFactory = null,
         Func<IReadOnlySet<VoiceReference>>? excludedVoices = null,
-        Func<IReadOnlyList<RememberedVoice>>? rememberedVoices = null) =>
+        Func<IReadOnlyList<RememberedVoice>>? rememberedVoices = null,
+        ISampleDecoder? sampleDecoder = null) =>
         new BookWorkflow(new BookWorkflowDependencies
         {
             DataRoot = dataRoot,
@@ -43,6 +44,7 @@ internal static class BookWorkflowFixture
             RequestedConcurrency = requestedConcurrency,
             ExportConcurrency = exportConcurrency,
             CreateExportEncoder = exportEncoderFactory ?? MissingEncoder,
+            CreateSampleDecoder = () => sampleDecoder ?? SilentSampleDecoder.Instance,
             IdentitySource = identitySource,
             ExcludedVoices = excludedVoices,
             RememberedVoices = rememberedVoices,

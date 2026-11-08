@@ -1,4 +1,4 @@
-using StoneText.App.Persistence;
+using StoneText.App.Audio;
 using StoneText.App.Speech;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
@@ -36,6 +36,8 @@ internal sealed partial class ConversionRun
     private readonly IReadOnlyList<SynthesisBatch> _batches;
     private readonly CancellationTokenSource _cancellation;
     private readonly Action<CommittedChunk>? _committed;
+    private readonly ISampleDecoder? _sampleDecoder;
+    private readonly Action<string>? _popKept;
 
     private readonly object _commitLock = new();
     private readonly Dictionary<int, CommittedChunk> _committedChunks = [];
@@ -53,7 +55,9 @@ internal sealed partial class ConversionRun
         SynthesisIdentity identity,
         Func<IReadOnlyCollection<string>, SynthesisIdentity> currentIdentity,
         CancellationTokenSource cancellation,
-        Action<CommittedChunk>? committed = null)
+        Action<CommittedChunk>? committed = null,
+        ISampleDecoder? sampleDecoder = null,
+        Action<string>? popKept = null)
     {
         _providers = providers;
         _chunks = chunks;
@@ -66,6 +70,8 @@ internal sealed partial class ConversionRun
         _providerIds = [.. identity.Providers.Select(section => section.ProviderId)];
         _cancellation = cancellation;
         _committed = committed;
+        _sampleDecoder = sampleDecoder;
+        _popKept = popKept;
         SeedExisting(_recovery.Chunks);
         _batches = BuildBatches();
     }
@@ -240,11 +246,9 @@ internal sealed partial class ConversionRun
             if (!IdentityHolds(chunk))
                 return;
 
-            SynthesisAttempt? attempt = null;
             try
             {
-                attempt = await SynthesizeWithFallbackAsync(chunk).ConfigureAwait(false);
-                if (!Commit(chunk, attempt.Destination, attempt.Section, attempt.Voice, attempt.Result))
+                if (!await SynthesizeAndCommitAsync(chunk).ConfigureAwait(false))
                     return;
             }
             catch (OperationCanceledException)
@@ -261,13 +265,6 @@ internal sealed partial class ConversionRun
                 }
                 RecordFailure(ex, chunk);
                 return;
-            }
-            finally
-            {
-                // The attempt that was not committed is the only file left to remove: a commit
-                // moves the audio out of the temporary area before it returns true.
-                if (attempt is not null)
-                    AtomicFile.DeleteQuietly(attempt.Destination);
             }
         }
     }

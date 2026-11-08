@@ -48,6 +48,15 @@ internal sealed record BookWorkflowDependencies
     public required Func<IOpusPartEncoder> CreateExportEncoder { get; init; }
 
     /// <summary>
+    /// Creates the decoder the commit gate's native pop check scans freshly committed audio
+    /// through. Called once per conversion run, so a missing FFmpeg pair warns and leaves the gate
+    /// unbound instead of stopping a synthesis the export would prove anyway. Null means the check
+    /// is not bound at all; the production root always binds the bundled FFmpeg, so the check is
+    /// always on in the app.
+    /// </summary>
+    public Func<ISampleDecoder>? CreateSampleDecoder { get; init; }
+
+    /// <summary>
     /// Replaces the catalog-revision capture the workflow uses to identify a synthesis. Null
     /// means the default, which reads the revisions from <see cref="Providers"/>; a test supplies
     /// a fixed identity instead of driving a provider catalog.

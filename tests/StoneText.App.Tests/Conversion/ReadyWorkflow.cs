@@ -63,7 +63,8 @@ internal sealed class ReadyWorkflow
         string voiceProvider = EdgeProvider.ProviderId,
         Action? analyzeRan = null,
         IOpusPartEncoder? encoder = null,
-        int exportConcurrency = 4)
+        int exportConcurrency = 4,
+        ISampleDecoder? sampleDecoder = null)
     {
         IOpusPartEncoder shared = encoder ?? new ScriptedOpusEncoder();
         return BookWorkflowFixture.Open(
@@ -79,7 +80,8 @@ internal sealed class ReadyWorkflow
             requestedConcurrency,
             identitySource,
             exportConcurrency,
-            () => shared);
+            () => shared,
+            sampleDecoder: sampleDecoder);
     }
 
     public static ReadyWorkflow Create(
@@ -96,7 +98,8 @@ internal sealed class ReadyWorkflow
         Func<IReadOnlyList<Chapter>, AnalysisResult>? analysisFactory = null,
         IOpusPartEncoder? encoder = null,
         int exportConcurrency = 4,
-        Func<string>? conversionIdSource = null)
+        Func<string>? conversionIdSource = null,
+        ISampleDecoder? sampleDecoder = null)
     {
         IOpusPartEncoder shared = encoder ?? new ScriptedOpusEncoder();
         string dataRoot = Path.Combine(caseDirectory, "data");
@@ -119,7 +122,8 @@ internal sealed class ReadyWorkflow
             requestedConcurrency,
             identitySource,
             exportConcurrency,
-            () => shared);
+            () => shared,
+            sampleDecoder: sampleDecoder);
 
         string epub = EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", ReadyBook.ChapterOne)

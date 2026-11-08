@@ -1,0 +1,165 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using StoneText.App.Conversion;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Conversion;
+
+/// <summary>
+/// The commit gate's native pop check over a real run: a chunk whose audio carries an isolated
+/// full-scale transient is synthesized once more with the same voice and commits the second
+/// attempt, while a chunk that pops twice keeps its first attempt and warns by chunk id without
+/// stopping the run.
+/// </summary>
+public sealed class NativePopRunTests
+{
+    private const int PopFrames = 24000;
+
+    /// <summary>The canonical RIFF/WAVE header the test fixture writes before the sample data.</summary>
+    private const int WavHeaderBytes = 44;
+
+    /// <summary>The pop sits halfway through the one-second chunk: 0.5 s.</summary>
+    private const int PopSample = PopFrames / 2;
+
+    [Fact]
+    public async Task A_chunk_that_carries_a_native_pop_is_regenerated_once_with_the_same_voice()
+    {
+        byte[] popping = PopWav();
+        byte[] clean = ConversionTestSupport.WavFrames(PopFrames);
+        ScriptedProvider provider = PopProvider(call => call == 1 ? popping : clean);
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("pop-regenerate"),
+            provider,
+            requestedConcurrency: 1,
+            voiceProvider: ScriptedProviderDescriptions.WavProviderId,
+            sampleDecoder: new WavPcmSampleDecoder());
+        var capture = new RunCapture(ready);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None, capture.Progress);
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+        // The regeneration fixed the chunk, so nothing is reported as kept.
+        Assert.Empty(status.PopKeptChunks);
+
+        // Eight chunks plus one regeneration: the popped chunk asked for its text twice.
+        Assert.Equal(9, provider.Requests.Count);
+        string regenerated = provider.Requests[0].Text;
+        TtsSynthesisRequest[] attempts = [.. provider.Requests.Where(request => request.Text == regenerated)];
+        Assert.Equal(2, attempts.Length);
+        Assert.Equal(attempts[0].Voice, attempts[1].Voice);
+        Assert.All(
+            provider.Requests.Where(request => request.Text != regenerated),
+            request => Assert.Single(provider.Requests, other => other.Text == request.Text));
+
+        string chunkId = capture.ChunkIdsByText[regenerated];
+        Assert.Equal(ConversionTestSupport.Sha256Of(clean), capture.HashesByChunkId[chunkId]);
+    }
+
+    [Fact]
+    public async Task A_second_native_pop_keeps_the_first_attempt_and_warns_by_chunk()
+    {
+        // The two attempts differ in one quiet marker sample, so the committed file proves which
+        // attempt the run kept while both still carry the same full-scale transient.
+        byte[] first = PopWav(marker: 1000);
+        byte[] second = PopWav(marker: 1500);
+        byte[] clean = ConversionTestSupport.WavFrames(PopFrames);
+        ScriptedProvider provider = PopProvider(
+            call => call switch { 1 => first, 2 => second, _ => clean });
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("pop-double"),
+            provider,
+            requestedConcurrency: 1,
+            voiceProvider: ScriptedProviderDescriptions.WavProviderId,
+            sampleDecoder: new WavPcmSampleDecoder());
+        var capture = new RunCapture(ready);
+
+        await ready.Workflow.StartConversionAsync(CancellationToken.None, capture.Progress);
+
+        ConversionStatus status = ready.Workflow.ReadSnapshot().Conversion;
+        Assert.Equal(ConversionPhase.Completed, status.Phase);
+
+        // One regeneration only: the second pop never triggers another attempt.
+        Assert.Equal(9, provider.Requests.Count);
+        string regenerated = provider.Requests[0].Text;
+        Assert.Equal(2, provider.Requests.Count(request => request.Text == regenerated));
+
+        string chunkId = capture.ChunkIdsByText[regenerated];
+        Assert.Equal(ConversionTestSupport.Sha256Of(first), capture.HashesByChunkId[chunkId]);
+        Assert.NotEqual(ConversionTestSupport.Sha256Of(second), capture.HashesByChunkId[chunkId]);
+        Assert.Equal([chunkId], status.PopKeptChunks);
+        Assert.Contains(chunkId, status.StageText, StringComparison.Ordinal);
+    }
+
+    /// <summary>A one-second pop-carrying WAV: silence plus one sample at the pop threshold.</summary>
+    private static byte[] PopWav(short marker = 0)
+    {
+        byte[] audio = ConversionTestSupport.WavFrames(PopFrames);
+        WriteSample(audio, PopSample, 30000);
+        if (marker != 0)
+            WriteSample(audio, 0, marker);
+        return audio;
+    }
+
+    private static void WriteSample(byte[] audio, int index, short value) =>
+        BitConverter.GetBytes(value).CopyTo(audio, WavHeaderBytes + (index * sizeof(short)));
+
+    /// <summary>
+    /// A WAV provider whose catalog names the fixture's voices, so the ready cast speaks through
+    /// it and the pop gate decodes real WAV audio.
+    /// </summary>
+    private static ScriptedProvider PopProvider(Func<int, byte[]> audioForCall)
+    {
+        var calls = 0;
+        return new ScriptedProvider(
+            ScriptedProviderDescriptions.OfflineVoices(
+                (ReadyBook.NarratorVoice, VoiceGender.Female),
+                (ReadyBook.UnknownVoice, VoiceGender.Female),
+                (ReadyBook.TomVoice, VoiceGender.Male),
+                (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
+                (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)),
+            (request, _, _) =>
+            {
+                byte[] audio = audioForCall(Interlocked.Increment(ref calls));
+                Directory.CreateDirectory(Path.GetDirectoryName(request.DestinationPath)!);
+                File.WriteAllBytes(request.DestinationPath, audio);
+                return ScriptedProvider.WavResult(request, PopFrames);
+            },
+            ScriptedProviderDescriptions.Wav);
+    }
+
+    /// <summary>
+    /// The frozen plan and the committed chunk records, taken at the last report the work tree
+    /// exists: a completed conversion removes it, so the facts must be read during the run.
+    /// </summary>
+    private sealed class RunCapture
+    {
+        public RunCapture(ReadyWorkflow ready) => Progress = new InlineProgress(report =>
+        {
+            if (report.Stage != "finalized" || !Directory.Exists(ready.Tree.Native))
+                return;
+            JsonNode snapshot = ConversionTestSupport.ReadNode(ready.Tree.Snapshot)!;
+            foreach (JsonNode? chunk in snapshot["chunks"]!.AsArray())
+            {
+                ChunkIdsByText[chunk!["text"]!.GetValue<string>()] = chunk["chunk_id"]!.GetValue<string>();
+            }
+            foreach (string path in Directory.GetFiles(ready.Tree.Native, "chunk-*.json"))
+            {
+                using JsonDocument document = JsonDocument.Parse(File.ReadAllText(path));
+                JsonElement entry = document.RootElement.GetProperty("chunk");
+                HashesByChunkId[entry.GetProperty("chunk_id").GetString()!] =
+                    entry.GetProperty("content_sha256").GetString()!;
+            }
+        });
+
+        public Dictionary<string, string> ChunkIdsByText { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, string> HashesByChunkId { get; } = new(StringComparer.Ordinal);
+
+        public IProgress<ConversionProgress> Progress { get; }
+    }
+}

@@ -15,15 +15,19 @@ internal sealed partial class ConversionRun
     /// Validates the audio, then commits it, its record, and the updated recovery under the commit
     /// lock. The voice is the one that actually synthesized the audio, which is the role's fallback
     /// voice for a chunk the role switched over, so the recovery entry and its fingerprint describe
-    /// the provider that wrote the file. Returns false when a stop signal arrived or a commit
-    /// problem was recorded, so the worker stops without starting another chunk.
+    /// the provider that wrote the file. The pop gate scans freshly committed audio; a retry that
+    /// still carries a pop commits anyway with <paramref name="toleratePop"/>, because the first
+    /// attempt is what the run keeps and the defect was already reported. Returns false when a stop
+    /// signal arrived or a commit problem was recorded, so the worker stops without starting
+    /// another chunk.
     /// </summary>
     private bool Commit(
         SynthesisChunk chunk,
         string destination,
         SynthesisProviderIdentity section,
         VoiceReference voice,
-        TtsSynthesisResult result)
+        TtsSynthesisResult result,
+        bool toleratePop = false)
     {
         VoiceReference assigned = AssignedVoice(chunk);
         VoiceReference? reserved = _fallbacks.Reserved(chunk.Role);
@@ -44,7 +48,12 @@ internal sealed partial class ConversionRun
             InputFingerprint: null,
             RelativeNativePath: null,
             ContentSha256: null);
-        CommittedAudioVerdict verdict = CommittedAudio.Verify(destination, expectation, claim);
+        CommittedAudioVerdict verdict = CommittedAudio.Verify(
+            destination,
+            expectation,
+            claim,
+            toleratePop ? null : _sampleDecoder,
+            _cancellation.Token);
         if (verdict is not CommittedAudioVerdict.Accepted accepted)
             throw CommitFailure(verdict, chunk);
         CommittedAudioFacts facts = accepted.Facts;
