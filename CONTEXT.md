@@ -248,8 +248,8 @@ The silence the export adds at a chunk seam: the sentence gap at a sentence seam
 _Avoid_: Delay, pause, padding
 
 **Audio processing chain**:
-The fixed-order FFmpeg filter stage the export applies as a second pass over each verified chapter part: EQ, De-Ess, Compressor, Silence removal, Normalize, Fade-In. All six default on, including for configurations written before the toggles existed, and each effect carries fixed parameters with no per-effect tuning.
-Its six toggles are frozen output policy covered by the part identity, so a toggle change re-encodes rather than reusing recorded parts, and chain-off output is byte-identical to today.
+The fixed-order FFmpeg filter stage the export applies inside the single concat-graph pass over each chapter part: EQ, De-Ess, Compressor, Silence removal, Normalize, Fade-In. All six default on, including for configurations written before the toggles existed, and each effect carries fixed parameters with no per-effect tuning.
+Its six toggles are frozen output policy covered by the part identity, so a toggle change re-encodes rather than reusing recorded parts, and chain-off output is byte-identical to the concat encode alone.
 _Avoid_: Post-processing, mastering
 
 **Processing preview**:
