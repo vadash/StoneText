@@ -335,6 +335,11 @@ _Avoid_: Chunk, sample, prompt
 The reference clip one voice measures loudness from; every kept clip matches its level, never its tone.
 _Avoid_: Master sample, norm target
 
+
+**Clip edge silence**:
+The exact leading and trailing silence each saved reference clip carries: 300 ms apiece, detected at −40 dBFS with a short fade where padding meets speech.
+_Avoid_: Chunk gap, padding
+
 **Clip review**:
 The chronological Voice screen list where each reference clip is kept, corrected, or starred golden before save.
 _Avoid_: Sample triage, clip queue
