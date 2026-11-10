@@ -1,4 +1,7 @@
+using System.Buffers.Binary;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using Serilog;
 using StoneText.App.Audio;
@@ -14,6 +17,8 @@ namespace StoneText.App.Voice;
 /// package runs; the only filters on any graph are loudnorm, highpass, lowpass, aresample,
 /// aformat, and ebur128. The runner is the production process boundary: production binds the
 /// bundled ToolProcess habit, tests bind a recorder, and tools resolve through the bundled pair.
+/// After each clip encodes, the file is rewritten in place so both edges hold the fixed silence,
+/// and the recorded duration is read back from that file.
 /// </summary>
 internal sealed class BundledVoicePackageWriter(
     FfmpegTools tools,
@@ -55,10 +60,11 @@ internal sealed class BundledVoicePackageWriter(
                 string destination = Path.Combine(packageDirectory, fileName);
                 LoudnessMeasurement? measured = MeasureClip(clip, request, cancellation);
                 EncodeKeptClip(clip, target, measured, request, destination, cancellation);
+                double duration = NormalizeClipEdges(destination, clip.Duration);
                 File.WriteAllText(Path.Combine(packageDirectory, $"clip-{clip.Index:D6}.txt"), clip.Transcript);
                 clipFiles.Add(destination);
                 metadataClips.Add(new VoicePackageClipMetadata(
-                    clip.Index, clip.Start, clip.Duration, clip.Transcript, clip.IsGolden, fileName));
+                    clip.Index, clip.Start, duration, clip.Transcript, clip.IsGolden, fileName));
             }
             PruneStaleClips(packageDirectory, ordered);
             var metadata = new VoicePackageMetadata(
@@ -274,6 +280,150 @@ internal sealed class BundledVoicePackageWriter(
         }
     }
 
+    /// <summary>
+    /// Rewrites one encoded clip so both edges hold the fixed silence, and returns the duration
+    /// the resulting file measures, rounded to milliseconds. A clip whose bytes are not mono
+    /// 16-bit PCM, or which the edge module leaves alone, is saved as encoded with a logged
+    /// warning; the save never fails on it.
+    /// </summary>
+    private static double NormalizeClipEdges(string path, double fallbackSeconds)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        string fileName = Path.GetFileName(path);
+        if (!TryReadWav(bytes, out WavPcm? wav, out string? reason))
+        {
+            Log.Warning(
+                "The clip {File} keeps its encoded edges because its WAV header is unusable: {Reason}",
+                fileName,
+                reason);
+            return Math.Round(fallbackSeconds, 3);
+        }
+        if (!wav.IsMono16Pcm)
+        {
+            Log.Warning(
+                "The clip {File} keeps its encoded edges because it is not mono 16-bit PCM: {Shape}",
+                fileName,
+                wav.Shape);
+            return Math.Round(wav.DurationSeconds ?? fallbackSeconds, 3);
+        }
+        ClipEdgeSilenceResult result = ClipEdgeSilence.Normalize(wav.Samples, wav.SampleRateHz);
+        if (result.Skipped)
+        {
+            Log.Warning(
+                "The clip {File} keeps its encoded edges because the edge step skipped it: {Reason}",
+                fileName,
+                result.SkipReason);
+            return Math.Round(wav.DurationSeconds ?? fallbackSeconds, 3);
+        }
+        File.WriteAllBytes(path, RewriteWav(wav.FormatChunk, result.Samples));
+        return Math.Round(result.Samples.Length / (double)wav.SampleRateHz, 3);
+    }
+
+    /// <summary>
+    /// Reads the first PCM format chunk and the data chunk of a RIFF/WAVE file. A header that
+    /// does not describe a whole 16-bit sample stream is rejected with a reason; a readable
+    /// header of another shape is returned so the caller can still state its duration.
+    /// </summary>
+    private static bool TryReadWav(byte[] bytes, [NotNullWhen(true)] out WavPcm? wav, out string? reason)
+    {
+        wav = null;
+        reason = null;
+        if (bytes.Length < 12
+            || !bytes.AsSpan(0, 4).SequenceEqual("RIFF"u8)
+            || !bytes.AsSpan(8, 4).SequenceEqual("WAVE"u8))
+        {
+            reason = "it is not a RIFF/WAVE file";
+            return false;
+        }
+        long end = Math.Min(ReadUInt32(bytes, 4) + 8L, bytes.Length);
+        int offset = 12;
+        byte[]? formatChunk = null;
+        int audioFormat = 0;
+        int channels = 0;
+        int sampleRate = 0;
+        long byteRate = 0;
+        int blockAlign = 0;
+        int bits = 0;
+        while (offset + 8 <= end)
+        {
+            long size = ReadUInt32(bytes, offset + 4);
+            int payload = offset + 8;
+            if (payload + size > end)
+            {
+                reason = "a chunk declares more bytes than the file holds";
+                return false;
+            }
+            if (bytes.AsSpan(offset, 4).SequenceEqual("fmt "u8) && size >= 16)
+            {
+                audioFormat = ReadUInt16(bytes, payload);
+                channels = ReadUInt16(bytes, payload + 2);
+                sampleRate = (int)ReadUInt32(bytes, payload + 4);
+                byteRate = ReadUInt32(bytes, payload + 8);
+                blockAlign = ReadUInt16(bytes, payload + 12);
+                bits = ReadUInt16(bytes, payload + 14);
+                formatChunk = bytes[(int)payload..(int)(payload + size)];
+            }
+            else if (bytes.AsSpan(offset, 4).SequenceEqual("data"u8) && formatChunk is not null)
+            {
+                string shape = $"audio format {audioFormat}, {channels} channel(s), {bits}-bit";
+                if (audioFormat != 1 || channels != 1 || bits != 16)
+                {
+                    wav = new WavPcm(sampleRate, byteRate, size, formatChunk, [], IsMono16Pcm: false, shape);
+                    return true;
+                }
+                if (sampleRate <= 0 || size % 2 != 0 || blockAlign != 2 || byteRate != sampleRate * 2L)
+                {
+                    reason = "its PCM fields disagree: " + shape;
+                    return false;
+                }
+                short[] samples = new short[size / 2];
+                for (int index = 0; index < samples.Length; index++)
+                    samples[index] = (short)ReadUInt16(bytes, payload + index * 2);
+                wav = new WavPcm(sampleRate, byteRate, size, formatChunk, samples, IsMono16Pcm: true, shape);
+                return true;
+            }
+            offset = payload + (int)size + ((int)size & 1);
+        }
+        reason = "it holds no usable 'fmt ' and 'data' pair";
+        return false;
+    }
+
+    /// <summary>
+    /// Rebuilds the WAV around the rewritten samples: the original <c>fmt </c> payload verbatim
+    /// plus one <c>data</c> chunk. The encoder's metadata chunks are dropped because the pool
+    /// clip carries only its audio.
+    /// </summary>
+    private static byte[] RewriteWav(byte[] formatChunk, short[] samples)
+    {
+        int dataSize = samples.Length * 2;
+        int padding = formatChunk.Length & 1;
+        int riffSize = 4 + 8 + formatChunk.Length + padding + 8 + dataSize;
+        byte[] pcm = new byte[dataSize];
+        for (int index = 0; index < samples.Length; index++)
+            BinaryPrimitives.WriteInt16LittleEndian(pcm.AsSpan(index * 2, 2), samples[index]);
+        using var stream = new MemoryStream(8 + riffSize);
+        using var writer = new BinaryWriter(stream, Encoding.ASCII, leaveOpen: true);
+        writer.Write("RIFF"u8);
+        writer.Write((uint)riffSize);
+        writer.Write("WAVE"u8);
+        writer.Write("fmt "u8);
+        writer.Write((uint)formatChunk.Length);
+        writer.Write(formatChunk);
+        if (padding != 0)
+            writer.Write((byte)0);
+        writer.Write("data"u8);
+        writer.Write((uint)dataSize);
+        writer.Write(pcm);
+        writer.Flush();
+        return stream.ToArray();
+    }
+
+    private static int ReadUInt16(byte[] bytes, int offset) => bytes[offset] | (bytes[offset + 1] << 8);
+
+    private static long ReadUInt32(byte[] bytes, int offset) =>
+        bytes[offset] | ((long)bytes[offset + 1] << 8) | ((long)bytes[offset + 2] << 16)
+        | ((long)bytes[offset + 3] << 24);
+
     private static void PruneStaleClips(string packageDirectory, IReadOnlyList<VoicePackageClip> kept)
     {
         var live = new HashSet<string>(kept.Select(clip => $"clip-{clip.Index:D6}"), StringComparer.Ordinal);
@@ -312,4 +462,16 @@ internal sealed class BundledVoicePackageWriter(
     private sealed record LoudnessTarget(string Integrated, string TruePeak, string Range);
 
     private sealed record LoudnessMeasurement(string Integrated, string TruePeak, string Range, string Threshold);
+
+    private sealed record WavPcm(
+        int SampleRateHz,
+        long ByteRate,
+        long DataSize,
+        byte[] FormatChunk,
+        short[] Samples,
+        bool IsMono16Pcm,
+        string Shape)
+    {
+        public double? DurationSeconds => ByteRate > 0 ? DataSize / (double)ByteRate : null;
+    }
 }
