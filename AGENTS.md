@@ -5,7 +5,7 @@ An audiobook app: C# WPF on .NET 10, with pinned CPython workers for BookNLP and
 ## Containment
 
 Every agent-created build, test, research, and prototype artifact goes under `.work/`. It is the single build and probe location, git-ignored, and it has three roots: `.work/cache` survives a new run, `.work/scratch` is MSBuild's `obj` and `bin` plus a per-entry-point temp directory, and `.work/portable` is the output — the assembled, published bundle. A full rebuild is deleting `.work`; there is no clear script. `build/Invoke-Assemble.ps1` owns `.work/portable` and regenerates it from the cache.
-
+Ad-hoc artifacts are build artifacts too: write throwaway scripts, dumps, extracts, and probes under `.work/scratch/<topic>/`, never `/tmp`, `$TEMP`, or `$HOME`.
 Every build entry point loads `build/BuildKit.ps1`, which redirects the tool caches, homes, and temp into those roots before any child runs and gives each entry point its own temp directory. Run entry points through it; do not set cache or temp paths by hand, and do not install a global tool, change a global toolchain default, or build outside the repository to work around a missing one. A tool that cannot stay contained is a prerequisite to report, not an exception to make.
 
 ## Deadlines
@@ -17,6 +17,9 @@ Every run finishes inside 20 minutes, and the aim is 5 to 10. `build/Invoke-Fetc
 ## Focus
 
 Start every test, build, and smoke run from a background or hidden console, so nothing steals focus from the user's active window. UI work runs on a separate Windows desktop or as a never-activating background process; only a step that genuinely needs the interactive desktop's render pipeline or OS file picker may show a window there, launched background and never activated, and the run fails if any smoke process ends up owning the user's foreground window.
+
+Write experiment programs with the file tool and run them by path; cap inline `python -`/`powershell -c` at ~10 lines. A program worth re-running is a file.
+Persist shared probe fixtures (chapter text, normalized analysis, harnesses) under `.work/scratch/<topic>/` across waves; clean only true disposables.
 
 Keep only the most important end-to-end proofs in routine loops. A live-service scenario (Edge catalog, Edge synthesis, BookNLP big-model analysis) is once-and-done: it is not re-run unless the code it exercises changed.
 

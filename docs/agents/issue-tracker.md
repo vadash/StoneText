@@ -5,7 +5,7 @@ Use the `gh` CLI; the origin remote points to `vadash/StoneText`, so infer the r
 ## Conventions
 
 - Create: `gh issue create --title "..." --body-file <path>`.
-- Read: `gh issue view <number> --comments`; fetch labels when needed.
+- Read: `gh issue view <number> --json number,title,body,... --jq .body` (redirect to a file when long); `--comments` only for threads. `--comments` truncates long bodies.
 - List: `gh issue list --state open --json number,title,body,labels,comments`, adding label and state filters as needed.
 - Comment: `gh issue comment <number> --body-file <path>`.
 - Apply or remove labels: `gh issue edit <number> --add-label "..."` or `--remove-label "..."`.
@@ -22,7 +22,7 @@ Issues and PRs share a number space; resolve an ambiguous reference with `gh pr 
 ## Skill operations
 
 - "Publish to the issue tracker": create a GitHub issue.
-- "Fetch the relevant ticket": run `gh issue view <number> --comments`.
+- "Fetch the relevant ticket": run `gh issue view <number> --json number,title,body,... --jq .body`.
 
 ## Wayfinding operations
 

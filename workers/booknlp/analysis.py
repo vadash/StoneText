@@ -1,5 +1,7 @@
 """Bundle-local strict big-model analysis.
 
+Input chapters: [{spine_index: int, source_href: str, text: str}] (see WorkerAssets.WriteInput); texts join on "\\n\\n".
+
 Every asset loads from the application's own model tree; nothing is downloaded. The three big
 checkpoints must exist before anything is imported; the Hugging Face cache is pointed inside the
 bundle and forced offline before transformers is imported, so a missing snapshot is a hard
