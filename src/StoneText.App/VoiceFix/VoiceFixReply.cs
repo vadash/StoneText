@@ -28,9 +28,16 @@ internal static partial class VoiceFixReply
         ArgumentNullException.ThrowIfNull(blockName);
         ArgumentNullException.ThrowIfNull(log);
 
-        if (string.Equals(finishReason, "length", StringComparison.Ordinal))
+        // Anthropic reports truncation through stop_reason, OpenAI through finish_reason.
+        string? truncation = finishReason switch
         {
-            log(DegenerateLine(blockName, null, "finish:length truncation"));
+            "length" => "finish:length",
+            "max_tokens" => "stop:max_tokens",
+            _ => null,
+        };
+        if (truncation is not null)
+        {
+            log(DegenerateLine(blockName, null, $"{truncation} truncation"));
             return new VoiceFixValidation([], true);
         }
         if (!TryParseArray(reply, out JsonElement array))

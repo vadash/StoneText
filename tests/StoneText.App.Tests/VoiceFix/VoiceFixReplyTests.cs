@@ -144,6 +144,10 @@ public sealed class VoiceFixReplyTests
     [InlineData("""[{"i": 0, "code": null}]""")]
     [InlineData("""[{"i": 0, "code": "Tom"}]""")]
     [InlineData("""[{"i": 0, "code": ""}]""")]
+    [InlineData("""[{"i": 0, "code": " 5"}]""")]
+    [InlineData("""[{"i": 0, "code": "5 "}]""")]
+    [InlineData("""[{"i": 1.0, "code": "5"}]""")]
+    [InlineData("""[{"i": 0, "code": "12", "i": 2}]""")]
     [InlineData("""[42]""")]
     [InlineData("""["x"]""")]
     public void Malformed_items_are_invalid_drops(string reply)
@@ -259,5 +263,70 @@ public sealed class VoiceFixReplyTests
 
         Assert.True(validation.IsDegenerate);
         Assert.Empty(validation.Corrections);
+    }
+
+    [Theory]
+    [InlineData("length", "finish:length truncation")]
+    [InlineData("max_tokens", "stop:max_tokens truncation")]
+    public void Truncation_is_degenerate_and_the_log_names_the_reason(string finishReason, string reason)
+    {
+        var log = new List<string>();
+
+        VoiceFixValidation validation = Validate(
+            """[{"i": 0, "code": "12"}]""", finishReason: finishReason, log: log);
+
+        Assert.True(validation.IsDegenerate);
+        Assert.Empty(validation.Corrections);
+        Assert.Equal([$"voice-fix block 'chapter 1': degenerate reason={reason}"], log);
+    }
+
+    [Theory]
+    [InlineData("""[{"i": 0, "code": "12"}]""")]
+    [InlineData("""{"corrections": [{"i": 0, "code": "12"}]}""")]
+    [InlineData("""Here are the fixes: [{"i": 0, "code": "12"}]""")]
+    [InlineData("""Here are the fixes: {"corrections": [{"i": 0, "code": "12"}]}""")]
+    public void Both_reply_shapes_are_accepted_and_prose_around_them_is_tolerated(string reply)
+    {
+        VoiceFixValidation validation = Validate(reply);
+
+        Assert.False(validation.IsDegenerate);
+        Assert.Equal([new VoiceFixCorrection(0, "12")], validation.Corrections);
+    }
+
+    [Fact]
+    public void Dict_envelope_without_corrections_is_valid_with_zero_corrections()
+    {
+        VoiceFixValidation validation = Validate("""{"corrections": []}""");
+
+        Assert.False(validation.IsDegenerate);
+        Assert.Empty(validation.Corrections);
+    }
+
+    [Fact]
+    public void Empty_content_is_degenerate()
+    {
+        var log = new List<string>();
+
+        VoiceFixValidation validation = Validate("", log: log);
+
+        Assert.True(validation.IsDegenerate);
+        Assert.Empty(validation.Corrections);
+        Assert.Equal(
+            ["voice-fix block 'chapter 1': degenerate reason=no parseable array"],
+            log);
+    }
+
+    [Fact]
+    public void Array_whose_every_item_is_invalid_is_degenerate()
+    {
+        var log = new List<string>();
+
+        VoiceFixValidation validation = Validate(
+            """[42, {"i": 0, "code": "Tom"}]""", log: log);
+
+        Assert.True(validation.IsDegenerate);
+        Assert.Empty(validation.Corrections);
+        Assert.Equal(2, log.Count);
+        Assert.All(log, line => Assert.Contains("class=invalid", line, StringComparison.Ordinal));
     }
 }
