@@ -8,13 +8,15 @@ namespace StoneText.App.Conversion;
 /// <summary>
 /// The immutable checkpoint of one conversion: the book's provenance, the frozen revisions, every
 /// imported chapter with its inclusion choice, the planned speech chunks, the cast with the round
-/// that produced it, the accent selection, the synthesis identity, and the output policy. It is
+/// that produced it, the accent selection, the synthesis identity, the output policy, and the
+/// optional voice-fix record of the applied correction pass. It is
 /// written once with <c>MoveNew</c> and never rewritten; synthesis reads only this tree and the
 /// planned chunks.
 /// <see cref="CastRound"/> is the frozen round the assignments were planned in, so a resume
 /// replays the frozen cast and never recasts. A checkpoint written before the round was recorded
 /// loads with round 0, the round it resumed in; because the field is additive, its absence needs
-/// no schema migration.
+/// no schema migration. <see cref="VoiceFix"/> is absent-tolerant the same way: a checkpoint
+/// written before the voice fix-up loads with no fix-up record and the same schema version.
 /// </summary>
 internal sealed record ConversionSnapshot(
     int SchemaVersion,
@@ -28,7 +30,8 @@ internal sealed record ConversionSnapshot(
     int CastRound,
     SnapshotAccents Accents,
     SnapshotSynthesis Synthesis,
-    OutputPolicy OutputPolicy)
+    OutputPolicy OutputPolicy,
+    SnapshotVoiceFix? VoiceFix = null)
 {
     public const int CurrentSchemaVersion = 7;
 
@@ -64,7 +67,8 @@ internal sealed record ConversionSnapshot(
         int requestedConcurrency,
         int effectiveConcurrency,
         bool concurrencyCapped,
-        OutputPolicy outputPolicy)
+        OutputPolicy outputPolicy,
+        SnapshotVoiceFix? voiceFix = null)
     {
         if (readiness.Problems.Count > 0)
         {
@@ -142,13 +146,16 @@ internal sealed record ConversionSnapshot(
                 effectiveConcurrency,
                 concurrencyCapped,
                 ProviderDefaultsSettings),
-            outputPolicy);
+            outputPolicy,
+            voiceFix);
     }
 
     public byte[] Serialize() => ConversionJson.SerializeToUtf8(this);
 }
 
 internal sealed record SnapshotBook(string SourceFileName, string BookStem, string SourceSha256);
+
+internal sealed record SnapshotVoiceFix(string Status, string EntryName, int Blocks, int Corrections);
 
 internal sealed record SnapshotRevisions(
     string Extraction,

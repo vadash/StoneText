@@ -311,6 +311,10 @@ public sealed class AnalysisResult
     internal AnalysisResult WithCharacters(IEnumerable<CharacterReview> characters) =>
         new(Ranked(characters), Measurements, UnknownSpans);
 
+    /// <summary>A re-ranked copy of this result with the given rows and unknown spans; measurements are kept.</summary>
+    internal AnalysisResult WithCharacters(IEnumerable<CharacterReview> characters, IReadOnlyList<SourceSpan> unknownSpans) =>
+        new(Ranked(characters), Measurements, unknownSpans);
+
     private sealed class RawResult
     {
         [JsonPropertyName("characters")]
