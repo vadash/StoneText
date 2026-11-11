@@ -46,15 +46,15 @@ internal static partial class VoiceFixReply
         var kept = new List<VoiceFixCorrection>();
         var winners = new Dictionary<int, VoiceFixCorrection>();
         var winnersOrder = new List<int>();
-        bool sawInvalid = false;
+        bool sawNonInvalid = false;
         foreach (JsonElement item in array.EnumerateArray())
         {
             VoiceFixCorrection? correction = Classify(item, passages, roster, blockName, log, out bool invalid);
             if (invalid)
             {
-                sawInvalid = true;
                 continue;
             }
+            sawNonInvalid = true;
             if (correction is null)
             {
                 continue;
@@ -69,7 +69,7 @@ internal static partial class VoiceFixReply
         {
             kept.Add(winners[index]);
         }
-        if (kept.Count == 0 && sawInvalid)
+        if (kept.Count == 0 && !sawNonInvalid)
         {
             return new VoiceFixValidation([], true);
         }

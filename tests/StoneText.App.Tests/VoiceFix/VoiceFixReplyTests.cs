@@ -219,6 +219,24 @@ public sealed class VoiceFixReplyTests
         Assert.Empty(validation.Corrections);
     }
 
+    [Fact]
+    public void Mixed_no_op_and_invalid_drops_with_zero_kept_is_valid()
+    {
+        var log = new List<string>();
+
+        VoiceFixValidation validation = Validate(
+            """[{"i": 0, "code": "5"}, {"i": 0, "code": "Tom"}]""", log: log);
+
+        Assert.False(validation.IsDegenerate);
+        Assert.Empty(validation.Corrections);
+        Assert.Equal(
+            [
+                "voice-fix block 'chapter 1': drop i=0 class=no-op reason=same speaker as current",
+                "voice-fix block 'chapter 1': drop i=0 class=invalid reason=code is not a digit string",
+            ],
+            log);
+    }
+
     [Theory]
     [InlineData("All good, no changes needed.")]
     [InlineData("")]
