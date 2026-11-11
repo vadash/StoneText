@@ -10,9 +10,10 @@ namespace StoneText.App.ViewModels;
 /// <summary>
 /// The Settings screen: the seven tunable config values edited as text, the six audio chain
 /// toggles, the automatic CPU budget resolved through the same launch plan the app uses, a
-/// processed-audio preview through the injected slice-2 entry, and a commit that writes the
-/// validated document through <see cref="ConfigDocument"/>. The view commits on lost focus, on
-/// Enter, and at once when the automatic CPU toggle or a chain toggle changes. The store owns every range rule, so a rejected value
+/// processed-audio preview through the injected slice-2 entry, a one-request LLM probe through the
+/// injected probe runner, and a commit that writes the validated document through
+/// <see cref="ConfigDocument"/>. The view commits on lost focus, on Enter, and at once when the
+/// automatic CPU toggle or a chain toggle changes. The store owns every range rule, so a rejected value
 /// surfaces the store's own message; this screen only refuses text that is not a whole number and a
 /// manual CPU budget above the automatic maximum, which the file itself cannot express.
 /// Every refusal keeps the edits and leaves the file untouched. A commit that matches the running
@@ -46,6 +47,8 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     private bool _normalizeEnabled;
     private bool _fadeInEnabled;
     private Func<Conversion.OutputPolicy, Func<string, string, string>, Task>? _previewRunner;
+    private Func<CancellationToken, Task<string>>? _probeRunner;
+    private bool _isProbing;
     private string _statusText = "";
 
     /// <summary>
@@ -78,6 +81,9 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         PreviewAudioProcessingCommand = new RelayCommand(
             () => _ = PreviewAudioProcessingAsync(),
             () => _previewRunner is not null);
+        TestLlmCommand = new RelayCommand(
+            () => _ = TestLlmAsync(),
+            () => _probeRunner is not null && !_isProbing);
     }
 
     public string EdgeSockets
@@ -262,6 +268,24 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     public ICommand PreviewAudioProcessingCommand { get; }
 
     /// <summary>
+    /// Runs the one-request LLM probe. The composition root wires the probe over the loaded entries
+    /// and the shared client; null means no LLM entry loaded, and the button stays disabled. Tests
+    /// bind a recorder.
+    /// </summary>
+    public Func<CancellationToken, Task<string>>? ProbeRunner
+    {
+        get => _probeRunner;
+        set
+        {
+            _probeRunner = value;
+            CommandManager.InvalidateRequerySuggested();
+        }
+    }
+
+    /// <summary>Runs <see cref="TestLlmAsync"/>; disabled while a probe runs or when no runner is bound.</summary>
+    public ICommand TestLlmCommand { get; }
+
+    /// <summary>
     /// Builds the frozen chain policy from the running document: the committed encode and gap
     /// values with the current toggle states, so the preview hears the edits under test.
     /// </summary>
@@ -297,6 +321,32 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
             Fail(new Bootstrap.BootstrapFailedException($"Voice preview failed: {failure.Message}"));
+        }
+    }
+
+    /// <summary>
+    /// Runs the probe once through the injected entry and writes its one success line. The command
+    /// is disabled for the duration, and a failure lands on the Settings line through the same
+    /// failure path a write uses, so the window's failure listener sees it too.
+    /// </summary>
+    public async Task TestLlmAsync(CancellationToken cancellation = default)
+    {
+        if (_probeRunner is null)
+            return;
+        _isProbing = true;
+        CommandManager.InvalidateRequerySuggested();
+        try
+        {
+            StatusText = await _probeRunner(cancellation);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException)
+        {
+            Fail(new Bootstrap.BootstrapFailedException(failure.Message));
+        }
+        finally
+        {
+            _isProbing = false;
+            CommandManager.InvalidateRequerySuggested();
         }
     }
 

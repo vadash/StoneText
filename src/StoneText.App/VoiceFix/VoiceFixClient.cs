@@ -31,7 +31,8 @@ internal sealed record VoiceFixOutcome(
     int PromptTokens,
     int CompletionTokens,
     int CacheReadTokens,
-    int Attempts);
+    int Attempts,
+    string? ModelName = null);
 
 /// <summary>
 /// The failure class the failover pass routes on. The client never moves to another entry itself;
@@ -221,7 +222,8 @@ internal sealed class VoiceFixClient
                         reply.PromptTokens,
                         reply.CompletionTokens,
                         reply.CacheReadTokens,
-                        sends);
+                        sends,
+                        reply.Model);
                 }
                 if (rung == VoiceFixRung.Schema && !downgraded)
                 {

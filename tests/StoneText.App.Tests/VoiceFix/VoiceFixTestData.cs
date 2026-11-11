@@ -53,9 +53,11 @@ internal static class VoiceFixTestData
         string? finishReason = "stop",
         string? refusal = null,
         int promptTokens = 120,
-        int completionTokens = 3) =>
+        int completionTokens = 3,
+        string? model = null) =>
         JsonSerializer.Serialize(new
         {
+            model,
             choices = new[]
             {
                 new

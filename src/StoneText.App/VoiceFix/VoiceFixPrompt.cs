@@ -68,6 +68,47 @@ internal static class VoiceFixPrompt
         return text.ToString();
     }
 
+    /// <summary>
+    /// The Settings probe's fixed request inputs: a two-passage dialogue-only chapter and a two-id
+    /// roster, rendered by the same builders a pass uses so the probe proves the real wire shape.
+    /// The block carries no narrator passage, so a reply can correct both read-only passages.
+    /// </summary>
+    public static (string SystemPrefix, VoiceFixUserBlock Block, IReadOnlySet<string> Roster) BuildProbe()
+    {
+        const string text = "\"Hello there,\" said Tom. \"I am fine,\" said Anna.";
+        const string firstQuote = "\"Hello there,\"";
+        const string secondQuote = "\"I am fine,\"";
+        int firstStart = text.IndexOf(firstQuote, StringComparison.Ordinal);
+        int secondStart = text.IndexOf(secondQuote, StringComparison.Ordinal);
+        var chapter = new Chapter(0, "probe.xhtml", text, "Probe");
+        var own = new List<VoiceFixSegment>
+        {
+            new(firstStart, firstStart + firstQuote.Length, "1", false),
+            new(secondStart, secondStart + secondQuote.Length, "2", false),
+        };
+        var rows = new List<CharacterReview>
+        {
+            ProbeRow("1", "Tom"),
+            ProbeRow("2", "Anna"),
+        };
+        return (
+            BuildSystemPrefix(rows),
+            RenderUserBlock("LLM probe", chapter, own),
+            new HashSet<string>(["1", "2"]));
+    }
+
+    private static CharacterReview ProbeRow(string id, string displayName) =>
+        new(
+            id,
+            displayName,
+            1,
+            [],
+            [],
+            [],
+            [id],
+            new Dictionary<string, IReadOnlyDictionary<string, int>>(),
+            new Dictionary<string, CastingPreference>());
+
     public static VoiceFixUserBlock BuildUserBlock(
         string bookTitle, Chapter chapter, AnalysisResult analysis) =>
         RenderUserBlock(bookTitle, chapter, BuildSegments(chapter, analysis));

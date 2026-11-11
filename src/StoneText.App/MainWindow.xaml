@@ -1052,10 +1052,14 @@
                             <CheckBox Content="Fade-In" Margin="0,4,0,0"
                                       IsChecked="{Binding Settings.FadeInEnabled, Mode=TwoWay}"
                                       AutomationProperties.AutomationId="SettingsFadeIn" />
-                            <Button Content="Preview Audio Processing" Style="{StaticResource SecondaryButton}"
-                                    HorizontalAlignment="Left" Margin="0,8,0,0"
-                                    Command="{Binding Settings.PreviewAudioProcessingCommand}"
-                                    AutomationProperties.AutomationId="SettingsPreviewAudio" />
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Content="Preview Audio Processing" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding Settings.PreviewAudioProcessingCommand}"
+                                        AutomationProperties.AutomationId="SettingsPreviewAudio" />
+                                <Button Content="Test LLM" Style="{StaticResource SecondaryButton}" Margin="8,0,0,0"
+                                        Command="{Binding Settings.TestLlmCommand}"
+                                        AutomationProperties.AutomationId="SettingsTestLlm" />
+                            </StackPanel>
                         </StackPanel>
 
                         <StackPanel Margin="0,20,0,0">

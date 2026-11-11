@@ -251,6 +251,57 @@ public sealed class SettingsScreenTests
                     .Any(path => !path.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)));
     }
     [Fact]
+    public void Test_llm_command_stays_disabled_until_a_probe_runner_is_assigned()
+    {
+        SettingsViewModel settings = Settings(WorkPaths.NewCaseDirectory("settings-probe-gate"));
+
+        Assert.False(settings.TestLlmCommand.CanExecute(null));
+
+        settings.ProbeRunner = _ => Task.FromResult("LLM ok");
+
+        Assert.True(settings.TestLlmCommand.CanExecute(null));
+
+        settings.ProbeRunner = null;
+
+        Assert.False(settings.TestLlmCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Test_llm_command_is_disabled_while_the_probe_runs_and_reenabled_after()
+    {
+        SettingsViewModel settings = Settings(WorkPaths.NewCaseDirectory("settings-probe-running"));
+        var gate = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        const string line = "LLM ok \u2014 1 ms \u2014 37 in / 24 out \u2014 private/rewritten-model";
+        settings.ProbeRunner = _ => gate.Task;
+
+        Task probe = settings.TestLlmAsync();
+
+        Assert.False(settings.TestLlmCommand.CanExecute(null));
+
+        gate.SetResult(line);
+        await probe;
+
+        Assert.True(settings.TestLlmCommand.CanExecute(null));
+        Assert.Equal(line, settings.StatusText);
+    }
+
+    [Fact]
+    public async Task Test_llm_failure_lands_verbatim_and_raises_the_failure_event()
+    {
+        SettingsViewModel settings = Settings(WorkPaths.NewCaseDirectory("settings-probe-failure"));
+        string? recorded = null;
+        settings.FailureRecorded += message => recorded = message;
+        settings.ProbeRunner = _ => Task.FromException<string>(
+            new InvalidOperationException("LLM probe failed: no access"));
+
+        await settings.TestLlmAsync();
+
+        Assert.Equal("LLM probe failed: no access", settings.StatusText);
+        Assert.Equal("LLM probe failed: no access", recorded);
+        Assert.True(settings.TestLlmCommand.CanExecute(null));
+    }
+
+    [Fact]
     public void Commit_writes_all_seven_values_and_states_the_restart_requirement()
     {
         string directory = WorkPaths.NewCaseDirectory("settings-commit");

@@ -20,8 +20,9 @@ internal enum VoiceFixTokenField
 }
 
 /// <summary>
-/// The client-facing reply shape: joined text, the provider stop reason, the refusal flag, and the
-/// reported usage. Usage is logged for calibration and never drives a retry decision.
+/// The client-facing reply shape: joined text, the provider stop reason, the refusal flag, the
+/// reported usage, and the model name the response itself reports. Usage is logged for calibration
+/// and never drives a retry decision.
 /// </summary>
 internal sealed record VoiceFixWireReply(
     string Content,
@@ -29,7 +30,8 @@ internal sealed record VoiceFixWireReply(
     bool IsRefusal,
     int PromptTokens,
     int CompletionTokens,
-    int CacheReadTokens);
+    int CacheReadTokens,
+    string? Model = null);
 
 /// <summary>
 /// A provider error envelope flattened to the fields classification reads. A body that is not JSON

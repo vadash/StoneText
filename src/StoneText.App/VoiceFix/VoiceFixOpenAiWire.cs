@@ -68,7 +68,8 @@ internal sealed class VoiceFixOpenAiWire : VoiceFixWire
             !string.IsNullOrEmpty(refusal) || string.Equals(finish, "content_filter", StringComparison.Ordinal),
             IntOrZero(usage, "prompt_tokens"),
             IntOrZero(usage, "completion_tokens"),
-            0);
+            0,
+            StringOrNull(root, "model"));
         return new VoiceFixWireResponse(status, reply, null);
     }
 

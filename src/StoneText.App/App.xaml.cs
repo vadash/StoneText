@@ -110,6 +110,10 @@ public partial class App : Application
         // The Settings screen edits the record loaded above through one document; it never reads
         // config.json itself. The workflow reads the same document's bans when it plans a cast.
         var document = new ConfigDocument(_bootstrap.Config, AppContext.BaseDirectory);
+        // The fix-up entries are the offline default when the env file is absent; the one
+        // client serves every block of every pass and the Settings probe for the application
+        // lifetime.
+        var voiceFixClient = new VoiceFixClient(VoiceFixClient.CreateHttpClient());
         var workflow = new BookWorkflow(new BookWorkflowDependencies
         {
             DataRoot = _bootstrap.Config.DataRoot,
@@ -127,12 +131,17 @@ public partial class App : Application
             CreateSampleDecoder = () => new BundledSampleDecoder(_bootstrap.Folder.ResolveFfmpeg()),
             ExcludedVoices = () => document.BannedReferences,
             RememberedVoices = () => document.RememberedVoices,
-            // The fix-up entries are the offline default when the env file is absent; the one
-            // client serves every block of every pass for the application lifetime.
+            // The fix-up entries are the offline default when the env file is absent; the same
+            // client the workflow holds serves the Settings probe.
             VoiceFixEntries = _bootstrap.VoiceFixEntries,
-            VoiceFixClient = new VoiceFixClient(VoiceFixClient.CreateHttpClient()),
+            VoiceFixClient = voiceFixClient,
         });
-        var window = new MainWindow(workflow, providers, document, _bootstrap.Topology, _bootstrap.Folder);
+        // Zero entries is the offline default: no probe, so the Settings button stays disabled.
+        VoiceFixProbe? probe = _bootstrap.VoiceFixEntries.Count == 0
+            ? null
+            : new VoiceFixProbe(_bootstrap.VoiceFixEntries, voiceFixClient);
+        var window = new MainWindow(
+            workflow, providers, document, _bootstrap.Topology, _bootstrap.Folder, probe);
         window.Show();
     }
 

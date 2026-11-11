@@ -74,7 +74,8 @@ internal sealed class VoiceFixAnthropicWire : VoiceFixWire
             string.Equals(stop, "refusal", StringComparison.Ordinal),
             IntOrZero(usage, "input_tokens"),
             IntOrZero(usage, "output_tokens"),
-            IntOrZero(usage, "cache_read_input_tokens"));
+            IntOrZero(usage, "cache_read_input_tokens"),
+            StringOrNull(root, "model"));
         return new VoiceFixWireResponse(status, reply, null);
     }
 
