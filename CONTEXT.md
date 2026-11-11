@@ -379,3 +379,15 @@ _Avoid_: Imported voice, inherited voice, series voice
 **Carry-over stakes**:
 The dialogue-passage counts of one carried character added across the two books. It orders the Carry-over screen, so the voices whose loss would cost the most audio are reviewed first; it never ranks a role in automatic casting.
 _Avoid_: Score, confidence, weight
+
+**Voice fix-up**:
+The optional LLM pass that re-attributes misattributed dialogue speakers after the manual merge and before casting, judging a book's dialogue against its character roster while the offline analysis itself stays unchanged. It runs as its own stage between Review and Carry-over, and a book it skips carries an explicit uncorrected mark.
+_Avoid_: Voice correction, LLM merge, re-attribution
+
+**LLM entry**:
+One configured remote service the voice fix-up may call, held as one line in the hand-edited env file: name, type, full URL, key, model, input and output token limits, and optional per-entry sampling keys. Entries are tried in order.
+_Avoid_: Provider, API key row
+
+**Fix-up block**:
+A bounded slice of one chapter's numbered passages, the unit of one voice fix-up request.
+_Avoid_: Chunk, batch
