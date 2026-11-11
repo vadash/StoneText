@@ -1,6 +1,7 @@
 using System.Text;
 using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
+using StoneText.App.Conversion;
 
 namespace StoneText.App.VoiceFix;
 
@@ -9,7 +10,8 @@ internal sealed record VoiceFixUserBlock(
     string Text,
     IReadOnlyList<VoiceFixPassage> Passages);
 
-internal sealed record VoiceFixPassage(int Index, string? SpeakerId, bool IsNarrator)
+internal sealed record VoiceFixPassage(
+    int Index, string? SpeakerId, bool IsNarrator, SourceSpan? Span = null)
 {
     public string SpeakerLabel => IsNarrator ? "narrator" : SpeakerId is null ? "unknown" : SpeakerId;
 }
@@ -71,7 +73,7 @@ internal static class VoiceFixPrompt
         var passages = new List<VoiceFixPassage>();
         var lines = new StringBuilder(contextLine);
         IReadOnlyList<DialoguePassage> sequence = analysis.DialoguePassages();
-        var spans = new List<(int Start, int End, string? SpeakerId, bool IsSpeakableQuote)>();
+        var spans = new List<(SourceSpan Span, string? SpeakerId, bool IsSpeakableQuote)>();
         foreach (DialoguePassage passage in sequence)
         {
             if (passage.Span.SpineIndex != chapter.SpineIndex)
@@ -79,17 +81,19 @@ internal static class VoiceFixPrompt
                 continue;
             }
             bool speakable = chapter.Text.Length >= passage.Span.CharEnd
-                && IsSpeakable(chapter.Text[passage.Span.CharStart..passage.Span.CharEnd]);
-            spans.Add((passage.Span.CharStart, passage.Span.CharEnd, passage.CharacterId, speakable));
+                && SynthesisChunkPlanner.IsSpeakable(chapter.Text[passage.Span.CharStart..passage.Span.CharEnd]);
+            spans.Add((passage.Span, passage.CharacterId, speakable));
         }
-        spans.Sort(static (left, right) => left.Start.CompareTo(right.Start));
+        spans.Sort(static (left, right) => left.Span.CharStart.CompareTo(right.Span.CharStart));
         int cursor = 0;
         // The interleaving matches the synthesis planner's ordered segments: dialogue spans in
         // source order with speakable gaps between them as narrator passages. Quote-only spans
         // stay unconsumed so the surrounding narration keeps its characters, and unspeakable
         // gaps emit no passage at all, because no provider could voice them either.
-        foreach ((int start, int end, string? speakerId, bool speakable) in spans)
+        foreach ((SourceSpan span, string? speakerId, bool speakable) in spans)
         {
+            int start = span.CharStart;
+            int end = span.CharEnd;
             if (start < 0 || end > chapter.Text.Length || start > end)
             {
                 continue;
@@ -98,16 +102,16 @@ internal static class VoiceFixPrompt
             {
                 continue;
             }
-            if (start > cursor && IsSpeakable(chapter.Text[cursor..start]))
+            if (start > cursor && SynthesisChunkPlanner.IsSpeakable(chapter.Text[cursor..start]))
             {
-                AddPassage(lines, passages, null, true, chapter.Text[cursor..start]);
+                AddPassage(lines, passages, null, true, chapter.Text[cursor..start], null);
             }
-            AddPassage(lines, passages, speakerId, false, chapter.Text[start..end]);
+            AddPassage(lines, passages, speakerId, false, chapter.Text[start..end], span);
             cursor = end;
         }
-        if (cursor < chapter.Text.Length && IsSpeakable(chapter.Text[cursor..]))
+        if (cursor < chapter.Text.Length && SynthesisChunkPlanner.IsSpeakable(chapter.Text[cursor..]))
         {
-            AddPassage(lines, passages, null, true, chapter.Text[cursor..]);
+            AddPassage(lines, passages, null, true, chapter.Text[cursor..], null);
         }
 
         return new VoiceFixUserBlock(contextLine, lines.ToString(), passages);
@@ -118,9 +122,10 @@ internal static class VoiceFixPrompt
         List<VoiceFixPassage> passages,
         string? speakerId,
         bool isNarrator,
-        string slice)
+        string slice,
+        SourceSpan? span)
     {
-        var passage = new VoiceFixPassage(passages.Count, speakerId, isNarrator);
+        var passage = new VoiceFixPassage(passages.Count, speakerId, isNarrator, span);
         passages.Add(passage);
         lines.Append('\n');
         lines.Append('[');
@@ -133,16 +138,4 @@ internal static class VoiceFixPrompt
 
     private static string Flatten(string slice) =>
         string.Join(' ', slice.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-
-    private static bool IsSpeakable(string text)
-    {
-        foreach (System.Text.Rune rune in text.EnumerateRunes())
-        {
-            if (System.Text.Rune.IsLetterOrDigit(rune))
-            {
-                return true;
-            }
-        }
-        return false;
-    }
 }

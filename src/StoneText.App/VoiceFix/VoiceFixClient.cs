@@ -13,11 +13,7 @@ internal sealed record VoiceFixEntry(
     int MaxInputTokens,
     int MaxOutputTokens,
     JsonElement? Temperature,
-    JsonElement? ChatTemplateKwargs)
-{
-    public bool HasTemperature => Temperature is { ValueKind: not JsonValueKind.Undefined };
-    public bool HasChatTemplateKwargs => ChatTemplateKwargs is { ValueKind: not JsonValueKind.Undefined };
-}
+    JsonElement? ChatTemplateKwargs);
 
 internal sealed record VoiceFixOutcome(
     IReadOnlyList<VoiceFixCorrection> Corrections,

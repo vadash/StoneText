@@ -86,11 +86,14 @@ internal static class VoiceFixApplier
         VoiceFixAppliedBlock applied,
         Dictionary<SourceSpan, string> moves)
     {
-        List<DialoguePassage> chapter = analysis.DialoguePassages()
-            .Where(passage => passage.Span.SpineIndex == applied.Chapter.SpineIndex)
-            .OrderBy(passage => passage.Span.CharStart)
-            .ThenBy(passage => passage.Span.CharEnd)
-            .ToList();
+        var chapter = new Dictionary<SourceSpan, DialoguePassage>();
+        foreach (DialoguePassage passage in analysis.DialoguePassages())
+        {
+            if (passage.Span.SpineIndex == applied.Chapter.SpineIndex)
+            {
+                chapter[passage.Span] = passage;
+            }
+        }
         var roster = new HashSet<string>(
             analysis.Characters.Select(row => row.CharacterId),
             StringComparer.Ordinal);
@@ -103,23 +106,17 @@ internal static class VoiceFixApplier
                 continue;
             }
             VoiceFixPassage line = applied.Block.Passages[correction.Index];
-            if (line.IsNarrator)
+            if (line.IsNarrator
+                || line.Span is not SourceSpan span
+                || !chapter.TryGetValue(span, out DialoguePassage? passage))
             {
                 continue;
             }
-            int dialogue = applied.Block.Passages
-                .Take(correction.Index)
-                .Count(candidate => !candidate.IsNarrator);
-            if (dialogue >= chapter.Count)
-            {
-                continue;
-            }
-            DialoguePassage passage = chapter[dialogue];
             if (string.Equals(passage.CharacterId, correction.Code, StringComparison.Ordinal))
             {
                 continue;
             }
-            moves[passage.Span] = correction.Code;
+            moves[span] = correction.Code;
         }
     }
 

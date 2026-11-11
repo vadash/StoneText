@@ -102,13 +102,6 @@ internal static partial class VoiceFixReply
                     array = root.Clone();
                     return true;
                 }
-                if (root.ValueKind == JsonValueKind.Object
-                    && root.TryGetProperty("corrections", out JsonElement corrections)
-                    && corrections.ValueKind == JsonValueKind.Array)
-                {
-                    array = corrections.Clone();
-                    return true;
-                }
             }
         }
         return false;

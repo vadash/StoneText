@@ -52,7 +52,11 @@ public sealed class VoiceFixProvenanceTests
         var block = new VoiceFixUserBlock(
             "c",
             "t",
-            [new(0, "3", false), new(1, "12", false), new(2, null, false)]);
+            [
+                new(0, "3", false, new SourceSpan(0, "h", 0, 5)),
+                new(1, "12", false, new SourceSpan(0, "h", 40, 45)),
+                new(2, null, false, new SourceSpan(0, "h", 60, 65)),
+            ]);
         return VoiceFixApplier.Apply(
             analysis,
             [new(new StoneText.App.BookProcessing.Chapter(0, "h", new string('x', 70), "T"), block, [new(2, "3")])]);

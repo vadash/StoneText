@@ -129,7 +129,7 @@ public sealed class VoiceFixSnapshotTests
                         .Where(passage => passage.Span.SpineIndex == 0)
                         .OrderBy(passage => passage.Span.CharStart)
                         .ThenBy(passage => passage.Span.CharEnd)
-                        .Select((passage, index) => new VoiceFixPassage(index, passage.CharacterId, false))]),
+                        .Select((passage, index) => new VoiceFixPassage(index, passage.CharacterId, false, passage.Span))]),
                 [new(0, "12")])]);
         Assert.NotSame(before, after);
 
