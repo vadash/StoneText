@@ -113,7 +113,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 _selectedRoleRow = null;
             }
             RebuildPickerColumnsCore(snapshot);
-            SyncFromSnapshotCore(snapshot);
+            SyncFromSnapshotCore(snapshot, book.VoiceFix);
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasSelectedRole)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelectedRolePreferenceEditable)));
@@ -270,7 +270,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         if (!IsEditable || row.Role.CharacterId is null)
             return;
         _workflow.SetCastingPreference(row.Role.CharacterId, null);
-        CastSnapshot snapshot = _workflow.ReadSnapshot().Cast;
+        BookSnapshot book = _workflow.ReadSnapshot();
+        CastSnapshot snapshot = book.Cast;
         CastRoleState? state = snapshot.StateOf(row.Role);
         if (state is not null)
         {
@@ -278,7 +279,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 state.Role.Preference ?? CastingPreference.Unrestricted,
                 state.Role.PreferenceSource);
         }
-        SyncFromSnapshot(snapshot);
+        SyncFromSnapshot(snapshot, book.VoiceFix);
     }
 
     /// <summary>
@@ -318,7 +319,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// assignments and problems, the readiness status, and the picker's held/current flags.
     /// Safe inside selection and preference callbacks, where a rebuild would re-enter the view.
     /// </summary>
-    private void SyncFromWorkflow() => SyncFromSnapshot(_workflow.ReadSnapshot().Cast);
+    private void SyncFromWorkflow()
+    {
+        BookSnapshot book = _workflow.ReadSnapshot();
+        SyncFromSnapshot(book.Cast, book.VoiceFix);
+    }
 
     /// <summary>The catalog row a held voice names, or null when the held catalog no longer lists it.</summary>
     private static VoiceCatalogRecord? CatalogRecordOf(CastSnapshot snapshot, VoiceReference? voice) =>
@@ -327,15 +332,16 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             : snapshot.Catalog?.Records.FirstOrDefault(record => record.Reference == voice);
 
     /// <summary>
-    /// Re-syncs every mirrored value from one cast snapshot, so the rows, the readiness status,
-    /// and the picker flags all describe the same state of the book. Rows are matched to roles by
-    /// role identity; a row whose role the snapshot no longer holds is cleared rather than looked
-    /// up through the workflow, because that lookup would refuse a role that no longer exists.
+    /// Re-syncs every mirrored value from one book read's cast snapshot and fix-up stage, so the
+    /// rows, the readiness status, the voices line, and the picker flags all describe the same
+    /// state of the book. Rows are matched to roles by role identity; a row whose role the
+    /// snapshot no longer holds is cleared rather than looked up through the workflow, because
+    /// that lookup would refuse a role that no longer exists.
     /// </summary>
-    private void SyncFromSnapshot(CastSnapshot snapshot)
+    private void SyncFromSnapshot(CastSnapshot snapshot, VoiceFixStage voiceFix)
     {
         lock (_stateGate)
-            SyncFromSnapshotCore(snapshot);
+            SyncFromSnapshotCore(snapshot, voiceFix);
     }
 
     /// <summary>
@@ -386,12 +392,12 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// also refreshes the cached offer for the next press, so the count text, the blocked text,
     /// and the command gate all describe the same round the workflow would open.
     /// </summary>
-    private void SyncFromSnapshotCore(CastSnapshot snapshot)
+    private void SyncFromSnapshotCore(CastSnapshot snapshot, VoiceFixStage voiceFix)
     {
         CastReadiness readiness = snapshot.Readiness;
-        // Skip is the explicit uncorrected answer: the snapshot's stage is the one place that
-        // decision lives, so the line follows it and nothing else relabels the voices.
-        VoiceFixText = _workflow.ReadSnapshot().VoiceFix.Phase == VoiceFixPassPhase.Skipped
+        // Skip is the explicit uncorrected answer: the stage the caller already read is the one
+        // place that decision lives, so the line never pairs it with a cast from another read.
+        VoiceFixText = voiceFix.Phase == VoiceFixPassPhase.Skipped
             ? "voices: uncorrected (fix-up skipped)"
             : "";
         foreach (CastRoleRowViewModel row in RoleRows)

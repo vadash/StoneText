@@ -138,16 +138,17 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private bool CanRandomize() => _randomizeOffer is { Changes: true } && IsEditable;
 
     /// <summary>
-    /// False once a conversion exists or is starting, and while a fix-up pass holds the roster: the
-    /// checkpoint froze the cast, and a pass is still choosing which passages the voices belong to,
-    /// so the screen refuses every change instead of surfacing the workflow's refusal as an error.
+    /// False once a conversion exists or is starting, and until the fix-up stage settles: the
+    /// checkpoint froze the cast, and until a full pass or Skip names where the voices stand the
+    /// workflow refuses every cast change, so the screen refuses too instead of surfacing that
+    /// refusal as an error. An unsettled stage is false whether it is not run, running, or aborted.
     /// </summary>
     public bool IsEditable
     {
         get
         {
             BookSnapshot book = _workflow.ReadSnapshot();
-            return book.IsCastEditable && !book.VoiceFix.IsRunning;
+            return book.IsCastEditable && book.VoiceFix.Settled;
         }
     }
 
