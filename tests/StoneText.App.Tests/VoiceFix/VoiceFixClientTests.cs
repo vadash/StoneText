@@ -41,6 +41,7 @@ public sealed class VoiceFixClientTests
 
     private static VoiceFixEntry Entry() => new(
         "primary",
+        VoiceFixEntryType.OpenAi,
         "https://llm.example.com/v1/chat/completions?x=1",
         "test-key",
         "model-x",

@@ -1,13 +1,15 @@
 using StoneText.App.Persistence;
 using StoneText.App.ProcessControl;
+using StoneText.App.VoiceFix;
 
 namespace StoneText.App.Bootstrap;
 
 /// <summary>
 /// Everything the launch sequence holds: validated config, the machine's processor topology read
-/// once at startup, the located application folder, plus the two lifetime handles. The App roots
-/// this object statically for the whole process lifetime, which keeps the handles safe from
-/// finalization; the OS reclaims both handles when the process dies, orderly or crashed.
+/// once at startup, the located application folder, the LLM entries read once from the provider
+/// env, plus the two lifetime handles. The App roots this object statically for the whole process
+/// lifetime, which keeps the handles safe from finalization; the OS reclaims both handles when the
+/// process dies, orderly or crashed.
 /// </summary>
 public sealed class BootstrapEnvironment
 {
@@ -16,13 +18,15 @@ public sealed class BootstrapEnvironment
         ProcessorTopology topology,
         SessionMutex session,
         DataRootLock dataLock,
-        ApplicationFolder folder)
+        ApplicationFolder folder,
+        IReadOnlyList<VoiceFixEntry> voiceFixEntries)
     {
         Config = config;
         Topology = topology;
         Session = session;
         DataLock = dataLock;
         Folder = folder;
+        VoiceFixEntries = voiceFixEntries;
     }
 
     public AppConfig Config { get; }
@@ -42,4 +46,11 @@ public sealed class BootstrapEnvironment
     /// here instead of an ambient base-directory read.
     /// </summary>
     internal ApplicationFolder Folder { get; }
+
+    /// <summary>
+    /// The LLM entries read once from the env file beside the executable, in failover order.
+    /// Empty is the offline default: no fix-up pass is offered and conversion uses the BookNLP
+    /// voices unchanged.
+    /// </summary>
+    internal IReadOnlyList<VoiceFixEntry> VoiceFixEntries { get; }
 }

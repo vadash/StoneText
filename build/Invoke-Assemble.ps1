@@ -11,7 +11,9 @@
     Otherwise .work/portable is wiped with one robocopy /MIR pass, the target is recreated, the
     worker runtime and models trees are hard-linked from the cache, the worker sources and the
     FFmpeg and Phonon trees are copied in, the worker manifest is copied to the bundle root, an
-    empty data folder is created, and the marker is written before Publish runs.
+    empty data folder is created, and the marker is written before Publish runs. On both paths a
+    present repo-root .env is copied to the bundle root, replacing any existing copy; an absent
+    .env skips silently and leaves the bundle-root target untouched.
 
     Assemble plus Publish share one twenty-minute wall-clock budget; the remaining seconds are
     handed to Publish as its child deadline.
@@ -134,6 +136,13 @@ if ($upToDate) {
             pins       = $stamps.pins
             generation = $stamps.generation
         })
+}
+
+# The provider env is local-only: a present repo-root file replaces the bundle-root copy in
+# place, while an absent one leaves any existing copy untouched.
+$providerEnv = Join-Path $repo '.env'
+if (Test-Path -LiteralPath $providerEnv -PathType Leaf) {
+    Copy-Item -LiteralPath $providerEnv -Destination (Join-Path $target '.env') -Force
 }
 
 $remaining = [int][Math]::Floor(($started.AddSeconds($script:BuildAssembleBudgetSeconds) - [DateTime]::UtcNow).TotalSeconds)

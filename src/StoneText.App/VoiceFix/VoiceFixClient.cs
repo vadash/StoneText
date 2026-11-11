@@ -5,8 +5,19 @@ using System.Text.Json;
 
 namespace StoneText.App.VoiceFix;
 
+/// <summary>
+/// The wire adapter an entry dispatches to. The env line's <c>type</c> is the only dispatch key;
+/// the model name and the URL never choose the contract.
+/// </summary>
+internal enum VoiceFixEntryType
+{
+    OpenAi,
+    Anthropic,
+}
+
 internal sealed record VoiceFixEntry(
     string Name,
+    VoiceFixEntryType Type,
     string Url,
     string Key,
     string Model,
