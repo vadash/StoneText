@@ -20,8 +20,8 @@ public sealed partial class BookWorkflow
     /// Runs the fix-up pass over the merged analysis and settles the stage when every block
     /// validated. The refusal order is the one the screen enables the action by: a locked book, a
     /// running analysis, a missing import or analysis, and a missing entry or client. The pass
-    /// reads the first loaded entry only and returns false without throwing on cancel and on any
-    /// entry failure, keeping the draft in both cases, so a later run resumes at the first
+    /// tries the loaded entries in env line order and returns false without throwing on cancel and
+    /// on any entry failure, keeping the draft in both cases, so a later run resumes at the first
     /// unvalidated block and an abort never relabels the voices as corrected.
     /// </summary>
     internal async Task<bool> RunVoiceFixAsync(
@@ -39,6 +39,7 @@ public sealed partial class BookWorkflow
         BookState.RunScope scope = _state.BeginVoiceFixRun();
         using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
         VoiceFixDraft? draft = null;
+        VoiceFixPass? pass = null;
         string entryName = _voiceFixEntries[0].Name;
         try
         {
@@ -59,9 +60,10 @@ public sealed partial class BookWorkflow
             draft = planned;
             PublishRunningStage(draft.Progress(VoiceFixPassPhase.Running, entryName));
 
-            var pass = new VoiceFixPass(_voiceFixEntries, client, prefix, roster, Log.Information);
+            pass = new VoiceFixPass(_voiceFixEntries, client, prefix, roster, Log.Information);
             draft = await pass.RunAsync(draft, StageProgress(progress), runCancellation.Token)
                 .ConfigureAwait(false);
+            entryName = pass.EntryName;
 
             // The apply and the provenance rewrite are the pass's only writes: the corrected rows
             // and the one result-file rewrite land together with the settled stage, so a reader

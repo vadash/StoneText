@@ -7,6 +7,7 @@ internal enum VoiceFixPassPhase
 {
     NotRun,
     Running,
+    Waiting,
     Corrected,
     Skipped,
     Failed,
@@ -14,8 +15,9 @@ internal enum VoiceFixPassPhase
 
 /// <summary>
 /// One progress report of a fix-up pass: the phase, the block being worked on, the block count,
-/// the running accepted-correction count, and the entry in use. The pane and rail text live with
-/// the facts so no reader composes them.
+/// the running accepted-correction count, the entry in use, and the countdown remaining when the
+/// ordered list waits to replay. The pane and rail text live with the facts so no reader composes
+/// them.
 /// </summary>
 internal sealed record VoiceFixProgress(
     VoiceFixPassPhase Phase,
@@ -23,13 +25,15 @@ internal sealed record VoiceFixProgress(
     int BlockCount,
     int Corrections,
     string? EntryName = null,
-    string? Error = null)
+    string? Error = null,
+    TimeSpan? RetryIn = null)
 {
-    /// <summary>The rail line: Not run, block progress, Corrected (n), Skipped, or the named error.</summary>
+    /// <summary>The rail line: Not run, block progress, the retry countdown, Corrected (n), Skipped, or the named error.</summary>
     public string RailText => Phase switch
     {
         VoiceFixPassPhase.NotRun => "Not run",
         VoiceFixPassPhase.Running => BlockCount == 0 ? "Running" : BlockText(),
+        VoiceFixPassPhase.Waiting => $"Retrying in {RetryText()}",
         VoiceFixPassPhase.Corrected => $"Corrected ({Corrections})",
         VoiceFixPassPhase.Skipped => "Skipped",
         VoiceFixPassPhase.Failed => Error ?? "Failed",
@@ -41,6 +45,7 @@ internal sealed record VoiceFixProgress(
     {
         VoiceFixPassPhase.NotRun => "",
         VoiceFixPassPhase.Running => $"{BlockText()} — {CorrectionsText()}{EntryText()}",
+        VoiceFixPassPhase.Waiting => $"{BlockText()} — {CorrectionsText()} — retrying in {RetryText()}",
         VoiceFixPassPhase.Corrected => $"Corrected ({Corrections}){EntryText()}",
         VoiceFixPassPhase.Skipped => "Skipped — keeping BookNLP voices",
         VoiceFixPassPhase.Failed => $"{BlockText()} — {CorrectionsText()}{EntryText()}",
@@ -55,6 +60,14 @@ internal sealed record VoiceFixProgress(
 
     private string EntryText() =>
         EntryName is null ? "" : $" — {EntryName}";
+
+    private string RetryText()
+    {
+        TimeSpan remaining = RetryIn ?? TimeSpan.Zero;
+        return remaining > TimeSpan.Zero
+            ? $"{(int)remaining.TotalMinutes}:{remaining.Seconds:00}"
+            : "0:00";
+    }
 }
 
 /// <summary>
@@ -121,7 +134,10 @@ internal sealed class VoiceFixDraft
         VoiceFixApplier.Apply(analysis, ValidatedBlocks);
 
     public VoiceFixProgress Progress(
-        VoiceFixPassPhase phase, string? entryName = null, string? error = null)
+        VoiceFixPassPhase phase,
+        string? entryName = null,
+        string? error = null,
+        TimeSpan? retryIn = null)
     {
         int resume = ResumeBlockIndex;
         int current = resume >= 0 ? resume + 1 : BlockCount;
@@ -130,6 +146,8 @@ internal sealed class VoiceFixDraft
             VoiceFixPassPhase.NotRun => new VoiceFixProgress(phase, 0, BlockCount, Corrections),
             VoiceFixPassPhase.Running => new VoiceFixProgress(
                 phase, current, BlockCount, Corrections, entryName),
+            VoiceFixPassPhase.Waiting => new VoiceFixProgress(
+                phase, current, BlockCount, Corrections, RetryIn: retryIn),
             VoiceFixPassPhase.Corrected => new VoiceFixProgress(
                 phase, BlockCount, BlockCount, Corrections, entryName),
             VoiceFixPassPhase.Skipped => new VoiceFixProgress(phase, 0, BlockCount, 0),

@@ -34,7 +34,9 @@ internal sealed record VoiceFixOutcome(
     int Attempts);
 
 /// <summary>
-/// The failure class a later failover pass routes on. The client never moves to another entry.
+/// The failure class the failover pass routes on. The client never moves to another entry itself;
+/// it reports the failing entry and its condition so the pass can decide whether to fail over,
+/// park, or abort.
 /// </summary>
 internal enum VoiceFixFailureKind
 {
@@ -47,9 +49,25 @@ internal enum VoiceFixFailureKind
     SpendLimit,
 }
 
-internal sealed class VoiceFixFailedException(string message, VoiceFixFailureKind kind) : Exception(message)
+internal sealed class VoiceFixFailedException(
+    string entryName,
+    string blockName,
+    string reason,
+    VoiceFixFailureKind kind,
+    TimeSpan? retryAfter = null)
+    : Exception($"Voice fix failed for entry '{entryName}' block '{blockName}': {reason} [{kind}].")
 {
+    public string EntryName { get; } = entryName;
+
+    public string BlockName { get; } = blockName;
+
+    /// <summary>The named condition behind the failure, without the entry and block prefix.</summary>
+    public string Reason { get; } = reason;
+
     public VoiceFixFailureKind Kind { get; } = kind;
+
+    /// <summary>The provider's park deadline on a rate-limit failure, otherwise null.</summary>
+    public TimeSpan? RetryAfter { get; } = retryAfter;
 }
 
 /// <summary>
@@ -276,7 +294,8 @@ internal sealed class VoiceFixClient
                                 entry,
                                 blockName,
                                 VoiceFixFailureKind.RateLimited,
-                                $"the retry deadline of {wait.TotalSeconds:0.###} s exceeds 120 s ({detail})");
+                                $"the retry deadline of {wait.TotalSeconds:0.###} s exceeds 120 s ({detail})",
+                                retryAfter: wait);
                         }
                         if (transientRetried || sends >= MaxHttpSends)
                         {
@@ -394,6 +413,7 @@ internal sealed class VoiceFixClient
         VoiceFixEntry entry,
         string blockName,
         VoiceFixFailureKind kind,
-        string reason) =>
-        new($"Voice fix failed for entry '{entry.Name}' block '{blockName}': {reason} [{kind}].", kind);
+        string reason,
+        TimeSpan? retryAfter = null) =>
+        new(entry.Name, blockName, reason, kind, retryAfter);
 }

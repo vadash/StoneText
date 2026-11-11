@@ -10,7 +10,7 @@ internal sealed record VoiceFixStage(VoiceFixProgress Progress, bool Settled)
 {
     public VoiceFixPassPhase Phase => Progress.Phase;
 
-    public bool IsRunning => Progress.Phase == VoiceFixPassPhase.Running;
+    public bool IsRunning => Progress.Phase is VoiceFixPassPhase.Running or VoiceFixPassPhase.Waiting;
 
     public string RailText => Progress.RailText;
 
