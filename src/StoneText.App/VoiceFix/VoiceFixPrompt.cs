@@ -8,12 +8,27 @@ namespace StoneText.App.VoiceFix;
 internal sealed record VoiceFixUserBlock(
     string ContextLine,
     string Text,
-    IReadOnlyList<VoiceFixPassage> Passages);
+    IReadOnlyList<VoiceFixPassage> Passages,
+    IReadOnlyList<VoiceFixPassage>? OverlapPassages = null)
+{
+    /// <summary>The previous block's trailing reading-context passages, indexed below zero.</summary>
+    public IReadOnlyList<VoiceFixPassage> Overlap => OverlapPassages ?? [];
+}
 
 internal sealed record VoiceFixPassage(
-    int Index, string? SpeakerId, bool IsNarrator, SourceSpan? Span = null)
+    int Index, string? SpeakerId, bool IsNarrator, SourceSpan? Span = null, string Text = "")
 {
     public string SpeakerLabel => IsNarrator ? "narrator" : SpeakerId is null ? "unknown" : SpeakerId;
+}
+
+/// <summary>
+/// One speakable unit of a chapter in source order: a dialogue span or the narration between
+/// dialogue spans. Unspeakable gaps and quote-only spans emit no unit, matching the synthesis
+/// planner's ordered segments.
+/// </summary>
+internal sealed record VoiceFixSegment(int Start, int End, string? SpeakerId, bool IsNarrator)
+{
+    public bool IsDialogue => !IsNarrator;
 }
 
 internal static class VoiceFixPrompt
@@ -34,9 +49,11 @@ internal static class VoiceFixPrompt
             text.Append(" = ");
             text.Append(row.DisplayName);
             text.Append(" (aliases: ");
-            text.Append(string.Join(", ", row.Aliases));
+            text.Append(row.Aliases.Count == 0 ? "" : string.Join(", ", row.Aliases));
             text.Append("; samples: ");
-            text.Append(string.Join(" | ", row.Samples.Take(3)));
+            text.Append(string.Join(
+                " | ",
+                row.Samples.Take(3).Select(sample => Flatten(sample))));
             text.Append(")\n");
         }
         text.Append("</roster>\n");
@@ -52,11 +69,13 @@ internal static class VoiceFixPrompt
     }
 
     public static VoiceFixUserBlock BuildUserBlock(
-        string bookTitle, Chapter chapter, AnalysisResult analysis)
+        string bookTitle, Chapter chapter, AnalysisResult analysis) =>
+        RenderUserBlock(bookTitle, chapter, BuildSegments(chapter, analysis));
+
+    public static string BuildContextLine(string bookTitle, Chapter chapter)
     {
         ArgumentNullException.ThrowIfNull(bookTitle);
         ArgumentNullException.ThrowIfNull(chapter);
-        ArgumentNullException.ThrowIfNull(analysis);
 
         var context = new StringBuilder();
         context.Append(bookTitle);
@@ -68,13 +87,22 @@ internal static class VoiceFixPrompt
             context.Append(' ');
             context.Append(chapter.Title.Trim());
         }
-        string contextLine = context.ToString();
+        return context.ToString();
+    }
 
-        var passages = new List<VoiceFixPassage>();
-        var lines = new StringBuilder(contextLine);
-        IReadOnlyList<DialoguePassage> sequence = analysis.DialoguePassages();
+    /// <summary>
+    /// The chapter's speakable segments in source order. The interleaving matches the synthesis
+    /// planner's ordered segments: dialogue spans in source order with speakable gaps between
+    /// them as narrator segments. Quote-only spans stay unconsumed so the surrounding narration
+    /// keeps its characters, and unspeakable gaps emit no segment at all.
+    /// </summary>
+    public static IReadOnlyList<VoiceFixSegment> BuildSegments(Chapter chapter, AnalysisResult analysis)
+    {
+        ArgumentNullException.ThrowIfNull(chapter);
+        ArgumentNullException.ThrowIfNull(analysis);
+
         var spans = new List<(SourceSpan Span, string? SpeakerId, bool IsSpeakableQuote)>();
-        foreach (DialoguePassage passage in sequence)
+        foreach (DialoguePassage passage in analysis.DialoguePassages())
         {
             if (passage.Span.SpineIndex != chapter.SpineIndex)
             {
@@ -85,55 +113,105 @@ internal static class VoiceFixPrompt
             spans.Add((passage.Span, passage.CharacterId, speakable));
         }
         spans.Sort(static (left, right) => left.Span.CharStart.CompareTo(right.Span.CharStart));
+
+        var segments = new List<VoiceFixSegment>();
         int cursor = 0;
-        // The interleaving matches the synthesis planner's ordered segments: dialogue spans in
-        // source order with speakable gaps between them as narrator passages. Quote-only spans
-        // stay unconsumed so the surrounding narration keeps its characters, and unspeakable
-        // gaps emit no passage at all, because no provider could voice them either.
         foreach ((SourceSpan span, string? speakerId, bool speakable) in spans)
         {
             int start = span.CharStart;
             int end = span.CharEnd;
-            if (start < 0 || end > chapter.Text.Length || start > end)
-            {
-                continue;
-            }
-            if (!speakable)
+            if (start < 0 || end > chapter.Text.Length || start > end || !speakable)
             {
                 continue;
             }
             if (start > cursor && SynthesisChunkPlanner.IsSpeakable(chapter.Text[cursor..start]))
             {
-                AddPassage(lines, passages, null, true, chapter.Text[cursor..start], null);
+                segments.Add(new VoiceFixSegment(cursor, start, null, true));
             }
-            AddPassage(lines, passages, speakerId, false, chapter.Text[start..end], span);
+            segments.Add(new VoiceFixSegment(start, end, speakerId, false));
             cursor = end;
         }
         if (cursor < chapter.Text.Length && SynthesisChunkPlanner.IsSpeakable(chapter.Text[cursor..]))
         {
-            AddPassage(lines, passages, null, true, chapter.Text[cursor..], null);
+            segments.Add(new VoiceFixSegment(cursor, chapter.Text.Length, null, true));
+        }
+        return segments;
+    }
+
+    /// <summary>
+    /// Renders one user block: the context line, the read-only overlap passages numbered below
+    /// zero, then the block's own passages numbered from zero. <paramref name="own"/> sizes the
+    /// block; overlap lines are context and are never counted against the block's character size.
+    /// </summary>
+    public static VoiceFixUserBlock RenderUserBlock(
+        string bookTitle,
+        Chapter chapter,
+        IReadOnlyList<VoiceFixSegment> own,
+        IReadOnlyList<VoiceFixSegment>? overlap = null)
+    {
+        ArgumentNullException.ThrowIfNull(bookTitle);
+        ArgumentNullException.ThrowIfNull(chapter);
+        ArgumentNullException.ThrowIfNull(own);
+
+        string contextLine = BuildContextLine(bookTitle, chapter);
+        var lines = new StringBuilder(contextLine);
+        var overlapPassages = new List<VoiceFixPassage>();
+        if (overlap is not null)
+        {
+            for (int index = 0; index < overlap.Count; index++)
+            {
+                VoiceFixSegment segment = overlap[index];
+                AddPassage(
+                    lines,
+                    overlapPassages,
+                    index - overlap.Count,
+                    segment.SpeakerId,
+                    segment.IsNarrator,
+                    Slice(chapter, segment),
+                    null);
+            }
         }
 
-        return new VoiceFixUserBlock(contextLine, lines.ToString(), passages);
+        var passages = new List<VoiceFixPassage>();
+        foreach (VoiceFixSegment segment in own)
+        {
+            SourceSpan? span = segment.IsNarrator
+                ? null
+                : new SourceSpan(chapter.SpineIndex, chapter.SourceHref, segment.Start, segment.End);
+            AddPassage(
+                lines,
+                passages,
+                passages.Count,
+                segment.SpeakerId,
+                segment.IsNarrator,
+                Slice(chapter, segment),
+                span);
+        }
+        return new VoiceFixUserBlock(contextLine, lines.ToString(), passages, overlapPassages);
     }
+
+    private static string Slice(Chapter chapter, VoiceFixSegment segment) =>
+        chapter.Text[segment.Start..segment.End];
 
     private static void AddPassage(
         StringBuilder lines,
         List<VoiceFixPassage> passages,
+        int index,
         string? speakerId,
         bool isNarrator,
         string slice,
         SourceSpan? span)
     {
-        var passage = new VoiceFixPassage(passages.Count, speakerId, isNarrator, span);
+        string text = Flatten(slice);
+        var passage = new VoiceFixPassage(index, speakerId, isNarrator, span, text);
         passages.Add(passage);
         lines.Append('\n');
         lines.Append('[');
-        lines.Append(passage.Index.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        lines.Append(index.ToString(System.Globalization.CultureInfo.InvariantCulture));
         lines.Append("] speaker=");
         lines.Append(passage.SpeakerLabel);
         lines.Append(' ');
-        lines.Append(Flatten(slice));
+        lines.Append(text);
     }
 
     private static string Flatten(string slice) =>
