@@ -119,6 +119,7 @@ public sealed class ShellScreenTests
         Assert.False(model.IsConversionActive);
         Assert.False(string.IsNullOrWhiteSpace(model.BookScreenStatus));
         Assert.False(string.IsNullOrWhiteSpace(model.ReviewScreenStatus));
+        Assert.False(string.IsNullOrWhiteSpace(model.VoiceFixScreenStatus));
         Assert.False(string.IsNullOrWhiteSpace(model.CastingScreenStatus));
         Assert.Equal("Not started", model.ConversionScreenStatus);
         Assert.False(model.HasBookLock);

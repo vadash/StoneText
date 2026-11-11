@@ -4,11 +4,12 @@ using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
 
-/// <summary>Which screen the one window shows: the five numbered steps, Settings, and Voice.</summary>
+/// <summary>Which screen the one window shows: the six numbered steps, Settings, and Voice.</summary>
 internal enum AppScreen
 {
     Book,
     Review,
+    FixUp,
     CarryOver,
     Casting,
     Conversion,
@@ -32,6 +33,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public bool IsBookActive => ActiveScreen == AppScreen.Book;
 
     public bool IsReviewActive => ActiveScreen == AppScreen.Review;
+
+    public bool IsVoiceFixActive => ActiveScreen == AppScreen.FixUp;
 
     public bool IsCarryOverActive => ActiveScreen == AppScreen.CarryOver;
 
@@ -60,6 +63,12 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public string ReviewScreenStatus =>
         ReviewRows.Count == 0 ? "No characters" : $"{ReviewRows.Count} characters";
 
+    /// <summary>
+    /// The Fix-up line under its rail name: Not run, block progress, Corrected (n), Skipped, or the
+    /// named error. It reads the book live, so the rail follows a pass while the pane is away.
+    /// </summary>
+    public string VoiceFixScreenStatus => _workflow.ReadSnapshot().VoiceFix.RailText;
+
     /// <summary>The Casting line under its rail name: the workflow's readiness gate as a word.</summary>
     public string CastingScreenStatus => Casting.IsReady ? "Ready" : "Not ready";
 
@@ -83,7 +92,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <summary>Whether a book is imported; the Book screen's empty state is its inverse.</summary>
     public bool HasBook => _workflow.ReadSnapshot().HasImport;
 
-    /// <summary>Whether the rail marks Book, Review, and Casting with the lock.</summary>
+    /// <summary>Whether the rail marks Book, Review, Fix-up, and Casting with the lock.</summary>
     public bool HasBookLock => _workflow.ReadSnapshot().IsBookLocked;
 
     /// <summary>The one reason line the rail shows while the lock holds.</summary>
@@ -141,6 +150,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     public ICommand ShowReviewCommand { get; }
 
+    /// <summary>Moves to the fix-up stop; a book with no loaded entry lands on Carry-over instead.</summary>
+    public ICommand ShowVoiceFixCommand { get; }
+
     /// <summary>Moves to Carry-over; enabled exactly while a carry-over source is attached.</summary>
     public ICommand ShowCarryOverCommand { get; }
 
@@ -179,10 +191,14 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <summary>
     /// Moves the rail and the content to one screen. Switching to Casting runs its open trigger,
     /// so the background warm-up starts where the user's own work begins; leaving Casting stops
-    /// the one player before the switch, so no preview plays under another screen.
+    /// the one player before the switch, so no preview plays under another screen. A fix-up stop
+    /// with no loaded entry is the offline default and passes straight through to Carry-over, so
+    /// the rail never stops on a screen that offers nothing to do.
     /// </summary>
     internal void ShowScreen(AppScreen screen)
     {
+        if (screen == AppScreen.FixUp && !HasVoiceFixEntries)
+            screen = AppScreen.CarryOver;
         if (ActiveScreen == screen)
             return;
         AppScreen previous = ActiveScreen;
@@ -194,6 +210,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         RaiseActiveScreen();
         if (screen == AppScreen.Casting)
             Casting.NotifyCastingOpened();
+        if (screen == AppScreen.FixUp)
+            PublishVoiceFixStage();
         if (screen == AppScreen.CarryOver)
             RefreshCarryOverScreen();
         SyncShellStatus();
@@ -217,6 +235,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     {
         Raise(nameof(BookScreenStatus));
         Raise(nameof(ReviewScreenStatus));
+        Raise(nameof(VoiceFixScreenStatus));
         Raise(nameof(CarryOverScreenStatus));
         Raise(nameof(CastingScreenStatus));
         Raise(nameof(ConversionScreenStatus));
@@ -231,6 +250,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     {
         Raise(nameof(IsBookActive));
         Raise(nameof(IsReviewActive));
+        Raise(nameof(IsVoiceFixActive));
         Raise(nameof(IsCarryOverActive));
         Raise(nameof(IsCastingActive));
         Raise(nameof(IsConversionActive));
@@ -258,6 +278,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     {
         AppScreen.Book => "Book",
         AppScreen.Review => "Review",
+        AppScreen.FixUp => "Fix-up",
         AppScreen.CarryOver => "Carry-over",
         AppScreen.Casting => "Casting",
         AppScreen.Conversion => "Conversion",

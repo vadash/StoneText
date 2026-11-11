@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using StoneText.App.Analysis;
 using StoneText.App.Speech;
+using StoneText.App.VoiceFix;
 using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
@@ -388,6 +389,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private void SyncFromSnapshotCore(CastSnapshot snapshot)
     {
         CastReadiness readiness = snapshot.Readiness;
+        // Skip is the explicit uncorrected answer: the snapshot's stage is the one place that
+        // decision lives, so the line follows it and nothing else relabels the voices.
+        VoiceFixText = _workflow.ReadSnapshot().VoiceFix.Phase == VoiceFixPassPhase.Skipped
+            ? "voices: uncorrected (fix-up skipped)"
+            : "";
         foreach (CastRoleRowViewModel row in RoleRows)
         {
             CastRoleState? state = snapshot.StateOf(row.Role);
