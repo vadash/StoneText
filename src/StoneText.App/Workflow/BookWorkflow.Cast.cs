@@ -68,6 +68,7 @@ public sealed partial class BookWorkflow
     public void AssignVoice(CastRole role, VoiceReference voice)
     {
         _state.RequireUnlocked("Assigning a voice");
+        _state.RequireVoiceFixSettled("Assigning a voice");
         _state.Update(facts =>
         {
             CastSnapshot snapshot = ReadCastCore(facts);

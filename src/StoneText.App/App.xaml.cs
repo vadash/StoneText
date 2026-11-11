@@ -12,6 +12,7 @@ using StoneText.App.Persistence;
 using StoneText.App.Phonon;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
+using StoneText.App.VoiceFix;
 using StoneText.App.Workflow;
 
 namespace StoneText.App;
@@ -126,6 +127,10 @@ public partial class App : Application
             CreateSampleDecoder = () => new BundledSampleDecoder(_bootstrap.Folder.ResolveFfmpeg()),
             ExcludedVoices = () => document.BannedReferences,
             RememberedVoices = () => document.RememberedVoices,
+            // The fix-up entries are the offline default when the env file is absent; the one
+            // client serves every block of every pass for the application lifetime.
+            VoiceFixEntries = _bootstrap.VoiceFixEntries,
+            VoiceFixClient = new VoiceFixClient(VoiceFixClient.CreateHttpClient()),
         });
         var window = new MainWindow(workflow, providers, document, _bootstrap.Topology, _bootstrap.Folder);
         window.Show();

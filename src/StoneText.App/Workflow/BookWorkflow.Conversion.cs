@@ -5,6 +5,7 @@ using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
+using StoneText.App.VoiceFix;
 using StoneText.App.Workspace;
 
 namespace StoneText.App.Workflow;
@@ -44,8 +45,8 @@ public sealed partial class BookWorkflow
     /// viewmodel's Start command, so the enabled button and the refused run cannot disagree. One
     /// snapshot supplies every book fact and the registry supplies the provider count. Problems are
     /// ordered as the user can clear them: the caller's own import or the book's freeze first, then
-    /// the missing import, the analysis, the cast's readiness, and finally the provider. The
-    /// readiness reason keeps its wording and its own problem order.
+    /// the missing import, the analysis, the unsettled fix-up, the cast's readiness, and finally the
+    /// provider. The readiness reason keeps its wording and its own problem order.
     /// </summary>
     internal ConversionStart StartGate(bool importing)
     {
@@ -61,6 +62,10 @@ public sealed partial class BookWorkflow
             problems.Add("An analysis is running; wait for it before starting a conversion.");
         else if (book.Analysis is null)
             problems.Add("Nothing to convert: analyze the included chapters first.");
+        // A mid-pass or aborted fix-up never lets the uncorrected rows reach the checkpoint: the
+        // stage settles on a full pass or on Skip, and only then may a conversion freeze the book.
+        if (!book.VoiceFix.Settled)
+            problems.Add("The voice fix-up is unsettled; run it or skip it before starting a conversion.");
         CastReadiness readiness = book.Cast.Readiness;
         if (!readiness.Complete)
         {
@@ -72,6 +77,23 @@ public sealed partial class BookWorkflow
             problems.Add("No speech provider is wired into the workflow for synthesis.");
         return new ConversionStart(problems.Count == 0, problems);
     }
+
+    /// <summary>
+    /// The checkpoint's voice-fix record: Skip freezes the explicit uncorrected answer with no
+    /// entry and no counts, while a settled idle or corrected stage freezes what the pass applied.
+    /// The start gate refuses every unsettled stage, so a running or failed one never reaches here.
+    /// </summary>
+    private static SnapshotVoiceFix SnapshotRecord(VoiceFixStage stage) => stage.Phase switch
+    {
+        VoiceFixPassPhase.Skipped => new SnapshotVoiceFix("skipped", "", 0, 0),
+        VoiceFixPassPhase.Corrected or VoiceFixPassPhase.NotRun => new SnapshotVoiceFix(
+            "applied",
+            stage.Progress.EntryName ?? "",
+            stage.Progress.BlockCount,
+            stage.Progress.Corrections),
+        _ => throw new InvalidOperationException(
+            $"A conversion cannot freeze the voice fix-up while it is {stage.Phase}."),
+    };
 
     /// <summary>
     /// Freezes the book, synthesizes the committed speech, exports the ready chapters' Opus
@@ -135,7 +157,8 @@ public sealed partial class BookWorkflow
                 cast.Round,
                 cast.Accents,
                 identity,
-                _requestedConcurrency, widths.Total, _requestedConcurrency > widths.Total, _outputPolicy);
+                _requestedConcurrency, widths.Total, _requestedConcurrency > widths.Total, _outputPolicy,
+                voiceFix: SnapshotRecord(book.VoiceFix));
             byte[] snapshotBytes = snapshot.Serialize();
             try
             {
