@@ -391,3 +391,23 @@ _Avoid_: Provider, API key row
 **Fix-up block**:
 A bounded slice of one chapter's numbered passages, the unit of one voice fix-up request.
 _Avoid_: Chunk, batch
+
+**Fixed correction**:
+A voice fix-up correction that moves a misattributed dialogue passage to its adjudicated speaker.
+_Avoid_: True positive, good fix
+
+**Regressed correction**:
+A voice fix-up correction that moves a correctly attributed dialogue passage to the wrong speaker.
+_Avoid_: False positive, bad fix
+
+**Fix-up net**:
+Fixed corrections minus regressed corrections per 100 BookNLP errors, with regressed capped at one third of fixed.
+_Avoid_: Net score, accuracy gain
+
+**Training chapter**:
+One hand-adjudicated chapter the voice fix-up prompt loop may iterate against, with its quote-by-quote speaker table committed beside its single-chapter EPUB.
+_Avoid_: Train set, tuning chapter
+
+**Control chapter**:
+One hand-adjudicated chapter held out of prompt iteration that proves a landed fix-up shape once, guarding against overfit to the training chapters.
+_Avoid_: Test set, validation chapter, holdout

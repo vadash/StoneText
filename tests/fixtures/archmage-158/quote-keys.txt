@@ -1,0 +1,83 @@
+0	flagging more than I present
+1	drink a potion
+2	recover naturally
+3	strength in whole
+4	revolt? Over this
+5	worth accounting for
+6	more formal reception
+7	cannot last long
+8	won’t be a problem
+9	I have to ask
+10	Those flames
+11	The Fires of Creation.
+12	Mother of Fire
+13	Stole.
+14	I spoke true
+15	how those flames work
+16	For all the debt between us
+17	kind of cruel
+18	burning the dimensional barrier
+19	W-well, of course not
+20	theoretically
+21	thought experiment
+22	Not even from my corpse
+23	other tricks like that
+24	clouds in the sky
+25	void invasion
+26	before my mind was
+27	how you thought otherwise
+28	contained it easily
+29	levels were public
+30	weak for their level
+31	my view was dismissive
+32	Well… yes.
+33	ask your level
+34	share your secrets either
+35	How substantial is the threat
+36	link scrying tables
+37	cannot defend ourselves
+38	combine your forces
+39	Cataclysm-rank voidbeasts
+40	speak with Solfirus
+41	Speaking of Embralyne
+42	very noble throughout
+43	my daughter, after all
+44	big deal that she acted
+45	conflicting thoughts
+46	prevent our people from roaming
+47	To avoid temptation
+48	profit immensely from a strong hand
+49	she blurted
+50	repeated firmly
+51	self-awareness would make you better
+52	take over the world
+53	no desire for either realm
+54	matter of the Selrath-Kyn
+55	That too is something
+56	see your frustration
+57	offer some insight
+58	There is?
+59	escape from death
+60	Just so we’re clear
+61	True immortality
+62	Faceless Legion
+63	ridiculous crowing
+64	Fell Apostate
+65	unknown brims with potential
+66	Remian, yes
+67	He need not have
+68	Surely they wouldn’t speak
+69	cannot do that with the Twilight Celebrant
+70	Worth consideration
+71	urgent matters
+72	Do you need help
+73	invite you and your guild
+74	Really?
+75	invited your party once before
+76	steal from me a second time
+77	Of course.
+78	I accept. Thank you
+79	place a spatial anchor
+80	…noted
+81	Please depart
+82	And best of luck
