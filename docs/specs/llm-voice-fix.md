@@ -188,11 +188,12 @@ Span geometry is untouched: each turn carries the anchor of its longest dialogue
 correction binds to that span alone through the existing validator and applier.
 
 Rationale: fewer passages mean fewer attribution decisions and fewer wrong ones. On the
-adjudicated fixture (real chapter 243, 15 real BookNLP errors) turns fixed the most errors of
-five probed shapes at the lowest token cost. Rejected alternatives measured on the same
-fixture: dense per-passage output (0 fixed — the echo commits instead of reconsidering),
-two-call external reasoning (no mean gain at 2.6x tokens), in-JSON Chain-of-Draft (cheaper but
-worse net), and dual-send agreement (drift repeats across replies, so intersection keeps it).
+adjudicated fixture (real chapter 243, 12 real BookNLP errors at current turn geometry) turns
+fixed the most errors of five probed shapes at the lowest token cost. Rejected alternatives
+measured on the same fixture: dense per-passage output (0 fixed — the echo commits instead of
+reconsidering), two-call external reasoning (no mean gain at 2.6x tokens), in-JSON Chain-of-Draft
+(cheaper but worse net), and dual-send agreement (replies vary entry to entry, so intersection
+keeps the drift).
 
 ### Full text, always
 
@@ -634,11 +635,10 @@ These land with the code, not at runtime.
   3-segment overlap improves recall without adding false positives. The smoke run uses one live
   chapter with a known split cluster; pass means every emitted correction names a non-negative
   index and block boundaries land on narrator cuts. A miss retunes the overlap constant, nothing
-  else.
 - **Real-book fixture.** `tests/fixtures/real-book-243/` holds a single-chapter EPUB from a
   private book, its quote-by-quote hand adjudication, and the run doc. The manual probe test
   (`Tier=Slow`, skips unless `STONETEXT_RUN_REAL_BOOK_243=1`) scores BookNLP and the fix-up
-  against it: 55 scored spans, 15 real errors. Measured error budget per 100 BookNLP errors —
-  turn-level pass fixes ~27 and regresses ~22 (stable drift, not stochastic, so re-runs and
-  agreement do not filter it). The fixture is the prompt-iteration loop: a shape lands only on
-  fixed/regressions/net measured here.
+  against it: 43 scored segments, 12 real errors at current turn geometry. Training chapters
+  `real-book-243` and `archmage-158` iterate prompts; `skypride-051` is the held-out control
+  and proves a landed shape once. Success is fixed-minus-regressed per 100 errors with
+  regressed capped at one third of fixed ([ADR-0070](docs/adr/0070-voice-fix-up-success-is-net-with-a-regression-cap.md)).
