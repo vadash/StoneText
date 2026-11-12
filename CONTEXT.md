@@ -380,34 +380,26 @@ _Avoid_: Imported voice, inherited voice, series voice
 The dialogue-passage counts of one carried character added across the two books. It orders the Carry-over screen, so the voices whose loss would cost the most audio are reviewed first; it never ranks a role in automatic casting.
 _Avoid_: Score, confidence, weight
 
-**Voice fix-up**:
-The optional LLM pass that re-attributes misattributed dialogue speakers after the manual merge and before casting, judging a book's dialogue against its character roster while the offline analysis itself stays unchanged. It runs as its own stage between Review and Carry-over, and a book it skips carries an explicit uncorrected mark.
-_Avoid_: Voice correction, LLM merge, re-attribution
+**Attribution source**:
+Either analysis Review can take: offline BookNLP or online analysis. Both emit characters with dialogue spans.
+_Avoid_: Engine, provider
+
+**Online analysis**:
+The LLM attribution source, reading raw chapter text through extract, auto-merge, and assign inside one module. The Book screen offers it beside BookNLP under one Analyze action; its expander holds a QA toggle defaulting on and a streaming toggle defaulting off. Its LLM-facing prompts, block sizes, and overlap copy the proven edgetts surface one to one.
+_Avoid_: Voice fix-up, LLM merge, re-attribution
+
+**Attribution adapter**:
+The online-analysis part that tracks source offsets per sentence line and maps the LLM sentence-index codes to dialogue spans after the stages finish. The model never sees offsets.
+_Avoid_: Converter, mapper
 
 **LLM entry**:
-One configured remote service the voice fix-up may call, held as one line in the hand-edited env file: name, type, full URL, key, model, input and output token limits, and optional per-entry sampling keys. Entries are tried in order.
+One configured remote service online analysis may call, held as one line in the hand-edited env file: name, type, full URL, key, model, input and output token limits, and optional per-entry sampling keys. Entries are tried in order.
 _Avoid_: Provider, API key row
 
-**Fix-up block**:
-A bounded slice of one chapter's numbered passages, the unit of one voice fix-up request.
-_Avoid_: Chunk, batch
-
-**Fixed correction**:
-A voice fix-up correction that moves a misattributed dialogue passage to its adjudicated speaker.
-_Avoid_: True positive, good fix
-
-**Regressed correction**:
-A voice fix-up correction that moves a correctly attributed dialogue passage to the wrong speaker.
-_Avoid_: False positive, bad fix
-
-**Fix-up net**:
-Fixed corrections minus regressed corrections per 100 BookNLP errors, with regressed capped at one third of fixed.
-_Avoid_: Net score, accuracy gain
-
 **Training chapter**:
-One hand-adjudicated chapter the voice fix-up prompt loop may iterate against, with its quote-by-quote speaker table committed beside its single-chapter EPUB.
+One hand-adjudicated chapter the attribution prompt loop may iterate against, with its quote-by-quote speaker table committed beside its single-chapter EPUB.
 _Avoid_: Train set, tuning chapter
 
 **Control chapter**:
-One hand-adjudicated chapter held out of prompt iteration that proves a landed fix-up shape once, guarding against overfit to the training chapters.
+One hand-adjudicated chapter held out of prompt iteration that proves a landed attribution shape once, guarding against overfit to the training chapters.
 _Avoid_: Test set, validation chapter, holdout
