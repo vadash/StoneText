@@ -178,6 +178,22 @@ code -> roster character id digits only
   synthesis planning already derives (`src/StoneText.App/Conversion/SynthesisChunk.cs:137`),
   restricted to the block's segments.
 
+### Turn-level passages
+
+Adjacent segments fuse into one passage while exactly one speaker is claimed: a dialogue span
+absorbs neighboring narrator gaps carrying its speech tag, pronoun tag, or action beat (roster
+name or alias beside a speech/action verb, or a bare pronoun tag naming the same speaker). The
+turn cuts at the first competing claim — a turn change, another roster name, or pure scenery.
+Span geometry is untouched: each turn carries the anchor of its longest dialogue span, and a
+correction binds to that span alone through the existing validator and applier.
+
+Rationale: fewer passages mean fewer attribution decisions and fewer wrong ones. On the
+adjudicated fixture (real chapter 243, 15 real BookNLP errors) turns fixed the most errors of
+five probed shapes at the lowest token cost. Rejected alternatives measured on the same
+fixture: dense per-passage output (0 fixed — the echo commits instead of reconsidering),
+two-call external reasoning (no mean gain at 2.6x tokens), in-JSON Chain-of-Draft (cheaper but
+worse net), and dual-send agreement (drift repeats across replies, so intersection keeps it).
+
 ### Full text, always
 
 Every dialogue passage and every narrator gap goes into the block, in order, including
@@ -263,16 +279,6 @@ saving is not worth a reply that never parses.
 - Overlap exists because the cut was chosen against the previous block's size, not the next
   exchange's needs; the lines at the seam often include the tag that attributes the next block's
   opening quotes.
-
-### Passage-count diagnostic
-
-- A block over ~25 passages logs a warning and is not split for that reason alone. Dialogue-dense
-  chapters exceed the passage ceiling without offering a legal cut.
-- The evidence for warning instead of splitting: a 39-segment block missed three of four
-  same-speaker continuations, 46-54 segment blocks flooded false positives (fp 26-40 at
-  `temperature: 0.0`), and mechanically halved blocks scored 0/6 because each half lost its
-  `cried he:` anchor.
-- The warning is a diagnostic, never an error and never a retry trigger.
 
 ## Wire shape and request ladder
 
@@ -485,11 +491,6 @@ Every condition maps to exactly one action; no entry repeats a rung except throu
 and field-name rows above. Attempt counters and parked deadlines are scoped to one pass and cleared
 only by the replay.
 
-Before any call, the client estimates the request at (block characters + system prefix characters)
-/ 4 plus a 3000-token overhead for prefix, roster, and reply shape. An entry whose
-`max_input_tokens` is below that estimate is skipped without an HTTP call and the next entry is
-tried. Token limits come only from configuration; the client never probes a model's ceiling.
-
 ## Persistence and corrections
 
 Corrections only re-attribute existing dialogue passages among roster character ids. They never
@@ -634,3 +635,10 @@ These land with the code, not at runtime.
   chapter with a known split cluster; pass means every emitted correction names a non-negative
   index and block boundaries land on narrator cuts. A miss retunes the overlap constant, nothing
   else.
+- **Real-book fixture.** `tests/fixtures/real-book-243/` holds a single-chapter EPUB from a
+  private book, its quote-by-quote hand adjudication, and the run doc. The manual probe test
+  (`Tier=Slow`, skips unless `STONETEXT_RUN_REAL_BOOK_243=1`) scores BookNLP and the fix-up
+  against it: 55 scored spans, 15 real errors. Measured error budget per 100 BookNLP errors —
+  turn-level pass fixes ~27 and regresses ~22 (stable drift, not stochastic, so re-runs and
+  agreement do not filter it). The fixture is the prompt-iteration loop: a shape lands only on
+  fixed/regressions/net measured here.
