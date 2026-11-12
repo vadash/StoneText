@@ -155,7 +155,7 @@ public sealed class VoiceFixPlannerTests
     }
 
     [Fact]
-    public void A_paragraph_break_inside_a_bare_speech_tag_is_never_chosen()
+    public void A_paragraph_break_inside_a_trailing_sentence_fragment_is_never_chosen()
     {
         var text = new StringBuilder();
         var breaks = new List<int>();
@@ -177,6 +177,12 @@ public sealed class VoiceFixPlannerTests
                 legalBreak = gapStart + 30;
                 breaks.Add(legalBreak);
             }
+            else if (quotes == 8)
+            {
+                int tagStart = text.Length;
+                text.Append(" she breathed, ");
+                breaks.Add(tagStart + 4);
+            }
             else
             {
                 int tagStart = text.Length;
@@ -184,7 +190,6 @@ public sealed class VoiceFixPlannerTests
                 breaks.Add(tagStart + 4);
             }
         }
-
         string body = text.ToString();
         Chapter chapter = new(0, "h0", body, "One", breaks);
         AnalysisResult analysis = Analysis(spans.ToArray());
@@ -261,34 +266,6 @@ public sealed class VoiceFixPlannerTests
         Assert.Empty(validation.Corrections);
         Assert.False(validation.IsDegenerate);
         Assert.Contains(log, line => line.Contains("negative index", StringComparison.Ordinal));
-    }
-
-    [Fact]
-    public void A_block_over_the_passage_diagnostic_warns_and_is_not_split()
-    {
-        var text = new StringBuilder();
-        var spans = new List<(int Spine, string Id, int Start, int End)>();
-        for (int index = 0; index < 30; index++)
-        {
-            int start = text.Length;
-            text.Append('"').Append('q').Append(index).Append(new string('q', 92)).Append('"');
-            spans.Add((0, "a", start, text.Length));
-        }
-
-        string body = text.ToString();
-        Chapter chapter = new(0, "h0", body, "One");
-        AnalysisResult analysis = Analysis(spans.ToArray());
-        var warnings = new List<string>();
-
-        IReadOnlyList<VoiceFixPlannedBlock> blocks = VoiceFixPlanner.Plan(
-            "Book", [chapter], analysis, warnings.Add);
-
-        VoiceFixPlannedBlock block = Assert.Single(blocks);
-        Assert.Equal(30, block.UserBlock.Passages.Count);
-        Assert.Contains(
-            warnings,
-            warning => warning.Contains("30 passages", StringComparison.Ordinal)
-                && warning.Contains("not split", StringComparison.Ordinal));
     }
 
     [Fact]

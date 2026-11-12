@@ -9,7 +9,7 @@ namespace StoneText.App.Tests.VoiceFix;
 /// <summary>
 /// The fix-up pass at its failover seam: ordered entries, whole-block replay, short rate-limit
 /// waits versus long parks, the immediate spend abort, deterministic abort lists that never sleep,
-/// the cancellable countdown before an exhausted list replays, and the pre-call input-limit skip.
+/// and the cancellable countdown before an exhausted list replays.
 /// The HTTP client is the scripted one, so each entry's reply is the test's, not a provider's.
 /// </summary>
 public sealed class VoiceFixFailoverTests
@@ -183,28 +183,6 @@ public sealed class VoiceFixFailoverTests
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
         Assert.False(draft.IsComplete);
-    }
-
-    [Fact]
-    public async Task An_undersized_entry_is_skipped_before_any_http_call()
-    {
-        using var harness = new Harness(
-            ScriptedReply.Ok(VoiceFixTestData.OpenAiReply("[]")));
-        (string prefix, VoiceFixUserBlock block, IReadOnlySet<string> roster) = VoiceFixTestData.Plan();
-        VoiceFixDraft draft = Draft(block);
-        int estimate = VoiceFixPass.EstimatePromptTokens(block, prefix);
-        var log = new List<string>();
-
-        VoiceFixEntry undersized = Primary() with { MaxInputTokens = estimate - 1 };
-        VoiceFixPass pass = harness.Pass([undersized, Backup()], prefix, roster, log.Add);
-        await pass.RunAsync(draft, null, CancellationToken.None);
-
-        Assert.True(estimate > 3000);
-        Assert.True(draft.IsComplete);
-        Assert.Equal("backup", pass.EntryName);
-        RecordedRequest request = Assert.Single(harness.Requests);
-        Assert.Equal("Bearer backup-key", request.Authorization);
-        Assert.Contains(log, line => line.Contains("skipping entry 'primary'", StringComparison.Ordinal));
     }
 
     [Fact]

@@ -42,21 +42,14 @@ internal static class VoiceFixPlanner
     /// <summary>How many trailing segments of the previous block ride along as read-only context.</summary>
     internal const int OverlapSegments = 3;
 
-    /// <summary>A block above this many own passages warns and is not split for that reason alone.</summary>
-    internal const int PassageWarningThreshold = 25;
-
     private const int SubstantialNarratorCharacters = 150;
 
-    private const int SpeechTagCharacters = 80;
-
-    private static readonly string[] SpeechTagWords =
-    [
-        "added", "admitted", "agreed", "announced", "answered", "asked", "began", "called",
-        "continued", "cried", "declared", "exclaimed", "explained", "insisted", "interrupted",
-        "laughed", "murmured", "muttered", "observed", "pleaded", "protested", "repeated",
-        "replied", "responded", "retorted", "said", "sneered", "shouted", "urged", "whispered",
-    ];
-
+    /// <summary>
+    /// The offset where a narrator passage's trailing sentence fragment begins, or null when the
+    /// passage ends on a sentence end. A paragraph cut inside that fragment would separate a speech
+    /// tag from the quote it attributes, so the fallback skips it; a cut at or before the fragment
+    /// start stays legal because the whole fragment travels with its quote into the next block.
+    /// </summary>
     public static IReadOnlyList<VoiceFixPlannedBlock> Plan(
         string bookTitle,
         IReadOnlyList<Chapter> includedChapters,
@@ -104,12 +97,6 @@ internal static class VoiceFixPlanner
                     overlap);
                 blocks.Add(block);
 
-                if (own.Count > PassageWarningThreshold)
-                {
-                    log?.Invoke(
-                        $"voice-fix block '{block.Name}': {own.Count} passages exceeds the "
-                        + $"{PassageWarningThreshold}-passage diagnostic; the block is not split.");
-                }
                 if (path == CutPath.SegmentBoundary)
                 {
                     log?.Invoke(
@@ -174,14 +161,14 @@ internal static class VoiceFixPlanner
 
             if (segment.IsNarrator)
             {
-                int? tagStart = SpeechTagStart(chapter, segment);
+                int? fragmentStart = TrailingFragmentStart(chapter, segment);
                 foreach (int offset in breaks)
                 {
                     if (offset < segment.Start || offset > segment.End)
                     {
                         continue;
                     }
-                    if (tagStart is int blocked && offset > blocked)
+                    if (fragmentStart is int blocked && offset > blocked)
                     {
                         continue;
                     }
@@ -259,59 +246,29 @@ internal static class VoiceFixPlanner
         return count;
     }
 
-    /// <summary>
-    /// The offset where a narrator passage's trailing speech tag begins, or null when it has none.
-    /// A paragraph cut after that offset would separate the tag from the quote it attributes, so
-    /// the fallback skips it. A cut at or before the tag start stays legal because the whole tag
-    /// travels with its quote into the next block.
-    /// </summary>
-    private static int? SpeechTagStart(Chapter chapter, VoiceFixSegment segment)
+    private static int? TrailingFragmentStart(Chapter chapter, VoiceFixSegment segment)
     {
         if (!segment.IsNarrator)
         {
             return null;
         }
         string text = chapter.Text[segment.Start..segment.End];
-        int tailStart = 0;
+        int fragmentStart = 0;
         for (int index = text.Length - 1; index >= 0; index--)
         {
             if (text[index] is '.' or '!' or '?' or '…')
             {
-                tailStart = index + 1;
+                fragmentStart = index + 1;
                 break;
             }
         }
-        string tail = text[tailStart..];
-        int leading = tail.Length - tail.TrimStart().Length;
-        tail = tail.Trim();
-        if (tail.Length == 0
-            || tail.Length > SpeechTagCharacters
-            || !LooksLikeSpeechTag(tail))
+        string fragment = text[fragmentStart..].Trim();
+        if (fragment.Length == 0)
         {
             return null;
         }
-        return segment.Start + tailStart + leading;
-    }
-
-    private static bool LooksLikeSpeechTag(string text)
-    {
-        if (text[^1] is ':' or ',')
-        {
-            return true;
-        }
-        if (text[^1] is '.' or '!' or '?' or '…')
-        {
-            return false;
-        }
-        foreach (string word in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
-        {
-            string trimmed = word.Trim(',', ':', ';', '"', '\'', '“', '”', '‘', '’');
-            if (SpeechTagWords.Contains(trimmed, StringComparer.OrdinalIgnoreCase))
-            {
-                return true;
-            }
-        }
-        return false;
+        int leading = text[fragmentStart..].Length - text[fragmentStart..].TrimStart().Length;
+        return segment.Start + fragmentStart + leading;
     }
 
     private static List<VoiceFixSegment> Clip(

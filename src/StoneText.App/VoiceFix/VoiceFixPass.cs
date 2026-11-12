@@ -19,8 +19,6 @@ internal sealed class VoiceFixPass
     /// <summary>The per-entry retryable-attempt budget of one pass; the replay clears it.</summary>
     internal const int TransientBudget = 2;
 
-    private const int CharactersPerToken = 4;
-    private const int PromptTokenOverhead = 3000;
     private static readonly TimeSpan CountdownTick = TimeSpan.FromSeconds(1);
 
     private readonly IReadOnlyList<VoiceFixEntry> _entries;
@@ -73,18 +71,6 @@ internal sealed class VoiceFixPass
     internal string EntryName { get; private set; }
 
     /// <summary>
-    /// The request-size estimate the pre-call limit check uses: the transmitted characters over
-    /// four, plus one fixed overhead for the prefix, roster, and reply shape. Token limits come
-    /// only from configuration; the client never probes a model's ceiling.
-    /// </summary>
-    internal static int EstimatePromptTokens(VoiceFixUserBlock block, string systemPrefix)
-    {
-        ArgumentNullException.ThrowIfNull(block);
-        ArgumentNullException.ThrowIfNull(systemPrefix);
-        return (block.Text.Length + systemPrefix.Length) / CharactersPerToken + PromptTokenOverhead;
-    }
-
-    /// <summary>
     /// Runs the draft's remaining blocks in order and returns the same draft, now carrying every
     /// validated block. Progress reports bracket each block and each failover attempt, so the pane
     /// can name the entry being tried, the block being worked on, and the corrections accepted so
@@ -126,19 +112,10 @@ internal sealed class VoiceFixPass
     {
         bool retryableExhausted = false;
         bool parked = false;
-        int estimate = EstimatePromptTokens(block.UserBlock, _systemPrefix);
-
         for (int index = 0; index < _entries.Count; index++)
         {
-            cancellation.ThrowIfCancellationRequested();
+             cancellation.ThrowIfCancellationRequested();
             VoiceFixEntry entry = _entries[index];
-
-            if (entry.MaxInputTokens < estimate)
-            {
-                _lastConditions[index] = $"skip: max_input_tokens {entry.MaxInputTokens} is below the estimated {estimate} tokens";
-                _log($"voice-fix block '{block.Name}': skipping entry '{entry.Name}' — {_lastConditions[index]}");
-                continue;
-            }
 
             if (_retryableFailures[index] >= TransientBudget)
             {
