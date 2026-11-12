@@ -22,11 +22,18 @@ internal sealed record VoiceFixPassage(
 }
 
 /// <summary>
-/// One speakable unit of a chapter in source order: a dialogue span or the narration between
-/// dialogue spans. Unspeakable gaps and quote-only spans emit no unit, matching the synthesis
-/// planner's ordered segments.
+/// One speakable unit of a chapter in source order: a dialogue turn or the narration between
+/// turns. A turn fuses a dialogue span with the adjacent narration that claims its speaker
+/// (a speech tag, a pronoun tag, or an action beat naming the same speaker); it cuts at the
+/// first competing claim or turn change. Unspeakable gaps and quote-only spans emit no unit,
+/// matching the synthesis planner's ordered segments.
 /// </summary>
-internal sealed record VoiceFixSegment(int Start, int End, string? SpeakerId, bool IsNarrator)
+internal sealed record VoiceFixSegment(
+    int Start,
+    int End,
+    string? SpeakerId,
+    bool IsNarrator,
+    SourceSpan? Anchor = null)
 {
     public bool IsDialogue => !IsNarrator;
 }
@@ -130,12 +137,12 @@ internal static class VoiceFixPrompt
         }
         return context.ToString();
     }
-
     /// <summary>
-    /// The chapter's speakable segments in source order. The interleaving matches the synthesis
-    /// planner's ordered segments: dialogue spans in source order with speakable gaps between
-    /// them as narrator segments. Quote-only spans stay unconsumed so the surrounding narration
-    /// keeps its characters, and unspeakable gaps emit no segment at all.
+    /// The chapter's speakable turns in source order. Dialogue spans in source order fuse with
+    /// the adjacent narration that claims the same speaker, so one speech turn is one passage;
+    /// pure scenery and turn changes stay narrator gaps. Quote-only spans stay unconsumed so the
+    /// surrounding narration keeps its characters, and unspeakable gaps emit no segment at all.
+    /// Corrections bind to the turn's anchor: its longest dialogue span.
     /// </summary>
     public static IReadOnlyList<VoiceFixSegment> BuildSegments(Chapter chapter, AnalysisResult analysis)
     {
@@ -176,7 +183,7 @@ internal static class VoiceFixPrompt
         {
             segments.Add(new VoiceFixSegment(cursor, chapter.Text.Length, null, true));
         }
-        return segments;
+        return FuseTurns(chapter, analysis, segments);
     }
 
     /// <summary>
@@ -218,7 +225,8 @@ internal static class VoiceFixPrompt
         {
             SourceSpan? span = segment.IsNarrator
                 ? null
-                : new SourceSpan(chapter.SpineIndex, chapter.SourceHref, segment.Start, segment.End);
+                : segment.Anchor
+                    ?? new SourceSpan(chapter.SpineIndex, chapter.SourceHref, segment.Start, segment.End);
             AddPassage(
                 lines,
                 passages,
@@ -257,4 +265,190 @@ internal static class VoiceFixPrompt
 
     private static string Flatten(string slice) =>
         string.Join(' ', slice.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+    /// <summary>
+    /// Groups the ordered segments into single-speaker turns. A turn extends over an adjacent
+    /// narrator gap while the gap claims exactly the speaker of the run: a name from the roster
+    /// (display name or alias) beside a speech or action verb, or a bare pronoun tag. It cuts at
+    /// the first competing roster name, at a second pronoun run, or at scenery with no claim.
+    /// The turn's anchor is its longest dialogue span, so corrections bind to one source span.
+    private static List<VoiceFixSegment> FuseTurns(
+        Chapter chapter,
+        AnalysisResult analysis,
+        List<VoiceFixSegment> segments)
+    {
+        var byId = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach (CharacterReview row in analysis.Characters)
+        {
+            var surfaces = new List<string>();
+            if (!string.IsNullOrWhiteSpace(row.DisplayName))
+            {
+                surfaces.Add(row.DisplayName);
+            }
+            foreach (string alias in row.Aliases)
+            {
+                if (!string.IsNullOrWhiteSpace(alias))
+                {
+                    surfaces.Add(alias);
+                }
+            }
+            byId[row.CharacterId] = surfaces;
+        }
+        var allNames = byId.Values.SelectMany(surfaces => surfaces).ToList();
+
+        var turns = new List<VoiceFixSegment>();
+        VoiceFixSegment? pending = null;
+        int index = 0;
+        while (index < segments.Count)
+        {
+            VoiceFixSegment segment = segments[index];
+            if (segment.IsNarrator)
+            {
+                // A gap after a turn extends it when it claims the turn's speaker; otherwise
+                // it waits as a lead-in for the next dialogue span.
+                if (turns.Count > 0 && turns[^1].IsDialogue
+                    && ClaimsOnly(
+                        chapter.Text[segment.Start..segment.End],
+                        turns[^1].SpeakerId, byId, allNames))
+                {
+                    VoiceFixSegment previous = turns[^1];
+                    SourceSpan keep = previous.Anchor
+                        ?? new SourceSpan(chapter.SpineIndex, chapter.SourceHref, previous.Start, previous.End);
+                    turns[^1] = new VoiceFixSegment(
+                        previous.Start, segment.End, previous.SpeakerId, false, keep);
+                    pending = null;
+                }
+                else
+                {
+                    pending = segment;
+                }
+                index++;
+                continue;
+            }
+            int start = segment.Start;
+            int end = segment.End;
+            string? speaker = segment.SpeakerId;
+            SourceSpan anchor = new(chapter.SpineIndex, chapter.SourceHref, segment.Start, segment.End);
+            if (pending is not null
+                && ClaimsOnly(chapter.Text[pending.Start..pending.End], speaker, byId, allNames))
+            {
+                start = pending.Start;
+            }
+            else if (pending is not null)
+            {
+                turns.Add(pending);
+            }
+            pending = null;
+            // Absorb trailing narration that claims only this run's speaker, then keep fusing
+            // across same-speaker dialogue spans while the gap between claims only this run.
+            int next = index + 1;
+            while (next < segments.Count && segments[next].IsNarrator
+                && ClaimsOnly(chapter.Text[segments[next].Start..segments[next].End], speaker, byId, allNames))
+            {
+                end = segments[next].End;
+                next++;
+            }
+            while (next < segments.Count && !segments[next].IsNarrator
+                && string.Equals(segments[next].SpeakerId, speaker, StringComparison.Ordinal)
+                && ClaimsOnly(chapter.Text[end..segments[next].Start], speaker, byId, allNames))
+            {
+                end = segments[next].End;
+                if (segments[next].End - segments[next].Start > anchor.CharEnd - anchor.CharStart)
+                {
+                    anchor = new(chapter.SpineIndex, chapter.SourceHref, segments[next].Start, segments[next].End);
+                }
+                next++;
+                while (next < segments.Count && segments[next].IsNarrator
+                    && ClaimsOnly(chapter.Text[segments[next].Start..segments[next].End], speaker, byId, allNames))
+                {
+                    end = segments[next].End;
+                    next++;
+                }
+            }
+            turns.Add(new VoiceFixSegment(start, end, speaker, false, anchor));
+            index = next > index ? next : index + 1;
+        }
+        if (pending is not null)
+        {
+            turns.Add(pending);
+        }
+        return turns;
+    }
+
+    private static readonly string[] SpeechVerbs =
+    [
+        "said", "says", "asked", "replied", "answered", "muttered", "whispered", "shouted",
+        "called", "exclaimed", "added", "continued", "noted", "explained", "inquired",
+        "complained", "suggested", "guessed", "countered", "ordered", "demanded", "greeted",
+        "responded", "observed", "insisted", "announced", "repeated",
+    ];
+
+    private static readonly string[] ActionVerbs =
+    [
+        "smiled", "frowned", "looked", "glanced", "stared", "blinked", "nodded", "laughed",
+        "chuckled", "sighed", "blushed", "shrugged", "winked", "coughed", "gestured", "studied",
+    ];
+
+    private static readonly string[] Pronouns = ["he", "she", "they", "him", "her", "them"];
+
+    /// <summary>
+    /// Whether the narration claims only the given speaker: it names no other roster surface,
+    /// and either names the speaker beside a speech/action verb or carries a bare pronoun tag.
+    private static bool ClaimsOnly(
+        string narration,
+        string? speaker,
+        Dictionary<string, List<string>> byId,
+        List<string> allNames)
+    {
+        if (string.IsNullOrWhiteSpace(narration))
+        {
+            return true;
+        }
+        string unquoted = System.Text.RegularExpressions.Regex.Replace(narration, "\"[^\"]*\"", " ");
+        string[] words = unquoted.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        List<string> mine = speaker is not null && byId.TryGetValue(speaker, out List<string>? surfaces)
+            ? surfaces
+            : [];
+        bool namesSpeaker = false;
+        foreach (string word in words)
+        {
+            string bare = word.Trim(',', ':', ';', '"', '\'', '“', '”', '‘', '’', '.', '!', '?');
+            foreach (string name in allNames)
+            {
+                if (string.Equals(bare, name, StringComparison.OrdinalIgnoreCase))
+                {
+                    if (mine.Any(surface => string.Equals(bare, surface, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        namesSpeaker = true;
+                    }
+                    else
+                    {
+                        return false;
+                    }
+                }
+            }
+        }
+        foreach (string word in words)
+        {
+            string bare = word.Trim(',', ':', ';', '"', '\'', '“', '”', '‘', '’', '.', '!', '?').ToLowerInvariant();
+            if (Array.IndexOf(Pronouns, bare) >= 0)
+            {
+                return HasVerb(words);
+            }
+        }
+        return namesSpeaker && HasVerb(words);
+    }
+
+    private static bool HasVerb(string[] words)
+    {
+        foreach (string word in words)
+        {
+            string bare = word.Trim(',', ':', ';', '"', '\'', '“', '”', '‘', '’', '.', '!', '?');
+            if (Array.IndexOf(SpeechVerbs, bare.ToLowerInvariant()) >= 0
+                || Array.IndexOf(ActionVerbs, bare.ToLowerInvariant()) >= 0)
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 }

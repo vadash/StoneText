@@ -67,7 +67,7 @@ public sealed class VoiceFixAnthropicWireTests
     public async Task Response_joins_text_blocks_and_maps_stop_reason_and_usage()
     {
         string reply = """
-            {"content":[{"type":"thinking","thinking":"hidden"},{"type":"text","text":"[{\"i\": 1,"},{"type":"text","text":" \"code\": \"12\"}]"}],"stop_reason":"end_turn","usage":{"input_tokens":90,"output_tokens":5,"cache_read_input_tokens":17}}
+            {"content":[{"type":"thinking","thinking":"hidden"},{"type":"text","text":"[{\"i\": 1,"},{"type":"text","text":" \"code\": \"3\"}]"}],"stop_reason":"end_turn","usage":{"input_tokens":90,"output_tokens":5,"cache_read_input_tokens":17}}
             """;
         using var harness = new VoiceFixClientHarness(ScriptedReply.Ok(reply));
         (string prefix, VoiceFixUserBlock block, IReadOnlySet<string> roster) = VoiceFixTestData.Plan();
@@ -77,7 +77,7 @@ public sealed class VoiceFixAnthropicWireTests
             VoiceFixTestData.AnthropicEntry(), prefix, block, roster,
             BlockName, log.Add, CancellationToken.None);
 
-        Assert.Equal([new VoiceFixCorrection(1, "12")], outcome.Corrections);
+        Assert.Equal([new VoiceFixCorrection(1, "3")], outcome.Corrections);
         Assert.Equal("end_turn", outcome.FinishReason);
         Assert.Equal(90, outcome.PromptTokens);
         Assert.Equal(5, outcome.CompletionTokens);

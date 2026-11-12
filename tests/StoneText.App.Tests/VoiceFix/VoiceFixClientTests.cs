@@ -79,7 +79,7 @@ public sealed class VoiceFixClientTests
     {
         using var harness = new VoiceFixClientHarness(
             ScriptedReply.Ok(VoiceFixTestData.OpenAiReply(
-                """[{"i": 1, "code": "12"}]""", promptTokens: 120, completionTokens: 7)));
+                """[{"i": 1, "code": "3"}]""", promptTokens: 120, completionTokens: 7)));
         (string prefix, VoiceFixUserBlock block, IReadOnlySet<string> roster) = VoiceFixTestData.Plan();
         var log = new List<string>();
 
@@ -87,7 +87,7 @@ public sealed class VoiceFixClientTests
             VoiceFixTestData.OpenAiEntry(), prefix, block, roster,
             BlockName, log.Add, CancellationToken.None);
 
-        Assert.Equal([new VoiceFixCorrection(1, "12")], outcome.Corrections);
+        Assert.Equal([new VoiceFixCorrection(1, "3")], outcome.Corrections);
         string usage = Assert.Single(log, line => line.Contains("usage", StringComparison.Ordinal));
         Assert.Contains("prompt=120", usage, StringComparison.Ordinal);
         Assert.Contains("completion=7", usage, StringComparison.Ordinal);
@@ -158,14 +158,14 @@ public sealed class VoiceFixClientTests
                     "invalid_request_error",
                     "unsupported_parameter",
                     "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.")),
-            ScriptedReply.Ok(VoiceFixTestData.OpenAiReply("""[{"i": 1, "code": "12"}]""")));
+            ScriptedReply.Ok(VoiceFixTestData.OpenAiReply("""[{"i": 1, "code": "3"}]""")));
         (string prefix, VoiceFixUserBlock block, IReadOnlySet<string> roster) = VoiceFixTestData.Plan();
 
         VoiceFixOutcome outcome = await harness.Client.FixBlockAsync(
             VoiceFixTestData.OpenAiEntry(), prefix, block, roster,
             BlockName, null, CancellationToken.None);
 
-        Assert.Equal([new VoiceFixCorrection(1, "12")], outcome.Corrections);
+        Assert.Equal([new VoiceFixCorrection(1, "3")], outcome.Corrections);
         Assert.Equal(2, outcome.Attempts);
         Assert.Equal(2, harness.Requests.Count);
         Assert.Empty(harness.Delay.Waits);

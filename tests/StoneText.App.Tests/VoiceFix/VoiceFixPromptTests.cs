@@ -80,7 +80,7 @@ public sealed class VoiceFixPromptTests
     }
 
     [Fact]
-    public void User_block_numbers_narrator_and_dialogue_passages_in_source_order()
+    public void User_block_fuses_adjacent_tag_claims_into_speaker_turns()
     {
         const string text = "Tom said, \"Hello there.\" Anna answered, \"I am fine.\"";
         var chapter = new Chapter(0, "Text/ch01.xhtml", text, "Arrival");
@@ -95,14 +95,36 @@ public sealed class VoiceFixPromptTests
         Assert.Equal("Sample Book, Chapter 1. Arrival", block.ContextLine);
         Assert.Equal(
             "Sample Book, Chapter 1. Arrival\n"
-            + "[0] speaker=narrator Tom said,\n"
-            + "[1] speaker=3 \"Hello there.\"\n"
-            + "[2] speaker=narrator Anna answered,\n"
-            + "[3] speaker=12 \"I am fine.\"",
+            + "[0] speaker=3 Tom said, \"Hello there.\"\n"
+            + "[1] speaker=12 Anna answered, \"I am fine.\"",
             block.Text);
         Assert.Equal(
-            ["narrator", "3", "narrator", "12"],
+            ["3", "12"],
             block.Passages.Select(passage => passage.SpeakerLabel).ToArray());
+    }
+
+    [Fact]
+    public void User_block_fuses_a_single_speaker_turn_and_cuts_at_a_competing_claim()
+    {
+        const string text = "Mary smiled. \"Welcome back,\" she said. \"We missed you.\" John waved.";
+        var chapter = new Chapter(0, "Text/ch01.xhtml", text, "Arrival");
+        AnalysisResult analysis = AnalysisFor(0, text,
+        [
+            ("3", "Mary", [SpanOf(text, "\"Welcome back,\""), SpanOf(text, "\"We missed you.\"")]),
+            ("12", "John", []),
+        ]);
+
+        VoiceFixUserBlock block = VoiceFixPrompt.BuildUserBlock("Sample Book", chapter, analysis);
+
+        // Mary's beat, both quotes, and her tag fuse into one turn anchored to a dialogue span;
+        // John's action names a competing speaker and stays a narrator gap.
+        Assert.Equal(
+            ["3", "narrator"],
+            block.Passages.Select(passage => passage.SpeakerLabel).ToArray());
+        Assert.StartsWith("Mary smiled.", block.Passages[0].Text, StringComparison.Ordinal);
+        Assert.Equal(
+            SpanOf(text, "\"We missed you.\""),
+            (block.Passages[0].Span!.CharStart, block.Passages[0].Span!.CharEnd));
     }
 
     [Fact]
@@ -133,7 +155,7 @@ public sealed class VoiceFixPromptTests
 
         VoiceFixUserBlock block = VoiceFixPrompt.BuildUserBlock("Sample Book", chapter, analysis);
 
-        Assert.Contains("[3] speaker=unknown \"I am fine.\"", block.Text, StringComparison.Ordinal);
+        Assert.Contains("[2] speaker=unknown \"I am fine.\"", block.Text, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -151,9 +173,8 @@ public sealed class VoiceFixPromptTests
 
         Assert.Equal(
             "Book, Chapter 2.\n"
-            + "[0] speaker=7 \"Listen,\"\n"
-            + "[1] speaker=narrator he whispered.\n"
-            + "[2] speaker=12 \"Go!\"",
+            + "[0] speaker=7 \"Listen,\" he whispered.\n"
+            + "[1] speaker=12 \"Go!\"",
             block.Text);
     }
 

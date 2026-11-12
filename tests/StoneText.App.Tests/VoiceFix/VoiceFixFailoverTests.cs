@@ -184,12 +184,11 @@ public sealed class VoiceFixFailoverTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => run);
         Assert.False(draft.IsComplete);
     }
-
     [Fact]
     public async Task A_later_block_failure_keeps_the_validated_blocks_and_replays_only_that_block()
     {
         using var harness = new Harness(
-            ScriptedReply.Ok(VoiceFixTestData.OpenAiReply("""[{"i": 1, "code": "12"}]""")),
+            ScriptedReply.Ok(VoiceFixTestData.OpenAiReply("""[{"i": 1, "code": "3"}]""")),
             ScriptedReply.Json(HttpStatusCode.Unauthorized, "{}"),
             ScriptedReply.Json(HttpStatusCode.NotFound, "{}"));
         (string prefix, VoiceFixUserBlock block, IReadOnlySet<string> roster) = VoiceFixTestData.Plan();
