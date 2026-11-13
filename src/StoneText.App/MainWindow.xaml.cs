@@ -45,6 +45,10 @@ public partial class MainWindow : Window
         RestorePlacement(state?.Placement);
         Title = $"StoneText {typeof(MainWindow).Assembly.GetName().Version?.ToString(3) ?? "unknown"}";
         _workflow = workflow;
+        // The entry count is read once beside the executable, in line order, so the source
+        // choice disables online from the first paint instead of failing a run mid-analysis.
+        var llmEntries = new Analysis.Online.LlmEntryCounter(folder.Root);
+        int entryCount = llmEntries.Count();
         _model = new MainWindowViewModel(
             workflow,
             providers,
@@ -56,7 +60,8 @@ public partial class MainWindow : Window
             document,
             _theme == AppTheme.Dark,
             ApplyTheme,
-            sttLaunch: new ViewModels.VoiceSttLaunch(folder.Root));
+            sttLaunch: new ViewModels.VoiceSttLaunch(folder.Root),
+            llmEntryCount: () => entryCount);
         _model.PickEpubPath = PickEpubPath;
         _model.PickCarryOverPath = PickCarryOverPath;
         _model.PickVoiceAudioPath = PickVoiceAudioPath;

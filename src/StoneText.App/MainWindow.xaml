@@ -212,8 +212,42 @@
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal"
                                         VerticalAlignment="Bottom" Margin="0,0,0,16">
+                                <!-- The attribution source sits beside Analyze: offline BookNLP is
+                                     the default with no settings; online analysis holds its QA and
+                                     streaming toggles in the expander. -->
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                                    <RadioButton Content="Offline BookNLP" GroupName="AttributionSource"
+                                                 IsChecked="{Binding IsBookNlpSelected, Mode=OneWay}"
+                                                 Command="{Binding SelectBookNlpCommand}"
+                                                 VerticalAlignment="Center" Margin="0,0,4,0"
+                                                 AutomationProperties.AutomationId="AttributionSourceBookNlp" />
+                                    <RadioButton Content="Online analysis" GroupName="AttributionSource"
+                                                 IsChecked="{Binding IsOnlineSelected, Mode=OneWay}"
+                                                 Command="{Binding SelectOnlineCommand}"
+                                                 IsEnabled="{Binding CanSelectOnline}"
+                                                 VerticalAlignment="Center"
+                                                 AutomationProperties.AutomationId="AttributionSourceOnline" />
+                                </StackPanel>
+                                <Expander Header="Online options" Margin="8,0,0,0" VerticalAlignment="Bottom"
+                                          AutomationProperties.AutomationId="OnlineOptionsExpander">
+                                    <StackPanel Margin="0,4,0,0">
+                                        <CheckBox Content="QA pass" Margin="0,0,0,4"
+                                                  IsChecked="{Binding OnlineQaEnabled, Mode=TwoWay}"
+                                                  AutomationProperties.AutomationId="OnlineQaToggle" />
+                                        <CheckBox Content="Streaming"
+                                                  IsChecked="{Binding OnlineStreamingEnabled, Mode=TwoWay}"
+                                                  AutomationProperties.AutomationId="OnlineStreamingToggle" />
+                                    </StackPanel>
+                                </Expander>
+                                <TextBlock Text="{Binding OnlineUnavailableReason}"
+                                           Style="{StaticResource MetaText}"
+                                           VerticalAlignment="Center"
+                                           Margin="8,0,0,0"
+                                           Visibility="{Binding HasOnlineUnavailableReason, Converter={StaticResource BoolToVisibility}}"
+                                           AutomationProperties.AutomationId="OnlineUnavailableReason" />
                                 <Button Content="Analyze" Style="{StaticResource PrimaryButton}"
                                         Command="{Binding AnalyzeCommand}"
+                                        Margin="8,0,0,0"
                                         AutomationProperties.AutomationId="AnalyzeButton" />
                                 <Button Content="Import EPUB…" Style="{StaticResource SecondaryButton}"
                                         Command="{Binding ImportCommand}"

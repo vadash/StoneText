@@ -36,6 +36,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <paramref name="transcribe"/>, <paramref name="slice"/>, and <paramref name="save"/>
     /// override the Voice transcription, word slicer, and package save; all default to the
     /// production runs, so tests script words through the same constructor the app uses.
+    /// <paramref name="llmEntryCount"/> counts the LLM entries beside the executable; a null or
+    /// missing provider reads as zero so the online source stays unavailable. Tests script a
+    /// count to avoid real-file reads in unit tests.
     /// </summary>
     public MainWindowViewModel(
         BookWorkflow workflow,
@@ -49,12 +52,21 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         VoiceSttLaunch? sttLaunch = null,
         Func<string, CancellationToken, Task<IReadOnlyList<Stt.SttProtocol.SttWord>>>? transcribe = null,
         Func<IReadOnlyList<Stt.SttProtocol.SttWord>, IReadOnlyList<Voice.ReferenceClip>>? slice = null,
-        Func<VoiceSaveArguments, CancellationToken, Task<Voice.VoicePackageSaveResult>>? save = null)
+        Func<VoiceSaveArguments, CancellationToken, Task<Voice.VoicePackageSaveResult>>? save = null,
+        Func<int?>? llmEntryCount = null)
     {
         _workflow = workflow;
         _providers = providers;
         _marshal = marshal;
         _applyTheme = applyTheme;
+        _document = document;
+        _llmEntryCount = Math.Max(0, llmEntryCount?.Invoke() ?? 0);
+        _onlineQaEnabled = document.Current.OnlineQaEnabled;
+        _onlineStreamingEnabled = document.Current.OnlineStreamingEnabled;
+        SelectBookNlpCommand = new RelayCommand(() => SelectedAttributionSource = AttributionSource.BookNlp);
+        SelectOnlineCommand = new RelayCommand(
+            () => SelectedAttributionSource = AttributionSource.Online,
+            () => CanSelectOnline);
         Settings = settings;
         IsDarkTheme = isDarkTheme;
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
