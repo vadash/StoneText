@@ -6,6 +6,7 @@ using StoneText.App.Speech;
 
 namespace StoneText.App.Workflow;
 
+/// <summary>
 /// Every collaborator one book workflow needs, composed once at the root from the application
 /// folder and the startup configuration. The workflow reads nothing ambient: the analysis run,
 /// the provider set, the frozen output policy, the two concurrency budgets, the conversion-id
