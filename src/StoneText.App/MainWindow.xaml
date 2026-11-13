@@ -202,6 +202,7 @@
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
                                 <TextBlock Text="Step 1 of 5" Style="{StaticResource StepLabel}" />
@@ -228,7 +229,7 @@
                                            Margin="8,0,0,0"
                                            Visibility="{Binding HasCarryOverSource, Converter={StaticResource BoolToVisibility}}"
                                            AutomationProperties.AutomationId="CarryOverSourceName" />
-                                <TextBlock Text="Step 1 of 5" Style="{StaticResource StepLabel}" />
+                                <Button Content="Cancel analysis" Style="{StaticResource SecondaryButton}"
                                         Command="{Binding CancelAnalysisCommand}"
                                         Margin="8,0,0,0"
                                         Visibility="{Binding IsAnalyzing, Converter={StaticResource BoolToVisibility}}"
