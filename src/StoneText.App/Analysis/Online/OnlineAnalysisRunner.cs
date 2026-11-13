@@ -50,7 +50,11 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 AnalysisFailureKind.WorkerReported);
         }
 
-        IReadOnlyList<OnlineCharacter> merged = await MergeAsync(wire, extracted, options, progress, cancellationToken)
+        string fullText = string.Join("\n", sentences.Select(sentence => sentence.Text));
+        IReadOnlyList<OnlineCharacter> culled = extractBlocks.Count > 1
+            ? FrequencyCull.Cull(extracted, fullText)
+            : extracted;
+        IReadOnlyList<OnlineCharacter> merged = await MergeAsync(wire, culled, options, progress, cancellationToken)
             .ConfigureAwait(false);
         IReadOnlyList<OnlineCharacter> roster = DedupeRoster(merged);
         IReadOnlyDictionary<int, string> speakerBySentence =
@@ -167,16 +171,33 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         }
     }
 
-    private static Task<IReadOnlyList<OnlineCharacter>> MergeAsync(
+    private static async Task<IReadOnlyList<OnlineCharacter>> MergeAsync(
         OnlineWireClient wire,
         IReadOnlyList<OnlineCharacter> extracted,
         OnlineAnalysisOptions options,
         IProgress<WorkerProtocol.AnalysisProgress>? progress,
         CancellationToken cancellationToken)
     {
-        progress?.Report(new WorkerProtocol.AnalysisProgress(45, "merge"));
+        if (extracted.Count > 1)
+        {
+            progress?.Report(new WorkerProtocol.AnalysisProgress(45, "merge vote 0/5"));
+        }
+        else
+        {
+            progress?.Report(new WorkerProtocol.AnalysisProgress(45, "merge"));
+        }
         int votes = 0;
-        return MergeVoting.MergeAsync(extracted, RunnerTransport);
+        double? fixedTemperature = wire.FixedTemperature;
+        IReadOnlyList<OnlineCharacter> merged = await MergeVoting.MergeAsync(
+            extracted,
+            RunnerTransport,
+            options.MaxConcurrency,
+            fixedTemperature,
+            (attempt, ok, survivors) => progress?.Report(new WorkerProtocol.AnalysisProgress(
+                45,
+                "merge vote " + Math.Min(survivors, 5) + "/5" + (ok ? "" : " (vote " + attempt + " failed, replacing)"))),
+            cancellationToken).ConfigureAwait(false);
+        return merged;
 
         Task<string?> RunnerTransport(IReadOnlyList<OnlinePromptMessage> prompt, double temp)
         {
@@ -184,11 +205,12 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             return wire.ChatAsync(
                 prompt,
                 "merge/vote-" + number,
-                temp,
+                fixedTemperature ?? temp,
                 options.Streaming,
                 cancellationToken)!;
         }
     }
+
 
     private static List<OnlineCharacter> DedupeRoster(IReadOnlyList<OnlineCharacter> roster)
     {

@@ -4,29 +4,43 @@ namespace StoneText.App.Analysis.Online;
 
 /// <summary>
 /// The edgetts merge stage as a pure offline vote: five scripted votes at distinct
-/// temperatures elect index groups, a pair merges only on two or more votes, and gender
-/// tags pass through untouched. A null or thrown transport answer is a failed vote that a
-/// fresh temperature replaces; fewer than two surviving votes keep the input characters.
+/// temperatures elect index groups, and the fixed quorum decides what survives.
+/// A null or thrown transport answer is a failed vote that a fresh temperature
+/// replaces under the shared fan-out cap; fewer than quorum survivors keep the input.
+/// An entry-fixed temperature skips the spread: the transport carries the value.
 /// </summary>
 public static class MergeVoting
 {
     private const int VoteCount = 5;
-    private const int MaxRetries = 5;
+    private const int SafetyMargin = 3;
+    private const int RequiredVotes = 3;
+    private const int MaxReplacementRounds = 1;
     private const double MinTemperature = 0.1;
     private const double MaxTemperature = 0.7;
 
     /// <summary>
-    /// Merges the characters that reach pair consensus across five scripted votes.
+    /// Merges the characters that reach pair consensus across the gathered votes.
+    /// Overcap fan-out keeps need plus margin attempts in flight under the cap;
+    /// a fixed entry temperature reuses one value for every attempt.
     /// </summary>
     /// <param name="characters">The extracted characters in merge-prompt order.</param>
     /// <param name="transport">
     /// One vote: the merge prompt plus a distinct temperature, answering the merge JSON
     /// or null on failure. A throw counts as a failure too.
     /// </param>
-    /// <returns>The merged characters, or the input characters when consensus cannot form.</returns>
+    /// <param name="parallel">Max attempts in flight; extra capacity fans out replacements early.</param>
+    /// <param name="fixedTemperature">
+    /// Entry-fixed temperature: every attempt carries it and no spread is drawn.
+    /// </param>
+    /// <param name="onVoteSettled">Per-vote progress: attempt number, success, and survivors so far.</param>
+    /// <returns>The merged characters, or the input characters when quorum cannot form.</returns>
     public static async Task<IReadOnlyList<OnlineCharacter>> MergeAsync(
         IReadOnlyList<OnlineCharacter> characters,
-        Func<IReadOnlyList<OnlinePromptMessage>, double, Task<string?>> transport)
+        Func<IReadOnlyList<OnlinePromptMessage>, double, Task<string?>> transport,
+        int parallel,
+        double? fixedTemperature,
+        Action<int, bool, int>? onVoteSettled,
+        CancellationToken cancellationToken)
     {
         if (characters.Count <= 1)
         {
@@ -34,16 +48,20 @@ public static class MergeVoting
         }
 
         IReadOnlyList<OnlinePromptMessage> prompt = MergePrompt.BuildMergePrompt(characters);
-        int budget = Math.Min(60, VoteCount * (1 + MaxRetries));
-        int parallel = Math.Min(VoteCount, budget);
-        List<List<int[]>> votes = await CollectVotesAsync(prompt, transport, SpreadTemps(budget), parallel).ConfigureAwait(false);
-        if (votes.Count < 2)
+        int budget = Math.Min(60, (VoteCount + SafetyMargin) * (1 + MaxReplacementRounds));
+        int cap = Math.Max(1, parallel);
+        List<double> temps = fixedTemperature.HasValue
+            ? Enumerable.Repeat(fixedTemperature.Value, budget).ToList()
+            : SpreadTemps(budget);
+        List<List<int[]>> votes = await CollectVotesAsync(prompt, transport, temps, cap, onVoteSettled, cancellationToken).ConfigureAwait(false);
+        if (votes.Count < RequiredVotes)
         {
             return characters;
         }
 
         return ApplyMergeGroups(characters, BuildMergeConsensus(votes));
     }
+
 
     private static List<double> SpreadTemps(int count)
     {
@@ -67,17 +85,21 @@ public static class MergeVoting
         IReadOnlyList<OnlinePromptMessage> prompt,
         Func<IReadOnlyList<OnlinePromptMessage>, double, Task<string?>> transport,
         List<double> temps,
-        int parallel)
+        int parallel,
+        Action<int, bool, int>? onVoteSettled,
+        CancellationToken cancellationToken)
     {
         Queue<double> queue = new(temps);
         List<List<int[]>> votes = [];
         object gate = new();
         int workers = Math.Max(1, Math.Min(parallel, temps.Count));
+        int attempts = 0;
 
         async Task GatherAsync()
         {
             while (true)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 double temp;
                 lock (gate)
                 {
@@ -87,28 +109,34 @@ public static class MergeVoting
                     }
 
                     temp = queue.Dequeue();
+                    attempts++;
                 }
 
+                int attempt = Volatile.Read(ref attempts);
                 List<int[]>? vote = await CastVoteAsync(prompt, transport, temp).ConfigureAwait(false);
 
+                Action<int, bool, int>? settled;
+                int survivors;
                 lock (gate)
                 {
-                    if (votes.Count >= VoteCount)
-                    {
-                        return;
-                    }
-
-                    if (vote is not null)
+                    if (vote is not null && votes.Count < VoteCount)
                     {
                         votes.Add(vote);
                     }
+
+                    survivors = votes.Count;
+                    settled = onVoteSettled;
                 }
+
+                settled?.Invoke(attempt, vote is not null, survivors);
             }
         }
 
         await Task.WhenAll(Enumerable.Range(0, workers).Select(_ => GatherAsync())).ConfigureAwait(false);
         return votes.Count > VoteCount ? votes.GetRange(0, VoteCount) : votes;
     }
+
+
 
     private static async Task<List<int[]>?> CastVoteAsync(
         IReadOnlyList<OnlinePromptMessage> prompt,

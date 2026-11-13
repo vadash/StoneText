@@ -31,6 +31,33 @@ public sealed class OnlineWireClient : IDisposable
     private readonly TimeSpan _attemptTimeout;
 
     /// <summary>
+    /// Entry-fixed temperature when every entry pins the same value; null keeps
+    /// per-vote spread. A fixed value is never overridden: the call site must
+    /// send it verbatim and skip the spread.
+    /// </summary>
+    public double? FixedTemperature
+    {
+        get
+        {
+            double? first = _entries.Count == 0 ? null : _entries[0].Temperature;
+            if (first is null)
+            {
+                return null;
+            }
+
+            foreach (OnlineEntry entry in _entries)
+            {
+                if (entry.Temperature != first)
+                {
+                    return null;
+                }
+            }
+
+            return first;
+        }
+    }
+
+    /// <summary>
     /// Composes the client over one shared transport and the entries in failover order.
     /// </summary>
     public OnlineWireClient(

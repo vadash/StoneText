@@ -18,6 +18,38 @@ namespace StoneText.App.Tests.Analysis.Online;
 public sealed class OnlineAnalysisRunnerTests
 {
     [Fact]
+    public async Task Merge_reports_per_vote_progress_under_the_stage_cap()
+    {
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""",
+            """{"merges":[]}""",
+            """{"assignments":{"0":"S001","1":"S002"}}""",
+            sendDelayMilliseconds: 100);
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+        var stages = new List<string>();
+        var progress = new Progress<WorkerProtocol.AnalysisProgress>(update =>
+        {
+            lock (stages)
+            {
+                stages.Add(update.Stage);
+            }
+        });
+
+        await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", "\"Hello,\" said Alice. \"Hi,\" said Bob.")],
+            Options(wire.AppDirectory),
+            progress,
+            CancellationToken.None);
+
+        List<string> voteLines;
+        lock (stages)
+        {
+            voteLines = stages.Where(stage => stage.StartsWith("merge vote", StringComparison.Ordinal)).ToList();
+        }
+        Assert.True(voteLines.Count >= 5, $"expected at least 5 merge vote lines, got {voteLines.Count}");
+    }
+
+    [Fact]
     public async Task Canned_stages_yield_characters_with_spans_in_review_shape()
     {
         FakeWire wire = ScriptedWire();
