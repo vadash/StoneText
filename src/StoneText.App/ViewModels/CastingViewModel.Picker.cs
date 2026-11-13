@@ -4,7 +4,6 @@ using System.Windows.Input;
 using System.Windows.Threading;
 using StoneText.App.Analysis;
 using StoneText.App.Speech;
-using StoneText.App.VoiceFix;
 using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
@@ -113,7 +112,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 _selectedRoleRow = null;
             }
             RebuildPickerColumnsCore(snapshot);
-            SyncFromSnapshotCore(snapshot, book.VoiceFix);
+            SyncFromSnapshotCore(snapshot);
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SelectedRoleRow)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasSelectedRole)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsSelectedRolePreferenceEditable)));
@@ -279,7 +278,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 state.Role.Preference ?? CastingPreference.Unrestricted,
                 state.Role.PreferenceSource);
         }
-        SyncFromSnapshot(snapshot, book.VoiceFix);
+        SyncFromSnapshot(snapshot);
     }
 
     /// <summary>
@@ -322,7 +321,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private void SyncFromWorkflow()
     {
         BookSnapshot book = _workflow.ReadSnapshot();
-        SyncFromSnapshot(book.Cast, book.VoiceFix);
+        SyncFromSnapshot(book.Cast);
     }
 
     /// <summary>The catalog row a held voice names, or null when the held catalog no longer lists it.</summary>
@@ -332,16 +331,16 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             : snapshot.Catalog?.Records.FirstOrDefault(record => record.Reference == voice);
 
     /// <summary>
-    /// Re-syncs every mirrored value from one book read's cast snapshot and fix-up stage, so the
-    /// rows, the readiness status, the voices line, and the picker flags all describe the same
-    /// state of the book. Rows are matched to roles by role identity; a row whose role the
-    /// snapshot no longer holds is cleared rather than looked up through the workflow, because
-    /// that lookup would refuse a role that no longer exists.
+    /// Re-syncs every mirrored value from one book read's cast snapshot, so the rows, the
+    /// readiness status, and the picker flags all describe the same state of the book. Rows are
+    /// matched to roles by role identity; a row whose role the snapshot no longer holds is
+    /// cleared rather than looked up through the workflow, because that lookup would refuse a
+    /// role that no longer exists.
     /// </summary>
-    private void SyncFromSnapshot(CastSnapshot snapshot, VoiceFixStage voiceFix)
+    private void SyncFromSnapshot(CastSnapshot snapshot)
     {
         lock (_stateGate)
-            SyncFromSnapshotCore(snapshot, voiceFix);
+            SyncFromSnapshotCore(snapshot);
     }
 
     /// <summary>
@@ -392,14 +391,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// also refreshes the cached offer for the next press, so the count text, the blocked text,
     /// and the command gate all describe the same round the workflow would open.
     /// </summary>
-    private void SyncFromSnapshotCore(CastSnapshot snapshot, VoiceFixStage voiceFix)
+    private void SyncFromSnapshotCore(CastSnapshot snapshot)
     {
         CastReadiness readiness = snapshot.Readiness;
-        // Skip is the explicit uncorrected answer: the stage the caller already read is the one
-        // place that decision lives, so the line never pairs it with a cast from another read.
-        VoiceFixText = voiceFix.Phase == VoiceFixPassPhase.Skipped
-            ? "voices: uncorrected (fix-up skipped)"
-            : "";
         foreach (CastRoleRowViewModel row in RoleRows)
         {
             CastRoleState? state = snapshot.StateOf(row.Role);

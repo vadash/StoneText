@@ -78,7 +78,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         VoiceImportCommand = new RelayCommand(() => ImportVoice(), () => PickVoiceImportPath is not null);
         ShowBookCommand = new RelayCommand(() => ShowScreen(AppScreen.Book));
         ShowReviewCommand = new RelayCommand(() => ShowScreen(AppScreen.Review));
-        ShowVoiceFixCommand = new RelayCommand(() => ShowScreen(AppScreen.FixUp));
         ShowCarryOverCommand = new RelayCommand(
             () => ShowScreen(AppScreen.CarryOver),
             () => _workflow.ReadSnapshot().CarryOver is not null);
@@ -112,9 +111,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 _ = StartConversionAsync();
             },
             () => CanStartConversion);
-        RunVoiceFixCommand = new RelayCommand(() => _ = RunVoiceFixAsync(), () => CanRunVoiceFix);
-        SkipVoiceFixCommand = new RelayCommand(SkipVoiceFix, () => CanSkipVoiceFix);
-        CancelVoiceFixCommand = new RelayCommand(() => _workflow.CancelVoiceFix(), () => IsVoiceFixRunning);
         CancelConversionCommand = new RelayCommand(() => _workflow.CancelConversion(), () => IsConverting);
         ResumeConversionCommand = new RelayCommand(() => _ = ResumeConversionAsync(), () => CanSettleRecovery);
         DiscardConversionCommand = new RelayCommand(() => _ = DiscardConversionAsync(), () => CanSettleRecovery);

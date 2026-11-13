@@ -87,7 +87,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private string _nameFilter = "";
     private bool _isReady;
     private string _readinessText = "";
-    private string _voiceFixText = "";
     private string _randomizeCountText = "";
     private string _randomizeBlockedText = "";
     private string _catalogProblemText = "";
@@ -369,26 +368,6 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             Announce(value);
         }
     }
-
-    /// <summary>
-    /// The one line the fix-up stage leaves on this screen: Skip is the explicit uncorrected
-    /// answer, so the voices are named as such and nothing else relabels them. Empty while the
-    /// stage has not settled on Skip.
-    /// </summary>
-    public string VoiceFixText
-    {
-        get => _voiceFixText;
-        private set
-        {
-            if (_voiceFixText == value) return;
-            _voiceFixText = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(VoiceFixText)));
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasVoiceFixText)));
-        }
-    }
-
-    /// <summary>Whether the fix-up stage left the uncorrected line to carry.</summary>
-    public bool HasVoiceFixText => _voiceFixText.Length > 0;
 
     public ICommand RefreshCommand { get; }
 
