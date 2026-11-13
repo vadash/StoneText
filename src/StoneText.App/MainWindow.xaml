@@ -923,6 +923,14 @@
                         </StackPanel>
 
                         <StackPanel Margin="0,12,0,0">
+                            <TextBlock Text="LLM concurrency" Style="{StaticResource FieldLabel}" />
+                            <TextBox Width="120" HorizontalAlignment="Left"
+                                     Text="{Binding Settings.LlmConcurrency, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                     LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
+                                     AutomationProperties.AutomationId="SettingsLlmConcurrency" />
+                        </StackPanel>
+
+                        <StackPanel Margin="0,12,0,0">
                             <TextBlock Text="Sentence gap (ms)" Style="{StaticResource FieldLabel}" />
                             <TextBox Width="120" HorizontalAlignment="Left"
                                      Text="{Binding Settings.SentenceGapMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"

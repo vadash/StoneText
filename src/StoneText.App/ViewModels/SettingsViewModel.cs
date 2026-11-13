@@ -37,6 +37,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     private string _phononGpuRequests;
     private string _omniVoiceGpuRequests;
     private string _exportConcurrency;
+    private string _llmConcurrency;
     private string _sentenceGapMs;
     private string _paragraphGapMs;
     private bool _isCpuAuto;
@@ -68,6 +69,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _phononGpuRequests = Text(config.PhononGpuRequests);
         _omniVoiceGpuRequests = Text(config.OmniVoiceGpuRequests);
         _exportConcurrency = Text(config.ExportConcurrency);
+        _llmConcurrency = Text(config.LlmConcurrency);
         _equalizerEnabled = config.EqualizerEnabled;
         _deEsserEnabled = config.DeEsserEnabled;
         _compressorEnabled = config.CompressorEnabled;
@@ -158,6 +160,12 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     {
         get => _exportConcurrency;
         set => Set(ref _exportConcurrency, value);
+    }
+
+    public string LlmConcurrency
+    {
+        get => _llmConcurrency;
+        set => Set(ref _llmConcurrency, value);
     }
 
     public string SentenceGapMs
@@ -442,6 +450,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _phononGpuRequests = Text(config.PhononGpuRequests);
         _omniVoiceGpuRequests = Text(config.OmniVoiceGpuRequests);
         _exportConcurrency = Text(config.ExportConcurrency);
+        _llmConcurrency = Text(config.LlmConcurrency);
         _sentenceGapMs = Text(config.SentenceGapMs);
         _paragraphGapMs = Text(config.ParagraphGapMs);
         _equalizerEnabled = config.EqualizerEnabled;
@@ -460,6 +469,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         Raise(nameof(PhononGpuRequests));
         Raise(nameof(OmniVoiceGpuRequests));
         Raise(nameof(ExportConcurrency));
+        Raise(nameof(LlmConcurrency));
         Raise(nameof(SentenceGapMs));
         Raise(nameof(ParagraphGapMs));
         Raise(nameof(EqualizerEnabled));
@@ -490,6 +500,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         if (!TryRead(PhononGpuRequests, "Phonon GPU requests", out int phononGpu)
             || !TryRead(OmniVoiceGpuRequests, "OmniVoice GPU requests", out int omniVoiceGpu)
             || !TryRead(ExportConcurrency, "Export concurrency", out int export)
+            || !TryRead(LlmConcurrency, "LLM concurrency", out int llm)
             || !TryRead(SentenceGapMs, "Sentence gap (ms)", out int sentenceGap)
             || !TryRead(ParagraphGapMs, "Paragraph gap (ms)", out int paragraphGap))
         {
@@ -510,6 +521,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             PhononGpuRequests = phononGpu,
             OmniVoiceGpuRequests = omniVoiceGpu,
             ExportConcurrency = export,
+            LlmConcurrency = llm,
             SentenceGapMs = sentenceGap,
             ParagraphGapMs = paragraphGap,
             EqualizerEnabled = _equalizerEnabled,

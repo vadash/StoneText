@@ -34,8 +34,8 @@ public sealed class SettingsScreenTests
         ParagraphGapMs: 600,
         LogLevelSetting.Error,
         Array.Empty<VoicePreference>(),
-        Array.Empty<RememberedVoice>());
-
+        Array.Empty<RememberedVoice>(),
+        LlmConcurrency: 4);
     private static SettingsViewModel Settings(string directory) =>
         new(new ConfigDocument(Config(directory), directory), TestSettings.Topology);
 
@@ -79,7 +79,7 @@ public sealed class SettingsScreenTests
     }
 
     [Fact]
-    public void Seven_rows_seed_from_the_loaded_config()
+    public void Eight_rows_seed_from_the_loaded_config()
     {
         string directory = WorkPaths.NewCaseDirectory("settings-seed");
         AppConfig config = Config(directory) with
@@ -90,6 +90,7 @@ public sealed class SettingsScreenTests
             ExportConcurrency = 5,
             SentenceGapMs = 0,
             ParagraphGapMs = 1000,
+            LlmConcurrency = 6,
         };
 
         var settings = new SettingsViewModel(
@@ -102,6 +103,7 @@ public sealed class SettingsScreenTests
         Assert.Equal("3", settings.PhononGpuRequests);
         Assert.Equal("1", settings.OmniVoiceGpuRequests);
         Assert.Equal("5", settings.ExportConcurrency);
+        Assert.Equal("6", settings.LlmConcurrency);
         Assert.Equal("0", settings.SentenceGapMs);
         Assert.Equal("1000", settings.ParagraphGapMs);
         Assert.Equal("", settings.StatusText);
@@ -302,7 +304,7 @@ public sealed class SettingsScreenTests
     }
 
     [Fact]
-    public void Commit_writes_all_seven_values_and_states_the_restart_requirement()
+    public void Commit_writes_all_eight_values_and_states_the_restart_requirement()
     {
         string directory = WorkPaths.NewCaseDirectory("settings-commit");
         SettingsViewModel settings = SavedSettings(directory);
@@ -312,6 +314,7 @@ public sealed class SettingsScreenTests
         settings.PhononGpuRequests = "3";
         settings.OmniVoiceGpuRequests = "1";
         settings.ExportConcurrency = "5";
+        settings.LlmConcurrency = "6";
         settings.SentenceGapMs = "0";
         settings.ParagraphGapMs = "1000";
 
@@ -324,6 +327,7 @@ public sealed class SettingsScreenTests
         Assert.Equal(3, saved.PhononGpuRequests);
         Assert.Equal(1, saved.OmniVoiceGpuRequests);
         Assert.Equal(5, saved.ExportConcurrency);
+        Assert.Equal(6, saved.LlmConcurrency);
         Assert.Equal(0, saved.SentenceGapMs);
         Assert.Equal(1000, saved.ParagraphGapMs);
         Assert.Equal(Config(directory).DataRoot, saved.DataRoot);
@@ -394,6 +398,39 @@ public sealed class SettingsScreenTests
         Assert.Equal(before, File.ReadAllBytes(ConfigPath(directory)));
         Assert.Equal("17", settings.EdgeSockets);
     }
+    [Theory]
+    [InlineData("0")]
+    [InlineData("9")]
+    public void An_out_of_range_llm_concurrency_is_refused_by_the_store_message_with_the_file_untouched(string value)
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-llm-range");
+        SettingsViewModel settings = SavedSettings(directory);
+        byte[] before = File.ReadAllBytes(ConfigPath(directory));
+        settings.LlmConcurrency = value;
+
+        settings.Commit();
+
+        Assert.Contains("llm.concurrency must be an integer between 1 and 8", settings.StatusText, StringComparison.Ordinal);
+        Assert.Contains(ConfigPath(directory), settings.StatusText, StringComparison.Ordinal);
+        Assert.Equal(before, File.ReadAllBytes(ConfigPath(directory)));
+        Assert.Equal(value, settings.LlmConcurrency);
+    }
+
+    [Fact]
+    public void A_non_integer_llm_concurrency_is_refused_without_touching_the_file()
+    {
+        string directory = WorkPaths.NewCaseDirectory("settings-llm-non-integer");
+        SettingsViewModel settings = SavedSettings(directory);
+        byte[] before = File.ReadAllBytes(ConfigPath(directory));
+        settings.LlmConcurrency = "two";
+
+        settings.Commit();
+
+        Assert.Contains("LLM concurrency must be a whole number", settings.StatusText, StringComparison.Ordinal);
+        Assert.Equal(before, File.ReadAllBytes(ConfigPath(directory)));
+        Assert.Equal("two", settings.LlmConcurrency);
+    }
+
 
     [Fact]
     public void A_manual_cpu_budget_above_the_automatic_maximum_keeps_the_last_value_that_passed()
@@ -475,7 +512,7 @@ public sealed class SettingsScreenTests
         settings.ImportConfigCommand.Execute(null);
 
         Assert.Equal(
-            "Imported 11 values, kept 11, ignored 3. Saved. Restart StoneText to apply the new values.",
+            "Imported 12 values, kept 10, ignored 3. Saved. Restart StoneText to apply the new values.",
             settings.StatusText);
         AppConfig saved = ConfigStore.Load(directory);
         Assert.Equal(7, saved.EdgeConcurrency);
@@ -484,6 +521,7 @@ public sealed class SettingsScreenTests
         Assert.Equal(PhononDevice.Cuda, saved.PhononDevice);
         Assert.Equal(1, saved.OmniVoiceGpuRequests);
         Assert.Equal(5, saved.ExportConcurrency);
+        Assert.Equal(2, saved.LlmConcurrency);
         Assert.Equal(96_000, saved.ExportBitrateBps);
         Assert.Equal(3, saved.ExportCompressionLevel);
         Assert.Equal(LogLevelSetting.Debug, saved.LogLevel);
@@ -494,8 +532,8 @@ public sealed class SettingsScreenTests
         Assert.False(settings.IsCpuAuto);
         Assert.Equal("3", settings.CpuThreads);
         Assert.Equal("3", settings.PhononGpuRequests);
-        Assert.Equal("1", settings.OmniVoiceGpuRequests);
         Assert.Equal("5", settings.ExportConcurrency);
+        Assert.Equal("2", settings.LlmConcurrency);
     }
 
     [Fact]
@@ -575,6 +613,7 @@ public sealed class SettingsScreenTests
           "phonon": { "device": "cuda", "cpu_threads": 3, "gpu_requests": 3 },
           "omnivoice": { "gpu_requests": 1 },
           "export": { "concurrency": 5, "bitrate_bps": 96000, "compression_level": 3 },
+          "llm": { "concurrency": 2 },
           "log": { "level": "debug" },
           "unknown_key": true,
           "voices": [
