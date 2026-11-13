@@ -99,7 +99,7 @@ public sealed class ConfigExchangeTests
         ConfigImport imported = ConfigExchange.Import(path, Config(directory));
 
         Assert.Equal(13, imported.Applied);
-        Assert.Equal(6, imported.Kept);
+        Assert.Equal(9, imported.Kept);
         Assert.Equal(2, imported.Ignored);
         Assert.Equal(8, imported.Config.EdgeConcurrency);
         Assert.Equal(LogLevelSetting.Warning, imported.Config.LogLevel);

@@ -2,7 +2,9 @@ namespace StoneText.App.Persistence;
 
 /// <summary>Validated <c>config.json</c> values. Every numeric field is required; the six chain
 /// toggles are the exception: a document written before they existed reads as on with no
-/// migration write, so existing installs keep today's chain behavior until edited.</summary>
+/// migration write, so existing installs keep today's chain behavior until edited. The
+/// <c>llm</c> section is the same kind of exception: a document without it reads as
+/// concurrency 4, QA on, streaming off.</summary>
 public sealed record AppConfig(
     string DataRoot,
     int EdgeConcurrency,
@@ -23,4 +25,7 @@ public sealed record AppConfig(
     bool CompressorEnabled = true,
     bool SilenceRemovalEnabled = true,
     bool NormalizeEnabled = true,
-    bool FadeInEnabled = true);
+    bool FadeInEnabled = true,
+    int LlmConcurrency = 4,
+    bool OnlineQaEnabled = true,
+    bool OnlineStreamingEnabled = false);

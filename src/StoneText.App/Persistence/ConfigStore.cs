@@ -34,10 +34,11 @@ public static partial class ConfigStore
         "log",
         "voices",
         "remembered_voices",
+        "llm",
     };
 
     private const string SchemaEightShape =
-        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [] }""";
+        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "qa_enabled": true, "streaming_enabled": false } }""";
 
     public static AppConfig Load(string appDirectory)
     {
@@ -196,6 +197,21 @@ public static partial class ConfigStore
             current.FadeInEnabled,
             ref applied,
             ref kept);
+        int llmConcurrency = Read(
+            () => RequireInteger(root, path, "llm", "concurrency", 1, 8),
+            current.LlmConcurrency,
+            ref applied,
+            ref kept);
+        bool onlineQaEnabled = Read(
+            () => RequireLlmFlag(root, path, "qa_enabled"),
+            current.OnlineQaEnabled,
+            ref applied,
+            ref kept);
+        bool onlineStreamingEnabled = Read(
+            () => RequireLlmFlag(root, path, "streaming_enabled"),
+            current.OnlineStreamingEnabled,
+            ref applied,
+            ref kept);
 
         return new ConfigImport(
             new AppConfig(
@@ -218,7 +234,10 @@ public static partial class ConfigStore
                 compressorEnabled,
                 silenceRemovalEnabled,
                 normalizeEnabled,
-                fadeInEnabled),
+                fadeInEnabled,
+                llmConcurrency,
+                onlineQaEnabled,
+                onlineStreamingEnabled),
             applied,
             kept,
             ignored);
@@ -253,6 +272,12 @@ public static partial class ConfigStore
                 ["fade_in_enabled"] = config.FadeInEnabled,
             },
             ["log"] = new { level = LogLevelName(config.LogLevel) },
+            ["llm"] = new
+            {
+                concurrency = config.LlmConcurrency,
+                qa_enabled = config.OnlineQaEnabled,
+                streaming_enabled = config.OnlineStreamingEnabled,
+            },
         };
         if (config.Voices.Count > 0)
             document["voices"] = VoiceDocuments(config.Voices);
@@ -319,7 +344,46 @@ public static partial class ConfigStore
             OptionalChainFlag(root, path, "compressor_enabled"),
             OptionalChainFlag(root, path, "silence_removal_enabled"),
             OptionalChainFlag(root, path, "normalize_enabled"),
-            OptionalChainFlag(root, path, "fade_in_enabled"));
+            OptionalChainFlag(root, path, "fade_in_enabled"),
+            OptionalLlmConcurrency(root, path),
+            OptionalLlmFlag(root, path, "qa_enabled", true),
+            OptionalLlmFlag(root, path, "streaming_enabled", false));
+    }
+
+    private static int OptionalLlmConcurrency(JsonElement root, string path)
+    {
+        if (!root.TryGetProperty("llm", out JsonElement section))
+            return 4;
+        if (section.ValueKind != JsonValueKind.Object)
+            throw new BootstrapFailedException($"{path}: section 'llm' must be an object.");
+        if (!section.TryGetProperty("concurrency", out JsonElement value))
+            return 4;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int number) || number < 1 || number > 8)
+            throw new BootstrapFailedException($"{path}: llm.concurrency must be an integer between 1 and 8.");
+        return number;
+    }
+
+    private static bool RequireLlmFlag(JsonElement root, string path, string field)
+    {
+        JsonElement section = Section(root, path, "llm");
+        if (!section.TryGetProperty(field, out JsonElement value))
+            throw new BootstrapFailedException($"{path}: llm.{field} is missing and keeps the current value.");
+        if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new BootstrapFailedException($"{path}: llm.{field} must be true or false.");
+        return value.GetBoolean();
+    }
+
+    private static bool OptionalLlmFlag(JsonElement root, string path, string field, bool fallback)
+    {
+        if (!root.TryGetProperty("llm", out JsonElement section))
+            return fallback;
+        if (section.ValueKind != JsonValueKind.Object)
+            throw new BootstrapFailedException($"{path}: section 'llm' must be an object.");
+        if (!section.TryGetProperty(field, out JsonElement value))
+            return fallback;
+        if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new BootstrapFailedException($"{path}: llm.{field} must be true or false.");
+        return value.GetBoolean();
     }
 
     private static bool RequireChainFlag(JsonElement root, string path, string field)

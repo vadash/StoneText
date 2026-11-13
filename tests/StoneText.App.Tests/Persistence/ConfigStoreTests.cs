@@ -456,7 +456,7 @@ public sealed partial class ConfigStoreTests
         ConfigImport imported = ConfigStore.Import(json, current);
 
         Assert.Equal(8, imported.Applied);
-        Assert.Equal(11, imported.Kept);
+        Assert.Equal(14, imported.Kept);
         Assert.Equal(3, imported.Ignored);
         Assert.Equal(9, imported.Config.EdgeConcurrency);
         Assert.Equal(4, imported.Config.PhononCpuThreads);
@@ -501,7 +501,7 @@ public sealed partial class ConfigStoreTests
         ConfigImport imported = ConfigStore.Import(json, current);
 
         Assert.Equal(13, imported.Applied);
-        Assert.Equal(6, imported.Kept);
+        Assert.Equal(9, imported.Kept);
         Assert.Equal(2, imported.Ignored);
         Assert.Equal(current.DataRoot, imported.Config.DataRoot);
         Assert.Equal(150, imported.Config.SentenceGapMs);
@@ -545,12 +545,14 @@ public sealed partial class ConfigStoreTests
         string export = """{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600 }""",
         string? log = """{ "level": "error" }""",
         string? voices = null,
-        string? remembered = null)
+        string? remembered = null,
+        string? llm = null)
     {
         string directory = WorkPaths.NewCaseDirectory("config-store");
         string logSuffix = log is null ? "" : $",\n  \"log\": {log}";
         string voicesSuffix = voices is null ? "" : $",\n  \"voices\": {voices}";
         string rememberedSuffix = remembered is null ? "" : $",\n  \"remembered_voices\": {remembered}";
+        string llmSuffix = llm is null ? "" : $",\n  \"llm\": {llm}";
         File.WriteAllText(
             Path.Combine(directory, "config.json"),
             $$"""
@@ -560,7 +562,7 @@ public sealed partial class ConfigStoreTests
               "edge": {{edge}},
               "phonon": {{phonon}},
               "omnivoice": {{omniVoice}},
-              "export": {{export}}{{logSuffix}}{{voicesSuffix}}{{rememberedSuffix}}
+              "export": {{export}}{{logSuffix}}{{voicesSuffix}}{{rememberedSuffix}}{{llmSuffix}}
             }
             """);
         return directory;
