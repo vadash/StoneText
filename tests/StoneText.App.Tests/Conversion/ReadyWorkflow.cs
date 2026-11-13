@@ -10,7 +10,6 @@ using StoneText.App.Edge;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Text;
-using StoneText.App.VoiceFix;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
 using Xunit;
@@ -100,9 +99,7 @@ internal sealed class ReadyWorkflow
         IOpusPartEncoder? encoder = null,
         int exportConcurrency = 4,
         Func<string>? conversionIdSource = null,
-        ISampleDecoder? sampleDecoder = null,
-        IReadOnlyList<VoiceFixEntry>? voiceFixEntries = null,
-        VoiceFixClient? voiceFixClient = null)
+        ISampleDecoder? sampleDecoder = null)
     {
         IOpusPartEncoder shared = encoder ?? new ScriptedOpusEncoder();
         string dataRoot = Path.Combine(caseDirectory, "data");
@@ -126,9 +123,7 @@ internal sealed class ReadyWorkflow
             identitySource,
             exportConcurrency,
             () => shared,
-            sampleDecoder: sampleDecoder,
-            voiceFixEntries: voiceFixEntries,
-            voiceFixClient: voiceFixClient);
+            sampleDecoder: sampleDecoder);
 
         string epub = EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", ReadyBook.ChapterOne)

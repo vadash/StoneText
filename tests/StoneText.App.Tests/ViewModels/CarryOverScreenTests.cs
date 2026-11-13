@@ -1,6 +1,5 @@
 using StoneText.App.Speech;
 using StoneText.App.ViewModels;
-using StoneText.App.VoiceFix;
 using StoneText.App.Workflow;
 using Xunit;
 
@@ -293,8 +292,7 @@ public sealed class CarryOverScreenTests
             AnalysisAttempted: false,
             AnalysisInFlight: false,
             CarryOver: null,
-            CarriedCast: layer,
-            VoiceFix: VoiceFixStage.NotRun(settled: true));
+            CarriedCast: layer);
 
     private static CarriedCastLayer Layer(params CarriedCastRow[] rows) => new("previous.json", rows);
 

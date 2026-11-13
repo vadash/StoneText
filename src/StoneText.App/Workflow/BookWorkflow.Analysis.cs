@@ -215,7 +215,6 @@ public sealed partial class BookWorkflow
             facts.AccentSelection = new AccentSelection(true, true, false);
             facts.CastRound = 0;
             facts.ConversionStatus = IdleStatus();
-            ResetVoiceFixCore(facts);
         });
         return result;
     }
@@ -263,7 +262,6 @@ public sealed partial class BookWorkflow
                 facts.Assignments[roleKey] = assignment;
             facts.CastingNotes.Clear();
             facts.CastRound = 0;
-            ResetVoiceFixCore(facts);
             facts.CarriedCast = facts.CarryOver is { } source
                 ? CarriedCast.Apply(
                     result,
@@ -288,7 +286,6 @@ public sealed partial class BookWorkflow
     public AnalysisResult RenameCharacter(string characterId, string displayName)
     {
         _state.RequireUnlocked("Renaming a character");
-        _state.RequireVoiceFixIdle("Renaming a character");
         return _state.Update(facts =>
         {
             CharacterReview character = RequireCharacter(facts, characterId);
@@ -296,7 +293,6 @@ public sealed partial class BookWorkflow
                 facts.Analysis.Characters.Select(row =>
                     row.CharacterId == characterId ? character with { DisplayName = displayName } : row));
             facts.Analysis = updated;
-            ResetVoiceFixCore(facts);
             return updated;
         });
     }
@@ -319,11 +315,10 @@ public sealed partial class BookWorkflow
     public AnalysisResult MergeCharacters(params string[]? characterIds)
     {
         _state.RequireUnlocked("Merging characters");
-        _state.RequireVoiceFixIdle("Merging characters");
         return _state.Update(facts => MergeCharactersCore(facts, characterIds));
     }
 
-    private AnalysisResult MergeCharactersCore(BookFacts facts, string[]? characterIds)
+    private static AnalysisResult MergeCharactersCore(BookFacts facts, string[]? characterIds)
     {
         AnalysisResult analysis = facts.Analysis
             ?? throw new ArgumentException("Nothing to merge: analysis has not run for this conversion.", nameof(characterIds));
@@ -372,7 +367,6 @@ public sealed partial class BookWorkflow
         AnalysisResult updated = analysis.WithCharacters(
             analysis.Characters.Where(row => !ids.Contains(row.CharacterId)).Append(merged));
         facts.Analysis = updated;
-        ResetVoiceFixCore(facts);
         ReconcileCastAfterMerge(facts, merged, members);
         return updated;
     }
@@ -467,7 +461,6 @@ public sealed partial class BookWorkflow
     public AnalysisResult SetCastingPreference(string characterId, CastingPreference? preference)
     {
         _state.RequireUnlocked("Changing a casting preference");
-        _state.RequireVoiceFixIdle("Changing a casting preference");
         return _state.Update(facts =>
         {
             CharacterReview character = RequireCharacter(facts, characterId);
@@ -478,7 +471,6 @@ public sealed partial class BookWorkflow
                 facts.Analysis.Characters.Select(row =>
                     row.CharacterId == characterId ? character with { Overrides = overrides } : row));
             facts.Analysis = updated;
-            ResetVoiceFixCore(facts);
             return updated;
         });
     }

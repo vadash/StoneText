@@ -268,8 +268,8 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     public ICommand PreviewAudioProcessingCommand { get; }
 
     /// <summary>
-    /// Runs the one-request LLM probe. The composition root wires the probe over the loaded entries
-    /// and the shared client; null means no LLM entry loaded, and the button stays disabled. Tests
+    /// Runs the one-request LLM probe. Null means no runner is bound, and the button stays
+    /// disabled; a future caller binds a recorder or the online analysis probe here. Tests
     /// bind a recorder.
     /// </summary>
     public Func<CancellationToken, Task<string>>? ProbeRunner

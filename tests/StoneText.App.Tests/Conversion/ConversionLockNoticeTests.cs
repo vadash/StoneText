@@ -3,7 +3,6 @@ using StoneText.App.Speech;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
-using StoneText.App.VoiceFix;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
 using Xunit;
@@ -170,6 +169,5 @@ public sealed class ConversionLockNoticeTests
             AnalysisAttempted: false,
             AnalysisInFlight: false,
             CarryOver: null,
-            CarriedCast: null,
-            VoiceFix: VoiceFixStage.NotRun(settled: true));
+            CarriedCast: null);
 }

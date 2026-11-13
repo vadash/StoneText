@@ -94,7 +94,6 @@ public sealed partial class BookWorkflow
             facts.AccentSelection = new AccentSelection(snapshot.Accents.Us, snapshot.Accents.Uk, snapshot.Accents.Other);
             facts.CastRound = snapshot.CastRound;
             facts.CarriedCast = null;
-            ResetVoiceFixCore(facts);
             facts.ConversionSynthesisSettled = false;
             facts.ConversionStatus = IdleStatus() with
             {
@@ -125,7 +124,6 @@ public sealed partial class BookWorkflow
         facts.RestoredCharacters = [];
         facts.AccentSelection = new AccentSelection(Us: true, Uk: true, Other: false);
         facts.CastRound = 0;
-        ResetVoiceFixCore(facts);
         facts.ConversionSynthesisSettled = false;
         facts.ConversionStarted = false;
         facts.ConversionStatus = IdleStatus();

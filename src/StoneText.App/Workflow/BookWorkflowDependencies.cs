@@ -3,16 +3,13 @@ using StoneText.App.Audio;
 using StoneText.App.Conversion;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
-using StoneText.App.VoiceFix;
 
 namespace StoneText.App.Workflow;
 
-/// <summary>
 /// Every collaborator one book workflow needs, composed once at the root from the application
 /// folder and the startup configuration. The workflow reads nothing ambient: the analysis run,
 /// the provider set, the frozen output policy, the two concurrency budgets, the conversion-id
-/// source, the export encoder factory, and the LLM voice-fix entries with their one client all
-/// arrive here.
+/// source, and the export encoder factory all arrive here.
 /// The ordering the record preserves: the default identity source captures the catalog revisions
 /// <em>after</em> the providers were built, because the revisions come from the providers the
 /// registry holds, and the export encoder is created lazily at export, so a missing FFmpeg pair
@@ -78,18 +75,4 @@ internal sealed record BookWorkflowDependencies
     /// Null means none.
     /// </summary>
     public Func<IReadOnlyList<RememberedVoice>>? RememberedVoices { get; init; }
-
-    /// <summary>
-    /// The LLM entries the env file loaded, in failover order. Empty is the offline default: the
-    /// fix-up stage settles at once and never blocks conversion. The workflow reads only the first
-    /// entry today; entry failover belongs to #145.
-    /// </summary>
-    public IReadOnlyList<VoiceFixEntry> VoiceFixEntries { get; init; } = [];
-
-    /// <summary>
-    /// The one client every fix-up block request goes through, created once at the root and shared
-    /// for the application lifetime. Null means the pass cannot run, which the stage refuses by
-    /// name rather than silently falling back to the uncorrected rows.
-    /// </summary>
-    public VoiceFixClient? VoiceFixClient { get; init; }
 }

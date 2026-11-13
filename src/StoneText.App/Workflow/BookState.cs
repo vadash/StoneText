@@ -2,7 +2,6 @@ using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Speech;
-using StoneText.App.VoiceFix;
 
 namespace StoneText.App.Workflow;
 
@@ -208,67 +207,6 @@ internal sealed class BookState
         run?.Cancel();
     }
 
-    /// <summary>
-    /// Starts the single-flight voice fix-up pass. Exactly one pass may be active at a time; a
-    /// second begin while one is in flight is a caller bug and throws. The pass reads the analysis
-    /// it was planned from for its whole run, which is why the roster and analysis writes below
-    /// refuse while it holds this scope.
-    /// </summary>
-    internal RunScope BeginVoiceFixRun()
-    {
-        lock (_gate)
-        {
-            if (_facts.VoiceFixRun is not null)
-                throw new InvalidOperationException("A voice fix-up pass is already active; one pass may run at a time.");
-            var run = new RunScope(EndVoiceFixRun);
-            _facts.VoiceFixRun = run;
-            return run;
-        }
-    }
-
-    /// <summary>Graceful-first cancellation of the active voice fix-up pass; a no-op when idle.</summary>
-    internal void CancelVoiceFix()
-    {
-        RunScope? run;
-        lock (_gate)
-            run = _facts.VoiceFixRun;
-        run?.Cancel();
-    }
-
-    /// <summary>
-    /// Refuses a review write while a pass runs: the pass holds the roster it planned from, so a
-    /// rename, merge, or preference edit would change the analysis under the block being
-    /// corrected. Cancelling the pass is the way out.
-    /// </summary>
-    internal void RequireVoiceFixIdle(string operation)
-    {
-        lock (_gate)
-        {
-            if (_facts.VoiceFixRun is not null)
-            {
-                throw new InvalidOperationException(
-                    $"{operation} is not available while the voice fix-up is running; wait for it or cancel it first.");
-            }
-        }
-    }
-
-    /// <summary>
-    /// Refuses a casting action or a conversion start until the stage settles: either a full pass
-    /// corrected the analysis or Skip recorded the explicit uncorrected result. Nothing fails over
-    /// to the uncorrected rows while the stage is unsettled.
-    /// </summary>
-    internal void RequireVoiceFixSettled(string operation)
-    {
-        lock (_gate)
-        {
-            if (!_facts.VoiceFix.Settled)
-            {
-                throw new InvalidOperationException(
-                    $"{operation} is not available until the voice fix-up settles; run it or skip it first.");
-            }
-        }
-    }
-
     private void EndAnalysisRun()
     {
         lock (_gate)
@@ -281,12 +219,6 @@ internal sealed class BookState
         lock (_gate)
             _facts.ConversionRun = null;
         ConversionSettled?.Invoke();
-    }
-
-    private void EndVoiceFixRun()
-    {
-        lock (_gate)
-            _facts.VoiceFixRun = null;
     }
 
     private BookLock? LockCore() =>
@@ -304,8 +236,7 @@ internal sealed class BookState
         _facts.AnalysisAttempted,
         _facts.AnalysisRun is not null,
         _facts.CarryOver,
-        _facts.CarriedCast,
-        _facts.VoiceFix);
+        _facts.CarriedCast);
 
     /// <summary>
     /// One active run: a scope-owned cancellation source plus the exactly-once settle handshake.
@@ -342,9 +273,8 @@ internal sealed class BookState
 
 /// <summary>
 /// The mutable facts the one book gate guards. Only the import, the analysis, the catalog, the
-/// cast, the conversion status, the unfinished conversion, the attached carry-over source, the
-/// single analysis attempt, the three run scopes, and the fix-up stage live here; the injected
-/// services stay on the workflow.
+/// cast, the conversion status, the unfinished conversion, the attached carry-over source, and
+/// the single analysis attempt live here; the injected services stay on the workflow.
 /// </summary>
 internal sealed class BookFacts
 {
@@ -390,7 +320,7 @@ internal sealed class BookFacts
     // command on the same truth the workflow enforces.
     internal bool AnalysisAttempted;
 
-    // The analysis, conversion, and fix-up single-flight run scopes, present strictly between a
+    // The analysis and conversion single-flight run scopes, present strictly between a
     // Begin call and the scope's Dispose. Guarded by the gate.
     internal BookState.RunScope? AnalysisRun;
     internal BookState.RunScope? ConversionRun;
@@ -411,17 +341,4 @@ internal sealed class BookFacts
     // the analysis and the assignments it describes, so a reader never sees one without the other.
     internal CarriedCastLayer? CarriedCast;
 
-    // The fix-up stage the rail and pane read: the phase with its block progress, the corrections
-    // accepted so far, the entry in use, and whether casting and conversion may proceed. Guarded
-    // by the gate like everything it reports on.
-    internal VoiceFixStage VoiceFix = VoiceFixStage.NotRun(settled: false);
-
-    // The session-memory draft of the current pass: the planned blocks and every validated reply.
-    // A cancel or abort keeps it, so the next run in the session resumes at the first unvalidated
-    // block; a successful apply and Skip clear it. Guarded by the gate.
-    internal VoiceFixDraft? VoiceFixDraft;
-
-    // The single-flight fix-up pass, present strictly between BeginVoiceFixRun and the scope's
-    // Dispose. Guarded by the gate; the snapshot publishes its presence only through the stage.
-    internal BookState.RunScope? VoiceFixRun;
 }

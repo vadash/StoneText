@@ -14,7 +14,6 @@ using StoneText.App.Persistence;
 using StoneText.App.ProcessControl;
 using StoneText.App.Speech;
 using StoneText.App.ViewModels;
-using StoneText.App.VoiceFix;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
 
@@ -34,8 +33,7 @@ public partial class MainWindow : Window
         TtsProviderRegistry providers,
         ConfigDocument document,
         ProcessorTopology topology,
-        ApplicationFolder folder,
-        VoiceFixProbe? probe = null)
+        ApplicationFolder folder)
     {
         _placement = new WindowPlacementStore(workflow.DataRoot);
         SavedWindowState? state = _placement.Load();
@@ -69,8 +67,6 @@ public partial class MainWindow : Window
         FfmpegTools ffmpeg = folder.ResolveFfmpeg();
         _model.Settings.PreviewRunner = (policy, process) =>
             _model.Casting.PreviewProcessedAsync(policy, (source, chain) => RunPreviewChain(ffmpeg, source, chain));
-        // Null is the offline default: no LLM entry loaded, so Test LLM stays disabled.
-        _model.Settings.ProbeRunner = probe is null ? null : probe.RunAsync;
         _model.Casting.PropertyChanged += OnCastingPropertyChanged;
         // Every failure is a non-modal line on its owning screen; the window subscribes to none of
         // them, so no message box can open over the window.

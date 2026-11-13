@@ -222,9 +222,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <summary>
     /// Review edits operate on the live analysis: they gate during import and analysis work,
     /// whenever no successful result is committed (unanalysed, cancelled, failed, or after a
-    /// fresh import cleared the review), once a conversion holds the book, and while the fix-up
-    /// pass holds the roster it validates against. The review rows bind it, so the rename boxes
-    /// read only exactly while the commands refuse.
+    /// fresh import cleared the review) and once a conversion holds the book. The review rows bind
+    /// it, so the rename boxes read only exactly while the commands refuse.
     /// </summary>
     public bool CanEditReview
     {
@@ -232,7 +231,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         {
             BookSnapshot book = _workflow.ReadSnapshot();
             return !_importing && !book.AnalysisInFlight && !book.IsBookLocked
-                && book.Analysis is not null && !book.VoiceFix.IsRunning;
+                && book.Analysis is not null;
         }
     }
 

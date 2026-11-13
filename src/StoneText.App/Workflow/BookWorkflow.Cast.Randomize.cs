@@ -22,7 +22,6 @@ public sealed partial class BookWorkflow
     public AutoCastResult Randomize(AccentSelection accents)
     {
         _state.RequireUnlocked("Randomizing the cast");
-        _state.RequireVoiceFixSettled("Randomizing the cast");
         return _state.Update(facts =>
         {
             RequireStaticManualVoices(facts);

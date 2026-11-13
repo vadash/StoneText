@@ -5,7 +5,6 @@ using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
-using StoneText.App.VoiceFix;
 using StoneText.App.Workspace;
 
 namespace StoneText.App.Workflow;
@@ -73,8 +72,7 @@ public sealed record ConversionRecoveryOffer(
 /// reserved-voice rule, and the readiness gate over the voice catalog it holds.
 /// Review edits operate on the live analysis: rename, explicit merge, and casting-preference
 /// edits replace the live analysis with a new ranked result and never re-import or re-run the
-/// worker. The fix-up stage between Review and Carry-over rewrites the same live analysis's
-/// passage ownership and settles before casting or a conversion start may read it.
+/// worker.
 /// Neither import nor analysis keeps persisted progress: an interrupted stage is a visible
 /// failure, and a new attempt begins at import with a fresh conversion identity.
 /// The conversion checkpoint is the one durable boundary: once it is written, the book is frozen
@@ -103,8 +101,6 @@ public sealed partial class BookWorkflow
     private readonly Func<IReadOnlyCollection<string>, SynthesisIdentity> _identitySource;
     private readonly Func<IReadOnlySet<VoiceReference>> _excludedVoices;
     private readonly Func<IReadOnlyList<RememberedVoice>> _rememberedVoices;
-    private readonly IReadOnlyList<VoiceFixEntry> _voiceFixEntries;
-    private readonly VoiceFixClient? _voiceFixClient;
     private readonly BookState _state;
 
     private static readonly IReadOnlySet<VoiceReference> NoExcludedVoices = new HashSet<VoiceReference>();
@@ -152,12 +148,7 @@ public sealed partial class BookWorkflow
             ?? (participating => SynthesisIdentity.Capture(CatalogRevisions(), _providers, participating));
         _excludedVoices = dependencies.ExcludedVoices ?? (() => NoExcludedVoices);
         _rememberedVoices = dependencies.RememberedVoices ?? (() => NoRememberedVoices);
-        _voiceFixEntries = dependencies.VoiceFixEntries ?? [];
-        _voiceFixClient = dependencies.VoiceFixClient;
         _state = new BookState(IdleStatus(), ReadCastCore);
-        // The zero-entry default is the offline answer: the stage is already settled, so a book
-        // whose env file is missing never stops at the fix-up and never blocks conversion.
-        _state.Update(ResetVoiceFixCore);
         RefreshRecoveryOffers();
         // A recovered book resumes from its own snapshot and must still fail when a catalog read
         // fails, so the display cache is published only for an ordinary launch.

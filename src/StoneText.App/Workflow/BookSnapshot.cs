@@ -2,7 +2,6 @@ using StoneText.App.Analysis;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
 using StoneText.App.Speech;
-using StoneText.App.VoiceFix;
 
 namespace StoneText.App.Workflow;
 
@@ -40,8 +39,8 @@ internal sealed record ChapterInclusion(string ConversionId, int SpinePosition, 
 /// One consistent read of everything the screens show about the live book: its import, its
 /// analysis, the voice catalog, the cast with its readiness gate and accent selection, the
 /// conversion status, whether the checkpoint froze the book, whether a conversion run is in
-/// flight, the unfinished conversion record the launch notice is projected from, and the fix-up
-/// stage. Every reader of the workflow takes one of these, so it can never pair a fact from one
+/// flight, and the unfinished conversion record the launch notice is projected from. Every reader
+/// of the workflow takes one of these, so it can never pair a fact from one
 /// state of the book with a fact from another — a conversion completes and clears the whole book
 /// on a background thread while the screens read it.
 /// <see cref="CarryOver"/> is the carry-over source attached to the live book, or null when none
@@ -49,9 +48,6 @@ internal sealed record ChapterInclusion(string ConversionId, int SpinePosition, 
 /// <see cref="CarriedCast"/> is the layer the current analysis applied from that source, or null
 /// until a successful analysis with a source runs and after every clear; it describes the applied
 /// cast rows and the automatic hints that came with them.
-/// <see cref="VoiceFix"/> is the fix-up stage between Review and Carry-over: its phase with the
-/// block progress behind it, and whether it settled. Casting and a conversion start read it, so a
-/// mid-pass book never falls back to the uncorrected rows.
 /// </summary>
 internal sealed record BookSnapshot(
     ImportResult? Import,
@@ -65,8 +61,7 @@ internal sealed record BookSnapshot(
     bool AnalysisAttempted,
     bool AnalysisInFlight,
     CarryOverSource? CarryOver,
-    CarriedCastLayer? CarriedCast,
-    VoiceFixStage VoiceFix)
+    CarriedCastLayer? CarriedCast)
 {
     /// <summary>Whether a live import exists, so the book has chapters and a cast.</summary>
     public bool HasImport => Import is not null;
