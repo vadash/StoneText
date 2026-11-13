@@ -37,7 +37,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// override the Voice transcription, word slicer, and package save; all default to the
     /// production runs, so tests script words through the same constructor the app uses.
     /// <paramref name="llmEntryCount"/> counts the LLM entries beside the executable; a null or
-    /// missing provider reads as zero so the online source stays unavailable. Tests script a
+    /// missing count reads as zero so the online source stays unavailable. Tests script a
     /// count to avoid real-file reads in unit tests.
     /// </summary>
     public MainWindowViewModel(
