@@ -350,6 +350,27 @@
                             <ProgressBar Minimum="0" Maximum="100" Height="16"
                                          Value="{Binding AnalysisPercent, Mode=OneWay}"
                                          AutomationProperties.AutomationId="AnalysisProgressBar" />
+                            <ListBox ItemsSource="{Binding AnalysisLogLines}"
+                                     BorderThickness="0" Background="Transparent" Padding="0"
+                                     HorizontalContentAlignment="Stretch" IsHitTestVisible="False"
+                                     Focusable="False" MaxHeight="120" Margin="0,8,0,0"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     AutomationProperties.AutomationId="AnalysisLogView">
+                                <ListBox.Resources>
+                                    <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                                </ListBox.Resources>
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem" BasedOn="{StaticResource PlainListBoxItem}">
+                                        <Setter Property="Focusable" Value="False" />
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <TextBlock Text="{Binding}" Style="{StaticResource MetaText}" />
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
                         </StackPanel>
                     </StackPanel>
                 </ScrollViewer>

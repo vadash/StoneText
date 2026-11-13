@@ -37,6 +37,28 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         + "samples below may be wrong, incomplete, or missing. Review them before use. Renaming "
         + "changes the display name only, and a merged row cannot be split apart.";
 
+    /// <summary>
+    /// The run log lines under the analysis progress bar. Each line records one distinct
+    /// consecutive worker phase as "percent — stage", capped at 50 with the oldest dropped
+    /// first so a long run never grows the list without bound.
+    /// </summary>
+    public ObservableCollection<string> AnalysisLogLines { get; } = [];
+
+    private readonly object _analysisLogGate = new();
+
+    private void AppendAnalysisLog(int percent, string stage)
+    {
+        string line = $"{percent}% — {stage}";
+        lock (_analysisLogGate)
+        {
+            if (AnalysisLogLines.Count > 0 && AnalysisLogLines[^1] == line)
+                return;
+            AnalysisLogLines.Add(line);
+            while (AnalysisLogLines.Count > 50)
+                AnalysisLogLines.RemoveAt(0);
+        }
+    }
+
     /// <summary>The worker's current phase label; a live UI line while the model works.</summary>
     public string AnalysisStage
     {
@@ -270,6 +292,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         _analysisRun = _workflow.BeginAnalysisRun();
         AnalysisPercent = 0;
         AnalysisStage = "starting worker";
+        AnalysisLogLines.Clear();
+        AppendAnalysisLog(0, "starting worker");
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsAnalyzing)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditReview)));
         CommandManager.InvalidateRequerySuggested();
@@ -281,6 +305,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             {
                 AnalysisPercent = update.Percent;
                 AnalysisStage = update.Stage;
+                AppendAnalysisLog(update.Percent, update.Stage);
             });
             AnalysisResult result = SelectedAttributionSource == AttributionSource.Online
                 ? await Task.Run(
