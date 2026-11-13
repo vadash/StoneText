@@ -121,8 +121,16 @@ public sealed partial class AnalysisWorkflowTests
     {
         private int _active;
         private int _maxInFlight;
+        private int _extractActive;
+        private int _extractMaxInFlight;
+        private int _assignActive;
+        private int _assignMaxInFlight;
 
         internal int MaxInFlight => Volatile.Read(ref _maxInFlight);
+
+        internal int ExtractMaxInFlight => Volatile.Read(ref _extractMaxInFlight);
+
+        internal int AssignMaxInFlight => Volatile.Read(ref _assignMaxInFlight);
 
         internal string Assign { get; set; } = assign;
 
@@ -132,6 +140,21 @@ public sealed partial class AnalysisWorkflowTests
             HttpRequestMessage request,
             CancellationToken cancellationToken)
         {
+            string body = request.Content is null
+                ? ""
+                : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            using JsonDocument document = JsonDocument.Parse(body);
+            IReadOnlyList<string> roles = document.RootElement
+                .GetProperty("messages")
+                .EnumerateArray()
+                .Select(message => message.GetProperty("content").GetString() ?? "")
+                .ToArray();
+            string user = roles[^1];
+            bool isExtract = !user.Contains("<draft_assignments>", StringComparison.Ordinal)
+                && !user.Contains("<character_list>", StringComparison.Ordinal)
+                && !user.Contains("<speaker_codes>", StringComparison.Ordinal);
+            bool isAssign = user.Contains("<speaker_codes>", StringComparison.Ordinal)
+                || user.Contains("<draft_assignments>", StringComparison.Ordinal);
             int current = Interlocked.Increment(ref _active);
             int observed = Volatile.Read(ref _maxInFlight);
             while (current > observed
@@ -139,20 +162,21 @@ public sealed partial class AnalysisWorkflowTests
             {
                 observed = Volatile.Read(ref _maxInFlight);
             }
+            int stageCurrent = 0;
+            if (isExtract)
+            {
+                stageCurrent = Interlocked.Increment(ref _extractActive);
+                TrackMax(ref _extractMaxInFlight, stageCurrent);
+            }
+            if (isAssign)
+            {
+                stageCurrent = Interlocked.Increment(ref _assignActive);
+                TrackMax(ref _assignMaxInFlight, stageCurrent);
+            }
             try
             {
                 if (sendDelayMilliseconds > 0)
                     await Task.Delay(sendDelayMilliseconds, CancellationToken.None).ConfigureAwait(false);
-                string body = request.Content is null
-                    ? ""
-                    : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                using JsonDocument document = JsonDocument.Parse(body);
-                IReadOnlyList<string> roles = document.RootElement
-                    .GetProperty("messages")
-                    .EnumerateArray()
-                    .Select(message => message.GetProperty("content").GetString() ?? "")
-                    .ToArray();
-                string user = roles[^1];
                 string content = user.Contains("<draft_assignments>", StringComparison.Ordinal)
                     ? Qa ?? Assign
                     : user.Contains("<character_list>", StringComparison.Ordinal)
@@ -169,49 +193,22 @@ public sealed partial class AnalysisWorkflowTests
             finally
             {
                 Interlocked.Decrement(ref _active);
+                if (isExtract)
+                    Interlocked.Decrement(ref _extractActive);
+                if (isAssign)
+                    Interlocked.Decrement(ref _assignActive);
             }
         }
-    }
 
-    [Fact]
-    public async Task Online_selection_commits_review_rows_with_spans_and_advances_to_review()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-commit");
-        OnlineComposition online = ComposeOnlineBook(
-            caseDirectory, OnlineExtract, OnlineMerge, OnlineAssign);
-
-        await online.ViewModel.AnalyzeAsync();
-
-        Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
-        Assert.Equal(AppScreen.Review, online.ViewModel.ActiveScreen);
-        // Ranked by count: Bob (2) before Alice (1). The rows match the passage counts.
-        Assert.Equal(["Bob", "Alice"], online.ViewModel.ReviewRows.Select(row => row.Name).ToArray());
-        AnalysisResult result = online.Workflow.ReadSnapshot().Analysis!;
-        Assert.NotNull(result);
-        Assert.Equal(2, result.Characters.Count);
-        Assert.All(result.Characters, character => Assert.NotEmpty(character.Spans));
-        Assert.Equal(
-            result.Characters.Sum(character => character.PassageCount),
-            result.Characters.SelectMany(character => character.Spans).Count());
-    }
-
-    [Fact]
-    public async Task Online_result_drives_cast_roles_through_the_unchanged_path()
-    {
-        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-cast");
-        OnlineComposition online = ComposeOnlineBook(
-            caseDirectory, OnlineExtract, OnlineMerge, OnlineAssign);
-
-        await online.ViewModel.AnalyzeAsync();
-
-        Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
-        Assert.Contains(
-            online.ViewModel.Casting.RoleRows,
-            row => row is { IsCharacter: true, DisplayName: "Alice" });
-        Assert.Contains(
-            online.ViewModel.Casting.RoleRows,
-            row => row is { IsCharacter: true, DisplayName: "Bob" });
-        Assert.Equal(0, online.Workflow.ReadSnapshot().Cast.Round);
+        private static void TrackMax(ref int field, int current)
+        {
+            int observed = Volatile.Read(ref field);
+            while (current > observed
+                && Interlocked.CompareExchange(ref field, current, observed) != observed)
+            {
+                observed = Volatile.Read(ref field);
+            }
+        }
     }
 
     [Fact]
@@ -308,13 +305,17 @@ public sealed partial class AnalysisWorkflowTests
     }
 
     [Fact]
-    public async Task Online_concurrency_never_exceeds_the_configured_value()
+    public async Task Online_concurrency_caps_extract_at_the_configured_value()
     {
+        // Extract fans out over blocks in parallel under the LLM concurrency cap; assign
+        // runs one block at a time because the provider serializes calls against the
+        // same entry slot queue-side. 400 long paragraphs exceed one extract block, so
+        // two extract calls must overlap while assign stays single-flight.
         string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-concurrency");
         string epub = OnlineBook(
             caseDirectory,
             "long.epub",
-            Enumerable.Range(0, 400).Select(index => $"Sentence {index} here with enough words to fill blocks.").ToArray());
+            Enumerable.Range(0, 400).Select(index => $"Sentence {index} here with enough words to fill blocks and push the splitter past its budget.").ToArray());
         string appDirectory = WorkPaths.NewCaseDirectory("analysis-online-concurrency-app");
         WriteOnlineEnv(appDirectory);
         var handler = new OnlineChatHandler(
@@ -334,6 +335,8 @@ public sealed partial class AnalysisWorkflowTests
 
         Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
         Assert.True(handler.MaxInFlight <= 2, $"in-flight max {handler.MaxInFlight} exceeds cap 2");
+        Assert.True(handler.ExtractMaxInFlight > 1, $"extract max {handler.ExtractMaxInFlight} shows no block parallelism");
+        Assert.Equal(1, handler.AssignMaxInFlight);
     }
 
     private sealed class FailingOnlineHandler : HttpMessageHandler

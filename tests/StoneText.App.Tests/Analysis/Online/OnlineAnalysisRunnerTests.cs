@@ -124,19 +124,24 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
-    public async Task In_flight_max_never_exceeds_cap_with_delayed_sends()
+    public async Task Extract_fans_out_under_cap_while_assign_runs_single_flight()
     {
+        // Long paragraphs exceed one extract block, so two extract calls overlap under
+        // cap 2; assign blocks run one at a time because the provider serializes calls
+        // against the same entry slot queue-side.
         var wire = new FakeWire(
             """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"}]}""",
             """{"merges":[]}""",
             """{"assignments":{"0":"S001"}}""",
             sendDelayMilliseconds: 50);
         var runner = new OnlineAnalysisRunner(wire.ClientFactory);
-        string chapterText = string.Join("\n", Enumerable.Range(0, 400).Select(index => $"Sentence {index} here with enough words to fill blocks."));
+        string chapterText = string.Join("\n", Enumerable.Range(0, 400).Select(index => $"Sentence {index} here with enough words to fill blocks and push the splitter past its budget."));
 
         await runner.AnalyzeAsync([new Chapter(0, "Text/ch01.xhtml", chapterText)], Options(wire.AppDirectory, maxConcurrency: 2), null, CancellationToken.None);
 
         Assert.True(wire.MaxInFlight <= 2, $"in-flight max {wire.MaxInFlight} exceeds cap 2");
+        Assert.True(wire.ExtractMaxInFlight > 1, $"extract max {wire.ExtractMaxInFlight} shows no block parallelism");
+        Assert.Equal(1, wire.AssignMaxInFlight);
     }
 
     [Fact]
@@ -219,6 +224,10 @@ public sealed class OnlineAnalysisRunnerTests
         private readonly int _sendDelayMilliseconds;
         private int _active;
         private int _maxInFlight;
+        private int _extractActive;
+        private int _extractMaxInFlight;
+        private int _assignActive;
+        private int _assignMaxInFlight;
 
         internal FakeWire(string extract, string merge, string assign, string? qa = null, int sendDelayMilliseconds = 0)
         {
@@ -228,18 +237,19 @@ public sealed class OnlineAnalysisRunnerTests
             _qa = qa ?? assign;
             _sendDelayMilliseconds = sendDelayMilliseconds;
             AppDirectory = WorkPaths.NewCaseDirectory("online-runner");
-            Handler = new ChatHandler(Route, Observe);
         }
 
         internal string AppDirectory { get; }
 
-        internal ChatHandler Handler { get; }
-
         internal int MaxInFlight => Volatile.Read(ref _maxInFlight);
+
+        internal int ExtractMaxInFlight => Volatile.Read(ref _extractMaxInFlight);
+
+        internal int AssignMaxInFlight => Volatile.Read(ref _assignMaxInFlight);
 
         internal OnlineWireClient ClientFactory(int cap, string directory)
         {
-            var http = new HttpClient(Handler);
+            var http = new HttpClient(new ChatHandler(SendAsync));
             return new OnlineWireClient(
                 http,
                 [new OnlineEntry("primary", "https://llm.example.com/v1", "key", "model-x", 16000, 8000, null, null)],
@@ -265,38 +275,8 @@ public sealed class OnlineAnalysisRunnerTests
             return _extract;
         }
 
-        private async Task Observe()
+        private async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            int current = Interlocked.Increment(ref _active);
-            int observed = Volatile.Read(ref _maxInFlight);
-            while (current > observed
-                && Interlocked.CompareExchange(ref _maxInFlight, current, observed) != observed)
-            {
-                observed = Volatile.Read(ref _maxInFlight);
-            }
-            try
-            {
-                if (_sendDelayMilliseconds > 0)
-                {
-                    await Task.Delay(_sendDelayMilliseconds, CancellationToken.None).ConfigureAwait(false);
-                }
-            }
-            finally
-            {
-                Interlocked.Decrement(ref _active);
-            }
-        }
-    }
-
-    private sealed class ChatHandler(
-        Func<IReadOnlyList<string>, string> route,
-        Func<Task> observe) : HttpMessageHandler
-    {
-        protected override async Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request,
-            CancellationToken cancellationToken)
-        {
-            await observe().ConfigureAwait(false);
             string body = request.Content is null
                 ? ""
                 : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
@@ -306,13 +286,64 @@ public sealed class OnlineAnalysisRunnerTests
                 .EnumerateArray()
                 .Select(message => message.GetProperty("content").GetString() ?? "")
                 .ToArray();
-            string content = route(roles);
-            string payload = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } });
-            return new HttpResponseMessage(HttpStatusCode.OK)
+            string user = roles[^1];
+            bool isExtract = !user.Contains("<draft_assignments>", StringComparison.Ordinal)
+                && !user.Contains("<character_list>", StringComparison.Ordinal)
+                && !user.Contains("<speaker_codes>", StringComparison.Ordinal);
+            bool isAssign = user.Contains("<speaker_codes>", StringComparison.Ordinal)
+                || user.Contains("<draft_assignments>", StringComparison.Ordinal);
+            int current = Interlocked.Increment(ref _active);
+            TrackMax(ref _maxInFlight, current);
+            int stageCurrent = 0;
+            if (isExtract)
             {
-                Content = new StringContent(payload, Encoding.UTF8, "application/json"),
-            };
+                stageCurrent = Interlocked.Increment(ref _extractActive);
+                TrackMax(ref _extractMaxInFlight, stageCurrent);
+            }
+            if (isAssign)
+            {
+                stageCurrent = Interlocked.Increment(ref _assignActive);
+                TrackMax(ref _assignMaxInFlight, stageCurrent);
+            }
+            try
+            {
+                if (_sendDelayMilliseconds > 0)
+                {
+                    await Task.Delay(_sendDelayMilliseconds, CancellationToken.None).ConfigureAwait(false);
+                }
+                string content = Route(roles);
+                string payload = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } });
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(payload, Encoding.UTF8, "application/json"),
+                };
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _active);
+                if (isExtract)
+                    Interlocked.Decrement(ref _extractActive);
+                if (isAssign)
+                    Interlocked.Decrement(ref _assignActive);
+            }
         }
+
+        private static void TrackMax(ref int field, int current)
+        {
+            int observed = Volatile.Read(ref field);
+            while (current > observed
+                && Interlocked.CompareExchange(ref field, current, observed) != observed)
+            {
+                observed = Volatile.Read(ref field);
+            }
+        }
+    }
+
+    private sealed class ChatHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> send) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken) => send(request, cancellationToken);
     }
 
     private sealed record ScriptedReply(HttpStatusCode Status, string Body);

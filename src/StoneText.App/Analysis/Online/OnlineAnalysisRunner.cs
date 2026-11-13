@@ -54,7 +54,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             .ConfigureAwait(false);
         IReadOnlyList<OnlineCharacter> roster = DedupeRoster(merged);
         IReadOnlyDictionary<int, string> speakerBySentence =
-            await AssignAsync(wire, sentences, roster, options, cap, progress, cancellationToken).ConfigureAwait(false);
+            await AssignAsync(wire, sentences, roster, options, progress, cancellationToken).ConfigureAwait(false);
         return BuildResult(sentences, roster, speakerBySentence);
     }
 
@@ -220,12 +220,17 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         return merged;
     }
 
+    /// <summary>
+    /// Attributes every block one at a time in block order: the provider serializes
+    /// concurrent calls against the same entry slot queue-side, so parallel dispatch
+    /// only inflates per-call latency without shortening the wall clock. Extract and
+    /// merge keep the configured cap; only assign goes single-flight.
+    /// </summary>
     private static async Task<IReadOnlyDictionary<int, string>> AssignAsync(
         OnlineWireClient wire,
         IReadOnlyList<SplitSentence> sentences,
         IReadOnlyList<OnlineCharacter> roster,
         OnlineAnalysisOptions options,
-        int cap,
         IProgress<WorkerProtocol.AnalysisProgress>? progress,
         CancellationToken cancellationToken)
     {
@@ -237,48 +242,45 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         IReadOnlyList<SplitBlock> blocks =
             SentenceSplitter.SplitIntoBlocks(sentences, SentenceSplitter.AssignBlockTokens);
         var perBlock = new IReadOnlyList<AssignedSentence>?[blocks.Count];
-        int done = 0;
-        await Parallel.ForEachAsync(
-            blocks.Select((block, index) => (block, index)),
-            new ParallelOptions { MaxDegreeOfParallelism = cap, CancellationToken = cancellationToken },
-            async (entry, token) =>
-            {
-                int start = entry.block.SentenceStartIndex;
-                IReadOnlyList<string> overlap = sentences
-                    .Take(start)
-                    .TakeLast(SentenceSplitter.OverlapSentenceCount)
-                    .Select(sentence => sentence.Text)
-                    .ToArray();
-                IReadOnlyList<string> blockTexts = entry.block.Sentences
-                    .Select(sentence => sentence.Text)
-                    .ToArray();
-                perBlock[entry.index] = await AssignWithQa.AssignBlockAsync(
-                    roster,
-                    nameToCode,
-                    codeToName,
-                    blockTexts,
-                    start,
-                    overlap,
-                    Transport,
-                    options.UseQa).ConfigureAwait(false);
-                int finished = Interlocked.Increment(ref done);
-                progress?.Report(new WorkerProtocol.AnalysisProgress(
-                    50 + finished * 50 / Math.Max(1, blocks.Count),
-                    "assign " + finished + "/" + blocks.Count));
+        for (int index = 0; index < blocks.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            SplitBlock block = blocks[index];
+            int start = block.SentenceStartIndex;
+            IReadOnlyList<string> overlap = sentences
+                .Take(start)
+                .TakeLast(SentenceSplitter.OverlapSentenceCount)
+                .Select(sentence => sentence.Text)
+                .ToArray();
+            IReadOnlyList<string> blockTexts = block.Sentences
+                .Select(sentence => sentence.Text)
+                .ToArray();
+            perBlock[index] = await AssignWithQa.AssignBlockAsync(
+                roster,
+                nameToCode,
+                codeToName,
+                blockTexts,
+                start,
+                overlap,
+                Transport,
+                options.UseQa).ConfigureAwait(false);
+            progress?.Report(new WorkerProtocol.AnalysisProgress(
+                50 + (index + 1) * 50 / Math.Max(1, blocks.Count),
+                "assign " + (index + 1) + "/" + blocks.Count));
 
-                Task<string?> Transport(IReadOnlyList<OnlinePromptMessage> prompt, string stage)
-                {
-                    string blockName = stage == "qa"
-                        ? "assign/block-" + entry.index + "/qa"
-                        : "assign/block-" + entry.index;
-                    return wire.ChatAsync(
-                        prompt,
-                        blockName,
-                        null,
-                        options.Streaming,
-                        token)!;
-                }
-            }).ConfigureAwait(false);
+            Task<string?> Transport(IReadOnlyList<OnlinePromptMessage> prompt, string stage)
+            {
+                string blockName = stage == "qa"
+                    ? "assign/block-" + index + "/qa"
+                    : "assign/block-" + index;
+                return wire.ChatAsync(
+                    prompt,
+                    blockName,
+                    null,
+                    options.Streaming,
+                    cancellationToken)!;
+            }
+        }
         cancellationToken.ThrowIfCancellationRequested();
 
         return perBlock
