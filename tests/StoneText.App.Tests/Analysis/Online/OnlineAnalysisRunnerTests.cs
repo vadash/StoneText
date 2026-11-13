@@ -69,6 +69,24 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public async Task Canned_genders_surface_as_evidence_suggestions()
+    {
+        FakeWire wire = ScriptedWire();
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", "\"Hello Bob,\" said Alice. \"Hi Alice,\" replied Bob.")],
+            Options(wire.AppDirectory));
+
+        CharacterReview alice = result.Characters.Single(character => character.DisplayName == "Alice");
+        CharacterReview bob = result.Characters.Single(character => character.DisplayName == "Bob");
+        Assert.Equal(CastingPreference.Female, alice.Suggestion);
+        Assert.Equal(PreferenceSource.Pronouns, alice.PreferenceSource);
+        Assert.Equal(CastingPreference.Male, bob.Suggestion);
+        Assert.Equal(PreferenceSource.Pronouns, bob.PreferenceSource);
+    }
+
+    [Fact]
     public async Task Qa_off_keeps_the_draft_when_qa_would_correct()
     {
         FakeWire wire = ScriptedWire(qa: """{"reasoning":"fix","assignments":{"0":"S002"}}""");

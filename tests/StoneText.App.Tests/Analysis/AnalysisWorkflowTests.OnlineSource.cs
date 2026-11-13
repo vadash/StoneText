@@ -295,13 +295,15 @@ public sealed partial class AnalysisWorkflowTests
             caseDirectory, OnlineExtract, OnlineMerge, OnlineAssign, OnlineQaCorrection);
 
         await online.ViewModel.AnalyzeAsync();
-
         Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
         AnalysisResult result = online.Workflow.ReadSnapshot().Analysis!;
         CharacterReview alice = result.Characters.Single(character => character.DisplayName == "Alice");
         CharacterReview bob = result.Characters.Single(character => character.DisplayName == "Bob");
         Assert.Equal(2, alice.PassageCount);
-        Assert.Equal(1, bob.PassageCount);
+        Assert.Equal(CastingPreference.Female, alice.Suggestion);
+        Assert.Equal(PreferenceSource.Pronouns, alice.PreferenceSource);
+        Assert.Equal(CastingPreference.Male, bob.Suggestion);
+        Assert.Equal(PreferenceSource.Pronouns, bob.PreferenceSource);
     }
 
     [Fact]

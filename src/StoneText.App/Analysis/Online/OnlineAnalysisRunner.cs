@@ -328,30 +328,34 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             .ToDictionary(character => character.CanonicalName, StringComparer.Ordinal);
         var characters = attribution
             .Where(entry => entry.Key != AssignWithQa.Narrator)
-            .Select(entry => new
+            .Select(entry =>
             {
-                character_id = entry.Key,
-                display_name = entry.Key,
-                passage_count = entry.Value.Count,
-                aliases = byName.TryGetValue(entry.Key, out OnlineCharacter? character)
-                    ? character.Variations.Where(variation => variation != entry.Key).ToArray()
-                    : [],
-                samples = speakerBySentence
-                    .Where(assignment => assignment.Value == entry.Key)
-                    .OrderBy(assignment => assignment.Key)
-                    .Take(3)
-                    .Select(assignment => sentences[assignment.Key].Text)
-                    .ToArray(),
-                spans = entry.Value
-                    .Select(span => new
-                    {
-                        spine_index = span.SpineIndex,
-                        source_href = span.SourceHref,
-                        char_start = span.CharStart,
-                        char_end = span.CharEnd,
-                    })
-                    .ToArray(),
-                pronouns = new Dictionary<string, int>(),
+                byName.TryGetValue(entry.Key, out OnlineCharacter? character);
+                return new
+                {
+                    character_id = entry.Key,
+                    display_name = entry.Key,
+                    passage_count = entry.Value.Count,
+                    aliases = character is null
+                        ? []
+                        : character.Variations.Where(variation => variation != entry.Key).ToArray(),
+                    samples = speakerBySentence
+                        .Where(assignment => assignment.Value == entry.Key)
+                        .OrderBy(assignment => assignment.Key)
+                        .Take(3)
+                        .Select(assignment => sentences[assignment.Key].Text)
+                        .ToArray(),
+                    spans = entry.Value
+                        .Select(span => new
+                        {
+                            spine_index = span.SpineIndex,
+                            source_href = span.SourceHref,
+                            char_start = span.CharStart,
+                            char_end = span.CharEnd,
+                        })
+                        .ToArray(),
+                    pronouns = PronounsFor(character?.Gender),
+                };
             })
             .ToArray();
         attribution.TryGetValue(AssignWithQa.Narrator, out IReadOnlyList<SourceSpan>? narratorSpans);
@@ -369,5 +373,19 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 .ToArray(),
         };
         return AnalysisResult.FromJson(JsonSerializer.Serialize(payload), "online-analysis");
+    }
+
+    /// <summary>
+    /// The online gender tag in the pronoun-evidence shape the review seam already reads:
+    /// one counting surface in the tag's family, empty when the tag names no family. Counts
+    /// decide presence only, never confidence, so a single count carries the whole tag.
+    /// </summary>
+    private static Dictionary<string, int> PronounsFor(string? gender)
+    {
+        if (string.Equals(gender, "male", StringComparison.OrdinalIgnoreCase))
+            return new Dictionary<string, int> { ["he"] = 1 };
+        if (string.Equals(gender, "female", StringComparison.OrdinalIgnoreCase))
+            return new Dictionary<string, int> { ["she"] = 1 };
+        return [];
     }
 }
