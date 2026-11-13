@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using StoneText.App.Analysis;
+using StoneText.App.Analysis.Online;
 using StoneText.App.Audio;
 using StoneText.App.BookProcessing;
 using StoneText.App.Conversion;
@@ -244,9 +245,44 @@ public sealed partial class BookWorkflow
             throw new AnalysisFailedException("Nothing to analyze: no chapter is included.", AnalysisFailureKind.WorkerReported);
 
         AnalysisJob job = WorkerAssets.CreateJob(import, included);
-        AnalysisResult result = _analyzeRun(job, cancellationToken, progress);
-        // The roles and the assignments they are keyed against publish together: the analysis's
-        // back and the previous book's voices are never visible at the same time. The cast lands
+        return CommitResult(import, _analyzeRun(job, cancellationToken, progress));
+    }
+
+    /// <summary>
+    /// Analyzes the included chapters through a supplied online runner and commits the result
+    /// through the same write the offline path commits. The gate, the cast reset, and the
+    /// review shape are identical; only the run itself differs.
+    /// </summary>
+    public AnalysisResult AnalyzeOnline(
+        OnlineAnalysisRunner runner,
+        OnlineAnalysisOptions options,
+        IProgress<WorkerProtocol.AnalysisProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(runner);
+        ArgumentNullException.ThrowIfNull(options);
+        _state.RequireUnlocked("Analysis");
+        BookSnapshot book = ReadSnapshot();
+        ImportResult import = book.Import
+            ?? throw new AnalysisFailedException("Nothing to analyze: import an EPUB first.", AnalysisFailureKind.WorkerReported);
+        _state.ClaimAnalysisAttempt(import.ConversionId, book.Analysis is not null);
+        IReadOnlyList<Chapter> included = import.IncludedChapters;
+        if (included.Count == 0)
+            throw new AnalysisFailedException("Nothing to analyze: no chapter is included.", AnalysisFailureKind.WorkerReported);
+        if (OnlineEntry.Load(options.AppDirectory).Count == 0)
+            throw new AnalysisFailedException(
+                "Online analysis needs one LLM entry in " + Path.Combine(options.AppDirectory, OnlineEntry.FileName) + ".",
+                AnalysisFailureKind.WorkerReported);
+
+        return CommitResult(
+            import,
+            runner.AnalyzeAsync(included, options, progress, cancellationToken).GetAwaiter().GetResult());
+    }
+
+    private AnalysisResult CommitResult(ImportResult import, AnalysisResult result)
+    {
+        // The roles and the assignments they are keyed against publish together: the analysis
+        // result and the previous book voices are never visible at the same time. The cast lands
         // at round 0 with the automatic choices dropped and the manual choices for surviving
         // roles kept, in the same write that publishes the new roles.
         _state.Update(facts =>

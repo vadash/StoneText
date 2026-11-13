@@ -47,8 +47,11 @@ public partial class MainWindow : Window
         _workflow = workflow;
         // The entry count is read once beside the executable, in line order, so the source
         // choice disables online from the first paint instead of failing a run mid-analysis.
+        // The shared transport lives with the window: one client for every online run, never
+        // per run, and each run still gets its own wire over the live entries.
         var llmEntries = new Analysis.Online.LlmEntryCounter(folder.Root);
         int entryCount = llmEntries.Count();
+        System.Net.Http.HttpClient sharedLlm = Analysis.Online.OnlineWireClient.CreateHttpClient();
         _model = new MainWindowViewModel(
             workflow,
             providers,
@@ -61,7 +64,13 @@ public partial class MainWindow : Window
             _theme == AppTheme.Dark,
             ApplyTheme,
             sttLaunch: new ViewModels.VoiceSttLaunch(folder.Root),
-            llmEntryCount: () => entryCount);
+            llmEntryCount: () => entryCount,
+            createOnlineRunner: () => new Analysis.Online.OnlineAnalysisRunner(
+                (cap, appDirectory) => new Analysis.Online.OnlineWireClient(
+                    sharedLlm,
+                    Analysis.Online.OnlineEntry.Load(appDirectory),
+                    cap,
+                    appDirectory)));
         _model.PickEpubPath = PickEpubPath;
         _model.PickCarryOverPath = PickCarryOverPath;
         _model.PickVoiceAudioPath = PickVoiceAudioPath;

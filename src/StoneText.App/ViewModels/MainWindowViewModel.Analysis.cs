@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Windows.Input;
 using StoneText.App.Analysis;
+using StoneText.App.Analysis.Online;
 using StoneText.App.BookProcessing;
 using StoneText.App.Workflow;
 using StoneText.App.Workspace;
@@ -281,9 +282,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 AnalysisPercent = update.Percent;
                 AnalysisStage = update.Stage;
             });
-            AnalysisResult result = await Task.Run(
-                () => _workflow.Analyze(progress, _analysisRun.Token),
-                _analysisRun.Token).ConfigureAwait(true);
+            AnalysisResult result = SelectedAttributionSource == AttributionSource.Online
+                ? await Task.Run(
+                    () => RunOnline(progress, _analysisRun.Token),
+                    _analysisRun.Token).ConfigureAwait(true)
+                : await Task.Run(
+                    () => _workflow.Analyze(progress, _analysisRun.Token),
+                    _analysisRun.Token).ConfigureAwait(true);
             _marshal(() =>
             {
                 AnalysisPercent = 100;
@@ -338,6 +343,24 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 CommandManager.InvalidateRequerySuggested();
             });
         }
+    }
+
+    private AnalysisResult RunOnline(
+        IProgress<WorkerProtocol.AnalysisProgress> progress, CancellationToken cancellationToken)
+    {
+        if (_createOnlineRunner?.Invoke() is not { } runner)
+            throw new AnalysisFailedException(
+                "Online analysis needs one LLM entry in " + Path.Combine(_document.AppDirectory, OnlineEntry.FileName) + ".",
+                AnalysisFailureKind.WorkerReported);
+        return _workflow.AnalyzeOnline(
+            runner,
+            new OnlineAnalysisOptions(
+                _document.AppDirectory,
+                Math.Clamp(_document.Current.LlmConcurrency, 1, 8),
+                OnlineQaEnabled,
+                OnlineStreamingEnabled),
+            progress,
+            cancellationToken);
     }
 
     /// <summary>

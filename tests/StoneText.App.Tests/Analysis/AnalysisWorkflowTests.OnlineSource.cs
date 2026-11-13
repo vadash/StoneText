@@ -1,0 +1,350 @@
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using StoneText.App.Analysis;
+using StoneText.App.Analysis.Online;
+using StoneText.App.Persistence;
+using StoneText.App.Speech;
+using StoneText.App.Tests.Fixtures;
+using StoneText.App.Tests.Infrastructure;
+using StoneText.App.ViewModels;
+using StoneText.App.Workflow;
+using Xunit;
+
+namespace StoneText.App.Tests.Analysis;
+
+public sealed partial class AnalysisWorkflowTests
+{
+    private static string OnlineBook(string caseDirectory, string fileName, string[] paragraphs)
+    {
+        return EpubBuilder.Book()
+            .AddChapterParagraphs("Text/ch01.xhtml", "One", paragraphs)
+            .SetSpineOrder("Text/ch01.xhtml")
+            .Build(caseDirectory, fileName);
+    }
+
+    private static string OnlineBookEpub(string caseDirectory)
+    {
+        return OnlineBook(
+            caseDirectory,
+            "online.epub",
+            [
+                "\"Hello Bob,\" said Alice.",
+                "\"Hi Alice,\" said Bob.",
+                "\"Morning,\" said Bob.",
+                "The wind moved through the trees.",
+            ]);
+    }
+
+    private static void WriteOnlineEnv(string appDirectory)
+    {
+        Directory.CreateDirectory(appDirectory);
+        File.WriteAllText(
+            Path.Combine(appDirectory, ".env"),
+            """{"name":"primary","type":"openai","url":"https://llm.example.com/v1","key":"secret","model":"model-x","max_input_tokens":16000,"max_output_tokens":8000}""" + "\n");
+    }
+
+    private static OnlineComposition ComposeOnline(
+        string caseDirectory,
+        string epub,
+        string appDirectory,
+        OnlineChatHandler handler,
+        AppConfig? config = null,
+        Func<int?>? entryCount = null)
+    {
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = BookWorkflowFixture.Open(dataRoot);
+        workflow.Import(epub);
+        AppConfig effective = config ?? TestSettings.Config(appDirectory);
+        var document = new ConfigDocument(effective, appDirectory);
+        var model = new MainWindowViewModel(
+            workflow,
+            TtsProviderRegistry.Empty,
+            action => action(),
+            TestSettings.For(dataRoot),
+            new ScriptedPreviewPlayer(),
+            document,
+            llmEntryCount: entryCount ?? (() => 1),
+            createOnlineRunner: () => new OnlineAnalysisRunner(
+                (cap, directory) => new OnlineWireClient(
+                    new HttpClient(handler),
+                    OnlineEntry.Load(directory),
+                    cap,
+                    directory)))
+        {
+            PickEpubPath = () => epub,
+        };
+        model.SelectedAttributionSource = AttributionSource.Online;
+        return new OnlineComposition(model, workflow, handler, appDirectory, document);
+    }
+
+    private static OnlineComposition ComposeOnlineBook(
+        string caseDirectory,
+        string extract,
+        string merge,
+        string assign,
+        string? qa = null,
+        int sendDelayMilliseconds = 0)
+    {
+        string epub = OnlineBookEpub(caseDirectory);
+        string appDirectory = WorkPaths.NewCaseDirectory("analysis-online-app");
+        WriteOnlineEnv(appDirectory);
+        var handler = new OnlineChatHandler(extract, merge, assign, qa, sendDelayMilliseconds);
+        return ComposeOnline(caseDirectory, epub, appDirectory, handler);
+    }
+
+    private static readonly string OnlineExtract =
+        """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"},{"canonicalName":"Bob","variations":["Bob"],"gender":"male"}]}""";
+
+    private static readonly string OnlineMerge = """{"merges":[]}""";
+
+    private static readonly string OnlineAssign = """{"assignments":{"0":"S001","1":"S002","2":"S002"}}""";
+
+    private static readonly string OnlineQaCorrection =
+        """{"reasoning":"fix","assignments":{"0":"S002","1":"S001","2":"S002"}}""";
+
+    private sealed record OnlineComposition(
+        MainWindowViewModel ViewModel,
+        BookWorkflow Workflow,
+        OnlineChatHandler Handler,
+        string AppDirectory,
+        ConfigDocument Document);
+
+    private sealed class OnlineChatHandler(
+        string extract,
+        string merge,
+        string assign,
+        string? qa,
+        int sendDelayMilliseconds = 0) : HttpMessageHandler
+    {
+        private int _active;
+        private int _maxInFlight;
+
+        internal int MaxInFlight => Volatile.Read(ref _maxInFlight);
+
+        internal string Assign { get; set; } = assign;
+
+        internal string? Qa { get; set; } = qa;
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            int current = Interlocked.Increment(ref _active);
+            int observed = Volatile.Read(ref _maxInFlight);
+            while (current > observed
+                && Interlocked.CompareExchange(ref _maxInFlight, current, observed) != observed)
+            {
+                observed = Volatile.Read(ref _maxInFlight);
+            }
+            try
+            {
+                if (sendDelayMilliseconds > 0)
+                    await Task.Delay(sendDelayMilliseconds, CancellationToken.None).ConfigureAwait(false);
+                string body = request.Content is null
+                    ? ""
+                    : await request.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                using JsonDocument document = JsonDocument.Parse(body);
+                IReadOnlyList<string> roles = document.RootElement
+                    .GetProperty("messages")
+                    .EnumerateArray()
+                    .Select(message => message.GetProperty("content").GetString() ?? "")
+                    .ToArray();
+                string user = roles[^1];
+                string content = user.Contains("<draft_assignments>", StringComparison.Ordinal)
+                    ? Qa ?? Assign
+                    : user.Contains("<character_list>", StringComparison.Ordinal)
+                        ? merge
+                        : user.Contains("<speaker_codes>", StringComparison.Ordinal)
+                            ? Assign
+                            : extract;
+                string payload = JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } });
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent(payload, Encoding.UTF8, "application/json"),
+                };
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _active);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task Online_selection_commits_review_rows_with_spans_and_advances_to_review()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-commit");
+        OnlineComposition online = ComposeOnlineBook(
+            caseDirectory, OnlineExtract, OnlineMerge, OnlineAssign);
+
+        await online.ViewModel.AnalyzeAsync();
+
+        Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
+        Assert.Equal(AppScreen.Review, online.ViewModel.ActiveScreen);
+        Assert.Equal(["Alice", "Bob"], online.ViewModel.ReviewRows.Select(row => row.Name).ToArray());
+        AnalysisResult result = online.Workflow.ReadSnapshot().Analysis!;
+        Assert.NotNull(result);
+        Assert.Equal(2, result.Characters.Count);
+        Assert.All(result.Characters, character => Assert.NotEmpty(character.Spans));
+        Assert.Equal(
+            result.Characters.Sum(character => character.PassageCount),
+            result.Characters.SelectMany(character => character.Spans).Count() + result.UnknownSpans.Count);
+    }
+
+    [Fact]
+    public async Task Online_result_drives_cast_roles_through_the_unchanged_path()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-cast");
+        OnlineComposition online = ComposeOnlineBook(
+            caseDirectory, OnlineExtract, OnlineMerge, OnlineAssign);
+
+        await online.ViewModel.AnalyzeAsync();
+
+        Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
+        Assert.Contains(
+            online.ViewModel.Casting.RoleRows,
+            row => row is { IsCharacter: true, DisplayName: "Alice" });
+        Assert.Contains(
+            online.ViewModel.Casting.RoleRows,
+            row => row is { IsCharacter: true, DisplayName: "Bob" });
+        Assert.Equal(0, online.Workflow.ReadSnapshot().Cast.Round);
+    }
+
+    [Fact]
+    public async Task Online_failure_surfaces_entry_and_block_names_on_the_book_line()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-failure");
+        string epub = OnlineBookEpub(caseDirectory);
+        string appDirectory = WorkPaths.NewCaseDirectory("analysis-online-failure-app");
+        WriteOnlineEnv(appDirectory);
+        var failures = new FailingOnlineHandler();
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        var workflow = BookWorkflowFixture.Open(dataRoot);
+        workflow.Import(epub);
+        var model = new MainWindowViewModel(
+            workflow,
+            TtsProviderRegistry.Empty,
+            action => action(),
+            TestSettings.For(dataRoot),
+            new ScriptedPreviewPlayer(),
+            new ConfigDocument(TestSettings.Config(appDirectory), appDirectory),
+            llmEntryCount: () => 1,
+            createOnlineRunner: () => new OnlineAnalysisRunner(
+                (cap, directory) => new OnlineWireClient(
+                    new HttpClient(failures),
+                    OnlineEntry.Load(directory),
+                    cap,
+                    directory)))
+        {
+            PickEpubPath = () => epub,
+        };
+        model.SelectedAttributionSource = AttributionSource.Online;
+
+        await model.AnalyzeAsync();
+
+        Assert.Contains("primary", model.BookFailureText, StringComparison.Ordinal);
+        Assert.Contains("extract/block-0", model.BookFailureText, StringComparison.Ordinal);
+        Assert.Empty(model.ReviewRows);
+        Assert.Null(workflow.ReadSnapshot().Analysis);
+    }
+
+    [Fact]
+    public async Task Online_with_zero_entries_refuses_naming_the_env_file()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-zero");
+        string epub = OnlineBookEpub(caseDirectory);
+        string appDirectory = WorkPaths.NewCaseDirectory("analysis-online-zero-app");
+        Directory.CreateDirectory(appDirectory);
+        OnlineComposition online = ComposeOnline(
+            caseDirectory,
+            epub,
+            appDirectory,
+            new OnlineChatHandler(OnlineExtract, OnlineMerge, OnlineAssign, null));
+
+        await online.ViewModel.AnalyzeAsync();
+
+        Assert.Contains(".env", online.ViewModel.BookFailureText, StringComparison.Ordinal);
+        Assert.Empty(online.ViewModel.ReviewRows);
+        Assert.Null(online.Workflow.ReadSnapshot().Analysis);
+    }
+
+    [Fact]
+    public async Task Online_qa_toggle_off_keeps_the_draft_attribution()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-qa-off");
+        OnlineComposition online = ComposeOnlineBook(
+            caseDirectory, OnlineExtract, OnlineMerge, OnlineAssign, OnlineQaCorrection);
+
+        await online.ViewModel.AnalyzeAsync();
+
+        Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
+        AnalysisResult result = online.Workflow.ReadSnapshot().Analysis!;
+        CharacterReview alice = result.Characters.Single(character => character.DisplayName == "Alice");
+        CharacterReview bob = result.Characters.Single(character => character.DisplayName == "Bob");
+        Assert.Equal(1, alice.PassageCount);
+        Assert.Equal(2, bob.PassageCount);
+    }
+
+    [Fact]
+    public async Task Online_qa_toggle_on_applies_the_correction()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-qa-on");
+        OnlineComposition online = ComposeOnlineBook(
+            caseDirectory, OnlineExtract, OnlineMerge, OnlineAssign, OnlineQaCorrection);
+
+        await online.ViewModel.AnalyzeAsync();
+
+        Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
+        AnalysisResult result = online.Workflow.ReadSnapshot().Analysis!;
+        CharacterReview alice = result.Characters.Single(character => character.DisplayName == "Alice");
+        CharacterReview bob = result.Characters.Single(character => character.DisplayName == "Bob");
+        Assert.Equal(2, alice.PassageCount);
+        Assert.Equal(1, bob.PassageCount);
+    }
+
+    [Fact]
+    public async Task Online_concurrency_never_exceeds_the_configured_value()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-concurrency");
+        string epub = OnlineBook(
+            caseDirectory,
+            "long.epub",
+            Enumerable.Range(0, 400).Select(index => $"Sentence {index} here with enough words to fill blocks.").ToArray());
+        string appDirectory = WorkPaths.NewCaseDirectory("analysis-online-concurrency-app");
+        WriteOnlineEnv(appDirectory);
+        var handler = new OnlineChatHandler(
+            """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"}]}""",
+            """{"merges":[]}""",
+            """{"assignments":{"0":"S001"}}""",
+            null,
+            sendDelayMilliseconds: 50);
+        OnlineComposition online = ComposeOnline(
+            caseDirectory,
+            epub,
+            appDirectory,
+            handler,
+            TestSettings.Config(appDirectory) with { LlmConcurrency = 2 });
+
+        await online.ViewModel.AnalyzeAsync();
+
+        Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
+        Assert.True(handler.MaxInFlight <= 2, $"in-flight max {handler.MaxInFlight} exceeds cap 2");
+    }
+
+    private sealed class FailingOnlineHandler : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)
+            {
+                Content = new StringContent("{}", Encoding.UTF8, "application/json"),
+            });
+        }
+    }
+}

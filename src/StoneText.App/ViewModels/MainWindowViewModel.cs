@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Windows.Input;
 using Serilog;
 using StoneText.App.Analysis;
+using StoneText.App.Analysis.Online;
 using StoneText.App.BookProcessing;
 using StoneText.App.Persistence;
 using StoneText.App.Speech;
@@ -23,6 +24,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private readonly BookWorkflow _workflow;
     private readonly Action<Action> _marshal;
     private readonly Action<bool>? _applyTheme;
+    private readonly Func<OnlineAnalysisRunner>? _createOnlineRunner;
     private bool _importing;
     private BookState.RunScope? _analysisRun;
 
@@ -39,7 +41,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <paramref name="llmEntryCount"/> counts the LLM entries beside the executable; a null or
     /// missing count reads as zero so the online source stays unavailable. Tests script a
     /// count to avoid real-file reads in unit tests.
-    /// </summary>
+    /// <paramref name="createOnlineRunner"/> builds the online pipeline over the live entries;
+    /// null disables online analysis, so BookNLP tests never construct the wire.
     public MainWindowViewModel(
         BookWorkflow workflow,
         TtsProviderRegistry providers,
@@ -53,12 +56,14 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Func<string, CancellationToken, Task<IReadOnlyList<Stt.SttProtocol.SttWord>>>? transcribe = null,
         Func<IReadOnlyList<Stt.SttProtocol.SttWord>, IReadOnlyList<Voice.ReferenceClip>>? slice = null,
         Func<VoiceSaveArguments, CancellationToken, Task<Voice.VoicePackageSaveResult>>? save = null,
-        Func<int?>? llmEntryCount = null)
+        Func<int?>? llmEntryCount = null,
+        Func<OnlineAnalysisRunner>? createOnlineRunner = null)
     {
         _workflow = workflow;
         _providers = providers;
         _marshal = marshal;
         _applyTheme = applyTheme;
+        _createOnlineRunner = createOnlineRunner;
         _document = document;
         _llmEntryCount = Math.Max(0, llmEntryCount?.Invoke() ?? 0);
         _onlineQaEnabled = document.Current.OnlineQaEnabled;
