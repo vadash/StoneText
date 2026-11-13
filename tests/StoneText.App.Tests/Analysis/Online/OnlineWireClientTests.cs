@@ -1,0 +1,427 @@
+using System.Net;
+using System.Net.Http;
+using System.Text;
+using System.Text.Json;
+using StoneText.App.Analysis;
+using StoneText.App.Analysis.Online;
+using StoneText.App.Tests.Infrastructure;
+using Xunit;
+
+namespace StoneText.App.Tests.Analysis.Online;
+
+/// <summary>
+/// The online wire at the transport seam: OpenAI-compatible bodies, SSE aggregation, entry
+/// failover in line order, the 429 park on a scripted clock, the concurrency cap, and failures
+/// that name the entries and the block.
+/// </summary>
+public sealed class OnlineWireClientTests
+{
+    private static readonly IReadOnlyList<OnlinePromptMessage> Messages =
+    [
+        new("system", "Extract the characters."),
+        new("user", "Block text."),
+    ];
+
+    [Fact]
+    public async Task Non_streaming_success_returns_content_and_posts_the_openai_body()
+    {
+        var handler = new ScriptedHandler(new ScriptedReply(HttpStatusCode.OK, ContentBody("raw-text")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(http, [Entry("primary")]);
+
+        string result = await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None);
+
+        Assert.Equal("raw-text", result);
+        RecordedRequest request = Assert.Single(handler.Requests);
+        Assert.Equal("https://llm.example.com/v1/chat/completions", request.Url);
+        Assert.Equal("Bearer key-primary", request.Authorization);
+        using JsonDocument body = JsonDocument.Parse(request.Body);
+        JsonElement root = body.RootElement;
+        Assert.Equal("model-x", root.GetProperty("model").GetString());
+        Assert.Equal(8000, root.GetProperty("max_tokens").GetInt32());
+        Assert.Equal(0.5, root.GetProperty("temperature").GetDouble());
+        Assert.False(root.GetProperty("stream").GetBoolean());
+        Assert.Equal("json_object", root.GetProperty("response_format").GetProperty("type").GetString());
+        Assert.False(root.GetProperty("chat_template_kwargs").GetProperty("enable_thinking").GetBoolean());
+        JsonElement messages = root.GetProperty("messages");
+        Assert.Equal(2, messages.GetArrayLength());
+        Assert.Equal("system", messages[0].GetProperty("role").GetString());
+        Assert.Equal("Extract the characters.", messages[0].GetProperty("content").GetString());
+        Assert.Equal("user", messages[1].GetProperty("role").GetString());
+        Assert.Equal("Block text.", messages[1].GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public async Task Call_site_temperature_overrides_the_entry_default()
+    {
+        var handler = new ScriptedHandler(new ScriptedReply(HttpStatusCode.OK, ContentBody("ok")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(http, [Entry("primary", temperature: 0.2)]);
+
+        await client.ChatAsync(Messages, "extract-0", 0.9, false, CancellationToken.None);
+
+        using JsonDocument body = JsonDocument.Parse(Assert.Single(handler.Requests).Body);
+        Assert.Equal(0.9, body.RootElement.GetProperty("temperature").GetDouble());
+    }
+
+    [Fact]
+    public async Task Trailing_chat_completions_is_not_doubled()
+    {
+        var handler = new ScriptedHandler(new ScriptedReply(HttpStatusCode.OK, ContentBody("ok")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("primary", url: "https://llm.example.com/v1/chat/completions/")]);
+
+        await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None);
+
+        Assert.Equal(
+            "https://llm.example.com/v1/chat/completions",
+            Assert.Single(handler.Requests).Url);
+    }
+
+    [Fact]
+    public async Task Streaming_aggregates_delta_payloads_until_done()
+    {
+        string sse =
+            "data: " + DeltaBody("Hel") + "\n\n"
+            + "data: " + DeltaBody("lo") + "\n"
+            + "data: [DONE]\n";
+        var handler = new ScriptedHandler(new ScriptedReply(HttpStatusCode.OK, sse));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(http, [Entry("primary")]);
+
+        string result = await client.ChatAsync(Messages, "extract-0", null, true, CancellationToken.None);
+
+        Assert.Equal("Hello", result);
+        using JsonDocument body = JsonDocument.Parse(Assert.Single(handler.Requests).Body);
+        Assert.True(body.RootElement.GetProperty("stream").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Second_entry_failover_after_first_entry_500()
+    {
+        var handler = new ScriptedHandler(
+            new ScriptedReply(HttpStatusCode.InternalServerError, ErrorBody("boom", "server")),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("kept")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("first", url: "https://one.example.com/v1"), Entry("second", url: "https://two.example.com/v1")]);
+
+        string result = await client.ChatAsync(Messages, "merge-1", null, false, CancellationToken.None);
+
+        Assert.Equal("kept", result);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal("https://one.example.com/v1/chat/completions", handler.Requests[0].Url);
+        Assert.Equal("Bearer key-first", handler.Requests[0].Authorization);
+        Assert.Equal("https://two.example.com/v1/chat/completions", handler.Requests[1].Url);
+        Assert.Equal("Bearer key-second", handler.Requests[1].Authorization);
+    }
+
+    [Fact]
+    public async Task Unauthorized_moves_to_the_next_entry()
+    {
+        var handler = new ScriptedHandler(
+            new ScriptedReply(HttpStatusCode.Unauthorized, ErrorBody("bad key", "invalid")),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("kept")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(http, [Entry("first"), Entry("second")]);
+
+        string result = await client.ChatAsync(Messages, "assign-0", null, false, CancellationToken.None);
+
+        Assert.Equal("kept", result);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Format_400_retries_once_without_response_format()
+    {
+        var handler = new ScriptedHandler(
+            new ScriptedReply(
+                HttpStatusCode.BadRequest,
+                ErrorBody("response_format of type json_object is not supported", "unsupported")),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("kept")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("primary", temperature: null, kwargsJson: null)]);
+
+        string result = await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None);
+
+        Assert.Equal("kept", result);
+        Assert.Equal(2, handler.Requests.Count);
+        using JsonDocument first = JsonDocument.Parse(handler.Requests[0].Body);
+        Assert.Equal("json_object", first.RootElement.GetProperty("response_format").GetProperty("type").GetString());
+        using JsonDocument second = JsonDocument.Parse(handler.Requests[1].Body);
+        Assert.False(second.RootElement.TryGetProperty("response_format", out _));
+        Assert.False(second.RootElement.TryGetProperty("temperature", out _));
+        Assert.False(second.RootElement.TryGetProperty("chat_template_kwargs", out _));
+    }
+
+    [Fact]
+    public async Task Empty_content_fails_over_to_the_next_entry()
+    {
+        var handler = new ScriptedHandler(
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("")),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("kept")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(http, [Entry("first"), Entry("second")]);
+
+        string result = await client.ChatAsync(Messages, "assign-0", null, false, CancellationToken.None);
+
+        Assert.Equal("kept", result);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Rate_limit_parks_then_retries_the_same_entry()
+    {
+        var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        DateTimeOffset now = start;
+        var sleeps = new List<TimeSpan>();
+        var handler = new ScriptedHandler(
+            new ScriptedReply(
+                (HttpStatusCode)429,
+                ErrorBody("slow down", "rate"),
+                new Dictionary<string, string> { ["retry-after-ms"] = "2000" }),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("kept")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("primary")],
+            clock: () => now,
+            delay: (wait, _) =>
+            {
+                now += wait;
+                sleeps.Add(wait);
+                return Task.CompletedTask;
+            });
+
+        string result = await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None);
+
+        Assert.Equal("kept", result);
+        Assert.Equal(2, handler.Requests.Count);
+        Assert.Equal(handler.Requests[0].Url, handler.Requests[1].Url);
+        Assert.Equal([TimeSpan.FromMilliseconds(3000)], sleeps);
+    }
+
+    [Fact]
+    public async Task Rate_limit_parks_bounded_then_moves_to_the_next_entry()
+    {
+        DateTimeOffset now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        var sleeps = new List<TimeSpan>();
+        var handler = new ScriptedHandler(
+            new ScriptedReply((HttpStatusCode)429, ErrorBody("slow", "rate")),
+            new ScriptedReply((HttpStatusCode)429, ErrorBody("slow", "rate")),
+            new ScriptedReply((HttpStatusCode)429, ErrorBody("slow", "rate")),
+            new ScriptedReply(HttpStatusCode.OK, ContentBody("kept")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("first"), Entry("second")],
+            clock: () => now,
+            delay: (wait, _) =>
+            {
+                now += wait;
+                sleeps.Add(wait);
+                return Task.CompletedTask;
+            });
+
+        string result = await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None);
+
+        Assert.Equal("kept", result);
+        Assert.Equal(4, handler.Requests.Count);
+        Assert.Equal(2, sleeps.Count);
+        Assert.Equal("https://llm.example.com/v1/chat/completions", handler.Requests[3].Url);
+        Assert.Equal("Bearer key-second", handler.Requests[3].Authorization);
+    }
+
+    [Fact]
+    public async Task Exhausted_entries_throw_naming_entries_and_block()
+    {
+        var handler = new ScriptedHandler(
+            new ScriptedReply(HttpStatusCode.InternalServerError, ErrorBody("boom", "server")),
+            new ScriptedReply(HttpStatusCode.BadGateway, ErrorBody("down", "server")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(http, [Entry("entry-a"), Entry("entry-b")]);
+
+        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
+            () => client.ChatAsync(Messages, "assign-2", null, false, CancellationToken.None));
+
+        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
+        Assert.Contains("entry-a", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("entry-b", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("assign-2", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Missing_entries_throw_naming_the_env_file_and_block()
+    {
+        var handler = new ScriptedHandler();
+        using var http = new HttpClient(handler);
+        string directory = WorkPaths.NewCaseDirectory("online-wire-empty");
+        using OnlineWireClient client = Client(http, [], appDirectory: directory);
+
+        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
+            () => client.ChatAsync(Messages, "extract-1", null, false, CancellationToken.None));
+
+        Assert.Contains(Path.Combine(directory, OnlineEntry.FileName), failure.Message, StringComparison.Ordinal);
+        Assert.Contains("extract-1", failure.Message, StringComparison.Ordinal);
+        Assert.Empty(handler.Requests);
+    }
+
+    [Fact]
+    public async Task Concurrent_calls_never_exceed_the_cap()
+    {
+        var handler = new BlockingHandler();
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(http, [Entry("primary")], cap: 2);
+
+        Task<string>[] calls = Enumerable.Range(0, 4)
+            .Select(_ => client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None))
+            .ToArray();
+        for (int spin = 0; spin < 1000 && Volatile.Read(ref handler.Entered) < 2; spin++)
+        {
+            await Task.Delay(5, CancellationToken.None);
+        }
+        Assert.Equal(2, Volatile.Read(ref handler.Entered));
+        handler.Release.SetResult();
+        string[] results = await Task.WhenAll(calls);
+
+        Assert.Equal(["ok", "ok", "ok", "ok"], results);
+        Assert.True(handler.MaxInFlight <= 2);
+    }
+
+    [Fact]
+    public async Task Cancelled_call_throws_without_sending()
+    {
+        var handler = new ScriptedHandler(new ScriptedReply(HttpStatusCode.OK, ContentBody("ok")));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(http, [Entry("primary")]);
+        using var cancelled = new CancellationTokenSource();
+        cancelled.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => client.ChatAsync(Messages, "extract-0", null, false, cancelled.Token));
+
+        Assert.Empty(handler.Requests);
+    }
+
+    private static OnlineWireClient Client(
+        HttpClient http,
+        IReadOnlyList<OnlineEntry> entries,
+        int cap = 4,
+        string? appDirectory = null,
+        Func<DateTimeOffset>? clock = null,
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
+    {
+        return new OnlineWireClient(
+            http,
+            entries,
+            cap,
+            appDirectory ?? WorkPaths.NewCaseDirectory("online-wire"),
+            clock,
+            delay);
+    }
+
+    private static OnlineEntry Entry(
+        string name,
+        string url = "https://llm.example.com/v1",
+        double? temperature = 0.5,
+        string? kwargsJson = """{"enable_thinking":false}""")
+    {
+        JsonElement? kwargs = kwargsJson is null
+            ? null
+            : JsonDocument.Parse(kwargsJson).RootElement.Clone();
+        return new OnlineEntry(name, url, "key-" + name, "model-x", 16000, 8000, temperature, kwargs);
+    }
+
+    private static string ContentBody(string content) =>
+        JsonSerializer.Serialize(new { choices = new[] { new { message = new { content } } } });
+
+    private static string ErrorBody(string message, string code) =>
+        JsonSerializer.Serialize(new { error = new { message, code } });
+
+    private static string DeltaBody(string content) =>
+        JsonSerializer.Serialize(new { choices = new[] { new { delta = new { content } } } });
+
+    private sealed record ScriptedReply(
+        HttpStatusCode Status,
+        string Body,
+        Dictionary<string, string>? Headers = null);
+
+    private sealed record RecordedRequest(HttpMethod Method, string Url, string? Authorization, string Body);
+
+    private sealed class ScriptedHandler(params ScriptedReply[] replies) : HttpMessageHandler
+    {
+        private readonly Queue<ScriptedReply> _replies = new(replies);
+
+        internal List<RecordedRequest> Requests { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            string body = request.Content is null
+                ? ""
+                : await request.Content.ReadAsStringAsync(CancellationToken.None).ConfigureAwait(false);
+            Requests.Add(new RecordedRequest(
+                request.Method,
+                request.RequestUri!.ToString(),
+                request.Headers.Authorization?.ToString(),
+                body));
+            if (_replies.Count == 0)
+            {
+                throw new InvalidOperationException("The client sent a request the test did not script.");
+            }
+            ScriptedReply reply = _replies.Dequeue();
+            var response = new HttpResponseMessage(reply.Status)
+            {
+                Content = new StringContent(reply.Body, Encoding.UTF8, "application/json"),
+            };
+            if (reply.Headers is not null)
+            {
+                foreach (KeyValuePair<string, string> header in reply.Headers)
+                {
+                    response.Headers.TryAddWithoutValidation(header.Key, header.Value);
+                }
+            }
+            return response;
+        }
+    }
+
+    private sealed class BlockingHandler : HttpMessageHandler
+    {
+        internal int Entered;
+        internal int Active;
+        internal int MaxInFlight;
+        internal readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            Interlocked.Increment(ref Entered);
+            int current = Interlocked.Increment(ref Active);
+            int observed = MaxInFlight;
+            while (current > observed
+                && Interlocked.CompareExchange(ref MaxInFlight, current, observed) != observed)
+            {
+                observed = MaxInFlight;
+            }
+            try
+            {
+                await Release.Task.ConfigureAwait(false);
+            }
+            finally
+            {
+                Interlocked.Decrement(ref Active);
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(ContentBody("ok"), Encoding.UTF8, "application/json"),
+            };
+        }
+    }
+}

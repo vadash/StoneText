@@ -1,0 +1,408 @@
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Json;
+using StoneText.App.Analysis;
+
+namespace StoneText.App.Analysis.Online;
+
+/// <summary>
+/// The OpenAI-compatible chat completions call for online analysis: Bearer auth per entry,
+/// the entry model and token budget, the call-site temperature over the entry default, the
+/// chat template kwargs passthrough, and the stream toggle. Entries fail over in line order,
+/// 429s park on the shared gate, and every failure names the entries and the block.
+/// </summary>
+public sealed class OnlineWireClient : IDisposable
+{
+    /// <summary>Connectivity setup budget; the request itself has no client-level timeout.</summary>
+    public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
+
+    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromMinutes(4);
+    private const int RateLimitParksPerEntry = 2;
+    private const string EndpointSuffix = "/chat/completions";
+
+    private readonly HttpClient _http;
+    private readonly IReadOnlyList<OnlineEntry> _entries;
+    private readonly RateLimitGate _gate;
+    private readonly string _appDirectory;
+    private readonly SemaphoreSlim _inFlight;
+    private readonly int _cap;
+
+    /// <summary>
+    /// Composes the client over one shared transport and the entries in failover order.
+    /// </summary>
+    public OnlineWireClient(
+        HttpClient http,
+        IReadOnlyList<OnlineEntry> entries,
+        int maxConcurrency,
+        string appDirectory,
+        Func<DateTimeOffset>? clock = null,
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
+    {
+        _http = http ?? throw new ArgumentNullException(nameof(http));
+        _entries = entries ?? throw new ArgumentNullException(nameof(entries));
+        _appDirectory = appDirectory ?? throw new ArgumentNullException(nameof(appDirectory));
+        int cap = Math.Max(1, maxConcurrency);
+        _cap = cap;
+        _inFlight = new SemaphoreSlim(_cap, _cap);
+        _gate = new RateLimitGate(clock, delay, _cap);
+    }
+
+    /// <summary>Creates the shared transport: 15s connect, no overall timeout.</summary>
+    public static HttpClient CreateHttpClient() =>
+        new(new SocketsHttpHandler { ConnectTimeout = ConnectTimeout })
+        {
+            Timeout = Timeout.InfiniteTimeSpan,
+        };
+
+    /// <summary>
+    /// Sends one OpenAI-compatible chat call through the entries in line order.
+    /// </summary>
+    /// <param name="messages">The prompt messages in wire order.</param>
+    /// <param name="blockName">The caller block, named in every failure.</param>
+    /// <param name="temperature">The call-site temperature, else the entry default.</param>
+    /// <param name="streaming">True for SSE aggregation, false for one JSON reply.</param>
+    public async Task<string> ChatAsync(
+        IReadOnlyList<OnlinePromptMessage> messages,
+        string blockName,
+        double? temperature,
+        bool streaming,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        ArgumentNullException.ThrowIfNull(blockName);
+        if (_entries.Count == 0)
+        {
+            string path = Path.Combine(_appDirectory, OnlineEntry.FileName);
+            throw new Analysis.AnalysisFailedException(
+                $"Online analysis for block '{blockName}' found no usable entry in {path}.",
+                Analysis.AnalysisFailureKind.WorkerReported);
+        }
+
+        _gate.SetCeiling(_cap);
+        await _inFlight.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            foreach (OnlineEntry entry in _entries)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                string? content = await TryEntryAsync(
+                    entry,
+                    messages,
+                    blockName,
+                    temperature,
+                    streaming,
+                    cancellationToken).ConfigureAwait(false);
+                if (content is not null)
+                {
+                    _gate.NoteSuccess();
+                    return content;
+                }
+            }
+        }
+        finally
+        {
+            _inFlight.Release();
+        }
+
+        string names = string.Join(", ", _entries.Select(entry => $"'{entry.Name}'"));
+        throw new Analysis.AnalysisFailedException(
+            $"Online analysis for block '{blockName}' failed on entr{(_entries.Count == 1 ? "y" : "ies")} {names}.",
+            Analysis.AnalysisFailureKind.WorkerReported);
+    }
+
+    private async Task<string?> TryEntryAsync(
+        OnlineEntry entry,
+        IReadOnlyList<OnlinePromptMessage> messages,
+        string blockName,
+        double? temperature,
+        bool streaming,
+        CancellationToken cancellationToken)
+    {
+        int parks = 0;
+        while (true)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            bool downgraded = false;
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                (HttpStatusCode status, string payload, Dictionary<string, string> headers)? reply =
+                    await SendAsync(entry, messages, temperature, streaming, !downgraded, cancellationToken)
+                        .ConfigureAwait(false);
+                if (reply is null)
+                {
+                    return null;
+                }
+
+                if ((int)reply.Value.status is >= 200 and < 300)
+                {
+                    string? content = streaming
+                        ? AggregateSse(reply.Value.payload)
+                        : ReadContent(reply.Value.payload);
+                    if (!string.IsNullOrEmpty(content))
+                    {
+                        return content;
+                    }
+                    return null;
+                }
+
+                if (reply.Value.status == (HttpStatusCode)429)
+                {
+                    long? retryAfterMs = RetryAfterMs(reply.Value.headers);
+                    _gate.NoteRateLimit(retryAfterMs);
+                    parks++;
+                    if (parks > RateLimitParksPerEntry)
+                    {
+                        return null;
+                    }
+                    await _gate.WaitTurnAsync(cancellationToken).ConfigureAwait(false);
+                    break;
+                }
+
+                if (reply.Value.status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+                {
+                    return null;
+                }
+
+                if (reply.Value.status == HttpStatusCode.BadRequest
+                    && !downgraded
+                    && MentionsFormat(reply.Value.payload))
+                {
+                    downgraded = true;
+                    continue;
+                }
+
+                return null;
+            }
+        }
+    }
+
+    private async Task<(HttpStatusCode, string, Dictionary<string, string>)?> SendAsync(
+        OnlineEntry entry,
+        IReadOnlyList<OnlinePromptMessage> messages,
+        double? temperature,
+        bool streaming,
+        bool withResponseFormat,
+        CancellationToken cancellationToken)
+    {
+        double? effective = temperature ?? entry.Temperature;
+        string json = WriteBody(entry, messages, effective, streaming, withResponseFormat);
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        attempt.CancelAfter(AttemptTimeout);
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint(entry.Url))
+            {
+                Content = new StringContent(json, Encoding.UTF8, "application/json"),
+            };
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", entry.Key);
+            using HttpResponseMessage response = await _http.SendAsync(
+                request,
+                HttpCompletionOption.ResponseContentRead,
+                attempt.Token).ConfigureAwait(false);
+            string payload = await response.Content
+                .ReadAsStringAsync(attempt.Token)
+                .ConfigureAwait(false);
+            var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, IEnumerable<string>> header in response.Headers)
+            {
+                headers[header.Key] = string.Join(", ", header.Value);
+            }
+            return (response.StatusCode, payload, headers);
+        }
+        catch (HttpRequestException)
+        {
+            return null;
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException(
+                $"Online analysis timed out sending block request after {AttemptTimeout.TotalSeconds:0} s.");
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+    }
+
+    private static string WriteBody(
+        OnlineEntry entry,
+        IReadOnlyList<OnlinePromptMessage> messages,
+        double? temperature,
+        bool streaming,
+        bool withResponseFormat)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream))
+        {
+            writer.WriteStartObject();
+            writer.WriteString("model", entry.Model);
+            writer.WriteStartArray("messages");
+            foreach (OnlinePromptMessage message in messages)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("role", message.Role);
+                writer.WriteString("content", message.Content);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteNumber("max_tokens", entry.MaxOutputTokens);
+            if (withResponseFormat)
+            {
+                writer.WriteStartObject("response_format");
+                writer.WriteString("type", "json_object");
+                writer.WriteEndObject();
+            }
+            if (temperature.HasValue)
+            {
+                writer.WriteNumber("temperature", temperature.Value);
+            }
+            if (entry.ChatTemplateKwargs is { } kwargs)
+            {
+                writer.WritePropertyName("chat_template_kwargs");
+                kwargs.WriteTo(writer);
+            }
+            writer.WriteBoolean("stream", streaming);
+            writer.WriteEndObject();
+        }
+        return Encoding.UTF8.GetString(stream.ToArray());
+    }
+
+    private static string Endpoint(string url)
+    {
+        string trimmed = url.TrimEnd('/');
+        return trimmed.EndsWith(EndpointSuffix, StringComparison.OrdinalIgnoreCase)
+            ? trimmed
+            : trimmed + EndpointSuffix;
+    }
+
+    private static bool MentionsFormat(string payload)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(payload);
+            JsonElement root = document.RootElement;
+            string text = root.ValueKind == JsonValueKind.Object
+                && root.TryGetProperty("error", out JsonElement error) && error.ValueKind == JsonValueKind.Object
+                ? string.Join(
+                    " ",
+                    error.EnumerateObject().Select(property => property.Value.GetRawText()))
+                : root.GetRawText();
+            return text.Contains("response_format", StringComparison.OrdinalIgnoreCase)
+                || text.Contains("json_object", StringComparison.OrdinalIgnoreCase);
+        }
+        catch (JsonException)
+        {
+            return payload.Contains("response_format", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private static string? ReadContent(string payload)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(payload);
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("choices", out JsonElement choices)
+                || choices.ValueKind != JsonValueKind.Array
+                || choices.GetArrayLength() == 0)
+            {
+                return null;
+            }
+            JsonElement choice = choices[0];
+            if (choice.ValueKind != JsonValueKind.Object
+                || !choice.TryGetProperty("message", out JsonElement message)
+                || message.ValueKind != JsonValueKind.Object
+                || !message.TryGetProperty("content", out JsonElement content)
+                || content.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+            return content.GetString();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? AggregateSse(string payload)
+    {
+        var builder = new StringBuilder();
+        foreach (string raw in payload.Split('\n'))
+        {
+            string line = raw.Trim();
+            if (line.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            {
+                string data = line["data:".Length..].Trim();
+                if (data == "[DONE]")
+                {
+                    break;
+                }
+                string? delta = ReadDelta(data);
+                if (delta is null)
+                {
+                    return null;
+                }
+                builder.Append(delta);
+            }
+        }
+        return builder.ToString();
+    }
+
+    private static string? ReadDelta(string data)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(data);
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("choices", out JsonElement choices)
+                || choices.ValueKind != JsonValueKind.Array
+                || choices.GetArrayLength() == 0)
+            {
+                return null;
+            }
+            JsonElement choice = choices[0];
+            if (choice.ValueKind != JsonValueKind.Object
+                || !choice.TryGetProperty("delta", out JsonElement delta)
+                || delta.ValueKind != JsonValueKind.Object
+                || !delta.TryGetProperty("content", out JsonElement content)
+                || content.ValueKind != JsonValueKind.String)
+            {
+                return null;
+            }
+            return content.GetString();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static long? RetryAfterMs(Dictionary<string, string> headers)
+    {
+        if (headers.TryGetValue("retry-after-ms", out string? millisText)
+            && long.TryParse(millisText, out long millis)
+            && millis > 0)
+        {
+            return millis;
+        }
+        if (headers.TryGetValue("retry-after", out string? secondsText)
+            && double.TryParse(
+                secondsText,
+                System.Globalization.NumberStyles.Any,
+                System.Globalization.CultureInfo.InvariantCulture,
+                out double seconds)
+            && seconds > 0)
+        {
+            return (long)(seconds * 1000);
+        }
+        return null;
+    }
+
+    public void Dispose() => _inFlight.Dispose();
+}
