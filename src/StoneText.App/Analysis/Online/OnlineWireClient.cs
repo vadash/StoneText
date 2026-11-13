@@ -18,7 +18,7 @@ public sealed class OnlineWireClient : IDisposable
     /// <summary>Connectivity setup budget; the request itself has no client-level timeout.</summary>
     public static readonly TimeSpan ConnectTimeout = TimeSpan.FromSeconds(15);
 
-    private static readonly TimeSpan AttemptTimeout = TimeSpan.FromMinutes(4);
+    private static readonly TimeSpan DefaultAttemptTimeout = TimeSpan.FromMinutes(4);
     private const int RateLimitParksPerEntry = 2;
     private const string EndpointSuffix = "/chat/completions";
 
@@ -28,6 +28,7 @@ public sealed class OnlineWireClient : IDisposable
     private readonly string _appDirectory;
     private readonly SemaphoreSlim _inFlight;
     private readonly int _cap;
+    private readonly TimeSpan _attemptTimeout;
 
     /// <summary>
     /// Composes the client over one shared transport and the entries in failover order.
@@ -39,12 +40,25 @@ public sealed class OnlineWireClient : IDisposable
         string appDirectory,
         Func<DateTimeOffset>? clock = null,
         Func<TimeSpan, CancellationToken, Task>? delay = null)
+        : this(http, entries, maxConcurrency, appDirectory, DefaultAttemptTimeout, clock, delay)
+    {
+    }
+
+    internal OnlineWireClient(
+        HttpClient http,
+        IReadOnlyList<OnlineEntry> entries,
+        int maxConcurrency,
+        string appDirectory,
+        TimeSpan attemptTimeout,
+        Func<DateTimeOffset>? clock = null,
+        Func<TimeSpan, CancellationToken, Task>? delay = null)
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _entries = entries ?? throw new ArgumentNullException(nameof(entries));
         _appDirectory = appDirectory ?? throw new ArgumentNullException(nameof(appDirectory));
         int cap = Math.Max(1, maxConcurrency);
         _cap = cap;
+        _attemptTimeout = attemptTimeout;
         _inFlight = new SemaphoreSlim(_cap, _cap);
         _gate = new RateLimitGate(clock, delay, _cap);
     }
@@ -190,7 +204,7 @@ public sealed class OnlineWireClient : IDisposable
         double? effective = temperature ?? entry.Temperature;
         string json = WriteBody(entry, messages, effective, streaming, withResponseFormat);
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        attempt.CancelAfter(AttemptTimeout);
+        attempt.CancelAfter(_attemptTimeout);
         try
         {
             using var request = new HttpRequestMessage(HttpMethod.Post, Endpoint(entry.Url))
@@ -218,8 +232,7 @@ public sealed class OnlineWireClient : IDisposable
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new TimeoutException(
-                $"Online analysis timed out sending block request after {AttemptTimeout.TotalSeconds:0} s.");
+            return null;
         }
         catch (OperationCanceledException)
         {

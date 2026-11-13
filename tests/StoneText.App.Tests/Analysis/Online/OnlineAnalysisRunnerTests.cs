@@ -146,6 +146,29 @@ public sealed class OnlineAnalysisRunnerTests
         Assert.Contains("extract/block-0", failure.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public async Task Duplicate_canonical_names_across_extract_blocks_yield_one_review_row()
+    {
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Alice","variations":["Alice","Al"],"gender":"female"}]}""",
+            """{"merges":[]}""",
+            """{"assignments":{"0":"S001"}}""");
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+        string chapterText = string.Join(
+            "\n",
+            Enumerable.Range(0, 600).Select(index => $"Sentence {index} carries enough words to push the extract stage past its block budget."));
+
+        AnalysisResult result = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", chapterText)],
+            Options(wire.AppDirectory),
+            null,
+            CancellationToken.None);
+
+        CharacterReview alice = Assert.Single(result.Characters);
+        Assert.Equal("Alice", alice.DisplayName);
+        Assert.NotEmpty(alice.Spans);
+    }
+
     private static OnlineAnalysisOptions Options(string appDirectory, bool useQa = true, int maxConcurrency = 2) =>
         new(appDirectory, maxConcurrency, useQa, false);
 

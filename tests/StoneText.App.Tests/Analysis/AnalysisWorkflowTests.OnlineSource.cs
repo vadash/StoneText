@@ -103,7 +103,7 @@ public sealed partial class AnalysisWorkflowTests
     private static readonly string OnlineAssign = """{"assignments":{"0":"S001","1":"S002","2":"S002"}}""";
 
     private static readonly string OnlineQaCorrection =
-        """{"reasoning":"fix","assignments":{"0":"S002","1":"S001","2":"S002"}}""";
+        """{"reasoning":"fix","assignments":{"0":"S001","1":"S001","2":"S002"}}""";
 
     private sealed record OnlineComposition(
         MainWindowViewModel ViewModel,
@@ -184,14 +184,15 @@ public sealed partial class AnalysisWorkflowTests
 
         Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
         Assert.Equal(AppScreen.Review, online.ViewModel.ActiveScreen);
-        Assert.Equal(["Alice", "Bob"], online.ViewModel.ReviewRows.Select(row => row.Name).ToArray());
+        // Ranked by count: Bob (2) before Alice (1). The rows match the passage counts.
+        Assert.Equal(["Bob", "Alice"], online.ViewModel.ReviewRows.Select(row => row.Name).ToArray());
         AnalysisResult result = online.Workflow.ReadSnapshot().Analysis!;
         Assert.NotNull(result);
         Assert.Equal(2, result.Characters.Count);
         Assert.All(result.Characters, character => Assert.NotEmpty(character.Spans));
         Assert.Equal(
             result.Characters.Sum(character => character.PassageCount),
-            result.Characters.SelectMany(character => character.Spans).Count() + result.UnknownSpans.Count);
+            result.Characters.SelectMany(character => character.Spans).Count());
     }
 
     [Fact]
@@ -278,9 +279,9 @@ public sealed partial class AnalysisWorkflowTests
         string caseDirectory = WorkPaths.NewCaseDirectory("analysis-online-qa-off");
         OnlineComposition online = ComposeOnlineBook(
             caseDirectory, OnlineExtract, OnlineMerge, OnlineAssign, OnlineQaCorrection);
+        online.ViewModel.OnlineQaEnabled = false;
 
         await online.ViewModel.AnalyzeAsync();
-
         Assert.True(string.IsNullOrEmpty(online.ViewModel.BookFailureText), online.ViewModel.BookFailureText);
         AnalysisResult result = online.Workflow.ReadSnapshot().Analysis!;
         CharacterReview alice = result.Characters.Single(character => character.DisplayName == "Alice");

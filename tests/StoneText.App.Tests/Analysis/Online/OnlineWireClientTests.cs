@@ -175,6 +175,40 @@ public sealed class OnlineWireClientTests
     }
 
     [Fact]
+    public async Task Attempt_timeout_fails_over_to_the_next_entry()
+    {
+        var handler = new HangFirstHandler("key-first", ContentBody("kept"));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("first"), Entry("second")],
+            attemptTimeout: TimeSpan.FromMilliseconds(100));
+
+        string result = await client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None);
+
+        Assert.Equal("kept", result);
+        Assert.Equal(2, handler.Requests.Count);
+    }
+
+    [Fact]
+    public async Task Attempt_timeout_exhaustion_names_entry_and_block()
+    {
+        var handler = new HangFirstHandler("key-only", ContentBody("kept"));
+        using var http = new HttpClient(handler);
+        using OnlineWireClient client = Client(
+            http,
+            [Entry("only")],
+            attemptTimeout: TimeSpan.FromMilliseconds(100));
+
+        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
+            () => client.ChatAsync(Messages, "extract-0", null, false, CancellationToken.None));
+
+        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
+        Assert.Contains("only", failure.Message, StringComparison.Ordinal);
+        Assert.Contains("extract-0", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public async Task Rate_limit_parks_then_retries_the_same_entry()
     {
         var start = new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
@@ -314,15 +348,25 @@ public sealed class OnlineWireClientTests
         int cap = 4,
         string? appDirectory = null,
         Func<DateTimeOffset>? clock = null,
-        Func<TimeSpan, CancellationToken, Task>? delay = null)
+        Func<TimeSpan, CancellationToken, Task>? delay = null,
+        TimeSpan? attemptTimeout = null)
     {
-        return new OnlineWireClient(
-            http,
-            entries,
-            cap,
-            appDirectory ?? WorkPaths.NewCaseDirectory("online-wire"),
-            clock,
-            delay);
+        return attemptTimeout.HasValue
+            ? new OnlineWireClient(
+                http,
+                entries,
+                cap,
+                appDirectory ?? WorkPaths.NewCaseDirectory("online-wire"),
+                attemptTimeout.Value,
+                clock,
+                delay)
+            : new OnlineWireClient(
+                http,
+                entries,
+                cap,
+                appDirectory ?? WorkPaths.NewCaseDirectory("online-wire"),
+                clock,
+                delay);
     }
 
     private static OnlineEntry Entry(
@@ -388,6 +432,33 @@ public sealed class OnlineWireClientTests
                 }
             }
             return response;
+        }
+    }
+
+    private sealed class HangFirstHandler(string hangKey, string content) : HttpMessageHandler
+    {
+        internal List<RecordedRequest> Requests { get; } = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            string body = request.Content is null
+                ? ""
+                : await request.Content.ReadAsStringAsync(CancellationToken.None).ConfigureAwait(false);
+            Requests.Add(new RecordedRequest(
+                request.Method,
+                request.RequestUri!.ToString(),
+                request.Headers.Authorization?.ToString(),
+                body));
+            if (request.Headers.Authorization?.Parameter == hangKey)
+            {
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+            }
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(content, Encoding.UTF8, "application/json"),
+            };
         }
     }
 

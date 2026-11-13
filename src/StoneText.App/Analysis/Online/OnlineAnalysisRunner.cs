@@ -50,8 +50,9 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 AnalysisFailureKind.WorkerReported);
         }
 
-        IReadOnlyList<OnlineCharacter> roster = await MergeAsync(wire, extracted, options, progress, cancellationToken)
+        IReadOnlyList<OnlineCharacter> merged = await MergeAsync(wire, extracted, options, progress, cancellationToken)
             .ConfigureAwait(false);
+        IReadOnlyList<OnlineCharacter> roster = DedupeRoster(merged);
         IReadOnlyDictionary<int, string> speakerBySentence =
             await AssignAsync(wire, sentences, roster, options, cap, progress, cancellationToken).ConfigureAwait(false);
         return BuildResult(sentences, roster, speakerBySentence);
@@ -187,6 +188,36 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
                 options.Streaming,
                 cancellationToken)!;
         }
+    }
+
+    private static List<OnlineCharacter> DedupeRoster(IReadOnlyList<OnlineCharacter> roster)
+    {
+        var merged = new List<OnlineCharacter>();
+        var indexByName = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (OnlineCharacter character in roster)
+        {
+            if (!indexByName.TryGetValue(character.CanonicalName, out int index))
+            {
+                indexByName[character.CanonicalName] = merged.Count;
+                merged.Add(character);
+                continue;
+            }
+
+            OnlineCharacter keep = merged[index];
+            List<string> variations = [.. keep.Variations];
+            foreach (string variation in character.Variations)
+            {
+                if (!variations.Contains(variation, StringComparer.Ordinal))
+                {
+                    variations.Add(variation);
+                }
+            }
+
+            string gender = keep.Gender == "unknown" ? character.Gender : keep.Gender;
+            merged[index] = keep with { Variations = variations, Gender = gender };
+        }
+
+        return merged;
     }
 
     private static async Task<IReadOnlyDictionary<int, string>> AssignAsync(
