@@ -63,7 +63,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         List<SplitSentence> sentences = [];
         foreach (Chapter chapter in chapters)
         {
-            foreach (SplitSentence sentence in SentenceSplitter.SplitIntoSentences(chapter.Text))
+            foreach (SplitSentence sentence in SentenceSplitter.SplitIntoSentences(chapter.Text, chapter.ParagraphBreaks))
             {
                 sentences.Add(new SplitSentence(
                     sentence.Text,

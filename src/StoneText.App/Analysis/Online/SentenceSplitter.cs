@@ -29,6 +29,48 @@ public static partial class SentenceSplitter
     public static IReadOnlyList<SplitSentence> SplitIntoSentences(string text) =>
         SplitWithOffsets(text);
 
+    // Breaks land in the whitespace gap where the next paragraph starts, so each segment
+    // restarts quote-depth tracking and a trailing quote cannot fuse with next narration.
+    public static IReadOnlyList<SplitSentence> SplitIntoSentences(string text, IReadOnlyList<int>? paragraphBreaks)
+    {
+        if (paragraphBreaks is null || paragraphBreaks.Count == 0)
+            return SplitWithOffsets(text);
+        SortedSet<int> cuts = [];
+        foreach (int value in paragraphBreaks)
+        {
+            int cut = Math.Clamp(value, 0, text.Length);
+            if (cut > 0 && cut < text.Length)
+                cuts.Add(cut);
+        }
+        if (cuts.Count == 0)
+            return SplitWithOffsets(text);
+        List<SplitSentence> sentences = [];
+        int start = 0;
+        foreach (int cut in cuts)
+        {
+            AppendSegment(text, start, cut, sentences);
+            start = cut;
+        }
+        AppendSegment(text, start, text.Length, sentences);
+        return sentences;
+    }
+
+    private static void AppendSegment(string text, int start, int end, List<SplitSentence> sentences)
+    {
+        string segment = end > start ? text.Substring(start, end - start) : string.Empty;
+        foreach (SplitSentence sentence in SplitWithOffsets(segment))
+        {
+            sentences.Add(sentence with
+            {
+                Span = sentence.Span with
+                {
+                    CharStart = sentence.Span.CharStart + start,
+                    CharEnd = sentence.Span.CharEnd + start,
+                },
+            });
+        }
+    }
+
     public static IReadOnlyList<SplitBlock> SplitIntoBlocks(IReadOnlyList<SplitSentence> sentences, int maxTokens) =>
         PackBlocks(sentences switch
         {

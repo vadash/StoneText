@@ -197,6 +197,49 @@ public sealed class SentenceSplitterTests
     }
 
     [Fact]
+    public void Split_with_paragraph_breaks_separates_a_fused_quote_from_narration()
+    {
+        string quote = "\"Six hours. No more.\"";
+        string narration = "Simon was half-convinced that the man was a secret Chronomancer of some kind.";
+        string text = quote + narration;
+
+        IReadOnlyList<SplitSentence> sentences = SentenceSplitter.SplitIntoSentences(text, [quote.Length]);
+
+        Assert.True(sentences.Count >= 2);
+        Assert.Equal(quote, sentences[0].Text);
+        Assert.Equal(narration, sentences[1].Text);
+        Assert.Equal(new SourceSpan(0, string.Empty, 0, quote.Length), sentences[0].Span);
+        Assert.Equal(new SourceSpan(0, string.Empty, quote.Length, text.Length), sentences[1].Span);
+        foreach (SplitSentence sentence in sentences)
+        {
+            Assert.Equal(sentence.Text, text.Substring(sentence.Span.CharStart, sentence.Span.CharEnd - sentence.Span.CharStart));
+        }
+    }
+
+    [Fact]
+    public void Split_with_null_or_empty_breaks_matches_the_plain_split()
+    {
+        const string text = "Hello world. Bye.\nSecond line here.";
+
+        Assert.Equal(SentenceSplitter.SplitIntoSentences(text), SentenceSplitter.SplitIntoSentences(text, null));
+        Assert.Equal(SentenceSplitter.SplitIntoSentences(text), SentenceSplitter.SplitIntoSentences(text, []));
+    }
+
+    [Fact]
+    public void Split_ignores_duplicate_unsorted_and_out_of_range_breaks()
+    {
+        string quote = "\"Six hours. No more.\"";
+        string narration = "Simon was half-convinced that the man was a secret Chronomancer of some kind.";
+        string text = quote + narration;
+
+        IReadOnlyList<SplitSentence> clean = SentenceSplitter.SplitIntoSentences(text, [quote.Length]);
+        IReadOnlyList<SplitSentence> messy = SentenceSplitter.SplitIntoSentences(
+            text, [text.Length + 40, quote.Length, quote.Length, -7, 0, text.Length]);
+
+        Assert.Equal(clean, messy);
+    }
+
+    [Fact]
     public void Every_sentence_span_round_trips_through_the_source_text()
     {
         string text = "First sentence here.\nSecond line with more words here.";

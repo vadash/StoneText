@@ -92,6 +92,38 @@ public sealed class OnlineAnalysisRunnerTests
     }
 
     [Fact]
+    public async Task Paragraph_breaks_split_a_fused_quote_from_its_narration()
+    {
+        string quote = "\"Six hours. No more.\"";
+        string narration = "Simon was half-convinced that the man was a secret Chronomancer of some kind.";
+        string text = quote + narration;
+        Assert.Single(SentenceSplitter.SplitIntoSentences(text));
+
+        FakeWire wire = ScriptedWire();
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisResult plain = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text)],
+            Options(wire.AppDirectory),
+            null,
+            CancellationToken.None);
+        AnalysisResult broken = await runner.AnalyzeAsync(
+            [new Chapter(0, "Text/ch01.xhtml", text, null, [quote.Length])],
+            Options(wire.AppDirectory),
+            null,
+            CancellationToken.None);
+
+        Assert.Single(plain.Characters);
+        Assert.Equal(2, broken.Characters.Sum(character => character.PassageCount));
+        SourceSpan[] spans = broken.Characters
+            .SelectMany(character => character.Spans)
+            .OrderBy(span => span.CharStart)
+            .ToArray();
+        Assert.Equal(quote, text.Substring(spans[0].CharStart, spans[0].CharEnd - spans[0].CharStart));
+        Assert.Equal(narration, text.Substring(spans[1].CharStart, spans[1].CharEnd - spans[1].CharStart));
+    }
+
+    [Fact]
     public async Task In_flight_max_never_exceeds_cap_with_delayed_sends()
     {
         var wire = new FakeWire(
