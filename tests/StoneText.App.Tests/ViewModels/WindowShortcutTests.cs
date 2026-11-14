@@ -153,6 +153,20 @@ public sealed class WindowShortcutTests
     }
 
     [Fact]
+    public async Task The_book_page_with_a_fresh_import_offers_analyze_as_its_primary_action()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("shortcut-primary-book-imported");
+        string epub = TwoChapterEpub(caseDirectory);
+        MainWindowViewModel model = ShellModel(BookWorkflowFixture.Open(NewDataRoot(caseDirectory)));
+
+        await model.RequestImportAsync(epub);
+
+        Assert.True(model.IsBookActive);
+        Assert.True(model.AnalyzeCommand.CanExecute(null));
+        Assert.True(model.PrimaryActionCommand.CanExecute(null));
+    }
+
+    [Fact]
     public void The_review_page_without_rows_sends_its_primary_to_book()
     {
         MainWindowViewModel model = BlankModel(WorkPaths.NewCaseDirectory("shortcut-primary-review-empty"));
@@ -197,6 +211,22 @@ public sealed class WindowShortcutTests
     }
 
     [Fact]
+    public void The_casting_page_with_a_ready_cast_offers_its_primary_action()
+    {
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(), ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        ReadyWorkflow ready = ReadyWorkflow.Create(
+            WorkPaths.NewCaseDirectory("shortcut-primary-casting-ready"), provider);
+        MainWindowViewModel model = ShellModel(ready.Workflow);
+
+        model.ShowCastingCommand.Execute(null);
+
+        Assert.True(model.IsCastingActive);
+        Assert.True(model.Casting.IsReady);
+        Assert.True(model.PrimaryActionCommand.CanExecute(null));
+    }
+
+    [Fact]
     public void The_conversion_page_has_no_primary_action_while_start_is_refused()
     {
         MainWindowViewModel model = BlankModel(WorkPaths.NewCaseDirectory("shortcut-primary-conversion"));
@@ -205,6 +235,22 @@ public sealed class WindowShortcutTests
         Assert.True(model.IsConversionActive);
         Assert.False(model.StartConversionCommand.CanExecute(null));
         Assert.False(model.PrimaryActionCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task The_conversion_page_offers_resume_as_its_primary_action_while_a_recovery_stands()
+    {
+        ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(
+            WorkPaths.NewCaseDirectory("shortcut-primary-recovery"), commits: 1);
+        MainWindowViewModel model = ShellModel(ready.Workflow);
+
+        model.ShowConversionCommand.Execute(null);
+
+        Assert.True(model.IsConversionActive);
+        Assert.True(model.IsRecoveryOffered);
+        Assert.True(model.ResumeConversionCommand.CanExecute(null));
+        Assert.False(model.StartConversionCommand.CanExecute(null));
+        Assert.True(model.PrimaryActionCommand.CanExecute(null));
     }
 
     [Fact]
@@ -262,6 +308,32 @@ public sealed class WindowShortcutTests
         Assert.False(model.IsReplaceStaged);
         Assert.Equal("", model.ReplaceBarText);
         Assert.True(model.HasBook);
+        Assert.False(model.DismissStagedBarCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public async Task Escape_dismisses_the_staged_replace_bar_before_the_staged_merge_bar()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("shortcut-escape-both-bars");
+        MainWindowViewModel model = await AnalyzedModelAsync(caseDirectory);
+        string second = EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", "Second book body")
+            .SetSpineOrder("Text/ch01.xhtml")
+            .Build(caseDirectory, "second.epub");
+        model.StageMergeCommand.Execute(new[] { model.ReviewRows[0], model.ReviewRows[1] });
+        await model.RequestImportAsync(second);
+
+        Assert.True(model.IsMergeStaged);
+        Assert.True(model.IsReplaceStaged);
+
+        model.DismissStagedBarCommand.Execute(null);
+
+        Assert.False(model.IsReplaceStaged);
+        Assert.True(model.IsMergeStaged);
+
+        model.DismissStagedBarCommand.Execute(null);
+
+        Assert.False(model.IsMergeStaged);
         Assert.False(model.DismissStagedBarCommand.CanExecute(null));
     }
 
