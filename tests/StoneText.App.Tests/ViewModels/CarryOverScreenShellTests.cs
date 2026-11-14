@@ -11,7 +11,8 @@ namespace StoneText.App.Tests.ViewModels;
 /// <summary>
 /// The Carry-over rail entry and screen at the view-model seam: the entry is greyed exactly while
 /// no source is attached, the rail line names the source state, and the screen reports one applied
-/// layer without ever editing the cast. The fixtures run a real import, attach a source, and run a
+/// layer without ever editing the cast. The Review screen's one primary action continues to
+/// Casting without a carry-over source. The fixtures run a real import, attach a source, and run a
 /// scripted analysis, so the rows under test are the ones the workflow actually applied.
 /// </summary>
 public sealed class CarryOverScreenShellTests
@@ -48,6 +49,23 @@ public sealed class CarryOverScreenShellTests
         Assert.Equal("", model.CarryOverScreenSourceText);
         Assert.False(model.HasCarryOverSummary);
         Assert.Empty(model.CarryOverRows);
+    }
+
+    [Fact]
+    public void Review_primary_continues_to_casting_without_a_source()
+    {
+        BookWorkflow workflow = Imported(WorkPaths.NewCaseDirectory("review-primary-no-source"), AnalysisOf("Tom"));
+        var model = Model(workflow);
+        model.ShowReviewCommand.Execute(null);
+
+        Assert.True(model.IsReviewActive);
+        Assert.False(model.ShowCarryOverCommand.CanExecute(null));
+        Assert.True(model.ReviewPrimaryCommand.CanExecute(null));
+
+        model.ReviewPrimaryCommand.Execute(null);
+
+        Assert.Equal(AppScreen.Casting, model.ActiveScreen);
+        Assert.False(model.ShowCarryOverCommand.CanExecute(null));
     }
 
     [Fact]

@@ -96,6 +96,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     public ICommand ShowReviewCommand { get; }
 
+    /// <summary>
+    /// The Review screen's one primary action and the member the page binds, not a second
+    /// navigation path. It continues to Casting, has no carry-over-source gate, and never points
+    /// at the optional Carry-over (ADR-0078).
+    /// </summary>
+    public ICommand ReviewPrimaryCommand => ShowCastingCommand;
+
     /// <summary>Moves to Carry-over; enabled exactly while a carry-over source is attached.</summary>
     public ICommand ShowCarryOverCommand { get; }
 

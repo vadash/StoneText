@@ -350,8 +350,8 @@
                             </StackPanel>
                             <StackPanel Grid.Column="1" Orientation="Horizontal"
                                         VerticalAlignment="Bottom" Margin="0,0,0,16">
-                                <Button Content="Continue to carry-over" Style="{StaticResource PrimaryButton}"
-                                        Command="{Binding ShowCarryOverCommand}"
+                                <Button Content="Continue to casting" Style="{StaticResource PrimaryButton}"
+                                        Command="{Binding ReviewPrimaryCommand}"
                                         Visibility="{Binding HasReviewRows, Converter={StaticResource BoolToVisibility}}" />
                             </StackPanel>
                         </Grid>
