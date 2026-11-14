@@ -25,6 +25,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private readonly Action<Action> _marshal;
     private readonly Action<bool>? _applyTheme;
     private readonly Func<OnlineAnalysisRunner>? _createOnlineRunner;
+    private readonly Func<int, WorkerLoadSample?>? _workerLoadProbe;
+    private readonly Func<DateTimeOffset> _clock;
     private bool _importing;
     private BookState.RunScope? _analysisRun;
 
@@ -43,6 +45,10 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// count to avoid real-file reads in unit tests.
     /// <paramref name="createOnlineRunner"/> builds the online pipeline over the live entries;
     /// null disables online analysis, so BookNLP tests never construct the wire.
+    /// <paramref name="workerLoadProbe"/> samples one worker process for the analysis header
+    /// gauge; null hides the gauge, and the window passes the production private-memory probe.
+    /// <paramref name="clock"/> reads the wall clock for the elapsed segment; tests script it,
+    /// the app reads the local clock, and the dock shares the same reading.
     public MainWindowViewModel(
         BookWorkflow workflow,
         TtsProviderRegistry providers,
@@ -57,12 +63,16 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Func<IReadOnlyList<Stt.SttProtocol.SttWord>, IReadOnlyList<Voice.ReferenceClip>>? slice = null,
         Func<VoiceSaveArguments, CancellationToken, Task<Voice.VoicePackageSaveResult>>? save = null,
         Func<int?>? llmEntryCount = null,
-        Func<OnlineAnalysisRunner>? createOnlineRunner = null)
+        Func<OnlineAnalysisRunner>? createOnlineRunner = null,
+        Func<int, WorkerLoadSample?>? workerLoadProbe = null,
+        Func<DateTimeOffset>? clock = null)
     {
         _workflow = workflow;
         _marshal = marshal;
         _applyTheme = applyTheme;
         _createOnlineRunner = createOnlineRunner;
+        _workerLoadProbe = workerLoadProbe;
+        _clock = clock ?? (() => DateTimeOffset.Now);
         _document = document;
         _llmEntryCount = Math.Max(0, llmEntryCount?.Invoke() ?? 0);
         _onlineQaEnabled = document.Current.OnlineQaEnabled;
@@ -74,7 +84,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Settings = settings;
         IsDarkTheme = isDarkTheme;
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
-        Activity = new ActivityDockViewModel(marshal, workflow.DataRoot);
+        Activity = new ActivityDockViewModel(marshal, workflow.DataRoot, _clock);
         Casting = new CastingViewModel(workflow, providers, marshal, player, document, Activity);
         _voiceLifecycle = new StoneText.App.Voice.VoiceLifecycle(
             workflow.DataRoot,

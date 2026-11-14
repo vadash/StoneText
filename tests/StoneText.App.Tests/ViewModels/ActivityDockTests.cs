@@ -47,7 +47,9 @@ public sealed class ActivityDockTests
         AnalyzeRun? analyze = null,
         TtsProviderRegistry? providers = null,
         Func<IReadOnlyList<SttProtocol.SttWord>, IReadOnlyList<ReferenceClip>>? slice = null,
-        Func<VoiceSaveArguments, CancellationToken, Task<VoicePackageSaveResult>>? save = null)
+        Func<VoiceSaveArguments, CancellationToken, Task<VoicePackageSaveResult>>? save = null,
+        Func<DateTimeOffset>? clock = null,
+        Func<int, WorkerLoadSample?>? workerLoadProbe = null)
     {
         BookWorkflow workflow = analyze is null
             ? BookWorkflowFixture.Open(dataRoot)
@@ -61,7 +63,9 @@ public sealed class ActivityDockTests
             TestSettings.Document(dataRoot),
             transcribe: (_, _) => Task.FromResult<IReadOnlyList<SttProtocol.SttWord>>([]),
             slice: slice ?? (_ => []),
-            save: save ?? ((_, _) => throw new InvalidOperationException("save is not wired")));
+            save: save ?? ((_, _) => throw new InvalidOperationException("save is not wired")),
+            clock: clock,
+            workerLoadProbe: workerLoadProbe);
     }
 
     [Fact]
@@ -428,6 +432,79 @@ public sealed class ActivityDockTests
         Assert.Contains("seconds", text, StringComparison.Ordinal);
         Assert.DoesNotContain("complete 100%", text, StringComparison.Ordinal);
         Assert.False(model.Activity.HasProgress);
+        Assert.Equal("", model.Activity.StateText);
+    }
+
+    [Fact]
+    public async Task The_analysis_header_shows_elapsed_and_worker_load_then_clears_both()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("activity-analysis-header");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = EpubBuilder.Book()
+            .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello.\"")
+            .SetSpineOrder("Text/ch01.xhtml")
+            .Build(caseDirectory, "book.epub");
+        const string json = """{"characters":[{"character_id":"1","display_name":"Tom","passage_count":1}]}""";
+        DateTimeOffset now = FixedAt;
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int? probedProcessId = null;
+        bool reportLoad = true;
+        AnalyzeRun analyze = (_, _, progress, workerStarted) =>
+        {
+            workerStarted?.Invoke(4242);
+            progress?.Report(new WorkerProtocol.AnalysisProgress(45, "analyzing text"));
+            entered.SetResult();
+            release.Task.GetAwaiter().GetResult();
+            return AnalysisResult.FromJson(json, "activity");
+        };
+        Func<int, WorkerLoadSample?> probe = processId =>
+        {
+            probedProcessId = processId;
+            return reportLoad ? new WorkerLoadSample(4_080_219_934, 312) : null;
+        };
+        MainWindowViewModel model = Model(dataRoot, analyze, clock: () => now, workerLoadProbe: probe);
+        await model.RequestImportAsync(epub);
+
+        SynchronizationContext? previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(new InlinePost());
+        Task run;
+        try
+        {
+            run = model.AnalyzeAsync();
+            await entered.Task;
+            now += TimeSpan.FromSeconds(90);
+            model.UpdateAnalysisHeader();
+
+            Assert.Equal("analyzing text", model.Activity.StateText);
+            Assert.Equal("· 1:30", model.Activity.ElapsedText);
+            Assert.Equal("· RAM 3.8 GB · CPU 312%", model.Activity.WorkerLoadText);
+            Assert.True(model.Activity.HasElapsed);
+            Assert.True(model.Activity.HasWorkerLoad);
+            Assert.False(model.Activity.HasProgress);
+            Assert.Equal(4242, probedProcessId);
+            Assert.DoesNotContain("RAM", model.Activity.StateText, StringComparison.Ordinal);
+            Assert.DoesNotContain("CPU", model.Activity.StateText, StringComparison.Ordinal);
+            Assert.DoesNotContain(
+                Messages(model.Activity),
+                message => message.Contains("RAM", StringComparison.Ordinal) || message.Contains("CPU", StringComparison.Ordinal));
+
+            reportLoad = false;
+            model.UpdateAnalysisHeader();
+            Assert.Equal("", model.Activity.WorkerLoadText);
+            Assert.Equal("· 1:30", model.Activity.ElapsedText);
+        }
+        finally
+        {
+            SynchronizationContext.SetSynchronizationContext(previous);
+        }
+
+        release.SetResult();
+        await run;
+
+        Assert.Equal("", model.Activity.ElapsedText);
+        Assert.Equal("", model.Activity.WorkerLoadText);
         Assert.Equal("", model.Activity.StateText);
     }
 

@@ -137,10 +137,11 @@ internal sealed class ActivityLineViewModel
 /// <summary>
 /// The Activity dock the shell binds: the log-owned run groups and their flat row list rebuilt
 /// on every mutation, the Problems filter with its copy, the expanded state and height, the
-/// follow state with its jump command, the live header state the shell sets, the current run's
-/// truthful percentage, the log folder target, and the single error-row failure entry. Every
-/// mutation runs through the injected marshal context under one gate, so worker threads never
-/// touch the bound collections half-written.
+/// follow state with its jump command, the live header state the shell sets with the elapsed
+/// clock and worker load gauge beside it, the current run's truthful percentage, the log folder
+/// target, and the single error-row failure entry. Every mutation runs through the injected
+/// marshal context under one gate, so worker threads never touch the bound collections
+/// half-written.
 /// </summary>
 internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPropertyChanged, IActivitySink
 {
@@ -159,6 +160,8 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
     private double _height = DefaultHeight;
     private bool _isFollowing = true;
     private string _stateText = "";
+    private string _elapsedText = "";
+    private string _workerLoadText = "";
 
     /// <summary>
     /// <paramref name="marshal"/> serializes every mutation onto the owning context.
@@ -296,6 +299,47 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
             Raise(nameof(StateText));
         }
     }
+
+    /// <summary>
+    /// The elapsed clock segment beside the live state; it carries its own leading separator and
+    /// is empty when no analysis runs.
+    /// </summary>
+    public string ElapsedText
+    {
+        get => _elapsedText;
+        set
+        {
+            if (_elapsedText == value)
+                return;
+            _elapsedText = value;
+            Raise(nameof(ElapsedText));
+            Raise(nameof(HasElapsed));
+        }
+    }
+
+    /// <summary>True while the header shows the elapsed clock.</summary>
+    public bool HasElapsed => ElapsedText.Length > 0;
+
+    /// <summary>
+    /// The worker load gauge beside the live state: private memory and CPU as a percent of one
+    /// core, with its own leading separator. It is a gauge, never an Activity row and never
+    /// announced through the live region.
+    /// </summary>
+    public string WorkerLoadText
+    {
+        get => _workerLoadText;
+        set
+        {
+            if (_workerLoadText == value)
+                return;
+            _workerLoadText = value;
+            Raise(nameof(WorkerLoadText));
+            Raise(nameof(HasWorkerLoad));
+        }
+    }
+
+    /// <summary>True while the header shows the worker load gauge.</summary>
+    public bool HasWorkerLoad => WorkerLoadText.Length > 0;
 
     /// <summary>The current run's percentage, or null when no run reports one.</summary>
     public int? ProgressPercent => _currentRun?.Percent;

@@ -59,6 +59,7 @@ public partial class MainWindow : Window
         var llmEntries = new Analysis.Online.LlmEntryCounter(folder.Root);
         int entryCount = llmEntries.Count();
         System.Net.Http.HttpClient sharedLlm = Analysis.Online.OnlineWireClient.CreateHttpClient();
+        var workerLoadProbe = new Analysis.WorkerLoadProbe();
         _model = new MainWindowViewModel(
             workflow,
             providers,
@@ -77,7 +78,8 @@ public partial class MainWindow : Window
                     sharedLlm,
                     Analysis.Online.OnlineEntry.Load(appDirectory),
                     cap,
-                    appDirectory)));
+                    appDirectory)),
+            workerLoadProbe: workerLoadProbe.Sample);
         _model.PickEpubPath = PickEpubPath;
         _model.PickCarryOverPath = PickCarryOverPath;
         _model.PickVoiceAudioPath = PickVoiceAudioPath;

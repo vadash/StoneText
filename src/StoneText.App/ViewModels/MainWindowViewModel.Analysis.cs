@@ -16,6 +16,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     private string _analysisStage = "";
 
+    // The one-second header clock, the run's start, the worker pid the analyzer reported, and
+    // whether the header owns those segments right now.
+    private System.Windows.Threading.DispatcherTimer? _analysisHeaderTimer;
+    private DateTimeOffset _analysisStartedAt;
+    private int? _workerProcessId;
+    private bool _analysisHeaderActive;
+
     /// <summary>
     /// The attribution limitation, stated plainly next to the review it qualifies: BookNLP's
     /// speaker attribution is best-effort, the rows below can be wrong or incomplete, a rename
@@ -269,7 +276,16 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsAnalyzing)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditReview)));
         CommandManager.InvalidateRequerySuggested();
-        var analysisStartedAt = DateTimeOffset.UtcNow;
+        _analysisStartedAt = _clock();
+        _workerProcessId = null;
+        _analysisHeaderActive = true;
+        _analysisHeaderTimer = new System.Windows.Threading.DispatcherTimer
+        {
+            Interval = TimeSpan.FromSeconds(1),
+        };
+        _analysisHeaderTimer.Tick += (_, _) => UpdateAnalysisHeader();
+        _analysisHeaderTimer.Start();
+        UpdateAnalysisHeader();
         var analysisProgress = new MarshalledProgress<WorkerProtocol.AnalysisProgress>(_marshal, update =>
         {
             AnalysisStage = update.Stage;
@@ -290,12 +306,21 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                     () => RunOnline(analysisProgress, _analysisRun.Token),
                     _analysisRun.Token).ConfigureAwait(true)
                 : await Task.Run(
-                    () => _workflow.Analyze(progress: analysisProgress, cancellationToken: _analysisRun.Token),
+                    () => _workflow.Analyze(
+                        progress: analysisProgress,
+                        workerStarted: pid => _marshal(() =>
+                        {
+                            if (!_analysisHeaderActive)
+                                return;
+                            _workerProcessId = pid;
+                            UpdateAnalysisHeader();
+                        }),
+                        cancellationToken: _analysisRun.Token),
                     _analysisRun.Token).ConfigureAwait(true);
             _marshal(() =>
             {
                 AnalysisStage = "complete";
-                EmitAnalysisCompletion(result, DateTimeOffset.UtcNow - analysisStartedAt);
+                EmitAnalysisCompletion(result, _clock() - _analysisStartedAt);
                 ReplaceReviewRows(result);
                 AfterCarryOverAnalysis();
                 if (ActiveScreen == AppScreen.Book)
@@ -348,17 +373,66 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
         finally
         {
+            _analysisHeaderTimer?.Stop();
+            _analysisHeaderTimer = null;
+            _analysisHeaderActive = false;
+            _workerProcessId = null;
             _analysisRun.Dispose();
             _marshal(() =>
             {
                 // The run settled in Dispose; publish the flight change to the bindings and
                 // requery the gates it moved.
                 Activity.StateText = "";
+                Activity.ElapsedText = "";
+                Activity.WorkerLoadText = "";
                 PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsAnalyzing)));
                 PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditReview)));
                 CommandManager.InvalidateRequerySuggested();
             });
         }
+    }
+
+    /// <summary>
+    /// Refreshes the analysis header segments: the elapsed clock always, and the worker load
+    /// only while a probe and a reported worker pid exist. A null sample clears the load so an
+    /// exited or unreadable worker leaves no stale reading. It never touches the run's progress,
+    /// because the opaque phase has no percentage to show.
+    /// </summary>
+    internal void UpdateAnalysisHeader()
+    {
+        if (!_analysisHeaderActive)
+            return;
+        Activity.ElapsedText = "· " + FormatElapsed(_clock() - _analysisStartedAt);
+        if (_workerLoadProbe is null || _workerProcessId is not { } processId)
+            return;
+        WorkerLoadSample? sample = _workerLoadProbe(processId);
+        Activity.WorkerLoadText = sample is { } value ? FormatWorkerLoad(value) : "";
+    }
+
+    /// <summary>Formats m:ss below one hour and h:mm:ss at or above it, floored at zero.</summary>
+    private static string FormatElapsed(TimeSpan elapsed)
+    {
+        if (elapsed < TimeSpan.Zero)
+            elapsed = TimeSpan.Zero;
+        return elapsed.TotalHours >= 1
+            ? $"{(int)elapsed.TotalHours}:{elapsed.Minutes:00}:{elapsed.Seconds:00}"
+            : $"{elapsed.Minutes}:{elapsed.Seconds:00}";
+    }
+
+    /// <summary>
+    /// Formats the gauge as RAM and CPU percent of one core. Memory reads as one decimal of a
+    /// gigabyte at or above 1 GiB and as whole megabytes below it, in invariant culture.
+    /// </summary>
+    private static string FormatWorkerLoad(WorkerLoadSample sample)
+    {
+        const long Gigabyte = 1L << 30;
+        const long Megabyte = 1L << 20;
+        string ram = sample.PrivateBytes >= Gigabyte
+            ? FormattableString.Invariant($"{sample.PrivateBytes / (double)Gigabyte:0.0} GB")
+            : sample.PrivateBytes >= Megabyte
+                ? $"{sample.PrivateBytes / Megabyte} MB"
+                : "0 MB";
+        return FormattableString.Invariant($"· RAM {ram} · CPU {sample.CpuPercent:0}%");
     }
 
     /// <summary>
