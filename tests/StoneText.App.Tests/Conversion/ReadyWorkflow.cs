@@ -283,6 +283,16 @@ internal sealed class ReadyWorkflow
             () => run.WaitAsync(TimeSpan.FromSeconds(20)));
 
         Assert.Equal(commits, ready.Workflow.ReadSnapshot().Conversion.CompletedChunks);
+        // The commit report is the in-memory fact and the native file lands before it, but the
+        // test reads the work tree through a separate handle. Wait briefly for the files the
+        // count names, so a caller stamps the committed set rather than a directory that has
+        // not caught up with the report that woke it.
+        DateTime nativeDeadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+        while (Directory.GetFiles(ready.Tree.Native, "*.mp3").Length < commits
+            && DateTime.UtcNow < nativeDeadline)
+        {
+            Thread.Sleep(10);
+        }
         return ready;
     }
 }

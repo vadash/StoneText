@@ -205,9 +205,10 @@ public sealed partial class ConversionResumeTests
         string caseDirectory = WorkPaths.NewCaseDirectory("recovery-scheduling");
         ReadyWorkflow ready = await ReadyWorkflow.InterruptAfterCommitsAsync(caseDirectory, commits: 2, requestedConcurrency: 1);
         string native = ready.Tree.Native;
-        string chunk0 = Path.Combine(native, "chunk-000000.mp3");
-        DateTime chunk0Written = File.GetLastWriteTimeUtc(chunk0);
-        DateTime chunk1Written = File.GetLastWriteTimeUtc(Path.Combine(native, "chunk-000001.mp3"));
+        string[] committed = Directory.GetFiles(native, "*.mp3");
+        Assert.Equal(2, committed.Length);
+        Dictionary<string, DateTime> committedWritten = committed.ToDictionary(
+            path => Path.GetFileName(path), File.GetLastWriteTimeUtc);
 
         var bothInFlight = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         int inFlight = 0;
@@ -237,13 +238,12 @@ public sealed partial class ConversionResumeTests
             status.Widths.Total);
         // Every chunk belongs to the online batch, which still runs exactly at its own capacity.
         Assert.Equal(ScriptedProviderDescriptions.Edge.UsableConcurrency, provider.MaxInFlight);
-        Assert.Equal(6, provider.Requests.Count);
+        // The resume synthesizes only the chunks the interrupt left missing.
+        Assert.Equal(status.TotalChunks - committed.Length, provider.Requests.Count);
         string completedNative = ConversionWorkTree.Open(completed.CopyRoot).Native;
-        Assert.Equal(
-            chunk0Written, File.GetLastWriteTimeUtc(Path.Combine(completedNative, "chunk-000000.mp3")));
-        Assert.Equal(
-            chunk1Written, File.GetLastWriteTimeUtc(Path.Combine(completedNative, "chunk-000001.mp3")));
-        Assert.Equal(8, Directory.GetFiles(completedNative, "*.mp3").Length);
+        foreach ((string fileName, DateTime writtenAt) in committedWritten)
+            Assert.Equal(writtenAt, File.GetLastWriteTimeUtc(Path.Combine(completedNative, fileName)));
+        Assert.Equal(status.TotalChunks, Directory.GetFiles(completedNative, "*.mp3").Length);
         Assert.False(Directory.Exists(ready.Tree.Root));
     }
 
