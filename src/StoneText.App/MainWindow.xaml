@@ -1275,7 +1275,7 @@
                     AutomationProperties.AutomationId="ActivityDock">
                 <Grid>
                     <Grid.RowDefinitions>
-                        <RowDefinition Height="34" />
+                        <RowDefinition Height="33" />
                         <RowDefinition Height="2" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
@@ -1406,15 +1406,25 @@
                                                        Typography.NumeralAlignment="Tabular"
                                                        Foreground="{DynamicResource ThemeSecondaryTextBrush}" />
                                             <StackPanel Grid.Column="1">
-                                                <!-- A read-only box, not a TextBlock: the platform's own
-                                                     selection visual is what a reader copies text with. -->
-                                                <TextBox Text="{Binding Message, Mode=OneWay}"
-                                                         IsReadOnly="True" IsTabStop="False"
-                                                         BorderThickness="0" Background="Transparent"
-                                                         Padding="0" MinHeight="0"
-                                                         FontSize="13" TextWrapping="Wrap"
-                                                         VerticalContentAlignment="Top"
-                                                         AutomationProperties.AutomationId="ActivityRowMessage" />
+                                                <!-- A read-only RichTextBox, not a TextBlock:
+                                                     its FlowDocument carries the 13px/1.45
+                                                     scale, and the platform's own selection
+                                                     visual is what a reader copies text with. -->
+                                                <RichTextBox Foreground="{DynamicResource ThemeTextBrush}"
+                                                             IsReadOnly="True" IsTabStop="False"
+                                                             BorderThickness="0" Background="Transparent"
+                                                             Padding="0" MinHeight="0"
+                                                             VerticalScrollBarVisibility="Disabled"
+                                                             HorizontalScrollBarVisibility="Disabled"
+                                                             AutomationProperties.AutomationId="ActivityRowMessage">
+                                                    <FlowDocument PagePadding="0" FontSize="13"
+                                                                  LineHeight="18.85"
+                                                                  LineStackingStrategy="BlockLineHeight">
+                                                        <Paragraph Margin="0">
+                                                            <Run Text="{Binding Message, Mode=OneWay}" />
+                                                        </Paragraph>
+                                                    </FlowDocument>
+                                                </RichTextBox>
                                                 <TextBlock Text="{Binding Detail}" FontSize="12"
                                                            TextWrapping="Wrap" Margin="0,2,0,0"
                                                            Foreground="{DynamicResource ThemeSecondaryTextBrush}">
