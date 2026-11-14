@@ -241,29 +241,33 @@
                                                Visibility="{Binding HasOnlineUnavailableReason, Converter={StaticResource BoolToVisibility}}"
                                                AutomationProperties.AutomationId="OnlineUnavailableReason" />
                                 </WrapPanel>
-                                <!-- Line 2 (actions line): primary Analyze first, then secondary actions; wraps under the mode line. -->
-                                <WrapPanel HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Margin="0,8,0,0">
-                                    <Button Content="Analyze" Style="{StaticResource PrimaryButton}"
-                                            Command="{Binding AnalyzeCommand}"
-                                            Margin="8,4,0,0"
-                                            AutomationProperties.AutomationId="AnalyzeButton" />
+                                <!-- Line 2 (primary action): Analyze alone, so the screen's one primary
+                                     action never competes with the secondary group under it. -->
+                                <Button Content="Analyze" Style="{StaticResource PrimaryButton}"
+                                        Command="{Binding AnalyzeCommand}"
+                                        HorizontalAlignment="Right"
+                                        Margin="0,8,0,0"
+                                        AutomationProperties.AutomationId="AnalyzeButton" />
+                                <!-- Line 3 (secondary group): import, carry-over and its source name, and
+                                     the cancel that appears only while analysis runs. -->
+                                <WrapPanel HorizontalAlignment="Right" VerticalAlignment="Center" Orientation="Horizontal" Margin="0,4,0,0">
                                     <Button Content="Import EPUB…" Style="{StaticResource SecondaryButton}"
                                             Command="{Binding ImportCommand}"
-                                            Margin="8,4,0,0"
+                                            Margin="8,0,0,0"
                                             AutomationProperties.AutomationId="ImportButton" />
                                     <Button Content="Carry over cast…" Style="{StaticResource SecondaryButton}"
                                             Command="{Binding CarryOverCommand}"
-                                            Margin="8,4,0,0"
+                                            Margin="8,0,0,0"
                                             AutomationProperties.AutomationId="CarryOverButton" />
                                     <TextBlock Text="{Binding CarryOverSourceName}"
                                                Style="{StaticResource MetaText}"
                                                VerticalAlignment="Center"
-                                               Margin="8,4,0,0"
+                                               Margin="8,0,0,0"
                                                Visibility="{Binding HasCarryOverSource, Converter={StaticResource BoolToVisibility}}"
                                                AutomationProperties.AutomationId="CarryOverSourceName" />
                                     <Button Content="Cancel analysis" Style="{StaticResource SecondaryButton}"
                                             Command="{Binding CancelAnalysisCommand}"
-                                            Margin="8,4,0,0"
+                                            Margin="8,0,0,0"
                                             Visibility="{Binding IsAnalyzing, Converter={StaticResource BoolToVisibility}}"
                                             AutomationProperties.AutomationId="CancelAnalysisButton" />
                                 </WrapPanel>
@@ -281,11 +285,8 @@
                             </Border.Style>
                             <StackPanel>
                                 <TextBlock Text="No book yet" Style="{StaticResource EmptyStateTitle}" />
-                                <TextBlock Text="Drop an EPUB anywhere in this window, or choose a file. StoneText analyzes it to find characters and dialogue."
+                                <TextBlock Text="Drop an EPUB anywhere in this window, or choose Import EPUB. StoneText analyzes it to find characters and dialogue."
                                            Style="{StaticResource EmptyStateBody}" />
-                                <Button Content="Choose an EPUB…" Style="{StaticResource PrimaryButton}"
-                                        Command="{Binding ImportCommand}" HorizontalAlignment="Left"
-                                        Margin="0,0,0,8" />
                                 <TextBlock Text="1 Import · 2 Analyze and review · 3 Cast and convert"
                                            Style="{StaticResource MetaText}" />
                             </StackPanel>
@@ -316,17 +317,54 @@
                                 </StackPanel>
                             </StackPanel>
                         </Border>
-                        <TextBlock Text="Chapters" Style="{StaticResource SectionTitle}"
-                                   Visibility="{Binding HasBook, Converter={StaticResource BoolToVisibility}}" />
-                        <ItemsControl ItemsSource="{Binding Rows}" Margin="0,0,0,0">
-                            <ItemsControl.ItemTemplate>
+                        <!-- The chapter subsection: its title and count on the left, the bulk inclusion
+                             buttons on the right, on one baseline above the list. The whole header
+                             exists only while a book is open. -->
+                        <Grid Visibility="{Binding HasBook, Converter={StaticResource BoolToVisibility}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0">
+                                <TextBlock Text="Chapters" Style="{StaticResource SectionTitle}" />
+                                <TextBlock Text="{Binding ChapterCountText}" Style="{StaticResource BodyMuted}"
+                                           AutomationProperties.AutomationId="ChapterCountText" />
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                        HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                        Margin="8,0,0,0">
+                                <Button Content="Include all" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding IncludeAllCommand}"
+                                        AutomationProperties.AutomationId="IncludeAllButton" />
+                                <Button Content="Include none" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding IncludeNoneCommand}"
+                                        Margin="8,0,0,0"
+                                        AutomationProperties.AutomationId="IncludeNoneButton" />
+                            </StackPanel>
+                        </Grid>
+                        <!-- The chapter list virtualizes and the window gives it a bounded height, so a
+                             500-chapter book never realizes every row or grows the page to its length. -->
+                        <ListBox x:Name="ChapterList" ItemsSource="{Binding Rows}"
+                                 BorderThickness="0" Background="Transparent" Padding="0"
+                                 HorizontalContentAlignment="Stretch"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 VirtualizingPanel.IsVirtualizing="True"
+                                 VirtualizingPanel.VirtualizationMode="Recycling"
+                                 ItemContainerStyle="{StaticResource PlainListBoxItem}"
+                                 Visibility="{Binding HasBook, Converter={StaticResource BoolToVisibility}}"
+                                 Margin="0,8,0,0"
+                                 AutomationProperties.AutomationId="ChapterList">
+                            <ListBox.Resources>
+                                <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                            </ListBox.Resources>
+                            <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <CheckBox IsChecked="{Binding Included, Mode=TwoWay}"
                                               IsEnabled="{Binding DataContext.CanEditInclusion, RelativeSource={RelativeSource AncestorType=Window}}"
                                               Content="{Binding Label}" Margin="2" />
                                 </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
                     </StackPanel>
                 </ScrollViewer>
                 <!-- Review: the analysis rows with their explicit rename/merge commands. -->

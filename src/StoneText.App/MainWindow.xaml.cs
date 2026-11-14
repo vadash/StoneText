@@ -26,6 +26,12 @@ public partial class MainWindow : Window
     /// <summary>The dock's height while collapsed: the header and the progress track only.</summary>
     private const double ActivityCollapsedHeight = 36;
 
+    /// <summary>The chapter list's height at the 1140x700 restored floor: eight rows, never the whole book.</summary>
+    private const double ChapterListFloorHeight = 320;
+
+    /// <summary>The chapter list's share of the window height above that floor, so a maximized window shows more rows.</summary>
+    private const double ChapterListHeightFraction = 0.45;
+
     private readonly BookWorkflow _workflow;
     private readonly WindowPlacementStore _placement;
     private AppTheme _theme;
@@ -98,6 +104,8 @@ public partial class MainWindow : Window
         _model.Activity.Height = dockState.Height;
         _model.Activity.PropertyChanged += OnActivityPropertyChanged;
         ApplyDockLayout();
+        ApplyChapterListLayout();
+        SizeChanged += (_, _) => ApplyChapterListLayout();
         // Every failure is a non-modal line on its owning screen; the window subscribes to none of
         // them, so no message box can open over the window.
         // The one automatic catalog read, after the provider availability check the registry
@@ -269,6 +277,18 @@ public partial class MainWindow : Window
                 : ActivityCollapsedHeight);
         ActivitySplitter.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         ActivitySplitter.Height = expanded ? 3 : 0;
+    }
+
+    /// <summary>
+    /// Bounds the chapter list so the Book page never grows to the book's full length: 320px at
+    /// the 1140x700 restored floor, and 45% of the window height above it, so a maximized window
+    /// shows more rows while a 500-chapter book scrolls inside the list instead of moving the page.
+    /// </summary>
+    private void ApplyChapterListLayout()
+    {
+        double windowHeight = ActualHeight > 0 ? ActualHeight : Height;
+        double scaled = windowHeight * ChapterListHeightFraction;
+        ChapterList.Height = scaled > ChapterListFloorHeight ? scaled : ChapterListFloorHeight;
     }
 
     /// <summary>
