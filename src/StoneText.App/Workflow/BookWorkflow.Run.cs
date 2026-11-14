@@ -238,12 +238,18 @@ public sealed partial class BookWorkflow
     {
         _state.Update(facts =>
         {
+            // The import is cleared below, so the completed status must carry the resolved folder
+            // now: the receipt names where this attempt wrote, not where a later book would.
+            string? outputFolder = facts.Import is { } import
+                ? BookOutput.DirectoryFor(_workspace.BooksParent, import.BookStem, import.ConversionId)
+                : null;
             ConversionStatus completed = facts.ConversionStatus with
             {
                 Phase = ConversionPhase.Completed,
                 Stage = null,
                 Failure = null,
                 DiscardFailure = null,
+                OutputFolder = outputFolder,
             };
             ResetBookStateCore(facts);
             facts.ConversionStatus = completed;

@@ -1,16 +1,20 @@
+using StoneText.App.Activity;
+using StoneText.App.BookProcessing;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Conversion;
 using StoneText.App.Tests.Fixtures;
 using StoneText.App.Tests.Infrastructure;
 using StoneText.App.ViewModels;
 using StoneText.App.Workflow;
+using StoneText.App.Workspace;
 using Xunit;
 
 namespace StoneText.App.Tests.ViewModels;
 
 /// <summary>
 /// The dock's conversion facts: the header's live chunk and part counts, one row per exported
-/// chapter part with no per-chunk rows, and the cleared header and track once the run settles.
+/// chapter part with no per-chunk rows, the cleared header and track once the run settles, and
+/// the completion receipt that names the resolved output folder.
 /// </summary>
 public sealed partial class ActivityDockTests
 {
@@ -105,6 +109,120 @@ public sealed partial class ActivityDockTests
         Assert.False(gated.Model.Activity.HasProgress);
         Assert.Null(gated.Model.Activity.ProgressPercent);
     }
+
+    [Fact]
+    public async Task A_completed_conversion_shows_the_resolved_output_folder_as_the_receipt()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("activity-conversion-receipt");
+        var provider = new ScriptedProvider(
+            ReadyWorkflow.Catalog(),
+            ScriptedProvider.Writing(ConversionTestSupport.NativeFrames(2), 2));
+        ReadyWorkflow ready = ReadyWorkflow.Create(caseDirectory, provider);
+        ImportResult import = ready.Workflow.ReadSnapshot().Import!;
+        // Resolved from the captured import, never from the receipt itself, so a view that
+        // composed the folder name from parts would disagree with this value.
+        string resolved = BookOutput.DirectoryFor(
+            BookOutput.BooksParent(ready.Workflow.DataRoot), import.BookStem, import.ConversionId);
+        MainWindowViewModel model = ConversionModel(ready, provider);
+
+        await model.StartConversionAsync();
+
+        Assert.True(model.Activity.HasReceipt);
+        Assert.Equal(resolved, model.Activity.ReceiptFolderPath);
+        Assert.True(Directory.Exists(resolved), $"The resolved output folder {resolved} is missing.");
+    }
+
+    [Fact]
+    public void The_receipt_commands_hand_the_view_model_the_resolved_folder()
+    {
+        string dataRoot = WorkPaths.NewCaseDirectory("activity-receipt-commands");
+        string folder = BookOutput.DirectoryFor(
+            BookOutput.BooksParent(dataRoot), "ready", ReadyWorkflow.ConversionId);
+        string? opened = null;
+        string? copied = null;
+        var dock = new ActivityDockViewModel(
+            MarshalInline,
+            dataRoot,
+            () => FixedAt,
+            path => { opened = path; return true; },
+            text => copied = text);
+
+        dock.ShowReceipt(folder);
+        dock.OpenReceiptFolderCommand.Execute(null);
+        dock.CopyReceiptPathCommand.Execute(null);
+
+        Assert.Equal(folder, opened);
+        Assert.Equal(folder, copied);
+    }
+
+    [Fact]
+    public void The_receipt_stays_until_the_next_conversion_run()
+    {
+        string folder = BookOutput.DirectoryFor(
+            BookOutput.BooksParent(WorkPaths.NewCaseDirectory("activity-receipt-retention")),
+            "ready",
+            ReadyWorkflow.ConversionId);
+        ActivityDockViewModel dock = Dock();
+
+        dock.ShowReceipt(folder);
+        // A repeated settled sync keeps the same receipt and writes nothing new.
+        dock.ShowReceipt(folder);
+        Assert.True(dock.HasReceipt);
+        Assert.Equal(folder, dock.ReceiptFolderPath);
+
+        dock.BeginRun(ActivityScope.Book, "Import");
+        dock.Note(ActivityKind.Note, ActivityScope.Book, "Imported ready.epub.");
+        Assert.True(dock.HasReceipt);
+        Assert.Equal(folder, dock.ReceiptFolderPath);
+
+        dock.BeginRun(ActivityScope.Conversion, "Conversion");
+        Assert.False(dock.HasReceipt);
+        Assert.Equal("", dock.ReceiptFolderPath);
+    }
+
+    [Fact]
+    public void A_failed_opener_notes_one_error_row_and_never_throws()
+    {
+        string dataRoot = WorkPaths.NewCaseDirectory("activity-receipt-open-failure");
+        string folder = BookOutput.DirectoryFor(
+            BookOutput.BooksParent(dataRoot), "ready", ReadyWorkflow.ConversionId);
+        Func<string, bool>[] openers =
+        [
+            _ => false,
+            _ => throw new IOException("The shell is gone."),
+        ];
+
+        foreach (Func<string, bool> opener in openers)
+        {
+            var dock = new ActivityDockViewModel(MarshalInline, dataRoot, () => FixedAt, opener);
+            dock.ShowReceipt(folder);
+
+            dock.OpenReceiptFolderCommand.Execute(null);
+
+            Assert.Equal(1, ErrorCount(dock));
+            Assert.True(dock.HasReceipt);
+        }
+    }
+
+    [Fact]
+    public void The_dock_surface_carries_the_receipt_and_its_commands()
+    {
+        string xaml = File.ReadAllText(
+            Path.Combine(WorkPaths.RepoRoot, "src", "StoneText.App", "MainWindow.xaml"));
+
+        Assert.Contains("ActivityReceipt", xaml, StringComparison.Ordinal);
+        Assert.Contains("Activity.OpenReceiptFolderCommand", xaml, StringComparison.Ordinal);
+        Assert.Contains("Activity.CopyReceiptPathCommand", xaml, StringComparison.Ordinal);
+    }
+
+    private static MainWindowViewModel ConversionModel(ReadyWorkflow ready, ScriptedProvider provider) =>
+        new(
+            ready.Workflow,
+            new TtsProviderRegistry(provider),
+            MarshalInline,
+            TestSettings.For(ready.Workflow.DataRoot),
+            new ScriptedPreviewPlayer(),
+            TestSettings.Document(ready.Workflow.DataRoot));
 
     /// <summary>
     /// A ready book whose second part encode blocks until released, so the first exported part

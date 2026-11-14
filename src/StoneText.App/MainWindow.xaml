@@ -1185,6 +1185,7 @@
                     <Grid.RowDefinitions>
                         <RowDefinition Height="33" />
                         <RowDefinition Height="2" />
+                        <RowDefinition Height="Auto" />
                         <RowDefinition Height="*" />
                     </Grid.RowDefinitions>
                     <Grid Grid.Row="0">
@@ -1269,7 +1270,35 @@
                          percentage, empty for an opaque stage. -->
                     <Rectangle Grid.Row="1" Fill="{DynamicResource ThemeAccentLineBrush}"
                                Visibility="{Binding Activity.HasProgress, Converter={StaticResource BoolToVisibility}}" />
-                    <Grid Grid.Row="2">
+                    <!-- The completion receipt: the resolved output folder and its two actions.
+                         It stays until the next conversion starts, and the view names the folder
+                         the workflow resolved instead of composing one. -->
+                    <Border Grid.Row="2"
+                            Background="{DynamicResource ThemeRailBrush}"
+                            BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,1,0,0"
+                            Visibility="{Binding Activity.HasReceipt, Converter={StaticResource BoolToVisibility}}"
+                            AutomationProperties.AutomationId="ActivityReceipt">
+                        <Grid Margin="8,5">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0" Text="{Binding Activity.ReceiptFolderPath}"
+                                       FontSize="13" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource ThemeTextBrush}"
+                                       VerticalAlignment="Center" />
+                            <StackPanel Grid.Column="1" Orientation="Horizontal"
+                                        VerticalAlignment="Center" Margin="8,0,0,0">
+                                <Button Content="Open folder"
+                                        Command="{Binding Activity.OpenReceiptFolderCommand}"
+                                        Style="{StaticResource ActivityHeaderButton}" />
+                                <Button Content="Copy path"
+                                        Command="{Binding Activity.CopyReceiptPathCommand}"
+                                        Style="{StaticResource ActivityHeaderButton}" />
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Grid Grid.Row="3">
                         <ListBox x:Name="ActivityList"
                                  ItemsSource="{Binding Activity.Lines}"
                                  SelectionMode="Extended"

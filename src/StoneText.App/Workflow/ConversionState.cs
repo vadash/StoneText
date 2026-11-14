@@ -179,6 +179,13 @@ public sealed record ConversionStatus(
     public IReadOnlyList<ConversionPartFact> CompletedPartFacts { get; init; } = [];
 
     /// <summary>
+    /// The resolved final audiobook folder this attempt wrote, or null until the run finalizes
+    /// and completes. The workflow resolves it through the same naming rule the export used, so
+    /// no reader composes the folder name; a completed receipt shows this exact path.
+    /// </summary>
+    public string? OutputFolder { get; init; }
+
+    /// <summary>
     /// The dock header while the run is live: the stage label and the committed counts. It is
     /// empty for a settled phase, so the header clears instead of restating a finished run. The
     /// counts name synthesis chunks and chapter parts separately because the two are not

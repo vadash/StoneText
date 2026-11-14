@@ -139,9 +139,9 @@ internal sealed class ActivityLineViewModel
 /// on every mutation, the Problems filter with its copy, the expanded state and height, the
 /// follow state with its jump command, the live header state the shell sets with the elapsed
 /// clock and worker load gauge beside it, the current run's truthful percentage, the log folder
-/// target, and the single error-row failure entry. Every mutation runs through the injected
-/// marshal context under one gate, so worker threads never touch the bound collections
-/// half-written.
+/// target, the completion receipt that names the resolved output folder, and the single
+/// error-row failure entry. Every mutation runs through the injected marshal context under one
+/// gate, so worker threads never touch the bound collections half-written.
 /// </summary>
 internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPropertyChanged, IActivitySink
 {
@@ -162,6 +162,7 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
     private string _stateText = "";
     private string _elapsedText = "";
     private string _workerLoadText = "";
+    private string _receiptFolderPath = "";
 
     /// <summary>
     /// <paramref name="marshal"/> serializes every mutation onto the owning context.
@@ -189,6 +190,8 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
         JumpToLatestCommand = new RelayCommand(ResumeFollow);
         CopyCommand = new RelayCommand(() => _copyToClipboard(CopyText()));
         OpenLogFolderCommand = new RelayCommand(OpenLogFolder);
+        OpenReceiptFolderCommand = new RelayCommand(OpenReceiptFolder);
+        CopyReceiptPathCommand = new RelayCommand(CopyReceiptPath);
     }
 
     /// <inheritdoc />
@@ -353,11 +356,38 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
     /// <summary>Opens the log folder without reading the log itself.</summary>
     public ICommand OpenLogFolderCommand { get; }
 
+    /// <summary>
+    /// The resolved output folder the completion receipt names, exactly as the workflow resolved
+    /// it. Empty when no receipt shows; the dock never composes this path.
+    /// </summary>
+    public string ReceiptFolderPath => _receiptFolderPath;
+
+    /// <summary>True while the completion receipt shows its folder and its two affordances.</summary>
+    public bool HasReceipt => _receiptFolderPath.Length > 0;
+
+    /// <summary>Opens the receipt's output folder; a failed open notes one App error row.</summary>
+    public ICommand OpenReceiptFolderCommand { get; }
+
+    /// <summary>Copies the receipt's raw output folder path.</summary>
+    public ICommand CopyReceiptPathCommand { get; }
+
+    /// <summary>
+    /// Shows the completion receipt for the resolved output folder. A repeated sync of the same
+    /// folder is silent, and the receipt stays until the next conversion run begins.
+    /// </summary>
+    public void ShowReceipt(string folderPath)
+    {
+        ArgumentNullException.ThrowIfNull(folderPath);
+        Mutate(() => SetReceipt(folderPath));
+    }
+
     /// <inheritdoc />
     public void BeginRun(ActivityScope scope, string title)
     {
         Mutate(() =>
         {
+            if (scope == ActivityScope.Conversion)
+                ClearReceipt();
             _currentRun = _log.BeginRun(scope, title);
             Rebuild();
         });
@@ -454,6 +484,49 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
         }
         if (!opened)
             NoteFailure(ActivityScope.App, "The log folder could not be opened.");
+    }
+
+    private void SetReceipt(string folderPath)
+    {
+        if (folderPath.Length == 0 || _receiptFolderPath == folderPath)
+            return;
+        _receiptFolderPath = folderPath;
+        Raise(nameof(ReceiptFolderPath));
+        Raise(nameof(HasReceipt));
+    }
+
+    private void ClearReceipt()
+    {
+        if (_receiptFolderPath.Length == 0)
+            return;
+        _receiptFolderPath = "";
+        Raise(nameof(ReceiptFolderPath));
+        Raise(nameof(HasReceipt));
+    }
+
+    private void OpenReceiptFolder()
+    {
+        string folder = ReceiptFolderPath;
+        if (folder.Length == 0)
+            return;
+        bool opened;
+        try
+        {
+            opened = _openFolder(folder);
+        }
+        catch (Exception)
+        {
+            opened = false;
+        }
+        if (!opened)
+            NoteFailure(ActivityScope.App, "The output folder could not be opened.");
+    }
+
+    private void CopyReceiptPath()
+    {
+        string folder = ReceiptFolderPath;
+        if (folder.Length > 0)
+            _copyToClipboard(folder);
     }
 
     /// <summary>

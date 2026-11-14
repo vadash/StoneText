@@ -288,7 +288,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// substitution, and the terminal settlement. A failed run's reason and one error row already
     /// ride ConversionFailureText through NoteFailure, so the settlement here closes the run with
     /// counts only and never repeats the reason. The header and progress track mirror the live
-    /// status, and both clear once the run settles.
+    /// status, both clear once the run settles, and a completed run hands its resolved output folder
+    /// to the receipt, which names it until the next conversion begins.
     /// </summary>
     private void NoteConversionActivity(ConversionStatus status)
     {
@@ -323,6 +324,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             NoteSynthesisMilestone(status);
         else if (status.Phase == ConversionPhase.Exporting)
             NoteExportMilestone(status);
+        if (status is { Phase: ConversionPhase.Completed, OutputFolder: { Length: > 0 } outputFolder })
+            Activity.ShowReceipt(outputFolder);
         Activity.StateText = status.LiveText;
         if (live && Activity.CurrentRun?.Scope == StoneText.App.Activity.ActivityScope.Conversion)
             Activity.SetProgress(ConversionPercent(status), status.LiveStageLabel);
