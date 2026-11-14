@@ -35,8 +35,8 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
 # Interop.ps1        StoneTextSmoke.DialogNative, StoneTextSmoke.AudioMeter (compiled once)
 # Dialog.ps1         Read-MessageBoxText, Invoke-OkButton, Get-MainWindow, Invoke-AppButton,
 #                    Import-EpubThroughPicker, Read-AppDialogLines
-# Waits.ps1          Wait-ButtonDisabled, Wait-EdgeCheckboxes, Wait-WorkerPythonAlive,
-#                    Wait-WorkerPythonGone
+# Waits.ps1          Wait-ButtonDisabled, Wait-ChapterCheckboxes, Wait-ChapterInclusion,
+#                    Wait-WorkerPythonAlive, Wait-WorkerPythonGone
 # ReviewRows.ps1     Get-ReviewRowsOnce, Read-ReviewRowState, Get-ReviewRowContainer,
 #                    Set-ReviewRowSelected, Set-ReviewRowProposedName, Wait-EditButtonState,
 #                    Wait-ReviewRows

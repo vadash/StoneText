@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-    Bounded waits on the app's gated buttons, the edge chapter checkbox set, and the staged
+    Bounded waits on the app's gated buttons, the chapter checkbox set, and the staged
     worker python processes. Every poll and deadline delegates to the UIA driver.
 #>
 
@@ -23,16 +23,17 @@ function Wait-ButtonDisabled {
     return ($null -ne $gated)
 }
 
-# The window also holds three casting accent-filter checkboxes ('US accent', 'UK accent',
-# 'Other accents'), so the count is scoped by the chapter row label '<spine>: <href>'
-# (ChapterRowViewModel.Label); the filtered sequence stays in row order for the
-# index-based toggles.
-function Wait-EdgeCheckboxes {
+# Chapters are every row of the book now, and the list virtualizes: only the rows in view are
+# realized, so the expected count must be at most what the view holds. The window also holds
+# three casting accent-filter checkboxes ('US accent', 'UK accent', 'Other accents'), so the
+# count is scoped by the chapter row label '<spine>: <href>' (ChapterRowViewModel.Label); the
+# filtered sequence stays in row order for the index-based toggles.
+function Wait-ChapterCheckboxes {
     param([System.Windows.Automation.AutomationElement]$Window, [int]$Expected)
     $checkBoxCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
     $chapterRowPattern = '^\d+: '
     $lastCount = @{ count = 0 }
-    return Wait-UiaCondition -Driver $driver -Description "$Expected edge chapter checkboxes" -Probe {
+    return Wait-UiaCondition -Driver $driver -Description "$Expected chapter checkboxes" -Probe {
         $live = Get-UiaLiveElement -Element $Window
         if ($null -eq $live) { $lastCount.count = 0; return @() }
         $found = @($live.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition) |
@@ -43,6 +44,45 @@ function Wait-EdgeCheckboxes {
     } -StateOf {
         param($value)
         "checkbox count $($lastCount.count), expected $Expected"
+    }
+}
+
+# The count line and the chapter rows must agree after one bulk action: 'Include all' and
+# 'Include none' move every chapter in one snapshot, and the virtualized list only realizes the
+# rows in view, so the row check counts the realized checkboxes. ExpectedCount 0 skips the row
+# count and an empty State skips the row states, which lets a caller wait for the count line of a
+# book whose realized row count it does not know.
+function Wait-ChapterInclusion {
+    param(
+        [IntPtr]$WindowHandle,
+        [string]$ExpectedText,
+        [int]$ExpectedCount = 0,
+        [string]$State = '',
+        [int]$Seconds = 10)
+    $observed = @{ text = ''; count = 0; mismatches = @() }
+    return Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -TimeoutSeconds $Seconds `
+        -Description "the chapter count line '$ExpectedText'" -Probe {
+        $live = Get-UiaLiveElement -Element $WindowHandle
+        if ($null -eq $live) { $observed.text = ''; $observed.count = 0; $observed.mismatches = @(); return $false }
+        $countLine = Find-UiaElement -Driver $driver -Window $live -AutomationId 'ChapterCountText'
+        $observed.text = if ($null -eq $countLine) { '' } else { [string]$countLine.Current.Name }
+        $checkBoxCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
+        $boxes = @($live.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition) |
+                Where-Object { $_.Current.Name -match '^\d+: ' })
+        $observed.count = $boxes.Count
+        $observed.mismatches = if ($State) {
+            @($boxes | Where-Object { (Get-UiaToggleState -Element $_) -ne $State })
+        } else { @() }
+        return ($observed.text -eq $ExpectedText -and
+            (-not $ExpectedCount -or $boxes.Count -eq $ExpectedCount) -and
+            $observed.mismatches.Count -eq 0)
+    } -StateOf {
+        param($value)
+        $details = @($observed.mismatches | Select-Object -First 5 | ForEach-Object {
+                "$($_.Current.Name) is $(Get-UiaToggleState -Element $_)"
+            }) -join '; '
+        $suffix = if ($details) { ": $details" } else { '' }
+        "count line '$($observed.text)', $($observed.count) realized chapter checkboxes, $($observed.mismatches.Count) not $State$suffix"
     }
 }
 

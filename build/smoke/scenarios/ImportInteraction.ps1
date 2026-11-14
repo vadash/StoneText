@@ -3,15 +3,17 @@
     ImportInteraction: the real Import EPUB picker flow on the scenario's per-run ghost desktop.
 #>
 
-New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 90 -WorkerFields @('ToggleRows') `
-    -Description 'Real Import EPUB picker flow on the per-run ghost desktop, chapter rows toggled, clean exit.' `
+New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 180 -WorkerFields @('ToggleRows') `
+    -Description 'Real Import EPUB picker flow on the per-run ghost desktop: one import entry, 12 chapter rows toggled, bulk include none and all, then a 500-chapter book proving the bounded virtualized chapter list, clean exit.' `
     -Prepare {
     param($smoke)
-    # One file per folder: the picker view is virtualized, so the fixture must be the
-    # visible item where the dialog opens (the app's working directory).
+    # The picker opens in the app's working directory and its view is virtualized, so both
+    # books must be visible where the dialog opens: the 12-spine book first, the 500-chapter
+    # book as the run's second import.
     $fixtureDir = Join-Path $smoke.SmokeRoot 'fixture-import'
     New-Item -ItemType Directory -Force -Path $fixtureDir | Out-Null
     $null = Install-FixtureBook -Name 'fixture.epub' -DestinationDir $fixtureDir
+    $null = Install-FixtureBook -Name 'chapter-scale.epub' -DestinationDir $fixtureDir
     $dataRoot = Join-Path $smoke.SmokeRoot 'data-import'
     New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
     return @{ FixtureDir = $fixtureDir; DataRoot = $dataRoot }
@@ -23,14 +25,16 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 90 -WorkerFields @('
     # smoke window ever appears on the user's desktop. The final focus check still
     # fails the run if a smoke process ever owned the foreground window.
     # Working directory = the fixture folder: the app's picker starts in the launch
-    # directory, so the dialog opens straight at fixture.epub.
+    # directory, so the dialog opens straight at the two staged books.
     $app = $smoke.StartApp(@{
             AppDir = $smoke.PublishDir; DataRoot = $fixture.DataRoot
             Tag = 'import-run'; WorkingDirectory = $fixture.FixtureDir
         })
     try {
+        # The second import is the 500-chapter book, and its rows must settle before the
+        # bounded-list proof, so the worker deadline covers both imports and their waits.
         $job = $smoke.InvokeWorker(@{
-                Scenario = 'ImportInteraction'; ProcessId = $app.Pid; TimeoutSeconds = 90
+                Scenario = 'ImportInteraction'; ProcessId = $app.Pid; TimeoutSeconds = 180
                 ToggleRows = @(1, 9)
             })
         $exitCode = $smoke.WaitExit($app, 30)
@@ -58,13 +62,29 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 90 -WorkerFields @('
     $window = Get-MainWindow
     Save-UiaScreenshot -Driver $worker.Driver -Element $window -Name 'main-window-empty'
 
+    # One import entry on the empty Book screen: the header's Import button is the only one,
+    # and no second 'Choose an EPUB' button competes with it. The wait bounds the read, because
+    # the first UIA walk can land before the window publishes its full control tree.
+    $buttonCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+    $entries = @{ import = 0; choose = @() }
+    $null = Wait-UiaCondition -Driver $worker.Driver -Description 'exactly one import entry on the empty Book screen' -Probe {
+        $buttons = @($window.FindAll([System.Windows.Automation.TreeScope]::Descendants, $buttonCondition))
+        $entries.import = @($buttons | Where-Object { ([string]$_.Current.AutomationId) -eq 'ImportButton' }).Count
+        $entries.choose = @($buttons | Where-Object { $_.Current.Name -like 'Choose an EPUB*' } | ForEach-Object { $_.Current.Name })
+        $entries.import -eq 1 -and $entries.choose.Count -eq 0
+    } -StateOf {
+        param($value)
+        "$($entries.import) ImportButton and $($entries.choose.Count) 'Choose an EPUB' buttons"
+    }
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'import-entry'; importButtons = $entries.import; chooseEntries = $entries.choose.Count })
+
     # Real user path: click Import EPUB..., then double-click the fixture in the
     # OS file picker. UIA root-children cannot see the picker (an owned window);
     # discovery goes through Win32 and interaction through its own UIA provider.
     $button = Wait-UiaElement -Driver $worker.Driver -Window $window -AutomationId 'ImportButton' `
         -Description 'the Import button in the main window'
     Invoke-UiaElement -Element $button
-    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'import-button-invoked' })
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'fixture-import-button-invoked' })
 
     $dialogHwnd = [IntPtr](Wait-UiaCondition -Driver $worker.Driver `
             -Description "the 'Import EPUB' file dialog of process $($worker.Job.ProcessId)" `
@@ -110,56 +130,27 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 90 -WorkerFields @('
         Save-UiaScreenshot -Driver $worker.Driver -Element $failureDialog -Name 'import-failure-dialog'
         throw ('Import failed in the UI: ' + ($lines -join ' | '))
     }
-    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'file-dialog-accepted' })
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'fixture-file-dialog-accepted' })
 
-    # The 12-spine fixture renders ten edge rows: ChapterEdgeRows shows the first
-    # five and last five of a book over ten chapters, presentation-only. The window
-    # also holds three casting accent-filter checkboxes ('US accent', 'UK accent',
-    # 'Other accents'), so the count is scoped by the chapter row label
-    # '<spine>: <href>' (ChapterRowViewModel.Label) and stays in row order for the
-    # index-based toggles below. Every poll reads through the saved window handle:
-    # a root-children re-scan is unreliable after the owned dialog episode, while
+    # The 12-spine fixture now renders 12 chapters, one row each. The count is scoped by the
+    # chapter row label '<spine>: <href>' (ChapterRowViewModel.Label) because the window also
+    # holds three casting accent-filter checkboxes, and the filtered sequence stays in row
+    # order for the index-based toggles below. The helper reads through the saved window
+    # handle: a root-children re-scan is unreliable after the owned dialog episode, while
     # handle-based element access reads the live subtree.
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
-    $checkBoxCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
-    $chapterRowPattern = '^\d+: '
-    $lastCount = @{ count = 0 }
-    $boxes = Wait-UiaCondition -Driver $worker.Driver -Description '10 edge chapter checkboxes' -Optional -Probe {
-        $liveWindow = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
-        if ($null -eq $liveWindow) { $lastCount.count = 0; return @() }
-        $found = @($liveWindow.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition) |
-                Where-Object { $_.Current.Name -match $chapterRowPattern })
-        $lastCount.count = $found.Count
-        if ($found.Count -eq 10) { return , $found }
-        return @()
-    } -StateOf {
-        param($value)
-        "edge chapter checkbox count $($lastCount.count), expected 10"
-    }
-    if ($null -eq $boxes) {
-        $window = [System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)
-        $types = @{}
-        $everything = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-        foreach ($element in $everything) {
-            $t = [string]$element.Current.ControlType.ProgrammaticName
-            if (-not $types.ContainsKey($t)) { $types[$t] = 0 }
-            $types[$t] = $types[$t] + 1
-        }
-        Save-UiaScreenshot -Driver $worker.Driver -Element $window -Name 'edge-rows-failure'
-        $summary = ($types.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' '
-        throw "Edge rows did not render as 10 chapter checkboxes (last count $($lastCount.count)). Controls: $summary"
-    }
+    $boxes = Wait-ChapterCheckboxes ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 12
     $names = @()
     foreach ($box in $boxes) { $names += $box.Current.Name }
-    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'edge-rows'; count = $boxes.Count; names = $names })
-    Save-UiaScreenshot -Driver $worker.Driver -Element $window -Name 'edge-rows'
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'chapter-rows'; count = $boxes.Count; names = $names })
+    Save-UiaScreenshot -Driver $worker.Driver -Element $window -Name 'chapter-rows'
 
     # Every row starts included; the toggles switch exactly the requested rows off.
     foreach ($box in $boxes) {
         $state = Get-UiaToggleState -Element $box
-        if ($state -ne 'On') { throw "Edge row '$($box.Current.Name)' did not start included (state: $state)." }
+        if ($state -ne 'On') { throw "Chapter row '$($box.Current.Name)' did not start included (state: $state)." }
     }
-    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'edge-rows-initially-included' })
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'chapter-rows-initially-included' })
 
     foreach ($index in @($worker.Job.ToggleRows)) {
         [void](Set-UiaToggle -Element $boxes[$index] -Want $false)
@@ -186,7 +177,47 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 90 -WorkerFields @('
     }
     if ($null -eq $verified) { throw ("Checkbox states wrong after toggling: " + ($lastMismatches.value -join '; ')) }
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'toggle-states-verified'; toggledOff = @($worker.Job.ToggleRows) })
-    Save-UiaScreenshot -Driver $worker.Driver -Element $window -Name 'edge-rows-toggled'
+    Save-UiaScreenshot -Driver $worker.Driver -Element $window -Name 'chapter-rows-toggled'
+
+    # Bulk inclusion on the real surface: one command moves every chapter, and the count line
+    # reports the same snapshot. The wait reads the count text and the realized rows together,
+    # so a count that lands before the rows cannot pass.
+    $null = Invoke-AppButton $window 'IncludeNoneButton'
+    $null = Wait-ChapterInclusion -WindowHandle $mainHwnd -ExpectedText '0 of 12 chapters included' `
+        -ExpectedCount 12 -State 'Off'
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'bulk-include-none'; count = '0 of 12 chapters included'; realized = 12; state = 'Off' })
+
+    $null = Invoke-AppButton $window 'IncludeAllButton'
+    $null = Wait-ChapterInclusion -WindowHandle $mainHwnd -ExpectedText '12 of 12 chapters included' `
+        -ExpectedCount 12 -State 'On'
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'bulk-include-all'; count = '12 of 12 chapters included'; realized = 12; state = 'On' })
+    Save-UiaScreenshot -Driver $worker.Driver -Element $window -Name 'chapter-bulk-inclusion'
+
+    # The 500-chapter book, imported through the same real picker. Its list has to stay bounded:
+    # the UIA tree must realize only the rows in view, and the ListBox must remain a fraction of
+    # the window instead of growing to 500 rows.
+    Import-EpubThroughPicker $window 'chapter-scale'
+    $null = Wait-ChapterInclusion -WindowHandle $mainHwnd -ExpectedText '500 of 500 chapters included' -Seconds 60
+    Wait-UiaSettle -Driver $worker.Driver -Milliseconds 500 -Reason 'chapter list virtualization settle'
+
+    $list = Wait-ElementById $mainHwnd 'ChapterList'
+    $checkBoxCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
+    $realized = @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition) |
+            Where-Object { $_.Current.Name -match '^\d+: ' }).Count
+    if ($realized -lt 1 -or $realized -ge 500) {
+        throw "The 500-chapter book realized $realized chapter rows at once; the list must realize only the rows in view."
+    }
+
+    $listHeight = $list.Current.BoundingRectangle.Height
+    $windowHeight = ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)).Current.BoundingRectangle.Height
+    if ($listHeight -lt 300 -or $listHeight -gt $windowHeight * 0.6) {
+        throw ("The chapter list height $listHeight px is outside the bounded range: at least 300 px and at most " +
+            "60% of the window's $windowHeight px.")
+    }
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{
+            step = 'chapter-list-bound'; realized = $realized; total = 500
+            listHeight = $listHeight; windowHeight = $windowHeight
+        })
 
     # Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/agents/smoke.md,
     # Isolation), so post WM_CLOSE and prove the window gone; the parent's exit code is the proof.

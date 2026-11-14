@@ -20,7 +20,7 @@ internal static class EpubFixtureSet
     internal static string CommittedDirectory => Path.Combine(WorkPaths.RepoRoot, "tests", "fixtures", "epub");
 
     internal static IReadOnlyList<string> FileNames { get; } =
-        ["fixture.epub", "alice-tome1.epub", "casting-automatic.epub"];
+        ["fixture.epub", "alice-tome1.epub", "casting-automatic.epub", "chapter-scale.epub"];
 
     internal const string DescriptorFileName = "fixtures.json";
 
@@ -37,7 +37,7 @@ internal static class EpubFixtureSet
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
     /// <summary>
-    /// Writes the three committed smoke fixture EPUBs and their descriptor into
+    /// Writes the four committed smoke fixture EPUBs and their descriptor into
     /// <paramref name="directory"/>, creating it if needed. The books are the smoke's fixed import
     /// payloads: the desktop smoke reads these committed bytes and never authors an EPUB or uses
     /// the network. Regeneration command: <c>$env:STONETEXT_REGENERATE_EPUB_FIXTURES='1'; dotnet
@@ -136,6 +136,26 @@ internal static class EpubFixtureSet
             "synthetic two-character dialogue engineered for known adjacency: alternating attributed "
             + "exchanges, one unattributed quote, one narration sentence between quotes",
             characters: "Ella, Marcus");
+
+        // chapter-scale.epub: 500 synthetic chapters in natural spine order, so the Book screen
+        // receives a list long enough to prove it is bounded and virtualized. The smoke imports it
+        // through the real picker and counts the realized rows instead of trusting a layout claim.
+        string[] scaleHrefs = [.. Enumerable.Range(1, 500).Select(index => $"Text/ch{index:000}.xhtml")];
+        string[] scaleTexts = [.. Enumerable.Range(1, 500).Select(index => $"Chapter {index} body text.")];
+        var scale = EpubBuilder.Book()
+            .WithMetadata("Chapter Scale", "urn:uuid:00000000-0000-0000-0000-000000000500");
+        for (int index = 0; index < scaleHrefs.Length; index++)
+            scale.AddChapter(scaleHrefs[index], scaleTexts[index]);
+        scale.SetSpineOrder(scaleHrefs);
+        string scalePath = scale.Build(directory, "chapter-scale.epub");
+        books["chapter-scale.epub"] = Describe(
+            scalePath,
+            "Chapter Scale",
+            "urn:uuid:00000000-0000-0000-0000-000000000500",
+            scaleHrefs.Length,
+            scaleTexts,
+            "synthetic 500-chapter book that proves the bounded virtualized chapter list, authored "
+            + "by tests/StoneText.App.Tests/Fixtures/EpubFixtureSet.cs");
 
         var descriptor = new JsonObject
         {

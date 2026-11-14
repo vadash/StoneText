@@ -124,7 +124,7 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
     Import-EpubThroughPicker $window $worker.Job.BookStem
 
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
-    $boxes = Wait-EdgeCheckboxes ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) ([int]$worker.Job.ExpectedRows)
+    $boxes = Wait-ChapterCheckboxes ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) ([int]$worker.Job.ExpectedRows)
     $names = @()
     foreach ($box in $boxes) { $names += $box.Current.Name }
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'edge-rows'; count = $boxes.Count; names = $names })

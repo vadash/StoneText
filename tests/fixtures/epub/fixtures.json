@@ -29,6 +29,15 @@
       "sha256": "953b5166ac9692e2bb25ff86e6acae2b149863c8c5c8aeea896d0980f04271cc",
       "provenance": "synthetic two-character dialogue engineered for known adjacency: alternating attributed exchanges, one unattributed quote, one narration sentence between quotes",
       "characters": "Ella, Marcus"
+    },
+    "chapter-scale.epub": {
+      "title": "Chapter Scale",
+      "identifier": "urn:uuid:00000000-0000-0000-0000-000000000500",
+      "chapters": 500,
+      "words": 2000,
+      "bytes": 145668,
+      "sha256": "2c187016976e822d4cf146a25028a09f222e8047534a5870732c843002cf7c94",
+      "provenance": "synthetic 500-chapter book that proves the bounded virtualized chapter list, authored by tests/StoneText.App.Tests/Fixtures/EpubFixtureSet.cs"
     }
   }
 }
