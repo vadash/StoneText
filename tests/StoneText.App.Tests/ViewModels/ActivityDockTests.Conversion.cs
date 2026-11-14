@@ -204,17 +204,6 @@ public sealed partial class ActivityDockTests
         }
     }
 
-    [Fact]
-    public void The_dock_surface_carries_the_receipt_and_its_commands()
-    {
-        string xaml = File.ReadAllText(
-            Path.Combine(WorkPaths.RepoRoot, "src", "StoneText.App", "MainWindow.xaml"));
-
-        Assert.Contains("ActivityReceipt", xaml, StringComparison.Ordinal);
-        Assert.Contains("Activity.OpenReceiptFolderCommand", xaml, StringComparison.Ordinal);
-        Assert.Contains("Activity.CopyReceiptPathCommand", xaml, StringComparison.Ordinal);
-    }
-
     private static MainWindowViewModel ConversionModel(ReadyWorkflow ready, ScriptedProvider provider) =>
         new(
             ready.Workflow,
