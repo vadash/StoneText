@@ -17,15 +17,12 @@ internal enum AppScreen
 }
 
 /// <summary>
-/// The window's shell: the active screen, each screen's own status line, the lock mark the rail
-/// shows, and the bottom line that carries only what the active screen does not already show.
+/// The window's shell: the active screen, each screen's own rail status line, and the lock mark
+/// the rail shows. The Activity dock owns failures and live state, so the shell never restates
+/// them on a second surface.
 /// </summary>
 internal sealed partial class MainWindowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
-    private readonly TtsProviderRegistry _providers;
-    private AppScreen _latestFailureScreen;
-    private string _latestFailureMessage = "";
-
     /// <summary>The screen the rail has active; moved only through <see cref="ShowScreen"/>.</summary>
     public AppScreen ActiveScreen { get; private set; }
 
@@ -88,54 +85,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     /// <summary>The one reason line the rail shows while the lock holds.</summary>
     public string BookLockReason => ConversionLockedText;
-
-    /// <summary>
-    /// The bottom line: what the active screen does not already show — readiness off Casting,
-    /// stage off Conversion — plus catalog and warm-up progress, the latest failure's owning
-    /// screen, and an unavailable provider's reason. Every provider available contributes
-    /// nothing, because the picker bands already name them.
-    /// </summary>
-    public string BottomStatusText
-    {
-        get
-        {
-            List<string> segments = [];
-            if (!IsCastingActive && Casting.ReadinessText.Length > 0)
-                segments.Add(Casting.ReadinessText);
-            if (!IsConversionActive && ConversionStageText.Length > 0)
-                segments.Add(ConversionStageText);
-            if (ProviderProblemText.Length > 0)
-                segments.Add(ProviderProblemText);
-            if (Casting.IsRefreshing)
-                segments.Add("Catalog: refreshing.");
-            if (!IsCastingActive && Casting.CatalogProblemText.Length > 0)
-                segments.Add(Casting.CatalogProblemText);
-            if (Casting.WarmupProgressText.Length > 0)
-                segments.Add(Casting.WarmupProgressText);
-            if (_latestFailureMessage.Length > 0 && _latestFailureScreen != ActiveScreen)
-                segments.Add($"Latest failure on {ScreenName(_latestFailureScreen)}: {_latestFailureMessage}");
-            return string.Join("  ", segments.Distinct(StringComparer.Ordinal));
-        }
-    }
-
-    /// <summary>
-    /// Whether a provider declared itself unavailable at startup, which paints the bottom line as
-    /// a failure. It is derived from the registry's captured descriptions, so it never changes
-    /// during a session and never restates a healthy provider.
-    /// </summary>
-    public bool HasProviderProblem => ProviderProblemText.Length > 0;
-
-    /// <summary>
-    /// The unavailable providers' one line: the provider's product label and its own reason,
-    /// joined when more than one cannot run. Available providers stay out, because the picker
-    /// bands already show them.
-    /// </summary>
-    private string ProviderProblemText => string.Join(
-        "; ",
-        _providers.Descriptions
-            .Where(description => !description.Available)
-            .Select(description =>
-                $"{VoiceDisplay.ProviderLabel(description.ProviderId)} unavailable: {description.AvailabilityReason ?? "no reason given"}"));
 
     public ICommand ShowBookCommand { get; }
 
@@ -200,17 +149,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     }
 
     /// <summary>
-    /// Records the latest visible failure and its owning screen, and appends the failure's one
-    /// error row to the Activity dock. A caller must not also emit the same failure through the
-    /// sink, because one failure is one row.
+    /// Appends the failure's one error row to the Activity dock. A caller must not also emit the
+    /// same failure through the sink, because one failure is one row.
     /// </summary>
     internal void NoteFailure(AppScreen screen, string message)
     {
         if (string.IsNullOrEmpty(message))
             return;
-        _latestFailureScreen = screen;
-        _latestFailureMessage = message;
-        Raise(nameof(BottomStatusText));
         Activity.NoteFailure(ScopeFor(screen), message);
     }
 
@@ -225,7 +170,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         _ => StoneText.App.Activity.ActivityScope.App,
     };
 
-    /// <summary>Publishes every rail status, the lock mark and reason, and the bottom line.</summary>
+    /// <summary>Publishes every rail status and the lock mark and reason.</summary>
     private void SyncShellStatus()
     {
         Raise(nameof(BookScreenStatus));
@@ -236,8 +181,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Raise(nameof(HasBook));
         Raise(nameof(HasBookLock));
         Raise(nameof(BookLockReason));
-        Raise(nameof(BottomStatusText));
-        Raise(nameof(HasProviderProblem));
     }
 
     private void RaiseActiveScreen()
@@ -249,7 +192,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Raise(nameof(IsConversionActive));
         Raise(nameof(IsSettingsActive));
         Raise(nameof(IsVoiceActive));
-        Raise(nameof(BottomStatusText));
     }
 
     private void OnCastingPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
@@ -266,18 +208,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 break;
         }
     }
-
-    private static string ScreenName(AppScreen screen) => screen switch
-    {
-        AppScreen.Book => "Book",
-        AppScreen.Review => "Review",
-        AppScreen.CarryOver => "Carry-over",
-        AppScreen.Casting => "Casting",
-        AppScreen.Conversion => "Conversion",
-        AppScreen.Settings => "Settings",
-        AppScreen.Voice => "Voice",
-        _ => throw new InvalidOperationException($"No screen name is defined for {screen}."),
-    };
 
     private void Raise(string property) =>
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(property));

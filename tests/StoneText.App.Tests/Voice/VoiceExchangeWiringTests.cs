@@ -206,7 +206,7 @@ public sealed class VoiceExchangeWiringTests
     }
 
     [Fact]
-    public async Task A_failed_export_names_the_path_and_reaches_the_bottom_line()
+    public async Task A_failed_export_names_the_path_in_one_error_row()
     {
         (MainWindowViewModel model, string work, string package) = SavedModel("voice-exchange-export-bad");
         await SaveVoiceAsync(model, work);
@@ -218,8 +218,8 @@ public sealed class VoiceExchangeWiringTests
 
         Assert.StartsWith(exportPath, model.Voice.VoiceFailureText, StringComparison.Ordinal);
         model.ShowBookCommand.Execute(null);
-        Assert.Contains(exportPath, model.BottomStatusText, StringComparison.Ordinal);
-        Assert.Contains("Voice", model.BottomStatusText, StringComparison.Ordinal);
+        ActivityLineViewModel row = Assert.Single(model.Activity.Lines, line => line.IsError);
+        Assert.Contains(exportPath, row.Message, StringComparison.Ordinal);
     }
 
     private static string WriteSourcePackage(string packageDirectory)

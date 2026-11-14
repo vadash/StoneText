@@ -77,6 +77,61 @@ public sealed class ActivityDockTests
     }
 
     [Fact]
+    public void Flat_lines_order_each_group_as_a_header_then_its_rows()
+    {
+        ActivityDockViewModel dock = Dock();
+        dock.BeginRun(ActivityScope.Book, "Import");
+        dock.Note(ActivityKind.Note, ActivityScope.Book, "first book");
+        dock.Note(ActivityKind.Error, ActivityScope.Book, "broken chapter");
+        dock.Divider("second.epub");
+        dock.BeginRun(ActivityScope.Book, "Analysis");
+        dock.Note(ActivityKind.Note, ActivityScope.Book, "Analysing");
+
+        Assert.Equal(
+            [ActivityLineKind.Header, ActivityLineKind.Entry, ActivityLineKind.Entry, ActivityLineKind.Divider, ActivityLineKind.Header, ActivityLineKind.Entry],
+            dock.Lines.Select(line => line.Kind));
+        Assert.Equal("Import", dock.Lines[0].Title);
+        Assert.Equal("08:00:00", dock.Lines[0].StartedText);
+        Assert.Equal("08:00:00", dock.Lines[1].TimeText);
+        Assert.Equal("Error: broken chapter", dock.Lines[2].Message);
+        Assert.True(dock.Lines[2].IsError);
+        Assert.Equal("-- second.epub --", dock.Lines[3].DividerText);
+        Assert.Equal(3, dock.Lines.Count(line => line.IsEntry));
+        Assert.All(dock.Lines.Where(line => !line.IsEntry), line => Assert.Equal("", line.Message));
+    }
+
+    [Fact]
+    public void Problems_rebuilds_the_flat_lines_to_problem_rows_under_their_run_boundary()
+    {
+        ActivityDockViewModel dock = Dock();
+        dock.BeginRun(ActivityScope.Book, "Import");
+        dock.Note(ActivityKind.Note, ActivityScope.Book, "plain");
+        dock.Note(ActivityKind.Warning, ActivityScope.Book, "wobbly chapter");
+        dock.BeginRun(ActivityScope.Book, "Analysis");
+        dock.Note(ActivityKind.Note, ActivityScope.Book, "clean");
+
+        dock.ProblemsOnly = true;
+
+        Assert.Equal([ActivityLineKind.Header, ActivityLineKind.Entry], dock.Lines.Select(line => line.Kind));
+        Assert.Equal("Import", dock.Lines[0].Title);
+        Assert.Equal("Warning: wobbly chapter", dock.Lines[1].Message);
+        Assert.True(dock.Lines[1].IsWarning);
+    }
+
+    [Fact]
+    public void Appending_a_row_raises_the_lines_binding()
+    {
+        ActivityDockViewModel dock = Dock();
+        var raised = new List<string?>();
+        dock.PropertyChanged += (_, e) => raised.Add(e.PropertyName);
+
+        dock.BeginRun(ActivityScope.Book, "Import");
+
+        Assert.Contains(nameof(ActivityDockViewModel.Lines), raised);
+        Assert.Single(dock.Lines);
+    }
+
+    [Fact]
     public void Retention_drops_the_oldest_facts_first()
     {
         ActivityDockViewModel dock = Dock();

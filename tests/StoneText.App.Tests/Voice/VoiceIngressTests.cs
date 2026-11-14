@@ -235,7 +235,7 @@ public sealed class VoiceIngressTests
     }
 
     [Fact]
-    public async Task A_voice_refusal_reaches_the_bottom_line_by_screen_name()
+    public async Task A_voice_refusal_is_one_error_row_beside_the_page_line()
     {
         (MainWindowViewModel model, _) = VoiceSetup("voice-ingress-bottom-line");
         string path = Path.Combine(WorkPaths.NewCaseDirectory("voice-ingress-bottom-line-source"), "book.aax");
@@ -243,6 +243,9 @@ public sealed class VoiceIngressTests
         await model.DropAsync([path]);
         model.ShowBookCommand.Execute(null);
 
-        Assert.Contains("Voice", model.BottomStatusText, StringComparison.Ordinal);
+        Assert.True(model.Voice.HasVoiceFailure);
+        ActivityLineViewModel row = Assert.Single(model.Activity.Lines, line => line.IsEntry);
+        Assert.True(row.IsError);
+        Assert.Contains(model.Voice.VoiceFailureText, row.Message, StringComparison.Ordinal);
     }
 }

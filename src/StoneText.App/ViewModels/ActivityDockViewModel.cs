@@ -58,12 +58,89 @@ internal sealed class ActivityGroupViewModel(ActivityGroup group)
         new(group.Entries.Select(entry => new ActivityRowViewModel(entry)));
 }
 
+/// <summary>What one flat dock line is: a new-book divider, a run boundary, or one fact.</summary>
+internal enum ActivityLineKind
+{
+    Divider,
+    Header,
+    Entry,
+}
+
 /// <summary>
-/// The Activity dock the shell binds: the log-owned run groups rebuilt on every mutation, the
-/// Problems filter with its copy, the expanded state and height, the follow state with its jump
-/// command, the live header state the shell sets, the current run's truthful percentage, the log
-/// folder target, and the single error-row failure entry. Every mutation runs through the
-/// injected marshal context, so worker threads never touch the bound collections.
+/// One flat row of the dock's list: a divider naming the next book, a run header carrying the
+/// run's title and start, or one entry. The list binds one item type, so these are the three
+/// shapes of the same line.
+/// </summary>
+internal sealed class ActivityLineViewModel
+{
+    private ActivityLineViewModel(
+        ActivityLineKind kind,
+        string title,
+        string? startedText,
+        ActivityRowViewModel? row)
+    {
+        Kind = kind;
+        Title = title;
+        StartedText = startedText;
+        Row = row;
+    }
+
+    /// <summary>Which of the three shapes this line is.</summary>
+    public ActivityLineKind Kind { get; }
+
+    /// <summary>The run title, or the new book's name on a divider.</summary>
+    public string Title { get; }
+
+    /// <summary>The run's own start, or null on a divider.</summary>
+    public string? StartedText { get; }
+
+    /// <summary>The entry this line renders, or null on a header and a divider.</summary>
+    public ActivityRowViewModel? Row { get; }
+
+    /// <summary>True for a new-book separator.</summary>
+    public bool IsDivider => Kind == ActivityLineKind.Divider;
+
+    /// <summary>True for a run boundary.</summary>
+    public bool IsHeader => Kind == ActivityLineKind.Header;
+
+    /// <summary>True for one fact.</summary>
+    public bool IsEntry => Kind == ActivityLineKind.Entry;
+
+    /// <summary>The divider's one line, naming the book that follows.</summary>
+    public string DividerText => $"-- {Title} --";
+
+    /// <summary>The entry's own timestamp, empty on a header and a divider.</summary>
+    public string TimeText => Row?.TimeText ?? "";
+
+    /// <summary>The one user-facing fact, empty on a header and a divider.</summary>
+    public string Message => Row?.Message ?? "";
+
+    /// <summary>The optional second line, or null when the fact fits one row.</summary>
+    public string? Detail => Row?.Detail;
+
+    /// <summary>True for an error entry, which paints the error ground and left rule.</summary>
+    public bool IsError => Row?.Kind == ActivityKind.Error;
+
+    /// <summary>True for a warning entry, which paints only a quiet left rule.</summary>
+    public bool IsWarning => Row?.Kind == ActivityKind.Warning;
+
+    internal static ActivityLineViewModel ForDivider(ActivityGroupViewModel group) =>
+        new(ActivityLineKind.Divider, group.Title, null, null);
+
+    internal static ActivityLineViewModel ForHeader(ActivityGroupViewModel group) =>
+        new(ActivityLineKind.Header, group.Title, group.StartedText, null);
+
+    internal static ActivityLineViewModel ForEntry(ActivityRowViewModel row) =>
+        new(ActivityLineKind.Entry, "", null, row);
+}
+
+/// <summary>
+/// The Activity dock the shell binds: the log-owned run groups and their flat row list rebuilt
+/// on every mutation, the Problems filter with its copy, the expanded state and height, the
+/// follow state with its jump command, the live header state the shell sets, the current run's
+/// truthful percentage, the log folder target, and the single error-row failure entry. Every
+/// mutation runs through the injected marshal context under one gate, so worker threads never
+/// touch the bound collections half-written.
 /// </summary>
 internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPropertyChanged, IActivitySink
 {
@@ -75,6 +152,7 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
     private readonly string _dataRoot;
     private readonly Func<string, bool> _openFolder;
     private readonly Action<string> _copyToClipboard;
+    private readonly object _gate = new();
     private ActivityRun? _currentRun;
     private bool _problemsOnly;
     private bool _isExpanded = true;
@@ -118,6 +196,12 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
 
     /// <summary>The groups the view binds, rebuilt from the log on every mutation.</summary>
     public ObservableCollection<ActivityGroupViewModel> Groups { get; } = [];
+
+    /// <summary>
+    /// The groups flattened into the list's rows: a divider, then each run's header and its
+    /// entries. Rebuilt beside <see cref="Groups"/> on every mutation and on a filter change.
+    /// </summary>
+    public ObservableCollection<ActivityLineViewModel> Lines { get; } = [];
 
     /// <summary>True trims the groups to warning and error rows with their boundaries.</summary>
     public bool ProblemsOnly
@@ -228,7 +312,7 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
     /// <inheritdoc />
     public void BeginRun(ActivityScope scope, string title)
     {
-        _marshal(() =>
+        Mutate(() =>
         {
             _currentRun = _log.BeginRun(scope, title);
             Rebuild();
@@ -238,7 +322,7 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
     /// <inheritdoc />
     public void Note(ActivityKind kind, ActivityScope scope, string text, string? detail = null)
     {
-        _marshal(() =>
+        Mutate(() =>
         {
             if (_currentRun is null)
                 _currentRun = _log.BeginRun(ActivityScope.App, "App");
@@ -250,7 +334,7 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
     /// <inheritdoc />
     public void SetProgress(int percent, string stage)
     {
-        _marshal(() =>
+        Mutate(() =>
         {
             if (_currentRun is null)
                 _currentRun = _log.BeginRun(ActivityScope.App, "App");
@@ -262,7 +346,7 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
     /// <inheritdoc />
     public void EndRun(ActivityKind state, string text)
     {
-        _marshal(() =>
+        Mutate(() =>
         {
             if (_currentRun is { } run)
             {
@@ -276,7 +360,7 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
     /// <inheritdoc />
     public void Divider(string title)
     {
-        _marshal(() =>
+        Mutate(() =>
         {
             _log.Divider(title);
             _currentRun = null;
@@ -290,7 +374,7 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
     /// </summary>
     public void NoteFailure(ActivityScope scope, string message)
     {
-        _marshal(() =>
+        Mutate(() =>
         {
             if (_currentRun is null)
                 _currentRun = _log.BeginRun(ActivityScope.App, "App");
@@ -328,11 +412,41 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
             NoteFailure(ActivityScope.App, "The log folder could not be opened.");
     }
 
+    /// <summary>
+    /// Runs one mutation on the marshal context under the one gate, so a log write and the
+    /// collections rebuilt from it never interleave. A production marshal already serializes on
+    /// the dispatcher; the gate keeps an inline marshal correct when two producers report at once.
+    /// </summary>
+    private void Mutate(Action mutation) => _marshal(() =>
+    {
+        lock (_gate)
+            mutation();
+    });
+
     private void Rebuild()
     {
-        Groups.Clear();
+        List<ActivityGroupViewModel> views = [];
+        List<ActivityLineViewModel> lines = [];
         foreach (ActivityGroup group in _log.Groups(_problemsOnly))
-            Groups.Add(new ActivityGroupViewModel(group));
+        {
+            var view = new ActivityGroupViewModel(group);
+            views.Add(view);
+            if (view.IsDivider)
+            {
+                lines.Add(ActivityLineViewModel.ForDivider(view));
+                continue;
+            }
+            lines.Add(ActivityLineViewModel.ForHeader(view));
+            foreach (ActivityRowViewModel row in view.Rows)
+                lines.Add(ActivityLineViewModel.ForEntry(row));
+        }
+        Groups.Clear();
+        foreach (ActivityGroupViewModel view in views)
+            Groups.Add(view);
+        Lines.Clear();
+        foreach (ActivityLineViewModel line in lines)
+            Lines.Add(line);
+        Raise(nameof(Lines));
         Raise(nameof(ProgressPercent));
         Raise(nameof(HasProgress));
     }

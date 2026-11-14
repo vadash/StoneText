@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using StoneText.App.Activity;
 using StoneText.App.Analysis;
 using StoneText.App.Speech;
 using StoneText.App.Tests.Conversion;
@@ -10,15 +12,21 @@ using Xunit;
 namespace StoneText.App.Tests.ViewModels;
 
 /// <summary>
-/// The four-screen shell at the ViewModel seam: one active screen at a time, one status line per
-/// screen, the bottom line that carries only what the active screen does not, the lock mark the
-/// rail shows, and the launch screen a recovery offer or a Start chooses.
+/// The shell at the ViewModel seam: one active screen at a time, one status line per screen, the
+/// Activity dock that carries the session's facts and failures, the lock mark the rail shows, and
+/// the launch screen a recovery offer or a Start chooses.
 /// </summary>
 public sealed class ShellScreenTests
 {
     private static readonly TimeSpan Wait = TimeSpan.FromSeconds(20);
 
     private static readonly Action<Action> MarshalInline = action => action();
+
+    private static int ErrorRows(MainWindowViewModel model) =>
+        model.Activity.Lines.Count(line => line.IsError);
+
+    private static IReadOnlyList<string> ActivityMessages(MainWindowViewModel model) =>
+        [.. model.Activity.Lines.Where(line => line.IsEntry).Select(line => line.Message)];
 
     private static string NewDataRoot(string caseDirectory)
     {
@@ -123,10 +131,10 @@ public sealed class ShellScreenTests
         Assert.Equal("Not started", model.ConversionScreenStatus);
         Assert.False(model.HasBookLock);
         Assert.Equal("", model.BookLockReason);
-        // No provider is wired, so there is no unavailable provider to name; the footer stays
-        // silent about provider state the picker bands own.
-        Assert.DoesNotContain("Providers:", model.BottomStatusText);
-        Assert.False(model.HasProviderProblem);
+        // No provider is wired and no failure happened, so the dock opens with no rows at all.
+        Assert.True(model.Activity.IsExpanded);
+        Assert.Equal(ActivityDockViewModel.DefaultHeight, model.Activity.Height);
+        Assert.Empty(model.Activity.Lines);
     }
 
     [Fact]
@@ -150,7 +158,7 @@ public sealed class ShellScreenTests
     }
 
     [Fact]
-    public async Task Rail_commands_move_the_active_screen_and_the_bottom_line_follows()
+    public async Task Rail_commands_move_the_active_screen_and_keep_one_dock_history()
     {
         GatedConversion gated = GatedModel(WorkPaths.NewCaseDirectory("shell-rail"));
         gated.Model.StartConversionCommand.Execute(null);
@@ -161,31 +169,35 @@ public sealed class ShellScreenTests
             Assert.True(gated.Model.IsConversionActive);
             Assert.False(gated.Model.IsCastingActive);
             Assert.False(string.IsNullOrWhiteSpace(gated.Model.ConversionStageText));
-            // Off Conversion the stage shows; on Conversion the screen itself owns it.
-            Assert.Contains(gated.Model.Casting.ReadinessText, gated.Model.BottomStatusText);
-            Assert.DoesNotContain(gated.Model.ConversionStageText, gated.Model.BottomStatusText);
+            ActivityGroupViewModel conversion = Assert.Single(gated.Model.Activity.Groups, group => group.Title == "Conversion");
+            int conversionRows = conversion.Rows.Count;
+            Assert.Contains("Conversion started.", conversion.Rows.Select(row => row.Message));
 
             gated.Model.ShowCastingCommand.Execute(null);
 
             Assert.Equal(AppScreen.Casting, gated.Model.ActiveScreen);
             Assert.True(gated.Model.IsCastingActive);
             Assert.False(gated.Model.IsConversionActive);
-            // Off Casting readiness shows; on Casting the screen itself owns it.
-            Assert.DoesNotContain(gated.Model.Casting.ReadinessText, gated.Model.BottomStatusText);
-            Assert.Contains(gated.Model.ConversionStageText, gated.Model.BottomStatusText);
 
             gated.Model.ShowReviewCommand.Execute(null);
 
             Assert.Equal(AppScreen.Review, gated.Model.ActiveScreen);
             Assert.True(gated.Model.IsReviewActive);
-            Assert.Contains(gated.Model.Casting.ReadinessText, gated.Model.BottomStatusText);
-            Assert.Contains(gated.Model.ConversionStageText, gated.Model.BottomStatusText);
 
             gated.Model.ShowBookCommand.Execute(null);
 
             Assert.Equal(AppScreen.Book, gated.Model.ActiveScreen);
             Assert.True(gated.Model.IsBookActive);
             Assert.False(gated.Model.IsReviewActive);
+
+            // The conversion is still one run with its one start fact: moving screens never
+            // re-opens it, repeats a fact, or adds a second run boundary.
+            ActivityGroupViewModel after = Assert.Single(gated.Model.Activity.Groups, group => group.Title == "Conversion");
+            Assert.Equal(conversionRows, after.Rows.Count);
+            Assert.Equal(1, after.Rows.Count(row => row.Message == "Conversion started."));
+            Assert.Equal(
+                gated.Model.Activity.Groups.Count,
+                gated.Model.Activity.Lines.Count(line => line.IsHeader));
         }
         finally
         {
@@ -212,7 +224,7 @@ public sealed class ShellScreenTests
     }
 
     [Fact]
-    public async Task The_bottom_line_names_the_failing_screen_and_never_healthy_providers()
+    public async Task A_failed_drop_is_one_error_row_and_the_page_line_stays()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("shell-bottom");
         var workflow = BookWorkflowFixture.Open(NewDataRoot(caseDirectory));
@@ -224,39 +236,41 @@ public sealed class ShellScreenTests
 
         Assert.Equal(AppScreen.Book, model.ActiveScreen);
         Assert.True(model.HasBookFailure);
-        Assert.DoesNotContain("Providers:", model.BottomStatusText);
-        Assert.DoesNotContain("Latest failure on Book", model.BottomStatusText);
+        string pageLine = model.BookFailureText;
+        Assert.Equal(1, ErrorRows(model));
+        Assert.Contains($"Error: {pageLine}", ActivityMessages(model), StringComparer.Ordinal);
 
         model.ShowReviewCommand.Execute(null);
 
-        Assert.Contains("Latest failure on Book: Drop an EPUB file; other files cannot be imported.", model.BottomStatusText);
-        Assert.DoesNotContain("Providers:", model.BottomStatusText);
+        // The dock row is not restated per screen, and the page line survives the move.
+        Assert.Equal(1, ErrorRows(model));
+        Assert.Equal(pageLine, model.BookFailureText);
 
         model.ShowBookCommand.Execute(null);
 
-        Assert.DoesNotContain("Latest failure on Book", model.BottomStatusText);
-        Assert.DoesNotContain("Drop an EPUB file; other files cannot be imported.", model.BottomStatusText);
+        Assert.Equal(1, ErrorRows(model));
+        Assert.Equal(pageLine, model.BookFailureText);
     }
 
     [Fact]
-    public void The_bottom_line_is_empty_while_every_provider_is_available()
+    public void No_error_row_appears_while_every_provider_is_available()
     {
         var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-footer-silent")));
         var provider = ScriptedProviderDescriptions.OfflineCastingProvider();
         var model = new MainWindowViewModel(
             workflow, new TtsProviderRegistry(provider), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
-        // On Casting the screen owns readiness, no catalog pass runs yet, and the provider is
-        // healthy: nothing is left for the strip to say.
+        // A healthy provider writes no row at all: its picker band already names it.
         model.ShowCastingCommand.Execute(null);
 
         Assert.True(model.IsCastingActive);
-        Assert.False(model.HasProviderProblem);
-        Assert.Equal("", model.BottomStatusText);
+        Assert.Equal(0, ErrorRows(model));
+        Assert.DoesNotContain(ActivityMessages(model), message =>
+            message.Contains("Phonon", StringComparison.Ordinal));
     }
 
     [Fact]
-    public void The_bottom_line_names_an_unavailable_provider_and_its_reason()
+    public void An_unavailable_provider_is_exactly_one_error_row_naming_it_and_its_reason()
     {
         var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-footer-provider")));
         TtsProviderDescription unavailable = ScriptedProviderDescriptions.Edge with
@@ -273,13 +287,74 @@ public sealed class ShellScreenTests
         var model = new MainWindowViewModel(
             workflow, new TtsProviderRegistry(edge, phonon), MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
-        model.ShowCastingCommand.Execute(null);
-
-        Assert.True(model.HasProviderProblem);
-        Assert.Contains("Edge unavailable: the Edge worker script is missing: edge_worker.py", model.BottomStatusText, StringComparison.Ordinal);
+        Assert.Equal(1, ErrorRows(model));
+        string message = Assert.Single(ActivityMessages(model), row =>
+            row.Contains("Edge", StringComparison.Ordinal));
+        Assert.Contains("the Edge worker script is missing: edge_worker.py", message, StringComparison.Ordinal);
         // The healthy provider stays out: its band already names it.
-        Assert.DoesNotContain("Phonon", model.BottomStatusText, StringComparison.Ordinal);
-        Assert.DoesNotContain("Providers:", model.BottomStatusText, StringComparison.Ordinal);
+        Assert.DoesNotContain(ActivityMessages(model), row =>
+            row.Contains("Phonon", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void The_dock_defaults_expanded_at_two_hundred()
+    {
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-dock-default")));
+        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+
+        Assert.True(model.Activity.IsExpanded);
+        Assert.Equal(200, model.Activity.Height);
+        Assert.True(model.Activity.IsFollowing);
+    }
+
+    [Fact]
+    public async Task A_failure_expands_a_collapsed_dock_with_exactly_one_error_row()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("shell-dock-failure");
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(caseDirectory));
+        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        string textFile = Path.Combine(caseDirectory, "notes.txt");
+        File.WriteAllText(textFile, "Plain text is not a book.");
+        model.Activity.IsExpanded = false;
+
+        await model.DropAsync([textFile]);
+
+        Assert.True(model.Activity.IsExpanded);
+        Assert.Equal(1, ErrorRows(model));
+        Assert.True(model.HasBookFailure);
+    }
+
+    [Fact]
+    public void Problems_keeps_problem_rows_with_their_run_boundary()
+    {
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-dock-problems")));
+        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        ActivityDockViewModel dock = model.Activity;
+        dock.BeginRun(ActivityScope.Book, "Import");
+        dock.Note(ActivityKind.Note, ActivityScope.Book, "plain fact");
+        dock.Note(ActivityKind.Error, ActivityScope.Book, "broken chapter");
+        dock.BeginRun(ActivityScope.Book, "Analysis");
+        dock.Note(ActivityKind.Note, ActivityScope.Book, "clean fact");
+
+        dock.ProblemsOnly = true;
+
+        ActivityGroupViewModel group = Assert.Single(dock.Groups);
+        Assert.Equal("Import", group.Title);
+        Assert.Equal(["Error: broken chapter"], group.Rows.Select(row => row.Message));
+    }
+
+    [Fact]
+    public void Copy_text_is_timestamped()
+    {
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-dock-copy")));
+        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+        model.Activity.BeginRun(ActivityScope.Book, "Import");
+        model.Activity.Note(ActivityKind.Note, ActivityScope.Book, "Imported a book with 2 chapters.");
+
+        string text = model.Activity.CopyText();
+
+        Assert.Matches(new Regex(@"^\d{2}:\d{2}:\d{2}  ", RegexOptions.Multiline), text);
+        Assert.Contains("Imported a book with 2 chapters.", text, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -60,7 +60,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Func<OnlineAnalysisRunner>? createOnlineRunner = null)
     {
         _workflow = workflow;
-        _providers = providers;
         _marshal = marshal;
         _applyTheme = applyTheme;
         _createOnlineRunner = createOnlineRunner;

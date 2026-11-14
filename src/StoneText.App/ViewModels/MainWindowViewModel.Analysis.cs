@@ -1,4 +1,3 @@
-using System.Collections.ObjectModel;
 using System.Windows.Input;
 using StoneText.App.Analysis;
 using StoneText.App.Analysis.Online;
@@ -11,22 +10,9 @@ namespace StoneText.App.ViewModels;
 /// <summary>Analysis progress, import, and the explicit review edits over the selected rows.</summary>
 internal sealed partial class MainWindowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
-    private int _analysisPercent;
     // The worker stage already noted to the Activity dock, so only a stage change appends a
     // row instead of one per progress tick.
     private string _analysisActivityStage = "";
-
-    /// <summary>Coarse worker phase progress (0-100) shown while the analysis runs.</summary>
-    public int AnalysisPercent
-    {
-        get => _analysisPercent;
-        private set
-        {
-            if (_analysisPercent == value) return;
-            _analysisPercent = value;
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(AnalysisPercent)));
-        }
-    }
 
     private string _analysisStage = "";
 
@@ -40,29 +26,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         + "samples below may be wrong, incomplete, or missing. Review them before use. Renaming "
         + "changes the display name only, and a merged row cannot be split apart.";
 
-    /// <summary>
-    /// The run log lines under the analysis progress bar. Each line records one distinct
-    /// consecutive worker phase as "percent — stage", capped at 50 with the oldest dropped
-    /// first so a long run never grows the list without bound.
-    /// </summary>
-    public ObservableCollection<string> AnalysisLogLines { get; } = [];
-
-    private readonly object _analysisLogGate = new();
-
-    private void AppendAnalysisLog(int percent, string stage)
-    {
-        string line = $"{percent}% — {stage}";
-        lock (_analysisLogGate)
-        {
-            if (AnalysisLogLines.Count > 0 && AnalysisLogLines[^1] == line)
-                return;
-            AnalysisLogLines.Add(line);
-            while (AnalysisLogLines.Count > 50)
-                AnalysisLogLines.RemoveAt(0);
-        }
-    }
-
-    /// <summary>The worker's current phase label; a live UI line while the model works.</summary>
+    /// <summary>The worker's current phase label; the dock's live state names it as it moves.</summary>
     public string AnalysisStage
     {
         get => _analysisStage;
@@ -295,10 +259,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
         _analysisRun = _workflow.BeginAnalysisRun();
         _analysisActivityStage = "";
-        AnalysisPercent = 0;
         AnalysisStage = "starting worker";
-        AnalysisLogLines.Clear();
-        AppendAnalysisLog(0, "starting worker");
         Activity.BeginRun(StoneText.App.Activity.ActivityScope.Book, "Analysis");
         Activity.Note(
             StoneText.App.Activity.ActivityKind.Note,
@@ -311,9 +272,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         var analysisStartedAt = DateTimeOffset.UtcNow;
         var analysisProgress = new MarshalledProgress<WorkerProtocol.AnalysisProgress>(_marshal, update =>
         {
-            AnalysisPercent = update.Percent;
             AnalysisStage = update.Stage;
-            AppendAnalysisLog(update.Percent, update.Stage);
             if (update.Stage != _analysisActivityStage)
             {
                 _analysisActivityStage = update.Stage;
@@ -335,7 +294,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                     _analysisRun.Token).ConfigureAwait(true);
             _marshal(() =>
             {
-                AnalysisPercent = 100;
                 AnalysisStage = "complete";
                 EmitAnalysisCompletion(result, DateTimeOffset.UtcNow - analysisStartedAt);
                 ReplaceReviewRows(result);

@@ -5,8 +5,10 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
 using Microsoft.Win32;
 using StoneText.App.Audio;
 using StoneText.App.Controls;
@@ -21,12 +23,17 @@ namespace StoneText.App;
 
 public partial class MainWindow : Window
 {
+    /// <summary>The dock's height while collapsed: the header and the progress track only.</summary>
+    private const double ActivityCollapsedHeight = 36;
+
     private readonly BookWorkflow _workflow;
     private readonly WindowPlacementStore _placement;
     private AppTheme _theme;
     private readonly MainWindowViewModel _model;
     private bool _drainingConversionForClose;
     private bool _drainingAnalysisForClose;
+    private bool _scrollingToLatest;
+    private bool _suppressFollowScroll;
 
     internal MainWindow(
         BookWorkflow workflow,
@@ -82,6 +89,13 @@ public partial class MainWindow : Window
         _model.Settings.PreviewRunner = (policy, process) =>
             _model.Casting.PreviewProcessedAsync(policy, (source, chain) => RunPreviewChain(ffmpeg, source, chain));
         _model.Casting.PropertyChanged += OnCastingPropertyChanged;
+        // The dock restores its own open state and height, and every change is saved with the
+        // window's placement so the next launch opens it the same way.
+        ActivityDockState dockState = state?.Activity ?? ActivityDockState.Default;
+        _model.Activity.IsExpanded = dockState.IsOpen;
+        _model.Activity.Height = dockState.Height;
+        _model.Activity.PropertyChanged += OnActivityPropertyChanged;
+        ApplyDockLayout();
         // Every failure is a non-modal line on its owning screen; the window subscribes to none of
         // them, so no message box can open over the window.
         // The one automatic catalog read, after the provider availability check the registry
@@ -151,7 +165,10 @@ public partial class MainWindow : Window
         WindowPlacement placement = bounds.IsEmpty
             ? new WindowPlacement(Left, Top, ActualWidth, ActualHeight, maximized)
             : new WindowPlacement(bounds.Left, bounds.Top, bounds.Width, bounds.Height, maximized);
-        _placement.Save(new SavedWindowState(placement, _theme));
+        _placement.Save(new SavedWindowState(placement, _theme)
+        {
+            Activity = new ActivityDockState(_model.Activity.IsExpanded, _model.Activity.Height),
+        });
     }
 
     /// <summary>
@@ -188,6 +205,7 @@ public partial class MainWindow : Window
         if (!_model.IsAnalyzing)
         {
             _model.Casting.PropertyChanged -= OnCastingPropertyChanged;
+            _model.Activity.PropertyChanged -= OnActivityPropertyChanged;
             SavePlacement();
             return;
         }
@@ -231,6 +249,149 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(CastingLiveRegion, text);
         AutomationPeer? peer = UIElementAutomationPeer.FromElement(CastingLiveRegion)
             ?? UIElementAutomationPeer.CreatePeerForElement(CastingLiveRegion);
+        peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+    }
+
+    /// <summary>
+    /// Applies the dock's open state and height to its row: the header and progress track alone
+    /// while collapsed, the remembered height clamped into the window's limits while open. The
+    /// splitter exists only while the dock can be resized.
+    /// </summary>
+    private void ApplyDockLayout()
+    {
+        bool expanded = _model.Activity.IsExpanded;
+        double windowHeight = ActualHeight > 0 ? ActualHeight : Height;
+        ActivityDockRow.Height = new GridLength(
+            expanded
+                ? ActivityDockRules.ClampHeight(_model.Activity.Height, windowHeight)
+                : ActivityCollapsedHeight);
+        ActivitySplitter.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+        ActivitySplitter.Height = expanded ? 3 : 0;
+    }
+
+    /// <summary>
+    /// The dock's state drives the window: the open state and height re-lay the row and persist,
+    /// new rows follow the bottom while following, and a stage change is announced once. A
+    /// failure that expands the dock suppresses the one follow scroll that follows it, so the
+    /// viewport stays where the reader left it.
+    /// </summary>
+    private void OnActivityPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(ActivityDockViewModel.IsExpanded):
+                ApplyDockLayout();
+                SavePlacement();
+                _suppressFollowScroll = _model.Activity.IsExpanded;
+                Dispatcher.BeginInvoke(
+                    DispatcherPriority.Background,
+                    new Action(() => _suppressFollowScroll = false));
+                break;
+            case nameof(ActivityDockViewModel.Height):
+                ApplyDockLayout();
+                SavePlacement();
+                break;
+            case nameof(ActivityDockViewModel.Lines):
+                if (!_suppressFollowScroll && _model.Activity.IsFollowing)
+                    FollowLatest();
+                break;
+            case nameof(ActivityDockViewModel.IsFollowing):
+            case nameof(ActivityDockViewModel.ShowJumpToLatest):
+                if (_model.Activity.IsFollowing)
+                    FollowLatest();
+                break;
+            case nameof(ActivityDockViewModel.StateText):
+                AnnounceActivityState();
+                break;
+        }
+    }
+
+    /// <summary>
+    /// Scrolls the newest row into view once the list has taken the rebuilt items, marking the
+    /// move as the dock's own so it never reads as a user scroll that pauses follow.
+    /// </summary>
+    private void FollowLatest()
+    {
+        Dispatcher.BeginInvoke(DispatcherPriority.Background, new Action(() =>
+        {
+            if (ActivityList.Items.Count == 0)
+                return;
+            _scrollingToLatest = true;
+            try
+            {
+                ActivityList.ScrollIntoView(ActivityList.Items[^1]);
+            }
+            finally
+            {
+                _scrollingToLatest = false;
+            }
+        }));
+    }
+
+    /// <summary>
+    /// The dock owns its own scroll: a user's upward move pauses follow, while the extent growth
+    /// an appended row causes is the dock's own layout and never a user move.
+    /// </summary>
+    private void OnActivityListScrollChanged(object sender, ScrollChangedEventArgs e)
+    {
+        if (_scrollingToLatest || e.ExtentHeightChange != 0)
+            return;
+        if (e.VerticalChange < 0)
+            _model.Activity.PauseFollow();
+    }
+
+    /// <summary>
+    /// The splitter's new height is read back after the drag and clamped, so a saved height is
+    /// always one the window can show again.
+    /// </summary>
+    private void OnActivitySplitterDragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        _model.Activity.Height = ActivityDockRules.ClampHeight(ActivityDockRow.ActualHeight, ActualHeight);
+        ApplyDockLayout();
+        SavePlacement();
+    }
+
+    /// <summary>
+    /// Copies the selected rows as timestamped lines, or the visible log when nothing stands
+    /// selected, so Ctrl+C works whether the reader selected rows or no row at all.
+    /// </summary>
+    private void OnActivityCopy(object sender, ExecutedRoutedEventArgs e)
+    {
+        e.Handled = true;
+        string text = SelectedActivityText();
+        if (text.Length > 0)
+            Clipboard.SetText(text);
+    }
+
+    private void OnActivityCopyCanExecute(object sender, CanExecuteRoutedEventArgs e) =>
+        e.CanExecute = true;
+
+    private string SelectedActivityText()
+    {
+        var lines = new List<string>();
+        foreach (ActivityLineViewModel line in ActivityList.SelectedItems.OfType<ActivityLineViewModel>())
+        {
+            if (!line.IsEntry)
+                continue;
+            lines.Add($"{line.TimeText}  {line.Message}");
+            if (!string.IsNullOrEmpty(line.Detail))
+                lines.Add($"    {line.Detail}");
+        }
+        return lines.Count > 0 ? string.Join('\n', lines) : _model.Activity.CopyText();
+    }
+
+    /// <summary>
+    /// Announces the header's live state once per stage change: the text becomes the region's
+    /// name, then the region raises the live-region event. Percent ticks never announce.
+    /// </summary>
+    private void AnnounceActivityState()
+    {
+        string text = _model.Activity.StateText;
+        if (text.Length == 0)
+            return;
+        AutomationProperties.SetName(ActivityState, text);
+        AutomationPeer? peer = UIElementAutomationPeer.FromElement(ActivityState)
+            ?? UIElementAutomationPeer.CreatePeerForElement(ActivityState);
         peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 

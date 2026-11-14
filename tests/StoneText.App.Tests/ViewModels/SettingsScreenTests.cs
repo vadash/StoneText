@@ -363,7 +363,7 @@ public sealed class SettingsScreenTests
     }
 
     [Fact]
-    public void A_failed_commit_reaches_the_bottom_status_and_names_the_settings_screen()
+    public void A_failed_commit_is_one_error_row_in_the_dock_naming_the_file()
     {
         string directory = WorkPaths.NewCaseDirectory("settings-bottom-status");
         SettingsViewModel settings = SavedSettings(directory);
@@ -383,8 +383,9 @@ public sealed class SettingsScreenTests
             settings.Commit();
 
             Assert.Contains(ConfigPath(directory), settings.StatusText, StringComparison.Ordinal);
-            Assert.Contains("Latest failure on Settings:", model.BottomStatusText, StringComparison.Ordinal);
-            Assert.Contains(ConfigPath(directory), model.BottomStatusText, StringComparison.Ordinal);
+            ActivityLineViewModel row = Assert.Single(model.Activity.Lines, line => line.IsEntry);
+            Assert.True(row.IsError);
+            Assert.Contains(ConfigPath(directory), row.Message, StringComparison.Ordinal);
         }
     }
 
@@ -588,7 +589,7 @@ public sealed class SettingsScreenTests
     }
 
     [Fact]
-    public void A_failed_import_names_the_picked_file_and_reaches_the_bottom_status()
+    public void A_failed_import_names_the_picked_file_in_one_error_row()
     {
         string directory = WorkPaths.NewCaseDirectory("settings-import-failure");
         SettingsViewModel settings = SavedSettings(directory);
@@ -608,7 +609,9 @@ public sealed class SettingsScreenTests
         settings.ImportConfigCommand.Execute(null);
 
         Assert.Contains(importPath, settings.StatusText, StringComparison.Ordinal);
-        Assert.Contains("Latest failure on Settings:", model.BottomStatusText, StringComparison.Ordinal);
+        ActivityLineViewModel row = Assert.Single(model.Activity.Lines, line => line.IsEntry);
+        Assert.True(row.IsError);
+        Assert.Contains(importPath, row.Message, StringComparison.Ordinal);
     }
 
     private static string ImportDocument(int schemaVersion) => $$"""
