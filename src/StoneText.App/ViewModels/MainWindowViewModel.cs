@@ -171,6 +171,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         CancelConversionCommand = new RelayCommand(() => _workflow.CancelConversion(), () => IsConverting);
         ResumeConversionCommand = new RelayCommand(() => _ = ResumeConversionAsync(), () => CanSettleRecovery);
         DiscardConversionCommand = new RelayCommand(() => _ = DiscardConversionAsync(), () => CanSettleRecovery);
+        PrimaryActionCommand = new RelayCommand(RunPrimaryAction, CanRunPrimaryAction);
+        DismissStagedBarCommand = new RelayCommand(DismissStagedBar, CanDismissStagedBar);
+        ToggleChapterInclusionCommand = new RelayCommand(ToggleChapterInclusion, CanToggleChapterInclusion);
         SyncRecoveryOffer();
         ActiveScreen = IsRecoveryOffered ? AppScreen.Conversion : AppScreen.Book;
         RaiseActiveScreen();
