@@ -38,7 +38,7 @@ public static partial class ConfigStore
     };
 
     private const string SchemaEightShape =
-        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "qa_enabled": true, "streaming_enabled": false } }""";
+        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": 5000 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "qa_enabled": true, "streaming_enabled": false } }""";
 
     public static AppConfig Load(string appDirectory)
     {
@@ -156,6 +156,11 @@ public static partial class ConfigStore
             current.ParagraphGapMs,
             ref applied,
             ref kept);
+        int chapterGapMs = Read(
+            () => RequireInteger(root, path, "export", "chapter_gap_ms", 0, 10000),
+            current.ChapterGapMs,
+            ref applied,
+            ref kept);
         LogLevelSetting logLevel = Read(
             () => RequireLogLevel(root, path),
             current.LogLevel,
@@ -237,7 +242,8 @@ public static partial class ConfigStore
                 fadeInEnabled,
                 llmConcurrency,
                 onlineQaEnabled,
-                onlineStreamingEnabled),
+                onlineStreamingEnabled,
+                chapterGapMs),
             applied,
             kept,
             ignored);
@@ -264,6 +270,7 @@ public static partial class ConfigStore
                 ["compression_level"] = config.ExportCompressionLevel,
                 ["sentence_gap_ms"] = config.SentenceGapMs,
                 ["paragraph_gap_ms"] = config.ParagraphGapMs,
+                ["chapter_gap_ms"] = config.ChapterGapMs,
                 ["equalizer_enabled"] = config.EqualizerEnabled,
                 ["deesser_enabled"] = config.DeEsserEnabled,
                 ["compressor_enabled"] = config.CompressorEnabled,
@@ -347,9 +354,9 @@ public static partial class ConfigStore
             OptionalChainFlag(root, path, "fade_in_enabled"),
             OptionalLlmConcurrency(root, path),
             OptionalLlmFlag(root, path, "qa_enabled", true),
-            OptionalLlmFlag(root, path, "streaming_enabled", false));
+            OptionalLlmFlag(root, path, "streaming_enabled", false),
+            OptionalChapterGapMs(root, path));
     }
-
     private static int OptionalLlmConcurrency(JsonElement root, string path)
     {
         if (!root.TryGetProperty("llm", out JsonElement section))
@@ -386,6 +393,16 @@ public static partial class ConfigStore
         return value.GetBoolean();
     }
 
+    private static bool OptionalChainFlag(JsonElement root, string path, string field)
+    {
+        JsonElement section = Section(root, path, "export");
+        if (!section.TryGetProperty(field, out JsonElement value))
+            return true;
+        if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+            throw new BootstrapFailedException($"{path}: export.{field} must be true or false.");
+        return value.GetBoolean();
+    }
+
     private static bool RequireChainFlag(JsonElement root, string path, string field)
     {
         JsonElement section = Section(root, path, "export");
@@ -396,14 +413,16 @@ public static partial class ConfigStore
         return value.GetBoolean();
     }
 
-    private static bool OptionalChainFlag(JsonElement root, string path, string field)
+    private static int OptionalChapterGapMs(JsonElement root, string path)
     {
         JsonElement section = Section(root, path, "export");
-        if (!section.TryGetProperty(field, out JsonElement value))
-            return true;
-        if (value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
-            throw new BootstrapFailedException($"{path}: export.{field} must be true or false.");
-        return value.GetBoolean();
+        if (!section.TryGetProperty("chapter_gap_ms", out JsonElement value))
+            return 5000;
+        if (value.ValueKind != JsonValueKind.Number || !value.TryGetInt32(out int number))
+            throw new BootstrapFailedException($"{path}: export.chapter_gap_ms must be an integer between 0 and 10000.");
+        if (number < 0 || number > 10000)
+            throw new BootstrapFailedException($"{path}: export.chapter_gap_ms must be an integer between 0 and 10000.");
+        return number;
     }
 
     private static JsonDocument ReadDocument(string json, string path)

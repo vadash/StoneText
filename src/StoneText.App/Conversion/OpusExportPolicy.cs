@@ -4,7 +4,7 @@ namespace StoneText.App.Conversion;
 internal sealed class InvalidOutputPolicyException(string message) : Exception(message);
 
 /// <summary>
-/// The one gate over the frozen Opus output policy. Bitrate, compression level, and the two speech
+/// The one gate over the frozen Opus output policy. Bitrate, compression level, and the three speech
 /// gaps come from the conversion snapshot and never from live configuration, so a mid-conversion config edit cannot
 /// change a running or resumed conversion. Values are validated against the bundled libopus
 /// mono/VBR wrapper ranges; an invalid frozen value is a visible failure, never a silent
@@ -40,6 +40,11 @@ internal static class OpusExportPolicy
             && policy.ParagraphGapMs <= OutputPolicy.MaximumGapMs,
             $"paragraph gap {policy.ParagraphGapMs} ms",
             $"{OutputPolicy.MinimumGapMs}-{OutputPolicy.MaximumGapMs} ms");
+        Require(
+            policy.ChapterGapMs >= OutputPolicy.MinimumGapMs
+            && policy.ChapterGapMs <= OutputPolicy.MaximumChapterGapMs,
+            $"chapter gap {policy.ChapterGapMs} ms",
+            $"{OutputPolicy.MinimumGapMs}-{OutputPolicy.MaximumChapterGapMs} ms");
         Require(policy.NamingScheme == OutputPolicy.NumericNamingScheme,
             $"naming scheme '{policy.NamingScheme}'", OutputPolicy.NumericNamingScheme);
         Require(policy.NamingWidth >= OutputPolicy.NumericNamingWidth,
@@ -48,17 +53,22 @@ internal static class OpusExportPolicy
             $"chapter step {policy.ChapterStep}", OutputPolicy.NamingChapterStep.ToString());
     }
 
-    /// <summary>
-    /// The part identity recorded beside each output: every frozen value that shaped the encode.
-    /// A resumed conversion never reallocates a recorded part against a different identity. The
-    /// six chain flags ride the same string when any effect is on; chain-off keeps today's
-    /// identity, so recorded parts from before the chain reuse byte-identically, and any toggle
-    /// flip forces a re-encode.
-    /// </summary>
+/// <summary>
+/// The part identity recorded beside each output: every frozen value that shaped the encode.
+/// A resumed conversion never reallocates a recorded part against a different identity.
+/// The six chain flags ride the same string when any effect is on; chain-off keeps today's
+/// identity, so recorded parts from before the chain reuse byte-identically, and any toggle
+/// flip forces a re-encode. A zero chapter gap likewise keeps the pre-chapter-gap identity,
+/// so recorded parts from before the chapter gap still match; any nonzero chapter gap is
+/// part of the identity and forces a re-encode.
+/// </summary>
     public static string Identity(OutputPolicy policy) =>
         $"{policy.Container}/{policy.RateControl}/{policy.Channels}/{policy.NominalBitrateBps}bps"
-        + $"/level-{policy.CompressionLevel}/gap-{policy.SentenceGapMs}-{policy.ParagraphGapMs}"
+        + $"/level-{policy.CompressionLevel}/gap-{policy.SentenceGapMs}-{policy.ParagraphGapMs}{ChapterGapSuffix(policy)}"
         + $"/{policy.NamingScheme}-{policy.NamingWidth}-{policy.ChapterStep}{ChainSuffix(policy)}";
+
+    private static string ChapterGapSuffix(OutputPolicy policy) =>
+        policy.ChapterGapMs == 0 ? "" : $"-{policy.ChapterGapMs}";
 
     private static string ChainSuffix(OutputPolicy policy)
     {

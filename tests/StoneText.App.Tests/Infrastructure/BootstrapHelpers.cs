@@ -14,7 +14,7 @@ internal static class BootstrapHelpers
           "edge": { "concurrency": 2 },
           "phonon": { "device": "cpu", "cpu_threads": 3, "gpu_requests": 2 },
           "omnivoice": { "gpu_requests": 2 },
-          "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600 },
+          "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": 5000 },
           "log": { "level": "error" }
         }
         """;
@@ -34,7 +34,7 @@ internal static class BootstrapHelpers
                 .Split('\n')
                 .Where(line => !line.Contains("\"log\"", StringComparison.Ordinal)));
         return withoutSection.Replace(
-            "\"paragraph_gap_ms\": 600 },", "\"paragraph_gap_ms\": 600 }", StringComparison.Ordinal);
+            "\"chapter_gap_ms\": 5000 },", "\"chapter_gap_ms\": 5000 }", StringComparison.Ordinal);
     }
 
     /// <summary>True when no process holds the DATA root lock file exclusively.</summary>

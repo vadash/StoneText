@@ -8,7 +8,7 @@ using StoneText.App.ProcessControl;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// The Settings screen: the seven tunable config values edited as text, the six audio chain
+/// The Settings screen: the nine tunable config values edited as text, the six audio chain
 /// toggles, the automatic CPU budget resolved through the same launch plan the app uses, a
 /// processed-audio preview through the injected slice-2 entry, a one-request LLM probe through the
 /// injected probe runner, and a commit that writes the validated document through
@@ -40,6 +40,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     private string _llmConcurrency;
     private string _sentenceGapMs;
     private string _paragraphGapMs;
+    private string _chapterGapMs;
     private bool _isCpuAuto;
     private bool _equalizerEnabled;
     private bool _deEsserEnabled;
@@ -78,6 +79,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _fadeInEnabled = config.FadeInEnabled;
         _sentenceGapMs = Text(config.SentenceGapMs);
         _paragraphGapMs = Text(config.ParagraphGapMs);
+        _chapterGapMs = Text(config.ChapterGapMs);
         ImportConfigCommand = new RelayCommand(ImportConfig);
         ExportConfigCommand = new RelayCommand(ExportConfig);
         PreviewAudioProcessingCommand = new RelayCommand(
@@ -173,11 +175,16 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         get => _sentenceGapMs;
         set => Set(ref _sentenceGapMs, value);
     }
-
     public string ParagraphGapMs
     {
         get => _paragraphGapMs;
         set => Set(ref _paragraphGapMs, value);
+    }
+
+    public string ChapterGapMs
+    {
+        get => _chapterGapMs;
+        set => Set(ref _chapterGapMs, value);
     }
 
     /// <summary>Each chain toggle commits at once: a check change is already a whole value.</summary>
@@ -310,7 +317,8 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             _compressorEnabled,
             _silenceRemovalEnabled,
             _normalizeEnabled,
-            _fadeInEnabled);
+            _fadeInEnabled,
+            config.ChapterGapMs);
     }
 
     /// <summary>
@@ -453,6 +461,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         _llmConcurrency = Text(config.LlmConcurrency);
         _sentenceGapMs = Text(config.SentenceGapMs);
         _paragraphGapMs = Text(config.ParagraphGapMs);
+        _chapterGapMs = Text(config.ChapterGapMs);
         _equalizerEnabled = config.EqualizerEnabled;
         _deEsserEnabled = config.DeEsserEnabled;
         _compressorEnabled = config.CompressorEnabled;
@@ -472,6 +481,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         Raise(nameof(LlmConcurrency));
         Raise(nameof(SentenceGapMs));
         Raise(nameof(ParagraphGapMs));
+        Raise(nameof(ChapterGapMs));
         Raise(nameof(EqualizerEnabled));
         Raise(nameof(DeEsserEnabled));
         Raise(nameof(CompressorEnabled));
@@ -502,7 +512,8 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             || !TryRead(ExportConcurrency, "Export concurrency", out int export)
             || !TryRead(LlmConcurrency, "LLM concurrency", out int llm)
             || !TryRead(SentenceGapMs, "Sentence gap (ms)", out int sentenceGap)
-            || !TryRead(ParagraphGapMs, "Paragraph gap (ms)", out int paragraphGap))
+            || !TryRead(ParagraphGapMs, "Paragraph gap (ms)", out int paragraphGap)
+            || !TryRead(ChapterGapMs, "Chapter gap (ms)", out int chapterGap))
         {
             return false;
         }
@@ -524,6 +535,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
             LlmConcurrency = llm,
             SentenceGapMs = sentenceGap,
             ParagraphGapMs = paragraphGap,
+            ChapterGapMs = chapterGap,
             EqualizerEnabled = _equalizerEnabled,
             DeEsserEnabled = _deEsserEnabled,
             CompressorEnabled = _compressorEnabled,

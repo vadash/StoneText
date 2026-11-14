@@ -142,7 +142,7 @@ Free text the user keeps on a catalog voice for later recall. The picker shows i
 _Avoid_: Voice tag, comment, annotation
 
 **Settings screen**:
-The unnumbered rail screen that edits the values the next launch reads: the Edge socket count, the CPU thread budget, the Phonon GPU request count, the OmniVoice GPU request count, the export concurrency, the sentence gap, the paragraph gap, and the six audio processing toggles in their own separated section. Each field writes the validated configuration when it commits — lost focus, Enter, or at once for the CPU automatic toggle — so no save action exists and leaving the screen loses no edit. It also exports the whole configuration to one file and imports one: an import overrides each value the file carries, keeps every value it does not, ignores what it cannot read, never imports the data root, and writes the merged document once. Bans, notes, and remembered static-role voices travel in that file but are edited in the casting picker, not here. It names the restart the written values need, because the running app keeps the old values until then, and it never claims a live change. A refused value keeps its text on screen while the file keeps the last value that passed.
+The unnumbered rail screen that edits the values the next launch reads: the Edge socket count, the CPU thread budget, the Phonon GPU request count, the OmniVoice GPU request count, the export concurrency, the sentence gap, the paragraph gap, the chapter gap, and the six audio processing toggles in their own separated section. Each field writes the validated configuration when it commits — lost focus, Enter, or at once for the CPU automatic toggle — so no save action exists and leaving the screen loses no edit. It also exports the whole configuration to one file and imports one: an import overrides each value the file carries, keeps every value it does not, ignores what it cannot read, never imports the data root, and writes the merged document once. Bans, notes, and remembered static-role voices travel in that file but are edited in the casting picker, not here. It names the restart the written values need, because the running app keeps the old values until then, and it never claims a live change. A refused value keeps its text on screen while the file keeps the last value that passed.
 _Avoid_: Preferences, options, live settings
 
 **Theme mode**:
@@ -244,7 +244,7 @@ A chunk seam that ends neither a sentence nor a paragraph.
 _Avoid_: Mid-sentence seam
 
 **Chunk gap**:
-The silence the export adds at a chunk seam: the sentence gap at a sentence seam, the paragraph gap at a paragraph seam, and none at an unclassified seam.
+The silence the export adds at a chunk seam: the sentence gap at a sentence seam, the paragraph gap at a paragraph seam, the chapter gap at a chapter seam, and none at an unclassified seam.
 _Avoid_: Delay, pause, padding
 
 **Audio processing chain**:
@@ -263,6 +263,14 @@ _Avoid_: Sentence delay, sentence pause
 **Paragraph gap**:
 The configured silence a paragraph seam adds.
 _Avoid_: Paragraph delay, paragraph pause
+
+**Chapter seam**:
+A chunk seam at a chapter's last chunk.
+_Avoid_: Chapter break
+
+**Chapter gap**:
+The configured silence the chapter seam adds, from 0 to 10000 ms, defaulting to 5000.
+_Avoid_: Chapter delay, chapter pause
 
 **Native pop**:
 The defect one committed synthesis chunk carries: an isolated full-scale transient inside the provider's own audio, caught by the detector's concentrated loud samples in a quiet window. It trips the commit-time repair and one same-voice regeneration; a double trip keeps the first attempt and warns by chunk.

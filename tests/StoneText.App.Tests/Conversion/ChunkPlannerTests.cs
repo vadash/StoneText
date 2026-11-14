@@ -9,7 +9,8 @@ namespace StoneText.App.Tests.Conversion;
 /// <summary>
 /// Lossless chunk planning over canned analyses and chapter texts: the 2,000-scalar limit,
 /// separator-priority splits that never lose or duplicate a character, speaker and chapter
-/// boundaries that never merge, and the refusal of spans that do not fit their chapter.
+/// boundaries that never merge, chapter-final chunks carrying the chapter seam, and the refusal
+/// of spans that do not fit their chapter.
 /// </summary>
 public sealed class ChunkPlannerTests
 {
@@ -254,7 +255,7 @@ public sealed class ChunkPlannerTests
         Assert.Equal("One.", chunks[0].Text);
         Assert.Equal("Two.", chunks[1].Text);
         Assert.Equal(SeamClass.Paragraph, chunks[0].Seam);
-        Assert.Equal(SeamClass.None, chunks[1].Seam);
+        Assert.Equal(SeamClass.Chapter, chunks[1].Seam);
     }
 
     [Fact]
@@ -288,12 +289,12 @@ public sealed class ChunkPlannerTests
     }
 
     [Fact]
-    public void The_last_chunk_of_a_chapter_has_no_seam()
+    public void The_last_chunk_of_a_chapter_carries_the_chapter_seam()
     {
         IReadOnlyList<SynthesisChunk> chunks = PlanWithBreaks("One.", [3]);
 
         SynthesisChunk chunk = Assert.Single(chunks);
-        Assert.Equal(SeamClass.None, chunk.Seam);
+        Assert.Equal(SeamClass.Chapter, chunk.Seam);
     }
 
     private static IReadOnlyList<SynthesisChunk> PlanWithBreaks(

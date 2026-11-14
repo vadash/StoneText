@@ -99,7 +99,7 @@ public sealed partial class ConfigStoreTests
         ConfigImport imported = ConfigStore.Import(json, current);
 
         Assert.Equal(1, imported.Applied);
-        Assert.Equal(21, imported.Kept);
+        Assert.Equal(22, imported.Kept);
         Assert.Equal(0, imported.Ignored);
         Assert.Equal(7, imported.Config.LlmConcurrency);
         Assert.False(imported.Config.OnlineQaEnabled);

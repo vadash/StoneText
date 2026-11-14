@@ -24,9 +24,9 @@ public sealed class ConfigExchangeTests
         ExportCompressionLevel: 7,
         SentenceGapMs: 200,
         ParagraphGapMs: 600,
-        LogLevelSetting.Error,
-        [new VoicePreference("edge", "en-US-AvaNeural", Banned: true, Note: "narration")],
-        [new RememberedVoice("narrator", "edge", "en-US-AvaNeural")]);
+        LogLevel: LogLevelSetting.Error,
+        Voices: [new VoicePreference("edge", "en-US-AvaNeural", Banned: true, Note: "narration")],
+        RememberedVoices: [new RememberedVoice("narrator", "edge", "en-US-AvaNeural")]);
 
     [Fact]
     public void Export_writes_schema_eight_with_an_empty_data_root_and_the_voice_records()
@@ -99,7 +99,7 @@ public sealed class ConfigExchangeTests
         ConfigImport imported = ConfigExchange.Import(path, Config(directory));
 
         Assert.Equal(13, imported.Applied);
-        Assert.Equal(9, imported.Kept);
+        Assert.Equal(10, imported.Kept);
         Assert.Equal(2, imported.Ignored);
         Assert.Equal(8, imported.Config.EdgeConcurrency);
         Assert.Equal(LogLevelSetting.Warning, imported.Config.LogLevel);

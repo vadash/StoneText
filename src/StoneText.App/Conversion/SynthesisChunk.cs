@@ -8,15 +8,16 @@ using StoneText.App.Workflow;
 namespace StoneText.App.Conversion;
 
 /// <summary>
-/// What the source says about the boundary after a chunk: a paragraph break, a sentence end, or
-/// nothing a listener would notice. The last chunk of a chapter is always <see cref="None"/>,
-/// because the chapter boundary ends the stream.
+/// What the source says about the boundary after a chunk: a paragraph break, a sentence end, the
+/// end of a chapter, or nothing a listener would notice. The last chunk of a chapter is always
+/// <see cref="Chapter"/>, because the chapter boundary ends the stream with the chapter gap.
 /// </summary>
 public enum SeamClass
 {
     None,
     Sentence,
     Paragraph,
+    Chapter,
 }
 
 /// <summary>One planned speech unit: the exact text the provider receives, its role, the chapter
@@ -86,7 +87,7 @@ internal static class SynthesisChunkPlanner
                 string text = chapter.Text[segment.Start..segment.End];
                 SeamClass seam = position + 1 < planned.Count
                     ? ClassifySeam(chapter, segment.End, planned[position + 1].Start, text)
-                    : SeamClass.None;
+                    : SeamClass.Chapter;
                 chunks.Add(new SynthesisChunk(
                     index,
                     ChunkId(index),

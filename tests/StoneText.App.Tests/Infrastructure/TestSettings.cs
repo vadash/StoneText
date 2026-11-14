@@ -36,9 +36,9 @@ internal static class TestSettings
         ExportCompressionLevel: 7,
         SentenceGapMs: 200,
         ParagraphGapMs: 600,
-        LogLevelSetting.Error,
-        Array.Empty<VoicePreference>(),
-        Array.Empty<RememberedVoice>());
+        LogLevel: LogLevelSetting.Error,
+        Voices: Array.Empty<VoicePreference>(),
+        RememberedVoices: Array.Empty<RememberedVoice>());
 
     internal static SettingsViewModel For(string appDirectory) => new(Document(appDirectory), Topology);
 }

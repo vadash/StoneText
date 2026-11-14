@@ -34,6 +34,17 @@ public sealed class OutputPolicyTests
         Assert.Equal(field, failure.ParamName);
     }
 
+    [Theory]
+    [InlineData(-1, "chapterGapMs")]
+    [InlineData(10001, "chapterGapMs")]
+    public void Out_of_range_chapter_gap_is_rejected_by_field_name(int chapterGapMs, string field)
+    {
+        ArgumentOutOfRangeException failure = Assert.Throws<ArgumentOutOfRangeException>(
+            () => OutputPolicy.Create(48000, 7, 200, 600, chapterGapMs: chapterGapMs));
+
+        Assert.Equal(field, failure.ParamName);
+    }
+
     [Fact]
     public void The_valid_policy_carries_the_one_v1_shape()
     {
@@ -46,6 +57,7 @@ public sealed class OutputPolicyTests
         Assert.Equal(7, policy.CompressionLevel);
         Assert.Equal(200, policy.SentenceGapMs);
         Assert.Equal(600, policy.ParagraphGapMs);
+        Assert.Equal(5000, policy.ChapterGapMs);
         Assert.Equal("numeric", policy.NamingScheme);
         Assert.Equal(6, policy.NamingWidth);
         Assert.Equal(100, policy.ChapterStep);
@@ -64,7 +76,18 @@ public sealed class OutputPolicyTests
             OpusExportPolicy.Identity(OutputPolicy.Create(48000, 7, 200, 1000)));
     }
 
+    [Fact]
+    public void The_identity_changes_when_the_chapter_gap_changes()
+    {
+        OutputPolicy baseline = OutputPolicy.Create(48000, 7, 200, 600);
+
+        Assert.NotEqual(
+            OpusExportPolicy.Identity(baseline),
+            OpusExportPolicy.Identity(baseline with { ChapterGapMs = 0 }));
+    }
+
     [Theory]
+    [InlineData(SeamClass.Chapter, 5000)]
     [InlineData(SeamClass.Paragraph, 600)]
     [InlineData(SeamClass.Sentence, 200)]
     [InlineData(SeamClass.None, 0)]
@@ -119,7 +142,7 @@ public sealed class OutputPolicyTests
     {
         OutputPolicy policy = OutputPolicy.Create(48000, 7, 200, 600, false, false, false, false, false, false);
         Assert.Equal(
-            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600/numeric-6-100",
+            "ogg_opus/vbr/mono/48000bps/level-7/gap-200-600-5000/numeric-6-100",
             OpusExportPolicy.Identity(policy));
     }
 

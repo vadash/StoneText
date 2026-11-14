@@ -49,7 +49,8 @@ public sealed partial class ConfigStoreTests
         Assert.Equal(
             new AppConfig(
                 "C:/stonetext-data", 2, -1, 2, expectedDevice, 2, 4, 48000, 7, 200, 600,
-                LogLevelSetting.Error, Array.Empty<VoicePreference>(), Array.Empty<RememberedVoice>()),
+                LogLevelSetting.Error, Array.Empty<VoicePreference>(), Array.Empty<RememberedVoice>(),
+                ChapterGapMs: 5000),
             config);
     }
 
@@ -106,6 +107,42 @@ public sealed partial class ConfigStoreTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(5000)]
+    [InlineData(10000)]
+    public void Chapter_gap_values_at_the_edges_load(int chapter)
+    {
+        string directory = WriteConfig(
+            DefaultPhonon,
+            export: $$"""{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": {{chapter}} }""");
+
+        AppConfig config = ConfigStore.Load(directory);
+
+        Assert.Equal(chapter, config.ChapterGapMs);
+    }
+
+    [Fact]
+    public void Missing_chapter_gap_loads_the_5000_ms_default()
+    {
+        string directory = WriteConfig(DefaultPhonon);
+
+        AppConfig config = ConfigStore.Load(directory);
+
+        Assert.Equal(5000, config.ChapterGapMs);
+    }
+
+    [Fact]
+    public void Save_round_trips_the_chapter_gap()
+    {
+        string directory = WorkPaths.NewCaseDirectory("config-store-chapter-gap");
+        AppConfig config = ValidConfig(directory) with { ChapterGapMs = 3000 };
+
+        ConfigStore.Save(config, directory);
+
+        Assert.Equal(3000, ConfigStore.Load(directory).ChapterGapMs);
+    }
+
+    [Theory]
     [InlineData(-1, 600, "export.sentence_gap_ms")]
     [InlineData(1001, 600, "export.sentence_gap_ms")]
     [InlineData(200, -1, "export.paragraph_gap_ms")]
@@ -122,6 +159,20 @@ public sealed partial class ConfigStoreTests
         Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
     }
 
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(10001)]
+    public void Out_of_range_chapter_gap_is_rejected_by_field(int chapter)
+    {
+        string directory = WriteConfig(
+            DefaultPhonon,
+            export: $$"""{ "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": {{chapter}} }""");
+
+        BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Load(directory));
+
+        Assert.Contains("export.chapter_gap_ms", error.Message, StringComparison.Ordinal);
+        Assert.Contains(Path.Combine(directory, "config.json"), error.Message, StringComparison.Ordinal);
+    }
     [Fact]
     public void Shipped_sample_is_schema_8_and_loads()
     {
@@ -135,7 +186,8 @@ public sealed partial class ConfigStoreTests
         Assert.Equal(
             new AppConfig(
                 Path.Combine(directory, "data"), 10, -1, 2, PhononDevice.Cpu, 2, 4, 48000, 7, 200, 600,
-                LogLevelSetting.Error, Array.Empty<VoicePreference>(), Array.Empty<RememberedVoice>()),
+                LogLevelSetting.Error, Array.Empty<VoicePreference>(), Array.Empty<RememberedVoice>(),
+                ChapterGapMs: 5000),
             config);
     }
 
@@ -329,6 +381,8 @@ public sealed partial class ConfigStoreTests
     [InlineData("export.sentence_gap_ms", 1001)]
     [InlineData("export.paragraph_gap_ms", -1)]
     [InlineData("export.paragraph_gap_ms", 1001)]
+    [InlineData("export.chapter_gap_ms", -1)]
+    [InlineData("export.chapter_gap_ms", 10001)]
     public void Save_refuses_an_out_of_range_field_by_name_without_touching_the_file(string field, int value)
     {
         string directory = WorkPaths.NewCaseDirectory("config-store-save-range");
@@ -344,6 +398,7 @@ public sealed partial class ConfigStoreTests
             "omnivoice.gpu_requests" => ValidConfig(directory) with { OmniVoiceGpuRequests = value },
             "export.sentence_gap_ms" => ValidConfig(directory) with { SentenceGapMs = value },
             "export.paragraph_gap_ms" => ValidConfig(directory) with { ParagraphGapMs = value },
+            "export.chapter_gap_ms" => ValidConfig(directory) with { ChapterGapMs = value },
             _ => ValidConfig(directory) with { ExportConcurrency = value },
         };
         BootstrapFailedException error = Assert.Throws<BootstrapFailedException>(() => ConfigStore.Save(invalid, directory));
@@ -456,7 +511,7 @@ public sealed partial class ConfigStoreTests
         ConfigImport imported = ConfigStore.Import(json, current);
 
         Assert.Equal(8, imported.Applied);
-        Assert.Equal(14, imported.Kept);
+        Assert.Equal(15, imported.Kept);
         Assert.Equal(3, imported.Ignored);
         Assert.Equal(9, imported.Config.EdgeConcurrency);
         Assert.Equal(4, imported.Config.PhononCpuThreads);
@@ -501,7 +556,7 @@ public sealed partial class ConfigStoreTests
         ConfigImport imported = ConfigStore.Import(json, current);
 
         Assert.Equal(13, imported.Applied);
-        Assert.Equal(9, imported.Kept);
+        Assert.Equal(10, imported.Kept);
         Assert.Equal(2, imported.Ignored);
         Assert.Equal(current.DataRoot, imported.Config.DataRoot);
         Assert.Equal(150, imported.Config.SentenceGapMs);
@@ -534,7 +589,8 @@ public sealed partial class ConfigStoreTests
         ParagraphGapMs: 600,
         LogLevel: LogLevelSetting.Error,
         Voices: Array.Empty<VoicePreference>(),
-        RememberedVoices: Array.Empty<RememberedVoice>());
+        RememberedVoices: Array.Empty<RememberedVoice>(),
+        ChapterGapMs: 5000);
 
     private static string WriteConfig(
         string phonon,
