@@ -35,7 +35,7 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 180 -WorkerFields @(
         # bounded-list proof, so the worker deadline covers both imports and their waits.
         $job = $smoke.InvokeWorker(@{
                 Scenario = 'ImportInteraction'; ProcessId = $app.Pid; TimeoutSeconds = 180
-                ToggleRows = @(1, 9)
+                ToggleRows = @(1, 5)
             })
         $exitCode = $smoke.WaitExit($app, 30)
         $workTrees = @(Get-ChildItem (Join-Path $fixture.DataRoot 'work') -Directory -ErrorAction SilentlyContinue | ForEach-Object {
@@ -132,20 +132,30 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 180 -WorkerFields @(
     }
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'fixture-file-dialog-accepted' })
 
-    # The 12-spine fixture now renders 12 chapters, one row each. The count is scoped by the
-    # chapter row label '<spine>: <href>' (ChapterRowViewModel.Label) because the window also
-    # holds three casting accent-filter checkboxes, and the filtered sequence stays in row
-    # order for the index-based toggles below. The helper reads through the saved window
-    # handle: a root-children re-scan is unreliable after the owned dialog episode, while
-    # handle-based element access reads the live subtree.
+    # The 12-spine fixture publishes all 12 chapters, but the bounded list realizes only the rows
+    # in view, so the proof waits on the count line and then reads that realized set. The count is
+    # scoped by the chapter row label '<spine>: <href>' (ChapterRowViewModel.Label) because the
+    # window also holds three casting accent-filter checkboxes, and the filtered sequence stays in
+    # row order for the index-based toggles below. The reads go through the saved window handle: a
+    # root-children re-scan is unreliable after the owned dialog episode, while handle-based
+    # element access reads the live subtree.
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
-    $boxes = Wait-ChapterCheckboxes ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 12
+    $null = Wait-ChapterInclusion -WindowHandle $mainHwnd -ExpectedText '12 of 12 chapters included' `
+        -State 'On' -Seconds 30
+    $boxes = @(Get-ChapterCheckboxes -Window $mainHwnd)
+    if ($boxes.Count -eq 0) { throw 'The imported book realized no chapter rows.' }
     $names = @()
     foreach ($box in $boxes) { $names += $box.Current.Name }
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'chapter-rows'; count = $boxes.Count; names = $names })
     Save-UiaScreenshot -Driver $worker.Driver -Element $window -Name 'chapter-rows'
 
-    # Every row starts included; the toggles switch exactly the requested rows off.
+    # Every realized row starts included; the toggles switch exactly the requested rows off. The
+    # toggle indices must sit inside the realized window, because the list only realizes what is
+    # in view.
+    $lastToggle = (@($worker.Job.ToggleRows) | Measure-Object -Maximum).Maximum
+    if ($boxes.Count -le $lastToggle) {
+        throw "Only $($boxes.Count) chapter rows are realized; the toggles need row $lastToggle."
+    }
     foreach ($box in $boxes) {
         $state = Get-UiaToggleState -Element $box
         if ($state -ne 'On') { throw "Chapter row '$($box.Current.Name)' did not start included (state: $state)." }
@@ -183,14 +193,14 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 180 -WorkerFields @(
     # reports the same snapshot. The wait reads the count text and the realized rows together,
     # so a count that lands before the rows cannot pass.
     $null = Invoke-AppButton $window 'IncludeNoneButton'
-    $null = Wait-ChapterInclusion -WindowHandle $mainHwnd -ExpectedText '0 of 12 chapters included' `
-        -ExpectedCount 12 -State 'Off'
-    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'bulk-include-none'; count = '0 of 12 chapters included'; realized = 12; state = 'Off' })
+    $null = Wait-ChapterInclusion -WindowHandle $mainHwnd -ExpectedText '0 of 12 chapters included' -State 'Off'
+    $realizedNone = @(Get-ChapterCheckboxes -Window $mainHwnd).Count
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'bulk-include-none'; count = '0 of 12 chapters included'; realized = $realizedNone; state = 'Off' })
 
     $null = Invoke-AppButton $window 'IncludeAllButton'
-    $null = Wait-ChapterInclusion -WindowHandle $mainHwnd -ExpectedText '12 of 12 chapters included' `
-        -ExpectedCount 12 -State 'On'
-    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'bulk-include-all'; count = '12 of 12 chapters included'; realized = 12; state = 'On' })
+    $null = Wait-ChapterInclusion -WindowHandle $mainHwnd -ExpectedText '12 of 12 chapters included' -State 'On'
+    $realizedAll = @(Get-ChapterCheckboxes -Window $mainHwnd).Count
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'bulk-include-all'; count = '12 of 12 chapters included'; realized = $realizedAll; state = 'On' })
     Save-UiaScreenshot -Driver $worker.Driver -Element $window -Name 'chapter-bulk-inclusion'
 
     # The 500-chapter book, imported through the same real picker. Its list has to stay bounded:
@@ -201,9 +211,7 @@ New-SmokeScenario -Name 'ImportInteraction' -TimeoutSeconds 180 -WorkerFields @(
     Wait-UiaSettle -Driver $worker.Driver -Milliseconds 500 -Reason 'chapter list virtualization settle'
 
     $list = Wait-ElementById $mainHwnd 'ChapterList'
-    $checkBoxCondition = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::CheckBox)
-    $realized = @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $checkBoxCondition) |
-            Where-Object { $_.Current.Name -match '^\d+: ' }).Count
+    $realized = @(Get-ChapterCheckboxes -Window $mainHwnd).Count
     if ($realized -lt 1 -or $realized -ge 500) {
         throw "The 500-chapter book realized $realized chapter rows at once; the list must realize only the rows in view."
     }
