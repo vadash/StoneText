@@ -32,7 +32,7 @@ Run `-Slow` to close a big ticket, not ad hoc, when you change process lifetime,
 
 ## The pre-push hook
 
-`build/tools/Set-GitHooks.ps1` installs one hook: pre-push. It resolves the source version, checks `.work/portable/.state/StoneText-<version>-win-x64.ready`, and exits 0 with `no portable bundle; skipping tests` when that marker is absent. When the marker exists it runs `build/Invoke-Test.ps1` and propagates the result as the hook's exit code. There is no pre-commit hook. The hook is a convenience; run the test entry directly when you want the proof. The shims resolve `pwsh` from PATH then the standard install location (git clients can inherit a stale PATH): a machine without PowerShell 7 skips loudly (exit 0 with a reason) instead of blocking the push.
+`build/tools/Set-GitHooks.ps1` installs one hook: pre-push. It checks `.work/portable/.state/StoneText-win-x64.ready` and exits 0 with `no portable bundle; skipping tests` when that marker is absent. When the marker exists it runs `build/Invoke-Test.ps1` and propagates the result as the hook's exit code. There is no pre-commit hook. The hook is a convenience; run the test entry directly when you want the proof. The shims resolve `pwsh` from PATH then the standard install location (git clients can inherit a stale PATH): a machine without PowerShell 7 skips loudly (exit 0 with a reason) instead of blocking the push.
 
 ## The seam
 

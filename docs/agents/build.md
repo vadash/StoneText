@@ -1,6 +1,6 @@
 # Build
 
-For anything that compiles, stages, or publishes. `build/BuildKit.ps1` owns the work-root layout, the environment redirect, the bounded child runner, the robocopy rule, the ready markers, and the source version. Never re-create any of them by hand.
+For anything that compiles, stages, or publishes. `build/BuildKit.ps1` owns the work-root layout, the environment redirect, the bounded child runner, the robocopy rule, the ready markers, and the portable folder name. Never re-create any of them by hand.
 
 ## Prerequisites
 
@@ -23,13 +23,13 @@ Run them from the repository root under `pwsh` (PowerShell 7.4 or later). Every 
 | --- | --- | --- |
 | `build/Invoke-Fetch.ps1` | materialize every fetch unit under `.work/cache`, once per unit; `-Force` runs every unit again | cold cache: download-bound; warm: seconds |
 | `build/Invoke-Fetch.ps1 -Force` | rerun every unit and rewrite the worker manifest | download-bound |
-| `build/Invoke-Assemble.ps1` | relink the cache into `.work/portable/StoneText-<version>-win-x64` when a stamp moved, then publish; skip the relink when it did not | minutes warm; the 20-minute budget is shared with Publish |
+| `build/Invoke-Assemble.ps1` | relink the cache into `.work/portable/StoneText-win-x64` when a stamp moved, then publish; skip the relink when it did not | minutes warm; the 20-minute budget is shared with Publish |
 | `build/Invoke-Publish.ps1` | one self-contained `win-x64` publish into the assembled folder; `-DeadlineSeconds` defaults to 1200 | ~2-3 min warm |
 | `build/Invoke-Test.ps1` | one Debug build, then the `Tier!=Slow` tier with `--no-build` | well inside 10 min |
 | `build/Invoke-Test.ps1 -Slow` | the same, then the slow tier | minutes-scale |
 | `build/tools/Set-GitHooks.ps1` | point `core.hooksPath` at `build/git-hooks`; the pre-push hook runs the tests only when an assemble marker exists | instant |
 
-The source version comes from `Directory.Build.props` (`<Version>`). Assemble and Publish derive the folder from it; no script reads a manifest for the version.
+The source version comes from `Directory.Build.props` (`<Version>`). It stamps the assembly and the window title and nothing else; it names no folder. The bundle folder is fixed at `.work/portable/StoneText-win-x64`, so no script derives a path from the version.
 
 ## Shared contracts
 
@@ -70,11 +70,11 @@ One-time migration: `.work/scratch/worker-bundle` is moved to `.work/cache/worke
 
 ## Assemble and Publish
 
-The target is `.work/portable/StoneText-<version>-win-x64`. The marker lives beside it at `.work/portable/.state/<folder>.ready` and records the version, the newest write time under `workers/`, the newest write time of the pin files (`build/bundle/worker-install/Pins.ps1`, `build/bundle/WorkerRuntimes.ps1`, `build/ffmpeg-manifest.json`, `build/phonon-manifest.json`), and the cache generation.
+The target is `.work/portable/StoneText-win-x64`. The marker lives beside it at `.work/portable/.state/StoneText-win-x64.ready` and records three stamps: the newest write time under `workers/`, the newest write time of the pin files (`build/bundle/worker-install/Pins.ps1`, `build/bundle/WorkerRuntimes.ps1`, `build/ffmpeg-manifest.json`, `build/phonon-manifest.json`), and the cache generation. It records no version.
 
-The bundle is up to date when the marker matches all four and the target exists. Then Assemble prints `portable up to date`, relinks nothing, and calls Publish. Otherwise it:
+The bundle is up to date when the target exists and all three stamps match. Then Assemble prints `portable up to date`, relinks nothing, and calls Publish. Otherwise it:
 
-1. wipes `.work/portable` with one `robocopy /MIR` pass, so exactly one versioned folder exists;
+1. wipes `.work/portable` with one `robocopy /MIR` pass, so exactly one bundle folder exists;
 2. hardlinks `.work/cache/worker/runtime` and `.work/cache/worker/models` into the target;
 3. copies the worker sources, the FFmpeg tree, both Phonon components, and the worker manifest in;
 4. creates an empty `data/`;
@@ -82,7 +82,7 @@ The bundle is up to date when the marker matches all four and the target exists.
 
 Publish is one `dotnet publish` of `src/StoneText.App` for `win-x64`, self-contained, at runtime `10.0.13`, into the target. It fails when the target carries no `StoneText.exe`. The build never publishes anywhere else, and the bundle is the only output.
 
-An app-only change runs `Invoke-Publish.ps1` alone: it overwrites the app in the existing bundle and keeps its `data/`. An Assemble relink wipes `.work/portable`, and the bundle's `data/` with it.
+An app-only change runs `Invoke-Publish.ps1` alone: it overwrites the app in the existing bundle and keeps its `data/`. A version-only change is an app-only change, because the version is not a relink input: Assemble prints `portable up to date` and only publishes over the existing hardlinked trees. An Assemble relink wipes `.work/portable`, and the bundle's `data/` with it.
 
 ## Budgets
 

@@ -238,7 +238,7 @@ One artifact group Fetch materializes as a single directory under the build cach
 The runtime, worker source, and model trees a portable bundle carries.
 
 **Portable bundle**:
-The versioned folder the build produces for distribution, with hard-linked runtime and model trees and the published app.
+The distribution folder the build produces, named `StoneText-win-x64` under `.work/portable`; the name is fixed and carries no version, and the folder holds the hard-linked runtime and model trees and the published app.
 
 **Portable data folder**:
 The `data` folder beside a portable bundle's executable, chosen by an empty `data_root`.
@@ -247,10 +247,10 @@ The `data` folder beside a portable bundle's executable, chosen by an empty `dat
 The folder the StoneText executable runs from.
 
 **Assemble marker**:
-The file beside a portable bundle that records the source version and the input times that decide the next link pass.
+The file beside a portable bundle that records the input times that decide the next link pass.
 
 **Test lane**:
 The script that builds the solution once, runs the test tiers, and owns the test-run tree's disposal.
 
 **Source version**:
-The version in `Directory.Build.props` that names the portable folder.
+The version in `Directory.Build.props` that stamps the assembly and the window title; it names no folder and never forces a relink.

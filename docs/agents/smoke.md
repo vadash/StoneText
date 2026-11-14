@@ -4,7 +4,7 @@
 
 ## What smoke drives
 
-Smoke runs `.work/portable/StoneText-<version>-win-x64/StoneText.exe`, the bundle that `build/Invoke-Assemble.ps1` assembled from the cache and `build/Invoke-Publish.ps1` published. The version comes from `Directory.Build.props`. Smoke never builds, fetches, or publishes: a missing bundle or a missing file in it is a named refusal (`Publish output not found: <path>`, or `publish output has no <file>; run build/Invoke-Assemble.ps1 first`), not an implicit build.
+Smoke runs `.work/portable/StoneText-win-x64/StoneText.exe`, the bundle that `build/Invoke-Assemble.ps1` assembled from the cache and `build/Invoke-Publish.ps1` published. The folder name is fixed, not derived from a version. Smoke never builds, fetches, or publishes: a missing bundle or a missing file in it is a named refusal (`Publish output not found: <path>`, or `publish output has no <file>; run build/Invoke-Assemble.ps1 first`), not an implicit build.
 
 Prepare it once:
 
@@ -24,7 +24,7 @@ pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/smoke/Invoke
 pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/smoke/Invoke-DesktopSmoke.ps1 -Scenario <name>
 ```
 
-`-Scenario All` runs every non-opt-in scenario in registry order. `-PublishDir` overrides the bundle folder; the default is the source-version folder under `.work/portable`.
+`-Scenario All` runs every non-opt-in scenario in registry order. `-PublishDir` overrides the bundle folder; the default is `.work/portable/StoneText-win-x64`.
 
 ## Picking a scenario
 

@@ -28,13 +28,13 @@ Keep only the most important end-to-end proofs in routine loops. A live-service 
 Three build scripts and one test entry; details: [build](docs/agents/build.md), [tests](docs/agents/tests.md), [smoke](docs/agents/smoke.md).
 
 - **`build/Invoke-Fetch.ps1` materializes the cache.** It downloads every pinned asset under `.work/cache` once, writes a `.ready` marker per unit, and skips a unit whose marker exists. It is the only build script that downloads, and `-Force` runs every unit again.
-- **`build/Invoke-Assemble.ps1` builds the portable bundle.** It hardlinks the cache's worker runtime and model trees into `.work/portable/StoneText-<version>-win-x64`, copies the worker sources, FFmpeg, Phonon and the worker manifest in, creates an empty `data/`, and calls `build/Invoke-Publish.ps1`. An unchanged bundle skips the relink and only publishes.
+- **`build/Invoke-Assemble.ps1` builds the portable bundle.** It hardlinks the cache's worker runtime and model trees into `.work/portable/StoneText-win-x64`, copies the worker sources, FFmpeg, Phonon and the worker manifest in, creates an empty `data/`, and calls `build/Invoke-Publish.ps1`. An unchanged bundle skips the relink and only publishes.
 - **`build/Invoke-Publish.ps1` publishes the app.** One `dotnet publish` writes the self-contained application into the assembled folder. Assemble always calls it, and it can run alone when only the app changed.
 - **`build/Invoke-Test.ps1` runs the tests.** One Debug build, then the `Tier!=Slow` tier with `--no-build`; `-Slow` runs every test. It needs a fetched cache and never downloads or assembles.
 
 Tests alone do not prove a UI surface — a claim about the app, provider availability and the selected device mode included, is earned by a smoke run. Smoke is neither lane: it drives the portable bundle that Assemble and Publish produced, and it never publishes.
 
-`build/tools/Set-GitHooks.ps1` installs one hook, pre-push. When the assemble marker for the source version exists it runs `build/Invoke-Test.ps1`; otherwise it prints `no portable bundle; skipping tests` and exits 0. There is no pre-commit hook, no PowerShell formatter or analyzer gate, and no source-size or line-count gate. The hook is a convenience; run the test entry directly.
+`build/tools/Set-GitHooks.ps1` installs one hook, pre-push. When the assemble marker exists it runs `build/Invoke-Test.ps1`; otherwise it prints `no portable bundle; skipping tests` and exits 0. There is no pre-commit hook, no PowerShell formatter or analyzer gate, and no source-size or line-count gate. The hook is a convenience; run the test entry directly.
 
 Each rule is proven once, by the layer that can see it ([ADR-0002](docs/adr/0002-prove-each-rule-once.md)); delete a proof when you cannot name a plausible consumer-visible bug it alone catches.
 
