@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using StoneText.App.Audio;
@@ -121,6 +122,23 @@ public partial class MainWindow : Window
             HwndSource.FromHwnd(handle)?.AddHook(OnWindowMessage);
         };
         DataContext = _model;
+        InstallShortcuts();
+    }
+
+    /// <summary>
+    /// Binds the window's gestures from the shared table. The XAML declares none, so the table
+    /// stays the one home for the keys and every screen's shortcut reads it. A gesture carries
+    /// modifiers, so a bare digit or letter never takes a key from a text field.
+    /// </summary>
+    private void InstallShortcuts()
+    {
+        foreach (WindowShortcut shortcut in WindowShortcuts.All)
+        {
+            InputBindings.Add(new KeyBinding(
+                WindowShortcuts.CommandFor(_model, shortcut.Action),
+                shortcut.Key,
+                shortcut.Modifiers));
+        }
     }
 
     /// <summary>
@@ -292,6 +310,45 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// The chapter list's gestures. Ctrl+A includes every chapter. Space flips the focused row
+    /// through the gated command. This handler tunnels, so marking the key handled is what stops
+    /// the row's check box from toggling a second time.
+    /// </summary>
+    private void OnChapterListPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.KeyboardDevice.Modifiers == ModifierKeys.Control && e.Key == Key.A)
+        {
+            if (_model.IncludeAllCommand.CanExecute(null))
+                _model.IncludeAllCommand.Execute(null);
+            e.Handled = true;
+            return;
+        }
+        if (e.KeyboardDevice.Modifiers != ModifierKeys.None || e.Key != Key.Space)
+            return;
+        if (FocusedChapterRow() is not { } row)
+            return;
+        if (!_model.ToggleChapterInclusionCommand.CanExecute(row))
+            return;
+        _model.ToggleChapterInclusionCommand.Execute(row);
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// The row under the keyboard cursor, read from the focused element's list item because the
+    /// keyboard focus sits on the row's check box. The list's own selection answers when no item
+    /// holds focus, which is the case after a click on the empty space under the rows.
+    /// </summary>
+    private ChapterRowViewModel? FocusedChapterRow()
+    {
+        DependencyObject? node = Keyboard.FocusedElement as DependencyObject;
+        while (node is not null and not ListBoxItem)
+            node = VisualTreeHelper.GetParent(node);
+        return node is ListBoxItem { DataContext: ChapterRowViewModel row }
+            ? row
+            : ChapterList.SelectedItem as ChapterRowViewModel;
+    }
+
+    /// <summary>
     /// The dock's state drives the window: the open state and height re-lay the row and persist,
     /// new rows follow the bottom while following, and a stage change is announced once. A
     /// failure that expands the dock suppresses the one follow scroll that follows it, so the
@@ -360,6 +417,56 @@ public partial class MainWindow : Window
             return;
         if (e.VerticalChange < 0)
             _model.Activity.PauseFollow();
+    }
+
+    /// <summary>
+    /// The dock body scrolls itself. PageUp and PageDown move one viewport, Home and End move to
+    /// either edge, and none of them moves the selection, which the list's own keys would do. A
+    /// focused row message keeps these keys for its text, because selecting text is why it is
+    /// focusable.
+    /// </summary>
+    private void OnActivityListPreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.FocusedElement is TextBoxBase)
+            return;
+        ScrollViewer? viewer = FindDescendantScrollViewer(ActivityList);
+        if (viewer is null)
+            return;
+        switch (e.Key)
+        {
+            case Key.PageUp:
+                viewer.ScrollToVerticalOffset(viewer.VerticalOffset - viewer.ViewportHeight);
+                break;
+            case Key.PageDown:
+                viewer.ScrollToVerticalOffset(viewer.VerticalOffset + viewer.ViewportHeight);
+                break;
+            case Key.Home:
+                viewer.ScrollToTop();
+                break;
+            case Key.End:
+                viewer.ScrollToEnd();
+                break;
+            default:
+                return;
+        }
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// The list's own scroll viewer. The scroll chrome lives in the template, so the walk starts
+    /// at the list and stops at the first viewer, which is the one wrapping the items.
+    /// </summary>
+    private static ScrollViewer? FindDescendantScrollViewer(DependencyObject root)
+    {
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(root); index++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, index);
+            if (child is ScrollViewer viewer)
+                return viewer;
+            if (FindDescendantScrollViewer(child) is { } nested)
+                return nested;
+        }
+        return null;
     }
 
     /// <summary>

@@ -353,6 +353,7 @@
                                  ItemContainerStyle="{StaticResource PlainListBoxItem}"
                                  Visibility="{Binding HasBook, Converter={StaticResource BoolToVisibility}}"
                                  Margin="0,8,0,0"
+                                 PreviewKeyDown="OnChapterListPreviewKeyDown"
                                  AutomationProperties.AutomationId="ChapterList">
                             <ListBox.Resources>
                                 <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
@@ -1236,7 +1237,8 @@
                         <ToggleButton x:Name="ActivityToggle"
                                       IsChecked="{Binding Activity.IsExpanded, Mode=TwoWay}"
                                       Style="{StaticResource ActivityHeaderToggle}"
-                                      AutomationProperties.Name="Activity">
+                                      AutomationProperties.Name="Activity"
+                                      AutomationProperties.HelpText="Shows or hides the Activity dock. Ctrl+backtick toggles it from the keyboard.">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
@@ -1345,6 +1347,8 @@
                                  ScrollViewer.VerticalScrollBarVisibility="Auto"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
                                  ScrollViewer.ScrollChanged="OnActivityListScrollChanged"
+                                 Focusable="True" IsTabStop="True"
+                                 PreviewKeyDown="OnActivityListPreviewKeyDown"
                                  AutomationProperties.AutomationId="ActivityList"
                                  AutomationProperties.Name="Activity rows">
                             <ListBox.CommandBindings>
