@@ -82,6 +82,16 @@ typography:
     fontSize: "11px"
     fontWeight: 600
     lineHeight: 1.2
+  activity:
+    fontFamily: "Segoe UI, Segoe UI Variable, sans-serif"
+    fontSize: "13px"
+    fontWeight: 400
+    lineHeight: 1.45
+  activity-time:
+    fontFamily: "Segoe UI, Segoe UI Variable, sans-serif"
+    fontSize: "11px"
+    fontWeight: 400
+    lineHeight: 1.35
 rounded:
   control: "4px"
   notice: "6px"
@@ -117,10 +127,13 @@ components:
 
 **Creative North Star: "The Quiet Workshop"**
 
-StoneText is a workbench, not a showcase. One book moves left to right through four numbered steps,
-and the screen shows only the current step's work: import, review, cast, convert. The rail is the map;
-the page is the bench. Density is moderate because the work is long-running, but the surfaces stay
-calm so the reader can compare voices, names, and chapters without decoration competing for attention.
+StoneText is a workbench, not a showcase. One book moves left to right through four numbered steps —
+Book, Review, Casting, Conversion — and the screen shows only the current step's work: import, review,
+cast, convert. Carry-over is an optional, unnumbered review between Review and Casting; it brings a
+finished book's character voices into the new one. The rail is the map; the page is the bench. The
+Activity dock under the work area is the live record of work in flight and finished. Density is
+moderate because the work is long-running, but the surfaces stay calm so the reader can compare
+voices, names, and chapters without decoration competing for attention.
 
 The system is flat by design. Depth is tonal: the page, the cards, and the six voice groups step
 through a short neutral ramp, and exactly one accent fill marks a selection or the screen's primary
@@ -138,21 +151,25 @@ every colour the app owns lives in `Theme.Light.xaml` and `Theme.Dark.xaml` and 
 - Provider identity is a header band plus a 2px rule, never a ground under the rows.
 - Gender alternates the group ground: female on the surface step, male on the zebra step.
 - Every state that matters is text, fill, or a border, never colour alone.
+- Live work has one owner: the Activity dock. The bottom strip and the page progress blocks do not
+  exist.
+- A long run ends with a receipt: counts, duration, the output folder, Open folder, and Copy path.
+- The Activity body is 13px; 11px is a caption, never the only copy of a fact.
 
 ## Colors
 
 One accent hue per theme, at two strengths: **fill** (buttons, selection) and **line** (focus ring,
-active rail rule, scrollbar hover). Everything else is a neutral step. A colour that is not in the
-token table below is a bug.
+active rail rule, scrollbar hover, Activity progress). Everything else is a neutral step. A colour
+that is not in the token table below is a bug.
 
 ### Token table
 
 | Token (brush key) | Dark | Light | Used for |
 |---|---|---|---|
 | `ThemePageBrush` | `#141414` | `#ffffff` | window ground, the work area |
-| `ThemeSurfaceBrush` | `#1c1c1c` | `#ffffff` | cards, empty-state blocks, the female voice group |
+| `ThemeSurfaceBrush` | `#1c1c1c` | `#ffffff` | cards, empty-state blocks, the Activity dock header, the female voice group |
 | `ThemeZebraBrush` | `#2c2c2c` | `#dfe8f2` | the male voice group ground |
-| `ThemeRailBrush` | `#101010` | `#f7f7f7` | the 240px rail |
+| `ThemeRailBrush` | `#101010` | `#f7f7f7` | the 240px rail and the Activity dock ground |
 | `ThemeTextBrush` | `#f2f2f2` | `#1b1b1b` | primary text |
 | `ThemeSecondaryTextBrush` | `#a8a8a8` | `#5a5a5a` | purpose lines, accents, provenance, counts |
 | `ThemeFaintTextBrush` | `#7a7a7a` | `#767676` | the "in use" tag, disabled-looking meta only |
@@ -160,7 +177,7 @@ token table below is a bug.
 | `ThemeAccentBrush` | `#1f6fbf` | `#0f6cbd` | primary button fill, selection fill |
 | `ThemeAccentHoverBrush` | `#2a7fd3` | `#115ea3` | primary button hover |
 | `ThemeAccentPressedBrush` | `#195a9b` | `#0d4f8c` | primary button pressed |
-| `ThemeAccentLineBrush` | `#4cc2ff` | `#0f6cbd` | keyboard focus ring, active rail rule, scrollbar hover |
+| `ThemeAccentLineBrush` | `#4cc2ff` | `#0f6cbd` | keyboard focus ring, active rail rule, scrollbar hover, Activity progress track |
 | `ThemeOnAccentBrush` | `#ffffff` | `#ffffff` | text on an accent fill |
 | `ThemeControlBrush` | `#2a2a2a` | `#ffffff` | secondary button, text field, Play |
 | `ThemeControlHoverBrush` | `#333333` | `#f3f3f3` | secondary hover |
@@ -184,8 +201,8 @@ Dividers sit at `1.42:1` dark and `1.45:1` light: they separate, they never carr
 ### Named Rules
 
 **The One Accent Rule.** One accent hue per theme, used as a fill for the primary action and for
-selection, and as a line for the keyboard focus ring, the active rail rule, and the scrollbar hover.
-It never tints a card, a header band, or a large area.
+selection, and as a line for the keyboard focus ring, the active rail rule, the scrollbar hover, and
+the Activity progress track. It never tints a card, a header band, or a large area.
 
 **The Provider Band Rule.** A provider is a header band in its own tint plus a 2px rule; the rows
 under it sit on the neutral group ground. No provider tint may cover a row area. (ADR-0033)
@@ -210,25 +227,41 @@ sessions. Hierarchy comes from weight and size, never from a second family.
 - **Headline** (600, 16px, 1.3): an empty-state title.
 - **Title** (600, 14px, 1.3): section titles such as "Roles" and "Chapters".
 - **Body** (400, 12–13px, 1.4): instructions, role names, and voice rows.
+- **Activity message** (400, 13px, 1.45): one fact per row in the Activity dock.
+- **Activity time** (400, 11px, 1.35): the timestamp column; tabular numerals.
+- **Activity title** (600, 12px, 1.3): the Activity dock header.
 - **Label** (600, 11px, 1.2): step labels and field labels; no uppercase tracking.
 
 ### Named Rules
 **The No Display Face Rule.** A second typeface is never introduced for product UI. Personality
-lives in spacing, borders, and copy.
+lives in spacing, borders, and copy. The Activity dock stays in Segoe UI; timestamps use tabular
+numerals, never a monospace face.
+
+**The Caption Floor Rule.** 11px is a caption. Any text that carries the only copy of a fact is 12px
+or larger. The Activity body is 13px.
 
 ## Layout
 
-The window is a fixed 240px rail and a flexible work area, with 20px of page padding and a 4px
-spacing rhythm that steps to 8, 12, 16, and 24. The rail holds the four numbered steps, then a
-divider, then Settings, then the theme toggle pinned to the bottom. Each step entry carries its own
-status line; the active entry is tinted and marked with a 2px accent-line rule — the same line the
-keyboard focus ring draws, because it is the same idea.
+The window is a fixed 240px rail and a flexible work area. The target is a 1920×1080 display; the
+window opens windowed-maximized and leaves the Windows taskbar visible. The restored floor is
+1140×700. The rail holds four numbered steps — Book, Review, Casting, Conversion — with Carry-over,
+Settings, and Voice unnumbered. Carry-over sits between Review and Casting, marked Optional, and is
+available only while a source is attached. Settings and Voice sit below a divider; the theme toggle
+is pinned to the bottom. Each rail entry carries one short state phrase — a count, a completion
+word, or a gate; live progress belongs to the Activity dock. The active entry is tinted and marked
+with a 2px accent-line rule — the same line the keyboard focus ring draws, because it is the same
+idea.
+
+The work area is the page above the Activity dock, with 20px of page padding and a 4px spacing rhythm
+that steps to 8, 12, 16, and 24. The dock is a sibling region, not part of the page scroller. It is
+36px collapsed and 200px expanded, with a 3px splitter on its top edge. It never goes under the rail,
+and its body owns its own scroll.
 
 The Casting screen is a 300px role list on the left and the picker on the right: **three provider
 columns under one shared vertical scroll**, each column split into a female section above a male
-section, closed by a hairline. The role list has its own scroll. The page never scrolls sideways.
-The minimum window is 1140×700, at which each provider column is about 180px: enough for a
-single-line voice row. (ADR-0034)
+section, closed by a hairline. The role list has its own scroll. The page never scrolls sideways. At
+the 1080p target each provider column is wider than the 180px single-line floor; at the restored
+1140×700 floor each column is about that floor. (ADR-0034)
 
 ## Elevation & Depth
 
@@ -238,9 +271,14 @@ not outlines. A keyboard focus ring reserves its space in both rest and selected
 never shifts when focus arrives, and it appears only for keyboard-arrived focus. This is a flat,
 tonal system and must stay flat.
 
+The Activity dock is a flat tonal layer: the rail ground under the body, the surface step under the
+header, and a 1px divider at the top edge. Its 2px progress track sits at the header's bottom. It has
+no shadow, no card, and no rounded corner.
+
 ### Named Rules
 **The Flat-By-Default Rule.** Surfaces are flat at rest. A border, tint, or 2px edge appears only to
-state keyboard focus, a provider, or a failure. Selection is a fill, and hover is a wash.
+state keyboard focus, a provider, a failure, or live progress in the Activity dock. Selection is a
+fill, and hover is a wash.
 
 **The Section Separation Rule.** Stacked groups inside one panel are separated by 12px of space, a
 1px `ThemeDividerBrush` rule, and 12px of space. The rule spans the panel's width, and a group is
@@ -254,7 +292,8 @@ Controls and text fields use 4px corners. Notices and rail items use 6px. Empty-
 Focus rings are 2px, sit outside the control's own border, and appear only for keyboard-arrived
 focus. Voice groups are rectangular with an
 8px header band, a 1px divider under the header, and 8px inner padding; their rows are not boxed, so
-the group reads as one stack.
+the group reads as one stack. The Activity dock is rectangular: a 3px splitter, a 36px header, and a
+2px progress track; its rows are not boxed.
 
 ## Components
 
@@ -321,12 +360,50 @@ the group reads as one stack.
   Hover is `ThemeHoverWashBrush` drawn under the selection, never an outline. The row never gets a
   checkbox.
 
-### Status Bar
-- **Silent when nothing is wrong:** the strip under the work area says nothing while every provider is
-  available.
-- **Speaks once:** when a provider is unavailable it names that provider and the reason, in
-  `ThemeErrorBrush` on `ThemeErrorGroundBrush`, and stops when the provider recovers.
-- **Never repeats the picker:** provider state that the bands already show is not restated here.
+### Activity Dock
+- **Place:** under the work area, to the right of the rail, outside every page `ScrollViewer`. The dock
+  owns its own scroll; a wheel over it never scrolls the page. The bottom status strip does not exist.
+- **States:** 36px collapsed (header and progress track only) and 200px expanded. The first launch
+  opens expanded; the open state and height are remembered. A 3px splitter sets the height from 120px
+  to 45% of the window.
+- **Header:** `Activity` at 12px SemiBold; the live state at 12px muted, for example
+  `Analyzing text · 6:54 · RAM 3.8 GB · CPU 312%`; a right-aligned `Problems` toggle, `Copy`,
+  `Open log file`, and the expand chevron. The header is a `ToggleButton`.
+- **Progress track:** 2px across the header's bottom, filled with `ThemeAccentLineBrush` only when a
+  producer reports real progress. An opaque phase shows the track only: a named stage and the elapsed
+  clock are the proof of life. No number moves without a source.
+- **Worker load:** while offline BookNLP runs, the header reports the worker's private memory and CPU
+  as a percent of one core, sampled once a second. The readout disappears when the worker exits and is
+  never a live-region announcement.
+- **Rows:** one user-facing fact per row, 13px/1.45, with a 64px 11px time column and a 28px minimum
+  row. Rows group by run with 12px of space and a 1px divider. No monospace, no zebra, no cards.
+- **Error row:** `ThemeErrorGroundBrush` with a 3px `ThemeErrorBrush` left rule and the word `Error`.
+  The page's local failure line stays. A provider unavailable at startup is one error row and a
+  problem count, not a strip repeated on every screen.
+- **History:** the current session, 500 entries. A new book adds a divider, never a clear. The body is
+  focusable and selectable; `Ctrl+C` copies. Text selection uses the platform selection visual, not the
+  accent selection fill.
+- **Follow:** new rows keep the latest row visible while following. A manual scroll up pauses follow
+  and shows `Jump to latest`; a failure expands a collapsed dock but never moves the scroll.
+- **Completion receipt:** after a conversion the last row names the book output folder and offers
+  `Open folder` and `Copy path`. It stays until the next run.
+- **Access:** the header exposes expanded/collapsed; the body scrolls with PageUp, PageDown, Home, and
+  End; stage changes and failures are announced once; the worker load is not.
+- **Sources:** the dock reads an in-memory Activity stream, never the diagnostic log file. Activity
+  rows carry no raw voice id, service name, UUID, or stack trace. (ADR-0076, ADR-0077)
+
+### Named Rules
+**The One Live Owner Rule.** A live operation appears in one place: the dock header. The page owns
+its gate, and the rail owns place and one state phrase. No fact is restated on a second surface.
+
+**The Operable Log Rule.** The Activity body must scroll, focus, select, copy, and keep its history.
+A log that cannot be operated is a picture of a log.
+
+**The Truthful Progress Rule.** Show a percentage only when a producer reports it. When progress is
+opaque, show the stage and elapsed time. Never animate a number forward.
+
+**The Receipt Rule.** Every long run ends with what it produced, how long it took, and where it went.
+A completion message without a destination is unfinished.
 
 ## Do's and Don'ts
 
@@ -342,6 +419,14 @@ the group reads as one stack.
 - **Do** show a focus ring only when focus arrived from the keyboard.
 - **Do** keep the picker's scroll position across a role change; the picker title names the role's current voice, so the table never moves to find it.
 - **Do** keep the catalog across an import and across a fresh launch.
+- **Do** keep live work in the Activity dock; the page keeps its primary action, its gate, and its
+  local failure line.
+- **Do** show a stage and elapsed time when progress is opaque; show a percentage only when a producer
+  reports it.
+- **Do** show the BookNLP worker's private memory and CPU while offline analysis runs.
+- **Do** end a long run with a receipt naming the output folder and offering `Open folder` and
+  `Copy path`.
+- **Do** define `synthesis chunk` once where its count appears.
 
 ### Don't:
 - **Don't** show a raw voice id or a raw service name such as "Microsoft Server Speech Text to
@@ -356,5 +441,10 @@ the group reads as one stack.
 - **Don't** draw an outline on a hovered row, or let hover change a row's geometry.
 - **Don't** repeat a value already visible in a row in its tooltip; a tooltip carries a reason or a
   voice characteristic.
+- **Don't** repeat live status on the page, in a rail entry, or in a bottom strip.
+- **Don't** parse the diagnostic log into the dock, or put raw ids, service names, UUIDs, or stack
+  traces in Activity.
+- **Don't** use monospace in the dock, or the accent selection fill for text selection.
+- **Don't** show a percentage for the opaque BookNLP analysis phase.
 - **Don't** rely on colour alone for the current voice, the lock, or a failure; pair it with text or
   a border.

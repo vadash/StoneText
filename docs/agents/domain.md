@@ -22,7 +22,10 @@ Live LLM probes run sequential, one in-flight request per entry, ~2s spacing; fa
 
 ## Glossary and decisions
 
-Single context, both at the repo root: `CONTEXT.md` is the glossary and `docs/adr/` the decision records. Read the ones relevant to the area before exploring; proceed silently when they do not exist and never propose creating them upfront. `/domain-modeling`, reached through `/grill-with-docs` and `/improve-codebase-architecture`, creates them as terms or decisions resolve.
+The glossary and decisions sit at the repo root: `GLOSSARY.md` is the glossary and `docs/adr/` the
+decision records. Read the ones relevant to the area before exploring; proceed silently when they do
+not exist and never propose creating them upfront. `/domain-modeling`, reached through
+`/grill-with-docs` and `/improve-codebase-architecture`, creates them as terms or decisions resolve.
 
 Use glossary terms in issue titles, proposals, hypotheses, and test names; a needed concept that is missing is a term to reconsider or a gap to note for `/domain-modeling`.
 

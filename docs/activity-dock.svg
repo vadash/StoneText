@@ -23,23 +23,22 @@
   <rect x="10" y="64" width="2" height="52" fill="#4cc2ff"/>
   <text x="22" y="86" font-size="11" fill="#a8a8a8">1</text>
   <text x="44" y="86" font-size="13" font-weight="600" fill="#f2f2f2">Book</text>
-  <text x="44" y="102" font-size="10" fill="#a8a8a8">24 chapters &#183; 22 included</text>
+  <text x="44" y="102" font-size="12" fill="#a8a8a8">24 chapters &#183; 22 included</text>
 
   <text x="22" y="132" font-size="11" fill="#a8a8a8">2</text>
   <text x="44" y="132" font-size="13" fill="#f2f2f2">Review</text>
-  <text x="44" y="148" font-size="10" fill="#a8a8a8">137 characters</text>
+  <text x="44" y="148" font-size="12" fill="#a8a8a8">137 characters</text>
 
-  <text x="22" y="178" font-size="11" fill="#a8a8a8">3</text>
   <text x="44" y="178" font-size="13" fill="#f2f2f2">Carry-over</text>
-  <text x="44" y="194" font-size="10" fill="#a8a8a8">Optional</text>
+  <text x="44" y="194" font-size="12" fill="#a8a8a8">Optional</text>
 
-  <text x="22" y="224" font-size="11" fill="#a8a8a8">4</text>
+  <text x="22" y="224" font-size="11" fill="#a8a8a8">3</text>
   <text x="44" y="224" font-size="13" fill="#f2f2f2">Casting</text>
-  <text x="44" y="240" font-size="10" fill="#a8a8a8">Not ready</text>
+  <text x="44" y="240" font-size="12" fill="#a8a8a8">Not ready</text>
 
-  <text x="22" y="270" font-size="11" fill="#a8a8a8">5</text>
+  <text x="22" y="270" font-size="11" fill="#a8a8a8">4</text>
   <text x="44" y="270" font-size="13" fill="#f2f2f2">Conversion</text>
-  <text x="44" y="286" font-size="10" fill="#a8a8a8">Not started</text>
+  <text x="44" y="286" font-size="12" fill="#a8a8a8">Not started</text>
 
   <line x1="16" y1="310" x2="204" y2="310" stroke="#333333"/>
 
@@ -50,7 +49,7 @@
   <text x="22" y="652" font-size="13" fill="#f2f2f2">Light</text>
 
   <!-- page -->
-  <text x="230" y="32" font-size="11" font-weight="600" fill="#a8a8a8">Step 1 of 5</text>
+  <text x="230" y="32" font-size="11" font-weight="600" fill="#a8a8a8">Step 1 of 4</text>
   <text x="230" y="62" font-size="24" font-weight="600" fill="#f2f2f2">Book</text>
   <text x="230" y="84" font-size="12" fill="#a8a8a8">Import an EPUB and choose which chapters to narrate.</text>
 
@@ -94,8 +93,8 @@
 
   <!-- splitter / header -->
   <rect x="210" y="471" width="790" height="38" fill="#1c1c1c"/>
-  <text x="230" y="495" font-size="13" font-weight="600" fill="#f2f2f2">Activity</text>
-  <text x="292" y="495" font-size="12" fill="#a8a8a8">Analyzing text &#183; 6:54</text>
+  <text x="230" y="495" font-size="12" font-weight="600" fill="#f2f2f2">Activity</text>
+  <text x="292" y="495" font-size="12" fill="#a8a8a8">Analyzing text &#183; 6:54 &#183; RAM 3.8 GB &#183; CPU 312%</text>
 
   <!-- header actions -->
   <rect x="666" y="486" width="11" height="11" rx="2" fill="#2a2a2a" stroke="#4a4a4a"/>
@@ -127,8 +126,8 @@
   <text x="210" y="706" font-size="10" fill="#a8a8a8">Collapsed &#8212; 36px. State, latest message, and problem count stay visible.</text>
   <rect x="210" y="712" width="790" height="36" fill="#1c1c1c"/>
   <line x1="210" y1="712" x2="1000" y2="712" stroke="#333333"/>
-  <text x="230" y="734" font-size="13" font-weight="600" fill="#f2f2f2">Activity</text>
-  <text x="292" y="734" font-size="12" fill="#a8a8a8">Analyzing text &#183; 6:54</text>
+  <text x="230" y="734" font-size="12" font-weight="600" fill="#f2f2f2">Activity</text>
+  <text x="292" y="734" font-size="12" fill="#a8a8a8">Analyzing text &#183; 6:54 &#183; RAM 3.8 GB &#183; CPU 312%</text>
   <text x="790" y="734" font-size="11" fill="#a8a8a8">No problems</text>
   <polyline points="964,727 970,733 964,739" fill="none" stroke="#a8a8a8" stroke-width="1.5"/>
   <line x1="210" y1="746" x2="1000" y2="746" stroke="#333333" stroke-width="2"/>

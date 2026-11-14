@@ -5,7 +5,8 @@
 **Method:** design review only. Native WPF, so the web detector does not apply. Evidence is the
 source (`MainWindow.xaml`, view models, workflow status records, worker progress) and the user's
 Book-screen report. No UI code changed in this pass.
-**Status:** design direction. Use this document to plan the next pass.
+**Status:** decisions settled on 2026-11-14. `DESIGN.md` and `GLOSSARY.md` are updated; the
+implementation is pending.
 
 ## The short version
 
@@ -22,6 +23,23 @@ The Book-screen symptoms have one root cause: StoneText has no instrument for wo
 The fix is not a bigger box. The fix is one Activity dock that owns work in flight, keeps its
 history, and gives the user a receipt at the end. The rail keeps the map. The page keeps the task.
 The dock keeps the story.
+
+## Decisions taken
+
+The grilling session on 2026-11-14 settled the open choices. The ADRs are the record:
+
+- Full cutover: the dock header is the only live status; the bottom strip and both page progress
+  blocks are removed (ADR-0076).
+- Activity is a session-only in-memory stream; the Serilog file remains diagnostics (ADR-0077).
+- Carry-over is optional and unnumbered; Review's primary action is `Continue to casting`
+  (ADR-0078).
+- The target display is 1920×1080, windowed-maximized with the taskbar visible; the 1024×640
+  recommendation below is overridden (ADR-0079).
+- Offline BookNLP shows the worker's private RAM and CPU in the dock header.
+- `synthesis chunk` stays in user-facing copy and is defined once where its count appears.
+- The glossary is one `GLOSSARY.md`; `CONTEXT.md` and `GLOSSARY-MAP.md` are deleted.
+
+The findings below are the baseline that led to these decisions.
 
 ## Design health
 
@@ -40,7 +58,9 @@ The dock keeps the story.
 | **Total** | | **20/40** | **Acceptable. Significant work before the long-run experience is good.** |
 
 Scores are honest, not generous. A 4 means excellent. The visual system alone would score higher;
-the review covers the whole task, including the hours-long runs and the end of the job.
+the review covers the whole task, including the hours-long runs and the end of the job. This table is
+the baseline before the decisions above; the Carry-over numbering is now settled, and the 1080p
+target removes the minimum-window finding from scope.
 
 ## Design specificity
 
@@ -59,8 +79,8 @@ language.
 
 ## What works
 
-- **The rail is a map.** Five numbered steps, a lock mark, and one reason line. The 2px active rule
-  and the tint read immediately.
+- **The rail is a map.** Four numbered steps plus an optional Carry-over entry, a lock mark, and one
+  reason line. The 2px active rule and the tint read immediately.
 - **Failures stay in the window.** Import, analysis, conversion, casting, and voice failures are
   inline lines with specific copy. No dialog interrupts a long run.
 - **Destructive actions are staged.** Replace, merge, and the conversion lock all ask before they
@@ -154,9 +174,9 @@ duplicate progress on the page.
 is mouse-only.
 
 **Why it matters.** This is a repeat-use desktop tool with long runs. A power user must click
-through five screens and cannot copy a log line.
+through the screens and cannot copy a log line.
 
-**Move.** Add `Ctrl+1..5` for the five steps, `Ctrl+,` for Settings, `Ctrl+O` for import,
+**Move.** Add `Ctrl+1..4` for the four numbered steps, `Ctrl+,` for Settings, `Ctrl+O` for import,
 `Ctrl+Enter` for the page's primary action, Ctrl + backtick for the Activity dock, and `Esc` to
 dismiss a staged bar. Add `Ctrl+A` and `Space` to the chapter list. Keep the existing hold
 behavior.
@@ -170,22 +190,23 @@ secondary lines. The design's body size is 12–13px.
 **Why it matters.** At 100% DPI, 11px is about 8.25pt. It is a caption size used for body content.
 The log is the place where users read for minutes; it should not use the smallest size in the app.
 
-**Move.** Set the log message to 13px and the timestamp to 11px. Raise rail status and other
+**Move.** Set the Activity message to 13px and the timestamp to 11px. Raise rail status and other
 informational meta to 12px. Keep 11px for true captions, not for the only copy of a fact.
 
-### P2 — The minimum window does not fit common laptops
+### P2 — The minimum window did not fit common laptops — overridden
 
 **Evidence.** `MainWindow.xaml:4-5` sets `MinWidth="1140"` and `MinHeight="700"`, repeated in
 `WindowPlacementRules` (`Persistence/WindowPlacement.cs:19-20`). At 125% scaling, a 1366x768 panel
 has about 1093x614 DIPs. The window cannot fit.
 
-**Why it matters.** Part of the window sits off-screen; the user cannot reach the rail or the
-bottom controls.
+**Why the review raised it.** Part of the window sits off-screen; the user cannot reach the rail or
+the bottom controls.
 
-**Move.** Set a 1024x640 floor and compress the shell: 200px rail, one-line rail status, a picker
-that can show two columns before three, and a dock that starts at 140px. Test at 125% and 150%.
+**Decision.** The target display is 1920×1080; the window opens windowed-maximized with the Windows
+taskbar visible, and the restored floor stays 1140×700. The 1024×640 responsive picker is out of
+scope (ADR-0079).
 
-### P2 — An optional step is numbered as mandatory, and it owns the primary action
+### P2 — An optional step was numbered as mandatory, and it owned the primary action
 
 **Evidence.** Carry-over is step 3 of 5 (`MainWindow.xaml:502`) and the rail numbers it (`:84-102`).
 Review's primary action is `Continue to carry-over` (`:398-400`). That command is enabled only while
@@ -197,10 +218,9 @@ book can go from Review to Casting without it.
 the real next step has no primary action. The numbering promises a required sequence. The user must
 decide whether step 3 is a gate, and a disabled primary is a dead end.
 
-**Move.** On Review, make the primary action route to Carry-over when a source is attached, otherwise
-to Casting. Mark Carry-over optional, or move it beside Settings and Voice as an unnumbered tool.
-The second option is cleaner: it is an assist, not a stage. This is a product decision; record it in
-an ADR.
+**Decision.** Four numbered screens; Carry-over stays between Review and Casting as an unnumbered
+`Optional` entry, available only while a source is attached; Review's primary action is
+`Continue to casting` (ADR-0078).
 
 ### P3 — The Book action cluster is crowded
 
@@ -211,15 +231,15 @@ import action (`:294-296`). At the minimum width the left purpose text is squeez
 **Move.** One import entry (the header button; remove the empty-state button or make it the only
 one). Group secondary actions behind a small overflow or a second row. Keep one primary action.
 
-### P3 — The design document disagrees with the app
+### P3 — The design document disagreed with the app — resolved
 
-**Evidence.** `DESIGN.md:3`, `:120`, and `:222` say four numbered steps. The app has five, including
-Carry-over. `DESIGN.md:324-332` says the status bar is silent unless a provider is unavailable; the
-view model puts readiness and conversion stage in it on every screen.
+**Evidence.** `DESIGN.md:3`, `:120`, and `:222` said four numbered steps while the app had five,
+including Carry-over. `DESIGN.md:324-332` said the status bar was silent unless a provider was
+unavailable; the view model put readiness and conversion stage in it on every screen.
 
-**Move.** After the Activity dock decision, update DESIGN.md: step count, the Status Bar section
-(replace it with the dock), the new component, and the 12/13px type floor. Do not let the document
-drift from the shell.
+**Resolution.** `DESIGN.md` now has four numbered steps, the optional Carry-over entry, the Activity
+dock, the 1080p windowed-maximized target, and the 13px activity body. The Status Bar section is
+gone.
 
 ### Minor observations
 
@@ -241,7 +261,7 @@ drift from the shell.
 | Chunking | **Fail.** The Book header holds two attribution radios, an expander, Analyze, Import, Carry over, a source name, and Cancel. |
 | Grouping | **Partial.** Chapters are one undifferentiated checklist, with no count, no bulk action, and no grouping. |
 | Visual hierarchy | **Partial.** The page title is strong; the action cluster and the bottom strip have similar weight to it. |
-| One thing at a time | **Pass.** The five steps sequence the work. |
+| One thing at a time | **Pass.** The four numbered steps sequence the work; Carry-over is optional. |
 | Minimal choices | **Fail.** Book offers import, analyze, carry over, cancel, two attribution modes, and online options at once. |
 | Working memory | **Partial.** The carry-over source is named on Book and again on Carry-over; the log is not visible on other screens. |
 | Progressive disclosure | **Partial.** Online options is an expander; Settings shows every field and toggle in one column. |
@@ -280,7 +300,8 @@ Reassurance belongs in the dock: a named stage, an elapsed clock, real counts, a
 - The log is not focusable, not scrollable by keyboard, and not copyable.
 - Analysis progress is not a live region. Only the Casting announcement is.
 - 11px is the only size for rail status and log rows.
-- At 125% scaling on a 1366x768 panel, the window is larger than the work area.
+- On a display below 1920×1080 the restored floor can clip; that display is out of scope by
+  ADR-0079.
 
 ### Questions to consider
 
@@ -301,7 +322,7 @@ failures.
 
 This is a refinement of the existing world, not a new visual world. No new palette rows are
 needed; the dock uses `ThemeRailBrush`, `ThemeSurfaceBrush`, `ThemeDividerBrush`,
-`ThemeAccentBrush`, `ThemeTextBrush`, `ThemeSecondaryTextBrush`, `ThemeErrorBrush`, and
+`ThemeAccentLineBrush`, `ThemeTextBrush`, `ThemeSecondaryTextBrush`, `ThemeErrorBrush`, and
 `ThemeErrorGroundBrush`.
 
 ### Why a dock
@@ -334,8 +355,11 @@ needed; the dock uses `ThemeRailBrush`, `ThemeSurfaceBrush`, `ThemeDividerBrush`
 The dock starts at the work-area edge, to the right of the rail. It does not go under the rail: the
 rail is navigation, the dock is work. The page keeps its 20px padding above the dock.
 
-**Collapsed:** 36px. Header plus the 2px progress track. The latest state and problem count stay
-visible.
+During offline analysis the header adds `RAM 3.8 GB · CPU 312%` after the stage and elapsed time. It
+is a live gauge, not a row.
+
+**Collapsed:** 36px. Header plus the 2px progress track. The latest state, problem count, and worker
+load while it runs stay visible.
 **Expanded:** 200px default, 120px minimum, 45% of the window maximum. The splitter remembers its
 height. The body scrolls; the header stays.
 
@@ -344,11 +368,11 @@ height. The body scrolls; the header stays.
 | State | Header | Body | Trigger |
 |---|---|---|---|
 | Idle | `Activity` + `Idle` | Last session rows | No run active |
-| Running | `Analyzing · Analyzing text · 6:54` | Rows plus a live progress track | A run starts |
-| Unknown progress | `Working · 6:54` | Rows; track has no fill | Opaque phase |
+| Known progress | `Converting · 62% · 12:40` | Rows plus a filled progress track | Conversion reports chunks |
+| Opaque phase | `Analyzing text · 6:54 · RAM 3.8 GB · CPU 312%` | Rows; track has no fill | BookNLP is inside one call |
 | Problem | `Needs attention · 1 error` in error ink | Error row at the end | A failure lands |
 | Complete | `Idle · Analysis finished in 6m 54s` | Full run plus receipt | A run ends |
-| Collapsed | One line: state, latest message, problem count | Hidden | User collapses |
+| Collapsed | One line: state, latest message, problem count, worker load | Hidden | User collapses |
 
 ```mermaid
 stateDiagram-v2
@@ -375,6 +399,9 @@ scroll position, but it expands a collapsed dock and announces once.
   not a clear. Do not lose the previous run when a new one starts.
 - **Progress in place.** A run's progress updates the header. Do not append a row for every tick.
   Append facts: start, stage change, milestone, completion, failure.
+- **Worker load.** While offline BookNLP runs, sample its private memory and CPU once a second and
+  show them in the header. Hide the readout when the worker exits. It is not a row and not a
+  live-region announcement.
 - **Filter.** One `Problems only` toggle. No level chips, no search. The file log is the deep
   archive.
 - **Copy.** `Ctrl+C` copies the selected rows; with no selection, copy the visible rows. Include
@@ -400,6 +427,10 @@ An activity row is a user-facing fact. It is not a log record. The two streams h
 |---|---|---|---|
 | Activity | `ActivityLog` service | Facts the user can act on: import, stage, counts, fallbacks, output, failures | Session, 500 rows |
 | Diagnostics | Serilog file | Stack traces, ids, paths, worker stderr, timing | 7 files / 7 days |
+
+Worker load is a live gauge, not an Activity row: the header reads the BookNLP child's private bytes
+and CPU delta once a second, and the value disappears when the child exits. It never enters the
+500-entry history.
 
 Do not bind the UI to Serilog. Serilog has no user-facing severity or run grouping, and its file
 template is for forensics. Do not log the same fact twice. The workflow emits the fact once; the
@@ -494,8 +525,10 @@ first version; the file log has the firehose.
 | Ground | `ThemeRailBrush` — one neutral step away from the page, the same layer as the rail |
 | Header | `ThemeSurfaceBrush`; title 12px SemiBold; state 12px `ThemeSecondaryTextBrush` |
 | Top edge | 3px splitter; `ThemeDividerBrush` at rest, `ThemeAccentLineBrush` on hover |
-| Progress track | 2px, full width, `ThemeDividerBrush`; fill `ThemeAccentBrush` for known progress |
-| Unknown progress | Track only; no fill, no fake movement. The elapsed clock is the proof of life. |
+| Progress track | 2px, full width, `ThemeDividerBrush`; fill `ThemeAccentLineBrush` for known progress |
+| Known progress | Track fill grows with the producer's count; the header names the count and elapsed time |
+| Unknown progress | Track only; no fill, no fake movement. The stage and elapsed clock are the proof of life |
+| Worker load | 12px secondary in the header, `RAM 3.8 GB · CPU 312%`; private bytes and percent of one core, tabular numerals; hidden when the worker exits |
 | Row | 28px minimum; 13px/1.45 message in `ThemeTextBrush`; 11px time in `ThemeSecondaryTextBrush` |
 | Row padding | 16px left, 16px right, 4px vertical; message column starts after a 64px time column |
 | Run separator | 12px space above and below a 1px `ThemeDividerBrush` rule |
@@ -535,10 +568,12 @@ went. A completion message without a destination is unfinished.
   of a voice and selection of text are different ideas; do not reuse the fill.
 - The header state is a polite live region. It changes at stage boundaries, not at every percent.
   A failure is announced once. Do not make every row a live region.
+- The worker load is not announced; it changes every second. The stage and elapsed state is the
+  live region.
 - Error rows carry the word `Error` (or a labeled glyph), not only red. The 3px rule and the ground
   are additional cues.
 - Rows use a minimum height, not a fixed height, so text scaling and long strings do not clip.
-- The dock must work at 1024x640 and at 200% DPI.
+- The dock must work at the 1920×1080 windowed-maximized target and at the restored 1140×700 floor.
 - Keep the hidden UIA surfaces (`CastingLiveRegion`, `CastingPreviewDuration`) when the bottom strip
   is removed. Move them to the window root.
 
@@ -565,6 +600,8 @@ went. A completion message without a destination is unfinished.
   `ActivityReceipt`.
 - The output receipt needs the resolved output folder. `BookOutput` already derives it; pass the
   folder to the completion status or the view model. Do not parse the folder name in the view.
+- Sample the BookNLP child through its process handle: private bytes and `TotalProcessorTime` delta
+  once a second. Guard an exited or access-denied process and stop the sampler with the run.
 
 ### Acceptance criteria
 
@@ -577,12 +614,14 @@ went. A completion message without a destination is unfinished.
 - A second run adds a divider and keeps the first run.
 - The dock header is the only live status line on the screen. The bottom strip is gone.
 - An opaque phase shows a stage and an elapsed clock, with no percentage and no moving fill.
+- During offline analysis, the header shows the BookNLP worker's private RAM and CPU; both
+  disappear when the worker exits.
 - A failure expands the dock, shows the same message once, and keeps the page's local failure line.
 - At the end of a conversion, the output folder and `Open folder` are visible and the path can be
   copied.
 - A screen reader hears the dock state at stage changes and hears a failure once.
 - No raw voice id, service name, stack trace, or UUID is visible.
-- The dock works at 1024x640 and at 200% DPI.
+- The dock works at the 1920×1080 windowed-maximized target and at the restored 1140×700 floor.
 
 ## Secondary changes
 
@@ -590,7 +629,7 @@ went. A completion message without a destination is unfinished.
 
 | Surface | Owns | Never shows |
 |---|---|---|
-| Rail | Where you are; locked; one completion word per step | Live percentages, provider reasons, failure messages |
+| Rail | Where you are; locked; one short state phrase per step | Live percentages, provider reasons, failure messages |
 | Page | The task; its gate; its primary action; its local failure | Cross-screen work, another screen's failure |
 | Dock | Work in flight; activity history; cross-screen failures; receipts | Page-local readiness as a permanent banner |
 | File log | Diagnostics | User copy |
@@ -602,7 +641,8 @@ run is blocked by it, and only as the reason line for that run.
 
 - Move the live work out of the page. Keep the dock.
 - Replace the chapter `ItemsControl` with a virtualized `ListBox` and a bounded height (about
-  320px at 800px tall). A 500-chapter book must not realize 500 checkboxes or make a 10,000px page.
+  320px at the restored floor, more when maximized). A 500-chapter book must not realize 500
+  checkboxes or make a 10,000px page.
 - Add `Include all` / `Include none` and a count line. The current list has only per-row checkboxes.
 - One import entry. Keep `Import EPUB…` in the header and remove the duplicate empty-state button,
   or make the empty state the only entry.
@@ -611,7 +651,7 @@ run is blocked by it, and only as the reason line for that run.
 ### Truthful progress
 
 - Analysis: stage + elapsed + a 2px track. No percentage between 45 and 90. Do not fake
-  per-chapter progress.
+  per-chapter progress. Show the BookNLP worker's private RAM and CPU while it runs.
 - Conversion: keep committed chunks and parts. Add a row when each chapter part commits. Show the
   fallback and pop-kept facts as rows, not as a suffix on a long sentence.
 - Consider an elapsed clock in the dock header for every run. It is the cheapest proof of life.
@@ -621,7 +661,7 @@ run is blocked by it, and only as the reason line for that run.
 
 | Key | Action |
 |---|---|
-| `Ctrl+1` … `Ctrl+5` | Book, Review, Carry-over, Casting, Conversion |
+| `Ctrl+1` … `Ctrl+4` | Book, Review, Casting, Conversion |
 | `Ctrl+,` | Settings |
 | `Ctrl+O` | Import EPUB |
 | `Ctrl+Enter` | The page's primary action |
@@ -630,17 +670,17 @@ run is blocked by it, and only as the reason line for that run.
 | `Ctrl+A`, `Space` | Select all chapters; toggle one |
 | `Ctrl+C` | Copy selected activity rows |
 
-Use access keys only where a menu does not exist. `Ctrl+1..5` is safe and familiar. Do not use bare
-digits; the Settings and Review screens have text fields.
+Use access keys only where a menu does not exist. `Ctrl+1..4` follows the four numbered screens.
+Carry-over and Voice have no shortcut; the rail and the Book action remain their paths.
 
 ### Copy and help
 
 - Settings: add units (`ms`, `threads`, `requests`) and a one-line explanation for each term.
   Group the fields: Performance, Audio processing, Files and configuration. Two short fields per row
   fit at 1140px.
-- Replace `chunks committed` in the primary status with `parts voiced` or `audio segments`. Keep
-  `chunk` for diagnostics. If the glossary defines chunk as a product term, keep it but define it
-  once in the dock or Settings.
+- Keep `synthesis chunk` in the conversion status and the dock count; define it once where the count
+  appears as "one stretch of text spoken with one voice." Do not rename it to "parts" or "audio
+  segments": `chapter part` is the exported file.
 - `Carry-over` needs one sentence on the page: it keeps voices from a previous book and never
   assigns a voice the new book does not need. The page has a purpose line; make it concrete.
 - Add a `Help` or `?` entry beside Settings with three short topics: Import, Analyze, Convert. Link
@@ -648,13 +688,12 @@ digits; the Settings and Review screens have text fields.
 
 ### Documentation follow-up
 
-- Update `DESIGN.md` after the decision: step count, remove the Status Bar section, add the
-  Activity dock component, add the 13px activity body, and state the five named rules.
-- Write one ADR: **One Activity dock owns in-flight status.** Record the rejected options (separate
-  window, right panel, per-screen log) and the reason. The repo's ADR pattern is one decision per
-  file.
-- Update the agent docs for the smoke lane with the new automation IDs. Add one smoke assertion for
-  the dock, not a screenshot suite.
+- Done in this session: `DESIGN.md` has four numbered steps, the optional Carry-over entry, the
+  Activity dock, the 1080p windowed-maximized target, the 13px activity body, and the five named
+  rules. `GLOSSARY.md` is one file; `CONTEXT.md` and `GLOSSARY-MAP.md` are deleted. ADR-0076,
+  ADR-0077, ADR-0078, and ADR-0079 record the decisions.
+- Still to do at implementation: update the smoke-lane agent doc with the new automation IDs, and add
+  one dock assertion. Do not add a screenshot suite.
 
 ## Build order
 
@@ -673,30 +712,9 @@ digits; the Settings and Review screens have text fields.
 Steps 1 and 2 are independently testable. Step 3 is the risky one; it changes the shell. Do not
 ship a half-cutover.
 
-## Open decisions
-
-1. **Default dock state.** Recommendation: expanded at 200px on the first launch, then remember the
-   user's choice. A collapsed default hides the feature; an always-expanded default costs 200px on
-   the Casting screen.
-2. **Progress detail.** Recommendation: milestones only, with the file log for the firehose. A
-   `Details` switch can come later if a real support case needs it.
-3. **Completion action.** Recommendation: `Open folder` plus `Copy path`. Opening the audio file is
-   a second action; do not make it the primary.
-4. **Carry-over.** Recommendation: remove it from the numbered steps and place it beside Settings
-   and Voice. It is an assist, not a stage. This changes the rail and the step labels; record it in
-   an ADR.
-5. **Log history across launches.** Recommendation: session only. The Serilog file is the durable
-   record. Loading the tail of a diagnostic file into the UI would show ids and noise.
-
-## Questions for the next pass
-
-1. For the first release of the dock, should the body show milestones only, or also a `Details`
-   toggle with every chunk?
-2. Should Carry-over stay as step 3, or move beside Settings and Voice as an unnumbered tool?
-3. For the next design pass, do you want the dock and status cutover only, or the dock plus the Book
-   layout and keyboard pass in one wave?
-
 ## Appendix: evidence map
+
+Evidence at review time. The decisions above supersede the findings that name a fix.
 
 | Claim | Evidence |
 |---|---|
@@ -712,6 +730,9 @@ ship a half-cutover.
 | 11px is the meta default | `ShellStyles.xaml:37-41` |
 | Minimum window is 1140x700 | `MainWindow.xaml:4-5`; `Persistence/WindowPlacement.cs:19-20` |
 | Carry-over is step 3 of 5 | `MainWindow.xaml:502`; rail `:84-102` |
-| DESIGN says four steps and a silent status bar | `DESIGN.md:3`, `:120`, `:222`, `:324-332` |
+| DESIGN said four steps and a silent status bar | `DESIGN.md:3`, `:120`, `:222`, `:324-332` (resolved) |
 | Completion names no output folder | `Workflow/ConversionState.cs:204-208`; no shell-open call |
 | Output folder is derived under the data root | `Workspace/BookOutput.cs:11-35` |
+| Activity stream is session-only and separate from Serilog | ADR-0077 |
+| Supported display is 1920x1080, windowed-maximized | ADR-0079 |
+| Carry-over is optional and unnumbered | ADR-0078 |
