@@ -1241,13 +1241,13 @@
                                                AutomationProperties.LiveSetting="Polite" />
                                     <TextBlock Grid.Column="1"
                                                Text="{Binding Activity.ElapsedText}"
-                                               FontSize="12"
+                                               FontSize="12" Margin="8,0,0,0"
                                                Foreground="{DynamicResource ThemeSecondaryTextBrush}"
                                                VerticalAlignment="Center"
                                                Visibility="{Binding Activity.HasElapsed, Converter={StaticResource BoolToVisibility}}" />
                                     <TextBlock Grid.Column="2"
                                                Text="{Binding Activity.WorkerLoadText}"
-                                               FontSize="12"
+                                               FontSize="12" Margin="8,0,0,0"
                                                Foreground="{DynamicResource ThemeSecondaryTextBrush}"
                                                VerticalAlignment="Center"
                                                Visibility="{Binding Activity.HasWorkerLoad, Converter={StaticResource BoolToVisibility}}" />
