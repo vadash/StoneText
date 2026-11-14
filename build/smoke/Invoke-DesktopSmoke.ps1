@@ -131,7 +131,7 @@ $scenarios = Get-SmokeScenarioSelection -Scenario $Scenario
 $paths = Initialize-BuildEnv -EntryPoint 'smoke'
 $repo = $paths.Repo
 if (-not $PublishDir) {
-    $PublishDir = Join-Path $paths.Portable ('StoneText-{0}-{1}' -f (Get-BuildSourceVersion), $script:BuildRuntimeIdentifier)
+    $PublishDir = Join-Path $paths.Portable $script:BuildPortableFolder
 }
 if (-not $SmokeRoot) { $SmokeRoot = Join-Path $paths.Scratch 'smoke' }
 $evidenceDir = Join-Path $SmokeRoot 'evidence'

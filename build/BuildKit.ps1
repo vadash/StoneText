@@ -4,8 +4,8 @@
 
 .DESCRIPTION
     Every build entry point dot-sources this file. It owns the work layout, the tool environment,
-    the bounded child runner, the robocopy rule, the ready markers, and the source version, so no
-    entry point re-derives any of them.
+    the bounded child runner, the robocopy rule, and the ready markers, so no entry point
+    re-derives any of them.
 
     The build trusts the cache: a fetch unit is skipped when its marker exists, and a child's exit
     code plus one artifact existing at the end are the only checks. A suspected corruption is
@@ -34,6 +34,8 @@ if ($PSVersionTable.PSEdition -ne 'Core' -or $PSVersionTable.PSVersion -lt $scri
 $script:BuildRuntimeVersion = '10.0.13'
 $script:BuildRuntimeIdentifier = 'win-x64'
 $script:BuildConfiguration = 'Release'
+# The portable folder carries no version, so a version change never forces a relink.
+$script:BuildPortableFolder = "StoneText-$($script:BuildRuntimeIdentifier)"
 
 # Assemble plus the Publish it calls share one wall-clock budget, and every robocopy keeps its own
 # finite deadline.
@@ -349,21 +351,3 @@ function Set-BuildReady {
         [System.Text.UTF8Encoding]::new($false))
 }
 
-<#
-.SYNOPSIS
-    Reads the one application version from Directory.Build.props.
-
-.OUTPUT
-    The <Version> element's text, such as 6.0.0.
-#>
-function Get-BuildSourceVersion {
-    $props = Join-Path (Split-Path -Parent $script:BuildKitRoot) 'Directory.Build.props'
-    if (-not (Test-Path -LiteralPath $props -PathType Leaf)) {
-        throw "Directory.Build.props is missing at $props."
-    }
-    $match = [regex]::Match((Get-Content -LiteralPath $props -Raw), '<Version>\s*([^<\s]+)\s*</Version>')
-    if (-not $match.Success) {
-        throw 'Directory.Build.props carries no <Version> element.'
-    }
-    return $match.Groups[1].Value
-}

@@ -1,12 +1,13 @@
 <#
 .SYNOPSIS
-    Links the cache's large trees into .work/portable/StoneText-<version>-win-x64 and publishes.
+    Links the cache's large trees into .work/portable/StoneText-win-x64 and publishes.
 
 .DESCRIPTION
-    The target folder comes from the source version. A marker beside the bundle records the
-    version, the newest write time under workers/, the newest pin-file write time, and the cache
-    generation. When the marker matches all four and the target exists, the bundle is up to date:
-    nothing is relinked and only Publish runs.
+    The target folder name is fixed and carries no version. A marker beside the bundle records the
+    newest write time under workers/, the newest pin-file write time, and the cache generation.
+    When the marker matches all three and the target exists, the bundle is up to date: nothing is
+    relinked and only Publish runs. The application version is not an input, so a version-only
+    change republishes over the existing bundle without rebuilding the trees.
 
     Otherwise .work/portable is wiped with one robocopy /MIR pass, the target is recreated, the
     worker runtime and models trees are hard-linked from the cache, the worker sources and the
@@ -40,13 +41,8 @@ if (-not (Test-Path -LiteralPath $runtimeRoot -PathType Container)) {
     throw 'cache is not ready - run build/Invoke-Fetch.ps1'
 }
 
-$version = Get-BuildSourceVersion
-$folder = 'StoneText-{0}-{1}' -f $version, $script:BuildRuntimeIdentifier
-if ($folder -match '[\\/]') {
-    throw "the source version '$version' cannot name one portable folder."
-}
-$target = Join-Path $paths.Portable $folder
-$marker = Join-Path $paths.PortableState "$folder.ready"
+$target = Join-Path $paths.Portable $script:BuildPortableFolder
+$marker = Join-Path $paths.PortableState "$($script:BuildPortableFolder).ready"
 
 # The newest LastWriteTimeUtc of an existing file set, or $null when none exists.
 function Get-NewestWriteTime {
@@ -95,7 +91,6 @@ $pinsNewest = Get-NewestWriteTime -Path @(
 )
 
 $stamps = [ordered]@{
-    version    = $version
     workers    = Format-BuildStamp $workersNewest
     pins       = Format-BuildStamp $pinsNewest
     generation = Format-BuildStamp (Get-NewestWriteTime -Path @($paths.Generation))
@@ -104,8 +99,7 @@ $stamps = [ordered]@{
 $ready = Get-BuildReady -Path $marker
 $upToDate = $false
 if ($ready -and (Test-Path -LiteralPath $target -PathType Container)) {
-    $upToDate = ($ready.version -eq $stamps.version) -and
-        ((Format-BuildStamp $ready.workers) -eq $stamps.workers) -and
+    $upToDate = ((Format-BuildStamp $ready.workers) -eq $stamps.workers) -and
         ((Format-BuildStamp $ready.pins) -eq $stamps.pins) -and
         ((Format-BuildStamp $ready.generation) -eq $stamps.generation)
 }
@@ -130,7 +124,6 @@ if ($upToDate) {
     New-Item -ItemType Directory -Force -Path (Join-Path $target 'data') | Out-Null
 
     Set-BuildReady -Path $marker -Content ([ordered]@{
-            version    = $stamps.version
             time       = [DateTime]::UtcNow.ToString('o')
             workers    = $stamps.workers
             pins       = $stamps.pins

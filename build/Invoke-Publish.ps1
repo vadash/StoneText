@@ -3,10 +3,11 @@
     Publishes the application into the portable target Assemble prepared.
 
 .DESCRIPTION
-    The target is derived from the source version and the pinned runtime identifier. One dotnet
-    publish writes the self-contained application over the linked trees; it fails when the target
-    carries no StoneText.exe afterwards. Assemble calls this on both its skip and rebuild paths,
-    and it can be run alone to republish the application into an existing bundle.
+    The target is the fixed .work/portable/StoneText-win-x64 folder, so the application version
+    never names it. One dotnet publish writes the self-contained application over the linked
+    trees; it fails when the target carries no StoneText.exe afterwards. Assemble calls this on
+    both its skip and rebuild paths, and it can be run alone to republish the application into an
+    existing bundle.
 
 .PARAMETER DeadlineSeconds
     The finite wall-clock deadline for the publish child. Assemble passes what remains of its
@@ -28,9 +29,7 @@ $ErrorActionPreference = 'Stop'
 $paths = Initialize-BuildEnv -EntryPoint 'publish'
 $repo = $paths.Repo
 
-$version = Get-BuildSourceVersion
-$folder = 'StoneText-{0}-{1}' -f $version, $script:BuildRuntimeIdentifier
-$target = Join-Path $paths.Portable $folder
+$target = Join-Path $paths.Portable $script:BuildPortableFolder
 if (-not (Test-Path -LiteralPath $target -PathType Container)) {
     throw "portable target '$target' is missing - run build/Invoke-Assemble.ps1 first."
 }
