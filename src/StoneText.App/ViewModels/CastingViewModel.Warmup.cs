@@ -22,6 +22,8 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     // their revisions. Opening Casting warms from this, so the pass covers exactly the catalog and
     // keys the picker is showing and never the providers a read that filled nothing named.
     private WarmupSource? _warmupSource;
+    // The pass state the last sync published, so the start and end each note once.
+    private bool _warmupWasRunning;
 
     /// <summary>True while the background pass owns the preview cache.</summary>
     public bool IsWarmingUp => _warmup.IsRunning;
@@ -124,6 +126,18 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// <summary>Republishes the pass status; raised on the marshal context, which is where the screen lives.</summary>
     private void SyncWarmupState()
     {
+        bool running = _warmup.IsRunning;
+        if (running && !_warmupWasRunning)
+            _activity?.Note(
+                Activity.ActivityKind.Note,
+                Activity.ActivityScope.Casting,
+                $"Preparing previews for {_warmup.Total} voices.");
+        else if (!running && _warmupWasRunning)
+            _activity?.Note(
+                Activity.ActivityKind.Note,
+                Activity.ActivityScope.Casting,
+                $"Previews ready: {_warmup.Completed} of {_warmup.Total}.");
+        _warmupWasRunning = running;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsWarmingUp)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsAccentSelectionEditable)));
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(WarmupProgressText)));

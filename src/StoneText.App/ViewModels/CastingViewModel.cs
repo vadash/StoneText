@@ -69,6 +69,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private readonly ConfigDocument _document;
     private readonly PreviewAudition _audition;
     private readonly Action<Action> _marshal;
+    private readonly Activity.IActivitySink? _activity;
     private readonly Dispatcher _dispatcher;
 
     // Serializes the screen's own publications. A conversion settles on whichever thread
@@ -97,17 +98,24 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private double _previewDurationMilliseconds;
     private IReadOnlyList<CastingPickColumnViewModel> _pickerColumns = [];
 
+    /// <summary>
+    /// <paramref name="activity"/> receives the screen's facts: the catalog's voice count after
+    /// a read, the warm-up pass's start and end, and each randomize press's filled count. Null
+    /// keeps the screen silent for callers that bind no dock.
+    /// </summary>
     public CastingViewModel(
         BookWorkflow workflow,
         TtsProviderRegistry providers,
         Action<Action> marshal,
         IPreviewPlayer player,
-        ConfigDocument document)
+        ConfigDocument document,
+        Activity.IActivitySink? activity = null)
     {
         _workflow = workflow;
         _providers = providers;
         _document = document;
         _marshal = marshal;
+        _activity = activity;
         _dispatcher = Dispatcher.CurrentDispatcher;
         _store = new PreviewStore(new PreviewCache(workflow.DataRoot), providers, PreviewSentence);
         _priority = new PreviewWorkPriority();

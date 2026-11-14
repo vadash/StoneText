@@ -75,7 +75,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Settings = settings;
         IsDarkTheme = isDarkTheme;
         ToggleThemeCommand = new RelayCommand(ToggleTheme);
-        Casting = new CastingViewModel(workflow, providers, marshal, player, document);
+        Activity = new ActivityDockViewModel(marshal, workflow.DataRoot);
+        Casting = new CastingViewModel(workflow, providers, marshal, player, document, Activity);
         _voiceLifecycle = new StoneText.App.Voice.VoiceLifecycle(
             workflow.DataRoot,
             document,
@@ -86,15 +87,29 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             player,
             save ?? StoneText.App.Voice.VoiceLifecycle.SaverFor(sttLaunch, workflow.DataRoot));
         Voice.SaveCompleted += _voiceLifecycle.SeedSavedVoiceNote;
+        Voice.SaveCompleted += (result, _) => Activity.Note(
+            StoneText.App.Activity.ActivityKind.Note,
+            StoneText.App.Activity.ActivityScope.Voice,
+            $"Voice package saved: {result.ClipFiles.Count} clips.");
         Voice.FailureRecorded += message => NoteFailure(AppScreen.Voice, message);
         Casting.FailureRecorded += message => NoteFailure(AppScreen.Casting, message);
         Settings.FailureRecorded += message => NoteFailure(AppScreen.Settings, message);
+        Settings.ConfigWritten += () => Activity.Note(
+            StoneText.App.Activity.ActivityKind.Note,
+            StoneText.App.Activity.ActivityScope.App,
+            "Settings saved. Restart StoneText to apply the new values.");
+        foreach (TtsProviderDescription description in providers.Descriptions.Where(description => !description.Available))
+            Activity.Note(
+                StoneText.App.Activity.ActivityKind.Error,
+                StoneText.App.Activity.ActivityScope.Casting,
+                $"{VoiceDisplay.ProviderLabel(description.ProviderId)} is unavailable: {description.AvailabilityReason ?? "no reason given"}");
         Casting.PropertyChanged += OnCastingPropertyChanged;
         VoiceAudioCommand = new RelayCommand(() => RequestVoiceAudio(), () => PickVoiceAudioPath is not null);
         VoiceExportCommand = new RelayCommand(() => ExportVoice(), () => _voiceLifecycle.LastSavedVoicePackage is not null && PickVoiceExportPath is not null);
         VoiceImportCommand = new RelayCommand(() => ImportVoice(), () => PickVoiceImportPath is not null);
         ShowBookCommand = new RelayCommand(() => ShowScreen(AppScreen.Book));
         ShowReviewCommand = new RelayCommand(() => ShowScreen(AppScreen.Review));
+        _activityPhase = _workflow.ReadSnapshot().Conversion.Phase;
         ShowCarryOverCommand = new RelayCommand(
             () => ShowScreen(AppScreen.CarryOver),
             () => _workflow.ReadSnapshot().CarryOver is not null);
@@ -163,6 +178,19 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         }
     }
 
+    /// <summary>The casting screen; it works on the live import because previews go to its preview area.</summary>
+    public CastingViewModel Casting { get; }
+
+    /// <summary>
+    /// The Activity dock the view binds: the session's fact stream the shell composes from imports,
+    /// analyses, review edits, catalog reads, previews, conversions, voice saves, and failures.
+    /// Slice 3 binds it; this type only composes its facts.
+    /// </summary>
+    public ActivityDockViewModel Activity { get; }
+
+    /// <summary>The settings screen; it saves through the store and never re-reads the file.</summary>
+    public SettingsViewModel Settings { get; }
+
     /// <summary>
     /// The frozen-book line, empty exactly while the snapshot is unlocked, naming which fact
     /// holds the lock: a run in flight, an unfinished conversion offered, or a written checkpoint.
@@ -171,12 +199,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     /// <summary>Resume and discard share one gate: something is offered and no run owns it.</summary>
     private bool CanSettleRecovery => _workflow.ReadSnapshot() is { Unfinished: not null, ConversionInFlight: false };
-
-    /// <summary>The settings screen; it saves through the store and never re-reads the file.</summary>
-    public SettingsViewModel Settings { get; }
-
-    /// <summary>The casting screen; it works on the live import because previews go to its preview area.</summary>
-    public CastingViewModel Casting { get; }
 
     /// <summary>The Voice screen; this slice owns only its empty state, never the live book.</summary>
     public VoiceViewModel Voice { get; }
@@ -196,7 +218,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     }
 
     private bool CanImport => ImportRefusalFor(_workflow.ReadSnapshot(), _importing) is null;
-
     /// <summary>
     /// The one import gate and its refusal wording, in gate order: a Book lock first, then a
     /// running analysis, then this view's own import. One function keeps the button's enablement

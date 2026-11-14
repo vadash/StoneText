@@ -231,4 +231,72 @@ public sealed class WindowPlacementTests
             WindowPlacementRules.NormalRectangleIsOnScreen(normal, LaptopScreen),
             WindowPlacementRules.NormalRectangleIsOnScreen(maximized, LaptopScreen));
     }
+
+    [Fact]
+    public void Save_then_load_round_trips_the_activity_dock_state()
+    {
+        string dataRoot = NewDataRoot();
+        var state = new SavedWindowState(
+            new WindowPlacement(100, 200, 1280, 800, Maximized: false),
+            AppTheme.Light)
+        {
+            Activity = new ActivityDockState(IsOpen: false, Height: 240),
+        };
+
+        StoreAt(dataRoot).Save(state);
+        SavedWindowState? loaded = StoreAt(dataRoot).Load();
+
+        Assert.NotNull(loaded);
+        Assert.Equal(new ActivityDockState(IsOpen: false, Height: 240), loaded.Activity);
+        string json = File.ReadAllText(Path.Combine(dataRoot, "window.json"));
+        Assert.Contains("\"activityOpen\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"activityHeight\"", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Load_reads_the_default_dock_when_the_activity_fields_are_absent()
+    {
+        string dataRoot = NewDataRoot();
+        File.WriteAllText(
+            Path.Combine(dataRoot, "window.json"),
+            "{\"left\":10,\"top\":10,\"width\":1100,\"height\":700,\"maximized\":false,\"themeMode\":\"light\"}");
+
+        SavedWindowState? loaded = StoreAt(dataRoot).Load();
+
+        Assert.NotNull(loaded);
+        Assert.Equal(ActivityDockState.Default, loaded.Activity);
+        Assert.True(loaded.Activity.IsOpen);
+    }
+
+    [Fact]
+    public void Load_reads_the_default_height_when_the_saved_height_is_not_positive()
+    {
+        string dataRoot = NewDataRoot();
+        File.WriteAllText(
+            Path.Combine(dataRoot, "window.json"),
+            "{\"left\":10,\"top\":10,\"width\":1100,\"height\":700,\"maximized\":false,\"themeMode\":\"light\",\"activityOpen\":false,\"activityHeight\":0}");
+
+        SavedWindowState? loaded = StoreAt(dataRoot).Load();
+
+        Assert.NotNull(loaded);
+        Assert.False(loaded.Activity.IsOpen);
+        Assert.Equal(ActivityDockState.DefaultHeight, loaded.Activity.Height);
+    }
+
+    [Theory]
+    [InlineData(60, 800, 120)]
+    [InlineData(500, 800, 360)]
+    [InlineData(200, 1080, 200)]
+    [InlineData(90, 200, 120)]
+    public void Dock_height_clamps_to_the_open_minimum_and_its_share_of_the_window(
+        double saved, double windowHeight, double expected)
+    {
+        Assert.Equal(expected, ActivityDockRules.ClampHeight(saved, windowHeight));
+    }
+
+    [Fact]
+    public void Dock_height_clamp_reads_the_default_for_a_nonfinite_height()
+    {
+        Assert.Equal(ActivityDockState.DefaultHeight, ActivityDockRules.ClampHeight(double.NaN, 800));
+    }
 }

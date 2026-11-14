@@ -195,6 +195,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 }
                 RebuildPickerColumns();
                 SyncFromWorkflow();
+                if (read.Catalog is { } catalog)
+                    _activity?.Note(
+                        Activity.ActivityKind.Note,
+                        Activity.ActivityScope.Casting,
+                        $"Voice catalog refreshed: {catalog.Records.Count} voices.");
                 RecordCatalogRead(read);
             });
         }
@@ -287,7 +292,11 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     private void RunRandomize()
     {
-        _workflow.Randomize(AccentSelection);
+        AutoCastResult applied = _workflow.Randomize(AccentSelection);
+        _activity?.Note(
+            Activity.ActivityKind.Note,
+            Activity.ActivityScope.Casting,
+            $"Randomize filled {applied.FilledCount} of {applied.FilledCount + applied.BlockedCount} characters.");
         SyncFromWorkflow();
     }
 

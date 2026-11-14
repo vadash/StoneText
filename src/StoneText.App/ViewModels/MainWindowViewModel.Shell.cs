@@ -200,8 +200,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     }
 
     /// <summary>
-    /// Records the latest visible failure and its owning screen, so the bottom line can name that
-    /// screen whenever the user is looking at another one.
+    /// Records the latest visible failure and its owning screen, and appends the failure's one
+    /// error row to the Activity dock. A caller must not also emit the same failure through the
+    /// sink, because one failure is one row.
     /// </summary>
     internal void NoteFailure(AppScreen screen, string message)
     {
@@ -210,7 +211,19 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         _latestFailureScreen = screen;
         _latestFailureMessage = message;
         Raise(nameof(BottomStatusText));
+        Activity.NoteFailure(ScopeFor(screen), message);
     }
+
+    private static StoneText.App.Activity.ActivityScope ScopeFor(AppScreen screen) => screen switch
+    {
+        AppScreen.Book => StoneText.App.Activity.ActivityScope.Book,
+        AppScreen.Review => StoneText.App.Activity.ActivityScope.Review,
+        AppScreen.CarryOver => StoneText.App.Activity.ActivityScope.CarryOver,
+        AppScreen.Casting => StoneText.App.Activity.ActivityScope.Casting,
+        AppScreen.Conversion => StoneText.App.Activity.ActivityScope.Conversion,
+        AppScreen.Voice => StoneText.App.Activity.ActivityScope.Voice,
+        _ => StoneText.App.Activity.ActivityScope.App,
+    };
 
     /// <summary>Publishes every rail status, the lock mark and reason, and the bottom line.</summary>
     private void SyncShellStatus()

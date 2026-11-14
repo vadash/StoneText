@@ -373,6 +373,12 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
     public event Action<string>? FailureRecorded;
 
     /// <summary>
+    /// Raised after a configuration write lands, so the shell can note the restart requirement
+    /// as a fact. A refused edit writes nothing and never raises it.
+    /// </summary>
+    public event Action? ConfigWritten;
+
+    /// <summary>
     /// Writes the edited values as one validated document. The view calls this when a field
     /// loses focus, on Enter, and from the CPU and chain toggles. A draft equal to the running document is not
     /// written and clears the line, so focus movement alone never touches the file. A refusal keeps
@@ -396,6 +402,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         }
 
         StatusText = RestartRequirement;
+        ConfigWritten?.Invoke();
     }
 
     private void ImportConfig()
@@ -419,6 +426,7 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         Reseed(imported.Config);
         StatusText =
             $"Imported {imported.Applied} values, kept {imported.Kept}, ignored {imported.Ignored}. Saved. Restart StoneText to apply the new values.";
+        ConfigWritten?.Invoke();
     }
 
     private void ExportConfig()

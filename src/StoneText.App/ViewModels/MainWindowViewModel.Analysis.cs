@@ -12,6 +12,9 @@ namespace StoneText.App.ViewModels;
 internal sealed partial class MainWindowViewModel : System.ComponentModel.INotifyPropertyChanged
 {
     private int _analysisPercent;
+    // The worker stage already noted to the Activity dock, so only a stage change appends a
+    // row instead of one per progress tick.
+    private string _analysisActivityStage = "";
 
     /// <summary>Coarse worker phase progress (0-100) shown while the analysis runs.</summary>
     public int AnalysisPercent
@@ -253,6 +256,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             await Task.Run(() => _workflow.Import(path)).ConfigureAwait(true);
             _marshal(() =>
             {
+                EmitImportActivity(_workflow.ReadSnapshot());
                 ReplaceRows(_workflow.ReadSnapshot());
                 ResetCarryOverScreenSwitch();
                 RaiseCarryOverState();
@@ -290,34 +294,50 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             return;
 
         _analysisRun = _workflow.BeginAnalysisRun();
+        _analysisActivityStage = "";
         AnalysisPercent = 0;
         AnalysisStage = "starting worker";
         AnalysisLogLines.Clear();
         AppendAnalysisLog(0, "starting worker");
+        Activity.BeginRun(StoneText.App.Activity.ActivityScope.Book, "Analysis");
+        Activity.Note(
+            StoneText.App.Activity.ActivityKind.Note,
+            StoneText.App.Activity.ActivityScope.Book,
+            $"Analysis started with the {(SelectedAttributionSource == AttributionSource.Online ? "online" : "local")} model.");
+        Activity.StateText = "starting worker";
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsAnalyzing)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditReview)));
         CommandManager.InvalidateRequerySuggested();
+        var analysisStartedAt = DateTimeOffset.UtcNow;
+        var analysisProgress = new MarshalledProgress<WorkerProtocol.AnalysisProgress>(_marshal, update =>
+        {
+            AnalysisPercent = update.Percent;
+            AnalysisStage = update.Stage;
+            AppendAnalysisLog(update.Percent, update.Stage);
+            if (update.Stage != _analysisActivityStage)
+            {
+                _analysisActivityStage = update.Stage;
+                Activity.Note(
+                    StoneText.App.Activity.ActivityKind.Note,
+                    StoneText.App.Activity.ActivityScope.Book,
+                    $"Analysis stage: {update.Stage}.");
+            }
+            Activity.StateText = update.Stage;
+        });
         try
         {
-            // Progress<T> captures the dispatcher's context at construction: worker phase
-            // updates land on the UI thread without extra marshalling.
-            var progress = new System.Progress<WorkerProtocol.AnalysisProgress>(update =>
-            {
-                AnalysisPercent = update.Percent;
-                AnalysisStage = update.Stage;
-                AppendAnalysisLog(update.Percent, update.Stage);
-            });
             AnalysisResult result = SelectedAttributionSource == AttributionSource.Online
                 ? await Task.Run(
-                    () => RunOnline(progress, _analysisRun.Token),
+                    () => RunOnline(analysisProgress, _analysisRun.Token),
                     _analysisRun.Token).ConfigureAwait(true)
                 : await Task.Run(
-                    () => _workflow.Analyze(progress, _analysisRun.Token),
+                    () => _workflow.Analyze(analysisProgress, _analysisRun.Token),
                     _analysisRun.Token).ConfigureAwait(true);
             _marshal(() =>
             {
                 AnalysisPercent = 100;
                 AnalysisStage = "complete";
+                EmitAnalysisCompletion(result, DateTimeOffset.UtcNow - analysisStartedAt);
                 ReplaceReviewRows(result);
                 AfterCarryOverAnalysis();
                 if (ActiveScreen == AppScreen.Book)
@@ -331,6 +351,13 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             _marshal(() =>
             {
                 SetBookFailureText(failure.Message, noteLatest: failure.Kind != AnalysisFailureKind.Cancelled);
+                // The error row above is the run's last fact on a failure; a cancellation closes
+                // with its own line instead, because it never counted as a failure.
+                Activity.EndRun(
+                    StoneText.App.Activity.ActivityKind.Note,
+                    failure.Kind == AnalysisFailureKind.Cancelled
+                        ? "Analysis ended after cancellation."
+                        : "Analysis ended without a committed result.");
                 if (!SuppressAnalysisFailures)
                     AnalysisFailed?.Invoke(failure.Message);
             });
@@ -341,6 +368,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             _marshal(() =>
             {
                 SetBookFailureText("Analysis was cancelled; no result was committed.", noteLatest: false);
+                Activity.EndRun(
+                    StoneText.App.Activity.ActivityKind.Note,
+                    "Analysis ended without a committed result.");
                 if (!SuppressAnalysisFailures)
                     AnalysisFailed?.Invoke("Analysis was cancelled; no result was committed.");
             });
@@ -351,6 +381,9 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             _marshal(() =>
             {
                 BookFailureText = $"Analysis failed: {unexpected.Message}";
+                Activity.EndRun(
+                    StoneText.App.Activity.ActivityKind.Note,
+                    "Analysis ended without a committed result.");
                 if (!SuppressAnalysisFailures)
                     AnalysisFailed?.Invoke($"Analysis failed: {unexpected.Message}");
             });
@@ -358,16 +391,68 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         finally
         {
             _analysisRun.Dispose();
-            _analysisRun = null;
             _marshal(() =>
             {
                 // The run settled in Dispose; publish the flight change to the bindings and
                 // requery the gates it moved.
+                Activity.StateText = "";
                 PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsAnalyzing)));
                 PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditReview)));
                 CommandManager.InvalidateRequerySuggested();
             });
         }
+    }
+
+    /// <summary>
+    /// Notes the completed import: a divider for the new book when a history already stands, then
+    /// the run and its chapter-count fact. Failures never reach here; they ride NoteFailure only,
+    /// so a refused import is one error row, never two.
+    /// </summary>
+    private void EmitImportActivity(BookSnapshot book)
+    {
+        string name = book.Import?.OriginalFileName ?? "book.epub";
+        if (Activity.HasGroups)
+            Activity.Divider(name);
+        Activity.BeginRun(
+            StoneText.App.Activity.ActivityScope.Book,
+            $"Import {name}");
+        int chapters = book.Chapters.Count;
+        Activity.Note(
+            StoneText.App.Activity.ActivityKind.Note,
+            StoneText.App.Activity.ActivityScope.Book,
+            $"Imported \"{name}\" with {chapters} {(chapters == 1 ? "chapter" : "chapters")}.");
+        Activity.EndRun(
+            StoneText.App.Activity.ActivityKind.Note,
+            "Import finished.");
+    }
+
+    /// <summary>
+    /// Closes the analysis run with its character and chapter counts and its elapsed duration.
+    /// The duration names no percentage and the counts name no ids.
+    /// </summary>
+    private void EmitAnalysisCompletion(AnalysisResult result, TimeSpan elapsed)
+    {
+        int characters = result.Characters.Count;
+        int chapters = _workflow.ReadSnapshot().Chapters.Count;
+        Activity.EndRun(
+            StoneText.App.Activity.ActivityKind.Note,
+            $"Analysis finished: {characters} {(characters == 1 ? "character" : "characters")} across {chapters} {(chapters == 1 ? "chapter" : "chapters")} in {DurationText(elapsed)}.");
+    }
+
+    private static string DurationText(TimeSpan elapsed) =>
+        elapsed.TotalSeconds < 60
+            ? $"{elapsed.TotalSeconds:0.0} seconds"
+            : $"{(int)elapsed.TotalMinutes} min {(int)elapsed.Seconds} s";
+
+    /// <summary>
+    /// Runs the update on the owning context first, before the worker reaches its next report,
+    /// so a stage note always lands before the completion note that follows it. The production
+    /// marshal is the dispatcher's post, so order matches the old behavior; tests pass an inline
+    /// marshal, so the order is exact, not raced.
+    /// </summary>
+    private sealed class MarshalledProgress<T>(Action<Action> marshal, Action<T> update) : IProgress<T>
+    {
+        public void Report(T value) => marshal(() => update(value));
     }
 
     private AnalysisResult RunOnline(
@@ -396,18 +481,23 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private void RenameSelected(object? parameter)
     {
         CharacterReviewRowViewModel row = SelectedRows(parameter).Single();
+        string before = row.Name;
         _workflow.RenameCharacter(row.CharacterId, row.ProposedName);
+        Activity.Note(
+            StoneText.App.Activity.ActivityKind.Note,
+            StoneText.App.Activity.ActivityScope.Review,
+            $"Renamed \"{before}\" to \"{row.ProposedName}\".");
         ReplaceReviewRows(_workflow.ReadSnapshot().Analysis);
     }
 
-    /// <summary>
-    /// Merges the two or more selected rows through the workflow and rebuilds the ranked review
-    /// from the new result. The workflow owns identity/alias/count retention; the rebuild drops
-    /// the view's selection, so merge gates again.
-    /// </summary>
     private void MergeSelected(object? parameter)
     {
+        string[] names = SelectedRows(parameter).Select(row => row.Name).ToArray();
         _workflow.MergeCharacters(SelectedRows(parameter).Select(row => row.CharacterId).ToArray());
+        Activity.Note(
+            StoneText.App.Activity.ActivityKind.Note,
+            StoneText.App.Activity.ActivityScope.Review,
+            $"Merged {names.Length} characters into one row: {string.Join(", ", names)}.");
         ReplaceReviewRows(_workflow.ReadSnapshot().Analysis);
     }
 
@@ -460,6 +550,10 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         if (_stagedMergeIds is not { } characterIds)
             return;
         _workflow.MergeCharacters(characterIds);
+        Activity.Note(
+            StoneText.App.Activity.ActivityKind.Note,
+            StoneText.App.Activity.ActivityScope.Review,
+            $"Merged {characterIds.Length} characters into one row.");
         ReplaceReviewRows(_workflow.ReadSnapshot().Analysis);
     }
 

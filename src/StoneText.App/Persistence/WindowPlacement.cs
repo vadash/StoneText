@@ -12,7 +12,49 @@ internal enum AppTheme
     Light,
 }
 
-internal sealed record SavedWindowState(WindowPlacement? Placement, AppTheme ThemeMode);
+internal sealed record SavedWindowState(WindowPlacement? Placement, AppTheme ThemeMode)
+{
+    /// <summary>The dock's persisted open state and height; defaults to open at 200.</summary>
+    public ActivityDockState Activity { get; init; } = ActivityDockState.Default;
+}
+
+/// <summary>
+/// The Activity dock's persisted state: whether the dock shows its rows and its expanded
+/// height. Both fields have session-safe defaults, so a missing or invalid field loads open
+/// at 200 rather than collapsing the dock.
+/// </summary>
+internal sealed record ActivityDockState(bool IsOpen, double Height)
+{
+    /// <summary>The dock's default expanded height.</summary>
+    public const double DefaultHeight = 200;
+
+    /// <summary>Open at the default height: what an absent dock section reads as.</summary>
+    public static ActivityDockState Default { get; } = new(IsOpen: true, Height: DefaultHeight);
+}
+
+/// <summary>
+/// Clamps a saved dock height into [120, 45% of the window height]. The lower bound keeps the
+/// header and one row visible; the share keeps the dock from eating the work area.
+/// </summary>
+internal static class ActivityDockRules
+{
+    /// <summary>The smallest expanded height that still shows the header and one row.</summary>
+    public const double MinimumHeight = 120;
+
+    /// <summary>The largest share of the window height the dock may take.</summary>
+    public const double MaximumShare = 0.45;
+
+    /// <summary>Clamps the saved height; a non-finite height reads as the default.</summary>
+    public static double ClampHeight(double height, double windowHeight)
+    {
+        if (!double.IsFinite(height))
+            return ActivityDockState.DefaultHeight;
+        double ceiling = double.IsFinite(windowHeight)
+            ? Math.Max(MinimumHeight, windowHeight * MaximumShare)
+            : MinimumHeight;
+        return Math.Clamp(height, MinimumHeight, ceiling);
+    }
+}
 
 internal static class WindowPlacementRules
 {
@@ -68,7 +110,7 @@ internal sealed class WindowPlacementStore
             if (!File.Exists(_path))
                 return null;
             PlacementFile? file = JsonSerializer.Deserialize<PlacementFile>(File.ReadAllText(_path), FileFormat);
-            return file is null ? null : new SavedWindowState(file.ToPlacement(), file.ToTheme());
+            return file is null ? null : new SavedWindowState(file.ToPlacement(), file.ToTheme()) { Activity = file.ToActivity() };
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -99,7 +141,9 @@ internal sealed class WindowPlacementStore
         double? Width,
         double? Height,
         bool? Maximized,
-        string? ThemeMode)
+        string? ThemeMode,
+        bool? ActivityOpen,
+        double? ActivityHeight)
     {
         public static PlacementFile From(SavedWindowState state) =>
             state.Placement is { } placement
@@ -109,8 +153,10 @@ internal sealed class WindowPlacementStore
                     placement.Width,
                     placement.Height,
                     placement.Maximized,
-                    ThemeText(state.ThemeMode))
-                : new(null, null, null, null, null, ThemeText(state.ThemeMode));
+                    ThemeText(state.ThemeMode),
+                    state.Activity.IsOpen,
+                    state.Activity.Height)
+                : new(null, null, null, null, null, ThemeText(state.ThemeMode), state.Activity.IsOpen, state.Activity.Height);
 
         public WindowPlacement? ToPlacement()
         {
@@ -130,6 +176,17 @@ internal sealed class WindowPlacementStore
 
             return new WindowPlacement(left, top, width, height, maximized);
         }
+
+        /// <summary>
+        /// Reads the dock's persisted state field by field: an absent flag stays open, and a
+        /// missing or non-positive height reads as the default. The view clamps the height
+        /// against its window after this load.
+        /// </summary>
+        public ActivityDockState ToActivity() => new(
+            IsOpen: ActivityOpen ?? true,
+            Height: ActivityHeight is { } height && double.IsFinite(height) && height > 0
+                ? height
+                : ActivityDockState.DefaultHeight);
 
         public AppTheme ToTheme() =>
             string.Equals(ThemeMode, "light", StringComparison.OrdinalIgnoreCase) ? AppTheme.Light : AppTheme.Dark;

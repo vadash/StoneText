@@ -277,6 +277,14 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         SyncShellStatus();
     }
 
+    // The conversion phase, milestone quarter, and fallback count already noted to the dock,
+    // so a progress report appends a row only when one of them moved.
+    private ConversionPhase _activityPhase = ConversionPhase.Idle;
+
+    private int _activityMilestone = -1;
+
+    private int _activityFallbacks;
+
     private void SyncConversionStatus()
     {
         BookSnapshot book = _workflow.ReadSnapshot();
@@ -301,5 +309,123 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditReview)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionLockedText)));
         SyncShellStatus();
+        ConversionStatus captured = status;
+        _marshal(() => NoteConversionActivity(captured));
     }
+
+    /// <summary>
+    /// Notes one conversion row per moved fact: a run start, a phase entry, a synthesis or
+    /// export milestone quarter, a fallback substitution, and the terminal settlement. A failed
+    /// run's reason and one error row already ride ConversionFailureText through NoteFailure, so
+    /// the settlement here closes the run with counts only and never repeats the reason.
+    /// </summary>
+    private void NoteConversionActivity(ConversionStatus status)
+    {
+        if (status.Phase != _activityPhase)
+            NoteConversionPhase(status);
+        else if (status.Phase == ConversionPhase.Synthesizing)
+            NoteSynthesisMilestone(status);
+        else if (status.Phase == ConversionPhase.Exporting)
+            NoteExportMilestone(status);
+        if (status.FallbackChunks > _activityFallbacks)
+        {
+            _activityFallbacks = status.FallbackChunks;
+            Activity.Note(
+                StoneText.App.Activity.ActivityKind.Note,
+                StoneText.App.Activity.ActivityScope.Conversion,
+                $"Fallback voices covered {status.FallbackChunks} {(status.FallbackChunks == 1 ? "chunk" : "chunks")}.");
+        }
+    }
+
+    private void NoteConversionPhase(ConversionStatus status)
+    {
+        _activityPhase = status.Phase;
+        _activityMilestone = -1;
+        switch (status.Phase)
+        {
+            case ConversionPhase.Synthesizing:
+                if (Activity.CurrentRun?.Scope != StoneText.App.Activity.ActivityScope.Conversion)
+                    Activity.BeginRun(StoneText.App.Activity.ActivityScope.Conversion, "Conversion");
+                Activity.Note(
+                    StoneText.App.Activity.ActivityKind.Note,
+                    StoneText.App.Activity.ActivityScope.Conversion,
+                    "Conversion started.");
+                break;
+            case ConversionPhase.Exporting:
+                Activity.Note(
+                    StoneText.App.Activity.ActivityKind.Note,
+                    StoneText.App.Activity.ActivityScope.Conversion,
+                    $"Exporting chapter parts: {status.CompletedParts} of {status.TotalParts} committed.");
+                break;
+            case ConversionPhase.Finalizing:
+                Activity.Note(
+                    StoneText.App.Activity.ActivityKind.Note,
+                    StoneText.App.Activity.ActivityScope.Conversion,
+                    "Finalizing the book: writing both metadata copies.");
+                break;
+            case ConversionPhase.Finalized:
+                Activity.Note(
+                    StoneText.App.Activity.ActivityKind.Note,
+                    StoneText.App.Activity.ActivityScope.Conversion,
+                    $"Book finalized: {status.CompletedParts} of {status.TotalParts} chapter parts committed.");
+                break;
+            case ConversionPhase.Cleaning:
+                Activity.Note(
+                    StoneText.App.Activity.ActivityKind.Note,
+                    StoneText.App.Activity.ActivityScope.Conversion,
+                    "Cleaning up the working data.");
+                break;
+            case ConversionPhase.CleanupPending:
+                Activity.Note(
+                    StoneText.App.Activity.ActivityKind.Note,
+                    StoneText.App.Activity.ActivityScope.Conversion,
+                    "The working data could not be removed; the unfinished conversion stays offered.");
+                break;
+            case ConversionPhase.Completed:
+                Activity.EndRun(
+                    StoneText.App.Activity.ActivityKind.Note,
+                    $"Book complete: {status.CompletedParts} of {status.TotalParts} chapter parts saved.");
+                break;
+            case ConversionPhase.Failed:
+                Activity.EndRun(
+                    StoneText.App.Activity.ActivityKind.Note,
+                    $"The conversion ended after {status.CompletedChunks} of {status.TotalChunks} chunks.");
+                break;
+            case ConversionPhase.Cancelled:
+                Activity.EndRun(
+                    StoneText.App.Activity.ActivityKind.Note,
+                    $"Conversion cancelled after {status.CompletedChunks} of {status.TotalChunks} chunks.");
+                break;
+            default:
+                break;
+        }
+    }
+
+    private void NoteSynthesisMilestone(ConversionStatus status)
+    {
+        int milestone = MilestoneQuarter(status.CompletedChunks, status.TotalChunks);
+        // Only announcement-worthy quarters note, and each quarter notes once per run: the phase
+        // switch to Exporting resets the counter for the part milestones below.
+        if (milestone is not (1 or 2 or 3) || milestone <= _activityMilestone)
+            return;
+        _activityMilestone = milestone;
+        Activity.Note(
+            StoneText.App.Activity.ActivityKind.Note,
+            StoneText.App.Activity.ActivityScope.Conversion,
+            $"Synthesis reached {status.CompletedChunks} of {status.TotalChunks} chunks.");
+    }
+
+    private void NoteExportMilestone(ConversionStatus status)
+    {
+        int milestone = MilestoneQuarter(status.CompletedParts, status.TotalParts);
+        if (milestone is not (1 or 2 or 3) || milestone <= _activityMilestone)
+            return;
+        _activityMilestone = milestone;
+        Activity.Note(
+            StoneText.App.Activity.ActivityKind.Note,
+            StoneText.App.Activity.ActivityScope.Conversion,
+            $"Exported {status.CompletedParts} of {status.TotalParts} chapter parts.");
+    }
+    private static int MilestoneQuarter(int completed, int total) =>
+        total <= 0 ? 0 : completed * 4 / total;
 }
