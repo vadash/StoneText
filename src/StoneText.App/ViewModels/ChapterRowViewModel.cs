@@ -4,10 +4,11 @@ using StoneText.App.Workflow;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// One edge-view row. It holds the value the snapshot published for its chapter, which names one
-/// chapter of one import, and never a live chapter. It reads inclusion from the live snapshot, so
-/// a toggle settles through the workflow's book gate and the row reads as excluded once the book
-/// drops its chapter, which is what a row that outlived a cleared or replaced book shows.
+/// One chapter row: every chapter of the live import gets one, in spine order. It holds the value
+/// the snapshot published for its chapter, which names one chapter of one import, and never a live
+/// chapter. It reads inclusion from the live snapshot, so a toggle settles through the workflow's
+/// book gate and the row reads as excluded once the book drops its chapter, which is what a row
+/// that outlived a cleared or replaced book shows.
 /// </summary>
 internal sealed class ChapterRowViewModel(ChapterInclusion chapter, BookWorkflow workflow) : INotifyPropertyChanged
 {
@@ -25,9 +26,16 @@ internal sealed class ChapterRowViewModel(ChapterInclusion chapter, BookWorkflow
             if (Included == value)
                 return;
             workflow.SetChapterIncluded(chapter, value);
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Included)));
+            RepublishIncluded();
         }
     }
+
+    /// <summary>
+    /// Republishes <see cref="Included"/> for a row a bulk write moved: the getter already reads
+    /// the live snapshot, so the raise is all this row needs to show its chapter's new value.
+    /// </summary>
+    internal void RepublishIncluded() =>
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Included)));
 
     public event PropertyChangedEventHandler? PropertyChanged;
 }

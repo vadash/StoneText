@@ -154,30 +154,16 @@ public sealed partial class BookWorkflowImportTests
     }
 
     [Fact]
-    public async Task Edge_view_beyond_ten_rows_shows_first_and_last_five()
+    public async Task Import_publishes_every_chapter_as_one_row_in_spine_order()
     {
-        (BookWorkflow workflow, MainWindowViewModel model, ImportResult _) = await ImportAsync(12, "edge-twelve");
-
-        Assert.Equal(10, model.Rows.Count);
+        (_, MainWindowViewModel twelveRows, _) = await ImportAsync(12, "rows-twelve");
+        Assert.Equal(12, twelveRows.Rows.Count);
         Assert.Equal(
-            [1, 2, 3, 4, 5, 8, 9, 10, 11, 12],
-            model.Rows.Select(row => row.SpinePosition).ToArray());
-        Assert.Equal(12, workflow.ReadSnapshot().Import!.Chapters.Count);
-    }
+            [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12],
+            twelveRows.Rows.Select(row => row.SpinePosition).ToArray());
 
-    [Fact]
-    public async Task Edge_view_up_to_ten_rows_shows_every_row_once()
-    {
-        (_, MainWindowViewModel tenRows, _) = await ImportAsync(10, "edge-ten");
-        Assert.Equal(10, tenRows.Rows.Count);
-        Assert.Equal(10, tenRows.Rows.Select(row => row.SpinePosition).Distinct().Count());
-
-        (_, MainWindowViewModel oneRow, _) = await ImportAsync(1, "edge-one");
+        (_, MainWindowViewModel oneRow, _) = await ImportAsync(1, "rows-one");
         Assert.Single(oneRow.Rows);
-
-        (_, MainWindowViewModel elevenRows, _) = await ImportAsync(11, "edge-eleven");
-        Assert.Equal(10, elevenRows.Rows.Count);
-        Assert.Equal([1, 2, 3, 4, 5, 7, 8, 9, 10, 11], elevenRows.Rows.Select(row => row.SpinePosition).ToArray());
     }
 
     [Fact]

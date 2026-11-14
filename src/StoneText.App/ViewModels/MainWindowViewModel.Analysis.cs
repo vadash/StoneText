@@ -621,18 +621,21 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     }
 
     /// <summary>
-    /// Fills the Book rows from one snapshot. Inclusion is the Book status line's fact, so each
-    /// row republishes the line as soon as a toggle settles through the workflow.
+    /// Fills the Book rows from one snapshot: every chapter of the live import, in spine order,
+    /// because the virtualized list scrolls the whole book instead of truncating it. Inclusion is
+    /// the count line's fact, so each row republishes the line as soon as a single toggle settles
+    /// through the workflow; a bulk write drives its rows itself, so this handler does not publish
+    /// once per row of a five-hundred-chapter book.
     /// </summary>
     private void RebuildChapterRows(BookSnapshot book)
     {
         Rows.Clear();
-        foreach (ChapterInclusion chapter in ChapterEdgeRows.Select(book.Chapters))
+        foreach (ChapterInclusion chapter in book.Chapters)
         {
             var row = new ChapterRowViewModel(chapter, _workflow);
             row.PropertyChanged += (_, change) =>
             {
-                if (change.PropertyName == nameof(ChapterRowViewModel.Included))
+                if (change.PropertyName == nameof(ChapterRowViewModel.Included) && !_bulkInclusionWrite)
                     SyncShellStatus();
             };
             Rows.Add(row);

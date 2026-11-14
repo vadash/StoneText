@@ -178,12 +178,14 @@ public sealed class ShellScreenTests
 
         Assert.Equal(AppScreen.Book, model.ActiveScreen);
         Assert.Equal("2 of 2 chapters included", model.BookScreenStatus);
+        Assert.Equal("2 of 2 chapters included", model.ChapterCountText);
         Assert.Equal("No characters", model.ReviewScreenStatus);
         Assert.False(model.HasBookFailure);
 
         model.Rows[0].Included = false;
 
         Assert.Equal("1 of 2 chapters included", model.BookScreenStatus);
+        Assert.Equal("1 of 2 chapters included", model.ChapterCountText);
     }
 
     [Fact]

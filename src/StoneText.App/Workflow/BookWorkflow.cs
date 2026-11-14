@@ -198,13 +198,14 @@ public sealed partial class BookWorkflow
     internal BookSnapshot ReadSnapshot() => _state.Read();
 
     /// <summary>
-    /// Sets one chapter's inclusion and returns the snapshot it published with the change.
-    /// Inclusion is a book mutation because a conversion plans its chunks from the included set, so
-    /// the checkpoint's freeze covers it. Two refusals take nothing and still return a snapshot: a
-    /// frozen book, and a value that names no chapter of the live import, which is the case for a
-    /// value from a book the state no longer holds. Neither throws: the row that wrote re-reads the
-    /// live snapshot after the write and has no catch, so it shows the book's value, which is the
-    /// truth either way.
+    /// Sets one chapter's inclusion and returns the snapshot it published with the change. Its
+    /// bulk partner <see cref="SetChaptersIncluded"/> sets every chapter, and both take the same
+    /// gate: inclusion is a book mutation because a conversion plans its chunks from the included
+    /// set, so the checkpoint's freeze covers each call. Two refusals take nothing and still return
+    /// a snapshot: a frozen book, and a value that names no chapter of the live import, which is the
+    /// case for a value from a book the state no longer holds. Neither throws: the row that wrote
+    /// re-reads the live snapshot after the write and has no catch, so it shows the book's value,
+    /// which is the truth either way.
     /// </summary>
     internal BookSnapshot SetChapterIncluded(ChapterInclusion chapter, bool included) =>
         _state.UpdateIfUnlocked(facts =>
@@ -214,6 +215,20 @@ public sealed partial class BookWorkflow
             Chapter? live = import.Chapters.FirstOrDefault(candidate =>
                 chapter.Names(import.ConversionId, candidate.SpinePosition));
             live?.SetIncluded(included);
+        });
+
+    /// <summary>
+    /// Sets every chapter of the live import in one write through the same gate as
+    /// <see cref="SetChapterIncluded"/>: a bulk action is one book mutation, so a reader never sees
+    /// half the book moved, and the freeze refuses it exactly as it refuses one chapter.
+    /// </summary>
+    internal BookSnapshot SetChaptersIncluded(bool included) =>
+        _state.UpdateIfUnlocked(facts =>
+        {
+            if (facts.Import is not { } import)
+                return;
+            foreach (Chapter chapter in import.Chapters)
+                chapter.SetIncluded(included);
         });
 
     /// <summary>Starts the single-flight analysis run owned by the book state.</summary>

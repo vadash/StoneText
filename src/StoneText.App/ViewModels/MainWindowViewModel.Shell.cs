@@ -43,17 +43,36 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
 
     public bool IsVoiceActive => ActiveScreen == AppScreen.Voice;
 
-    /// <summary>The Book line under its rail name: the chapters included, or that no book is open.</summary>
+    /// <summary>
+    /// The Book screen's count line: the chapters included out of the live book's total, or its
+    /// empty state when the book holds none. It is the same fact the rail status names, from the
+    /// same reading.
+    /// </summary>
+    public string ChapterCountText => CountTextFor(_workflow.ReadSnapshot());
+
+    /// <summary>
+    /// The Book line under its rail name: the count line, or that no book is open.
+    /// </summary>
     public string BookScreenStatus
     {
         get
         {
-            IReadOnlyList<ChapterInclusion> chapters = _workflow.ReadSnapshot().Chapters;
-            if (chapters.Count == 0)
-                return "No book imported";
-            int included = chapters.Count(chapter => chapter.Included);
-            return $"{included} of {chapters.Count} chapters included";
+            BookSnapshot book = _workflow.ReadSnapshot();
+            return book.Chapters.Count == 0 ? "No book imported" : CountTextFor(book);
         }
+    }
+
+    /// <summary>
+    /// The one wording of the chapter count: included out of total from one snapshot, and the
+    /// empty state when the book holds no chapter. The count line and the rail status both read
+    /// this, so the two surfaces can never disagree about the fact.
+    /// </summary>
+    private static string CountTextFor(BookSnapshot book)
+    {
+        IReadOnlyList<ChapterInclusion> chapters = book.Chapters;
+        if (chapters.Count == 0)
+            return "No chapters";
+        return $"{chapters.Count(chapter => chapter.Included)} of {chapters.Count} chapters included";
     }
 
     /// <summary>The Review line under its rail name: the review rows the analysis published.</summary>
@@ -187,6 +206,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private void SyncShellStatus()
     {
         Raise(nameof(BookScreenStatus));
+        Raise(nameof(ChapterCountText));
         Raise(nameof(ReviewScreenStatus));
         Raise(nameof(CarryOverScreenStatus));
         Raise(nameof(CastingScreenStatus));

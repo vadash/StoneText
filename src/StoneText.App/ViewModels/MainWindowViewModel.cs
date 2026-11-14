@@ -11,9 +11,9 @@ using StoneText.App.Workflow;
 namespace StoneText.App.ViewModels;
 
 /// <summary>
-/// UI view model for the import control, chapter edge view, the analysis review with its
-/// explicit rename/merge commands over selected rows, the casting screen, and the conversion
-/// start/cancel with its stage, progress, failure, and unfinished-conversion lock.
+/// UI view model for the import control with its chapter list and bulk inclusion, the analysis
+/// review with its explicit rename/merge commands over selected rows, the casting screen, and the
+/// conversion start/cancel with its stage, progress, failure, and unfinished-conversion lock.
 /// Import, analysis, and conversion work runs off the dispatcher; rows and failure messages are
 /// marshalled back to the caller's context.
 /// </summary>
@@ -29,6 +29,12 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     private readonly Func<DateTimeOffset> _clock;
     private bool _importing;
     private BookState.RunScope? _analysisRun;
+
+    /// <summary>
+    /// Set while a bulk inclusion write drives its own rows, so the per-row hook publishes nothing
+    /// and the action reports once when it finishes.
+    /// </summary>
+    private bool _bulkInclusionWrite;
 
     /// <summary>
     /// <paramref name="isDarkTheme"/> seeds the rail toggle and <paramref name="applyTheme"/>
@@ -146,6 +152,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             () => _ = CarryOverAsync(), () => CanCarryOver(_workflow.ReadSnapshot(), _readingCarryOver));
         ReplaceCommand = new RelayCommand(() => _ = ReplaceAsync(), () => IsReplaceStaged && CanImport);
         DismissReplaceCommand = new RelayCommand(DismissReplace, () => IsReplaceStaged);
+        IncludeAllCommand = new RelayCommand(() => SetEveryChapterIncluded(true), () => CanSetEveryChapter);
+        IncludeNoneCommand = new RelayCommand(() => SetEveryChapterIncluded(false), () => CanSetEveryChapter);
         AnalyzeCommand = new RelayCommand(() => _ = AnalyzeAsync(), () => CanAnalyze);
         CancelAnalysisCommand = new RelayCommand(() => _workflow.CancelAnalysis(), () => IsAnalyzing);
         RenameCommand = new RelayCommand(RenameSelected, parameter => CanEditReview && SelectedRows(parameter).Count() == 1);
@@ -257,6 +265,33 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         book.Cast.RoleStates.Any(state => state.Assignment is not null);
 
     /// <summary>
+    /// The bulk pair's one gate: the same freeze the chapter checkbox obeys, and a live import
+    /// whose chapters the write can move.
+    /// </summary>
+    private bool CanSetEveryChapter => CanEditInclusion && _workflow.ReadSnapshot().HasImport;
+
+    /// <summary>
+    /// Moves every chapter of the live import through one gated write, then republishes each row
+    /// and the count once. The per-row hook is muted for the whole action, so a five-hundred
+    /// chapter book publishes one status line instead of five hundred.
+    /// </summary>
+    private void SetEveryChapterIncluded(bool included)
+    {
+        _bulkInclusionWrite = true;
+        try
+        {
+            _workflow.SetChaptersIncluded(included);
+            foreach (ChapterRowViewModel row in Rows)
+                row.RepublishIncluded();
+        }
+        finally
+        {
+            _bulkInclusionWrite = false;
+        }
+        SyncShellStatus();
+    }
+
+    /// <summary>
     /// Whether an import request must stage the Replace bar instead of importing now: the live
     /// book already carries analysis or a cast, which a fresh import would clear.
     /// </summary>
@@ -291,6 +326,12 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     }
 
     public ObservableCollection<ChapterRowViewModel> Rows { get; } = [];
+
+    /// <summary>Marks every chapter of the live import included in one write.</summary>
+    public ICommand IncludeAllCommand { get; }
+
+    /// <summary>Marks every chapter of the live import excluded in one write.</summary>
+    public ICommand IncludeNoneCommand { get; }
 
     public ObservableCollection<CharacterReviewRowViewModel> ReviewRows { get; } = [];
 
