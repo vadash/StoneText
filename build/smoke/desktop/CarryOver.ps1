@@ -164,7 +164,7 @@ function Read-StepLabel {
     $labels = @()
     foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) {
         $name = [string]$element.Current.Name
-        if ($name -match '^Step \d of 5$') { $labels += $name }
+        if ($name -match '^(Step \d of 4|Optional)$') { $labels += $name }
     }
     if ($labels.Count -eq 0) { return '' }
     return [string]$labels[0]

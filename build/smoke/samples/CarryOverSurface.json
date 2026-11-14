@@ -48,7 +48,7 @@
           ]
         },
         {
-          "stepLabel": "Step 3 of 5",
+          "stepLabel": "Optional",
           "markers": [
             "CarryOverHeader"
           ],
@@ -58,11 +58,11 @@
           "step": "analysis-switch"
         },
         {
-          "book": "Step 1 of 5",
-          "conversion": "Step 5 of 5",
-          "carryOver": "Step 3 of 5",
-          "casting": "Step 4 of 5",
-          "review": "Step 2 of 5",
+          "book": "Step 1 of 4",
+          "conversion": "Step 4 of 4",
+          "carryOver": "Optional",
+          "casting": "Step 3 of 4",
+          "review": "Step 2 of 4",
           "step": "step-labels"
         },
         {

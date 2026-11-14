@@ -122,6 +122,14 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         ShowConversionCommand = new RelayCommand(() => ShowScreen(AppScreen.Conversion));
         ShowSettingsCommand = new RelayCommand(() => ShowScreen(AppScreen.Settings));
         ShowVoiceCommand = new RelayCommand(() => ShowScreen(AppScreen.Voice));
+        RailEntries =
+        [
+            new RailEntryViewModel(AppScreen.Book, "Book", MarkerFor(AppScreen.Book), "RailBook", ShowBookCommand),
+            new RailEntryViewModel(AppScreen.Review, "Review", MarkerFor(AppScreen.Review), "RailReview", ShowReviewCommand),
+            new RailEntryViewModel(AppScreen.CarryOver, "Carry-over", MarkerFor(AppScreen.CarryOver), "RailCarryOver", ShowCarryOverCommand),
+            new RailEntryViewModel(AppScreen.Casting, "Casting", MarkerFor(AppScreen.Casting), "RailCasting", ShowCastingCommand),
+            new RailEntryViewModel(AppScreen.Conversion, "Conversion", MarkerFor(AppScreen.Conversion), "RailConversion", ShowConversionCommand),
+        ];
         ImportCommand = new RelayCommand(
             () => _ = ImportAsync(), () => !_importing && CanImport);
         CarryOverCommand = new RelayCommand(

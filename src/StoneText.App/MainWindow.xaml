@@ -79,9 +79,11 @@
             <ColumnDefinition Width="240" />
             <ColumnDefinition Width="*" />
         </Grid.ColumnDefinitions>
-            <!-- The rail: one entry per step, each with its own status line. Under the Book
-                 lock Book, Review, and Casting carry a Locked mark and the reason is
-                 stated once below the entries, never repeated on every entry. -->
+            <!-- The rail: four numbered screens with their optional Carry-over, each with its
+                 own state phrase. Under the Book lock Book, Review, and Casting carry a Locked
+                 mark and the reason is stated once below the entries, never repeated on every
+                 entry. The entries and their text come from the view model, so the rail copies
+                 no title, marker, or phrase. -->
             <Border Grid.Column="0" Background="{DynamicResource ThemeRailBrush}"
                     BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,0,1,0" Padding="6">
                 <Grid>
@@ -92,119 +94,44 @@
                     <StackPanel Grid.Row="0">
                         <TextBlock Text="StoneText" FontSize="16" FontWeight="SemiBold" Margin="2,4,2,0" />
                         <TextBlock Text="Book to audiobook" Style="{StaticResource MetaText}" Margin="2,0,2,12" />
-                        <Button Style="{StaticResource RailButton}" Command="{Binding ShowBookCommand}"
-                                Tag="{Binding IsBookActive}"
-                                AutomationProperties.AutomationId="RailBook">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="20" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="1" Style="{StaticResource MetaText}" />
-                                <TextBlock Grid.Row="0" Grid.Column="1" Text="Book" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Grid.Row="0" Grid.Column="2" Text="Locked" FontStyle="Italic"
-                                           Style="{StaticResource MetaText}" Margin="6,0,0,0"
-                                           Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
-                                           AutomationProperties.AutomationId="RailBookLock" />
-                                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding BookScreenStatus}"
-                                           Style="{StaticResource MetaText}" Margin="0,2,0,0"
-                                           AutomationProperties.AutomationId="RailBookStatus" />
-                            </Grid>
-                        </Button>
-                        <Button Style="{StaticResource RailButton}" Command="{Binding ShowReviewCommand}"
-                                Tag="{Binding IsReviewActive}"
-                                AutomationProperties.AutomationId="RailReview">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="20" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="2" Style="{StaticResource MetaText}" />
-                                <TextBlock Grid.Row="0" Grid.Column="1" Text="Review" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Grid.Row="0" Grid.Column="2" Text="Locked" FontStyle="Italic"
-                                           Style="{StaticResource MetaText}" Margin="6,0,0,0"
-                                           Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
-                                           AutomationProperties.AutomationId="RailReviewLock" />
-                                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding ReviewScreenStatus}"
-                                           Style="{StaticResource MetaText}" Margin="0,2,0,0"
-                                           AutomationProperties.AutomationId="RailReviewStatus" />
-                            </Grid>
-                        </Button>
-                        <Button Style="{StaticResource RailButton}" Command="{Binding ShowCarryOverCommand}"
-                                Tag="{Binding IsCarryOverActive}"
-                                AutomationProperties.AutomationId="RailCarryOver">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="20" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="3" Style="{StaticResource MetaText}" />
-                                <TextBlock Grid.Row="0" Grid.Column="1" Text="Carry-over" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding CarryOverScreenStatus}"
-                                           Style="{StaticResource MetaText}" Margin="0,2,0,0"
-                                           AutomationProperties.AutomationId="RailCarryOverStatus" />
-                            </Grid>
-                        </Button>
-                        <Button Style="{StaticResource RailButton}" Command="{Binding ShowCastingCommand}"
-                                Tag="{Binding IsCastingActive}"
-                                AutomationProperties.AutomationId="RailCasting">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="20" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="4" Style="{StaticResource MetaText}" />
-                                <TextBlock Grid.Row="0" Grid.Column="1" Text="Casting" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Grid.Row="0" Grid.Column="2" Text="Locked" FontStyle="Italic"
-                                           Style="{StaticResource MetaText}" Margin="6,0,0,0"
-                                           Visibility="{Binding HasBookLock, Converter={StaticResource BoolToVisibility}}"
-                                           AutomationProperties.AutomationId="RailCastingLock" />
-                                <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Text="{Binding CastingScreenStatus}"
-                                           Style="{StaticResource MetaText}" Margin="0,2,0,0"
-                                           AutomationProperties.AutomationId="RailCastingStatus" />
-                            </Grid>
-                        </Button>
-                        <Button Style="{StaticResource RailButton}" Command="{Binding ShowConversionCommand}"
-                                Tag="{Binding IsConversionActive}"
-                                AutomationProperties.AutomationId="RailConversion">
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="20" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-                                <Grid.RowDefinitions>
-                                    <RowDefinition Height="Auto" />
-                                    <RowDefinition Height="Auto" />
-                                </Grid.RowDefinitions>
-                                <TextBlock Grid.Row="0" Grid.Column="0" Text="5" Style="{StaticResource MetaText}" />
-                                <TextBlock Grid.Row="0" Grid.Column="1" Text="Conversion" FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
-                                <TextBlock Grid.Row="1" Grid.Column="1" Text="{Binding ConversionScreenStatus}"
-                                           Style="{StaticResource MetaText}" Margin="0,2,0,0"
-                                           AutomationProperties.AutomationId="RailConversionStatus" />
-                            </Grid>
-                        </Button>
-                        <!-- Settings sits apart from the five numbered steps: it changes the
-                             configuration the next launch reads, not the book, so it carries no
-                             step number and the separator marks that difference. -->
+                        <ItemsControl ItemsSource="{Binding RailEntries}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource RailButton}"
+                                            Command="{Binding ShowCommand}"
+                                            Tag="{Binding IsActive}"
+                                            AutomationProperties.AutomationId="{Binding AutomationId}">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="44" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Grid.RowDefinitions>
+                                                <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
+                                            </Grid.RowDefinitions>
+                                            <TextBlock Grid.Row="0" Grid.Column="0" Text="{Binding Marker}"
+                                                       Style="{StaticResource MetaText}" TextWrapping="NoWrap" />
+                                            <TextBlock Grid.Row="0" Grid.Column="1" Text="{Binding Title}"
+                                                       FontSize="13" FontWeight="SemiBold" TextWrapping="Wrap" />
+                                            <TextBlock Grid.Row="0" Grid.Column="2" Text="Locked" FontStyle="Italic"
+                                                       Style="{StaticResource MetaText}" Margin="6,0,0,0"
+                                                       Visibility="{Binding IsLockVisible, Converter={StaticResource BoolToVisibility}}"
+                                                       AutomationProperties.AutomationId="{Binding LockAutomationId}" />
+                                            <TextBlock Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2"
+                                                       Text="{Binding StatePhrase}"
+                                                       Style="{StaticResource MetaText}" Margin="0,2,0,0"
+                                                       AutomationProperties.AutomationId="{Binding StatusAutomationId}" />
+                                        </Grid>
+                                    </Button>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <!-- Settings sits apart from the four numbered screens and their optional
+                             Carry-over: it changes the configuration the next launch reads, not
+                             the book, so it carries no step number and the separator marks that
+                             difference. -->
                         <Border Height="1" Margin="2,10,2,6"
                                 Background="{DynamicResource ThemeDividerBrush}" />
                         <Button Style="{StaticResource RailButton}" Command="{Binding ShowSettingsCommand}"
@@ -212,7 +139,7 @@
                                 AutomationProperties.AutomationId="Settings">
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="44" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="1" Text="Settings" FontSize="13"
@@ -224,7 +151,7 @@
                                 AutomationProperties.AutomationId="RailVoice">
                             <Grid>
                                 <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="20" />
+                                    <ColumnDefinition Width="44" />
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="1" Text="Voice" FontSize="13"
@@ -270,7 +197,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="Step 1 of 5" Style="{StaticResource StepLabel}" />
+                                <TextBlock Text="{Binding BookStepText}" Style="{StaticResource StepLabel}" />
                                 <TextBlock Text="Book" Style="{StaticResource PageTitle}" />
                                 <TextBlock Text="Import an EPUB and choose which chapters to narrate."
                                            Style="{StaticResource PagePurpose}" />
@@ -416,7 +343,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="Step 2 of 5" Style="{StaticResource StepLabel}" />
+                                <TextBlock Text="{Binding ReviewStepText}" Style="{StaticResource StepLabel}" />
                                 <TextBlock Text="Review" Style="{StaticResource PageTitle}" />
                                 <TextBlock Text="Check the characters the analysis found. Rename or merge them before casting."
                                            Style="{StaticResource PagePurpose}" />
@@ -527,7 +454,7 @@
                         <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
                     </ScrollViewer.Resources>
                     <StackPanel>
-                        <TextBlock Text="Step 3 of 5" Style="{StaticResource StepLabel}" />
+                        <TextBlock Text="{Binding CarryOverStepText}" Style="{StaticResource StepLabel}" />
                         <TextBlock Text="Carry-over" Style="{StaticResource PageTitle}"
                                    AutomationProperties.AutomationId="CarryOverHeader" />
                         <TextBlock Text="Keep the character voices of a finished book, matched by name."
@@ -644,7 +571,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="Step 4 of 5" Style="{StaticResource StepLabel}" />
+                                <TextBlock Text="{Binding CastingStepText}" Style="{StaticResource StepLabel}" />
                                 <TextBlock Text="Casting" Style="{StaticResource PageTitle}"
                                            AutomationProperties.AutomationId="CastingHeader" />
                                 <TextBlock Text="Give every character a voice."
@@ -881,7 +808,7 @@
                                 <ColumnDefinition Width="Auto" />
                             </Grid.ColumnDefinitions>
                             <StackPanel Grid.Column="0">
-                                <TextBlock Text="Step 5 of 5" Style="{StaticResource StepLabel}" />
+                                <TextBlock Text="{Binding ConversionStepText}" Style="{StaticResource StepLabel}" />
                                 <TextBlock Text="Conversion" Style="{StaticResource PageTitle}" />
                                 <TextBlock Text="Synthesize the cast and export the audiobook."
                                            Style="{StaticResource PagePurpose}" />

@@ -4,7 +4,10 @@ using StoneText.App.Workflow;
 
 namespace StoneText.App.ViewModels;
 
-/// <summary>Which screen the one window shows: the five numbered steps, Settings, and Voice.</summary>
+/// <summary>
+/// Which screen the one window shows: the four numbered screens (Book, Review, Casting,
+/// Conversion), the optional Carry-over, Settings, and Voice.
+/// </summary>
 internal enum AppScreen
 {
     Book,
@@ -60,15 +63,18 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// <summary>The Casting line under its rail name: the workflow's readiness gate as a word.</summary>
     public string CastingScreenStatus => Casting.IsReady ? "Ready" : "Not ready";
 
-    /// <summary>The Conversion line under its rail name: one short word for the live phase.</summary>
+    /// <summary>
+    /// The Conversion entry's completion state, not the live stage: the Activity dock owns the
+    /// stage name, so every running phase reads In progress here.
+    /// </summary>
     public string ConversionScreenStatus => _workflow.ReadSnapshot().Conversion.Phase switch
     {
         ConversionPhase.Idle => "Not started",
-        ConversionPhase.Synthesizing => "Synthesizing",
-        ConversionPhase.Exporting => "Exporting",
-        ConversionPhase.Finalizing => "Finalizing",
+        ConversionPhase.Synthesizing => "In progress",
+        ConversionPhase.Exporting => "In progress",
+        ConversionPhase.Finalizing => "In progress",
         ConversionPhase.Finalized => "Finalized",
-        ConversionPhase.Cleaning => "Cleaning",
+        ConversionPhase.Cleaning => "In progress",
         ConversionPhase.CleanupPending => "Cleanup pending",
         ConversionPhase.Completed => "Complete",
         ConversionPhase.Failed => "Failed",
@@ -181,6 +187,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Raise(nameof(HasBook));
         Raise(nameof(HasBookLock));
         Raise(nameof(BookLockReason));
+        SyncRail();
     }
 
     private void RaiseActiveScreen()

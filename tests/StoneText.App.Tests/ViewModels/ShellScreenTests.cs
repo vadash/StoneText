@@ -138,6 +138,35 @@ public sealed class ShellScreenTests
     }
 
     [Fact]
+    public void Rail_reads_four_numbered_screens_and_an_optional_carry_over()
+    {
+        var workflow = BookWorkflowFixture.Open(NewDataRoot(WorkPaths.NewCaseDirectory("shell-rail-map")));
+        var model = new MainWindowViewModel(workflow, TtsProviderRegistry.Empty, MarshalInline, TestSettings.For(workflow.DataRoot), new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
+
+        Assert.Equal(
+            ["Book", "Review", "Carry-over", "Casting", "Conversion"],
+            model.RailEntries.Select(entry => entry.Title));
+        Assert.Equal(
+            ["1", "2", "Optional", "3", "4"],
+            model.RailEntries.Select(entry => entry.Marker));
+        Assert.Equal(
+            ["Step 1 of 4", "Step 2 of 4", "Optional", "Step 3 of 4", "Step 4 of 4"],
+            [
+                model.BookStepText,
+                model.ReviewStepText,
+                model.CarryOverStepText,
+                model.CastingStepText,
+                model.ConversionStepText,
+            ]);
+
+        RailEntryViewModel carryOver = Assert.Single(
+            model.RailEntries,
+            entry => entry.Screen == AppScreen.CarryOver);
+        Assert.False(carryOver.ShowCommand.CanExecute(null));
+        Assert.All(model.RailEntries, entry => Assert.False(string.IsNullOrWhiteSpace(entry.StatePhrase)));
+    }
+
+    [Fact]
     public async Task An_imported_two_chapter_book_names_its_chapter_count_and_no_characters()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("shell-imported");
@@ -169,6 +198,11 @@ public sealed class ShellScreenTests
             Assert.True(gated.Model.IsConversionActive);
             Assert.False(gated.Model.IsCastingActive);
             Assert.False(string.IsNullOrWhiteSpace(gated.Model.ConversionStageText));
+            Assert.Equal("In progress", gated.Model.ConversionScreenStatus);
+            RailEntryViewModel conversionEntry = Assert.Single(
+                gated.Model.RailEntries,
+                entry => entry.Screen == AppScreen.Conversion);
+            Assert.Equal("In progress", conversionEntry.StatePhrase);
             ActivityGroupViewModel conversion = Assert.Single(gated.Model.Activity.Groups, group => group.Title == "Conversion");
             int conversionRows = conversion.Rows.Count;
             Assert.Contains("Conversion started.", conversion.Rows.Select(row => row.Message));

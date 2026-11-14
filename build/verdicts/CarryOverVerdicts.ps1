@@ -45,7 +45,7 @@ function Invoke-CarryOverSurfaceVerdict {
         @([string]$labels.book, [string]$labels.review, [string]$labels.carryOver,
             [string]$labels.casting, [string]$labels.conversion)
     } else { @() }
-    $expectedLabels = @('Step 1 of 5', 'Step 2 of 5', 'Step 3 of 5', 'Step 4 of 5', 'Step 5 of 5')
+    $expectedLabels = @('Step 1 of 4', 'Step 2 of 4', 'Optional', 'Step 3 of 4', 'Step 4 of 4')
     $states = if ($null -ne $rows) { @($rows.states | ForEach-Object { [string]$_ }) } else { @() }
     $expectedStates = @('kept', 'moved', 'yours', 'dropped')
 
