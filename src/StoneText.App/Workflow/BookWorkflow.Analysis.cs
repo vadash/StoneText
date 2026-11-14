@@ -233,6 +233,7 @@ public sealed partial class BookWorkflow
     /// </summary>
     public AnalysisResult Analyze(
         IProgress<WorkerProtocol.AnalysisProgress>? progress = null,
+        Action<int>? workerStarted = null,
         CancellationToken cancellationToken = default)
     {
         _state.RequireUnlocked("Analysis");
@@ -245,7 +246,7 @@ public sealed partial class BookWorkflow
             throw new AnalysisFailedException("Nothing to analyze: no chapter is included.", AnalysisFailureKind.WorkerReported);
 
         AnalysisJob job = WorkerAssets.CreateJob(import, included);
-        return CommitResult(import, _analyzeRun(job, cancellationToken, progress));
+        return CommitResult(import, _analyzeRun(job, cancellationToken, progress, workerStarted));
     }
 
     /// <summary>

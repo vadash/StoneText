@@ -251,7 +251,7 @@ public sealed class SnapshotCheckpointTests
             .AddChapter("Text/ch.xhtml", ReadyBook.ChapterOne)
             .Build(caseDirectory, "plain.epub");
         var workflow = BookWorkflowFixture.Open(
-            Path.Combine(caseDirectory, "data"), () => "ignored", (_, _, _) => null!, new TtsProviderRegistry(provider));
+            Path.Combine(caseDirectory, "data"), () => "ignored", (_, _, _, _) => null!, new TtsProviderRegistry(provider));
         workflow.Import(epub);
 
         await Assert.ThrowsAsync<InvalidOperationException>(

@@ -72,7 +72,7 @@ internal static class AnalysisFixtures
     /// </summary>
     public static AnalysisResult FixtureAnalyze(
         string cannedDirectory, AnalysisJob job, CancellationToken cancellation,
-        IProgress<WorkerProtocol.AnalysisProgress>? progress)
+        IProgress<WorkerProtocol.AnalysisProgress>? progress, Action<int>? processStarted = null)
     {
         (string python, string scripts) = WorkerRuntimeFixture.EnsureStaged();
         using var jobObject = JobObject.CreateKillOnClose();
@@ -89,6 +89,7 @@ internal static class AnalysisFixtures
             ModelsRoot = Path.GetDirectoryName(job.InputFile)!,
             HandshakeTimeout = TimeSpan.FromSeconds(60),
             TotalTimeout = TimeSpan.FromMinutes(5),
+            ProcessStarted = processStarted,
         }, cancellation);
         return AnalysisResult.FromJson(File.ReadAllText(job.ResultFile), job.ResultFile);
     }

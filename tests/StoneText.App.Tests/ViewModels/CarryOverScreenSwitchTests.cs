@@ -96,7 +96,7 @@ public sealed class CarryOverScreenSwitchTests
         using var release = new ManualResetEventSlim();
         (MainWindowViewModel model, BookWorkflow workflow) = await ImportedModelAsync(
             WorkPaths.NewCaseDirectory("carryover-switch-active"),
-            (_, token, _) =>
+            (_, token, _, _) =>
             {
                 while (!release.IsSet && !token.IsCancellationRequested)
                     Thread.Sleep(5);
@@ -139,7 +139,7 @@ public sealed class CarryOverScreenSwitchTests
         string caseDirectory = WorkPaths.NewCaseDirectory("carryover-switch-rearm");
         (MainWindowViewModel model, BookWorkflow workflow) = await ImportedModelAsync(
             caseDirectory,
-            (_, _, _) => AnalysisResult.FromJson(
+            (_, _, _, _) => AnalysisResult.FromJson(
                 "{\"characters\":[" + Character("2", "Tom", passageCount: analyses++ == 0 ? 5 : 9) + "]}",
                 "inline"));
         Attach(workflow, Source("first.json", [("1", "Tom")], Automatic("1", Lena.VoiceId)));
@@ -194,7 +194,7 @@ public sealed class CarryOverScreenSwitchTests
     private static void Attach(BookWorkflow workflow, CarryOverSource source) =>
         workflow.AttachCarryOver(workflow.ReadSnapshot().Import!.ConversionId, source);
 
-    private static AnalyzeRun AnalysisOf(params string[] characters) => (_, _, _) =>
+    private static AnalyzeRun AnalysisOf(params string[] characters) => (_, _, _, _) =>
         AnalysisResult.FromJson("{\"characters\":[" + string.Join(",", characters) + "]}", "inline");
 
     private static string Character(string id, string name, int passageCount = 1) =>

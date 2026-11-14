@@ -342,7 +342,7 @@ public sealed class CharacterReviewTests
         int analyzeRuns = 0;
         var workflow = BookWorkflowFixture.Analyzed(
             CannedEpub(caseDirectory),
-            (job, cancellation, progress) =>
+            (job, cancellation, progress, _) =>
             {
                 analyzeRuns++;
                 File.WriteAllText(job.ResultFile, CannedJson);
@@ -377,7 +377,7 @@ public sealed class CharacterReviewTests
         Directory.CreateDirectory(dataRoot);
         var workflow = BookWorkflowFixture.Analyzed(
             CannedEpub(caseDirectory),
-            (job, cancellation, progress) =>
+            (job, cancellation, progress, _) =>
             {
                 File.WriteAllText(job.ResultFile, CannedJson);
                 return AnalysisResult.FromJson(CannedJson, job.ResultFile);

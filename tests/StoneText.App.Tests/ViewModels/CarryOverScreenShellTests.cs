@@ -94,7 +94,7 @@ public sealed class CarryOverScreenShellTests
     {
         BookWorkflow workflow = Imported(
             WorkPaths.NewCaseDirectory("carryover-shell-failed"),
-            (_, _, _) => throw new AnalysisFailedException("The model did not answer.", AnalysisFailureKind.WorkerReported));
+            (_, _, _, _) => throw new AnalysisFailedException("The model did not answer.", AnalysisFailureKind.WorkerReported));
         Attach(workflow, Source("first.json", [("1", "Tom")], Automatic("1", Lena.VoiceId)));
 
         Assert.Throws<AnalysisFailedException>(() => workflow.Analyze());
@@ -145,7 +145,7 @@ public sealed class CarryOverScreenShellTests
         string caseDirectory = WorkPaths.NewCaseDirectory("carryover-shell-visit");
         BookWorkflow workflow = Imported(
             caseDirectory,
-            (_, _, _) => AnalysisResult.FromJson(
+            (_, _, _, _) => AnalysisResult.FromJson(
                 "{\"characters\":[" + Character("2", "Tom", passageCount: analyses++ == 0 ? 5 : 9) + "]}",
                 "inline"));
         Attach(workflow, Source("first.json", [("1", "Tom")], Automatic("1", Lena.VoiceId)));
@@ -417,7 +417,7 @@ public sealed class CarryOverScreenShellTests
         return workflow;
     }
 
-    private static AnalyzeRun AnalysisOf(params string[] characters) => (_, _, _) =>
+    private static AnalyzeRun AnalysisOf(params string[] characters) => (_, _, _, _) =>
         AnalysisResult.FromJson("{\"characters\":[" + string.Join(",", characters) + "]}", "inline");
 
     private static string Character(string id, string name, int passageCount = 1) =>

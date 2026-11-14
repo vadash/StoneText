@@ -259,7 +259,7 @@ public sealed class CarryOverSourceTests
         string caseDirectory = WorkPaths.NewCaseDirectory("carry-over-replace-clear");
         string dataRoot = NewDataRoot(caseDirectory);
         AnalysisResult? canned = null;
-        BookWorkflow workflow = BookWorkflowFixture.Open(dataRoot, analyzeRun: (_, _, _) => canned!);
+        BookWorkflow workflow = BookWorkflowFixture.Open(dataRoot, analyzeRun: (_, _, _, _) => canned!);
         string epub = EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", ReadyBook.ChapterOne)
             .AddChapter("Text/ch02.xhtml", ReadyBook.ChapterTwo)

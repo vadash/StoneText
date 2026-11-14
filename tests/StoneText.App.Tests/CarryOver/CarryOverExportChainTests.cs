@@ -45,7 +45,7 @@ public sealed class CarryOverExportChainTests
         var workflow = BookWorkflowFixture.Open(
             dataRoot,
             () => ConversionId,
-            (_, _, _) => canned!,
+            (_, _, _, _) => canned!,
             new TtsProviderRegistry(provider, ScriptedProviderDescriptions.OfflineCastingProvider()),
             exportEncoderFactory: () => encoder);
         string epub = EpubBuilder.Book()

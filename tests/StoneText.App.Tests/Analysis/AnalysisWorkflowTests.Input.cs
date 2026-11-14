@@ -23,7 +23,7 @@ public sealed partial class AnalysisWorkflowTests
         Directory.CreateDirectory(dataRoot);
         string epub = AttributionEpub(caseDirectory);
         AnalysisJob? seen = null;
-        var workflow = BookWorkflowFixture.Open(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _) =>
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "00000000-0000-0000-0000-000000000000", (job, token, _, _) =>
         {
             seen = job;
             File.WriteAllText(job.ResultFile, "{\"characters\":[]}");
@@ -73,7 +73,7 @@ public sealed partial class AnalysisWorkflowTests
             .Build(caseDirectory, "ranking.epub");
         var workflow = BookWorkflowFixture.Analyzed(
             epub,
-            (job, token, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_ranking", job, token, progress),
+            (job, token, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output_ranking", job, token, progress),
             dataRoot,
             () => "22222222-2222-2222-2222-222222222222");
 
@@ -100,7 +100,7 @@ public sealed partial class AnalysisWorkflowTests
             .Build(caseDirectory, "ranking.epub");
         var workflow = BookWorkflowFixture.Analyzed(
             epub,
-            (job, token, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_ranking", job, token, progress),
+            (job, token, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output_ranking", job, token, progress),
             dataRoot,
             () => "33333333-3333-3333-3333-333333333333");
 

@@ -71,7 +71,7 @@ public sealed class ShellScreenTests
         var workflow = BookWorkflowFixture.Open(
             dataRoot,
             () => ReadyWorkflow.ConversionId,
-            (_, _, _) => canned!,
+            (_, _, _, _) => canned!,
             new TtsProviderRegistry([provider, ScriptedProviderDescriptions.OfflineCastingProvider()]),
             outputPolicy: null,
             requestedConcurrency: 1,

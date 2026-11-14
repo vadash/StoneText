@@ -28,7 +28,7 @@ public sealed class AccessibleNameTests
         Directory.CreateDirectory(dataRoot);
         var workflow = BookWorkflowFixture.Analyzed(
             AnalysisFixtures.MergeEpub(caseDirectory, "cast.epub"),
-            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
             dataRoot,
             () => Guid.NewGuid().ToString("D"),
             providers);

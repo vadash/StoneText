@@ -23,7 +23,7 @@ public sealed class CatalogRefreshTests
         Directory.CreateDirectory(dataRoot);
         var workflow = BookWorkflowFixture.Analyzed(
             epubPath,
-            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze(fixtureDirectory, job, cancellation, progress),
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze(fixtureDirectory, job, cancellation, progress),
             dataRoot,
             () => "55555555-5555-5555-5555-555555555555",
             providers);

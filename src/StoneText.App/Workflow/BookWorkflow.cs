@@ -265,5 +265,10 @@ public sealed partial class BookWorkflow
     public void CancelConversion() => _state.CancelConversion();
 }
 
-/// <summary>The analysis seam the workflow drives; the production run targets the bundled worker.</summary>
-internal delegate AnalysisResult AnalyzeRun(AnalysisJob job, CancellationToken cancellation, IProgress<WorkerProtocol.AnalysisProgress>? progress);
+/// <summary>The analysis seam the workflow drives; the production run targets the bundled worker.
+/// <paramref name="workerStarted"/> receives the worker's process id once the child starts.</summary>
+internal delegate AnalysisResult AnalyzeRun(
+    AnalysisJob job,
+    CancellationToken cancellation,
+    IProgress<WorkerProtocol.AnalysisProgress>? progress,
+    Action<int>? workerStarted);

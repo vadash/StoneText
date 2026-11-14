@@ -222,7 +222,7 @@ public sealed class CarryOverMergeTests
             epub,
             dataRoot,
             () => $"{ConversionId}-{++conversion}",
-            (_, _, _) => AnalysisResult.FromJson(analysisJson, "inline"),
+            (_, _, _, _) => AnalysisResult.FromJson(analysisJson, "inline"),
             providers: providers);
         workflow.RefreshCatalog(CancellationToken.None);
         beforeAnalysis?.Invoke(workflow);

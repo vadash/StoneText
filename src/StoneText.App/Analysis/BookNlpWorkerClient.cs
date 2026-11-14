@@ -25,6 +25,9 @@ public sealed record WorkerRunOptions : WorkerLaunchOptions
 
     /// <summary>Optional receiver of coarse worker phase updates (percent 0-100, stage label).</summary>
     public Action<int, string>? Progress { get; init; }
+
+    /// <summary>Optional receiver of the started worker's process id.</summary>
+    public Action<int>? ProcessStarted { get; init; }
 }
 
 /// <summary>The analysis outcome: the done event, the correlation id it carried, and the
@@ -70,7 +73,11 @@ public sealed class BookNlpWorkerClient
                 correlationId,
                 committedResultFile: options.ResultFile,
                 progress: options.Progress,
-                processStarted: pid => CurrentWorkerProcessId = pid) with
+                processStarted: pid =>
+                {
+                    CurrentWorkerProcessId = pid;
+                    options.ProcessStarted?.Invoke(pid);
+                }) with
             {
                 HandshakeTimeout = options.HandshakeTimeout,
                 TotalTimeout = options.TotalTimeout,

@@ -33,7 +33,7 @@ public sealed class CastingSeamTests
         Directory.CreateDirectory(dataRoot);
         var workflow = BookWorkflowFixture.Analyzed(
             AnalysisFixtures.MergeEpub(caseDirectory, "seam.epub"),
-            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
             dataRoot,
             () => Guid.NewGuid().ToString("D"),
             providers);

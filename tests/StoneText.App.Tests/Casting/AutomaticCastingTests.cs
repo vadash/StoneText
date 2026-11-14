@@ -94,7 +94,7 @@ public sealed partial class AutomaticCastingTests
         Directory.CreateDirectory(dataRoot);
         var workflow = BookWorkflowFixture.Analyzed(
             epubPath,
-            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze(fixtureDirectory, job, cancellation, progress),
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze(fixtureDirectory, job, cancellation, progress),
             dataRoot,
             () => "44444444-4444-4444-4444-444444444444",
             providers: providers,

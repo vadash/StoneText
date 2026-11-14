@@ -130,7 +130,7 @@ public sealed class OmniVoiceCatalogMergeTests
         Directory.CreateDirectory(dataRoot);
         BookWorkflow workflow = BookWorkflowFixture.Open(
             dataRoot, () => Guid.NewGuid().ToString("D"),
-            (_, _, _) => throw new InvalidOperationException("the merge slice never runs the analysis"),
+            (_, _, _, _) => throw new InvalidOperationException("the merge slice never runs the analysis"),
             providers);
         workflow.Import(EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
@@ -210,7 +210,7 @@ public sealed class OmniVoiceCatalogMergeTests
         Directory.CreateDirectory(dataRoot);
         BookWorkflow workflow = BookWorkflowFixture.Open(
             dataRoot, () => Guid.NewGuid().ToString("D"),
-            (_, _, _) => throw new InvalidOperationException("the merge slice never runs the analysis"),
+            (_, _, _, _) => throw new InvalidOperationException("the merge slice never runs the analysis"),
             providers);
         workflow.Import(EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
@@ -242,7 +242,7 @@ public sealed class OmniVoiceCatalogMergeTests
         Directory.CreateDirectory(dataRoot);
         BookWorkflow workflow = BookWorkflowFixture.Open(
             dataRoot, () => Guid.NewGuid().ToString("D"),
-            (_, _, _) => throw new InvalidOperationException("the merge slice never runs the analysis"),
+            (_, _, _, _) => throw new InvalidOperationException("the merge slice never runs the analysis"),
             providers);
         workflow.Import(EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")

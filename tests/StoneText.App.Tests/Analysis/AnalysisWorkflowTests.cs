@@ -32,7 +32,26 @@ public sealed partial class AnalysisWorkflowTests
     {
         string identity = Interlocked.Increment(ref _sequence).ToString("D32");
         return BookWorkflowFixture.Open(dataRoot, () => identity,
-            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress));
+    }
+
+    [Fact]
+    public void The_analysis_run_reports_the_worker_process_id_when_the_child_starts()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("analysis-worker-pid");
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        string epub = AttributionEpub(caseDirectory);
+        int reported = 0;
+        var workflow = BookWorkflowFixture.Open(dataRoot, () => "22222222-2222-2222-2222-222222222222",
+            (job, cancellation, progress, workerStarted) =>
+                AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress, workerStarted));
+        workflow.Import(epub);
+        workflow.SetChapterIncluded(workflow.ReadSnapshot().Chapters.Single(chapter => chapter.SpinePosition == 1), false);
+
+        workflow.Analyze(workerStarted: pid => reported = pid);
+
+        Assert.NotEqual(0, reported);
     }
 
     private static BookWorkflow AnalyzedWorkflow(string caseDirectory)

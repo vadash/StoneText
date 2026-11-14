@@ -70,7 +70,7 @@ internal sealed class ReadyWorkflow
         return BookWorkflowFixture.Open(
             dataRoot,
             () => Guid.NewGuid().ToString("D"),
-            (_, _, _) =>
+            (_, _, _, _) =>
             {
                 analyzeRan?.Invoke();
                 throw new InvalidOperationException("An interrupted conversion must resume without analysis.");
@@ -112,7 +112,7 @@ internal sealed class ReadyWorkflow
         var workflow = BookWorkflowFixture.Open(
             dataRoot,
             conversionIdSource ?? (() => ConversionId),
-            (_, _, _) =>
+            (_, _, _, _) =>
             {
                 analyzeRan?.Invoke();
                 return canned!;

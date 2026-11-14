@@ -36,7 +36,7 @@ public sealed class ReviewWorkflowTests
         Directory.CreateDirectory(dataRoot);
         var workflow = BookWorkflowFixture.Analyzed(
             AnalysisFixtures.MergeEpub(caseDirectory, "review.epub"),
-            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze(fixtureDirectory, job, cancellation, progress),
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze(fixtureDirectory, job, cancellation, progress),
             dataRoot,
             () => "44444444-4444-4444-4444-444444444444");
         return workflow;

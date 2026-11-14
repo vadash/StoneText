@@ -216,7 +216,7 @@ public sealed class CarryOverActionsTests
             epub,
             dataRoot,
             () => $"{ConversionId}-{++conversion}",
-            (_, _, _) => AnalysisResult.FromJson(analysisJson, "inline"),
+            (_, _, _, _) => AnalysisResult.FromJson(analysisJson, "inline"),
             providers: providers,
             excludedVoices: excludedVoices);
         workflow.RefreshCatalog(CancellationToken.None);

@@ -63,7 +63,7 @@ public sealed class CastingVoicePreferencesTests
                 .AddChapter("Text/ch02.xhtml", Chapter2Body)
                 .SetSpineOrder("Text/ch01.xhtml", "Text/ch02.xhtml")
                 .Build(caseDirectory, "voices.epub"),
-            (job, _, _) =>
+            (job, _, _, _) =>
             {
                 File.WriteAllText(job.ResultFile, CannedJson);
                 return AnalysisResult.FromJson(CannedJson, job.ResultFile);

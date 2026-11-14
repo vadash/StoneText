@@ -10,7 +10,11 @@ namespace StoneText.App.Analysis;
 /// </summary>
 public sealed class BookNlpAnalyzer(WorkerAssetPaths assets)
 {
-    public AnalysisResult Analyze(AnalysisJob job, CancellationToken cancellation, IProgress<WorkerProtocol.AnalysisProgress>? progress = null)
+    public AnalysisResult Analyze(
+        AnalysisJob job,
+        CancellationToken cancellation,
+        IProgress<WorkerProtocol.AnalysisProgress>? progress = null,
+        Action<int>? workerStarted = null)
     {
         WorkerAssets.Validate(assets);
         using var jobObject = JobObject.CreateKillOnClose();
@@ -26,6 +30,7 @@ public sealed class BookNlpAnalyzer(WorkerAssetPaths assets)
             ResultFile = job.ResultFile,
             ModelsRoot = Path.Combine(assets.AppDirectory, "models"),
             Progress = progress is null ? null : (percent, stage) => progress.Report(new WorkerProtocol.AnalysisProgress(percent, stage)),
+            ProcessStarted = workerStarted,
         }, cancellation);
         return AnalysisResult.FromJson(File.ReadAllText(job.ResultFile), job.ResultFile);
     }

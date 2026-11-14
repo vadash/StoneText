@@ -62,7 +62,7 @@ public sealed class LiveRegionTests
         Directory.CreateDirectory(dataRoot);
         var workflow = BookWorkflowFixture.Open(
             dataRoot, () => Guid.NewGuid().ToString("D"),
-            (_, _, _) => throw new InvalidOperationException("the live region slice never runs the analysis"),
+            (_, _, _, _) => throw new InvalidOperationException("the live region slice never runs the analysis"),
             providers);
         workflow.Import(EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")

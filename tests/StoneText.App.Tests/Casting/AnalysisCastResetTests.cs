@@ -41,7 +41,7 @@ public sealed class AnalysisCastResetTests
         TtsProviderRegistry providers =
             ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
         var workflow = BookWorkflowFixture.Open(dataRoot, () => "55555555-5555-5555-5555-555555555555",
-            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
             providers);
         workflow.Import(BookEpub(caseDirectory));
         workflow.RefreshCatalog(CancellationToken.None);
@@ -66,7 +66,7 @@ public sealed class AnalysisCastResetTests
         TtsProviderRegistry providers =
             ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
         var workflow = BookWorkflowFixture.Open(dataRoot, () => "77777777-7777-7777-7777-777777777777",
-            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
             providers,
             rememberedVoices: () => [new RememberedVoice("narrator", Aria.Provider, Aria.VoiceId)]);
         workflow.Import(BookEpub(caseDirectory));
@@ -89,7 +89,7 @@ public sealed class AnalysisCastResetTests
         TtsProviderRegistry providers =
             ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
         var workflow = BookWorkflowFixture.Open(dataRoot, () => "88888888-8888-8888-8888-888888888888",
-            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
             providers,
             rememberedVoices: () => [new RememberedVoice("narrator", "edge", "en-US-NotInTheCatalogNeural")]);
         workflow.Import(BookEpub(caseDirectory));
@@ -110,7 +110,7 @@ public sealed class AnalysisCastResetTests
         TtsProviderRegistry providers =
             ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
         var workflow = BookWorkflowFixture.Open(dataRoot, () => "99999999-9999-9999-9999-999999999999",
-            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
             providers,
             rememberedVoices: () => [new RememberedVoice("narrator", Aria.Provider, Aria.VoiceId)]);
         workflow.Import(BookEpub(caseDirectory));
@@ -161,7 +161,7 @@ public sealed class AnalysisCastResetTests
         TtsProviderRegistry providers =
             ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
         var workflow = BookWorkflowFixture.Open(dataRoot, () => "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
-            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
             providers,
             rememberedVoices: () => [new RememberedVoice("fallback-female", Aria.Provider, Aria.VoiceId)]);
         workflow.Import(BookEpub(caseDirectory));
@@ -184,7 +184,7 @@ public sealed class AnalysisCastResetTests
         TtsProviderRegistry providers =
             ScriptedProviderDescriptions.CastingRegistry(new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok")));
         var workflow = BookWorkflowFixture.Open(dataRoot, () => "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
-            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
             providers,
             rememberedVoices: () =>
                 [new RememberedVoice("fallback-female", ScriptedProviderDescriptions.WavProviderId,
@@ -212,7 +212,7 @@ public sealed class AnalysisCastResetTests
             ScriptedProviderDescriptions.WavProviderId,
             ScriptedProviderDescriptions.FemaleFallbackVoice);
         var workflow = BookWorkflowFixture.Open(dataRoot, () => "cccccccc-cccc-cccc-cccc-cccccccccccc",
-            (job, cancellation, progress) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
+            (job, cancellation, progress, _) => AnalysisFixtures.FixtureAnalyze("booknlp_output", job, cancellation, progress),
             providers,
             rememberedVoices: () => [new RememberedVoice("fallback-female", voice.Provider, voice.VoiceId)]);
         workflow.Import(BookEpub(caseDirectory));
@@ -233,7 +233,7 @@ public sealed class AnalysisCastResetTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = BookWorkflowFixture.Open(dataRoot, () => "66666666-6666-6666-6666-666666666666",
-            (job, cancellation, progress) => throw new AnalysisFailedException(
+            (job, cancellation, progress, _) => throw new AnalysisFailedException(
                 "Scripted worker failure.", AnalysisFailureKind.WorkerReported));
         workflow.Import(BookEpub(caseDirectory));
         CastRole narrator = NarratorOf(workflow);

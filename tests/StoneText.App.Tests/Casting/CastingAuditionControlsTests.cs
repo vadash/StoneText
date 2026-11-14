@@ -60,7 +60,7 @@ public sealed class CastingAuditionControlsTests
         Directory.CreateDirectory(dataRoot);
         var workflow = BookWorkflowFixture.Open(
             dataRoot, () => Guid.NewGuid().ToString("D"),
-            (_, _, _) => throw new InvalidOperationException("the audition slice never runs the analysis"),
+            (_, _, _, _) => throw new InvalidOperationException("the audition slice never runs the analysis"),
             providers);
         workflow.Import(EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")
@@ -236,7 +236,7 @@ public sealed class CastingAuditionControlsTests
         Directory.CreateDirectory(dataRoot);
         var workflow = BookWorkflowFixture.Analyzed(
             AnalysisFixtures.MergeEpub(caseDirectory, "strip.epub"),
-            (job, cancellation, progress) =>
+            (job, cancellation, progress, _) =>
                 AnalysisFixtures.FixtureAnalyze("booknlp_output_merge", job, cancellation, progress),
             dataRoot,
             () => Guid.NewGuid().ToString("D"),

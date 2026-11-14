@@ -290,7 +290,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                     () => RunOnline(analysisProgress, _analysisRun.Token),
                     _analysisRun.Token).ConfigureAwait(true)
                 : await Task.Run(
-                    () => _workflow.Analyze(analysisProgress, _analysisRun.Token),
+                    () => _workflow.Analyze(progress: analysisProgress, cancellationToken: _analysisRun.Token),
                     _analysisRun.Token).ConfigureAwait(true);
             _marshal(() =>
             {

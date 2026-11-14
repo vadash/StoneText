@@ -396,7 +396,7 @@ public sealed class ActivityDockTests
             .SetSpineOrder("Text/ch01.xhtml")
             .Build(caseDirectory, "book.epub");
         const string json = """{"characters":[{"character_id":"1","display_name":"Tom","passage_count":1}]}""";
-        AnalyzeRun analyze = (job, cancellation, progress) =>
+        AnalyzeRun analyze = (job, cancellation, progress, _) =>
         {
             progress?.Report(new WorkerProtocol.AnalysisProgress(10, "reading chapters"));
             progress?.Report(new WorkerProtocol.AnalysisProgress(40, "reading chapters"));
@@ -443,7 +443,7 @@ public sealed class ActivityDockTests
             .Build(caseDirectory, "book.epub");
         MainWindowViewModel model = Model(
             dataRoot,
-            (job, cancellation, progress) => throw new AnalysisFailedException("The worker stopped early.", AnalysisFailureKind.WorkerReported));
+            (job, cancellation, progress, _) => throw new AnalysisFailedException("The worker stopped early.", AnalysisFailureKind.WorkerReported));
         await model.RequestImportAsync(epub);
 
         await model.AnalyzeAsync();
@@ -468,7 +468,7 @@ public sealed class ActivityDockTests
               {"character_id":"2","display_name":"Anna","passage_count":1},
               {"character_id":"3","display_name":"Bea","passage_count":1}]}
             """;
-        MainWindowViewModel model = Model(dataRoot, (_, _, _) => AnalysisResult.FromJson(json, "activity"));
+        MainWindowViewModel model = Model(dataRoot, (_, _, _, _) => AnalysisResult.FromJson(json, "activity"));
         await model.RequestImportAsync(epub);
         await model.AnalyzeAsync();
         Assert.True(string.IsNullOrEmpty(model.BookFailureText), model.BookFailureText);

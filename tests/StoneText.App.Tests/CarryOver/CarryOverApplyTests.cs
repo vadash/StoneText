@@ -356,7 +356,7 @@ public sealed class CarryOverApplyTests
             epub,
             dataRoot,
             () => $"{ConversionId}-{++conversion}",
-            (_, _, _) => AnalysisResult.FromJson(analysisJson, "inline"),
+            (_, _, _, _) => AnalysisResult.FromJson(analysisJson, "inline"),
             providers: providers,
             excludedVoices: excludedVoices,
             rememberedVoices: rememberedVoices);

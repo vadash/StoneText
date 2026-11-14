@@ -217,7 +217,7 @@ public sealed partial class AutomaticCastingTests
             epub,
             dataRoot,
             () => $"{CarriedConversionId}-{++conversion}",
-            (_, _, _) => AnalysisResult.FromJson(analysisJson, "inline"),
+            (_, _, _, _) => AnalysisResult.FromJson(analysisJson, "inline"),
             providers: ScriptedProviderDescriptions.CastingRegistry(
                 new ScriptedProvider(fixtureCatalog ?? CarriedCatalog(), CarriedNoSynthesis)),
             excludedVoices: excludedVoices);

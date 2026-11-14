@@ -24,7 +24,7 @@ public sealed class OmniVoicePickerTests
         Directory.CreateDirectory(dataRoot);
         var workflow = BookWorkflowFixture.Open(
             dataRoot, () => Guid.NewGuid().ToString("D"),
-            (_, _, _) => throw new InvalidOperationException("the picker slice never runs the analysis"),
+            (_, _, _, _) => throw new InvalidOperationException("the picker slice never runs the analysis"),
             providers);
         workflow.Import(EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")

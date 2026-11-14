@@ -27,7 +27,7 @@ public sealed class CastingWorkflowTests
         string dataRoot = Path.Combine(caseDirectory, "data");
         Directory.CreateDirectory(dataRoot);
         var workflow = BookWorkflowFixture.Open(dataRoot, () => "55555555-5555-5555-5555-555555555555",
-            (_, _, _) => throw new InvalidOperationException("the casting slice never runs the analysis"),
+            (_, _, _, _) => throw new InvalidOperationException("the casting slice never runs the analysis"),
             new TtsProviderRegistry(edge));
         string epub = EpubBuilder.Book()
             .AddChapter("Text/ch01.xhtml", "Tom said, \"Hello there.\"")

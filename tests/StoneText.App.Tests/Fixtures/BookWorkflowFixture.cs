@@ -113,10 +113,14 @@ internal static class BookWorkflowFixture
         return workflow;
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage(
+        "Design", "CA1068:CancellationToken parameters must come last",
+        Justification = "The signature mirrors the AnalyzeRun delegate this method stands in for.")]
     private static AnalysisResult MissingAnalyze(
         AnalysisJob job,
         CancellationToken cancellation,
-        IProgress<WorkerProtocol.AnalysisProgress>? progress) =>
+        IProgress<WorkerProtocol.AnalysisProgress>? progress,
+        Action<int>? workerStarted) =>
         throw new InvalidOperationException("analysis is not wired");
 
     private static IOpusPartEncoder MissingEncoder() =>
