@@ -27,7 +27,7 @@ internal sealed partial class ConversionExportRun
     private readonly ConversionRecoveryLedger _recovery;
     private readonly CancellationTokenSource _conversionCancellation;
     private readonly CancellationToken _cancellation;
-    private readonly Action<int>? _partCommitted;
+    private readonly Action<int, PlannedPart?>? _partCommitted;
 
     private readonly object _lock = new();
     private readonly SemaphoreSlim _signal = new(0);
@@ -56,7 +56,7 @@ internal sealed partial class ConversionExportRun
         int concurrency,
         ConversionRecoveryLedger recovery,
         CancellationTokenSource conversionCancellation,
-        Action<int>? partCommitted = null)
+        Action<int, PlannedPart?>? partCommitted = null)
     {
         _snapshot = snapshot;
         _plan = plan;

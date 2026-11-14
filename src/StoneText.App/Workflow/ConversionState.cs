@@ -98,6 +98,18 @@ public enum ConversionFinalizeState
 public sealed record ConversionProgress(
     string Stage, int CompletedChunks, int TotalChunks, int CompletedParts = 0, int TotalParts = 0);
 
+/// <summary>One chapter part this conversion attempt exported: the chapter it belongs to, the
+/// spine index, its zero-based part index inside the chapter, the chapter's part count, the
+/// synthesis chunks it joined, and the file it wrote. A resumed run inherits parts an earlier
+/// attempt exported, so those stay out of this list and never appear twice.</summary>
+public sealed record ConversionPartFact(
+    int ChapterOrdinal,
+    int SpineIndex,
+    int PartIndex,
+    int PartCount,
+    int ChunkCount,
+    string FileName);
+
 /// <summary>One visible conversion failure: the stage, the failing chunk when one is known, and
 /// the user-visible reason.</summary>
 public sealed record ConversionFailure(
@@ -159,6 +171,39 @@ public sealed record ConversionStatus(
     /// after the work tree is gone; a chunk that regenerated clean names nothing.
     /// </summary>
     public IReadOnlyList<string> PopKeptChunks { get; init; } = [];
+
+    /// <summary>
+    /// The chapter parts this attempt exported, in export order. A resumed attempt inherits the
+    /// parts an earlier one recorded, so the inherited parts are absent here.
+    /// </summary>
+    public IReadOnlyList<ConversionPartFact> CompletedPartFacts { get; init; } = [];
+
+    /// <summary>
+    /// The dock header while the run is live: the stage label and the committed counts. It is
+    /// empty for a settled phase, so the header clears instead of restating a finished run. The
+    /// counts name synthesis chunks and chapter parts separately because the two are not
+    /// interchangeable.
+    /// </summary>
+    public string LiveText
+    {
+        get
+        {
+            if (Phase is not (ConversionPhase.Synthesizing
+                or ConversionPhase.Exporting
+                or ConversionPhase.Finalizing
+                or ConversionPhase.Finalized
+                or ConversionPhase.Cleaning))
+                return "";
+            return $"{LiveStageLabel} · {CompletedChunks} of {TotalChunks} chunks · "
+                + $"{CompletedParts} of {TotalParts} chapter parts";
+        }
+    }
+
+    /// <summary>
+    /// The stage's short label for the dock's progress row, so a live row and the header never
+    /// restate each other: the header owns the counts, the row owns the stage.
+    /// </summary>
+    public string LiveStageLabel => ConversionProse.Capitalize(ConversionProse.LabelFor(Stage));
 
     /// <summary>
     /// The line the screen shows for this status. A run that reached its fallback voices appends

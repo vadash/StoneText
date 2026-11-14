@@ -23,7 +23,7 @@ namespace StoneText.App.Tests.ViewModels;
 /// availability, refused drops, voice save, configuration write, preview warm-up, randomize,
 /// conversion) with no voice ids, service names, UUIDs, or stack traces in the strings.
 /// </summary>
-public sealed class ActivityDockTests
+public sealed partial class ActivityDockTests
 {
     private static readonly DateTimeOffset FixedAt =
         new(2026, 1, 1, 8, 0, 0, TimeSpan.Zero);

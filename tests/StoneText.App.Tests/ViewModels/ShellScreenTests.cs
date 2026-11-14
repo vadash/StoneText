@@ -197,7 +197,11 @@ public sealed class ShellScreenTests
             Assert.Equal(AppScreen.Conversion, gated.Model.ActiveScreen);
             Assert.True(gated.Model.IsConversionActive);
             Assert.False(gated.Model.IsCastingActive);
-            Assert.False(string.IsNullOrWhiteSpace(gated.Model.ConversionStageText));
+            ConversionStatus live = gated.Workflow.ReadSnapshot().Conversion;
+            Assert.Contains(
+                $"{live.TotalChunks} chunks", gated.Model.Activity.StateText, StringComparison.Ordinal);
+            Assert.Contains(
+                $"{live.TotalParts} chapter parts", gated.Model.Activity.StateText, StringComparison.Ordinal);
             Assert.Equal("In progress", gated.Model.ConversionScreenStatus);
             RailEntryViewModel conversionEntry = Assert.Single(
                 gated.Model.RailEntries,
@@ -205,7 +209,9 @@ public sealed class ShellScreenTests
             Assert.Equal("In progress", conversionEntry.StatePhrase);
             ActivityGroupViewModel conversion = Assert.Single(gated.Model.Activity.Groups, group => group.Title == "Conversion");
             int conversionRows = conversion.Rows.Count;
-            Assert.Contains("Conversion started.", conversion.Rows.Select(row => row.Message));
+            Assert.Contains(
+                conversion.Rows,
+                row => row.Message.StartsWith("Conversion started", StringComparison.Ordinal));
 
             gated.Model.ShowCastingCommand.Execute(null);
 
@@ -228,7 +234,9 @@ public sealed class ShellScreenTests
             // re-opens it, repeats a fact, or adds a second run boundary.
             ActivityGroupViewModel after = Assert.Single(gated.Model.Activity.Groups, group => group.Title == "Conversion");
             Assert.Equal(conversionRows, after.Rows.Count);
-            Assert.Equal(1, after.Rows.Count(row => row.Message == "Conversion started."));
+            Assert.Equal(
+                1,
+                after.Rows.Count(row => row.Message.StartsWith("Conversion started", StringComparison.Ordinal)));
             Assert.Equal(
                 gated.Model.Activity.Groups.Count,
                 gated.Model.Activity.Lines.Count(line => line.IsHeader));

@@ -94,7 +94,7 @@ public sealed partial class BookWorkflow
                 _exportConcurrency,
                 recovery,
                 runCancellation,
-                completed => OnPartsCommitted(completed, chunks.Count, progress));
+                (completed, part) => OnPartsCommitted(completed, part, chunks.Count, progress));
 
             ChannelWriter<CommittedChunk>? commits = null;
             IAsyncEnumerable<CommittedChunk> delivered = AsyncEnumerable.Empty<CommittedChunk>();
@@ -320,7 +320,11 @@ public sealed partial class BookWorkflow
         });
     }
 
-    private void OnPartsCommitted(int completed, int totalChunks, IProgress<ConversionProgress>? progress)
+    private void OnPartsCommitted(
+        int completed,
+        PlannedPart? part,
+        int totalChunks,
+        IProgress<ConversionProgress>? progress)
     {
         var (synthesisSettled, status) = _state.Update(facts =>
         {
@@ -335,12 +339,31 @@ public sealed partial class BookWorkflow
                     ? ConversionStage.Export
                     : facts.ConversionStatus.Stage,
             };
+            // The FileName check keeps a repeated report harmless. A resumed run's seeded parts
+            // arrive with a null part, so an earlier attempt's work is never claimed here.
+            if (part is not null
+                && !next.CompletedPartFacts.Any(fact =>
+                    string.Equals(fact.FileName, part.FileName, StringComparison.Ordinal)))
+            {
+                next = next with
+                {
+                    CompletedPartFacts = [.. next.CompletedPartFacts, ToPartFact(part)],
+                };
+            }
             facts.ConversionStatus = next;
             return (settled, next);
         });
         progress?.Report(new ConversionProgress(
             synthesisSettled ? "exporting" : "synthesizing", status.CompletedChunks, totalChunks, completed, status.TotalParts));
     }
+
+    private static ConversionPartFact ToPartFact(PlannedPart part) => new(
+        part.ChapterOrdinal,
+        part.SpineIndex,
+        part.PartIndex,
+        part.PartCount,
+        part.Chunks.Count,
+        part.FileName);
 
     /// <summary>
     /// Sets the settled failure phase. A cleanup failure is not a lost conversion — every output

@@ -844,25 +844,6 @@
                                 </StackPanel>
                             </StackPanel>
                         </Border>
-                        <!-- The stage line stays in the tree after a run stops, so the last stage
-                             and its counts remain readable; only live progress is hidden. -->
-                        <StackPanel Margin="0,8,0,0">
-                            <Grid Margin="0,0,0,4">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Text="{Binding ConversionStageText}" TextWrapping="Wrap"
-                                           AutomationProperties.AutomationId="ConversionStatus" />
-                                <TextBlock Grid.Column="1" Text="{Binding ConversionProgressPercent, StringFormat={}{0}%}"
-                                           Style="{StaticResource MetaText}" Margin="8,0,0,0"
-                                           Visibility="{Binding IsConverting, Converter={StaticResource BoolToVisibility}}" />
-                            </Grid>
-                            <ProgressBar Minimum="0" Maximum="100" Height="16"
-                                         Value="{Binding ConversionProgressPercent, Mode=OneWay}"
-                                         Visibility="{Binding IsConverting, Converter={StaticResource BoolToVisibility}}"
-                                         AutomationProperties.AutomationId="ConversionProgressBar" />
-                        </StackPanel>
                         <Border Style="{StaticResource FailureBorder}"
                                 Visibility="{Binding HasConversionFailure, Converter={StaticResource BoolToVisibility}}">
                             <TextBlock Text="{Binding ConversionFailureText}" Style="{StaticResource FailureText}"
@@ -1237,7 +1218,9 @@
                                                Foreground="{DynamicResource ThemeSecondaryTextBrush}"
                                                VerticalAlignment="Center"
                                                TextTrimming="CharacterEllipsis"
+                                               ToolTip="A synthesis chunk is one stretch of text spoken with one voice."
                                                AutomationProperties.AutomationId="ActivityState"
+                                               AutomationProperties.HelpText="A synthesis chunk is one stretch of text spoken with one voice."
                                                AutomationProperties.LiveSetting="Polite" />
                                     <TextBlock Grid.Column="1"
                                                Text="{Binding Activity.ElapsedText}"

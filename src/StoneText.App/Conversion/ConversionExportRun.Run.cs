@@ -228,7 +228,7 @@ internal sealed partial class ConversionExportRun
                 AtomicFile.DeleteQuietly(destination);
                 throw;
             }
-            MarkPartComplete(part);
+            MarkPartComplete(part, announce: true);
         }
         finally
         {

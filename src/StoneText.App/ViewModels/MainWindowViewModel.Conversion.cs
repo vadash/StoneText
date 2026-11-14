@@ -28,34 +28,6 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     /// </summary>
     public bool CanEditInclusion => !_workflow.ReadSnapshot().IsBookLocked;
 
-    private int _conversionProgressPercent;
-
-    /// <summary>Committed chunk share (0-100) for the progress bar; 0 while no chunk is planned.</summary>
-    public int ConversionProgressPercent
-    {
-        get => _conversionProgressPercent;
-        private set
-        {
-            if (_conversionProgressPercent == value) return;
-            _conversionProgressPercent = value;
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionProgressPercent)));
-        }
-    }
-
-    private string _conversionStageText = "";
-
-    /// <summary>The user-visible conversion stage with its committed chunk count and concurrency.</summary>
-    public string ConversionStageText
-    {
-        get => _conversionStageText;
-        private set
-        {
-            if (_conversionStageText == value) return;
-            _conversionStageText = value;
-            PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(ConversionStageText)));
-        }
-    }
-
     private string _conversionFailureText = "";
 
     /// <summary>
@@ -277,13 +249,15 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         SyncShellStatus();
     }
 
-    // The conversion phase, milestone quarter, and fallback count already noted to the dock,
-    // so a progress report appends a row only when one of them moved.
+    // The conversion phase, milestone quarter, fallback count, and exported-part count already
+    // noted to the dock, so a progress report appends a row only when one of them moved.
     private ConversionPhase _activityPhase = ConversionPhase.Idle;
 
     private int _activityMilestone = -1;
 
     private int _activityFallbacks;
+
+    private int _activityPartsNoted;
 
     private void SyncConversionStatus()
     {
@@ -297,12 +271,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
             ReviewRows.Clear();
             Casting.ResetForNewImport();
         }
-        ConversionStageText = status.StageText;
         ConversionFailureText = status.FailureText;
-        int totalWork = status.TotalChunks + status.TotalParts;
-        ConversionProgressPercent = totalWork == 0
-            ? 0
-            : (int)((long)(status.CompletedChunks + status.CompletedParts) * 100 / totalWork);
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsConverting)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(IsBookLocked)));
         PropertyChanged?.Invoke(this, new System.ComponentModel.PropertyChangedEventArgs(nameof(CanEditInclusion)));
@@ -314,19 +283,32 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     }
 
     /// <summary>
-    /// Notes one conversion row per moved fact: a run start, a phase entry, a synthesis or
-    /// export milestone quarter, a fallback substitution, and the terminal settlement. A failed
-    /// run's reason and one error row already ride ConversionFailureText through NoteFailure, so
-    /// the settlement here closes the run with counts only and never repeats the reason.
+    /// Notes one conversion row per moved fact: the run start with its planned counts, one row per
+    /// exported chapter part, a phase entry, a synthesis or export milestone quarter, a fallback
+    /// substitution, and the terminal settlement. A failed run's reason and one error row already
+    /// ride ConversionFailureText through NoteFailure, so the settlement here closes the run with
+    /// counts only and never repeats the reason. The header and progress track mirror the live
+    /// status, and both clear once the run settles.
     /// </summary>
     private void NoteConversionActivity(ConversionStatus status)
     {
-        if (status.Phase != _activityPhase)
-            NoteConversionPhase(status);
-        else if (status.Phase == ConversionPhase.Synthesizing)
-            NoteSynthesisMilestone(status);
-        else if (status.Phase == ConversionPhase.Exporting)
-            NoteExportMilestone(status);
+        bool live = status.LiveText.Length > 0;
+        if (live && Activity.CurrentRun?.Scope != StoneText.App.Activity.ActivityScope.Conversion)
+        {
+            Activity.BeginRun(StoneText.App.Activity.ActivityScope.Conversion, "Conversion");
+            Activity.Note(
+                StoneText.App.Activity.ActivityKind.Note,
+                StoneText.App.Activity.ActivityScope.Conversion,
+                status.TotalChunks > 0 || status.TotalParts > 0
+                    ? $"Conversion started — {status.TotalChunks} chunks in {status.TotalParts} chapter parts."
+                    : "Conversion started.");
+            _activityPartsNoted = 0;
+            // A new run starts from its own tally, so the previous run's fallback count must not
+            // swallow the first substitution this one makes.
+            _activityFallbacks = 0;
+        }
+        if (Activity.CurrentRun?.Scope == StoneText.App.Activity.ActivityScope.Conversion)
+            NoteCompletedParts(status);
         if (status.FallbackChunks > _activityFallbacks)
         {
             _activityFallbacks = status.FallbackChunks;
@@ -335,6 +317,41 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                 StoneText.App.Activity.ActivityScope.Conversion,
                 $"Fallback voices covered {status.FallbackChunks} {(status.FallbackChunks == 1 ? "chunk" : "chunks")}.");
         }
+        if (status.Phase != _activityPhase)
+            NoteConversionPhase(status);
+        else if (status.Phase == ConversionPhase.Synthesizing)
+            NoteSynthesisMilestone(status);
+        else if (status.Phase == ConversionPhase.Exporting)
+            NoteExportMilestone(status);
+        Activity.StateText = status.LiveText;
+        if (live && Activity.CurrentRun?.Scope == StoneText.App.Activity.ActivityScope.Conversion)
+            Activity.SetProgress(ConversionPercent(status), status.LiveStageLabel);
+    }
+
+    /// <summary>
+    /// Notes the exported-part facts this sync has not noted yet. The workflow appends one fact per
+    /// part the current attempt exported and never repeats a file, so the counter keeps a repeated
+    /// sync silent without re-reading names.
+    /// </summary>
+    private void NoteCompletedParts(ConversionStatus status)
+    {
+        while (_activityPartsNoted < status.CompletedPartFacts.Count)
+        {
+            ConversionPartFact part = status.CompletedPartFacts[_activityPartsNoted++];
+            Activity.Note(
+                StoneText.App.Activity.ActivityKind.Note,
+                StoneText.App.Activity.ActivityScope.Conversion,
+                $"Chapter {part.ChapterOrdinal} part {part.PartIndex + 1} of {part.PartCount} exported — "
+                    + $"{part.ChunkCount} synthesis chunks.");
+        }
+    }
+
+    private static int ConversionPercent(ConversionStatus status)
+    {
+        int totalWork = status.TotalChunks + status.TotalParts;
+        return totalWork == 0
+            ? 0
+            : (int)((long)(status.CompletedChunks + status.CompletedParts) * 100 / totalWork);
     }
 
     private void NoteConversionPhase(ConversionStatus status)
@@ -344,12 +361,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         switch (status.Phase)
         {
             case ConversionPhase.Synthesizing:
-                if (Activity.CurrentRun?.Scope != StoneText.App.Activity.ActivityScope.Conversion)
-                    Activity.BeginRun(StoneText.App.Activity.ActivityScope.Conversion, "Conversion");
-                Activity.Note(
-                    StoneText.App.Activity.ActivityKind.Note,
-                    StoneText.App.Activity.ActivityScope.Conversion,
-                    "Conversion started.");
+                // The run start already named this phase and its planned counts.
                 break;
             case ConversionPhase.Exporting:
                 Activity.Note(
@@ -376,9 +388,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
                     "Cleaning up the working data.");
                 break;
             case ConversionPhase.CleanupPending:
-                Activity.Note(
+                Activity.EndRun(
                     StoneText.App.Activity.ActivityKind.Note,
-                    StoneText.App.Activity.ActivityScope.Conversion,
                     "The working data could not be removed; the unfinished conversion stays offered.");
                 break;
             case ConversionPhase.Completed:

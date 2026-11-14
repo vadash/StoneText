@@ -63,7 +63,7 @@ public sealed partial class ConversionViewModelTests
         Assert.False(model.StartConversionCommand.CanExecute(null));
         Assert.False(model.IsConverting);
         Assert.False(model.IsBookLocked);
-        Assert.Equal("", model.ConversionStageText);
+        Assert.Equal("", model.Activity.StateText);
 
         ReadyWorkflow.AssignEveryRole(workflow);
 
@@ -114,8 +114,9 @@ public sealed partial class ConversionViewModelTests
         Assert.Equal(
             "Book complete: 2 of 2 chapter parts and both metadata copies saved. "
             + "The working data was removed; import an EPUB to start another book.",
-            model.ConversionStageText);
-        Assert.Equal(100, model.ConversionProgressPercent);
+            status.StageText);
+        Assert.Equal("", model.Activity.StateText);
+        Assert.False(model.Activity.HasProgress);
         Assert.Equal("", model.ConversionFailureText);
         Assert.Empty(failures);
         Assert.False(model.IsConverting);
@@ -216,13 +217,14 @@ public sealed partial class ConversionViewModelTests
         Assert.Contains("index 2", message, StringComparison.Ordinal);
         Assert.Contains($"role {failingChunk.Role}", message, StringComparison.Ordinal);
         Assert.Contains("The service rejected the request.", message, StringComparison.Ordinal);
-        Assert.Contains("failed", model.ConversionStageText, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("unfinished", model.ConversionStageText, StringComparison.Ordinal);
-        Assert.DoesNotContain("exported", model.ConversionStageText, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("finalized", model.ConversionStageText, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain("synthesis complete", model.ConversionStageText, StringComparison.OrdinalIgnoreCase);
-        // Progress covers the whole pipeline: 2 of 8 chunks plus 0 of 2 planned parts.
-        Assert.Equal(20, model.ConversionProgressPercent);
+        Assert.Contains("failed", status.StageText, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("unfinished", status.StageText, StringComparison.Ordinal);
+        Assert.DoesNotContain("exported", status.StageText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("finalized", status.StageText, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("synthesis complete", status.StageText, StringComparison.OrdinalIgnoreCase);
+        // The settled dock shows no live state and no track; the run's counts stay in the status.
+        Assert.Equal("", model.Activity.StateText);
+        Assert.False(model.Activity.HasProgress);
 
         // The two chunks that committed before the failure stay on disk, and the failing chunk
         // committed nothing.
@@ -259,9 +261,10 @@ public sealed partial class ConversionViewModelTests
 
         Assert.True(model.IsConverting);
         Assert.True(model.IsBookLocked);
+        ConversionStatus live = workflow.ReadSnapshot().Conversion;
         Assert.Contains(
             "up to 2 requests in parallel (online 1, CPU 1, GPU 0)",
-            model.ConversionStageText,
+            live.StageText,
             StringComparison.Ordinal);
         Assert.False(model.StartConversionCommand.CanExecute(null));
         Assert.True(model.CancelConversionCommand.CanExecute(null));
@@ -279,7 +282,7 @@ public sealed partial class ConversionViewModelTests
         Assert.True(model.IsBookLocked);
         Assert.Contains(
             "Conversion cancelled: 1 of 8 chunks committed; the conversion is unfinished.",
-            model.ConversionStageText,
+            status.StageText,
             StringComparison.Ordinal);
         Assert.Equal("", model.ConversionFailureText);
         Assert.Empty(failures);
@@ -315,7 +318,7 @@ public sealed partial class ConversionViewModelTests
         Assert.Equal(0, status.Widths.Gpu);
         Assert.Contains(
             "up to 3 requests in parallel (online 2, CPU 1, GPU 0)",
-            model.ConversionStageText,
+            status.StageText,
             StringComparison.Ordinal);
 
         model.CancelConversionCommand.Execute(null);
@@ -335,8 +338,8 @@ public sealed partial class ConversionViewModelTests
         Assert.Contains("{Binding DiscardConversionCommand", xaml, StringComparison.Ordinal);
         Assert.Contains("StartConvertingButton", xaml, StringComparison.Ordinal);
         Assert.Contains("CancelConversionButton", xaml, StringComparison.Ordinal);
-        Assert.Contains("ConversionProgressBar", xaml, StringComparison.Ordinal);
-        Assert.Contains("ConversionStatus", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("ConversionProgressBar", xaml, StringComparison.Ordinal);
+        Assert.DoesNotContain("ConversionStatus", xaml, StringComparison.Ordinal);
         Assert.Contains("ConversionFailure", xaml, StringComparison.Ordinal);
         Assert.Contains("ConversionLockedNotice", xaml, StringComparison.Ordinal);
         Assert.Contains("{Binding IsBookLocked", xaml, StringComparison.Ordinal);
@@ -395,7 +398,7 @@ public sealed partial class ConversionViewModelTests
         Assert.Equal(
             "Book complete: 2 of 2 chapter parts and both metadata copies saved. "
             + "The working data was removed; import an EPUB to start another book.",
-            model.ConversionStageText);
+            workflow.ReadSnapshot().Conversion.StageText);
         Assert.True(model.ImportCommand.CanExecute(null));
         Assert.False(model.StartConversionCommand.CanExecute(null));
         Assert.False(Directory.Exists(ready.Tree.Root));
@@ -487,8 +490,11 @@ public sealed partial class ConversionViewModelTests
         Assert.True(model.IsRecoveryOffered);
         Assert.True(model.IsBookLocked);
         Assert.False(model.IsConverting);
-        Assert.Contains("cancelled", model.ConversionStageText, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("unfinished", model.ConversionStageText, StringComparison.Ordinal);
+        Assert.Contains(
+            "cancelled",
+            workflow.ReadSnapshot().Conversion.StageText,
+            StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("unfinished", workflow.ReadSnapshot().Conversion.StageText, StringComparison.Ordinal);
         Assert.Equal(2, Directory.GetFiles(NativeDirectory(workflow), "*.mp3").Length);
         Assert.True(model.ResumeConversionCommand.CanExecute(null));
         Assert.True(model.DiscardConversionCommand.CanExecute(null));

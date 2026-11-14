@@ -68,7 +68,7 @@ internal sealed partial class ConversionExportRun
             string path = Path.Combine(_bookDirectory, recorded.FileName);
             if (IsRecordedFileValid(path, recorded, planned))
             {
-                MarkPartComplete(planned);
+                MarkPartComplete(planned, announce: false);
                 continue;
             }
 
@@ -91,7 +91,12 @@ internal sealed partial class ConversionExportRun
         }
     }
 
-    private void MarkPartComplete(PlannedPart part)
+    /// <summary>
+    /// Marks one part complete and reports the new count. <paramref name="announce"/> is false for
+    /// a part an earlier attempt already recorded, so a resume counts it without claiming it as
+    /// this run's work.
+    /// </summary>
+    private void MarkPartComplete(PlannedPart part, bool announce)
     {
         int completed;
         lock (_lock)
@@ -102,7 +107,7 @@ internal sealed partial class ConversionExportRun
             completed = _completedPartCount + 1;
             _completedPartCount = completed;
         }
-        _partCommitted?.Invoke(completed);
+        _partCommitted?.Invoke(completed, announce ? part : null);
     }
 
     private bool IsRecordedFileValid(string path, RecoveryPart recorded, PlannedPart planned)

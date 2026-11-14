@@ -48,10 +48,10 @@ public sealed partial class ConversionViewModelTests
         Assert.Equal([SynthesisChunkPlanner.NarratorRole], status.FallbackRoles);
         Assert.Contains(
             "chunks were voiced by their roles' fallback voices",
-            model.ConversionStageText,
+            status.StageText,
             StringComparison.Ordinal);
-        Assert.Contains($"({SynthesisChunkPlanner.NarratorRole}).", model.ConversionStageText, StringComparison.Ordinal);
-        Assert.StartsWith("Book complete:", model.ConversionStageText, StringComparison.Ordinal);
+        Assert.Contains($"({SynthesisChunkPlanner.NarratorRole}).", status.StageText, StringComparison.Ordinal);
+        Assert.StartsWith("Book complete:", status.StageText, StringComparison.Ordinal);
         // One attempt plus one retry on the narrator voice, then the fallback voices every later
         // chunk of the role: the screen reports the switch the run actually made.
         Assert.Equal(
