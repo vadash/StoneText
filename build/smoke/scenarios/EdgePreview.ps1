@@ -22,7 +22,7 @@ New-SmokeScenario -Name 'EdgePreview' -OptIn -TimeoutSeconds 600 `
     Invoke-SmokeFlowPhase -Name 'EdgePreview' -Phase WorkerFlow -Worker $worker
 } `
     -Verdict 'Invoke-EdgePreviewVerdict' -Sample 'EdgePreview.json' `
-    -Mutation @{ Step = 'live-catalog'; Field = 'uiRowCount'; Value = 0; Criterion = 'live-catalog.uiRowCount' }
+    -Mutation @{ Step = 'app-exit'; Field = 'exitCode'; Value = 1; Criterion = 'app-exit.exitCode' }
 
 # Prepare.ps1     fixture staging: the app copy, the data root, the tiny dialogue and the second book
 # ParentFlow.ps1  app launch, worker job, the record's live-catalog step, and the evidence report

@@ -54,17 +54,51 @@ function Invoke-EdgePreviewWorkerFlow {
         if ($null -eq $moved) { throw 'the Down key did not move keyboard focus inside the picker column.' }
         return [string]$moved
     }
-    # The warm-up pass starts with the window's startup catalog read; its settlement is read
-    # on the Casting screen and the removed bottom line is never sampled.
+    # The warm-up pass starts with the window's automatic startup read: the run pins its scope
+    # to the US+UK buckets first (the full catalog would outlast the run) and waits the scoped
+    # pass out. The pass owns the accent checkboxes while it runs, so their disabled-then-
+    # enabled turn is the settlement signal. The Refresh control cannot serve as the signal
+    # because it stays gated on an import the drop below has not made yet, and the readiness
+    # line never carries the pass counts.
     Assert-SmokeAutomationIds -MainHwnd $mainHwnd -Ids @('RailBook', 'ImportButton', 'AnalyzeButton')
-    $warmup = Wait-WarmupProgress $mainHwnd -Seconds 180
+    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
+    Set-FilterToggle $mainHwnd 'CastingFilterUsAccent' $true
+    Set-FilterToggle $mainHwnd 'CastingFilterUkAccent' $true
+    Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $false
+    $warmupSeen = @{ running = $false }
+    $warmup = Wait-UiaCondition -Driver $driver -PollMilliseconds 500 -TimeoutSeconds 420 `
+        -Description 'the scoped warm-up pass to settle on the Casting screen' -Probe {
+        $box = Find-ElementById $mainHwnd 'CastingFilterOtherAccents'
+        $enabled = ($null -ne $box -and [bool]$box.Current.IsEnabled)
+        $readiness = Read-ReadinessText $mainHwnd
+        $problem = Read-CastingCatalogProblem $mainHwnd
+        $failure = Read-CastingFailureText $mainHwnd
+        if (-not $enabled) { $warmupSeen.running = $true; $null }
+        elseif ($warmupSeen.running -and $problem -eq '' -and $failure -eq '') {
+            [ordered]@{ readinessText = $readiness; catalogProblem = ''; failureText = '' }
+        }
+        else { $null }
+    } -StateOf {
+        param($value)
+        "accents enabled=$((Find-ElementById $mainHwnd 'CastingFilterOtherAccents').Current.IsEnabled), problem='$(Read-CastingCatalogProblem $mainHwnd)', failure='$(Read-CastingFailureText $mainHwnd)', sawRunning=$($warmupSeen.running)"
+    }
+    $accentStates = [ordered]@{ us = ''; uk = ''; other = '' }
+    foreach ($entry in @(@{ key = 'us'; id = 'CastingFilterUsAccent' }, @{ key = 'uk'; id = 'CastingFilterUkAccent' }, @{ key = 'other'; id = 'CastingFilterOtherAccents' })) {
+        $box = Find-ElementById $mainHwnd $entry.id
+        if ($null -ne $box) { $accentStates[$entry.key] = [string](Get-UiaToggleState -Element $box) }
+    }
+    $null = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
     Add-EvidenceStep -Steps $steps -Step (@{
             step           = 'warmup'
             readinessText  = [string]$warmup.readinessText
             catalogProblem = [string]$warmup.catalogProblem
             failureText    = [string]$warmup.failureText
-            waitsOutPass   = $false
+            waitsOutPass   = $true
             surface        = 'CastingReadiness'
+            accentScope    = 'US+UK'
+            usAccent       = [string]$accentStates.us
+            ukAccent       = [string]$accentStates.uk
+            otherAccents   = [string]$accentStates.other
         })
     # A drop with nothing in the way is an import: the Book line counts chapters.
     $dropOutcome = Send-FileDrop $mainHwnd $bookPath
@@ -170,29 +204,39 @@ print(json.dumps({"sourceRevision": "edge-tts %s" % importlib.metadata.version("
             failureText = (Read-CastingFailureText $mainHwnd)
         })
 
-    # One Randomize press plans the speaking roles with automatic provenance: the "auto" half of
-    # the spoken mark, while the manual narrator assignment below is "yours".
-    $countBeforePress = [string](Invoke-CastingRandomize $mainHwnd)
-    $autoCast = @(Wait-CastingRoleVector $mainHwnd {
-            param($roles)
-            $speaking = @($roles | Where-Object { $_.roleId -notlike '*fallback*' })
-            (@($speaking | Where-Object { $_.assignment -ne 'not chosen' }).Count -ge 1) -and
-            (@($speaking | Where-Object { $_.provenance -eq 'auto' }).Count -ge 1)
-        })
-    $autoState = Read-RandomizeState $mainHwnd
-    $autoRoles = @($autoCast | Where-Object { $_.provenance -eq 'auto' })
-    Add-EvidenceStep -Steps $steps -Step (@{
-            step = 'randomize-auto'; countBeforePress = $countBeforePress; countAfterPress = [string]$autoState.countText
-            blockedText = [string]$autoState.blockedText; autoRoles = $autoRoles.Count; roles = $autoCast
-        })
-    # A cast exists: the narrator takes an unassigned US voice by hand, read from the live rows.
-    $manual = Select-UnassignedEdgeVoice -MainHwnd $mainHwnd -CatalogIds $catalogIds -Roles $autoCast
+    # The static roles are manual first: the press stays disabled until the narrator, the
+    # unknown speaker, and both fallback rows each hold a hand-picked voice. The press itself
+    # stays as unasserted setup: the synthesis and spoken-names path below needs an
+    # automatically filled cast, and casting itself is proven by the casting flows, so this
+    # setup records nothing but the narrator it hands downstream.
+    $manual = Select-UnassignedEdgeVoice -MainHwnd $mainHwnd -CatalogIds $catalogIds -Roles @()
     if ($null -eq $manual) { throw 'the live catalog offered no unassigned en-US row for the narrator.' }
     $manualVoiceId = [string]$manual.VoiceId
     Select-RoleRow $mainHwnd $narratorId
     $narratorPickerTitle = Wait-PickerTitle $mainHwnd 'Narrator'
     Invoke-CastingRowSelect $mainHwnd $manualVoiceId
     $narratorAssignment = Wait-RoleAssignmentLike $mainHwnd $narratorId "*Edge-$([string]$manual.DisplayName)"
+    foreach ($staticId in @($unknownId, 'CastingRoleRow:fallback-female', 'CastingRoleRow:fallback-male')) {
+        Select-RoleRow $mainHwnd $staticId
+        $staticRows = @(Wait-CastingRows $mainHwnd { param($ids) $ids.Count -ge 1 })
+        $chosen = ''
+        foreach ($voiceId in $staticRows) {
+            $rowState = Get-CastingRowState $mainHwnd $voiceId
+            if ($null -eq $rowState -or -not $rowState.selectEnabled -or $rowState.heldByOther -or $rowState.currentChoice) { continue }
+            Invoke-CastingRowSelect $mainHwnd $voiceId
+            Wait-UiaSettle -Driver $driver -Milliseconds 300 -Reason "manual voice settle for $staticId"
+            $chosen = [string]$voiceId
+            break
+        }
+        if ($chosen.Length -eq 0) { throw "no free voice row was selectable for $staticId." }
+    }
+    $null = Invoke-CastingRandomize $mainHwnd
+    $null = @(Wait-CastingRoleVector $mainHwnd {
+            param($roles)
+            $speaking = @($roles | Where-Object { $_.roleId -notlike '*fallback*' })
+            (@($speaking | Where-Object { $_.assignment -ne 'not chosen' }).Count -ge 1) -and
+            (@($speaking | Where-Object { $_.provenance -eq 'auto' }).Count -ge 1)
+        })
     Add-EvidenceStep -Steps $steps -Step (@{
             step = 'narrator-assigned'; pickerTitle = $narratorPickerTitle; roleId = $narratorId
             voiceId = $manualVoiceId; assignment = $narratorAssignment
@@ -225,33 +269,52 @@ print(json.dumps({"sourceRevision": "edge-tts %s" % importlib.metadata.version("
             preferenceChip = [string]$state.preferenceChip; accessibleName = [string]$state.accessibleName
         }
     }
-    $characterVoiceId = ([string](Get-RoleRowState $mainHwnd $characterId).assignment) -replace '\s+\([^)]+\)$', ''
-    $holderRow = Get-CastingRowState $mainHwnd $characterVoiceId
-    $narratorVoiceId = ([string](Get-RoleRowState $mainHwnd $narratorId).assignment) -replace '\s+\([^)]+\)$', ''
-    $currentChoiceRow = Get-CastingRowState $mainHwnd $narratorVoiceId
+    # The assignment line no longer names the voice id, so the holder and the current choice
+    # are found by their spoken marks instead of derived from the assignment text.
+    $holderVoiceId = ''
+    $holderRow = $null
+    $currentChoiceVoiceId = ''
+    $currentChoiceRow = $null
+    foreach ($voiceId in $catalogIds) {
+        $rowState = Get-CastingRowState $mainHwnd $voiceId
+        if ($null -eq $rowState) { continue }
+        if ($null -eq $holderRow -and [string]$rowState.accessibleName -match 'held by ') {
+            $holderVoiceId = [string]$voiceId; $holderRow = $rowState
+        }
+        if ($null -eq $currentChoiceRow -and [bool]$rowState.currentChoice) {
+            $currentChoiceVoiceId = [string]$voiceId; $currentChoiceRow = $rowState
+        }
+        if ($null -ne $holderRow -and $null -ne $currentChoiceRow) { break }
+    }
     Add-EvidenceStep -Steps $steps -Step (@{
             step = 'accessible-names'; pickerTitle = $accessiblePickerTitle; roles = $roleNames; holderRoleId = $characterId
             holderRow        = @{
-                voiceId        = $characterVoiceId
+                voiceId        = $holderVoiceId
                 accessibleName = $(if ($null -ne $holderRow) { [string]$holderRow.accessibleName } else { '' })
                 selectEnabled  = $(if ($null -ne $holderRow) { [bool]$holderRow.selectEnabled } else { $false })
             }
             currentChoiceRow = @{
-                voiceId        = $narratorVoiceId
+                voiceId        = $currentChoiceVoiceId
                 accessibleName = $(if ($null -ne $currentChoiceRow) { [string]$currentChoiceRow.accessibleName } else { '' })
                 currentChoice  = $(if ($null -ne $currentChoiceRow) { [bool]$currentChoiceRow.currentChoice } else { $false })
             }
             liveRegion = (Read-LiveRegionName $mainHwnd); readiness = (Read-ReadinessText $mainHwnd)
         })
 
-    # Preview: the warm-up walks the catalog in service order, so the voices listed last are the
-    # ones it has not reached. The first candidate showing Preparing is the miss; a hit is
-    # stopped and the next tried, and a refused request is recorded and skipped.
-    Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $true
-    $wideIds = @(Wait-CastingRows $mainHwnd {
-            param($ids) @($ids | Where-Object { $_ -notmatch '^en-' }).Count -ge 1
-        })
-    $candidates = @($wideIds | Sort-Object | Select-Object -Last 8)
+    # Preview, US+UK edge voices only: every audible play in this run stays inside the scoped
+    # pool. The scoped pass cached them all, so the run evicts one cached entry to force one
+    # genuine live miss; a hit is stopped and the next tried, and a refused request is
+    # recorded and skipped.
+    $edgePoolIds = @($catalogIds | Where-Object { $_ -match '^en-(US|GB)-' } | Sort-Object)
+    if ($edgePoolIds.Count -eq 0) { throw 'the live catalog offered no US/UK edge voice for the preview proof.' }
+    $previewCacheRoot = Join-Path $job.DataRoot 'previews/edge'
+    $cachedMp3s = @()
+    if (Test-Path $previewCacheRoot) { $cachedMp3s = @(Get-ChildItem $previewCacheRoot -Filter *.mp3 -File -ErrorAction SilentlyContinue) }
+    if ($cachedMp3s.Count -eq 0) { throw "the scoped pass cached no preview MP3 under $previewCacheRoot." }
+    $evicted = Get-Random -InputObject $cachedMp3s
+    Remove-Item -LiteralPath $evicted.FullName -Force
+    $evictedName = $evicted.Name
+    $candidates = $edgePoolIds
     $attempts = @()
     $missVoiceId = ''
     $missLabels = @()
@@ -271,10 +334,17 @@ print(json.dumps({"sourceRevision": "edge-tts %s" % importlib.metadata.version("
             } -TimeoutSeconds 30
         }
     }
-    if (-not $missVoiceId) { throw "no uncached voice among the last candidates [$($candidates -join ', ')]: every pick was a cache hit or a refused request." }
+    if (-not $missVoiceId) {
+        Add-EvidenceStep -Steps $steps -Step (@{
+                step = 'preview-miss-attempts'; candidates = @($candidates); attempts = @($attempts)
+                evictedFile = $evictedName; evictedCount = 1
+            })
+        throw "no uncached voice among the US/UK candidates [$($candidates -join ', ')]: every pick was a cache hit or a refused request."
+    }
     $liveAfterMiss = Read-LiveRegionName $mainHwnd
     Add-EvidenceStep -Steps $steps -Step (@{
             step = 'preview-miss'; voiceId = $missVoiceId; labels = @($missLabels); attempts = $attempts
+            evictedFile = $evictedName; evictedCount = 1
             preparingObserved = (@($missLabels) -contains 'Preparing'); playingObserved = (@($missLabels) -contains 'Stop')
             firstPickWasHit = ([string]$attempts[0].outcome -eq 'playing' -and -not [bool]$attempts[0].preparing)
             liveRegion = $liveAfterMiss; sentence = 'The quick brown fox jumps over the lazy dog.'

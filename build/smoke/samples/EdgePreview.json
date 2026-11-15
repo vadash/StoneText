@@ -6,25 +6,28 @@
       "exitCode": 0
     },
     {
+      "step": "worker",
+      "error": null,
       "steps": [
         {
+          "readinessText": "Not ready: Narrator, Fallback female, Fallback male, Unknown speaker",
           "step": "warmup",
-          "completed": 0,
-          "total": 355,
-          "samples": [
-            "Not ready: Narrator, Unknown speaker  Providers: edge, phonon, omnivoice  Preparing previews: 0 of 355."
-          ],
-          "surface": "BottomStatusLine while the startup catalog read's live pass fills the preview cache",
-          "progressText": "Not ready: Narrator, Unknown speaker  Providers: edge, phonon, omnivoice  Preparing previews: 0 of 355.",
-          "waitsOutPass": false
+          "surface": "CastingReadiness",
+          "otherAccents": "Off",
+          "accentScope": "US+UK",
+          "failureText": "",
+          "ukAccent": "On",
+          "usAccent": "On",
+          "waitsOutPass": true,
+          "catalogProblem": ""
         },
         {
-          "step": "drop-import",
+          "failureText": "",
           "droppedPath": "C:\\projects\\_hobby\\StoneText\\tests\\fixtures\\epub\\casting-automatic.epub",
-          "bookStatus": "2 of 2 chapters included",
           "analyzeEnabled": true,
+          "step": "drop-import",
           "mechanism": "WM_DROPFILES",
-          "failureText": ""
+          "bookStatus": "2 of 2 chapters included"
         },
         {
           "rejected": "OLE IDropTarget delivery: the window lives on a per-run ghost desktop with no cursor, no activation, and no input-desktop access, so no drag can be started against it",
@@ -35,21 +38,21 @@
           "step": "analyze-clicked"
         },
         {
-          "workers": [
-            "5128: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\edge-preview-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\edge-preview-app\\workers\\booknlp\\worker.py\""
-          ],
           "step": "worker-python-running",
-          "marker": "workers\\booknlp\\worker.py"
+          "marker": "workers\\booknlp\\worker.py",
+          "workers": [
+            "22136: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\edge-preview-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\edge-preview-app\\workers\\booknlp\\worker.py\""
+          ]
         },
         {
-          "names": [
-            "Marcus",
-            "Ella"
-          ],
-          "step": "review-rows",
           "summaries": [
             "1. Marcus — 7 dialogue passages",
             "2. Ella — 6 dialogue passages"
+          ],
+          "step": "review-rows",
+          "names": [
+            "Marcus",
+            "Ella"
           ]
         },
         {
@@ -58,7 +61,6 @@
           "marker": "workers\\booknlp\\worker.py"
         },
         {
-          "step": "rail",
           "state": {
             "bookStatus": "2 of 2 chapters included",
             "reviewStatus": "2 characters",
@@ -69,6 +71,7 @@
             "castingLocked": false,
             "lockReason": ""
           },
+          "step": "rail",
           "entries": [
             {
               "rail": "RailBook",
@@ -93,21 +96,21 @@
           ]
         },
         {
-          "surface": "CastingRefreshButton",
-          "reason": "a fresh import clears the held catalog, so the screen re-reads the live service for this book",
-          "step": "catalog-refresh-clicked"
+          "reason": "the screen re-reads the live service for this book after the import",
+          "step": "catalog-refresh-clicked",
+          "surface": "CastingRefreshButton"
         },
         {
-          "characterRoleIds": [
-            "CastingRoleRow:0",
-            "CastingRoleRow:1"
-          ],
-          "step": "cast-roles",
           "roleRowIds": [
             "CastingRoleRow:narrator",
             "CastingRoleRow:fallback-female",
             "CastingRoleRow:fallback-male",
             "CastingRoleRow:unknown-speaker",
+            "CastingRoleRow:0",
+            "CastingRoleRow:1"
+          ],
+          "step": "cast-roles",
+          "characterRoleIds": [
             "CastingRoleRow:0",
             "CastingRoleRow:1"
           ],
@@ -122,167 +125,142 @@
           "renderDevicePresent": true
         },
         {
-          "sourceRevision": "edge-tts 7.3.1",
-          "warmupAfterRefresh": "Providers: edge, phonon, omnivoice  Preparing previews: 8 of 355.",
-          "uiRowCount": 55,
-          "readiness": "Not ready: Narrator, Unknown speaker, Marcus, Ella",
-          "sourceRevisionSource": "the staged runtime/edge interpreter's edge-tts package metadata: the exact string the live worker reports as its catalog source revision",
-          "requests": "two app-owned reads: the automatic startup read (cleared by the fresh import) and this one refresh; no worker-protocol probe is sent and the run never loops the service",
           "uiVoiceIds": [
-            "en-US-AvaNeural",
-            "en-US-EmmaNeural",
             "en-GB-LibbyNeural",
             "en-GB-MaisieNeural",
             "en-GB-SoniaNeural",
+            "en-US-AvaNeural",
+            "en-US-EmmaNeural",
             "en-US-AnaNeural",
             "en-US-AriaNeural",
             "en-US-AvaMultilingualNeural",
             "en-US-EmmaMultilingualNeural",
             "en-US-JennyNeural",
             "en-US-MichelleNeural",
-            "en-US-AndrewNeural",
-            "en-US-BrianNeural",
             "en-GB-RyanNeural",
             "en-GB-ThomasNeural",
+            "en-US-AndrewNeural",
+            "en-US-BrianNeural",
             "en-US-AndrewMultilingualNeural",
             "en-US-BrianMultilingualNeural",
             "en-US-ChristopherNeural",
             "en-US-EricNeural",
             "en-US-GuyNeural"
           ],
-          "catalogProblem": "",
           "step": "catalog-read",
-          "refreshPressed": true
+          "requests": "two app-owned reads: the automatic startup read (cleared by the fresh import) and this one refresh; no worker-protocol probe is sent and the run never loops the service",
+          "catalogProblem": "",
+          "uiRowCount": 55,
+          "failureText": "",
+          "refreshPressed": true,
+          "readiness": "Not ready: Narrator, Fallback female, Fallback male, Unknown speaker, Marcus, Ella",
+          "sourceRevision": "edge-tts 7.3.1",
+          "sourceRevisionSource": "the staged runtime/edge interpreter's edge-tts package metadata: the exact string the live worker reports as its catalog source revision"
         },
         {
-          "step": "randomize-auto",
-          "roles": [
-            {
-              "roleId": "CastingRoleRow:narrator",
-              "assignment": "YyKcxPG7iIgS3jsK (phonon)",
-              "provenance": "auto",
-              "accessibleName": "Narrator, YyKcxPG7iIgS3jsK (phonon), auto"
-            },
-            {
-              "roleId": "CastingRoleRow:fallback-female",
-              "assignment": "NbpkqMVS3CJeq2j8 (phonon)",
-              "provenance": "auto",
-              "accessibleName": "Fallback female, NbpkqMVS3CJeq2j8 (phonon), auto"
-            },
-            {
-              "roleId": "CastingRoleRow:fallback-male",
-              "assignment": "dME3IWyZBvmh1n1q (phonon)",
-              "provenance": "auto",
-              "accessibleName": "Fallback male, dME3IWyZBvmh1n1q (phonon), auto"
-            },
-            {
-              "roleId": "CastingRoleRow:unknown-speaker",
-              "assignment": "40QrMVgAxFiUnP9f (phonon)",
-              "provenance": "auto",
-              "accessibleName": "Unknown speaker, 40QrMVgAxFiUnP9f (phonon), auto"
-            },
-            {
-              "roleId": "CastingRoleRow:0",
-              "assignment": "d9XCyhjo4JhkHF1d (phonon)",
-              "provenance": "auto",
-              "accessibleName": "Marcus, d9XCyhjo4JhkHF1d (phonon), auto, Unrestricted"
-            },
-            {
-              "roleId": "CastingRoleRow:1",
-              "assignment": "en-GB-SoniaNeural (edge)",
-              "provenance": "auto",
-              "accessibleName": "Ella, en-GB-SoniaNeural (edge), auto, Female · from pronouns"
-            }
-          ],
-          "countAfterPress": "Randomize will fill 4 roles.",
-          "autoRoles": 6,
-          "blockedText": "",
-          "countBeforePress": "Randomize will fill 6 roles."
-        },
-        {
-          "assignment": "en-US-AvaNeural (edge)",
-          "step": "narrator-assigned",
-          "entry": "picker select control on the narrator's active column",
-          "pickerTitle": "Assign a voice — Narrator",
+          "voiceId": "en-US-AvaNeural",
           "roleId": "CastingRoleRow:narrator",
-          "voiceId": "en-US-AvaNeural"
+          "assignment": "[F] Edge-Ava",
+          "step": "narrator-assigned",
+          "pickerTitle": "Assign a voice — Narrator · no voice",
+          "entry": "picker select control on the narrator's active column"
         },
         {
-          "readback": "",
-          "step": "character-preference",
-          "chipBefore": "Unrestricted",
-          "set": "Female",
+          "preferenceChip": "Female · yours",
           "roleId": "CastingRoleRow:0",
-          "preferenceChip": "Female · yours"
+          "set": "Female",
+          "step": "character-preference",
+          "readback": "",
+          "chipBefore": "Unrestricted"
         },
         {
-          "currentChoiceRow": {
-            "accessibleName": "Microsoft Server Speech Text to Speech Voice (en-US, AvaNeural), US accent, current choice",
-            "voiceId": "en-US-AvaNeural",
-            "currentChoice": true
-          },
           "holderRow": {
             "selectEnabled": true,
-            "accessibleName": "Miles, US accent, held by Marcus",
-            "voiceId": "d9XCyhjo4JhkHF1d"
+            "voiceId": "en-GB-LibbyNeural",
+            "accessibleName": "Libby, UK accent, held by Unknown speaker"
           },
-          "holderRoleId": "CastingRoleRow:0",
-          "readiness": "The cast is ready.",
-          "pickerTitle": "Assign a voice — Narrator",
+          "pickerTitle": "Assign a voice — Narrator · holds Ava",
           "step": "accessible-names",
-          "liveRegion": "The cast is ready.",
+          "holderRoleId": "CastingRoleRow:0",
           "roles": [
             {
               "roleId": "CastingRoleRow:narrator",
-              "assignment": "en-US-AvaNeural (edge)",
+              "assignment": "[F] Edge-Ava",
               "provenance": "yours",
               "preferenceChip": "",
-              "accessibleName": "Narrator, en-US-AvaNeural (edge), yours"
+              "accessibleName": "Narrator, [F] Edge-Ava, yours"
             },
             {
               "roleId": "CastingRoleRow:fallback-female",
-              "assignment": "NbpkqMVS3CJeq2j8 (phonon)",
-              "provenance": "auto",
+              "assignment": "[F] Phonon-Zoey",
+              "provenance": "yours",
               "preferenceChip": "",
-              "accessibleName": "Fallback female, NbpkqMVS3CJeq2j8 (phonon), auto"
+              "accessibleName": "Fallback female, [F] Phonon-Zoey, yours"
             },
             {
               "roleId": "CastingRoleRow:fallback-male",
-              "assignment": "dME3IWyZBvmh1n1q (phonon)",
-              "provenance": "auto",
+              "assignment": "[M] Phonon-Easton",
+              "provenance": "yours",
               "preferenceChip": "",
-              "accessibleName": "Fallback male, dME3IWyZBvmh1n1q (phonon), auto"
+              "accessibleName": "Fallback male, [M] Phonon-Easton, yours"
             },
             {
               "roleId": "CastingRoleRow:unknown-speaker",
-              "assignment": "40QrMVgAxFiUnP9f (phonon)",
-              "provenance": "auto",
+              "assignment": "[F] Edge-Libby",
+              "provenance": "yours",
               "preferenceChip": "",
-              "accessibleName": "Unknown speaker, 40QrMVgAxFiUnP9f (phonon), auto"
+              "accessibleName": "Unknown speaker, [F] Edge-Libby, yours"
             },
             {
               "roleId": "CastingRoleRow:0",
-              "assignment": "d9XCyhjo4JhkHF1d (phonon)",
+              "assignment": "[M] Phonon-Miles",
               "provenance": "auto",
               "preferenceChip": "Female · yours",
-              "accessibleName": "Marcus, d9XCyhjo4JhkHF1d (phonon), auto, Female · yours"
+              "accessibleName": "Marcus, [M] Phonon-Miles, auto, Female · yours"
             },
             {
               "roleId": "CastingRoleRow:1",
-              "assignment": "en-GB-SoniaNeural (edge)",
+              "assignment": "[F] Edge-Sonia",
               "provenance": "auto",
               "preferenceChip": "Female · from pronouns",
-              "accessibleName": "Ella, en-GB-SoniaNeural (edge), auto, Female · from pronouns"
+              "accessibleName": "Ella, [F] Edge-Sonia, auto, Female · from pronouns"
             }
-          ]
+          ],
+          "currentChoiceRow": {
+            "currentChoice": true,
+            "voiceId": "en-US-AvaNeural",
+            "accessibleName": "Ava, US accent, current choice"
+          },
+          "liveRegion": "The cast is ready.",
+          "readiness": "The cast is ready."
         },
         {
-          "firstPickWasHit": false,
+          "sentence": "The quick brown fox jumps over the lazy dog.",
+          "evictedFile": "019585e4ae4a8b444f36d1f056845908ab18f935120678da709c6672f5840f55.mp3",
+          "step": "preview-miss",
+          "liveRegion": "Voice ready: en-GB-RyanNeural.",
           "playingObserved": true,
-          "voiceId": "zh-HK-WanLungNeural",
           "attempts": [
             {
-              "voiceId": "zh-HK-WanLungNeural",
+              "voiceId": "en-GB-LibbyNeural",
+              "labels": [
+                "Stop"
+              ],
+              "outcome": "playing",
+              "preparing": false,
+              "failure": ""
+            },
+            {
+              "voiceId": "en-GB-MaisieNeural",
+              "labels": [
+                "Stop"
+              ],
+              "outcome": "playing",
+              "preparing": false,
+              "failure": ""
+            },
+            {
+              "voiceId": "en-GB-RyanNeural",
               "labels": [
                 "Preparing",
                 "Stop"
@@ -292,67 +270,65 @@
               "failure": ""
             }
           ],
-          "liveRegion": "Voice ready: zh-HK-WanLungNeural.",
+          "evictedCount": 1,
+          "firstPickWasHit": true,
+          "preparingObserved": true,
+          "voiceId": "en-GB-RyanNeural",
           "labels": [
             "Preparing",
             "Stop"
-          ],
-          "step": "preview-miss",
-          "sentence": "The quick brown fox jumps over the lazy dog.",
-          "preparingObserved": true
+          ]
         },
         {
-          "liveBeforeStop": "Voice ready: zh-HK-WanLungNeural.",
-          "step": "preview-stop",
           "stopped": true,
-          "liveAfterStop": "Voice ready: zh-HK-WanLungNeural.",
+          "voiceId": "en-GB-RyanNeural",
+          "liveBeforeStop": "Voice ready: en-GB-RyanNeural.",
           "labels": [
             "Play"
           ],
-          "playingBefore": "Stop",
-          "voiceId": "zh-HK-WanLungNeural"
+          "step": "preview-stop",
+          "liveAfterStop": "Voice ready: en-GB-RyanNeural.",
+          "playingBefore": "Stop"
         },
         {
+          "voiceId": "en-GB-RyanNeural",
+          "preparingObserved": false,
+          "cache": "the miss's committed entry replayed",
           "step": "preview-hit",
-          "playingObserved": true,
           "labels": [
             "Stop"
           ],
-          "preparingObserved": false,
-          "cache": "the miss's committed entry replayed",
-          "voiceId": "zh-HK-WanLungNeural"
+          "playingObserved": true
         },
         {
+          "pickerTitle": "Assign a voice — Narrator · holds Ava",
+          "spaceStopLabels": [
+            "Play"
+          ],
+          "step": "keyboard",
+          "liveRegion": "Voice ready: en-GB-ThomasNeural.",
+          "spacePlayLabels": [
+            "Stop"
+          ],
           "spaceAttempts": [
             {
-              "voiceId": "zh-CN-YunjianNeural",
+              "voiceId": "en-GB-ThomasNeural",
               "labels": [
-                "Preparing",
                 "Stop"
               ],
               "outcome": "playing",
               "failure": ""
             }
           ],
-          "focusedFirst": "zh-HK-WanLungNeural",
+          "assignmentAfterEnter": "[M] Edge-Thomas",
           "activeRole": "CastingRoleRow:narrator",
-          "assignmentAfterEnter": "zh-CN-YunjianNeural (edge)",
-          "pickerTitle": "Assign a voice — Narrator",
-          "liveRegion": "Voice ready: zh-CN-YunjianNeural.",
-          "focusedAfterDown": "zh-CN-YunjianNeural",
-          "spaceStopLabels": [
-            "Play"
-          ],
-          "step": "keyboard",
+          "focusedAfterDown": "en-GB-ThomasNeural",
+          "focusedFirst": "en-GB-RyanNeural",
           "focusAttempts": [
             {
-              "voiceId": "zh-CN-YunjianNeural",
+              "voiceId": "en-GB-ThomasNeural",
               "selectEnabled": true
             }
-          ],
-          "spacePlayLabels": [
-            "Preparing",
-            "Stop"
           ]
         },
         {
@@ -366,30 +342,30 @@
           "step": "replace-dialog-accepted"
         },
         {
-          "bookStatus": "2 of 2 chapters included",
-          "namesStagedBook": true,
           "entry": "Import button through the OS picker",
-          "namesLiveBook": true,
-          "castUnchanged": true,
+          "step": "replace-staged",
+          "bookStatus": "2 of 2 chapters included",
           "barText": "Replace \"casting-automatic.epub\" with \"alice-tome1.epub\"? Replacing clears the analysis and cast of \"casting-automatic.epub\".",
           "reviewStatus": "2 characters",
-          "step": "replace-staged"
+          "namesLiveBook": true,
+          "castUnchanged": true,
+          "namesStagedBook": true
         },
         {
-          "castUnchanged": true,
-          "step": "replace-dismissed",
-          "reviewStatus": "2 characters",
-          "barText": "",
           "barCleared": true,
-          "bookStatus": "2 of 2 chapters included"
+          "reviewStatus": "2 characters",
+          "step": "replace-dismissed",
+          "castUnchanged": true,
+          "bookStatus": "2 of 2 chapters included",
+          "barText": ""
         },
         {
-          "castUnchanged": true,
-          "step": "replace-restaged-by-drop",
           "namesStagedBook": true,
-          "barText": "Replace \"casting-automatic.epub\" with \"alice-tome1.epub\"? Replacing clears the analysis and cast of \"casting-automatic.epub\".",
           "namesLiveBook": true,
-          "mechanism": "WM_DROPFILES"
+          "step": "replace-restaged-by-drop",
+          "castUnchanged": true,
+          "mechanism": "WM_DROPFILES",
+          "barText": "Replace \"casting-automatic.epub\" with \"alice-tome1.epub\"? Replacing clears the analysis and cast of \"casting-automatic.epub\"."
         },
         {
           "roleRowIds": [
@@ -398,15 +374,15 @@
             "CastingRoleRow:fallback-male",
             "CastingRoleRow:unknown-speaker"
           ],
-          "barCleared": true,
+          "step": "replace-accepted",
           "characterRowsGone": true,
-          "readiness": "Not ready: Narrator, Unknown speaker",
-          "bookStatus": "2 of 2 chapters included",
+          "entry": "Replace button",
+          "barCleared": true,
+          "castReset": true,
+          "readiness": "Not ready: Narrator, Fallback female, Fallback male, Unknown speaker",
           "reviewStatus": "No characters",
           "analyzeEnabled": true,
-          "step": "replace-accepted",
-          "entry": "Replace button",
-          "castReset": true
+          "bookStatus": "2 of 2 chapters included"
         },
         {
           "step": "window-closed"
@@ -417,43 +393,41 @@
           "marker": "workers\\edge\\worker.py"
         },
         {
+          "bytes": 40896,
           "method": "MP3 frame walk (worker.measure_mp3) through the staged runtime/edge interpreter; bitrate from exact size/duration arithmetic",
-          "frames": 136,
-          "bytes": 39168,
-          "file": "45b9054dc5820d9d2fe75df2a3e54762f18655977cb2874059cfe8fcad0959a4.mp3",
+          "file": "019585e4ae4a8b444f36d1f056845908ab18f935120678da709c6672f5840f55.mp3",
+          "durationSeconds": 3.408,
+          "step": "format-probe",
           "arithmeticBitrateBps": 96000,
           "selection": "newest committed MP3 in the live preview cache of this run",
-          "durationSeconds": 3.264,
-          "step": "format-probe"
+          "frames": 142
         },
         {
-          "step": "winmm-playback",
-          "fixture": "tests/fixtures/audio/preview-fixture.wav (24 kHz mono 16-bit PCM), copied into the smoke temp",
-          "deviceHost": "published StoneText.App.Audio.WinmmWaveOutDevice (production) hosted by the smoke worker",
-          "deviceCount": 2,
           "deviceFailure": "",
-          "bufferAccepted": true
+          "fixture": "tests/fixtures/audio/preview-fixture.wav (24 kHz mono 16-bit PCM), copied into the smoke temp",
+          "bufferAccepted": true,
+          "deviceCount": 1,
+          "step": "winmm-playback",
+          "deviceHost": "published StoneText.App.Audio.WinmmWaveOutDevice (production) hosted by the smoke worker"
         },
         {
-          "fixture": "tests/fixtures/audio/preview-fixture.wav (24 kHz mono 16-bit PCM), copied into the smoke temp",
           "openedWithoutFailure": true,
-          "deviceCount": 2,
-          "failureMessage": "",
-          "audibility": "audio plays on the default render device; the ghost desktop hides windows and input, not sound",
+          "fixture": "tests/fixtures/audio/preview-fixture.wav (24 kHz mono 16-bit PCM), copied into the smoke temp",
           "playerHost": "published StoneText.App.Audio.WaveOutPreviewPlayer (production) hosted by the smoke worker",
-          "decode": "bundled FFmpeg through the application's own tool runner, to 24000 Hz mono 16-bit PCM",
-          "copyReleasedAfterClose": true,
           "step": "pcm-playback",
-          "renderDevicePresent": true
+          "copyReleasedAfterClose": true,
+          "decode": "bundled FFmpeg through the application's own tool runner, to 24000 Hz mono 16-bit PCM",
+          "deviceCount": 1,
+          "renderDevicePresent": true,
+          "failureMessage": "",
+          "audibility": "audio plays on the default render device; the ghost desktop hides windows and input, not sound"
         }
       ],
-      "ok": true,
-      "step": "worker",
-      "error": null
+      "ok": true
     },
     {
-      "pids": [],
-      "step": "orphan-workers"
+      "step": "orphan-workers",
+      "pids": []
     },
     {
       "step": "live-catalog",
@@ -461,21 +435,21 @@
       "service": "speech.platform.bing.com through the bundled runtime/edge worker",
       "uiRowCount": 55,
       "uiVoiceIds": [
-        "en-US-AvaNeural",
-        "en-US-EmmaNeural",
         "en-GB-LibbyNeural",
         "en-GB-MaisieNeural",
         "en-GB-SoniaNeural",
+        "en-US-AvaNeural",
+        "en-US-EmmaNeural",
         "en-US-AnaNeural",
         "en-US-AriaNeural",
         "en-US-AvaMultilingualNeural",
         "en-US-EmmaMultilingualNeural",
         "en-US-JennyNeural",
         "en-US-MichelleNeural",
-        "en-US-AndrewNeural",
-        "en-US-BrianNeural",
         "en-GB-RyanNeural",
         "en-GB-ThomasNeural",
+        "en-US-AndrewNeural",
+        "en-US-BrianNeural",
         "en-US-AndrewMultilingualNeural",
         "en-US-BrianMultilingualNeural",
         "en-US-ChristopherNeural",
@@ -485,7 +459,7 @@
       "sourceRevision": "edge-tts 7.3.1",
       "sourceRevisionSource": "the staged runtime/edge interpreter's edge-tts package metadata: the exact string the live worker reports as its catalog source revision, so no second catalog request is made",
       "catalogProblem": "",
-      "readiness": "Not ready: Narrator, Unknown speaker, Marcus, Ella",
+      "readiness": "Not ready: Narrator, Fallback female, Fallback male, Unknown speaker, Marcus, Ella",
       "renderDevicePresent": true,
       "fixtureWorkerPresent": false,
       "modeFilePresent": false

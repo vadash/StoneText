@@ -277,7 +277,7 @@ namespace StoneTextSmoke
 
             try
             {
-                playerType.GetMethod("Open", AnyInstance).Invoke(player, new object[] { audioPath });
+                playerType.GetMethod("Open", AnyInstance, null, new Type[] { typeof(string) }, null).Invoke(player, new object[] { audioPath });
                 playerType.GetMethod("Play", AnyInstance).Invoke(player, new object[0]);
                 Wait(waitMilliseconds);
                 playerType.GetMethod("Close", AnyInstance).Invoke(player, new object[0]);

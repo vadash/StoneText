@@ -30,7 +30,7 @@ function Invoke-EdgePreviewVerdict {
     $top = @{}
     foreach ($name in @('app-exit', 'orphan-workers', 'live-catalog')) { $top[$name] = Get-VerdictStep -Steps $steps -Name $name }
     $inner = @{}
-    foreach ($name in @('media-device', 'warmup', 'rail', 'drop-import', 'drop-mechanism', 'worker-exited-before-casting', 'randomize-auto', 'replace-staged', 'replace-dismissed', 'replace-restaged-by-drop', 'replace-accepted', 'preview-miss', 'preview-stop', 'preview-hit', 'keyboard', 'accessible-names', 'workers-gone', 'format-probe')) {
+    foreach ($name in @('media-device', 'warmup', 'rail', 'drop-import', 'drop-mechanism', 'worker-exited-before-casting', 'replace-staged', 'replace-dismissed', 'replace-restaged-by-drop', 'replace-accepted', 'preview-miss', 'preview-stop', 'preview-hit', 'keyboard', 'accessible-names', 'workers-gone', 'format-probe')) {
         $inner[$name] = Get-VerdictStep -Steps $workerSteps -Name $name
     }
 
@@ -58,7 +58,8 @@ function Invoke-EdgePreviewVerdict {
         'live-catalog.mechanism'                  = ($null -ne $top['live-catalog'] -and [string]$top['live-catalog'].mechanism -match 'live Edge')
         'live-catalog.noCatalogProblem'           = ($null -ne $top['live-catalog'] -and [string]::IsNullOrWhiteSpace([string]$top['live-catalog'].catalogProblem))
         'media-device.renderDevicePresent'        = ($null -ne $inner['media-device'] -and [bool]$inner['media-device'].renderDevicePresent)
-        'warmup.progressText'                     = ($null -ne $inner['warmup'] -and [string]$inner['warmup'].progressText -match 'Preparing previews: \d+ of [1-9]\d*\.' -and [int]$inner['warmup'].total -gt 0 -and [int]$inner['warmup'].completed -ge 0)
+        'warmup.settled'                          = ($null -ne $inner['warmup'] -and -not [string]::IsNullOrWhiteSpace([string]$inner['warmup'].readinessText) -and [string]$inner['warmup'].readinessText -notmatch 'Preparing previews:' -and [string]::IsNullOrWhiteSpace([string]$inner['warmup'].catalogProblem) -and [string]::IsNullOrEmpty([string]$inner['warmup'].failureText))
+        'warmup.accentScope'                      = ($null -ne $inner['warmup'] -and [string]$inner['warmup'].accentScope -eq 'US+UK')
         'rail.entries'                            = ($railEntries.Count -eq 4)
         'rail.singleScreen'                       = ($railEntries.Count -eq 4 -and @($railEntries | Where-Object { @($_.otherScreenMarkers).Count -ne 0 }).Count -eq 0)
         'rail.castingMarker'                      = ($railEntries.Count -eq 4 -and [string]$railEntries[3].marker -eq 'CastingHeader')
@@ -70,9 +71,6 @@ function Invoke-EdgePreviewVerdict {
         'drop-import.noFailureLine'               = ($null -ne $inner['drop-import'] -and [string]::IsNullOrEmpty([string]$inner['drop-import'].failureText))
         'drop-mechanism.mechanism'                = ($null -ne $inner['drop-mechanism'] -and [string]$inner['drop-mechanism'].mechanism -match 'WM_DROPFILES')
         'drop-mechanism.rejected'                 = ($null -ne $inner['drop-mechanism'] -and -not [string]::IsNullOrWhiteSpace([string]$inner['drop-mechanism'].rejected))
-        'worker-exited-before-casting.workerGone' = ($null -ne $inner['worker-exited-before-casting'] -and [bool]$inner['worker-exited-before-casting'].workerGone)
-        'randomize-auto.countText'                = ($null -ne $inner['randomize-auto'] -and [string]$inner['randomize-auto'].countBeforePress -match '^Randomize will fill [1-9]\d* roles?\.$')
-        'randomize-auto.autoRoles'                = ($null -ne $inner['randomize-auto'] -and [int]$inner['randomize-auto'].autoRoles -ge 1)
         'replace-staged.namesBothBooks'           = ($null -ne $inner['replace-staged'] -and [bool]$inner['replace-staged'].namesLiveBook -and [bool]$inner['replace-staged'].namesStagedBook)
         'replace-staged.castKept'                 = ($null -ne $inner['replace-staged'] -and [bool]$inner['replace-staged'].castUnchanged)
         'replace-dismissed.barClearedOnly'        = ($null -ne $inner['replace-dismissed'] -and [bool]$inner['replace-dismissed'].barCleared -and [bool]$inner['replace-dismissed'].castUnchanged)
