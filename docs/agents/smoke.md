@@ -26,6 +26,8 @@ pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File build/smoke/Invoke
 
 `-Scenario All` runs every non-opt-in scenario in registry order. `-PublishDir` overrides the bundle folder; the default is `.work/portable/StoneText-win-x64`.
 
+Scenarios that run the bundle in place rewrite its `config.json` (`data_root` points at the run's scratch root); the harness snapshots that file before the first scenario and restores it after the last, so a run never leaves the portable config behind. A `data_root` already pointing into a smoke root means a previous run died mid-flight, and the harness resets it to `src/StoneText.App/config.json` with a warning.
+
 ## Picking a scenario
 
 `-ListScenarios` is the only source of truth for names, descriptions, and opt-in status; the registry (`build/smoke/ScenarioRegistry.ps1`) owns them, and its loader refuses an unlisted scenario file, a record whose name differs from its file, a duplicated name, a record of the wrong shape, a missing verdict function, a missing sample, a mutation naming a step or field the sample lacks, and a mutation whose criterion the verdict never emits. The verdict self-test proves each of those refusals once. The harness rejects a worker job carrying an undeclared field at dispatch.

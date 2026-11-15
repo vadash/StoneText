@@ -335,6 +335,38 @@ $script:smokeMethodTable = @{
     CloseApp     = { param($App) [StoneTextSmoke.Launcher]::Close($App.Handle) }
 }
 
+# Start-StoneText rewrites the bundle's config.json in place (data_root points at the
+# run's scratch root), so snapshot it before the first scenario and give it back after
+# the last: the harness leaves the portable bundle config exactly as it found it.
+$portableConfigPath = Join-Path $PublishDir 'config.json'
+$portableConfigExisted = Test-Path -LiteralPath $portableConfigPath -PathType Leaf
+$portableConfigBackup = $null
+$portableConfigWasDirt = $false
+if ($portableConfigExisted) {
+    $portableConfigBackup = [System.IO.File]::ReadAllBytes($portableConfigPath)
+    try {
+        $beforeRoot = [string](([System.Text.Encoding]::UTF8.GetString($portableConfigBackup) | ConvertFrom-Json).data_root)
+        $smokeRootSlash = ([string]$SmokeRoot).Replace('\', '/')
+        if ($beforeRoot -ne '' -and $beforeRoot.Replace('\', '/').StartsWith($smokeRootSlash, [System.StringComparison]::OrdinalIgnoreCase)) {
+            $portableConfigWasDirt = $true
+        }
+    } catch {
+    }
+}
+function Restore-PortableConfig {
+    if ($portableConfigExisted -and -not $portableConfigWasDirt) {
+        [System.IO.File]::WriteAllBytes($portableConfigPath, $portableConfigBackup)
+    } elseif ($portableConfigWasDirt) {
+        $pristine = Join-Path $repo 'src/StoneText.App/config.json'
+        if (Test-Path -LiteralPath $pristine -PathType Leaf) {
+            Copy-Item -LiteralPath $pristine -Destination $portableConfigPath -Force
+            Write-Warning "portable config.json pointed into a previous smoke root; reset it to the repo default."
+        }
+    } elseif (Test-Path -LiteralPath $portableConfigPath -PathType Leaf) {
+        Remove-Item -LiteralPath $portableConfigPath -Force
+    }
+}
+try {
 foreach ($scenario in $scenarios) {
     $entry = Get-SmokeScenario -Name $scenario
     $desktopName = "StoneTextSmoke_$([Guid]::NewGuid().ToString('N').Substring(0, 12))"
@@ -368,6 +400,9 @@ foreach ($scenario in $scenarios) {
     } finally {
         [StoneTextSmoke.Launcher]::CloseDesktopHandle($desktopHandle)
     }
+}
+} finally {
+    Restore-PortableConfig
 }
 
 $foregroundAfter = [StoneTextSmoke.Launcher]::GetForegroundWindow()
