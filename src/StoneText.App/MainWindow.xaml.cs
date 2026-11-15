@@ -379,6 +379,9 @@ public partial class MainWindow : Window
                 if (_model.Activity.IsFollowing)
                     FollowLatest();
                 break;
+            case nameof(ActivityDockViewModel.HasReceipt):
+                CaptureSmokeVisualProof();
+                break;
             case nameof(ActivityDockViewModel.StateText):
                 AnnounceActivityState();
                 break;
@@ -405,6 +408,35 @@ public partial class MainWindow : Window
                 _scrollingToLatest = false;
             }
         }));
+    }
+
+    /// <summary>
+    /// Renders the smoke's visual proof when the completion receipt lands: the dock and the
+    /// receipt beside the run JSON. Only a smoke run resolves a run directory, so production
+    /// never writes these files. A failed render is logged, never fatal, because the JSON
+    /// evidence stays the record either way.
+    /// </summary>
+    private void CaptureSmokeVisualProof()
+    {
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.Render,
+            new Action(() =>
+            {
+                if (!_model.Activity.HasReceipt)
+                    return;
+                string? runDirectory = SmokeVisualProof.TryResolveRunDirectory(_workflow.DataRoot);
+                if (runDirectory is null)
+                    return;
+                try
+                {
+                    UpdateLayout();
+                    SmokeVisualProof.Capture(ActivityDock, ActivityReceipt, runDirectory);
+                }
+                catch (Exception failure)
+                {
+                    Serilog.Log.ForContext<MainWindow>().Warning(failure, "Smoke visual proof capture failed.");
+                }
+            }));
     }
 
     /// <summary>

@@ -1410,7 +1410,7 @@
                     <!-- The completion receipt: the resolved output folder and its two actions.
                          It stays until the next conversion starts, and the view names the folder
                          the workflow resolved instead of composing one. -->
-                    <controls:AutomationBorder Grid.Row="2"
+                    <controls:AutomationBorder Grid.Row="2" x:Name="ActivityReceipt"
                                                Background="{DynamicResource ThemeRailBrush}"
                                                BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,1,0,0"
                                                Visibility="{Binding Activity.HasReceipt, Converter={StaticResource BoolToVisibility}}"

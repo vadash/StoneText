@@ -69,3 +69,11 @@ It declares its name and, when it has flow parts, one load-time `$null = Assert-
 Write its parent flow to record named steps with the shared evidence recorder and the shared UIA driver, never a private helper, and its pure verdict as a function the smoke module exports, so pass or fail is a function of the recorded observations. The helpers live in `build/smoke/ScenarioFlow.ps1`, which the registry loads before any record; the desktop helpers in `build/smoke/desktop/` behind `build/smoke/WorkerDesktop.ps1`, and the fixtures behind `build/smoke/SmokeHelpers.ps1` in `build/smoke/fixtures/`.
 
 Prove it by declaring the pair on the record: `-Sample '<file>.json'` and `-Mutation @{ Step = '<step>'; Field = '<field>'; Value = <value>; Criterion = '<step>.<field>' }`. The mutation is the one-field corruption the verdict must fail, so its criterion must appear among the verdict's failures once the corruption is applied. A scenario whose prerequisites this machine lacks ships with no sample — a recorded gap, not a licence to hand-write evidence.
+
+## Recording a sample
+
+Mint a sample from a live run with `Export-SmokeScenarioSample -Name '<Name>' -EvidencePath 'evidence/<run-id>/scenario-<Name>.json'`, after dot-sourcing `build/core/Verdicts.ps1` then `build/smoke/ScenarioRegistry.ps1`. It copies the run document byte-for-byte to `build/smoke/samples/<Name>.json`, refuses a failing run before writing anything, refuses a committed sample without `-Force`, then prints the `-Mutation` snippet the first one-field corruption the verdict fails. The printed pair is a candidate: paste it into the scenario record and commit after review, never before.
+
+## Reusing the cached analysis
+
+UI-only loops share the one committed `build/smoke/fixtures/CachedAnalysis.json` through `Get-SmokeCachedAnalysis` instead of rerunning the real offline BookNLP, and stamp the returned substitution in the report beside the other honesty fields. The cache never counts as live proof, and `Test-SmokeCachedAnalysisCurrent` compares the committed `CachedAnalysis.sha256` against the analysis and worker tree: a changed file makes the accessor throw, so the loop runs live and re-records the fixture.

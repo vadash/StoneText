@@ -473,3 +473,243 @@ function Assert-SmokeWorkerJob {
 
     return $true
 }
+
+<#
+.SYNOPSIS
+    Corruptions a Record candidate tries, one scalar field at a time.
+
+.DESCRIPTION
+    Only JSON scalars are corrupted: a boolean flips, a zero number becomes 1 and any other
+    number becomes 0, a non-empty string empties and an empty string becomes 'recorded'. Objects
+    and arrays are never touched, so the corruption stays one field and the evidence shape stays
+    the run's own.
+
+.PARAMETER Value
+    The field value to corrupt.
+
+.OUTPUT
+    The replacement values to try, in order; an empty array when the value has no corruption.
+#>
+function Get-SmokeRecordCorruption {
+    param($Value)
+    if ($Value -is [bool]) { return @(-not [bool]$Value) }
+    if ($Value -is [int] -or $Value -is [long] -or $Value -is [double]) {
+        if ([double]$Value -eq 0) { return @(1) }
+        return @(0)
+    }
+    if ($Value -is [string]) {
+        if ([string]$Value -eq '') { return @('recorded') }
+        return @('')
+    }
+    return @()
+}
+
+<#
+.SYNOPSIS
+    Renders one mutated value as the PowerShell literal the record snippet pastes.
+
+.PARAMETER Value
+    The mutated value.
+
+.OUTPUT
+    A PowerShell literal: $true/$false, $null, a single-quoted string, or the number itself.
+#>
+function Get-SmokeRecordValueLiteral {
+    param($Value)
+    if ($null -eq $Value) { return '$null' }
+    if ($Value -is [bool]) { if ([bool]$Value) { return '$true' } return '$false' }
+    if ($Value -is [string]) { return ("'" + ([string]$Value -replace "'", "''") + "'") }
+    return [string]$Value
+}
+
+<#
+.SYNOPSIS
+    Finds the first one-field corruption the verdict fails, in recorded step and field order.
+
+.DESCRIPTION
+    Only top-level steps are corrupted, which is where every committed mutation lives, and only
+    scalar fields besides 'step' and 'steps'. The first corruption whose verdict failures contain
+    its own <step>.<field> criterion wins, so the search is deterministic for one evidence
+    document. A document no single-field corruption fails is refused: the mutation is declared
+    by hand, never widened by the tool.
+
+.PARAMETER Evidence
+    The evidence document the live run wrote.
+
+.PARAMETER Verdict
+    The scenario's verdict function name.
+
+.PARAMETER Name
+    The scenario name, for the refusal message.
+
+.OUTPUT
+    The mutation hashtable the scenario record declares: Step, Field, Value, Criterion.
+#>
+function Find-SmokeRecordMutation {
+    param($Evidence, [Parameter(Mandatory)] [string]$Verdict, [Parameter(Mandatory)] [string]$Name)
+    foreach ($step in @($Evidence.steps)) {
+        $stepName = [string]$step.step
+        if ([string]::IsNullOrWhiteSpace($stepName)) { continue }
+        foreach ($property in @($step.PSObject.Properties | Where-Object { $_.Name -ne 'step' -and $_.Name -ne 'steps' })) {
+            foreach ($candidate in @(Get-SmokeRecordCorruption -Value $property.Value)) {
+                $clone = $Evidence | ConvertTo-Json -Depth 20 | ConvertFrom-Json
+                $target = Get-VerdictStep -Steps $clone.steps -Name $stepName
+                $target.PSObject.Properties[$property.Name].Value = $candidate
+                $failed = @(Invoke-VerdictFunction -Verdict $Verdict -Evidence $clone)
+                if ($failed -contains "$stepName.$($property.Name)") {
+                    return @{ Step = $stepName; Field = $property.Name; Value = $candidate; Criterion = "$stepName.$($property.Name)" }
+                }
+            }
+        }
+    }
+    throw "Smoke Record found no single-field corruption that scenario '$Name' fails; declare the mutation by hand."
+}
+
+<#
+.SYNOPSIS
+    Records a candidate sample and its one-field mutation from a live run.
+
+.DESCRIPTION
+    Copies the live evidence document byte-for-byte to build/smoke/samples/<Name>.json, so the
+    sample is the run's own document and never hand-written evidence, then searches the first
+    one-field corruption the scenario's verdict fails and prints the -Mutation snippet the
+    record declares. A run the verdict fails is refused before anything is written, and a
+    committed sample is refused without -Force. The printed pair is still a candidate: a human
+    pastes it into the scenario record and commits it after review.
+
+.PARAMETER Name
+    A catalog scenario name; unknown names throw with the generated name set.
+
+.PARAMETER EvidencePath
+    The live run's evidence document, usually evidence/<run-id>/scenario-<Name>.json.
+
+.PARAMETER Force
+    Overwrite the committed sample; without it an existing sample throws.
+
+.OUTPUT
+    A record with Scenario, Sample, Mutation, and Snippet; the RED (mutated fails) and GREEN
+    (live passes) proof is printed beside it.
+#>
+function Export-SmokeScenarioSample {
+    param(
+        [Parameter(Mandatory)] [string]$Name,
+        [Parameter(Mandatory)] [string]$EvidencePath,
+        [switch]$Force
+    )
+    $entry = Get-SmokeScenario -Name $Name
+    if (-not (Test-Path -LiteralPath $EvidencePath -PathType Leaf)) {
+        throw "Smoke Record for scenario '$Name' found no evidence document at '$EvidencePath'."
+    }
+    $target = Join-Path (Join-Path $PSScriptRoot 'samples') "$Name.json"
+    if ((Test-Path -LiteralPath $target -PathType Leaf) -and -not $Force) {
+        throw "Smoke Record refuses to overwrite the committed sample '$target' for scenario '$Name' without -Force."
+    }
+    $verdict = [string](Get-SmokeRecordValue -Record $entry.Record -Name 'Verdict')
+    $evidence = Get-Content -LiteralPath $EvidencePath -Raw -Encoding UTF8 | ConvertFrom-Json
+    $failed = @(Invoke-VerdictFunction -Verdict $verdict -Evidence $evidence)
+    if ($failed.Count -ne 0) {
+        throw ("Smoke Record refuses to record scenario '$Name': the live run fails " + ($failed -join ', ') + ".")
+    }
+    Copy-Item -LiteralPath $EvidencePath -Destination $target -Force:$Force
+    $mutation = Find-SmokeRecordMutation -Evidence $evidence -Verdict $verdict -Name $Name
+    $snippet = ("-Mutation @{{ Step = '{0}'; Field = '{1}'; Value = {2}; Criterion = '{3}' }}" -f
+        $mutation.Step, $mutation.Field, (Get-SmokeRecordValueLiteral -Value $mutation.Value), $mutation.Criterion)
+    Write-Host "Scenario ${Name}: live run passes $verdict (GREEN)."
+    Write-Host "Scenario ${Name}: applying the mutation fails $($mutation.Criterion) (RED)."
+    Write-Host $snippet
+    return [pscustomobject]@{ Scenario = $Name; Sample = $target; Mutation = $mutation; Snippet = $snippet }
+}
+
+# The one cached analysis result a UI-only loop may reuse instead of the real offline analysis,
+# with the code hash beside it that forces the live run once the analysis or worker code moves.
+$script:SmokeCachedAnalysisPath = Join-Path (Join-Path $PSScriptRoot 'fixtures') 'CachedAnalysis.json'
+$script:SmokeCachedAnalysisHashPath = Join-Path (Join-Path $PSScriptRoot 'fixtures') 'CachedAnalysis.sha256'
+
+<#
+.SYNOPSIS
+    The analysis and worker code the cached result depends on, in a stable order.
+
+.OUTPUT
+    Full paths: the app's analysis sources and the BookNLP worker tree beside them.
+#>
+function Get-SmokeCachedAnalysisCodeFiles {
+    $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+    $files = New-Object System.Collections.Generic.List[string]
+    foreach ($path in @(Get-ChildItem -LiteralPath (Join-Path $repo 'src/StoneText.App/Analysis') -Filter '*.cs' -File -Recurse | Sort-Object -Property FullName)) {
+        $files.Add($path.FullName)
+    }
+    foreach ($path in @(Get-ChildItem -LiteralPath (Join-Path $repo 'workers/booknlp') -File -Recurse | Sort-Object -Property FullName)) {
+        $files.Add($path.FullName)
+    }
+    return [string[]]$files
+}
+
+<#
+.SYNOPSIS
+    Hashes the analysis and worker code the cached result depends on.
+
+.OUTPUT
+    Lowercase SHA-256 hex over each file's repo-relative path and bytes, in sorted order, so a
+    rename counts the same as a content change.
+#>
+function Get-SmokeCachedAnalysisCodeHash {
+    $repo = (Split-Path -Parent $PSScriptRoot) + [System.IO.Path]::DirectorySeparatorChar
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        foreach ($path in @(Get-SmokeCachedAnalysisCodeFiles)) {
+            $relative = [string]$path
+            if ($relative.StartsWith($repo)) { $relative = $relative.Substring($repo.Length) }
+            $nameBytes = [System.Text.Encoding]::UTF8.GetBytes($relative + "`0")
+            $sha.TransformBlock($nameBytes, 0, $nameBytes.Length, $null, 0) | Out-Null
+            $content = [System.IO.File]::ReadAllBytes($path)
+            if ($content.Length -gt 0) {
+                $sha.TransformBlock($content, 0, $content.Length, $null, 0) | Out-Null
+            }
+        }
+        $sha.TransformFinalBlock([byte[]]@(), 0, 0) | Out-Null
+        return ([System.BitConverter]::ToString($sha.Hash) -replace '-', '').ToLowerInvariant()
+    } finally {
+        $sha.Dispose()
+    }
+}
+
+<#
+.SYNOPSIS
+    True when the committed analysis hash still matches the tree; false means run live.
+
+.OUTPUT
+    [bool]; a missing hash sidecar reads as stale, never as current.
+#>
+function Test-SmokeCachedAnalysisCurrent {
+    if (-not (Test-Path -LiteralPath $script:SmokeCachedAnalysisHashPath -PathType Leaf)) { return $false }
+    $expected = ([string](Get-Content -LiteralPath $script:SmokeCachedAnalysisHashPath -Raw -Encoding UTF8)).Trim().ToLowerInvariant()
+    if ([string]::IsNullOrWhiteSpace($expected)) { return $false }
+    return (Get-SmokeCachedAnalysisCodeHash) -eq $expected
+}
+
+<#
+.SYNOPSIS
+    The one cached analysis result for UI-only loops, with its substitution stamp.
+
+.DESCRIPTION
+    Exactly one committed result exists, so UI-only iterations share it instead of rerunning
+    the real offline analysis. The live run stays required whenever the analysis or worker
+    code changed since the recording: a stale hash throws here, so no caller can reuse the
+    cache past its proof. A cached run stamps the returned substitution in its report and
+    never counts as the live analysis proof.
+
+.OUTPUT
+    A record with Path (the committed result) and Substitution (the report's honesty line).
+#>
+function Get-SmokeCachedAnalysis {
+    if (-not (Test-Path -LiteralPath $script:SmokeCachedAnalysisPath -PathType Leaf)) {
+        throw "Smoke cached analysis is missing: $($script:SmokeCachedAnalysisPath) was never recorded; run the live analysis."
+    }
+    if (-not (Test-SmokeCachedAnalysisCurrent)) {
+        throw "Smoke cached analysis is stale: analysis or worker code changed since it was recorded, so a UI-only loop must not reuse it; run the live analysis and re-record the fixture."
+    }
+    return [pscustomobject]@{
+        Path         = $script:SmokeCachedAnalysisPath
+        Substitution = 'cached analysis result build/smoke/fixtures/CachedAnalysis.json (recorded from a live offline BookNLP run on 2026-11-15); the real BookNLP model was NOT exercised'
+    }
+}
