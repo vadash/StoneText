@@ -12,7 +12,7 @@
         },
         {
           "step": "book-invoked",
-          "name": "casting-automatic.epub"
+          "name": null
         },
         {
           "step": "file-dialog-accepted"
@@ -21,40 +21,29 @@
           "step": "analyze-clicked"
         },
         {
+          "marker": "workers\\booknlp\\worker.py",
           "step": "worker-python-running",
           "workers": [
-            "26192: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\workers\\booknlp\\worker.py\""
-          ],
-          "marker": "workers\\booknlp\\worker.py"
+            "27352: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\workers\\booknlp\\worker.py\""
+          ]
         },
         {
-          "step": "review-rows",
           "names": [
             "Marcus",
             "Ella"
           ],
+          "step": "review-rows",
           "summaries": [
             "1. Marcus — 7 dialogue passages",
             "2. Ella — 6 dialogue passages"
           ]
         },
         {
-          "workerGone": true,
+          "marker": "workers\\booknlp\\worker.py",
           "step": "worker-exited-before-casting",
-          "marker": "workers\\booknlp\\worker.py"
+          "workerGone": true
         },
         {
-          "state": {
-            "bookStatus": "2 of 2 chapters included",
-            "reviewStatus": "2 characters",
-            "castingStatus": "Not ready",
-            "conversionStatus": "Not started",
-            "bookLocked": false,
-            "reviewLocked": false,
-            "castingLocked": false,
-            "lockReason": ""
-          },
-          "step": "rail",
           "entries": [
             {
               "rail": "RailBook",
@@ -76,9 +65,25 @@
               "marker": "CastingHeader",
               "otherScreenMarkers": []
             }
-          ]
+          ],
+          "step": "rail",
+          "state": {
+            "bookStatus": "2 of 2 chapters included",
+            "reviewStatus": "2 characters",
+            "castingStatus": "Not ready",
+            "conversionStatus": "Not started",
+            "bookLocked": false,
+            "reviewLocked": false,
+            "castingLocked": false,
+            "lockReason": ""
+          }
         },
         {
+          "characterNames": [
+            "Marcus",
+            "Ella"
+          ],
+          "step": "cast-roles",
           "roleRowIds": [
             "CastingRoleRow:narrator",
             "CastingRoleRow:fallback-female",
@@ -86,11 +91,6 @@
             "CastingRoleRow:unknown-speaker",
             "CastingRoleRow:0",
             "CastingRoleRow:1"
-          ],
-          "step": "cast-roles",
-          "characterNames": [
-            "Marcus",
-            "Ella"
           ],
           "characterRoleIds": [
             "CastingRoleRow:0",
@@ -102,6 +102,10 @@
           "step": "fixture-mode-set-initial"
         },
         {
+          "catalogLog": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\workers\\edge\\smoke-catalog-log.txt",
+          "step": "catalog-fresh",
+          "refreshRan": true,
+          "readiness": "Not ready: Narrator, Fallback female, Fallback male, Unknown speaker, Marcus, Ella",
           "catalogOutcome": "voices=6",
           "uiVoiceIds": [
             "en-US-AriaNeural",
@@ -140,38 +144,32 @@
             "stone-callum",
             "stone-jasper",
             "stone-silas"
-          ],
-          "readiness": "Not ready: Narrator, Fallback female, Fallback male, Unknown speaker, Marcus, Ella",
-          "refreshRan": true,
-          "step": "catalog-fresh",
-          "catalogLog": "C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\casting-automatic-app\\workers\\edge\\smoke-catalog-log.txt"
+          ]
         },
         {
-          "assignment": "[F] Edge-Aria",
+          "voiceId": "en-US-AriaNeural",
           "step": "narrator-assigned",
-          "voiceId": "en-US-AriaNeural"
+          "assignment": "[F] Edge-Aria"
         },
         {
-          "assignment": "[M] Edge-Ryan",
+          "voiceId": "en-GB-RyanNeural",
           "step": "unknown-assigned",
-          "voiceId": "en-GB-RyanNeural"
+          "assignment": "[M] Edge-Ryan"
         },
         {
-          "femaleAssignment": "[F] Phonon-Zoey",
-          "maleAssignment": "[M] Phonon-Easton",
+          "femaleVoiceId": "NbpkqMVS3CJeq2j8",
           "maleVoiceId": "LMDIYE0Oa377Qh6Z",
           "step": "fallback-assigned",
           "distinctVoices": true,
-          "femaleVoiceId": "NbpkqMVS3CJeq2j8"
+          "femaleAssignment": "[F] Phonon-Zoey",
+          "maleAssignment": "[M] Phonon-Easton"
         },
         {
-          "fillCount": 2,
+          "text": "Randomize will fill 2 roles.",
           "step": "count-before",
-          "text": "Randomize will fill 2 roles."
+          "fillCount": 2
         },
         {
-          "countConsistent": true,
-          "step": "first-pass",
           "charactersAutomatic": true,
           "countBeforePress": "Randomize will fill 2 roles.",
           "roles": [
@@ -212,22 +210,29 @@
               "accessibleName": "Ella, [F] Edge-Sonia, auto, Female · from pronouns"
             }
           ],
-          "promisedCount": 2,
-          "characterCount": 2,
-          "noBlocked": true,
           "countAfterPress": "Randomize will fill 2 roles.",
-          "blockedText": "",
-          "staticsManual": true
+          "characterCount": 2,
+          "countConsistent": true,
+          "staticsManual": true,
+          "step": "first-pass",
+          "promisedCount": 2,
+          "noBlocked": true,
+          "blockedText": ""
         },
         {
-          "countBeforePress": "Randomize will fill 1 role.",
+          "remediesShown": true,
+          "blockedText": "Marcus: No eligible voice for Marcus: the accent selection, the Male casting preference, the multilingual and banned voices, and the reserved static-role voices leave no voice. Remedies: Broaden the accent selection. Change the casting preference. Change a manual voice reservation.",
+          "remedyCount": 3,
+          "blockedCharacterName": "Marcus",
+          "rowHasProblem": true,
+          "namesCharacter": true,
+          "rowNotChosen": true,
+          "blockedRoleId": "CastingRoleRow:0",
           "uiVoiceIds": [
             "en-AU-NatashaNeural",
             "de-DE-KatjaNeural",
             "xx-XX-NoGenderNeural"
           ],
-          "namesCharacter": true,
-          "rowHasProblem": true,
           "roles": [
             {
               "roleId": "CastingRoleRow:narrator",
@@ -267,19 +272,14 @@
             }
           ],
           "rowProblem": "No eligible voice for Marcus: the accent selection, the Male casting preference, the multilingual and banned voices, and the reserved static-role voices leave no voice. Broaden the accent selection. Change the casting preference. Change a manual voice reservation.",
-          "preference": "Male",
-          "blockedCharacterName": "Marcus",
-          "blockedText": "Marcus: No eligible voice for Marcus: the accent selection, the Male casting preference, the multilingual and banned voices, and the reserved static-role voices leave no voice. Remedies: Broaden the accent selection. Change the casting preference. Change a manual voice reservation.",
-          "remedyCount": 3,
-          "remediesShown": true,
-          "blockedRoleId": "CastingRoleRow:0",
           "nonEmpty": true,
-          "rowNotChosen": true,
+          "countBeforePress": "Randomize will fill 1 role.",
+          "preference": "Male",
           "step": "blocked-rows"
         },
         {
-          "vector": "CastingRoleRow:0=[M] Phonon-Hugh|auto\nCastingRoleRow:1=[F] Phonon-Harper|auto\nCastingRoleRow:fallback-female=[F] Phonon-Zoey|yours\nCastingRoleRow:fallback-male=[M] Phonon-Easton|yours\nCastingRoleRow:narrator=[F] Edge-Aria|yours\nCastingRoleRow:unknown-speaker=[M] Edge-Ryan|yours",
-          "step": "wide-pool",
+          "charactersAutomatic": true,
+          "countBeforePress": "Randomize will fill 2 roles.",
           "uiVoiceIds": [
             "en-US-AriaNeural",
             "en-AU-NatashaNeural",
@@ -321,9 +321,8 @@
             "stone-jasper",
             "stone-silas"
           ],
-          "noUnassigned": true,
-          "charactersAutomatic": true,
-          "countBeforePress": "Randomize will fill 2 roles.",
+          "countAfterPress": "Randomize will fill 2 roles.",
+          "vector": "CastingRoleRow:0=[M] Phonon-Hugh|auto\nCastingRoleRow:1=[F] Phonon-Harper|auto\nCastingRoleRow:fallback-female=[F] Phonon-Zoey|yours\nCastingRoleRow:fallback-male=[M] Phonon-Easton|yours\nCastingRoleRow:narrator=[F] Edge-Aria|yours\nCastingRoleRow:unknown-speaker=[M] Edge-Ryan|yours",
           "roles": [
             {
               "roleId": "CastingRoleRow:narrator",
@@ -362,69 +361,23 @@
               "accessibleName": "Ella, [F] Phonon-Harper, auto, Female · from pronouns"
             }
           ],
+          "noUnassigned": true,
+          "staticsManual": true,
+          "step": "wide-pool",
           "noBlocked": true,
-          "countAfterPress": "Randomize will fill 2 roles.",
-          "blockedText": "",
-          "staticsManual": true
+          "blockedText": ""
         },
         {
-          "step": "recast-first",
-          "roles": [
-            {
-              "roleId": "CastingRoleRow:narrator",
-              "assignment": "[F] Edge-Aria",
-              "provenance": "yours",
-              "accessibleName": "Narrator, [F] Edge-Aria, yours"
-            },
-            {
-              "roleId": "CastingRoleRow:fallback-female",
-              "assignment": "[F] Phonon-Zoey",
-              "provenance": "yours",
-              "accessibleName": "Fallback female, [F] Phonon-Zoey, yours"
-            },
-            {
-              "roleId": "CastingRoleRow:fallback-male",
-              "assignment": "[M] Phonon-Easton",
-              "provenance": "yours",
-              "accessibleName": "Fallback male, [M] Phonon-Easton, yours"
-            },
-            {
-              "roleId": "CastingRoleRow:unknown-speaker",
-              "assignment": "[M] Edge-Ryan",
-              "provenance": "yours",
-              "accessibleName": "Unknown speaker, [M] Edge-Ryan, yours"
-            },
-            {
-              "roleId": "CastingRoleRow:0",
-              "assignment": "[M] Phonon-Teddy",
-              "provenance": "auto",
-              "accessibleName": "Marcus, [M] Phonon-Teddy, auto, Unrestricted · yours"
-            },
-            {
-              "roleId": "CastingRoleRow:1",
-              "assignment": "[F] Phonon-Bryony",
-              "provenance": "auto",
-              "accessibleName": "Ella, [F] Phonon-Bryony, auto, Female · from pronouns"
-            }
-          ],
-          "castChanged": true,
           "charactersAutomatic": true,
           "countBeforePress": "Randomize will fill 2 roles.",
+          "castChanged": true,
           "staticsKept": true,
-          "promisedCount": 2,
-          "planReproduced": true,
-          "countAfterPress": "Randomize will fill 2 roles.",
-          "vector": "CastingRoleRow:0=[M] Phonon-Teddy|auto\nCastingRoleRow:1=[F] Phonon-Bryony|auto\nCastingRoleRow:fallback-female=[F] Phonon-Zoey|yours\nCastingRoleRow:fallback-male=[M] Phonon-Easton|yours\nCastingRoleRow:narrator=[F] Edge-Aria|yours\nCastingRoleRow:unknown-speaker=[M] Edge-Ryan|yours",
           "changedRoles": [
             "CastingRoleRow:0",
             "CastingRoleRow:1"
-          ]
-        },
-        {
-          "vectorStable": true,
-          "step": "recast-repeat",
-          "reproducesAfterPress": true,
-          "planReproduces": true,
+          ],
+          "countAfterPress": "Randomize will fill 2 roles.",
+          "vector": "CastingRoleRow:0=[M] Phonon-Teddy|auto\nCastingRoleRow:1=[F] Phonon-Bryony|auto\nCastingRoleRow:fallback-female=[F] Phonon-Zoey|yours\nCastingRoleRow:fallback-male=[M] Phonon-Easton|yours\nCastingRoleRow:narrator=[F] Edge-Aria|yours\nCastingRoleRow:unknown-speaker=[M] Edge-Ryan|yours",
           "roles": [
             {
               "roleId": "CastingRoleRow:narrator",
@@ -463,20 +416,67 @@
               "accessibleName": "Ella, [F] Phonon-Bryony, auto, Female · from pronouns"
             }
           ],
-          "pressAvailable": true,
-          "castUnchanged": true,
+          "planReproduced": true,
+          "step": "recast-first",
+          "promisedCount": 2
+        },
+        {
+          "reproducesAfterPress": true,
           "countStable": true,
+          "countAfterPress": "Randomize will fill 2 roles.",
           "countReads": [
             "Randomize will fill 2 roles.",
             "Randomize will fill 2 roles."
           ],
-          "countAfterPress": "Randomize will fill 2 roles.",
-          "pendingCount": 2
+          "roles": [
+            {
+              "roleId": "CastingRoleRow:narrator",
+              "assignment": "[F] Edge-Aria",
+              "provenance": "yours",
+              "accessibleName": "Narrator, [F] Edge-Aria, yours"
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-female",
+              "assignment": "[F] Phonon-Zoey",
+              "provenance": "yours",
+              "accessibleName": "Fallback female, [F] Phonon-Zoey, yours"
+            },
+            {
+              "roleId": "CastingRoleRow:fallback-male",
+              "assignment": "[M] Phonon-Easton",
+              "provenance": "yours",
+              "accessibleName": "Fallback male, [M] Phonon-Easton, yours"
+            },
+            {
+              "roleId": "CastingRoleRow:unknown-speaker",
+              "assignment": "[M] Edge-Ryan",
+              "provenance": "yours",
+              "accessibleName": "Unknown speaker, [M] Edge-Ryan, yours"
+            },
+            {
+              "roleId": "CastingRoleRow:0",
+              "assignment": "[M] Phonon-Teddy",
+              "provenance": "auto",
+              "accessibleName": "Marcus, [M] Phonon-Teddy, auto, Unrestricted · yours"
+            },
+            {
+              "roleId": "CastingRoleRow:1",
+              "assignment": "[F] Phonon-Bryony",
+              "provenance": "auto",
+              "accessibleName": "Ella, [F] Phonon-Bryony, auto, Female · from pronouns"
+            }
+          ],
+          "planReproduces": true,
+          "pendingCount": 2,
+          "step": "recast-repeat",
+          "vectorStable": true,
+          "pressAvailable": true,
+          "castUnchanged": true
         },
         {
-          "workerGone": true,
+          "marker": "workers\\booknlp\\worker.py",
           "step": "workers-gone",
-          "marker": "workers\\booknlp\\worker.py"
+          "workerGone": true
         },
         {
           "step": "window-closed"
@@ -491,9 +491,9 @@
       "pids": []
     },
     {
+      "modeFilePresent": true,
       "step": "catalog-staging",
-      "fixtureWorkerPresent": true,
-      "modeFilePresent": true
+      "fixtureWorkerPresent": true
     }
   ]
 }

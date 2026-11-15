@@ -25,6 +25,7 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
             'Close.ps1',
             'Casting.ps1',
             'CastingShell.ps1',
+            'CastingFlow.ps1',
             'CastingProof.ps1',
             'CarryOver.ps1',
             'DragDrop.ps1',
@@ -49,6 +50,8 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
 #                    Wait-ReadinessText, Set-RolePreference
 # CastingShell.ps1   the rail, live region, Replace bar, Randomize, preview label, warm-up,
 #                    name filter, and keyboard-focus reads
+# CastingFlow.ps1    Wait-CastingRandomizeOffer, the static-voice idiom, and the six
+#                    automatic-casting phases the CastingAutomatic flow calls in order
 # CastingProof.ps1   Import-BookThroughPicker, Invoke-CastingRandomizeProof,
 #                    Invoke-CastingKeyboardProof, Invoke-CastingPreviewProof,
 #                    Read-CastingAccessibleProof, Invoke-CastingReplaceProof
