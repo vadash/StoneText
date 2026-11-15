@@ -65,19 +65,24 @@ function Invoke-BookAnalysisVerdict {
 }
 
 # The key-gesture evidence the worker observed on the real window: which page each window
-# shortcut reached, the dock toggle both ways, the chapter Space flip and Ctrl+A, the Ctrl+Enter
-# start, the Escape dismissal, and the dock's keyboard surface. Each criterion reads only the
-# recorded observations; the shortcut table and the gates stay with their view-model tests.
+# shortcut reached, the Ctrl+O picker opening and closing, the dock toggle both ways, the chapter
+# Space flip and Ctrl+A, the Ctrl+Enter start, the Escape dismissal, and the dock's keyboard
+# surface with its Ctrl+C copy. Each criterion reads only the recorded observations; the shortcut
+# table and the gates stay with their view-model tests.
 function Invoke-BookAnalysisShortcutVerdicts {
     param($Steps, $Failed)
 
     $screens = Get-VerdictStep -Steps $Steps -Name 'shortcut-screens'
     $screenProof = if ($null -ne $screens) { @($screens.gestures) } else { @() }
     $screenNames = @($screenProof | ForEach-Object { [string]$_.screen } | Sort-Object -Unique)
-    $screensObserved = $screenProof.Count -eq 4 -and
+    $screensObserved = $screenProof.Count -eq 5 -and
     @($screenProof | Where-Object { -not [bool]$_.found }).Count -eq 0 -and
-    ($screenNames -join '|') -eq 'Book|Casting|Conversion|Review'
+    ($screenNames -join '|') -eq 'Book|Casting|Conversion|Review|Settings'
     Add-VerdictFailure -Failed $Failed -Name 'shortcut-screens.gestures' -Condition $screensObserved
+
+    $import = Get-VerdictStep -Steps $Steps -Name 'shortcut-import'
+    $importDialog = $null -ne $import -and [bool]$import.dialogOpened -and [bool]$import.dialogClosed
+    Add-VerdictFailure -Failed $Failed -Name 'shortcut-import.dialog' -Condition $importDialog
 
     $dockToggle = Get-VerdictStep -Steps $Steps -Name 'shortcut-dock-toggle'
     $toggleStart = if ($null -ne $dockToggle) { [string]$dockToggle.before } else { '' }
@@ -115,6 +120,10 @@ function Invoke-BookAnalysisShortcutVerdicts {
     $activityKeys = $activityKeySteps.Count -eq 4 -and
     @($activityKeySteps | Where-Object { -not [bool]$_.focusKept -or -not [bool]$_.expanded }).Count -eq 0
     Add-VerdictFailure -Failed $Failed -Name 'activity-accessibility.keys' -Condition $activityKeys
+    $activityCopy = $null -ne $activity -and [bool]$activity.copySent -and
+    [bool]$activity.copyFocusKept -and $null -ne $activity.selectionCount -and
+    [int]$activity.selectionCount -ge 1
+    Add-VerdictFailure -Failed $Failed -Name 'activity-accessibility.copy' -Condition $activityCopy
 }
 
 # Compares only the rows and steps the run records: the recorded rename target and name, the

@@ -229,6 +229,26 @@ internal sealed class ActivityDockViewModel : System.ComponentModel.INotifyPrope
     /// <summary>The timestamped copy text for the visible filter.</summary>
     public string CopyText() => _log.CopyText(_problemsOnly);
 
+    /// <summary>
+    /// The selected rows as copy text: one timestamped line per selected entry row, with its
+    /// detail on an indented line below it, in the selection's own order. A selection holding no
+    /// entry row copies the visible log instead, so Ctrl+C still yields text when only a run
+    /// header or a divider stands selected.
+    /// </summary>
+    public string SelectedCopyText(IEnumerable<ActivityLineViewModel>? selection)
+    {
+        var lines = new List<string>();
+        foreach (ActivityLineViewModel line in selection ?? [])
+        {
+            if (!line.IsEntry)
+                continue;
+            lines.Add($"{line.TimeText}  {line.Message}");
+            if (!string.IsNullOrEmpty(line.Detail))
+                lines.Add($"    {line.Detail}");
+        }
+        return lines.Count > 0 ? string.Join('\n', lines) : CopyText();
+    }
+
     /// <summary>Copies the visible text through the injected receiver.</summary>
     public ICommand CopyCommand { get; }
 

@@ -250,6 +250,50 @@ public sealed partial class ActivityDockTests
     }
 
     [Fact]
+    public void Selected_copy_text_keeps_selection_order_and_indents_the_detail_line()
+    {
+        ActivityDockViewModel dock = Dock(WorkPaths.NewCaseDirectory("activity-dock-selected-copy"));
+        dock.BeginRun(ActivityScope.Book, "Import");
+        dock.Note(ActivityKind.Note, ActivityScope.Book, "first fact");
+        dock.Note(ActivityKind.Note, ActivityScope.Book, "second fact", "the detail");
+        ActivityLineViewModel first = dock.Lines.Single(line => line.Message == "first fact");
+        ActivityLineViewModel second = dock.Lines.Single(line => line.Message == "second fact");
+
+        string text = dock.SelectedCopyText([second, first]);
+
+        Assert.Equal("08:00:00  second fact\n    the detail\n08:00:00  first fact", text);
+    }
+
+    [Fact]
+    public void Selected_copy_text_falls_back_to_the_visible_log_when_no_entry_is_selected()
+    {
+        ActivityDockViewModel dock = Dock(WorkPaths.NewCaseDirectory("activity-dock-selected-boundaries"));
+        dock.BeginRun(ActivityScope.Book, "Import");
+        dock.Note(ActivityKind.Note, ActivityScope.Book, "Imported book with 2 chapters.");
+        dock.Divider("second.epub");
+        dock.BeginRun(ActivityScope.Book, "Import");
+        ActivityLineViewModel[] boundaries = [.. dock.Lines.Where(line => !line.IsEntry)];
+
+        string text = dock.SelectedCopyText(boundaries);
+
+        Assert.NotEmpty(boundaries);
+        Assert.Equal(dock.CopyText(), text);
+    }
+
+    [Fact]
+    public void Selected_copy_text_carries_the_error_word_on_an_error_row()
+    {
+        ActivityDockViewModel dock = Dock(WorkPaths.NewCaseDirectory("activity-dock-selected-error"));
+        dock.BeginRun(ActivityScope.Book, "Import");
+        dock.Note(ActivityKind.Error, ActivityScope.Book, "A chapter could not be read.");
+        ActivityLineViewModel error = dock.Lines.Single(line => line.IsError);
+
+        string text = dock.SelectedCopyText([error]);
+
+        Assert.Equal("08:00:00  Error: A chapter could not be read.", text);
+    }
+
+    [Fact]
     public void Pause_follow_shows_jump_to_latest_and_resume_hides_it()
     {
         ActivityDockViewModel dock = Dock();

@@ -39,6 +39,7 @@ namespace StoneTextSmoke
         private const uint WmKeyUp = 0x0101u;
         private const uint SmtoBlock = 0x0001u;
         private const uint SmtoAbortIfHung = 0x0002u;
+        private const int ErrorTimeout = 1460;
 
         [StructLayout(LayoutKind.Sequential)]
         private struct DROPFILES
@@ -50,7 +51,7 @@ namespace StoneTextSmoke
             public int fWide;
         }
 
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        [DllImport("user32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         private static extern IntPtr SendMessageTimeoutW(IntPtr hwnd, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint timeout, out IntPtr result);
 
         [DllImport("user32.dll")]
@@ -241,11 +242,16 @@ namespace StoneTextSmoke
             }
         }
 
+        // A handler that opens a modal dialog stays inside the message until that dialog closes,
+        // so the send reaches its timeout after the message was already delivered. ERROR_TIMEOUT
+        // therefore means the window is still handling the key, which is a delivery, not a loss.
         private static bool SendKey(IntPtr hwnd, uint message, int virtualKey, IntPtr payload)
         {
             IntPtr result;
-            return SendMessageTimeoutW(hwnd, message, (IntPtr)virtualKey, payload,
-                SmtoBlock | SmtoAbortIfHung, 2000u, out result) != IntPtr.Zero;
+            if (SendMessageTimeoutW(hwnd, message, (IntPtr)virtualKey, payload,
+                SmtoBlock | SmtoAbortIfHung, 2000u, out result) != IntPtr.Zero)
+                return true;
+            return Marshal.GetLastWin32Error() == ErrorTimeout;
         }
     }
 }
@@ -267,7 +273,7 @@ function Send-FileDrop {
 function Send-WindowKey {
     param(
         [IntPtr]$MainHwnd,
-        [ValidateSet('Up', 'Down', 'Enter', 'Space', 'A', 'D1', 'D2', 'D3', 'D4', 'O', 'OemComma',
+        [ValidateSet('Up', 'Down', 'Enter', 'Space', 'A', 'C', 'D1', 'D2', 'D3', 'D4', 'O', 'OemComma',
             'Oem3', 'Escape', 'PageUp', 'PageDown', 'Home', 'End')] [string]$Key,
         [ValidateSet('Control', 'Shift', 'Alt')] [string[]]$Modifiers = @()
     )
@@ -277,6 +283,7 @@ function Send-WindowKey {
         'Enter' { 0x0D }
         'Space' { 0x20 }
         'A' { 0x41 }
+        'C' { 0x43 }
         'D1' { 0x31 }
         'D2' { 0x32 }
         'D3' { 0x33 }

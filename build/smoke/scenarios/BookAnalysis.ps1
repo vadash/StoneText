@@ -183,14 +183,17 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
     }
 
     # Window gestures: the active page is what the UIA tree shows, so each shortcut is proven by
-    # the marker element only its destination page renders. The rail entry of that page holds
-    # focus for the next chord, because a rail button is always present and enabled.
+    # the marker element only its destination page renders. The rail entry named by a step's
+    # nextFocus holds focus for the next chord, because a rail button is always present and
+    # enabled. Ctrl+comma proves the Settings page, and the last Ctrl+1 returns to Book so the
+    # dock, chapter, and import steps below start on the page they expect.
     $null = Set-KeyFocus $mainHwnd 'RailBook'
     $screenProof = @()
     foreach ($gesture in @(
             [ordered]@{ keys = 'Ctrl+2'; key = 'D2'; screen = 'Review'; marker = 'RenameReviewButton'; nextFocus = 'RailReview' }
             [ordered]@{ keys = 'Ctrl+3'; key = 'D3'; screen = 'Casting'; marker = 'CastingHeader'; nextFocus = 'RailCasting' }
-            [ordered]@{ keys = 'Ctrl+4'; key = 'D4'; screen = 'Conversion'; marker = 'StartConvertingButton'; nextFocus = 'RailConversion' }
+            [ordered]@{ keys = 'Ctrl+4'; key = 'D4'; screen = 'Conversion'; marker = 'StartConvertingButton'; nextFocus = 'Settings' }
+            [ordered]@{ keys = 'Ctrl+,'; key = 'OemComma'; screen = 'Settings'; marker = 'SettingsEdgeSockets'; nextFocus = 'RailBook' }
             [ordered]@{ keys = 'Ctrl+1'; key = 'D1'; screen = 'Book'; marker = 'ImportButton'; nextFocus = 'RailBook' }
         )) {
         Send-WindowKey $mainHwnd -Key $gesture.key -Modifiers @('Control')
@@ -226,6 +229,37 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
             afterFirst = [string]$toggleAfterFirst
             afterSecond = [string]$toggleAfterSecond
             helpText = $toggleHelpText
+        })
+
+    # Ctrl+O runs the Import command from the Book page, so the real OS picker opens exactly as
+    # the Import button opens it. WM_CLOSE is the picker's own cancel path: the app treats the
+    # cancelled pick as no path and changes nothing. The key's message handler stays inside the
+    # modal loop until the dialog closes, so the two waits below are the proof that the dialog
+    # opened and closed, and a timeout throws before a modal dialog can block the steps after.
+    $null = Set-KeyFocus $mainHwnd 'ImportButton'
+    Send-WindowKey $mainHwnd -Key 'O' -Modifiers @('Control')
+    $importDialogHwnd = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds 30 -Optional `
+        -Description "the 'Import EPUB' file dialog Ctrl+O opens" `
+        -Probe {
+        $handle = [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$worker.Job.ProcessId)
+        if ($handle -eq [IntPtr]::Zero) { $null } else { $handle }
+    } -StateOf {
+        param($value)
+        if ($null -eq $value) { 'the file dialog is not open' } else { 'the file dialog is open' }
+    }
+    if ($null -eq $importDialogHwnd) { throw 'Ctrl+O did not open the Import EPUB file dialog.' }
+    [void][StoneTextSmoke.DialogNative]::PostMessageW([IntPtr]$importDialogHwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
+    $importDialogClosed = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds 30 -Optional `
+        -Description 'the file dialog to close after Ctrl+O is dismissed' `
+        -Probe { [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$worker.Job.ProcessId) -eq [IntPtr]::Zero } `
+        -StateOf { param($value) if ($value) { 'file dialog closed' } else { 'file dialog still open' } }
+    if ($null -eq $importDialogClosed) { throw 'the Import EPUB file dialog stayed open after WM_CLOSE.' }
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{
+            step = 'shortcut-import'
+            gesture = 'Ctrl+O'
+            focus = 'ImportButton'
+            dialogOpened = ($importDialogHwnd -ne [IntPtr]::Zero)
+            dialogClosed = ($null -ne $importDialogClosed)
         })
 
     Import-EpubThroughPicker $window $worker.Job.BookStem
@@ -482,6 +516,27 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
             expanded = ((Read-ActivityToggleState $mainHwnd) -eq 'On')
         }
     }
+
+    # Ctrl+C runs the list's own copy command. One row is selected through its provider, the chord
+    # is sent, and the recorded facts are that the gesture was delivered, how many rows the list
+    # reported selected, and that keyboard focus stayed on the list. The copied text stays with
+    # its view-model test, so this reads no clipboard content.
+    $copyItemCondition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+        [System.Windows.Automation.ControlType]::ListItem)
+    $copyItem = $activityList.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $copyItemCondition)
+    if ($null -eq $copyItem) { throw 'the Activity dock listed no row to select for Ctrl+C.' }
+    Select-UiaItem -Element $copyItem
+    $copySelection = @{ count = 0 }
+    $copySelected = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 100 -TimeoutSeconds 10 -Optional `
+        -Description 'the Activity list to report its selected rows' -Probe {
+        $selectionPattern = $activityList.GetCurrentPattern([System.Windows.Automation.SelectionPattern]::Pattern)
+        $copySelection.count = @($selectionPattern.Current.GetSelection()).Count
+        if ($copySelection.count -ge 1) { $copySelection.count } else { $null }
+    } -StateOf { param($value) "selected Activity rows $($copySelection.count)" }
+    if ($null -eq $copySelected) { throw 'the Activity list reported no selected row for Ctrl+C.' }
+    Send-WindowKey $mainHwnd -Key 'C' -Modifiers @('Control')
+    $copyFocusKept = [bool]$activityList.Current.HasKeyboardFocus
     Add-EvidenceStep -Steps $worker.Steps -Step (@{
             step = 'activity-accessibility'
             rows = [int]$activityRows
@@ -489,6 +544,9 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
             copyPresent = ($null -ne (Find-ElementById $mainHwnd 'ActivityCopy'))
             toggleHelpText = [string](Find-ElementById $mainHwnd 'ActivityToggle').Current.HelpText
             keys = @($activityKeys)
+            copySent = $true
+            copyFocusKept = $copyFocusKept
+            selectionCount = [int]$copySelected
         })
 
     # Review edits must never re-run the NLP worker: it exited before the review

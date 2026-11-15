@@ -495,19 +495,8 @@ public partial class MainWindow : Window
     private void OnActivityCopyCanExecute(object sender, CanExecuteRoutedEventArgs e) =>
         e.CanExecute = true;
 
-    private string SelectedActivityText()
-    {
-        var lines = new List<string>();
-        foreach (ActivityLineViewModel line in ActivityList.SelectedItems.OfType<ActivityLineViewModel>())
-        {
-            if (!line.IsEntry)
-                continue;
-            lines.Add($"{line.TimeText}  {line.Message}");
-            if (!string.IsNullOrEmpty(line.Detail))
-                lines.Add($"    {line.Detail}");
-        }
-        return lines.Count > 0 ? string.Join('\n', lines) : _model.Activity.CopyText();
-    }
+    private string SelectedActivityText() =>
+        _model.Activity.SelectedCopyText(ActivityList.SelectedItems.OfType<ActivityLineViewModel>());
 
     /// <summary>
     /// Announces the header's live state once per stage change: the text becomes the region's
