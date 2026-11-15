@@ -257,3 +257,12 @@ The script that builds the solution once, runs the test tiers, and owns the test
 
 **Source version**:
 The version in `Directory.Build.props` that stamps the assembly and the window title; it names no folder and never forces a relink.
+
+**Smoke sample**:
+The committed recording one smoke scenario declares as its proof.
+
+**Smoke mutation**:
+The one-field corruption of a smoke sample the verdict must fail.
+
+**Smoke verdict**:
+The pure function over recorded evidence that passes or fails one smoke scenario.
