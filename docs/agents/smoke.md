@@ -50,6 +50,8 @@ Two limits stay limits. The bounded Book-list is proven by `ImportInteraction`'s
 
 Every scenario's app and UIA driver run on that scenario's own ghost win32 desktop (`CreateDesktopW` + `CreateProcessW` `lpDesktop`, same session, no `SwitchDesktop`), and the foreground-window check samples before and after. Two facts follow and must stay: close the app through `Request-AppClose` / `Close-AppWindow` (a raw `WM_CLOSE`), because `WindowPattern.Close()` returns success without closing there; and expect screenshots to show a blank WPF client area, because `PrintWindow` cannot capture the hardware-rendered surface. State evidence is the report JSON and UIA reads.
 
+Start every run from a background or hidden console so no launcher window takes focus. A smoke pid owning the foreground window fails the run (exit 1, `Focus preserved: False`): `foregroundBefore`/`foregroundAfter` sample `GetForegroundWindow` around the run, `focusPreserved` is false only then, and `.work/scratch/smoke/smoke-report.json` carries `focusPreserved` with both HWNDs as the evidence (`foregroundBefore == foregroundAfter` when clean).
+
 Sound is not isolated. `EdgePreview`'s preview speech and the 440 Hz WAV fixture are audible on the default audio device; the desktop hides windows and input, not audio.
 
 ## Honesty fields
