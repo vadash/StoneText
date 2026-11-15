@@ -20,11 +20,12 @@ if (-not (Get-Command Get-BuildPartPath -ErrorAction SilentlyContinue)) {
 foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'CastingFlow') -Name @(
             'Automatic.ps1',
             'CarryOver.ps1',
-            'Manual.ps1'
+            'Manual.ps1',
+            'Mixed.ps1'
         ))) { . $part }
-
 # Automatic.ps1  Wait-CastingRandomizeOffer, Get-CastingPromisedCount, Get-CastingChangedRoles,
 #                Set-CastingStaticVoice, and the six automatic-casting phases the CastingAutomatic
 #                flow calls in order
 # Manual.ps1      the six manual-casting phases the CastingManual flow calls in order
 # CarryOver.ps1  the seven carry-over phases the CarryOverSurface flow calls in order
+# Mixed.ps1      the six mixed-provider phases the MixedProviders flow calls in order

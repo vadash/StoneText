@@ -21,4 +21,4 @@ New-SmokeScenario -Name 'MixedProviders' -OptIn -TimeoutSeconds 540 `
     Invoke-SmokeFlowPhase -Name 'MixedProviders' -Phase WorkerFlow -Worker $worker
 } `
     -Verdict 'Invoke-MixedProvidersVerdict' -Sample 'MixedProviders.json' `
-    -Mutation @{ Step = 'network'; Field = 'exercised'; Value = $true; Criterion = 'network.exercised' }
+    -Mutation @{ Step = 'app-exit'; Field = 'exitCode'; Value = 1; Criterion = 'app-exit.exitCode' }
