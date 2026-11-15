@@ -137,6 +137,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         ShowCastingCommand = new RelayCommand(() => ShowScreen(AppScreen.Casting));
         ShowConversionCommand = new RelayCommand(() => ShowScreen(AppScreen.Conversion));
         ShowSettingsCommand = new RelayCommand(() => ShowScreen(AppScreen.Settings));
+        ShowHelpCommand = new RelayCommand(() => ShowScreen(AppScreen.Help));
         ShowVoiceCommand = new RelayCommand(() => ShowScreen(AppScreen.Voice));
         RailEntries =
         [

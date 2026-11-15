@@ -128,10 +128,10 @@
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
-                        <!-- Settings sits apart from the four numbered screens and their optional
-                             Carry-over: it changes the configuration the next launch reads, not
-                             the book, so it carries no step number and the separator marks that
-                             difference. -->
+                        <!-- Settings and Help sit apart from the four numbered screens and their
+                             optional Carry-over: they change the configuration or explain the
+                             steps, not the book, so they carry no step number and the separator
+                             marks that difference. -->
                         <Border Height="1" Margin="2,10,2,6"
                                 Background="{DynamicResource ThemeDividerBrush}" />
                         <Button Style="{StaticResource RailButton}" Command="{Binding ShowSettingsCommand}"
@@ -143,6 +143,18 @@
                                     <ColumnDefinition Width="*" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="1" Text="Settings" FontSize="13"
+                                           FontWeight="SemiBold" TextWrapping="Wrap" />
+                            </Grid>
+                        </Button>
+                        <Button Style="{StaticResource RailButton}" Command="{Binding ShowHelpCommand}"
+                                Tag="{Binding IsHelpActive}"
+                                AutomationProperties.AutomationId="RailHelp">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="44" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="1" Text="Help" FontSize="13"
                                            FontWeight="SemiBold" TextWrapping="Wrap" />
                             </Grid>
                         </Button>
@@ -1047,6 +1059,51 @@
 
                         <TextBlock Text="{Binding Settings.StatusText}" TextWrapping="Wrap" Margin="0,16,0,0"
                                    AutomationProperties.AutomationId="SettingsStatus" />
+                    </StackPanel>
+                </ScrollViewer>
+                <!-- Help: three short topics and the log folder, one scroll like Settings. It
+                     answers Import, Analyze, and Convert and opens the log folder; it adds no
+                     second help system and no dialog. -->
+                <ScrollViewer VerticalScrollBarVisibility="Auto"
+                              HorizontalScrollBarVisibility="Disabled"
+                              Visibility="{Binding IsHelpActive, Converter={StaticResource BoolToVisibility}}">
+                    <ScrollViewer.Resources>
+                        <Style TargetType="ScrollBar" BasedOn="{StaticResource ThinScrollBar}" />
+                    </ScrollViewer.Resources>
+                    <StackPanel>
+                        <TextBlock Text="Help" Style="{StaticResource PageTitle}"
+                                   AutomationProperties.AutomationId="HelpHeader" />
+                        <TextBlock Text="Three short topics, then the folder that holds the log."
+                                   Style="{StaticResource PagePurpose}" />
+
+                        <TextBlock Text="Import" Style="{StaticResource SectionTitle}"
+                                   AutomationProperties.AutomationId="HelpImportTopic" />
+                        <TextBlock Text="Import reads one book file and lists its chapters. Ctrl+O opens the same picker, and a dropped file replaces the current book only after you confirm."
+                                   Style="{StaticResource BodyMuted}" />
+
+                        <TextBlock Text="Analyze" Style="{StaticResource SectionTitle}" Margin="0,12,0,8"
+                                   AutomationProperties.AutomationId="HelpAnalyzeTopic" />
+                        <TextBlock Text="Analyze finds the characters and their lines with BookNLP on this machine. It runs offline, and the Activity header names the stage and how long it has run."
+                                   Style="{StaticResource BodyMuted}" />
+
+                        <TextBlock Text="Convert" Style="{StaticResource SectionTitle}" Margin="0,12,0,8"
+                                   AutomationProperties.AutomationId="HelpConvertTopic" />
+                        <TextBlock Text="Convert synthesizes every included chapter part in each character's voice and writes the audio files to the output folder. The Activity receipt names that folder when the run finishes."
+                                   Style="{StaticResource BodyMuted}" />
+
+                        <StackPanel Margin="0,20,0,0">
+                            <TextBlock Text="Log folder" Style="{StaticResource SectionTitle}" />
+                            <TextBlock Text="The daily log file records the detail behind an Activity error."
+                                       Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                            <TextBlock Text="{Binding Activity.LogFolderPath}" Style="{StaticResource MetaText}"
+                                       Margin="0,4,0,0"
+                                       AutomationProperties.AutomationId="HelpLogFolderPath" />
+                            <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                <Button Content="Open log folder" Style="{StaticResource SecondaryButton}"
+                                        Command="{Binding Activity.OpenLogFolderCommand}"
+                                        AutomationProperties.AutomationId="HelpOpenLogFolder" />
+                            </StackPanel>
+                        </StackPanel>
                     </StackPanel>
                 </ScrollViewer>
                 <!-- Voice: the unnumbered helper screen beside Settings. Ingress holds one

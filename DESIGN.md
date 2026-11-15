@@ -245,12 +245,12 @@ or larger. The Activity body is 13px.
 The window is a fixed 240px rail and a flexible work area. The target is a 1920×1080 display; the
 window opens windowed-maximized and leaves the Windows taskbar visible. The restored floor is
 1140×700. The rail holds four numbered steps — Book, Review, Casting, Conversion — with Carry-over,
-Settings, and Voice unnumbered. Carry-over sits between Review and Casting, marked Optional, and is
-available only while a source is attached. Settings and Voice sit below a divider; the theme toggle
-is pinned to the bottom. Each rail entry carries one short state phrase — a count, a completion
-word, or a gate; live progress belongs to the Activity dock. The active entry is tinted and marked
-with a 2px accent-line rule — the same line the keyboard focus ring draws, because it is the same
-idea.
+Settings, Help, and Voice unnumbered. Carry-over sits between Review and Casting, marked Optional, and
+is available only while a source is attached. Settings, Help, and Voice sit below a divider; the
+theme toggle is pinned to the bottom. Each rail entry carries one short state phrase — a count, a
+completion word, or a gate; live progress belongs to the Activity dock. The active entry is tinted
+and marked with a 2px accent-line rule — the same line the keyboard focus ring draws, because it is
+the same idea.
 
 The work area is the page above the Activity dock, with 20px of page padding and a 4px spacing rhythm
 that steps to 8, 12, 16, and 24. The dock is a sibling region, not part of the page scroller. It is

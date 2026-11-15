@@ -23,7 +23,7 @@ A contiguous group of a chapter's synthesis chunks exported as one audio file.
 A contiguous stretch of an included chapter spoken with one voice; its count is a real progress fact.
 
 **Screen**:
-One of the window's work areas: the four numbered screens (Book, Review, Casting, Conversion) and the unnumbered Carry-over, Settings, and Voice screens.
+One of the window's work areas: the four numbered screens (Book, Review, Casting, Conversion) and the unnumbered Carry-over, Settings, Help, and Voice screens.
 
 **Carry-over**:
 Bringing the character voices of one finished book into a new book project, matched by character name.
@@ -201,6 +201,9 @@ The lowest severity one launch admits into its log file.
 
 **Settings screen**:
 The unnumbered screen that edits the configuration the next launch reads; each change writes the validated file.
+
+**Help screen**:
+The unnumbered screen that answers Import, Analyze, and Convert and opens the log folder.
 
 **Voice screen**:
 The unnumbered screen that builds custom voices from one chapter audio file.

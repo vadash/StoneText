@@ -6,7 +6,7 @@ namespace StoneText.App.ViewModels;
 
 /// <summary>
 /// Which screen the one window shows: the four numbered screens (Book, Review, Casting,
-/// Conversion), the optional Carry-over, Settings, and Voice.
+/// Conversion), the optional Carry-over, Settings, Help, and Voice.
 /// </summary>
 internal enum AppScreen
 {
@@ -16,6 +16,7 @@ internal enum AppScreen
     Casting,
     Conversion,
     Settings,
+    Help,
     Voice,
 }
 
@@ -40,6 +41,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public bool IsConversionActive => ActiveScreen == AppScreen.Conversion;
 
     public bool IsSettingsActive => ActiveScreen == AppScreen.Settings;
+
+    public bool IsHelpActive => ActiveScreen == AppScreen.Help;
 
     public bool IsVoiceActive => ActiveScreen == AppScreen.Voice;
 
@@ -130,6 +133,8 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
     public ICommand ShowConversionCommand { get; }
 
     public ICommand ShowSettingsCommand { get; }
+
+    public ICommand ShowHelpCommand { get; }
 
     public ICommand ShowVoiceCommand { get; }
 
@@ -225,6 +230,7 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         Raise(nameof(IsCastingActive));
         Raise(nameof(IsConversionActive));
         Raise(nameof(IsSettingsActive));
+        Raise(nameof(IsHelpActive));
         Raise(nameof(IsVoiceActive));
     }
 
