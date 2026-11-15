@@ -1,0 +1,3 @@
+# Smoke verdicts prove kept cast facts, never pixel order or wording
+
+Smoke broke on Help-panel text shifts, 400-line click order, and remedy synonyms, so verdicts now read labels inside the active Screen only, run one short flow per kept invariant with the cached analysis, and check blocked plus remedies shown instead of literal words; the four kept facts are warmup settling clean, Randomize filling only unassigned roles, the cast surviving refresh unchanged, and manual picks surviving recast, because those catch the exit-2 crash, over-assignment, data loss, and overwrite bugs while product tweaks stop breaking the suite.
