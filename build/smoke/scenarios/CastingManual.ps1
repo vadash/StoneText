@@ -21,7 +21,7 @@ New-SmokeScenario -Name 'CastingManual' -OptIn -TimeoutSeconds 540 `
     Invoke-SmokeFlowPhase -Name 'CastingManual' -Phase WorkerFlow -Worker $worker
 } `
     -Verdict 'Invoke-CastingManualVerdict' -Sample 'CastingManual.json' `
-    -Mutation @{ Step = 'catalog-staging'; Field = 'modeFilePresent'; Value = $false; Criterion = 'catalog-staging.modeFilePresent' }
+    -Mutation @{ Step = 'app-exit'; Field = 'exitCode'; Value = 1; Criterion = 'app-exit.exitCode' }
 
 # Prepare.ps1     fixture staging: the app copy, the fixture edge worker, the data root
 # ParentFlow.ps1  app launch, worker job, and the evidence report
