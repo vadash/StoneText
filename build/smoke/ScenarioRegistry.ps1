@@ -653,7 +653,7 @@ function Get-SmokeCachedAnalysisCodeFiles {
     rename counts the same as a content change.
 #>
 function Get-SmokeCachedAnalysisCodeHash {
-    $repo = (Split-Path -Parent $PSScriptRoot) + [System.IO.Path]::DirectorySeparatorChar
+    $repo = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) + [System.IO.Path]::DirectorySeparatorChar
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try {
         foreach ($path in @(Get-SmokeCachedAnalysisCodeFiles)) {
