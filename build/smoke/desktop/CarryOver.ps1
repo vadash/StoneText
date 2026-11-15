@@ -216,7 +216,7 @@ function Read-StepLabel {
         throw ("expected exactly one step label inside the active screen, found {0}: {1}." -f $labels.Count, ($labels -join ', '))
     }
     return [string]$labels[0]
-    }
+}
 
 # The app writes the last randomize preview's wall time as invariant text, so the reader parses it
 # with the same culture and records the number the app measured.
