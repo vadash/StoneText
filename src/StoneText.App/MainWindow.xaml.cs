@@ -97,6 +97,13 @@ public partial class MainWindow : Window
         FfmpegTools ffmpeg = folder.ResolveFfmpeg();
         _model.Settings.PreviewRunner = (policy, process) =>
             _model.Casting.PreviewProcessedAsync(policy, (source, chain) => RunPreviewChain(ffmpeg, source, chain));
+        // The Test LLM probe runs over the shared transport and the live entries beside the
+        // executable, first valid entry only, so the button proves the entry analysis uses.
+        _model.Settings.ProbeRunner = cancellation => Analysis.Online.OnlineProbe.RunAsync(
+            sharedLlm,
+            Analysis.Online.OnlineEntry.Load(folder.Root),
+            folder.Root,
+            cancellation);
         _model.Casting.PropertyChanged += OnCastingPropertyChanged;
         // The dock restores its own open state and height, and every change is saved with the
         // window's placement so the next launch opens it the same way.

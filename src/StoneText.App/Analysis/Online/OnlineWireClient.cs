@@ -97,6 +97,9 @@ public sealed class OnlineWireClient : IDisposable
             Timeout = Timeout.InfiniteTimeSpan,
         };
 
+    /// <summary>The probe reply: the content plus the response-reported model and token counts.</summary>
+    public sealed record ProbeOutcome(string Content, string Model, int InputTokens, int OutputTokens);
+
     /// <summary>
     /// Sends one OpenAI-compatible chat call through the entries in line order.
     /// </summary>
@@ -151,6 +154,71 @@ public sealed class OnlineWireClient : IDisposable
         throw new Analysis.AnalysisFailedException(
             $"Online analysis for block '{blockName}' failed on entr{(_entries.Count == 1 ? "y" : "ies")} {names}.",
             Analysis.AnalysisFailureKind.WorkerReported);
+    }
+
+    /// <summary>
+    /// Sends one OpenAI-compatible chat call through the first entry only. A failure on that
+    /// entry is reported under its own name and the next entry is never touched. The 429 park
+    /// stays out: a 429 here is a reported failure, not a move sideways. The schema downgrade
+    /// retries on the same entry because it is the pass builder's own behavior.
+    /// </summary>
+    public async Task<ProbeOutcome> ProbeFirstEntryAsync(
+        IReadOnlyList<OnlinePromptMessage> messages,
+        string blockName,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(messages);
+        ArgumentNullException.ThrowIfNull(blockName);
+        if (_entries.Count == 0)
+        {
+            string path = Path.Combine(_appDirectory, OnlineEntry.FileName);
+            throw new Analysis.AnalysisFailedException(
+                $"Online probe for block '{blockName}' found no usable entry in {path}.",
+                Analysis.AnalysisFailureKind.WorkerReported);
+        }
+
+        OnlineEntry entry = _entries[0];
+        await _inFlight.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            bool downgraded = false;
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                (HttpStatusCode status, string payload, Dictionary<string, string> headers)? reply =
+                    await SendAsync(entry, messages, null, false, !downgraded, cancellationToken)
+                        .ConfigureAwait(false);
+                if (reply is null)
+                {
+                    throw ProbeFailure(entry, blockName, "no response");
+                }
+
+                if ((int)reply.Value.status is >= 200 and < 300)
+                {
+                    string? content = ReadContent(reply.Value.payload);
+                    (string? model, int inputTokens, int outputTokens) = ReadProbeMeta(reply.Value.payload);
+                    if (string.IsNullOrEmpty(content) || string.IsNullOrEmpty(model))
+                    {
+                        throw ProbeFailure(entry, blockName, "empty reply");
+                    }
+                    return new ProbeOutcome(content, model, inputTokens, outputTokens);
+                }
+
+                if (reply.Value.status == HttpStatusCode.BadRequest
+                    && !downgraded
+                    && MentionsFormat(reply.Value.payload))
+                {
+                    downgraded = true;
+                    continue;
+                }
+
+                throw ProbeFailure(entry, blockName, $"HTTP {(int)reply.Value.status} {reply.Value.status}");
+            }
+        }
+        finally
+        {
+            _inFlight.Release();
+        }
     }
 
     private async Task<string?> TryEntryAsync(
@@ -336,6 +404,54 @@ public sealed class OnlineWireClient : IDisposable
         catch (JsonException)
         {
             return payload.Contains("response_format", StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    private static Analysis.AnalysisFailedException ProbeFailure(
+        OnlineEntry entry,
+        string blockName,
+        string reason) =>
+        new(
+            $"Online probe for block '{blockName}' failed on entry '{entry.Name}': {reason}.",
+            Analysis.AnalysisFailureKind.WorkerReported);
+
+    private static (string? Model, int InputTokens, int OutputTokens) ReadProbeMeta(string payload)
+    {
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(payload);
+            JsonElement root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return (null, 0, 0);
+            }
+            string? model = root.TryGetProperty("model", out JsonElement modelElement)
+                && modelElement.ValueKind == JsonValueKind.String
+                ? modelElement.GetString()
+                : null;
+            int inputTokens = 0;
+            int outputTokens = 0;
+            if (root.TryGetProperty("usage", out JsonElement usage)
+                && usage.ValueKind == JsonValueKind.Object)
+            {
+                if (usage.TryGetProperty("prompt_tokens", out JsonElement prompt)
+                    && prompt.ValueKind == JsonValueKind.Number
+                    && prompt.TryGetInt32(out int parsedPrompt))
+                {
+                    inputTokens = parsedPrompt;
+                }
+                if (usage.TryGetProperty("completion_tokens", out JsonElement completion)
+                    && completion.ValueKind == JsonValueKind.Number
+                    && completion.TryGetInt32(out int parsedCompletion))
+                {
+                    outputTokens = parsedCompletion;
+                }
+            }
+            return (model, inputTokens, outputTokens);
+        }
+        catch (JsonException)
+        {
+            return (null, 0, 0);
         }
     }
 
