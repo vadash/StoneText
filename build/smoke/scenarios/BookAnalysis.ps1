@@ -701,20 +701,18 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
     # The refresh is a real user's press: wait for the button to become clickable, because a
     # disabled press changes nothing and the row wait below would run to its timeout.
     $null = Invoke-AppButton $window 'CastingRefreshButton'
-    $catalogIds = @(Wait-CastingRows $mainHwnd {
-            param($ids)
-            @($ids | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural' }).Count -eq 3
-        })
+    $null = @(Wait-CastingRows $mainHwnd { param($ids) $ids.Count -ge 1 })
     # Randomize plans the characters only: the press stays unavailable until every static role
-    # holds a manual voice, so the narrator, both fallback reservations, and the unknown speaker
-    # each take one through the picker. The Other accent group is enabled because the default
-    # US+UK rows run out before the fourth role, and every row's own select control says whether
-    # the voice is still free.
+    # holds a manual voice, and the conversion gate needs a ready cast, so the narrator, both
+    # fallback reservations, and the unknown speaker each take one through the picker. The Other
+    # accent group is enabled because the default US+UK rows run out before the fourth role, and
+    # every row's own select control says whether the voice is still free. Casting itself is
+    # proven by the four casting flows, so this setup records nothing; the conversion's own
+    # Start press below waits for the gate.
     Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $true
     $staticRoles = @(
         'CastingRoleRow:narrator', 'CastingRoleRow:fallback-female',
         'CastingRoleRow:fallback-male', 'CastingRoleRow:unknown-speaker')
-    $manualVoices = [ordered]@{}
     foreach ($roleId in $staticRoles) {
         Select-RoleRow $mainHwnd $roleId
         $voiceIds = @(Wait-CastingRows $mainHwnd { param($ids) $ids.Count -ge 1 })
@@ -728,29 +726,8 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
             break
         }
         if ($chosen.Length -eq 0) { throw "no free voice row was selectable for $roleId." }
-        $manualVoices[$roleId] = $chosen
     }
-    $countBeforePress = [string](Invoke-CastingRandomize $mainHwnd)
-    # The press fills the characters; the reserved fallback rows join only when a participating
-    # provider needs them, so the predicate reads the speaking rows and requires the automatic
-    # provenance on the character rows alone, because the static rows above were chosen by hand.
-    $castAfter = @(Wait-CastingRoleVector $mainHwnd {
-            param($roles)
-            $speaking = @($roles | Where-Object { $_.roleId -notlike '*fallback*' })
-            $characters = @($speaking | Where-Object { $_.roleId -match '^CastingRoleRow:\d+$' })
-            ($speaking.Count -ge 2) -and ($characters.Count -ge 1) -and
-            (@($speaking | Where-Object { $_.assignment -eq 'not chosen' }).Count -eq 0) -and
-            (@($characters | Where-Object { $_.provenance -ne 'auto' }).Count -eq 0)
-        })
-    $ready = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
-    Add-EvidenceStep -Steps $worker.Steps -Step @{
-        step             = 'activity-cast'
-        catalogVoiceIds  = @($catalogIds)
-        manualVoices     = $manualVoices
-        roleRowIds       = @($castAfter | ForEach-Object { [string]$_.roleId })
-        countBeforePress = $countBeforePress
-        readinessText    = $ready
-    }
+    $null = Invoke-CastingRandomize $mainHwnd
 
     $null = Invoke-RailEntry $mainHwnd 'RailConversion' 'StartConvertingButton'
     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'StartConvertingButton'
