@@ -1,6 +1,7 @@
 <Window x:Class="StoneText.App.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:controls="clr-namespace:StoneText.App.Controls"
         Title="StoneText" Width="1280" Height="800"
         MinWidth="1140" MinHeight="700"
         WindowStartupLocation="CenterScreen"
@@ -1312,10 +1313,10 @@
             <!-- The Activity dock: one surface under the work area and beside the rail, outside
                  every page scroller. It owns its rows' scroll, selection, and copy, and never
                  reads the diagnostic log file. -->
-            <Border Grid.Row="2" x:Name="ActivityDock"
-                    Background="{DynamicResource ThemeSurfaceBrush}"
-                    BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,1,0,0"
-                    AutomationProperties.AutomationId="ActivityDock">
+            <controls:AutomationBorder Grid.Row="2" x:Name="ActivityDock"
+                                       Background="{DynamicResource ThemeSurfaceBrush}"
+                                       BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,1,0,0"
+                                       AutomationProperties.AutomationId="ActivityDock">
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="33" />
@@ -1409,11 +1410,11 @@
                     <!-- The completion receipt: the resolved output folder and its two actions.
                          It stays until the next conversion starts, and the view names the folder
                          the workflow resolved instead of composing one. -->
-                    <Border Grid.Row="2"
-                            Background="{DynamicResource ThemeRailBrush}"
-                            BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,1,0,0"
-                            Visibility="{Binding Activity.HasReceipt, Converter={StaticResource BoolToVisibility}}"
-                            AutomationProperties.AutomationId="ActivityReceipt">
+                    <controls:AutomationBorder Grid.Row="2"
+                                               Background="{DynamicResource ThemeRailBrush}"
+                                               BorderBrush="{DynamicResource ThemeDividerBrush}" BorderThickness="0,1,0,0"
+                                               Visibility="{Binding Activity.HasReceipt, Converter={StaticResource BoolToVisibility}}"
+                                               AutomationProperties.AutomationId="ActivityReceipt">
                         <Grid Margin="8,5">
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
@@ -1433,7 +1434,7 @@
                                         Style="{StaticResource ActivityHeaderButton}" />
                             </StackPanel>
                         </Grid>
-                    </Border>
+                    </controls:AutomationBorder>
                     <Grid Grid.Row="3">
                         <ListBox x:Name="ActivityList"
                                  ItemsSource="{Binding Activity.Lines}"
@@ -1579,7 +1580,7 @@
                                 AutomationProperties.AutomationId="ActivityJumpToLatest" />
                     </Grid>
                 </Grid>
-            </Border>
+            </controls:AutomationBorder>
         </Grid>
         <!-- The window's one live region: the Casting screen's announcement sentence is
              set as this element's name and the element raises the live-region event, so a

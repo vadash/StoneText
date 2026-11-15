@@ -500,14 +500,16 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Announces the header's live state once per stage change: the text becomes the region's
-    /// name, then the region raises the live-region event. Percent ticks never announce.
+    /// name, then the region raises the live-region event. Percent ticks never announce, and a
+    /// settled run clears the name with the visible text so the element never keeps a stage the
+    /// dock has already left behind.
     /// </summary>
     private void AnnounceActivityState()
     {
         string text = _model.Activity.StateText;
+        AutomationProperties.SetName(ActivityState, text);
         if (text.Length == 0)
             return;
-        AutomationProperties.SetName(ActivityState, text);
         AutomationPeer? peer = UIElementAutomationPeer.FromElement(ActivityState)
             ?? UIElementAutomationPeer.CreatePeerForElement(ActivityState);
         peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
