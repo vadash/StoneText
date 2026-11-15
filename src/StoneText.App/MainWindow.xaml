@@ -508,7 +508,7 @@
                         <TextBlock Text="{Binding CarryOverStepText}" Style="{StaticResource StepLabel}" />
                         <TextBlock Text="Carry-over" Style="{StaticResource PageTitle}"
                                    AutomationProperties.AutomationId="CarryOverHeader" />
-                        <TextBlock Text="Keep the character voices of a finished book, matched by name."
+                        <TextBlock Text="Keeps the voices of a previous book, matched by name, and never assigns a voice the new book does not need."
                                    Style="{StaticResource PagePurpose}" />
                         <TextBlock Text="{Binding CarryOverScreenSourceText}" Style="{StaticResource MetaText}"
                                    Margin="0,0,0,4"
