@@ -1,0 +1,457 @@
+#
+# Invoke-CarryOverImportDropsBook
+#
+# Carry-over import: the committed book arrives through a file drop, the startup catalog read
+# settles, and the Carry-over rail entry stays shut until a source is attached. Leaves the
+# window on the state for the carry-over phases.
+function Invoke-CarryOverImportDropsBook {
+    param($State)
+    $steps = $State.Steps
+    $bookPath = Join-Path $State.Repo 'tests/fixtures/epub/alice-tome1.epub'
+
+    # No screenshots: PrintWindow hands this process's device context to the window's process,
+    # which cannot be drawn into, and the ghost desktop's frames are blank by design anyway
+    # (docs/agents/smoke.md, Isolation), so the UIA reads below are this scenario's evidence of record.
+    $window = Get-MainWindow
+    $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
+
+    # The window shows the whole screen it drives: a row that falls below the viewport is clipped
+    # out of the automation tree, and the Carry-over report sits under the header, source, and
+    # summary lines. Maximizing keeps the desktop's own resolution, so the layout stays honest.
+    $null = [StoneTextSmoke.DialogNative]::MaximizeWindow($mainHwnd)
+    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'maximize layout settle'
+
+    Assert-SmokeAutomationIds -MainHwnd $mainHwnd -Ids @('RailBook', 'ImportButton', 'AnalyzeButton')
+
+    $dropOutcome = Send-FileDrop $mainHwnd $bookPath
+    $bookStatus = Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -TimeoutSeconds 120 `
+        -Description 'the dropped book to import and the Book line to count its chapters' `
+        -Probe {
+        $status = Read-ElementName $mainHwnd 'RailBookStatus'
+        if ($status -match '^\d+ of \d+ chapters included$') { $status } else { $null }
+    } -StateOf {
+        param($value)
+        "book status '$(Read-ElementName $mainHwnd 'RailBookStatus')'"
+    }
+    $analyzeButton = Find-ElementById $mainHwnd 'AnalyzeButton'
+    Add-EvidenceStep -Steps $steps -Step @{
+        step           = 'book-import'
+        mechanism      = $dropOutcome
+        bookStatus     = $bookStatus
+        analyzeEnabled = ($null -ne $analyzeButton -and $analyzeButton.Current.IsEnabled)
+        failureText    = (Read-ImportFailureText $mainHwnd)
+    }
+    # The startup catalog read is what makes this an offline run: the refresh button the
+    # settle wait samples stays disabled until the import lands, so the settled read is
+    # observed here on the Casting screen, and the analysis below starts from a held
+    # catalog rather than a pending read.
+    $warmup = Wait-WarmupProgress $mainHwnd -Seconds 180
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step           = 'catalog-ready'
+            readinessText  = [string]$warmup.readinessText
+            catalogProblem = [string]$warmup.catalogProblem
+            failureText    = [string]$warmup.failureText
+            surface        = 'CastingReadiness'
+        })
+
+    # Before a source is attached the Carry-over screen is unreachable: the rail entry is disabled
+    # and its line states there is nothing to report from.
+    $carryOverRail = Find-ElementById $mainHwnd 'RailCarryOver'
+    Add-EvidenceStep -Steps $steps -Step @{
+        step             = 'surface-rail'
+        carryOverEnabled = ($null -ne $carryOverRail -and $carryOverRail.Current.IsEnabled)
+        carryOverStatus  = (Read-ElementName $mainHwnd 'RailCarryOverStatus')
+        bookStatus       = (Read-ElementName $mainHwnd 'RailBookStatus')
+    }
+
+    $State.Window = $window
+    $State.MainHwnd = $mainHwnd
+}
+
+#
+# Invoke-CarryOverSourceAttachesReport
+#
+# Source staging: the Carry over cast button opens the real OS picker on <DATA>/books, the
+# staged source document is picked there, and the Book screen names it while the rail entry
+# opens with the layer the analysis has yet to build.
+function Invoke-CarryOverSourceAttachesReport {
+    param($State)
+    $job = $State.Job
+    $steps = $State.Steps
+    $mainHwnd = $State.MainHwnd
+    $sourceFileName = [string]$job.SourceFileName
+
+    # The real user path: the Carry over cast button, then the OS picker it opens on
+    # <DATA>/books. UIA root children cannot see the picker (an owned window), so discovery goes
+    # through Win32 and interaction through the dialog's own UIA provider. The title is the one
+    # MainWindow.PickCarryOverPath gives that picker, and it is what tells the dialog apart from
+    # the window itself.
+    $dialogTitle = 'Carry over cast'
+    Invoke-ButtonById $mainHwnd 'CarryOverButton'
+    $dialogHwnd = [IntPtr](Wait-UiaCondition -Driver $driver `
+            -Description "the '$dialogTitle' file dialog of process $($job.ProcessId)" `
+            -Probe {
+            $handle = [StoneTextSmoke.DialogNative]::FileDialogTitledOfPid([uint32]$job.ProcessId, $dialogTitle)
+            if ($handle -eq [IntPtr]::Zero) { $null } else { $handle }
+        } -StateOf {
+            param($value)
+            if ($null -eq $value) { 'file dialog not open' } else { 'file dialog open' }
+        })
+    $itemCondition = New-Object System.Windows.Automation.PropertyCondition(
+        [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
+    $sourceItem = Wait-UiaCondition -Driver $driver -Description "the staged source document in the file dialog" `
+        -Probe {
+        $liveDialog = [System.Windows.Automation.AutomationElement]::FromHandle($dialogHwnd)
+        $match = $null
+        foreach ($candidate in $liveDialog.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition)) {
+            if ($candidate.Current.Name -like 'series-book-1--*') { $match = $candidate; break }
+        }
+        $match
+    } -StateOf {
+        param($value)
+        if ($null -eq $value) { "no list item named like 'series-book-1--*'" } else { Get-UiaElementState -Element $value }
+    }
+    Invoke-UiaElement -Element $sourceItem
+    $dialogClosed = Wait-UiaCondition -Driver $driver -Description 'the file dialog to close after accepting the source' `
+        -Probe { [StoneTextSmoke.DialogNative]::FileDialogTitledOfPid([uint32]$job.ProcessId, $dialogTitle) -eq [IntPtr]::Zero } `
+        -StateOf { param($value) if ($value) { 'file dialog closed' } else { 'file dialog still open' } }
+    Add-EvidenceStep -Steps $steps -Step @{
+        step         = 'source-picker'
+        dialogOpened = ($dialogHwnd -ne [IntPtr]::Zero)
+        itemName     = [string]$sourceItem.Current.Name
+        dialogClosed = [bool]$dialogClosed
+        failureText  = (Read-ImportFailureText $mainHwnd)
+    }
+
+    # The Book screen names the attached file, and the rail entry becomes reachable with the layer
+    # the analysis has yet to build.
+    $attachedName = Wait-UiaCondition -Driver $driver -PollMilliseconds 250 -TimeoutSeconds 20 `
+        -Description "the Book line to name '$sourceFileName'" `
+        -Probe {
+        $name = Read-ElementName $mainHwnd 'CarryOverSourceName'
+        if ($name -eq $sourceFileName) { $name } else { $null }
+    } -StateOf {
+        param($value)
+        "source name '$(Read-ElementName $mainHwnd 'CarryOverSourceName')'"
+    }
+    $carryOverRail = Find-ElementById $mainHwnd 'RailCarryOver'
+    $carryOverButton = Find-ElementById $mainHwnd 'CarryOverButton'
+    Add-EvidenceStep -Steps $steps -Step @{
+        step                   = 'source-attached'
+        sourceName             = $attachedName
+        railEnabled            = ($null -ne $carryOverRail -and $carryOverRail.Current.IsEnabled)
+        railStatus             = (Read-ElementName $mainHwnd 'RailCarryOverStatus')
+        carryOverButtonEnabled = ($null -ne $carryOverButton -and $carryOverButton.Current.IsEnabled)
+    }
+}
+
+#
+# Invoke-CarryOverAnalyzeSwitchesReport
+#
+# The staged fixture analysis runs on Analyze, and the first carrying analysis of the book moves
+# the rail to the report from any screen, so the header proves the analysis applied a carried
+# layer. The process mark is opportunistic, never a gate; the switch is the proof.
+function Invoke-CarryOverAnalyzeSwitchesReport {
+    param($State)
+    $job = $State.Job
+    $steps = $State.Steps
+    $mainHwnd = $State.MainHwnd
+
+    # The analysis is the staged fixture worker, and the process mark is the one it was launched
+    # with: the app starts workers/booknlp/worker.py, which this app copy replaced. The fixture
+    # answers at once and exits, so the mark is an opportunistic observation, never a gate; the
+    # switch below is what proves the analysis completed.
+    Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
+    $analysisWorkers = @(Wait-UiaCondition -Driver $driver -PollMilliseconds 200 -TimeoutSeconds 3 -Optional `
+            -Description 'the staged analysis worker python process, when it is still alive' -Probe {
+            $workers = @(Get-CimInstance Win32_Process -Filter "Name = 'python.exe'" | Where-Object {
+                    $command = if ($_.CommandLine) { $_.CommandLine.ToLowerInvariant() } else { '' }
+                    $command.Contains('booknlp\worker.py')
+                })
+            if ($workers.Count -eq 0) { return @() }
+            return @($workers | ForEach-Object { "{0}: {1}" -f $_.ProcessId, $_.CommandLine })
+        } -StateOf {
+            param($value)
+            "$(@($value).Count) marked analysis workers"
+        })
+    Add-EvidenceStep -Steps $steps -Step @{
+        step          = 'analyze'
+        clicked       = $true
+        workerRunning = (@($analysisWorkers).Count -gt 0)
+        workers       = @($analysisWorkers)
+    }
+
+    # The one-time switch: the first carrying analysis of this book moves the rail to the report
+    # from any screen, so the header is the proof the analysis applied a carried layer.
+    $null = Wait-ElementById $mainHwnd 'CarryOverHeader' -Seconds 120
+    Wait-UiaSettle -Driver $driver -Milliseconds 300 -Reason 'carry-over screen swap settle'
+    $screenHeaders = [ordered]@{
+        ImportButton          = 'Book'
+        RenameReviewButton    = 'Review'
+        CarryOverHeader       = 'Carry-over'
+        CastingHeader         = 'Casting'
+        StartConvertingButton = 'Conversion'
+    }
+    $presentHeaders = @($screenHeaders.Keys | Where-Object { $null -ne (Find-ElementById $mainHwnd $_) })
+    Add-EvidenceStep -Steps $steps -Step @{
+        step       = 'analysis-switch'
+        screen     = $(if ($presentHeaders.Count -eq 1) { [string]$screenHeaders[$presentHeaders[0]] } else { '' })
+        markers    = $presentHeaders
+        stepLabel  = (Read-StepLabel $mainHwnd)
+        sourceLine = (Read-ElementName $mainHwnd 'CarryOverSourceLine')
+        summary    = (Read-ElementName $mainHwnd 'CarryOverSummary')
+    }
+}
+
+#
+# Invoke-CarryOverStepLabelsRead
+#
+# Step-labels sequence: every screen states its own place in the five-step flow, and only the
+# active screen renders, so each label is read on the screen the rail just moved to.
+function Invoke-CarryOverStepLabelsRead {
+    param($State)
+    $steps = $State.Steps
+    $mainHwnd = $State.MainHwnd
+
+    $labels = [ordered]@{}
+    $null = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
+    $labels['book'] = Read-StepLabel $mainHwnd
+    $null = Invoke-RailEntry $mainHwnd 'RailReview' 'RenameReviewButton'
+    $labels['review'] = Read-StepLabel $mainHwnd
+    $null = Invoke-RailEntry $mainHwnd 'RailCarryOver' 'CarryOverHeader'
+    $labels['carryOver'] = Read-StepLabel $mainHwnd
+    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
+    $labels['casting'] = Read-StepLabel $mainHwnd
+    $null = Invoke-RailEntry $mainHwnd 'RailConversion' 'StartConvertingButton'
+    $labels['conversion'] = Read-StepLabel $mainHwnd
+    Add-EvidenceStep -Steps $steps -Step @{
+        step       = 'step-labels'
+        book       = $labels['book']
+        review     = $labels['review']
+        carryOver  = $labels['carryOver']
+        casting    = $labels['casting']
+        conversion = $labels['conversion']
+    }
+}
+
+#
+# Invoke-CarryOverStaticsFillUnassigned
+#
+# Randomize fills only unassigned under manual statics: the four static rows are taken by hand
+# (the press's precondition), the app's own preview timing is recorded beside its target, and
+# one press re-plans the characters that hold no manual choice while the carried hints feed
+# the plan.
+function Invoke-CarryOverStaticsFillUnassigned {
+    param($State)
+    $job = $State.Job
+    $steps = $State.Steps
+    $mainHwnd = $State.MainHwnd
+    $manifestPath = $State.PhononManifestPath
+
+    # The casting screen's catalog read, then the four static rows by hand: Randomize is gated on
+    # every static role holding a manual voice, so this assignment is the press's precondition.
+    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
+    Invoke-ButtonById $mainHwnd 'CastingRefreshButton'
+    $null = Wait-CastingRows $mainHwnd { param($ids) @($ids -contains 'en-US-AriaNeural') }
+
+    $narratorId = 'CastingRoleRow:narrator'
+    $unknownId = 'CastingRoleRow:unknown-speaker'
+    $fallbackFemaleId = 'CastingRoleRow:fallback-female'
+    $fallbackMaleId = 'CastingRoleRow:fallback-male'
+    $fallbackFemaleVoiceId = Get-PhononFallbackVoiceId -AppDir $job.AppDir `
+        -ManifestPath $manifestPath -Gender 'female'
+    $fallbackMaleVoiceId = Get-PhononFallbackVoiceId -AppDir $job.AppDir `
+        -ManifestPath $manifestPath -Gender 'male'
+    # The unknown speaker takes a male Phonon voice the fallback row does not reserve, so the two
+    # roles stay distinct while both speak offline.
+    $unknownVoiceId = Get-PhononFallbackVoiceId -AppDir $job.AppDir `
+        -ManifestPath $manifestPath -Gender 'male' -Exclude @($fallbackMaleVoiceId)
+    $narratorLabel = Get-EdgeAssignmentLabel -VoiceId 'en-US-AriaNeural' -Gender 'F'
+    $unknownLabel = Get-PhononAssignmentLabel -AppDir $job.AppDir -ManifestPath $manifestPath -VoiceId $unknownVoiceId
+    $fallbackFemaleLabel = Get-PhononAssignmentLabel -AppDir $job.AppDir -ManifestPath $manifestPath -VoiceId $fallbackFemaleVoiceId
+    $fallbackMaleLabel = Get-PhononAssignmentLabel -AppDir $job.AppDir -ManifestPath $manifestPath -VoiceId $fallbackMaleVoiceId
+
+    Select-RoleRow $mainHwnd $narratorId
+    $null = Wait-PickerTitle $mainHwnd 'Narrator'
+    Invoke-CastingRowSelect $mainHwnd 'en-US-AriaNeural'
+    $narratorAssignment = Wait-RoleAssignment $mainHwnd $narratorId $narratorLabel
+
+    Select-RoleRow $mainHwnd $unknownId
+    $null = Wait-PickerTitle $mainHwnd 'Unknown speaker'
+    Invoke-CastingRowSelect $mainHwnd $unknownVoiceId
+    $unknownAssignment = Wait-RoleAssignment $mainHwnd $unknownId $unknownLabel
+
+    Select-RoleRow $mainHwnd $fallbackFemaleId
+    $null = Wait-PickerTitle $mainHwnd 'Fallback female'
+    Invoke-CastingRowSelect $mainHwnd $fallbackFemaleVoiceId
+    $fallbackFemaleAssignment = Wait-RoleAssignment $mainHwnd $fallbackFemaleId $fallbackFemaleLabel
+
+    Select-RoleRow $mainHwnd $fallbackMaleId
+    $null = Wait-PickerTitle $mainHwnd 'Fallback male'
+    Invoke-CastingRowSelect $mainHwnd $fallbackMaleVoiceId
+    $fallbackMaleAssignment = Wait-RoleAssignment $mainHwnd $fallbackMaleId $fallbackMaleLabel
+    Add-EvidenceStep -Steps $steps -Step @{
+        step           = 'static-roles'
+        narrator       = $narratorAssignment
+        unknownSpeaker = $unknownAssignment
+        fallbackFemale = $fallbackFemaleAssignment
+        fallbackMale   = $fallbackMaleAssignment
+    }
+
+    # The measurement: the app timed its own synchronous PreviewRandomize read when the fourth
+    # static voice completed the cast. The 50 ms target is judged on the proving machine, so this
+    # step records the number and the target beside it, never a bound.
+    $previewMilliseconds = Read-PreviewDurationMilliseconds $mainHwnd
+    Add-EvidenceStep -Steps $steps -Step @{
+        step               = 'preview-duration'
+        milliseconds       = $previewMilliseconds
+        characters         = [int]$job.CharacterCount
+        targetMilliseconds = 50
+        countText          = (Read-ElementName $mainHwnd 'CastingAutoCastCount')
+        measuredBy         = 'wall time of the workflow''s PreviewRandomize read on the UI thread, measured inside the app when the fourth static voice completed the cast'
+    }
+
+    # One press re-plans the characters that hold no manual choice. The carried hints feed the
+    # plan, so the highest-stakes hint holder keeps its voice and a hint it displaced moves.
+    $countBefore = Invoke-CastingRandomize $mainHwnd
+    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'randomize round settle'
+    $randomizeState = Read-RandomizeState $mainHwnd
+    Add-EvidenceStep -Steps $steps -Step @{
+        step        = 'randomize'
+        countBefore = $countBefore
+        countAfter  = $randomizeState.countText
+        blocked     = $randomizeState.blockedText
+    }
+}
+
+#
+# Invoke-CarryOverDropRestoreLocks
+#
+# Drop and restore write through the cast, and the analyzed book holds the import lock: the
+# rows are the projection of the cast the press produced, Drop removes the user's carried
+# choice, Restore writes it back with its provenance, and a second book still stages a
+# Replace while the carry-over button stays spent.
+function Invoke-CarryOverDropRestoreLocks {
+    param($State)
+    $job = $State.Job
+    $steps = $State.Steps
+    $mainHwnd = $State.MainHwnd
+    $replacementPath = [string]$job.ReplacementPath
+
+    # Back to the report: the rows are the projection of the cast the press just produced, so the
+    # moved hint, the kept hint, the user's own carried choice, and the dropped voice all read.
+    # The visit repaints the screen from the live snapshot; the four rows are the ones this
+    # fixture carries a voice to, and the tree dump beside the wait names what the screen exposes.
+    $null = Invoke-RailEntry $mainHwnd 'RailCarryOver' 'CarryOverHeader'
+    Add-EvidenceStep -Steps $steps -Step @{
+        step    = 'carry-over-tree'
+        tree    = @(Get-CarryOverScreenTree $mainHwnd)
+        summary = (Read-ElementName $mainHwnd 'CarryOverSummary')
+    }
+    $rowElements = @(Wait-CarryOverRows $mainHwnd -ExpectedRows 4)
+    $reads = @($rowElements | ForEach-Object { Read-CarryOverRowElement $_ })
+    $rows = @()
+    foreach ($rowState in $reads) {
+        $rows += [ordered]@{
+            automationId = [string]$rowState.automationId
+            roleKey      = [string]$rowState.roleKey
+            thisBook     = [string]$rowState.thisBook
+            previousBook = [string]$rowState.previousBook
+            match        = [string]$rowState.match
+            ambiguous    = [bool]$rowState.ambiguous
+            voice        = [string]$rowState.voice
+            state        = [string]$rowState.state
+            canDrop      = [bool]$rowState.dropPresent
+            canRestore   = [bool]$rowState.restorePresent
+        }
+    }
+    Add-EvidenceStep -Steps $steps -Step @{
+        step          = 'carry-over-rows'
+        rows          = @($rows)
+        states        = @($rows | ForEach-Object { [string]$_.state } | Select-Object -Unique)
+        summary       = (Read-ElementName $mainHwnd 'CarryOverSummary')
+        sourceLine    = (Read-ElementName $mainHwnd 'CarryOverSourceLine')
+        renderedCount = @($rowElements).Count
+    }
+
+    # Drop the one carried row the user chose by hand. The voice leaves the cast, the row reads
+    # dropped, and Restore becomes its only action.
+    $userRows = @($reads | Where-Object { [string]$_.state -eq 'yours' })
+    if ($userRows.Count -eq 0) {
+        throw "the Carry-over screen shows no 'yours' row; states were: $(@($reads | ForEach-Object { [string]$_.state }) -join ', ')"
+    }
+    $carriedRoleKey = [string]$userRows[0].roleKey
+    Invoke-CarryOverRowAction -Row $userRows[0] -Action 'Drop'
+    $afterDrop = Wait-CarryOverRowState $mainHwnd $carriedRoleKey 'dropped'
+    Add-EvidenceStep -Steps $steps -Step @{
+        step           = 'row-drop'
+        roleKey        = $carriedRoleKey
+        stateBefore    = 'yours'
+        stateAfter     = [string]$afterDrop.state
+        canRestore     = [bool]$afterDrop.restorePresent
+        voice          = [string]$afterDrop.voice
+        restorePresent = [bool]$afterDrop.restorePresent
+    }
+
+    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
+    $afterDropAssignment = [string](Get-RoleRowState $mainHwnd "CastingRoleRow:$carriedRoleKey").assignment
+    Add-EvidenceStep -Steps $steps -Step @{
+        step       = 'cast-after-drop'
+        roleKey    = $carriedRoleKey
+        assignment = $afterDropAssignment
+    }
+
+    # Restore writes the carried voice back with the provenance it had, so the cast holds it again.
+    # The revisit repaints the screen from the live snapshot, so the row is re-read for the press
+    # instead of reusing the element the rail switch discarded.
+    $null = Invoke-RailEntry $mainHwnd 'RailCarryOver' 'CarryOverHeader'
+    $dropRow = Wait-CarryOverRowState $mainHwnd $carriedRoleKey 'dropped'
+    Invoke-CarryOverRowAction -Row $dropRow -Action 'Restore'
+    $afterRestore = Wait-CarryOverRowState $mainHwnd $carriedRoleKey 'yours'
+    Add-EvidenceStep -Steps $steps -Step @{
+        step    = 'row-restore'
+        roleKey = $carriedRoleKey
+        state   = [string]$afterRestore.state
+        voice   = [string]$afterRestore.voice
+        canDrop = [bool]$afterRestore.dropPresent
+    }
+
+    $null = Invoke-RailEntry $mainHwnd 'RailCasting' 'CastingHeader'
+    $restoredAssignment = [string](Get-RoleRowState $mainHwnd "CastingRoleRow:$carriedRoleKey").assignment
+    $expectedRestoredLabel = Get-EdgeAssignmentLabel -VoiceId 'de-DE-KatjaNeural' -Gender 'F'
+    Add-EvidenceStep -Steps $steps -Step @{
+        step       = 'cast-after-restore'
+        roleKey    = $carriedRoleKey
+        assignment = $restoredAssignment
+        expected   = $expectedRestoredLabel
+        matches    = ($restoredAssignment -eq $expectedRestoredLabel)
+    }
+
+    # The import lock: after an analysis the carry-over button is spent for this book, while a drop
+    # still stages a Replace instead of clearing the work.
+    $null = Invoke-RailEntry $mainHwnd 'RailBook' 'ImportButton'
+    $replaceDrop = Send-FileDrop $mainHwnd $replacementPath
+    $replaceBarText = Wait-ReplaceBarText $mainHwnd { param($text) -not [string]::IsNullOrWhiteSpace($text) }
+    $carryOverButton = Find-ElementById $mainHwnd 'CarryOverButton'
+    $importButton = Find-ElementById $mainHwnd 'ImportButton'
+    Add-EvidenceStep -Steps $steps -Step @{
+        step              = 'import-lock'
+        mechanism         = $replaceDrop
+        carryOverEnabled  = ($null -ne $carryOverButton -and $carryOverButton.Current.IsEnabled)
+        importEnabled     = ($null -ne $importButton -and $importButton.Current.IsEnabled)
+        replaceBarPresent = ($null -ne (Find-ElementById $mainHwnd 'ReplaceBarText'))
+        replaceBarText    = $replaceBarText
+    }
+}
+
+#
+# Invoke-CarryOverWindowCloses
+#
+# Ghost-desktop close: UIA WindowPattern.Close() is lossy there (docs/agents/smoke.md,
+# Isolation), so the shared helper posts WM_CLOSE and proves the window gone; the parent's
+# exit code is the process proof.
+function Invoke-CarryOverWindowCloses {
+    param($State)
+    Close-AppWindow $State.Window
+    Add-EvidenceStep -Steps $State.Steps -Step @{ step = 'window-closed' }
+}

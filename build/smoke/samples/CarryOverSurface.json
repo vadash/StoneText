@@ -6,89 +6,90 @@
       "exitCode": 0
     },
     {
-      "error": null,
+      "ok": true,
       "steps": [
         {
-          "text": "Not ready: Narrator, Fallback female, Fallback male, Unknown speaker  Preparing previews: 2 of 35.  Latest failure on Casting: Preview warm-up stopped for edge: Edge worker closed stdout before completing (exit code 2). Worker stderr tail: fixture edge worker dispatcher: mode catalog-ok | fixture edge worker diagnostic: mode catalog-ok | fixture edge worker diagnostic: synthesize mode catalog-ok | fixture edge worker diagnostic: unknown mode/op catalog-ok/synthesize",
-          "step": "catalog-ready"
-        },
-        {
-          "step": "book-import",
           "mechanism": "WM_DROPFILES",
-          "failureText": "",
+          "bookStatus": "2 of 2 chapters included",
           "analyzeEnabled": true,
-          "bookStatus": "2 of 2 chapters included"
-        },
-        {
-          "step": "surface-rail",
-          "carryOverEnabled": false,
-          "carryOverStatus": "No previous cast",
-          "bookStatus": "2 of 2 chapters included"
-        },
-        {
-          "step": "source-picker",
-          "itemName": "",
-          "dialogClosed": true,
-          "dialogOpened": true,
+          "step": "book-import",
           "failureText": ""
         },
         {
-          "step": "source-attached",
-          "railEnabled": true,
-          "sourceName": "series-book-1--0f1e2d.json",
-          "railStatus": "Not matched yet",
-          "carryOverButtonEnabled": true
+          "failureText": "",
+          "step": "catalog-ready",
+          "catalogProblem": "",
+          "surface": "CastingReadiness",
+          "readinessText": "Not ready: Narrator, Fallback female, Fallback male, Unknown speaker"
         },
         {
+          "carryOverStatus": "No previous cast",
+          "bookStatus": "2 of 2 chapters included",
+          "step": "surface-rail",
+          "carryOverEnabled": false
+        },
+        {
+          "itemName": "",
+          "failureText": "",
+          "step": "source-picker",
+          "dialogOpened": true,
+          "dialogClosed": true
+        },
+        {
+          "railStatus": "No previous cast",
+          "step": "source-attached",
+          "carryOverButtonEnabled": true,
+          "sourceName": "series-book-1--0f1e2d.json",
+          "railEnabled": true
+        },
+        {
+          "clicked": true,
           "step": "analyze",
           "workerRunning": true,
-          "clicked": true,
           "workers": [
-            null
+            "23476: \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\carry-over-app\\runtime\\booknlp\\python.exe\" -B -I -X utf8 \"C:\\projects\\_hobby\\StoneText\\.work\\scratch\\smoke\\carry-over-app\\workers\\booknlp\\worker.py\""
           ]
         },
         {
+          "sourceLine": "From series-book-1--0f1e2d.json",
+          "screen": "Carry-over",
           "stepLabel": "Optional",
+          "step": "analysis-switch",
+          "summary": "2 kept · 0 moved · 1 dropped · 1 yours · 0 minor · 1 matched without a voice",
           "markers": [
             "CarryOverHeader"
-          ],
-          "sourceLine": "From series-book-1--0f1e2d.json",
-          "summary": "2 kept · 0 moved · 1 dropped · 1 yours · 0 minor · 1 matched without a voice",
-          "screen": "Carry-over",
-          "step": "analysis-switch"
+          ]
         },
         {
-          "book": "Step 1 of 4",
-          "conversion": "Step 4 of 4",
-          "carryOver": "Optional",
-          "casting": "Step 3 of 4",
           "review": "Step 2 of 4",
-          "step": "step-labels"
+          "casting": "Step 3 of 4",
+          "conversion": "Step 4 of 4",
+          "step": "step-labels",
+          "book": "Step 1 of 4",
+          "carryOver": "Optional"
         },
         {
-          "step": "static-roles",
           "fallbackMale": "[M] Phonon-Easton",
           "fallbackFemale": "[F] Phonon-Zoey",
-          "unknownSpeaker": "[M] Phonon-Micah",
-          "narrator": "[F] Edge-Aria"
+          "step": "static-roles",
+          "narrator": "[F] Edge-Aria",
+          "unknownSpeaker": "[M] Phonon-Micah"
         },
         {
-          "characters": 500,
           "measuredBy": "wall time of the workflow's PreviewRandomize read on the UI thread, measured inside the app when the fourth static voice completed the cast",
-          "milliseconds": 124.913,
-          "targetMilliseconds": 50,
           "countText": "Randomize will fill 499 roles.",
-          "step": "preview-duration"
+          "characters": 500,
+          "step": "preview-duration",
+          "milliseconds": 87.486,
+          "targetMilliseconds": 50
         },
         {
-          "step": "randomize",
           "countAfter": "Randomize will fill 499 roles.",
+          "step": "randomize",
           "blocked": "",
           "countBefore": "Randomize will fill 499 roles."
         },
         {
-          "step": "carry-over-tree",
-          "summary": "1 kept · 1 moved · 1 dropped · 1 yours · 0 minor · 1 matched without a voice",
           "tree": [
             [
               "Pane|CarryOverScroll|",
@@ -123,10 +124,18 @@
               "Text|CarryOverRowVoice|—",
               "Text|CarryOverRowState|dropped"
             ]
-          ]
+          ],
+          "step": "carry-over-tree",
+          "summary": "1 kept · 1 moved · 1 dropped · 1 yours · 0 minor · 1 matched without a voice"
         },
         {
-          "summary": "1 kept · 1 moved · 1 dropped · 1 yours · 0 minor · 1 matched without a voice",
+          "states": [
+            "kept",
+            "moved",
+            "yours",
+            "dropped"
+          ],
+          "sourceLine": "From series-book-1--0f1e2d.json",
           "rows": [
             {
               "automationId": "CarryOverRow:0",
@@ -177,62 +186,56 @@
               "canRestore": false
             }
           ],
-          "renderedCount": 4,
-          "sourceLine": "From series-book-1--0f1e2d.json",
-          "states": [
-            "kept",
-            "moved",
-            "yours",
-            "dropped"
-          ],
-          "step": "carry-over-rows"
+          "step": "carry-over-rows",
+          "summary": "1 kept · 1 moved · 1 dropped · 1 yours · 0 minor · 1 matched without a voice",
+          "renderedCount": 4
         },
         {
-          "voice": "—",
-          "roleKey": "2",
-          "stateBefore": "yours",
           "stateAfter": "dropped",
+          "stateBefore": "yours",
+          "roleKey": "2",
           "canRestore": true,
-          "restorePresent": true,
-          "step": "row-drop"
+          "step": "row-drop",
+          "voice": "—",
+          "restorePresent": true
         },
         {
+          "roleKey": "2",
           "step": "cast-after-drop",
-          "assignment": "not chosen",
-          "roleKey": "2"
+          "assignment": "not chosen"
         },
         {
-          "step": "row-restore",
-          "canDrop": true,
-          "voice": "Edge-Katja",
           "state": "yours",
-          "roleKey": "2"
+          "roleKey": "2",
+          "step": "row-restore",
+          "voice": "Edge-Katja",
+          "canDrop": true
         },
         {
-          "step": "cast-after-restore",
-          "matches": true,
+          "roleKey": "2",
           "expected": "[F] Edge-Katja",
+          "step": "cast-after-restore",
           "assignment": "[F] Edge-Katja",
-          "roleKey": "2"
+          "matches": true
         },
         {
-          "replaceBarPresent": true,
-          "replaceBarText": "Replace \"alice-tome1.epub\" with \"casting-automatic.epub\"? Replacing clears the analysis and cast of \"alice-tome1.epub\".",
-          "importEnabled": true,
-          "carryOverEnabled": false,
           "mechanism": "WM_DROPFILES",
-          "step": "import-lock"
+          "carryOverEnabled": false,
+          "importEnabled": true,
+          "step": "import-lock",
+          "replaceBarText": "Replace \"alice-tome1.epub\" with \"casting-automatic.epub\"? Replacing clears the analysis and cast of \"alice-tome1.epub\".",
+          "replaceBarPresent": true
         },
         {
           "step": "window-closed"
         }
       ],
-      "ok": true,
+      "error": null,
       "step": "worker"
     },
     {
-      "pids": [],
-      "step": "orphan-workers"
+      "step": "orphan-workers",
+      "pids": []
     }
   ]
 }
