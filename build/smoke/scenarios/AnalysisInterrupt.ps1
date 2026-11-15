@@ -3,7 +3,7 @@
     AnalysisInterrupt: cancel, kill, and shutdown during analysis leave no orphan workers.
 #>
 
-New-SmokeScenario -Name 'AnalysisInterrupt' -TimeoutSeconds 900 `
+New-SmokeScenario -Name 'AnalysisInterrupt' -OptIn -TimeoutSeconds 900 `
     -WorkerFields @('Phase', 'AppDir') `
     -Description 'Cancel, kill, and shutdown paths for a running analysis leave no orphan workers.' `
     -Prepare {

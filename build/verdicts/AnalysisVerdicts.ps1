@@ -62,6 +62,7 @@ function Invoke-BookAnalysisVerdict {
 
     Invoke-BookAnalysisEditVerdicts -Steps $workerSteps -Failed $Failed
     Invoke-BookAnalysisShortcutVerdicts -Steps $workerSteps -Failed $Failed
+    Invoke-BookAnalysisActivityVerdicts -WorkerSteps $workerSteps -Steps $steps -Failed $Failed
 }
 
 # The key-gesture evidence the worker observed on the real window: which page each window
@@ -124,6 +125,73 @@ function Invoke-BookAnalysisShortcutVerdicts {
     [bool]$activity.copyFocusKept -and $null -ne $activity.selectionCount -and
     [int]$activity.selectionCount -ge 1
     Add-VerdictFailure -Failed $Failed -Name 'activity-accessibility.copy' -Condition $activityCopy
+}
+
+# The Activity dock's real WPF surface and the completion receipt, read through UI Automation on
+# the running app: the five ids the dock exposes, the removed bottom strip read before the run and
+# again after it settled, the rail's optional Carry-over entry beside the four numbered markers,
+# the live worker gauge with its cleared settled state, and the receipt whose folder text must
+# match the folder the parent flow read from the disk after the app exited. The criteria read the
+# recorded observations only; the app's own formatting and folder derivation stay with their tests.
+function Invoke-BookAnalysisActivityVerdicts {
+    param($WorkerSteps, $Steps, $Failed)
+
+    $surface = Get-VerdictStep -Steps $WorkerSteps -Name 'activity-surface'
+    $idsPresent = $null -ne $surface -and
+    [bool]$surface.dockPresent -and [bool]$surface.togglePresent -and
+    [bool]$surface.statePresent -and [bool]$surface.listPresent -and
+    [bool]$surface.copyPresent
+    Add-VerdictFailure -Failed $Failed -Name 'activity-surface.ids' -Condition $idsPresent
+
+    $load = Get-VerdictStep -Steps $WorkerSteps -Name 'activity-worker-load'
+    $bottomAbsent = $null -ne $surface -and [bool]$surface.bottomStatusAbsent -and
+    $null -ne $load -and [bool]$load.bottomStatusAbsentSettled
+    Add-VerdictFailure -Failed $Failed -Name 'bottom-status.absent' -Condition $bottomAbsent
+
+    $railMarkers = if ($null -ne $surface) {
+        @([string]$surface.railBookMarker, [string]$surface.railReviewMarker,
+            [string]$surface.railCastingMarker, [string]$surface.railConversionMarker)
+    } else { @() }
+    $carryOverEntry = $null -ne $surface -and [bool]$surface.railCarryOverPresent -and
+    ([string]$surface.railCarryOverMarker) -eq 'Optional' -and ($railMarkers -join ',') -eq '1,2,3,4'
+    Add-VerdictFailure -Failed $Failed -Name 'rail-carryover.marker' -Condition $carryOverEntry
+
+    $loadText = if ($null -ne $load) { [string]$load.load } else { '' }
+    $duringAnalysis = $null -ne $load -and [bool]$load.duringAnalysis -and
+    $loadText -match '^· RAM \d+(?:\.\d+)? (?:GB|MB) · CPU \d+%$'
+    Add-VerdictFailure -Failed $Failed -Name 'activity-worker-load.duringAnalysis' -Condition $duringAnalysis
+    $loadCleared = $null -ne $load -and [bool]$load.cleared -and
+    ([string]$load.settledLoad).Length -eq 0 -and ([string]$load.settledState).Length -eq 0
+    Add-VerdictFailure -Failed $Failed -Name 'activity-worker-load.cleared' -Condition $loadCleared
+
+    $receipt = Get-VerdictStep -Steps $WorkerSteps -Name 'activity-receipt'
+    $disk = Get-VerdictStep -Steps $Steps -Name 'output-folder'
+    Add-VerdictFailure -Failed $Failed -Name 'activity-receipt.reachable' `
+        -Condition ($null -ne $receipt -and [bool]$receipt.reachable)
+
+    $receiptFolder = if ($null -ne $receipt) { [string]$receipt.folder } else { '' }
+    $diskFolder = if ($null -ne $disk) { [string]$disk.folder } else { '' }
+    $dataRoot = if ($null -ne $disk) { [string]$disk.dataRoot } else { '' }
+    # The app resolves the books parent from the data root as configured, so the receipt can carry
+    # the configured separators inside the data-root part and Windows separators below it. Only
+    # the path's meaning is under test, so both sides are compared with one separator.
+    $separator = [string][System.IO.Path]::DirectorySeparatorChar
+    $receiptFolder = $receiptFolder.Replace('/', '\')
+    $diskFolder = $diskFolder.Replace('/', '\')
+    $dataRoot = $dataRoot.Replace('/', '\')
+    $underDataRoot = $receiptFolder.Length -gt 0 -and $dataRoot.Length -gt 0 -and
+    $receiptFolder.TrimEnd('\', '/').StartsWith($dataRoot.TrimEnd('\', '/') + $separator,
+        [System.StringComparison]::OrdinalIgnoreCase)
+    $sameFolder = [string]::Equals($receiptFolder, $diskFolder, [System.StringComparison]::OrdinalIgnoreCase)
+    $folderCriterion = $null -ne $receipt -and $null -ne $disk -and
+    $receiptFolder.Length -gt 0 -and $underDataRoot -and [bool]$receipt.folderUnderDataRoot -and
+    [bool]$receipt.folderExists -and [int]$receipt.audioFiles -ge 1 -and $sameFolder -and
+    [int]$disk.folderCount -eq 1
+    Add-VerdictFailure -Failed $Failed -Name 'activity-receipt.folder' -Condition $folderCriterion
+
+    $affordances = $null -ne $receipt -and [bool]$receipt.openFolderPresent -and
+    [bool]$receipt.copyPathPresent
+    Add-VerdictFailure -Failed $Failed -Name 'activity-receipt.affordances' -Condition $affordances
 }
 
 # Compares only the rows and steps the run records: the recorded rename target and name, the
