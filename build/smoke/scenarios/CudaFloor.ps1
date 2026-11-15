@@ -167,7 +167,6 @@ New-SmokeScenario -Name 'CudaFloor' -OptIn -TimeoutSeconds 720 `
         Invoke-UiaElement -Element $refreshButton
         $reason = [string](Wait-CastingCatalogProblem $mainHwnd { param($text) $text -match 'phonon:' })
         Add-EvidenceStep -Steps $steps -Step (@{ step = 'capability-reason'; text = $reason })
-        Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'cuda-floor-capability'
         Close-AppWindow $window
         Add-EvidenceStep -Steps $steps -Step (@{ step = 'window-closed' })
         return
@@ -273,7 +272,6 @@ New-SmokeScenario -Name 'CudaFloor' -OptIn -TimeoutSeconds 720 `
 
     $ready = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'cast-ready'; readinessText = $ready })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'cuda-floor-cast-ready'
 
     # ---- The conversion. ----
     $poll = @{ status = '' }
@@ -296,7 +294,6 @@ New-SmokeScenario -Name 'CudaFloor' -OptIn -TimeoutSeconds 720 `
     $failureElement = Find-ElementById $mainHwnd 'ConversionFailure'
     $failureText = if ($null -ne $failureElement) { [string]$failureElement.Current.Name } else { '' }
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'conversion-failure'; failureText = $failureText })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'cuda-floor-conversion'
 
     # Ghost-desktop close: UIA WindowPattern.Close() is lossy there, so post WM_CLOSE and prove
     # the window gone; the parent's exit code is the process proof.

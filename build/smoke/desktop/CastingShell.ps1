@@ -11,10 +11,6 @@ function Read-ElementName {
     return [string]$element.Current.Name
 }
 
-function Read-ConversionFailureText {
-    param([IntPtr]$MainHwnd)
-    return (Read-ElementName $MainHwnd 'ConversionFailure')
-}
 
 # The window's one live region: the latest sentence the screen announced.
 function Read-LiveRegionName {
@@ -230,7 +226,7 @@ function Wait-WarmupProgress {
             $refresh = Find-ElementById $MainHwnd 'CastingRefreshButton'
             $last.refreshEnabled = ($null -ne $refresh -and [bool]$refresh.Current.IsEnabled)
             $last.problem = Read-CastingCatalogProblem $MainHwnd
-            $last.failure = Read-ElementName $MainHwnd 'CastingFailure'
+            $last.failure = Read-CastingFailureText $MainHwnd
             $last.readiness = Read-ReadinessText $MainHwnd
             if ($last.refreshEnabled -and $last.problem -eq '' -and $last.failure -eq '') {
                 [ordered]@{ readinessText = $last.readiness; catalogProblem = ''; failureText = '' }

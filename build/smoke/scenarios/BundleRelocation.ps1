@@ -308,7 +308,6 @@ New-SmokeScenario -Name 'BundleRelocation' -TimeoutSeconds 600 `
     # also proves the rows above are a completed analysis, not an in-flight placeholder.
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'worker-exited'; workerGone = (Wait-WorkerPythonGone 90) })
 
-    Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'relocation-review-rows'
     Close-AppWindow $window
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'window-closed' })
 } `

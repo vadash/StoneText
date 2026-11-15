@@ -374,19 +374,33 @@ function Set-FilterToggle {
     }
 }
 
+function Read-UiaText {
+    param([IntPtr]$MainHwnd, [string]$Id)
+    $element = Find-ElementById $MainHwnd $Id
+    if ($null -eq $element) { return '' }
+    $textPattern = $null
+    if ($element.TryGetCurrentPattern([System.Windows.Automation.TextPattern]::Pattern, [ref]$textPattern) -and $null -ne $textPattern) {
+        return ([string]$textPattern.DocumentRange.GetText(-1)).Trim()
+    }
+    return [string]$element.Current.Name
+}
+
+# Settled text reads use TextPattern because the app clears the Name property once a line
+# settles, so a Name read cannot tell a settled line from a missing one.
 function Read-ReadinessText {
     param([IntPtr]$MainHwnd)
-    $element = Find-ElementById $MainHwnd 'CastingReadiness'
-    if ($null -eq $element) { return '' }
-    return [string]$element.Current.Name
+    return (Read-UiaText $MainHwnd 'CastingReadiness')
 }
 
 # The screen's own report of the providers that contributed nothing on the last refresh.
 function Read-CastingCatalogProblem {
     param([IntPtr]$MainHwnd)
-    $element = Find-ElementById $MainHwnd 'CastingCatalogProblem'
-    if ($null -eq $element) { return '' }
-    return [string]$element.Current.Name
+    return (Read-UiaText $MainHwnd 'CastingCatalogProblem')
+}
+
+function Read-CastingFailureText {
+    param([IntPtr]$MainHwnd)
+    return (Read-UiaText $MainHwnd 'CastingFailure')
 }
 
 # A partial refresh names its failed provider here instead of raising a dialog, so the notice is

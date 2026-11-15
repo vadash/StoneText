@@ -153,7 +153,6 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
     # The v4 screen warms previews in the background, so every worker wait names the analysis
     # worker: an unnamed wait would see a warm-up worker and report the wrong process.
     $booknlpMarker = 'workers\booknlp\worker.py'
-    Save-UiaScreenshot -Driver $worker.Driver -Element $window -Name 'analysis-main-window-empty'
 
     # The window's bindings fire only while an element inside the window holds WPF's keyboard
     # focus, and UIA focus on the window element itself leaves that focus alone. Each gesture
@@ -385,7 +384,6 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
     }
     if ($null -eq $verified) { throw ('excluded chapter toggles wrong: ' + ($lastMismatches.value -join '; ')) }
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'chapters-excluded'; toggledOff = @($worker.Job.ToggleRows) })
-    Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'analysis-edge-rows'
 
     # The rail entry's marker and title are its first two Text descendants in visual order; the
     # status phrase and the lock mark follow, so the pair is read positionally, not by id.
@@ -510,7 +508,6 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
     }
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'work-disk'; peakBytes = $sampler.peak; endBytes = $sampler.end; samples = $sampler.samples })
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'review-rows'; rows = $rows })
-    Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'review-rows'
 
     # The settled header: the analysis finally block clears the state text and the gauge, so an
     # empty pair is the proof the dock left the run behind. The bottom strip is read again here
@@ -583,7 +580,6 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'RenameReviewButton'
     $afterRename = Wait-ReviewRows $mainHwnd { param($rows) @($rows | Where-Object { $_.rowId -eq $renameTarget.rowId -and $_.parsed -and $_.parsed.name -eq $newName }).Count -eq 1 }
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'review-after-rename'; renamedId = $renameTarget.characterId; newName = $newName; rows = $afterRename })
-    Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'review-after-rename'
 
     $beforeMerge = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -ge 2 }
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'review-before-merge'; rows = $beforeMerge })
@@ -621,7 +617,6 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'ConfirmMergeButton'
     $afterMerge = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -eq ($beforeMerge.Count - 1) }
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'review-after-merge'; mergedIds = @($beforeMerge[0].characterId, $beforeMerge[1].characterId); rows = $afterMerge })
-    Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'review-after-merge'
     $gates = Wait-EditButtonState $mainHwnd $false $false
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'edit-gates-after-merge'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
 
