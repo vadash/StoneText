@@ -266,3 +266,6 @@ The one-field corruption of a smoke sample the verdict must fail.
 
 **Smoke verdict**:
 The pure function over recorded evidence that passes or fails one smoke scenario.
+
+**Proof drift**:
+One committed smoke sample, mutation, or verdict criterion that no longer matches the live app surface; the live surface wins by definition.
