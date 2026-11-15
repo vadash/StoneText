@@ -14,8 +14,8 @@ public sealed class SentenceSplitterTests
     [Fact]
     public void Split_preserves_the_edgetts_caps_as_named_constants()
     {
-        Assert.Equal(8000, SentenceSplitter.ExtractBlockTokens);
-        Assert.Equal(4000, SentenceSplitter.AssignBlockTokens);
+        Assert.Equal(4000, SentenceSplitter.BlockTargetTokens);
+        Assert.Equal(8000, SentenceSplitter.BlockHardCapTokens);
         Assert.Equal(10, SentenceSplitter.OverlapSentenceCount);
         Assert.Equal(300, SentenceSplitter.MaxSentenceChars);
         Assert.Equal(2000, SentenceSplitter.MaxParagraphChars);
@@ -184,16 +184,19 @@ public sealed class SentenceSplitterTests
     }
 
     [Fact]
-    public void Extract_blocks_use_the_larger_budget_than_assign_blocks()
+    public void Extract_and_assign_blocks_share_the_single_target_and_cap()
     {
         string text = string.Join("\n", Enumerable.Range(0, 40).Select(i => "Sentence number " + i + " carries some words along."));
 
         IReadOnlyList<SplitBlock> extractBlocks = SentenceSplitter.SplitExtractBlocks(text);
         IReadOnlyList<SplitBlock> assignBlocks = SentenceSplitter.SplitAssignBlocks(text);
 
-        Assert.Single(extractBlocks);
-        Assert.True(assignBlocks.Count >= extractBlocks.Count);
-        Assert.All(extractBlocks.SelectMany(block => block.Sentences), sentence => Assert.True(sentence.Text.Length > 0));
+        Assert.Equal(extractBlocks.Count, assignBlocks.Count);
+        Assert.Equal(
+            extractBlocks.SelectMany(block => block.Sentences.Select(sentence => sentence.Text)),
+            assignBlocks.SelectMany(block => block.Sentences.Select(sentence => sentence.Text)));
+        Assert.All(extractBlocks, block => Assert.True(
+            block.Sentences.Sum(sentence => SentenceSplitter.EstimateTokens(sentence.Text)) <= SentenceSplitter.BlockHardCapTokens));
     }
 
     [Fact]

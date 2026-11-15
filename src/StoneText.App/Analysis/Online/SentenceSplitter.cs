@@ -16,8 +16,10 @@ public sealed record SplitBlock(int BlockIndex, IReadOnlyList<SplitSentence> Sen
 /// </summary>
 public static partial class SentenceSplitter
 {
-    public const int ExtractBlockTokens = 8000;
-    public const int AssignBlockTokens = 4000;
+    // One packing budget for both passes: the target guides semantic breaks, the hard cap
+    // is never exceeded so a block plus overlap and prompt overhead still fits the entry input cap.
+    public const int BlockTargetTokens = 4000;
+    public const int BlockHardCapTokens = 8000;
     public const int OverlapSentenceCount = 10;
     public const int MaxSentenceChars = 300;
     public const int MaxParagraphChars = 2000;
@@ -76,13 +78,21 @@ public static partial class SentenceSplitter
         {
             List<SplitSentence> list => list,
             _ => sentences.ToList(),
-        }, maxTokens);
+        }, maxTokens, maxTokens);
+
+    public static IReadOnlyList<SplitBlock> SplitIntoBlocks(
+        IReadOnlyList<SplitSentence> sentences, int targetTokens, int hardCapTokens) =>
+        PackBlocks(sentences switch
+        {
+            List<SplitSentence> list => list,
+            _ => sentences.ToList(),
+        }, targetTokens, hardCapTokens);
 
     public static IReadOnlyList<SplitBlock> SplitExtractBlocks(string text) =>
-        PackBlocks(SplitWithOffsets(text), ExtractBlockTokens);
+        PackBlocks(SplitWithOffsets(text), BlockTargetTokens, BlockHardCapTokens);
 
     public static IReadOnlyList<SplitBlock> SplitAssignBlocks(string text) =>
-        PackBlocks(SplitWithOffsets(text), AssignBlockTokens);
+        PackBlocks(SplitWithOffsets(text), BlockTargetTokens, BlockHardCapTokens);
 
     private static List<SplitSentence> SplitWithOffsets(string text)
     {
@@ -454,14 +464,14 @@ public static partial class SentenceSplitter
         return result;
     }
 
-    private static List<SplitBlock> PackBlocks(List<SplitSentence> sentences, int maxTokens)
+    private static List<SplitBlock> PackBlocks(List<SplitSentence> sentences, int targetTokens, int hardCapTokens)
     {
         List<SplitBlock> blocks = [];
         List<SplitSentence> current = [];
         int currentTokens = 0;
         int sentenceStartIndex = 0;
         int blockIndex = 0;
-        double warningThreshold = maxTokens * SemanticBreakWarningRatio;
+        double warningThreshold = targetTokens * SemanticBreakWarningRatio;
 
         for (int i = 0; i < sentences.Count; i++)
         {
@@ -512,7 +522,7 @@ public static partial class SentenceSplitter
                 }
             }
 
-            if (currentTokens + tokens > maxTokens && current.Count > 0)
+            if (currentTokens + tokens > hardCapTokens && current.Count > 0)
             {
                 blocks.Add(new SplitBlock(blockIndex++, current.ToArray(), sentenceStartIndex));
                 current = [];

@@ -37,8 +37,8 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         using OnlineWireClient wire = _createClient(cap, options.AppDirectory);
 
         IReadOnlyList<SplitSentence> sentences = SplitChapters(chapters);
-        IReadOnlyList<SplitBlock> extractBlocks =
-            SentenceSplitter.SplitIntoBlocks(sentences, SentenceSplitter.ExtractBlockTokens);
+        IReadOnlyList<SplitBlock> extractBlocks = SentenceSplitter.SplitIntoBlocks(
+            sentences, SentenceSplitter.BlockTargetTokens, SentenceSplitter.BlockHardCapTokens);
         IReadOnlyList<OnlineCharacter> extracted =
             await ExtractAsync(wire, extractBlocks, options, cap, progress, cancellationToken).ConfigureAwait(false);
         if (extracted.Count == 0)
@@ -261,8 +261,8 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             .ToDictionary(entry => entry.CanonicalName, entry => entry.Code, StringComparer.Ordinal);
         Dictionary<string, string> codeToName = nameToCode
             .ToDictionary(entry => entry.Value, entry => entry.Key, StringComparer.Ordinal);
-        IReadOnlyList<SplitBlock> blocks =
-            SentenceSplitter.SplitIntoBlocks(sentences, SentenceSplitter.AssignBlockTokens);
+        IReadOnlyList<SplitBlock> blocks = SentenceSplitter.SplitIntoBlocks(
+            sentences, SentenceSplitter.BlockTargetTokens, SentenceSplitter.BlockHardCapTokens);
         var perBlock = new IReadOnlyList<AssignedSentence>?[blocks.Count];
         for (int index = 0; index < blocks.Count; index++)
         {
