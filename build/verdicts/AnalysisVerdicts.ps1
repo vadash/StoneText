@@ -61,6 +61,60 @@ function Invoke-BookAnalysisVerdict {
         -Condition ($null -ne $limitationStep -and [bool]$limitationStep.present)
 
     Invoke-BookAnalysisEditVerdicts -Steps $workerSteps -Failed $Failed
+    Invoke-BookAnalysisShortcutVerdicts -Steps $workerSteps -Failed $Failed
+}
+
+# The key-gesture evidence the worker observed on the real window: which page each window
+# shortcut reached, the dock toggle both ways, the chapter Space flip and Ctrl+A, the Ctrl+Enter
+# start, the Escape dismissal, and the dock's keyboard surface. Each criterion reads only the
+# recorded observations; the shortcut table and the gates stay with their view-model tests.
+function Invoke-BookAnalysisShortcutVerdicts {
+    param($Steps, $Failed)
+
+    $screens = Get-VerdictStep -Steps $Steps -Name 'shortcut-screens'
+    $screenProof = if ($null -ne $screens) { @($screens.gestures) } else { @() }
+    $screenNames = @($screenProof | ForEach-Object { [string]$_.screen } | Sort-Object -Unique)
+    $screensObserved = $screenProof.Count -eq 4 -and
+    @($screenProof | Where-Object { -not [bool]$_.found }).Count -eq 0 -and
+    ($screenNames -join '|') -eq 'Book|Casting|Conversion|Review'
+    Add-VerdictFailure -Failed $Failed -Name 'shortcut-screens.gestures' -Condition $screensObserved
+
+    $dockToggle = Get-VerdictStep -Steps $Steps -Name 'shortcut-dock-toggle'
+    $toggleStart = if ($null -ne $dockToggle) { [string]$dockToggle.before } else { '' }
+    $toggleFirst = if ($null -ne $dockToggle) { [string]$dockToggle.afterFirst } else { '' }
+    $toggleSecond = if ($null -ne $dockToggle) { [string]$dockToggle.afterSecond } else { '' }
+    $toggleFlipped = $null -ne $dockToggle -and $toggleStart -ne '' -and $toggleFirst -ne '' -and
+    $toggleFirst -ne $toggleStart -and $toggleSecond -eq $toggleStart
+    Add-VerdictFailure -Failed $Failed -Name 'shortcut-dock-toggle.flipped' -Condition $toggleFlipped
+    Add-VerdictFailure -Failed $Failed -Name 'shortcut-dock-toggle.helpText' `
+        -Condition ($null -ne $dockToggle -and ([string]$dockToggle.helpText).Length -gt 0)
+
+    $chapters = Get-VerdictStep -Steps $Steps -Name 'shortcut-chapter-selection'
+    $spaceFlip = $null -ne $chapters -and [bool]$chapters.spaceFlippedRow -and
+    [bool]$chapters.spaceKeptOtherRows -and [bool]$chapters.spaceRestored
+    $ctrlAAllOn = $null -ne $chapters -and [bool]$chapters.ctrlAAllOn -and
+    @($chapters.statesAfterCtrlA | Where-Object { [string]$_ -ne 'On' }).Count -eq 0
+    Add-VerdictFailure -Failed $Failed -Name 'shortcut-chapter-selection.spaceFlip' -Condition $spaceFlip
+    Add-VerdictFailure -Failed $Failed -Name 'shortcut-chapter-selection.ctrlAAllOn' -Condition $ctrlAAllOn
+
+    $primary = Get-VerdictStep -Steps $Steps -Name 'shortcut-primary'
+    $primaryStarted = $null -ne $primary -and [bool]$primary.analysisStarted -and
+    -not [bool]$primary.analyzeClicked
+    Add-VerdictFailure -Failed $Failed -Name 'shortcut-primary.analysisStarted' -Condition $primaryStarted
+
+    $escape = Get-VerdictStep -Steps $Steps -Name 'shortcut-escape-merge'
+    $mergeDismissed = $null -ne $escape -and [bool]$escape.staged -and [bool]$escape.dismissed
+    Add-VerdictFailure -Failed $Failed -Name 'shortcut-escape-merge.dismissed' -Condition $mergeDismissed
+
+    $activity = Get-VerdictStep -Steps $Steps -Name 'activity-accessibility'
+    $activitySurface = $null -ne $activity -and [bool]$activity.focusable -and
+    [bool]$activity.copyPresent -and ([string]$activity.toggleHelpText).Length -gt 0 -and
+    [int]$activity.rows -ge 1
+    Add-VerdictFailure -Failed $Failed -Name 'activity-accessibility.focusable' -Condition $activitySurface
+    $activityKeySteps = if ($null -ne $activity) { @($activity.keys) } else { @() }
+    $activityKeys = $activityKeySteps.Count -eq 4 -and
+    @($activityKeySteps | Where-Object { -not [bool]$_.focusKept -or -not [bool]$_.expanded }).Count -eq 0
+    Add-VerdictFailure -Failed $Failed -Name 'activity-accessibility.keys' -Condition $activityKeys
 }
 
 # Compares only the rows and steps the run records: the recorded rename target and name, the

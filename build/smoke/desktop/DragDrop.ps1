@@ -11,7 +11,9 @@
     A file drop is the shell's classic WM_DROPFILES message carrying a DROPFILES block: the block
     is allocated inside the app's own process and the message is delivered synchronously, so the
     app reads the dropped path exactly as it reads one Explorer sends. The key messages carry the
-    virtual key and its scan code, which is what the app's WPF input sees from a real keyboard.
+    virtual key and its scan code, which is what the app's WPF input sees from a real keyboard. A
+    chord also needs its modifiers: WPF reads those from the window thread's keyboard state, which
+    no message carries, so the helper holds that state for the duration of the chord's messages.
 #>
 
 if (-not ('StoneTextSmoke.WindowMessages' -as [type])) {
@@ -56,6 +58,37 @@ namespace StoneTextSmoke
 
         [DllImport("user32.dll")]
         private static extern uint MapVirtualKeyW(uint code, uint mapType);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint processId);
+
+        [DllImport("kernel32.dll")]
+        private static extern uint GetCurrentThreadId();
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool AttachThreadInput(uint attach, uint attachTo, bool attachFlag);
+
+        [DllImport("user32.dll")]
+        private static extern bool GetKeyboardState(byte[] state);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        private static extern bool SetKeyboardState(byte[] state);
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MSG
+        {
+            public IntPtr hwnd;
+            public uint message;
+            public IntPtr wParam;
+            public IntPtr lParam;
+            public uint time;
+            public int x;
+            public int y;
+            public uint lPrivate;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern bool PeekMessageW(out MSG message, IntPtr hwnd, uint min, uint max, uint remove);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern IntPtr OpenProcess(uint access, bool inherit, int processId);
@@ -115,17 +148,104 @@ namespace StoneTextSmoke
             }
         }
 
+        // The message's key payload: repeat count, the virtual key's scan code, and for a release
+        // the previous-state and transition bits.
+        private static IntPtr KeyDownPayload(int virtualKey)
+        {
+            uint scan = MapVirtualKeyW((uint)virtualKey, 0u);
+            return (IntPtr)(1 | ((int)scan << 16));
+        }
+
+        private static IntPtr KeyUpPayload(int virtualKey)
+        {
+            uint scan = MapVirtualKeyW((uint)virtualKey, 0u);
+            return (IntPtr)(1 | ((int)scan << 16) | (1 << 30) | (1 << 31));
+        }
+
         // One key press as WPF's input sees a real one: a down and an up message, both carrying
         // the virtual key, its scan code, and the up message's previous-state and transition
         // bits. Returns whether both messages were queued.
         public static bool Key(IntPtr hwnd, int virtualKey)
         {
-            uint scan = MapVirtualKeyW((uint)virtualKey, 0u);
-            IntPtr down = (IntPtr)(1 | ((int)scan << 16));
-            IntPtr up = (IntPtr)(1 | ((int)scan << 16) | (1 << 30) | (1 << 31));
-            bool queuedDown = PostMessageW(hwnd, WmKeyDown, (IntPtr)virtualKey, down);
-            bool queuedUp = PostMessageW(hwnd, WmKeyUp, (IntPtr)virtualKey, up);
+            bool queuedDown = PostMessageW(hwnd, WmKeyDown, (IntPtr)virtualKey, KeyDownPayload(virtualKey));
+            bool queuedUp = PostMessageW(hwnd, WmKeyUp, (IntPtr)virtualKey, KeyUpPayload(virtualKey));
             return queuedDown && queuedUp;
+        }
+
+        // One chord: each modifier's own down message, the key's press, its release, and the
+        // modifier releases in reverse order. A key message does not carry its modifiers: WPF
+        // reads them from the window thread's keyboard state, which no message changes, so the
+        // helper attaches the harness thread to that thread, holds the modifiers down while the
+        // window handles the messages, and restores the state afterwards. The messages are sent
+        // synchronously, so the window reads the held state before it is restored.
+        public static bool Chord(IntPtr hwnd, int virtualKey, int[] modifierKeys)
+        {
+            uint processId;
+            uint ownerThread = GetWindowThreadProcessId(hwnd, out processId);
+            uint currentThread = GetCurrentThreadId();
+            bool attached = false;
+            bool stateSaved = false;
+            var original = new byte[256];
+            try
+            {
+                // A thread with no message queue cannot attach, and this harness thread is a worker.
+                MSG queued;
+                PeekMessageW(out queued, IntPtr.Zero, 0u, 0u, 0u);
+                if (ownerThread != 0 && ownerThread != currentThread)
+                {
+                    attached = AttachThreadInput(currentThread, ownerThread, true);
+                    if (!attached)
+                        throw new InvalidOperationException(
+                            "the harness thread did not attach to the window's input thread: " + Marshal.GetLastWin32Error());
+                }
+
+                stateSaved = GetKeyboardState(original);
+                var held = new byte[256];
+                Array.Copy(original, held, original.Length);
+                foreach (int modifierKey in modifierKeys)
+                {
+                    held[modifierKey] = 0x80;
+                    held[LeftModifierIndex(modifierKey)] = 0x80;
+                }
+                if (!SetKeyboardState(held))
+                    throw new InvalidOperationException(
+                        "the harness thread did not set the modifier state: " + Marshal.GetLastWin32Error());
+
+                bool delivered = true;
+                foreach (int modifierKey in modifierKeys)
+                    delivered = SendKey(hwnd, WmKeyDown, modifierKey, KeyDownPayload(modifierKey)) && delivered;
+                delivered = SendKey(hwnd, WmKeyDown, virtualKey, KeyDownPayload(virtualKey)) && delivered;
+                delivered = SendKey(hwnd, WmKeyUp, virtualKey, KeyUpPayload(virtualKey)) && delivered;
+                for (int index = modifierKeys.Length - 1; index >= 0; index--)
+                    delivered = SendKey(hwnd, WmKeyUp, modifierKeys[index], KeyUpPayload(modifierKeys[index])) && delivered;
+                return delivered;
+            }
+            finally
+            {
+                if (stateSaved)
+                    SetKeyboardState(original);
+                if (attached)
+                    AttachThreadInput(currentThread, ownerThread, false);
+            }
+        }
+
+        // The generic modifier's left-hand key is the one WPF's gesture matching reads.
+        private static int LeftModifierIndex(int virtualKey)
+        {
+            switch (virtualKey)
+            {
+                case 0x11: return 0xA2; // VK_CONTROL, VK_LCONTROL
+                case 0x10: return 0xA0; // VK_SHIFT, VK_LSHIFT
+                case 0x12: return 0xA4; // VK_MENU, VK_LMENU
+                default: return virtualKey;
+            }
+        }
+
+        private static bool SendKey(IntPtr hwnd, uint message, int virtualKey, IntPtr payload)
+        {
+            IntPtr result;
+            return SendMessageTimeoutW(hwnd, message, (IntPtr)virtualKey, payload,
+                SmtoBlock | SmtoAbortIfHung, 2000u, out result) != IntPtr.Zero;
         }
     }
 }
@@ -142,16 +262,48 @@ function Send-FileDrop {
     return $outcome
 }
 
-# Posts one key press to the window's message queue; focus is the caller's, set through UIA.
+# Presses one key gesture on the window; focus is the caller's, set through UIA. A gesture with
+# modifiers is one chord: the modifier keys go down before the key and up after it.
 function Send-WindowKey {
-    param([IntPtr]$MainHwnd, [ValidateSet('Up', 'Down', 'Enter', 'Space')] [string]$Key)
+    param(
+        [IntPtr]$MainHwnd,
+        [ValidateSet('Up', 'Down', 'Enter', 'Space', 'A', 'D1', 'D2', 'D3', 'D4', 'O', 'OemComma',
+            'Oem3', 'Escape', 'PageUp', 'PageDown', 'Home', 'End')] [string]$Key,
+        [ValidateSet('Control', 'Shift', 'Alt')] [string[]]$Modifiers = @()
+    )
     $virtualKey = switch ($Key) {
         'Up' { 0x26 }
         'Down' { 0x28 }
         'Enter' { 0x0D }
         'Space' { 0x20 }
+        'A' { 0x41 }
+        'D1' { 0x31 }
+        'D2' { 0x32 }
+        'D3' { 0x33 }
+        'D4' { 0x34 }
+        'O' { 0x4F }
+        'OemComma' { 0xBC }
+        'Oem3' { 0xC0 }
+        'Escape' { 0x1B }
+        'PageUp' { 0x21 }
+        'PageDown' { 0x22 }
+        'Home' { 0x24 }
+        'End' { 0x23 }
     }
-    if (-not [StoneTextSmoke.WindowMessages]::Key($MainHwnd, $virtualKey)) {
-        throw "the window did not queue the '$Key' key messages."
+    if (@($Modifiers).Count -eq 0) {
+        if (-not [StoneTextSmoke.WindowMessages]::Key($MainHwnd, $virtualKey)) {
+            throw "the window did not queue the '$Key' key messages."
+        }
+        return
+    }
+    $modifierKeys = @(foreach ($modifier in $Modifiers) {
+            switch ($modifier) {
+                'Control' { 0x11 }
+                'Shift' { 0x10 }
+                'Alt' { 0x12 }
+            }
+        })
+    if (-not [StoneTextSmoke.WindowMessages]::Chord($MainHwnd, $virtualKey, [int[]]$modifierKeys)) {
+        throw "the window did not handle the '$($Modifiers -join '+')+$Key' chord."
     }
 }

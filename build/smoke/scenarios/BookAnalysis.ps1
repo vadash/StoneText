@@ -120,14 +120,178 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
     -WorkerFlow {
     param($worker)
     $window = Get-MainWindow
+    $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
     Save-UiaScreenshot -Driver $worker.Driver -Element $window -Name 'analysis-main-window-empty'
+
+    # The window's bindings fire only while an element inside the window holds WPF's keyboard
+    # focus, and UIA focus on the window element itself leaves that focus alone. Each gesture
+    # therefore starts from a real control on the page it acts on, and the wait below proves the
+    # focus landed before the keys are sent.
+    function Wait-KeyFocus {
+        param($Element, [string]$What, [int]$Seconds = 10)
+        $lastFocus = @{ held = $false }
+        $settled = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds $Seconds -Optional `
+            -Description "keyboard focus on $What" -Probe {
+            $lastFocus.held = [bool]$Element.Current.HasKeyboardFocus
+            return $lastFocus.held
+        } -StateOf { param($value) "$What keyboard focus is $($lastFocus.held)" }
+        if ($null -eq $settled) { throw "keyboard focus never landed on $What." }
+    }
+
+    function Set-KeyFocus {
+        param([IntPtr]$Handle, [string]$Id, [int]$Seconds = 20)
+        $element = Wait-ElementById $Handle $Id -Seconds $Seconds
+        $element.SetFocus()
+        Wait-KeyFocus $element "element '$Id'"
+    }
+
+    # Every realized chapter checkbox in row order, read fresh so a re-rendered row never leaves a
+    # stale element behind.
+    function Read-ChapterStates {
+        param([IntPtr]$Handle)
+        $live = [System.Windows.Automation.AutomationElement]::FromHandle($Handle)
+        return , @(Get-ChapterCheckboxes -Window $live | ForEach-Object { Get-UiaToggleState -Element $_ })
+    }
+
+    # The dock's own expanded state; empty while the toggle is not in the tree.
+    function Read-ActivityToggleState {
+        param([IntPtr]$Handle)
+        $element = Find-ElementById $Handle 'ActivityToggle'
+        if ($null -eq $element) { return '' }
+        return (Get-UiaToggleState -Element $element)
+    }
+
+    # The staged merge bar's Confirm button, on screen and enabled. A collapsed bar can leave its
+    # peer in the UIA tree, so presence alone never proves the bar is showing.
+    function Wait-StagedMerge {
+        param([IntPtr]$Handle, [int]$Seconds = 20)
+        $lastStaged = @{ state = '' }
+        $staged = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds $Seconds -Optional `
+            -Description 'the staged merge bar to show its Confirm merge button' -Probe {
+            $confirm = Find-ElementById $Handle 'ConfirmMergeButton'
+            if ($null -eq $confirm) { $lastStaged.state = 'absent'; return $null }
+            $offscreen = [bool]$confirm.Current.IsOffscreen
+            $enabled = [bool]$confirm.Current.IsEnabled
+            $lastStaged.state = "offscreen=$offscreen enabled=$enabled"
+            if (-not $offscreen -and $enabled) { return $true }
+            return $null
+        } -StateOf { param($value) "Confirm merge button $($lastStaged.state)" }
+        if ($null -eq $staged) {
+            throw "the staged merge bar never showed its Confirm merge button: $($lastStaged.state)"
+        }
+        return $true
+    }
+
+    # Window gestures: the active page is what the UIA tree shows, so each shortcut is proven by
+    # the marker element only its destination page renders. The rail entry of that page holds
+    # focus for the next chord, because a rail button is always present and enabled.
+    $null = Set-KeyFocus $mainHwnd 'RailBook'
+    $screenProof = @()
+    foreach ($gesture in @(
+            [ordered]@{ keys = 'Ctrl+2'; key = 'D2'; screen = 'Review'; marker = 'RenameReviewButton'; nextFocus = 'RailReview' }
+            [ordered]@{ keys = 'Ctrl+3'; key = 'D3'; screen = 'Casting'; marker = 'CastingHeader'; nextFocus = 'RailCasting' }
+            [ordered]@{ keys = 'Ctrl+4'; key = 'D4'; screen = 'Conversion'; marker = 'StartConvertingButton'; nextFocus = 'RailConversion' }
+            [ordered]@{ keys = 'Ctrl+1'; key = 'D1'; screen = 'Book'; marker = 'ImportButton'; nextFocus = 'RailBook' }
+        )) {
+        Send-WindowKey $mainHwnd -Key $gesture.key -Modifiers @('Control')
+        $marker = Wait-ElementById $mainHwnd $gesture.marker -Seconds 20
+        $null = Set-KeyFocus $mainHwnd $gesture.nextFocus
+        $screenProof += [ordered]@{
+            keys = $gesture.keys; screen = $gesture.screen; marker = $gesture.marker
+            focus = $gesture.nextFocus; found = ($null -ne $marker)
+        }
+    }
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'shortcut-screens'; gestures = @($screenProof) })
+
+    # Ctrl+backtick toggles the dock both ways and ends where it started.
+    $toggleStart = Read-ActivityToggleState $mainHwnd
+    $toggleHelpText = [string](Wait-ElementById $mainHwnd 'ActivityToggle').Current.HelpText
+    Send-WindowKey $mainHwnd -Key 'Oem3' -Modifiers @('Control')
+    $toggleAfterFirst = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds 15 -Optional `
+        -Description 'the Activity dock to toggle on Ctrl+backtick' -Probe {
+        $state = Read-ActivityToggleState $mainHwnd
+        if ($state -ne '' -and $state -ne $toggleStart) { $state } else { $null }
+    } -StateOf { param($value) "Activity toggle is '$(Read-ActivityToggleState $mainHwnd)'" }
+    if ($null -eq $toggleAfterFirst) { throw 'Ctrl+backtick did not toggle the Activity dock.' }
+    Send-WindowKey $mainHwnd -Key 'Oem3' -Modifiers @('Control')
+    $toggleAfterSecond = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds 15 -Optional `
+        -Description 'the Activity dock to toggle back on Ctrl+backtick' -Probe {
+        $state = Read-ActivityToggleState $mainHwnd
+        if ($state -eq $toggleStart) { $state } else { $null }
+    } -StateOf { param($value) "Activity toggle is '$(Read-ActivityToggleState $mainHwnd)'" }
+    if ($null -eq $toggleAfterSecond) { throw 'Ctrl+backtick did not toggle the Activity dock back.' }
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{
+            step = 'shortcut-dock-toggle'
+            before = $toggleStart
+            afterFirst = [string]$toggleAfterFirst
+            afterSecond = [string]$toggleAfterSecond
+            helpText = $toggleHelpText
+        })
+
     Import-EpubThroughPicker $window $worker.Job.BookStem
 
-    $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
     $boxes = Wait-ChapterCheckboxes ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) ([int]$worker.Job.ExpectedRows)
     $names = @()
     foreach ($box in $boxes) { $names += $box.Current.Name }
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'edge-rows'; count = $boxes.Count; names = $names })
+
+    # Space flips the focused chapter row and Ctrl+A includes every row, both from the chapter
+    # list's own keyboard surface.
+    $chapterBoxes = @(Get-ChapterCheckboxes -Window ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)))
+    $chapterBoxes[0].SetFocus()
+    $focusedRowName = [string]$chapterBoxes[0].Current.Name
+    Wait-KeyFocus $chapterBoxes[0] "chapter row '$focusedRowName'"
+    $statesBefore = Read-ChapterStates $mainHwnd
+    Send-WindowKey $mainHwnd -Key 'Space'
+    $spaceObserved = @{ states = @(); flippedRow = $false; otherRowsKept = $false }
+    $spaceFlip = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds 10 -Optional `
+        -Description 'Space to flip only the focused chapter row' -Probe {
+        $after = Read-ChapterStates $mainHwnd
+        $spaceObserved.states = $after
+        if ($after.Count -eq 0 -or $after.Count -ne $statesBefore.Count) { return $null }
+        if ($after[0] -eq $statesBefore[0]) { return $null }
+        for ($index = 1; $index -lt $after.Count; $index++) {
+            if ($after[$index] -ne $statesBefore[$index]) { return $null }
+        }
+        $spaceObserved.flippedRow = $true
+        $spaceObserved.otherRowsKept = $true
+        return $true
+    } -StateOf { param($value) "chapter states '$(@($spaceObserved.states) -join ',')'" }
+    if ($null -eq $spaceFlip) { throw 'Space did not flip exactly the focused chapter row.' }
+    Send-WindowKey $mainHwnd -Key 'Space'
+    $restoreObserved = @{ states = @() }
+    $restored = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds 10 -Optional `
+        -Description 'Space to restore the focused chapter row' -Probe {
+        $after = Read-ChapterStates $mainHwnd
+        $restoreObserved.states = $after
+        if (($after -join ',') -eq ($statesBefore -join ',')) { return $true }
+        return $null
+    } -StateOf { param($value) "chapter states '$(@($restoreObserved.states) -join ',')'" }
+    if ($null -eq $restored) { throw 'Space did not restore the focused chapter row.' }
+    $ctrlAObserved = @{ states = @(); focused = $false }
+    Send-WindowKey $mainHwnd -Key 'A' -Modifiers @('Control')
+    $allOn = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds 10 -Optional `
+        -Description 'Ctrl+A to include every chapter row' -Probe {
+        $after = Read-ChapterStates $mainHwnd
+        $ctrlAObserved.states = $after
+        $ctrlAObserved.focused = [bool]$chapterBoxes[0].Current.HasKeyboardFocus
+        if ($after.Count -gt 0 -and @($after | Where-Object { $_ -ne 'On' }).Count -eq 0) { return $true }
+        return $null
+    } -StateOf { param($value) "chapter states '$(@($ctrlAObserved.states) -join ',')'" }
+    if ($null -eq $allOn) { throw 'Ctrl+A did not include every chapter row.' }
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{
+            step = 'shortcut-chapter-selection'
+            focusedRow = $focusedRowName
+            checkboxFocusHeld = [bool]$ctrlAObserved.focused
+            statesBefore = @($statesBefore)
+            statesAfterSpace = @($spaceObserved.states)
+            statesRestored = @($restoreObserved.states)
+            statesAfterCtrlA = @($ctrlAObserved.states)
+            spaceFlippedRow = [bool]$spaceObserved.flippedRow
+            spaceKeptOtherRows = [bool]$spaceObserved.otherRowsKept
+            spaceRestored = ($null -ne $restored)
+            ctrlAAllOn = ($null -ne $allOn)
+        })
 
     foreach ($index in @($worker.Job.ToggleRows)) {
         [void](Set-UiaToggle -Element $boxes[$index] -Want $false)
@@ -155,11 +319,23 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'chapters-excluded'; toggledOff = @($worker.Job.ToggleRows) })
     Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'analysis-edge-rows'
 
-    Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'AnalyzeButton'
-    Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'analyze-clicked' })
+    # The Book page's primary action from the keyboard: Ctrl+1 returns to Book, and Ctrl+Enter
+    # replaces the Analyze click, so the worker-alive wait is what proves the gesture ran.
+    $null = Set-KeyFocus $mainHwnd 'ChapterList'
+    Send-WindowKey $mainHwnd -Key 'D1' -Modifiers @('Control')
+    $bookMarker = Wait-ElementById $mainHwnd 'ImportButton' -Seconds 20
+    Send-WindowKey $mainHwnd -Key 'Enter' -Modifiers @('Control')
 
     $workers = Wait-WorkerPythonAlive
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'worker-python-running'; workers = $workers })
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{
+            step = 'shortcut-primary'
+            gesture = 'Ctrl+Enter'
+            analyzeClicked = $false
+            bookMarker = 'ImportButton'
+            bookMarkerFound = ($null -ne $bookMarker)
+            analysisStarted = (@($workers).Count -ge 1)
+        })
 
     # Actual peak analysis work disk, sampled while the model runs: the peak of the
     # conversion's work tree over the whole run, not the final size mislabeled.
@@ -250,12 +426,70 @@ New-SmokeScenario -Name 'BookAnalysis' -TimeoutSeconds 1800 `
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'edit-gates-two-selected'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled; selectedIds = @($twoSelected | Where-Object { $_.selected } | ForEach-Object { $_.characterId }) })
 
     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'MergeReviewButton'
+    $stagedMerge = Wait-StagedMerge $mainHwnd
+    $null = Set-KeyFocus $mainHwnd 'ReviewList'
+    Send-WindowKey $mainHwnd -Key 'Escape'
+    $dismissed = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds 15 -Optional `
+        -Description 'Escape to dismiss the staged merge bar' -Probe {
+        $confirm = Find-ElementById $mainHwnd 'ConfirmMergeButton'
+        if ($null -eq $confirm) { return $true }
+        try { return [bool]$confirm.Current.IsOffscreen } catch { return $true }
+    } -StateOf { param($value) 'the Confirm merge button still stands on screen' }
+    if ($null -eq $dismissed) { throw 'Escape did not dismiss the staged merge bar.' }
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{
+            step = 'shortcut-escape-merge'
+            staged = [bool]$stagedMerge
+            dismissed = [bool]$dismissed
+        })
+
+    # The same merge is staged and confirmed through its buttons, so the rest of the flow is
+    # unchanged after the dismissal.
+    Set-ReviewRowSelected $mainHwnd $mergeRowIds[0] $true
+    Set-ReviewRowSelected $mainHwnd $mergeRowIds[1] $true
+    $null = Wait-EditButtonState $mainHwnd $false $true
+    Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'MergeReviewButton'
+    $null = Wait-StagedMerge $mainHwnd
     Invoke-AppButton ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) 'ConfirmMergeButton'
     $afterMerge = Wait-ReviewRows $mainHwnd { param($rows) $rows.Count -eq ($beforeMerge.Count - 1) }
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'review-after-merge'; mergedIds = @($beforeMerge[0].characterId, $beforeMerge[1].characterId); rows = $afterMerge })
     Save-UiaScreenshot -Driver $worker.Driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'review-after-merge'
     $gates = Wait-EditButtonState $mainHwnd $false $false
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'edit-gates-after-merge'; renameEnabled = $gates.renameEnabled; mergeEnabled = $gates.mergeEnabled })
+
+    # The dock body is its own keyboard surface: focusable, with PageUp, PageDown, Home, and End
+    # scrolling it while the dock stays expanded. The rows are this run's own activity lines.
+    $activityList = Wait-ElementById $mainHwnd 'ActivityList'
+    $activityRows = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 300 -TimeoutSeconds 60 -Optional `
+        -Description 'the Activity dock to list at least one row' -Probe {
+        $list = Find-ElementById $mainHwnd 'ActivityList'
+        if ($null -eq $list) { return $null }
+        $itemCondition = New-Object System.Windows.Automation.PropertyCondition(
+            [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
+            [System.Windows.Automation.ControlType]::ListItem)
+        $items = @($list.FindAll([System.Windows.Automation.TreeScope]::Descendants, $itemCondition))
+        if ($items.Count -gt 0) { $items.Count } else { $null }
+    } -StateOf { param($value) "activity row count '$value'" }
+    if ($null -eq $activityRows) { throw 'the Activity dock listed no rows to scroll.' }
+    $activityList.SetFocus()
+    Wait-KeyFocus $activityList 'the Activity list'
+    $activityKeys = @()
+    foreach ($key in @('PageUp', 'PageDown', 'Home', 'End')) {
+        Send-WindowKey $mainHwnd -Key $key
+        Wait-UiaSettle -Driver $worker.Driver -Milliseconds 150 -Reason "activity $key settle"
+        $activityKeys += [ordered]@{
+            key = $key
+            focusKept = [bool]$activityList.Current.HasKeyboardFocus
+            expanded = ((Read-ActivityToggleState $mainHwnd) -eq 'On')
+        }
+    }
+    Add-EvidenceStep -Steps $worker.Steps -Step (@{
+            step = 'activity-accessibility'
+            rows = [int]$activityRows
+            focusable = [bool]$activityList.Current.IsKeyboardFocusable
+            copyPresent = ($null -ne (Find-ElementById $mainHwnd 'ActivityCopy'))
+            toggleHelpText = [string](Find-ElementById $mainHwnd 'ActivityToggle').Current.HelpText
+            keys = @($activityKeys)
+        })
 
     # Review edits must never re-run the NLP worker: it exited before the review
     # appeared, and it must still be gone after rename and merge touched the rows.
