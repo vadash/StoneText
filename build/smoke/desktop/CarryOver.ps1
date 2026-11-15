@@ -153,22 +153,70 @@ function Get-CarryOverScreenTree {
     return , $lines
 }
 
-# The one step label the active screen shows. Only the active screen renders, so the single match
-# is the current screen's step; a second match would mean two screens painted at once.
+# The one step label the active screen shows, read only inside that screen's own page.
+# The marker that exists names the active page, so zero or two visible markers means no
+# single active screen and fails the step: Help, Settings, and Voice carry no marker and
+# never render a step label, and a second marker would mean two screens painted at once.
+# A second label inside the page fails the step for the same reason; a blank return would
+# record a passing step with no label, so the step fails instead.
 function Read-StepLabel {
     param([IntPtr]$MainHwnd)
     $live = [System.Windows.Automation.AutomationElement]::FromHandle($MainHwnd)
-    if ($null -eq $live) { return '' }
+    if ($null -eq $live) { throw 'the application window is not reachable, so the step label cannot be read.' }
+    $idProperty = [System.Windows.Automation.AutomationElement]::AutomationIdProperty
+    $markers = @('ImportButton', 'RenameReviewButton', 'CarryOverHeader', 'CastingHeader', 'StartConvertingButton')
+    $pages = @()
+    foreach ($marker in $markers) {
+        $markerCondition = New-Object System.Windows.Automation.PropertyCondition($idProperty, $marker)
+        $markerElement = $live.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $markerCondition)
+        if ($null -ne $markerElement -and -not $markerElement.Current.IsOffscreen) { $pages += $markerElement }
+    }
+    if ($pages.Count -ne 1) {
+        $foundIds = @($pages | ForEach-Object { [string]$_.Current.AutomationId })
+        throw ("expected exactly one visible screen marker, found {0}: {1}." -f $pages.Count, ($foundIds -join ', '))
+    }
+    # The page holds its marker while the rail and dock do not, so the highest ancestor
+    # below the rail-bearing split is the page itself. Plain layout panels expose no peer,
+    # so the climb lands on the page's own scroller wherever the page has one; the casting
+    # page is a bare grid, and the climb then ends at the window with the collapsed pages
+    # still absent. The rail names its own unnumbered entry Optional, so a window-wide scope
+    # still reaches it: a label owned by a rail button is never the screen's step, and the
+    # raw view keeps the button on the label's ancestor path.
+    $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+    $railCondition = New-Object System.Windows.Automation.PropertyCondition($idProperty, 'RailBook')
+    $railIds = @('RailBook', 'RailReview', 'RailCarryOver', 'RailCasting', 'RailConversion')
+    $scope = $null
+    $node = $pages[0]
+    while ($true) {
+        $parent = $walker.GetParent($node)
+        if ($null -eq $parent) { break }
+        if ([IntPtr]$parent.Current.NativeWindowHandle -eq $MainHwnd) { break }
+        if ($null -ne $parent.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $railCondition)) { break }
+        $scope = $parent
+        $node = $parent
+    }
+    if ($null -eq $scope) { $scope = $live }
     $textCondition = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
     $labels = @()
-    foreach ($element in $live.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) {
+    foreach ($element in $scope.FindAll([System.Windows.Automation.TreeScope]::Descendants, $textCondition)) {
         $name = [string]$element.Current.Name
-        if ($name -match '^(Step \d of 4|Optional)$') { $labels += $name }
+        if ($name -notmatch '^(Step \d of 4|Optional)$') { continue }
+        $ownedByRail = $false
+        $cursor = $element
+        while ($true) {
+            $cursor = $walker.GetParent($cursor)
+            if ($null -eq $cursor) { break }
+            if ($railIds -contains [string]$cursor.Current.AutomationId) { $ownedByRail = $true; break }
+            if ([IntPtr]$cursor.Current.NativeWindowHandle -eq $MainHwnd) { break }
+        }
+        if (-not $ownedByRail) { $labels += $name }
     }
-    if ($labels.Count -eq 0) { return '' }
+    if ($labels.Count -ne 1) {
+        throw ("expected exactly one step label inside the active screen, found {0}: {1}." -f $labels.Count, ($labels -join ', '))
+    }
     return [string]$labels[0]
-}
+    }
 
 # The app writes the last randomize preview's wall time as invariant text, so the reader parses it
 # with the same culture and records the number the app measured.
