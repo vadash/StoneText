@@ -36,6 +36,11 @@
     stabilizes: it selects one row, renames it through the name editor (ValuePattern), merges
     the two top-ranked rows through the selection checkboxes, and records before/after row
     state, alias unions, ranks, action gating, screenshots, and the worker-stayed-exited proof.
+    The same run reads the Activity dock's UIA surface: the dock, the toggle, the state, the row
+    list, and the Copy button. It also reads the live worker-load gauge while the offline analysis
+    runs and its cleared settled state, the rail's unnumbered Carry-over entry beside markers 1 to
+    4, and the fixture-served conversion's completion receipt naming the resolved output folder
+    with its two buttons. BookAnalysis and AnalysisInterrupt are opt-in by name.
     CastingManual (opt-in by name, like EdgePreview, because its real BookNLP analysis makes
     it minutes-scale) drives the manual casting screen end to end: import, real offline
     analysis, review merge, catalog refresh, the assignment modal (one row per character in
