@@ -223,9 +223,9 @@ function Invoke-CastingManualVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'randomize-first.everyRoleFilled' `
         -Condition ($null -ne $randomizeFirst -and [int]$randomizeFirst.roleCount -ge 3 `
             -and [int]$randomizeFirst.rolesFilled -eq [int]$randomizeFirst.roleCount)
-    Add-VerdictFailure -Failed $Failed -Name 'randomize-first.autoProvenance' `
-        -Condition ($null -ne $randomizeFirst -and @($randomizeFirst.provenances | Where-Object { $_ -and $_ -ne 'auto' }).Count -eq 0 `
-            -and @($randomizeFirst.provenances | Where-Object { $_ -eq 'auto' }).Count -ge 3)
+    Add-VerdictFailure -Failed $Failed -Name 'randomize-first.staticProvenance' `
+        -Condition ($null -ne $randomizeFirst -and @($randomizeFirst.provenances | Where-Object { $_ -eq 'yours' }).Count -eq 4 `
+            -and @($randomizeFirst.provenances | Where-Object { $_ -ne 'auto' -and $_ -ne 'yours' }).Count -eq 0)
     Add-VerdictFailure -Failed $Failed -Name 'randomize-first.countText' `
         -Condition ($null -ne $randomizeFirst -and [string]$randomizeFirst.countBeforePress -match '^Randomize will fill [1-9]\d* roles?\.$')
     Add-VerdictFailure -Failed $Failed -Name 'randomize-second.changedCast' `
@@ -239,10 +239,12 @@ function Invoke-CastingManualVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'randomize-preserves-manual.othersMoved' `
         -Condition ($null -ne $randomizeManual -and @($randomizeManual.otherRolesMoved).Count -gt 0)
 
-    # The warm-up pass reports its own progress while it fills the preview cache.
-    Add-VerdictFailure -Failed $Failed -Name 'warmup.progressText' `
-        -Condition ($null -ne $warmup -and [string]$warmup.progressText -match 'Preparing previews: \d+ of [1-9]\d*\.' `
-            -and [int]$warmup.total -gt 0 -and [int]$warmup.completed -ge 0)
+    # The warm-up pass settles on the shipped readiness surface: the readiness text names the
+    # settled read while the problem and failure lines stay empty.
+    Add-VerdictFailure -Failed $Failed -Name 'warmup.readinessText' `
+        -Condition ($null -ne $warmup -and -not [string]::IsNullOrWhiteSpace([string]$warmup.readinessText) `
+            -and [string]$warmup.catalogProblem -eq '' -and [string]$warmup.failureText -eq '' `
+            -and [string]$warmup.surface -eq 'CastingReadiness')
 
     # Preview: a miss shows Preparing and then plays, a press on the playing voice stops it, and a
     # second press on the same voice is a hit that plays without Preparing.
@@ -368,7 +370,6 @@ function Invoke-CastingAutomaticVerdict {
     $first = Get-VerdictStep -Steps $workerSteps -Name 'first-pass'
     $blocked = Get-VerdictStep -Steps $workerSteps -Name 'blocked-rows'
     $wide = Get-VerdictStep -Steps $workerSteps -Name 'wide-pool'
-    $takeover = Get-VerdictStep -Steps $workerSteps -Name 'takeover'
     $recastFirst = Get-VerdictStep -Steps $workerSteps -Name 'recast-first'
     $recastRepeat = Get-VerdictStep -Steps $workerSteps -Name 'recast-repeat'
     $workersGone = Get-VerdictStep -Steps $workerSteps -Name 'workers-gone'
@@ -422,18 +423,34 @@ function Invoke-CastingAutomaticVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'catalog-fresh.uiVoiceIds' `
         -Condition (@($freshIds | Where-Object { $_ -in 'en-US-AriaNeural', 'en-GB-RyanNeural', 'en-GB-SoniaNeural' }).Count -eq 3 `
             -and @($freshIds | Where-Object { $_ -in 'en-AU-NatashaNeural', 'de-DE-KatjaNeural', 'xx-XX-NoGenderNeural' }).Count -eq 0)
+    # The four fixed roles hold voices taken by hand before the first press: the narrator and
+    # the unknown speaker from the fixture catalog, the reserved fallback pair from the staged
+    # Phonon catalogue, two distinct voices.
+    $narratorAssigned = Get-VerdictStep -Steps $workerSteps -Name 'narrator-assigned'
+    $unknownAssigned = Get-VerdictStep -Steps $workerSteps -Name 'unknown-assigned'
+    $fallbackAssigned = Get-VerdictStep -Steps $workerSteps -Name 'fallback-assigned'
+    Add-VerdictFailure -Failed $Failed -Name 'narrator-assigned.assignment' `
+        -Condition ($null -ne $narratorAssigned -and [string]$narratorAssigned.voiceId -eq 'en-US-AriaNeural' `
+            -and -not [string]::IsNullOrWhiteSpace([string]$narratorAssigned.assignment))
+    Add-VerdictFailure -Failed $Failed -Name 'unknown-assigned.assignment' `
+        -Condition ($null -ne $unknownAssigned -and [string]$unknownAssigned.voiceId -eq 'en-GB-RyanNeural' `
+            -and -not [string]::IsNullOrWhiteSpace([string]$unknownAssigned.assignment))
+    Add-VerdictFailure -Failed $Failed -Name 'fallback-assigned.distinctVoices' `
+        -Condition ($null -ne $fallbackAssigned -and [bool]$fallbackAssigned.distinctVoices `
+            -and -not [string]::IsNullOrWhiteSpace([string]$fallbackAssigned.femaleAssignment) `
+            -and -not [string]::IsNullOrWhiteSpace([string]$fallbackAssigned.maleAssignment))
 
     # The standing sentence is rendered by the live WPF surface and no seam reads it, so its
     # positive count and its agreement with the first pass's fills stay here.
     Add-VerdictFailure -Failed $Failed -Name 'count-before.fillCount' `
         -Condition ($null -ne $count -and [int]$count.fillCount -gt 0 `
             -and [string]$count.text -match '^Randomize will fill [1-9]\d* roles?\.$')
-    Add-VerdictFailure -Failed $Failed -Name 'first-pass.speakingAutomatic' `
-        -Condition ($null -ne $first -and [bool]$first.speakingAutomatic)
-    Add-VerdictFailure -Failed $Failed -Name 'first-pass.narratorAndUnknown' `
-        -Condition ($null -ne $first -and [bool]$first.narratorAutomatic -and [bool]$first.unknownSpeakerAutomatic)
+    Add-VerdictFailure -Failed $Failed -Name 'first-pass.charactersAutomatic' `
+        -Condition ($null -ne $first -and [int]$first.characterCount -gt 0 -and [bool]$first.charactersAutomatic)
+    Add-VerdictFailure -Failed $Failed -Name 'first-pass.staticsManual' `
+        -Condition ($null -ne $first -and [bool]$first.staticsManual)
     Add-VerdictFailure -Failed $Failed -Name 'first-pass.noBlocked' `
-        -Condition ($null -ne $first -and [string]::IsNullOrEmpty([string]$first.blockedText))
+        -Condition ($null -ne $first -and [bool]$first.noBlocked)
     Add-VerdictFailure -Failed $Failed -Name 'first-pass.countConsistent' `
         -Condition ($null -ne $first -and [bool]$first.countConsistent)
 
@@ -448,35 +465,25 @@ function Invoke-CastingAutomaticVerdict {
     Add-VerdictFailure -Failed $Failed -Name 'blocked-rows.rowHasProblem' `
         -Condition ($null -ne $blocked -and [bool]$blocked.rowHasProblem)
 
-    # The restored wide pool fills every speaking role automatically with no block standing.
-    $wideRoles = if ($null -ne $wide) { @($wide.roles) } else { @() }
-    $wideSpeaking = @($wideRoles | Where-Object { [string]$_.roleId -notlike '*fallback*' })
-    Add-VerdictFailure -Failed $Failed -Name 'wide-pool.clean' `
-        -Condition ($wideSpeaking.Count -ge 3 `
-            -and @($wideSpeaking | Where-Object { [string]$_.assignment -eq 'not chosen' -or [string]$_.provenance -ne 'auto' }).Count -eq 0 `
-            -and [string]::IsNullOrEmpty([string]$wide.blockedText))
+    # The restored wide pool fills every character automatically while the manual statics stay
+    # put, with no block standing.
+    Add-VerdictFailure -Failed $Failed -Name 'wide-pool.charactersAutomatic' `
+        -Condition ($null -ne $wide -and [bool]$wide.charactersAutomatic)
+    Add-VerdictFailure -Failed $Failed -Name 'wide-pool.staticsManual' `
+        -Condition ($null -ne $wide -and [bool]$wide.staticsManual)
+    Add-VerdictFailure -Failed $Failed -Name 'wide-pool.noUnassigned' `
+        -Condition ($null -ne $wide -and [bool]$wide.noUnassigned)
+    Add-VerdictFailure -Failed $Failed -Name 'wide-pool.noBlocked' `
+        -Condition ($null -ne $wide -and [bool]$wide.noBlocked)
 
-    # The narrator takes an automatically held voice, the row stays selectable because automatic
-    # holdings never reserve, the holder relocates still automatic, and nothing else moves.
-    Add-VerdictFailure -Failed $Failed -Name 'takeover.pickerRowSelectable' `
-        -Condition ($null -ne $takeover -and [bool]$takeover.pickerRowSelectable)
-    Add-VerdictFailure -Failed $Failed -Name 'takeover.holderChanged' `
-        -Condition ($null -ne $takeover -and [bool]$takeover.holderChanged)
-    Add-VerdictFailure -Failed $Failed -Name 'takeover.holderStillAutomatic' `
-        -Condition ($null -ne $takeover -and [bool]$takeover.holderStillAutomatic)
-    Add-VerdictFailure -Failed $Failed -Name 'takeover.narratorManual' `
-        -Condition ($null -ne $takeover -and [bool]$takeover.narratorManual)
-    Add-VerdictFailure -Failed $Failed -Name 'takeover.othersKept' `
-        -Condition ($null -ne $takeover -and [bool]$takeover.othersKept)
-
-    # A press after the takeover opens the next round: the cast changes, the hand-picked narrator
-    # voice stays, and the sentence the press was offered with landed exactly its fills.
+    # A press after the restore opens the next round: the cast changes, every static keeps its
+    # hand-picked voice, and the sentence the press was offered with landed exactly its fills.
     Add-VerdictFailure -Failed $Failed -Name 'recast-first.castChanged' `
         -Condition ($null -ne $recastFirst -and [bool]$recastFirst.castChanged -and @($recastFirst.changedRoles).Count -gt 0)
-    Add-VerdictFailure -Failed $Failed -Name 'recast-first.manualKept' `
-        -Condition ($null -ne $recastFirst -and [bool]$recastFirst.manualKept)
-    Add-VerdictFailure -Failed $Failed -Name 'recast-first.allAutomatic' `
-        -Condition ($null -ne $recastFirst -and [bool]$recastFirst.allAutomatic)
+    Add-VerdictFailure -Failed $Failed -Name 'recast-first.staticsKept' `
+        -Condition ($null -ne $recastFirst -and [bool]$recastFirst.staticsKept)
+    Add-VerdictFailure -Failed $Failed -Name 'recast-first.charactersAutomatic' `
+        -Condition ($null -ne $recastFirst -and [bool]$recastFirst.charactersAutomatic)
     Add-VerdictFailure -Failed $Failed -Name 'recast-first.planReproduced' `
         -Condition ($null -ne $recastFirst -and [bool]$recastFirst.planReproduced)
 

@@ -25,18 +25,7 @@ function Invoke-CastingManualWorkerFlow {
     $window = Get-MainWindow
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
 
-    # The startup catalog read settles on its own screen before anything else touches the
-    # book, and the removed bottom line is never read: readiness, the catalog-problem line,
-    # and the failure element are the shipped surfaces that name the settled read.
     Assert-SmokeAutomationIds -MainHwnd $mainHwnd -Ids @('RailBook', 'ImportButton', 'AnalyzeButton')
-    $warmup = Wait-WarmupProgress $mainHwnd -Seconds 180
-    Add-EvidenceStep -Steps $steps -Step (@{
-            step           = 'warmup'
-            readinessText  = [string]$warmup.readinessText
-            catalogProblem = [string]$warmup.catalogProblem
-            failureText    = [string]$warmup.failureText
-            surface        = 'CastingReadiness'
-        })
 
     # The whole window is the drop target: one .epub, no lock, no analysis, nothing importing.
     $dropOutcome = Send-FileDrop $mainHwnd $bookPath
@@ -57,6 +46,18 @@ function Invoke-CastingManualWorkerFlow {
             bookStatus     = $bookStatus
             analyzeEnabled = ($null -ne $analyzeButton -and $analyzeButton.Current.IsEnabled)
             failureText    = (Read-ImportFailureText $mainHwnd)
+        })
+    # The startup catalog read settles once the book is imported: the refresh button the
+    # settle wait samples stays disabled until the import lands, so the read is observed
+    # here. Readiness, the catalog-problem line, and the failure element are the shipped
+    # surfaces that name the settled read.
+    $warmup = Wait-WarmupProgress $mainHwnd -Seconds 180
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step           = 'warmup'
+            readinessText  = [string]$warmup.readinessText
+            catalogProblem = [string]$warmup.catalogProblem
+            failureText    = [string]$warmup.failureText
+            surface        = 'CastingReadiness'
         })
     Add-EvidenceStep -Steps $steps -Step (@{
             step      = 'drop-mechanism'
@@ -200,34 +201,17 @@ function Invoke-CastingManualWorkerFlow {
             surface        = 'CastingFailure'
         })
 
-    Invoke-CastingRandomizeProof -MainHwnd $mainHwnd -Steps $steps -NarratorId $narratorId
-    $characterVoiceId = Invoke-CastingKeyboardProof -MainHwnd $mainHwnd -Steps $steps -RoleId $characterId -RoleName $characterName
-
-    Invoke-CastingPreviewProof -MainHwnd $mainHwnd -Steps $steps
-
-    # The selected-role strip's preference editor commits through the workflow: the chip and the
-    # row's spoken name both carry the shown preference and where it came from.
-    $characterPickerTitle = Wait-PickerTitle $mainHwnd $characterName
-    $chipBefore = [string](Get-RoleRowState $mainHwnd $characterId).preferenceChip
-    # Two commits, so the edit is a real change whatever the evidence suggested: the first moves
-    # the value away from the current one, the second lands the wanted value as the user's own.
-    Set-RolePreference $mainHwnd $characterId 'Unrestricted'
-    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'casting preference commit settle'
-    Set-RolePreference $mainHwnd $characterId 'Female'
-    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'casting preference commit settle'
-    $preferenceState = Get-RoleRowState $mainHwnd $characterId
-    Add-EvidenceStep -Steps $steps -Step (@{
-            step           = 'character-preference'
-            chipBefore     = $chipBefore
-            set            = 'Female'
-            readback       = [string]$preferenceState.preference
-            preferenceChip = [string]$preferenceState.preferenceChip
-            pickerTitle    = $characterPickerTitle
-        })
-
-    # The manual cast completes: the unknown speaker takes the UK male voice and both reserved
-    # fallback rows take the offline voice each one reserves, read from the staged runtime the app
-    # itself reads, so the scenario names no voice id of its own.
+    # The engine only offers a press once every static role holds a manual voice, so the
+    # narrator, the unknown speaker, and both reserved fallback rows take their voices by
+    # hand before the first press and Randomize fills only the characters. The fallback pair
+    # comes from the staged runtime the app itself reads, so the scenario names no voice id
+    # of its own.
+    Select-RoleRow $mainHwnd $narratorId
+    Wait-PickerTitle $mainHwnd 'Narrator' | Out-Null
+    Invoke-CastingRowSelect $mainHwnd 'en-US-AriaNeural'
+    $narratorEdgeLabel = Get-EdgeAssignmentLabel -VoiceId 'en-US-AriaNeural' -Gender 'F'
+    $narratorManualAssignment = Wait-RoleAssignment $mainHwnd $narratorId $narratorEdgeLabel
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'narrator-assigned'; voiceId = 'en-US-AriaNeural'; assignment = $narratorManualAssignment })
     Select-RoleRow $mainHwnd $unknownId
     $unknownPickerTitle = Wait-PickerTitle $mainHwnd 'Unknown speaker'
     Invoke-CastingRowSelect $mainHwnd 'en-GB-RyanNeural'
@@ -235,7 +219,6 @@ function Invoke-CastingManualWorkerFlow {
     $unknownAssignment = Wait-RoleAssignment $mainHwnd $unknownId $unknownEdgeLabel
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'unknown-picker'; title = $unknownPickerTitle })
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'unknown-assigned'; assignment = $unknownAssignment })
-
     $fallbackFemaleVoiceId = Get-PhononFallbackVoiceId -AppDir $job.AppDir `
         -ManifestPath (Join-Path $worker.Repo 'build/phonon-manifest.json') -Gender 'female'
     $fallbackMaleVoiceId = Get-PhononFallbackVoiceId -AppDir $job.AppDir `
@@ -259,6 +242,40 @@ function Invoke-CastingManualWorkerFlow {
             maleVoiceId      = $fallbackMaleVoiceId
             maleAssignment   = $fallbackMaleAssignment
             distinctVoices   = ($fallbackFemaleVoiceId -ne $fallbackMaleVoiceId)
+        })
+
+    Invoke-CastingRandomizeProof -MainHwnd $mainHwnd -Steps $steps -NarratorId $narratorId
+    $characterVoiceId = Invoke-CastingKeyboardProof -MainHwnd $mainHwnd -Steps $steps -RoleId $characterId -RoleName $characterName
+
+    # Working warm-up fills every admitted preview, so the miss proof below would hit cache.
+    # Evicting the finished Edge entries manufactures a genuine miss: the slow synthesis the
+    # miss then performs is real, proven by the synth log the proof records. Temporary files
+    # stay, so a background write never loses its target mid-flight.
+    $previewCacheRoot = Join-Path ([string]$job.DataRoot) 'previews'
+    if (Test-Path -LiteralPath $previewCacheRoot -PathType Container) {
+        Get-ChildItem -LiteralPath $previewCacheRoot -Recurse -File -Filter '*.mp3' | Remove-Item -Force
+    }
+
+    Invoke-CastingPreviewProof -MainHwnd $mainHwnd -Steps $steps
+
+    # The selected-role strip's preference editor commits through the workflow: the chip and the
+    # row's spoken name both carry the shown preference and where it came from.
+    $characterPickerTitle = Wait-PickerTitle $mainHwnd $characterName
+    $chipBefore = [string](Get-RoleRowState $mainHwnd $characterId).preferenceChip
+    # Two commits, so the edit is a real change whatever the evidence suggested: the first moves
+    # the value away from the current one, the second lands the wanted value as the user's own.
+    Set-RolePreference $mainHwnd $characterId 'Unrestricted'
+    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'casting preference commit settle'
+    Set-RolePreference $mainHwnd $characterId 'Female'
+    Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'casting preference commit settle'
+    $preferenceState = Get-RoleRowState $mainHwnd $characterId
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step           = 'character-preference'
+            chipBefore     = $chipBefore
+            set            = 'Female'
+            readback       = [string]$preferenceState.preference
+            preferenceChip = [string]$preferenceState.preferenceChip
+            pickerTitle    = $characterPickerTitle
         })
 
     # Reservation: a fallback row's voice is the one hold the picker refuses. With the unknown

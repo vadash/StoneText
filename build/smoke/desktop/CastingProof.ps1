@@ -58,21 +58,23 @@ function Get-CastingProofRoleEntry {
 
 function Invoke-CastingRandomizeProof {
     param([IntPtr]$MainHwnd, $Steps, [string]$NarratorId)
-    # Randomize, first press: one press plans every role without a manual choice, the narrator,
-    # the unknown speaker, the character, and — because the Edge provider requires fallback
-    # voices — both reserved fallback rows. Provenance is "auto" everywhere.
+    # Randomize, first press: one press fills the characters, the only roles still holding no
+    # manual choice, while the narrator, the unknown speaker, and both reserved fallback rows
+    # keep the voices taken by hand. The static set is the four fixed role ids; every other
+    # role id is a ranked character.
     $countBeforeFirst = Invoke-CastingRandomize $MainHwnd
-    # A fallback row joins the plan only when a participating provider requires fallback voices;
-    # the speaking roles are the roles the press always fills.
     $firstCast = Wait-CastingRoleVector $MainHwnd {
         param($roles)
-        $speaking = @($roles | Where-Object { $_.roleId -notlike '*fallback*' })
-        $assigned = @($speaking | Where-Object { $_.assignment -ne 'not chosen' })
-        $assigned.Count -eq $speaking.Count -and @($speaking | Where-Object { $_.provenance -ne 'auto' }).Count -eq 0
+        $characters = @($roles | Where-Object { $_.roleId -notmatch 'narrator|unknown-speaker|fallback-' })
+        $statics = @($roles | Where-Object { $_.roleId -match 'narrator|unknown-speaker|fallback-' })
+        ($characters.Count -ge 1) -and
+        (@($characters | Where-Object { $_.assignment -eq 'not chosen' }).Count -eq 0) -and
+        (@($characters | Where-Object { $_.provenance -ne 'auto' }).Count -eq 0) -and
+        (@($statics | Where-Object { $_.provenance -ne 'yours' }).Count -eq 0)
     }
     $firstState = Read-RandomizeState $MainHwnd
-    # The spoken names while the automatic pass owns every speaking role: the assignment mark a
-    # screen reader hears is the pass's own, before any hand assignment replaces it.
+    # The spoken names while the automatic pass owns the characters: the assignment mark a
+    # screen reader hears on those rows is the pass's own, beside the hand assignments.
     $autoNames = @()
     foreach ($roleId in (Get-RoleRowIds $MainHwnd)) {
         $state = Get-RoleRowState $MainHwnd $roleId

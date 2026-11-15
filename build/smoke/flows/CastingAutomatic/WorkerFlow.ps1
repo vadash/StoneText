@@ -16,6 +16,8 @@ function Invoke-CastingAutomaticWorkerFlow {
     # below are this scenario's evidence of record and the flow takes no screenshots.
 
     $booknlpMarker = 'workers\booknlp\worker.py'
+    $appDir = [string]$job.AppDir
+    $phononManifestPath = Join-Path $worker.Repo 'build/phonon-manifest.json'
 
     # One Randomize offer, settled on two consecutive identical reads so a mid-refresh sample is
     # never recorded as the press's promise.
@@ -169,6 +171,44 @@ function Invoke-CastingAutomaticWorkerFlow {
             readiness      = (Read-ReadinessText $mainHwnd)
         })
 
+    # The engine only offers a press once every static role holds a manual voice, so the four
+    # fixed roles are assigned by hand and the characters are left for Randomize. The Edge
+    # pair comes from the fixture catalog; the fallback pair comes from the staged Phonon
+    # catalogue, read the same way the mixed-provider scenario reads it.
+    $fallbackFemaleId = 'CastingRoleRow:fallback-female'
+    $fallbackMaleId = 'CastingRoleRow:fallback-male'
+    $staticIds = @($narratorId, $unknownId, $fallbackFemaleId, $fallbackMaleId)
+    function Set-StaticVoice {
+        param([string]$RoleId, [string]$RoleTitle, [string]$VoiceId)
+        Select-RoleRow $mainHwnd $RoleId
+        [void](Wait-PickerTitle $mainHwnd $RoleTitle)
+        Invoke-CastingRowSelect $mainHwnd $VoiceId
+        if ($VoiceId -in @('en-US-AriaNeural', 'en-GB-RyanNeural')) {
+            $gender = if ($VoiceId -eq 'en-GB-RyanNeural') { 'M' } else { 'F' }
+            $expected = Get-EdgeAssignmentLabel -VoiceId $VoiceId -Gender $gender
+        } else { $expected = Get-PhononAssignmentLabel -AppDir $appDir -ManifestPath $phononManifestPath -VoiceId $VoiceId }
+        return [string](Wait-RoleAssignment $mainHwnd $RoleId $expected)
+    }
+    Select-RoleRow $mainHwnd $narratorId
+    [void](Wait-PickerTitle $mainHwnd 'Narrator')
+    Invoke-CastingRowSelect $mainHwnd 'en-US-AriaNeural'
+    $narratorAssignment = [string](Wait-RoleAssignment $mainHwnd $narratorId (Get-EdgeAssignmentLabel -VoiceId 'en-US-AriaNeural' -Gender 'F'))
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'narrator-assigned'; voiceId = 'en-US-AriaNeural'; assignment = $narratorAssignment })
+    $unknownAssignment = Set-StaticVoice $unknownId 'Unknown speaker' 'en-GB-RyanNeural'
+    Add-EvidenceStep -Steps $steps -Step (@{ step = 'unknown-assigned'; voiceId = 'en-GB-RyanNeural'; assignment = $unknownAssignment })
+    $fallbackFemaleVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -ManifestPath $phononManifestPath -Gender 'female'
+    $fallbackMaleVoiceId = Get-PhononFallbackVoiceId -AppDir $appDir -ManifestPath $phononManifestPath -Gender 'male' -Exclude @($fallbackFemaleVoiceId)
+    $fallbackFemaleAssignment = Set-StaticVoice $fallbackFemaleId 'Fallback female' $fallbackFemaleVoiceId
+    $fallbackMaleAssignment = Set-StaticVoice $fallbackMaleId 'Fallback male' $fallbackMaleVoiceId
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step             = 'fallback-assigned'
+            femaleVoiceId    = $fallbackFemaleVoiceId
+            femaleAssignment = $fallbackFemaleAssignment
+            maleVoiceId      = $fallbackMaleVoiceId
+            maleAssignment   = $fallbackMaleAssignment
+            distinctVoices   = ($fallbackFemaleVoiceId -ne $fallbackMaleVoiceId)
+        })
+
     # count-before: the standing text names how many roles the next press will fill.
     $countBefore = Wait-RandomizeOffer $mainHwnd {
         param($state) $state.countText -match '^Randomize will fill [1-9]\d* roles?\.$' -and [string]::IsNullOrEmpty([string]$state.blockedText)
@@ -176,38 +216,34 @@ function Invoke-CastingAutomaticWorkerFlow {
     $fillCountBefore = Get-PromisedCount ([string]$countBefore.countText)
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'count-before'; text = [string]$countBefore.countText; fillCount = $fillCountBefore })
 
-    # First pass: one press plans every speaking role without a manual choice — the narrator, the
-    # unknown speaker, and the characters. Provenance is "auto" wherever it lands; the reserved
-    # fallback rows join only when a participating provider requires fallback voices (Edge does),
-    # so the step records whether they did.
+    # First pass: one press fills the characters, the only roles still holding no manual
+    # choice. The four statics keep the voices taken by hand.
     $countBeforePress = [string](Invoke-CastingRandomize $mainHwnd)
     $firstPass = @(Wait-CastingRoleVector $mainHwnd {
             param($roles)
-            $speaking = @($roles | Where-Object { $_.roleId -notlike '*fallback*' })
-            ($speaking.Count -ge 3) -and
-            (@($speaking | Where-Object { $_.assignment -eq 'not chosen' }).Count -eq 0) -and
-            (@($speaking | Where-Object { $_.provenance -ne 'auto' }).Count -eq 0)
+            $chars = @($roles | Where-Object { $_.roleId -in $characterIds })
+            $statics = @($roles | Where-Object { $_.roleId -in $staticIds })
+            ($chars.Count -eq $characterIds.Count) -and
+            (@($chars | Where-Object { $_.assignment -eq 'not chosen' }).Count -eq 0) -and
+            (@($chars | Where-Object { $_.provenance -ne 'auto' }).Count -eq 0) -and
+            (@($statics | Where-Object { $_.provenance -ne 'yours' }).Count -eq 0)
         })
     $firstOffer = Read-RandomizeState $mainHwnd
-    $firstSpeaking = @($firstPass | Where-Object { $_.roleId -notlike '*fallback*' })
-    $firstAuto = @($firstPass | Where-Object { $_.provenance -eq 'auto' })
-    $firstFallbacks = @($firstPass | Where-Object { $_.roleId -like '*fallback*' })
+    $firstChars = @($firstPass | Where-Object { $_.roleId -in $characterIds })
+    $firstStatics = @($firstPass | Where-Object { $_.roleId -in $staticIds })
     $promisedFirst = Get-PromisedCount $countBeforePress
     Add-EvidenceStep -Steps $steps -Step (@{
-            step                    = 'first-pass'
-            countBeforePress        = $countBeforePress
-            countAfterPress         = [string]$firstOffer.countText
-            blockedText             = [string]$firstOffer.blockedText
-            promisedCount           = $promisedFirst
-            filledCount             = $firstAuto.Count
-            speakingCount           = $firstSpeaking.Count
-            speakingAutomatic       = (@($firstSpeaking | Where-Object { $_.provenance -eq 'auto' }).Count -eq $firstSpeaking.Count)
-            narratorAutomatic       = ([string](@($firstPass | Where-Object { $_.roleId -eq $narratorId })[0].provenance) -eq 'auto')
-            unknownSpeakerAutomatic = ([string](@($firstPass | Where-Object { $_.roleId -eq $unknownId })[0].provenance) -eq 'auto')
-            fallbackCount           = $firstFallbacks.Count
-            fallbacksAutomatic      = (@($firstFallbacks | Where-Object { $_.provenance -eq 'auto' }).Count -eq $firstFallbacks.Count)
-            countConsistent         = ($promisedFirst -gt 0) -and ($promisedFirst -eq $firstAuto.Count)
-            roles                   = $firstPass
+            step                = 'first-pass'
+            countBeforePress    = $countBeforePress
+            countAfterPress     = [string]$firstOffer.countText
+            blockedText         = [string]$firstOffer.blockedText
+            promisedCount       = $promisedFirst
+            characterCount      = $firstChars.Count
+            charactersAutomatic = (@($firstChars | Where-Object { $_.provenance -eq 'auto' }).Count -eq $firstChars.Count)
+            staticsManual       = (@($firstStatics | Where-Object { $_.provenance -eq 'yours' }).Count -eq $firstStatics.Count)
+            noBlocked           = [string]::IsNullOrEmpty([string]$firstOffer.blockedText)
+            countConsistent     = ($promisedFirst -gt 0) -and ($promisedFirst -eq (@($firstChars | Where-Object { $_.provenance -eq 'auto' }).Count))
+            roles               = $firstPass
         })
 
     # Blocked pass: the Other-only pool holds no Male voice, so the engine must block the male
@@ -235,7 +271,7 @@ function Invoke-CastingAutomaticWorkerFlow {
     $blockedText = [string](Read-RandomizeState $mainHwnd).blockedText
     # The role row's own problem is the label's HelpText; the vector carries only the assignment.
     $blockedRowState = Get-RoleRowState $mainHwnd $blockedRoleId
-    $remedies = @('Broaden the accent filter.', 'Change the casting preference.', 'Change a manual voice reservation.')
+    $remedies = @('Broaden the accent selection.', 'Change the casting preference.', 'Change a manual voice reservation.')
     Add-EvidenceStep -Steps $steps -Step (@{
             step                 = 'blocked-rows'
             uiVoiceIds           = $otherOnlyIds
@@ -253,8 +289,8 @@ function Invoke-CastingAutomaticWorkerFlow {
             roles                = $blockedState
         })
 
-    # Restore: the full accent pool, the preference back to Unrestricted, and a clean wide-pool
-    # automatic vector to run the takeover from.
+    # Restore: the full accent pool and the preference back to Unrestricted, then a press that
+    # fills every character automatically while the four manual statics stay put.
     Set-FilterToggle $mainHwnd 'CastingFilterUsAccent' $true
     Set-FilterToggle $mainHwnd 'CastingFilterUkAccent' $true
     Set-FilterToggle $mainHwnd 'CastingFilterOtherAccents' $true
@@ -270,103 +306,58 @@ function Invoke-CastingAutomaticWorkerFlow {
     $wideCountBefore = [string](Invoke-CastingRandomize $mainHwnd)
     $wideState = @(Wait-CastingRoleVector $mainHwnd {
             param($roles)
-            $speaking = @($roles | Where-Object { $_.roleId -notlike '*fallback*' })
-            (@($speaking | Where-Object { $_.assignment -eq 'not chosen' }).Count -eq 0) -and
-            (@($speaking | Where-Object { $_.provenance -ne 'auto' }).Count -eq 0)
+            $chars = @($roles | Where-Object { $_.roleId -in $characterIds })
+            $statics = @($roles | Where-Object { $_.roleId -in $staticIds })
+            (@($roles | Where-Object { $_.assignment -eq 'not chosen' }).Count -eq 0) -and
+            (@($chars | Where-Object { $_.provenance -ne 'auto' }).Count -eq 0) -and
+            (@($statics | Where-Object { $_.provenance -ne 'yours' }).Count -eq 0)
         })
     $wideOffer = Read-RandomizeState $mainHwnd
+    $wideKey = Get-CastingRoleVectorKey $wideState
+    $wideChars = @($wideState | Where-Object { $_.roleId -in $characterIds })
+    $wideStatics = @($wideState | Where-Object { $_.roleId -in $staticIds })
     Add-EvidenceStep -Steps $steps -Step (@{
-            step             = 'wide-pool'
-            uiVoiceIds       = $wideIds
-            countBeforePress = $wideCountBefore
-            countAfterPress  = [string]$wideOffer.countText
-            blockedText      = [string]$wideOffer.blockedText
-            roles            = $wideState
+            step                = 'wide-pool'
+            uiVoiceIds          = $wideIds
+            countBeforePress    = $wideCountBefore
+            countAfterPress     = [string]$wideOffer.countText
+            blockedText         = [string]$wideOffer.blockedText
+            charactersAutomatic = (@($wideChars | Where-Object { $_.provenance -eq 'auto' }).Count -eq $wideChars.Count)
+            staticsManual       = (@($wideStatics | Where-Object { $_.provenance -eq 'yours' }).Count -eq $wideStatics.Count)
+            noUnassigned        = (@($wideState | Where-Object { $_.assignment -eq 'not chosen' }).Count -eq 0)
+            noBlocked           = [string]::IsNullOrEmpty([string]$wideOffer.blockedText)
+            vector              = $wideKey
+            roles               = $wideState
         })
 
-    # Takeover: the narrator takes a voice an automatic character holds. The picker row stays
-    # selectable (automatic holdings never reserve), the holder relocates immediately, and every
-    # other row keeps its voice.
-    $holderRole = @($wideState | Where-Object { $_.roleId -eq $characterIds[0] })[0]
-    $holderBefore = [string]$holderRole.assignment
-    $heldVoice = $holderBefore -replace '\s+\([^)]+\)$', ''
-    if ($heldVoice -eq $holderBefore) { throw "cannot parse a voice id from assignment '$holderBefore'." }
-    Select-RoleRow $mainHwnd $narratorId
-    [void](Wait-PickerTitle $mainHwnd 'Narrator')
-    $pickerRow = Get-CastingRowState $mainHwnd $heldVoice
-    if ($null -eq $pickerRow) { throw "picker row for '$heldVoice' not reachable for the narrator." }
-    Invoke-CastingRowSelect $mainHwnd $heldVoice
-    $narratorAssignment = Wait-RoleAssignment $mainHwnd $narratorId $holderBefore
-    $holderLast = @{ assignment = $holderBefore }
-    $null = Wait-UiaCondition -Driver $driver -TimeoutSeconds 15 -PollMilliseconds 300 `
-        -Description "holder role '$($holderRole.roleId)' to relocate off '$heldVoice'" `
-        -Probe {
-        $candidate = Get-RoleRowState $mainHwnd $holderRole.roleId
-        if ($null -eq $candidate) { return $null }
-        $holderLast.assignment = [string]$candidate.assignment
-        if ($holderLast.assignment -ne $holderBefore) { return $candidate }
-        return $null
-    } -StateOf {
-        param($value)
-        "holder assignment '$($holderLast.assignment)'"
-    }
-    $afterState = Get-CastingRoleVector $mainHwnd
-    $takeoverKey = Get-CastingRoleVectorKey $afterState
-    $beforeAssignments = [ordered]@{}
-    foreach ($role in $wideState) { $beforeAssignments[[string]$role.roleId] = [string]$role.assignment }
-    $afterAssignments = [ordered]@{}
-    foreach ($role in $afterState) { $afterAssignments[[string]$role.roleId] = [string]$role.assignment }
-    $othersKept = $true
-    foreach ($roleId in $beforeAssignments.Keys) {
-        if ($roleId -eq $narratorId -or $roleId -eq [string]$holderRole.roleId) { continue }
-        if ($afterAssignments[$roleId] -ne $beforeAssignments[$roleId]) { $othersKept = $false }
-    }
-    $narratorAfter = @($afterState | Where-Object { $_.roleId -eq $narratorId })[0]
-    $holderAfterState = @($afterState | Where-Object { $_.roleId -eq $holderRole.roleId })[0]
-    Add-EvidenceStep -Steps $steps -Step (@{
-            step                 = 'takeover'
-            voiceId              = $heldVoice
-            narratorBefore       = [string]$beforeAssignments[$narratorId]
-            narratorAssignment   = $narratorAssignment
-            narratorProvenance   = [string]$narratorAfter.provenance
-            holderRoleId         = [string]$holderRole.roleId
-            holderBefore         = $holderBefore
-            holderAfter          = [string]$holderAfterState.assignment
-            holderChanged        = ([string]$holderAfterState.assignment -ne $holderBefore)
-            holderStillAutomatic = ([string]$holderAfterState.provenance -eq 'auto')
-            narratorManual       = ([string]$narratorAfter.provenance -eq 'yours')
-            othersKept           = $othersKept
-            pickerRowSelectable  = [bool]$pickerRow.selectEnabled
-            rolesBefore          = $wideState
-            rolesAfter           = $afterState
-        })
-
-    # Recast, first press after the takeover: the workflow opens the next round, so the cast
-    # changes while the narrator keeps the voice taken by hand. The sentence read before the press
-    # is the snapshot's plan for that round, and the press lands exactly that many fills.
+    # No takeover: the narrator already holds a voice taken by hand, so there is no automatic
+    # holding to take over. The recast presses from the restored wide-pool vector instead.
+    $wideAssignments = [ordered]@{}
+    foreach ($role in $wideState) { $wideAssignments[[string]$role.roleId] = [string]$role.assignment }
+    # Recast, first press after the restore: the workflow opens the next round, so the cast
+    # changes while every static keeps the voice taken by hand. The sentence read before the
+    # press is the snapshot's plan for that round, and the press lands exactly that many fills.
     $recastCountBefore = [string](Invoke-CastingRandomize $mainHwnd)
     $recastFirst = @(Wait-CastingRoleVector $mainHwnd {
-            param($roles) (Get-CastingRoleVectorKey $roles) -ne $takeoverKey
+            param($roles) (Get-CastingRoleVectorKey $roles) -ne $wideKey
         })
     $recastOffer = Read-RandomizeState $mainHwnd
     $recastKey = Get-CastingRoleVectorKey $recastFirst
-    $recastNarrator = @($recastFirst | Where-Object { $_.roleId -eq $narratorId })[0]
-    $recastSpeaking = @($recastFirst | Where-Object { $_.roleId -notlike '*fallback*' -and $_.roleId -ne $narratorId })
-    $recastAuto = @($recastFirst | Where-Object { $_.provenance -eq 'auto' })
+    $recastChars = @($recastFirst | Where-Object { $_.roleId -in $characterIds })
+    $recastStatics = @($recastFirst | Where-Object { $_.roleId -in $staticIds })
     $promisedRecast = Get-PromisedCount $recastCountBefore
     Add-EvidenceStep -Steps $steps -Step (@{
-            step             = 'recast-first'
-            countBeforePress = $recastCountBefore
-            countAfterPress  = [string]$recastOffer.countText
-            promisedCount    = $promisedRecast
-            autoRoles        = $recastAuto.Count
-            planReproduced   = ($promisedRecast -gt 0) -and ($promisedRecast -eq $recastAuto.Count)
-            castChanged      = ($recastKey -ne $takeoverKey)
-            manualKept       = ([string]$recastNarrator.assignment -eq $holderBefore) -and ([string]$recastNarrator.provenance -eq 'yours')
-            allAutomatic     = (@($recastSpeaking | Where-Object { $_.provenance -eq 'auto' }).Count -eq $recastSpeaking.Count)
-            changedRoles     = (Get-ChangedRoles $afterState $recastFirst)
-            vector           = $recastKey
-            roles            = $recastFirst
+            step                = 'recast-first'
+            countBeforePress    = $recastCountBefore
+            countAfterPress     = [string]$recastOffer.countText
+            promisedCount       = $promisedRecast
+            charactersAutomatic = (@($recastChars | Where-Object { $_.provenance -eq 'auto' }).Count -eq $recastChars.Count)
+            staticsKept         = (@($recastStatics | Where-Object { ([string]$_.assignment -eq [string]$wideAssignments[[string]$_.roleId]) -and ([string]$_.provenance -eq 'yours') }).Count -eq $staticIds.Count)
+            planReproduced      = ($promisedRecast -gt 0) -and ($promisedRecast -eq (@($recastChars | Where-Object { $_.provenance -eq 'auto' }).Count))
+            castChanged         = ($recastKey -ne $wideKey)
+            changedRoles        = (Get-ChangedRoles $wideState $recastFirst)
+            vector              = $recastKey
+            roles               = $recastFirst
         })
 
     # Recast, repeat: reading the screen does not advance the round. The pending offer (the
