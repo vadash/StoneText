@@ -31,9 +31,11 @@ function Invoke-CastingManualWorkerFlow {
     Assert-SmokeAutomationIds -MainHwnd $mainHwnd -Ids @('RailBook', 'ImportButton', 'AnalyzeButton')
     $warmup = Wait-WarmupProgress $mainHwnd -Seconds 180
     Add-EvidenceStep -Steps $steps -Step (@{
-            step = 'warmup'; readinessText = [string]$warmup.readinessText
-            catalogProblem = [string]$warmup.catalogProblem; failureText = [string]$warmup.failureText
-            surface = 'CastingReadiness'
+            step           = 'warmup'
+            readinessText  = [string]$warmup.readinessText
+            catalogProblem = [string]$warmup.catalogProblem
+            failureText    = [string]$warmup.failureText
+            surface        = 'CastingReadiness'
         })
 
     # The whole window is the drop target: one .epub, no lock, no analysis, nothing importing.
@@ -193,8 +195,9 @@ function Invoke-CastingManualWorkerFlow {
     # and a user preview goes ahead of it, so the casts below need no idle cache. The failure
     # element names the refresh outcome; the removed bottom line is never read.
     Add-EvidenceStep -Steps $steps -Step (@{
-            step = 'warmup-refresh'; failureText = (Read-ElementName $mainHwnd 'CastingFailure')
-            surface = 'CastingFailure'
+            step           = 'warmup-refresh'
+            failureText    = (Read-CastingFailureText $mainHwnd)
+            surface        = 'CastingFailure'
         })
 
     Invoke-CastingRandomizeProof -MainHwnd $mainHwnd -Steps $steps -NarratorId $narratorId

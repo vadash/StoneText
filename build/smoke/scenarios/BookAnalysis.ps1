@@ -231,7 +231,7 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
             [ordered]@{ keys = 'Ctrl+,'; key = 'OemComma'; screen = 'Settings'; marker = 'SettingsEdgeSockets'; nextFocus = 'RailBook' }
             [ordered]@{ keys = 'Ctrl+1'; key = 'D1'; screen = 'Book'; marker = 'ImportButton'; nextFocus = 'RailBook' }
         )) {
-        $sent = Send-ChordUntil -MainHwnd $mainHwnd -Key $gesture.key -Modifiers @('Control') `
+        $sent = Send-ChordUntil -Driver $worker.Driver -MainHwnd $mainHwnd -Key $gesture.key -Modifiers @('Control') `
             -Description "the $($gesture.screen) marker after $($gesture.keys)" `
             -Probe { Find-ElementById $mainHwnd $gesture.marker }
         $null = Set-KeyFocus $mainHwnd $gesture.nextFocus
@@ -245,13 +245,13 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
     # Ctrl+backtick toggles the dock both ways and ends where it started.
     $toggleStart = Read-ActivityToggleState $mainHwnd
     $toggleHelpText = [string](Wait-ElementById $mainHwnd 'ActivityToggle').Current.HelpText
-    $toggleFirst = Send-ChordUntil -MainHwnd $mainHwnd -Key 'Oem3' -Modifiers @('Control') -Seconds 15 `
+    $toggleFirst = Send-ChordUntil -Driver $worker.Driver -MainHwnd $mainHwnd -Key 'Oem3' -Modifiers @('Control') -Seconds 15 `
         -Description 'the Activity dock to toggle on Ctrl+backtick' -Probe {
         $state = Read-ActivityToggleState $mainHwnd
         if ($state -ne '' -and $state -ne $toggleStart) { $state } else { $null }
     }
     $toggleAfterFirst = [string]$toggleFirst.found
-    $toggleSecond = Send-ChordUntil -MainHwnd $mainHwnd -Key 'Oem3' -Modifiers @('Control') -Seconds 15 `
+    $toggleSecond = Send-ChordUntil -Driver $worker.Driver -MainHwnd $mainHwnd -Key 'Oem3' -Modifiers @('Control') -Seconds 15 `
         -Description 'the Activity dock to toggle back on Ctrl+backtick' -Probe {
         $state = Read-ActivityToggleState $mainHwnd
         if ($state -eq $toggleStart) { $state } else { $null }
@@ -273,7 +273,7 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
     # resend-until-marker chord helper; the close wait below is the proof the dialog closed,
     # and a timeout throws before a modal dialog can block the steps after.
     $null = Set-KeyFocus $mainHwnd 'ImportButton'
-    $dialogSent = Send-ChordUntil -MainHwnd $mainHwnd -Key 'O' -Modifiers @('Control') -MaxAttempts 2 -Seconds 30 `
+    $dialogSent = Send-ChordUntil -Driver $worker.Driver -MainHwnd $mainHwnd -Key 'O' -Modifiers @('Control') -MaxAttempts 2 -Seconds 30 `
         -Description "the 'Import EPUB' file dialog Ctrl+O opens" `
         -Probe {
         $handle = [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$worker.Job.ProcessId)

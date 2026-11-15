@@ -40,7 +40,7 @@ function Get-DataRootKey {
 
 function Write-AppConfig {
     param([string]$AppDir, [string]$DataRoot, [string]$PhononDevice = 'cpu', [string]$LogLevel = 'error')
-    $dataRootPath = ([string]$DataRoot).Replace('\', '/')
+    $dataRootPath = Get-DataRootKey $DataRoot
     @"
 {
   "schema_version": 8,

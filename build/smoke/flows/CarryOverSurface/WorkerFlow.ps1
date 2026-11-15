@@ -36,9 +36,11 @@ function Invoke-CarryOverSurfaceWorkerFlow {
     Assert-SmokeAutomationIds -MainHwnd $mainHwnd -Ids @('RailBook', 'ImportButton', 'AnalyzeButton')
     $warmup = Wait-WarmupProgress $mainHwnd -Seconds 180
     Add-EvidenceStep -Steps $steps -Step (@{
-            step = 'catalog-ready'; readinessText = [string]$warmup.readinessText
-            catalogProblem = [string]$warmup.catalogProblem; failureText = [string]$warmup.failureText
-            surface = 'CastingReadiness'
+            step           = 'catalog-ready'
+            readinessText  = [string]$warmup.readinessText
+            catalogProblem = [string]$warmup.catalogProblem
+            failureText    = [string]$warmup.failureText
+            surface        = 'CastingReadiness'
         })
 
     $dropOutcome = Send-FileDrop $mainHwnd $bookPath

@@ -321,6 +321,7 @@ function Send-WindowKey {
 # gesture that never lands fails naming its destination instead of hanging the steps after.
 function Send-ChordUntil {
     param(
+        [Parameter(Mandatory)] $Driver,
         [IntPtr]$MainHwnd,
         [ValidateSet('Up', 'Down', 'Enter', 'Space', 'A', 'C', 'D1', 'D2', 'D3', 'D4', 'O', 'OemComma',
             'Oem3', 'Escape', 'PageUp', 'PageDown', 'Home', 'End')] [string]$Key,
@@ -336,7 +337,7 @@ function Send-ChordUntil {
     while ($null -eq $found -and $attempts -lt $MaxAttempts) {
         $attempts++
         Send-WindowKey $MainHwnd -Key $Key -Modifiers $Modifiers
-        $found = Wait-UiaCondition -Driver $driver -PollMilliseconds 200 -TimeoutSeconds $Seconds -Optional `
+        $found = Wait-UiaCondition -Driver $Driver -PollMilliseconds 200 -TimeoutSeconds $Seconds -Optional `
             -Description $Description -Probe $Probe -StateOf { param($value) $Description }
     }
     if ($null -eq $found) { throw "$Description never landed after $MaxAttempts tries." }
