@@ -84,7 +84,8 @@ function Invoke-OmniVoiceSynthesisWorkerFlow {
 
     $window = Get-MainWindow
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'omnivoice-synthesis-empty'
+    # No full-window shots: the ghost desktop's frames are blank by design, so the UIA reads
+    # below are this scenario's evidence of record.
 
     # ---- Import and the real offline analysis. ----
     Import-EpubThroughPicker $window ([string]$job.BookStem)
@@ -96,7 +97,6 @@ function Invoke-OmniVoiceSynthesisWorkerFlow {
     $reviewRows = Wait-ReviewRows $mainHwnd { param($all) $all.Count -ge 1 }
     $reviewNames = @($reviewRows | ForEach-Object { if ($_.parsed) { [string]$_.parsed.name } else { '' } })
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'review-rows'; count = $reviewRows.Count; names = $reviewNames })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'omnivoice-synthesis-review-rows'
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'analysis-worker-gone'; workerGone = (Wait-WorkerPythonGone 180) })
 
     # ---- The cast: every role takes a pinned designed OmniVoice voice. ----
@@ -186,7 +186,6 @@ function Invoke-OmniVoiceSynthesisWorkerFlow {
 
     $ready = Wait-ReadinessText $mainHwnd { param($text) $text -eq 'The cast is ready.' }
     Add-EvidenceStep -Steps $steps -Step (@{ step = 'cast-ready'; readinessText = $ready })
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'omnivoice-synthesis-cast-ready'
 
     # ---- The conversion, sampled while it runs. ----
     $state = @{
@@ -233,7 +232,6 @@ function Invoke-OmniVoiceSynthesisWorkerFlow {
             if ($null -ne $lines) { throw ('unexpected failure dialog: ' + ($lines -join ' | ')) }
         })
     $state.reads = $poll.samples
-    Save-UiaScreenshot -Driver $driver -Element ([System.Windows.Automation.AutomationElement]::FromHandle($mainHwnd)) -Name 'omnivoice-synthesis-conversion'
 
     # ---- The children the conversion started. ----
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{

@@ -25,28 +25,15 @@ function Invoke-CastingManualWorkerFlow {
     $window = Get-MainWindow
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
 
-    # The warm-up pass starts with the window's own startup catalog read, so its progress line is
-    # observed before anything else touches the book. The samples are consecutive reads of the
-    # window's one bottom line while the pass owns the preview cache.
-    $warmupText = Wait-WarmupProgress $mainHwnd -Seconds 180
-    $warmupSamples = New-Object System.Collections.Generic.List[string]
-    $warmupSamples.Add($warmupText)
-    for ($sample = 0; $sample -lt 2; $sample++) {
-        Start-Sleep -Milliseconds 900
-        $next = Read-BottomStatusText $mainHwnd
-        if ($next -match 'Preparing previews: \d+ of \d+\.' -and -not $warmupSamples.Contains($next)) { $warmupSamples.Add($next) }
-    }
-    # The startup pass fills a fresh cache for every provider whose read succeeded; that is minutes
-    # of synthesis, and the scenario needs only the progress line, not the completed pass. The pass
-    # keeps running at low priority while the book is dropped and analyzed.
-    $warmupMatch = [regex]::Match($warmupText, 'Preparing previews: (\d+) of (\d+)\.')
+    # The startup catalog read settles on its own screen before anything else touches the
+    # book, and the removed bottom line is never read: readiness, the catalog-problem line,
+    # and the failure element are the shipped surfaces that name the settled read.
+    Assert-SmokeAutomationIds -MainHwnd $mainHwnd -Ids @('RailBook', 'ImportButton', 'AnalyzeButton')
+    $warmup = Wait-WarmupProgress $mainHwnd -Seconds 180
     Add-EvidenceStep -Steps $steps -Step (@{
-            step         = 'warmup'
-            progressText = $warmupText
-            completed    = [int]$warmupMatch.Groups[1].Value
-            total        = [int]$warmupMatch.Groups[2].Value
-            samples      = @($warmupSamples)
-            surface      = 'BottomStatusLine while the startup catalog read''s pass fills the preview cache'
+            step = 'warmup'; readinessText = [string]$warmup.readinessText
+            catalogProblem = [string]$warmup.catalogProblem; failureText = [string]$warmup.failureText
+            surface = 'CastingReadiness'
         })
 
     # The whole window is the drop target: one .epub, no lock, no analysis, nothing importing.
@@ -203,15 +190,14 @@ function Invoke-CastingManualWorkerFlow {
         })
 
     # The refresh started a new warm-up pass; it runs at low priority while the cast is driven,
-    # and a user preview goes ahead of it, so the casts below need no idle cache.
+    # and a user preview goes ahead of it, so the casts below need no idle cache. The failure
+    # element names the refresh outcome; the removed bottom line is never read.
     Add-EvidenceStep -Steps $steps -Step (@{
-            step     = 'warmup-refresh'
-            progress = (Read-BottomStatusText $mainHwnd)
-            surface  = 'BottomStatusLine after the catalog refresh started its pass'
+            step = 'warmup-refresh'; failureText = (Read-ElementName $mainHwnd 'CastingFailure')
+            surface = 'CastingFailure'
         })
 
     Invoke-CastingRandomizeProof -MainHwnd $mainHwnd -Steps $steps -NarratorId $narratorId
-
     $characterVoiceId = Invoke-CastingKeyboardProof -MainHwnd $mainHwnd -Steps $steps -RoleId $characterId -RoleName $characterName
 
     Invoke-CastingPreviewProof -MainHwnd $mainHwnd -Steps $steps

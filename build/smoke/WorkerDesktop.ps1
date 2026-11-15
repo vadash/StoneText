@@ -47,15 +47,15 @@ foreach ($part in (Get-BuildPartPath -Directory (Join-Path $PSScriptRoot 'deskto
 #                    Get-CastingRowState, Invoke-CastingRowSelect, Invoke-ReservedRowSelect,
 #                    Set-FilterToggle, Read-ReadinessText, Wait-CastingCatalogProblem,
 #                    Wait-ReadinessText, Set-RolePreference
-# CastingShell.ps1   the rail, bottom line, live region, Replace bar, Randomize, preview label,
-#                    warm-up, name filter, and keyboard-focus reads
+# CastingShell.ps1   the rail, live region, Replace bar, Randomize, preview label, warm-up,
+#                    name filter, and keyboard-focus reads
 # CastingProof.ps1   Import-BookThroughPicker, Invoke-CastingRandomizeProof,
 #                    Invoke-CastingKeyboardProof, Invoke-CastingPreviewProof,
 #                    Read-CastingAccessibleProof, Invoke-CastingReplaceProof
 # CarryOver.ps1      Get-CarryOverRowIds, Get-CarryOverRowState, Wait-CarryOverRows,
 #                    Wait-CarryOverRowState, Invoke-CarryOverRowAction, Read-StepLabel,
 #                    Read-PreviewDurationMilliseconds
-# DragDrop.ps1       Send-FileDrop, Send-WindowKey
+# DragDrop.ps1       Send-FileDrop, Send-WindowKey, Send-ChordUntil
 # WorkerFixture.ps1  Set-FixtureMode, Get-FixtureCatalogLogPath, Reset-FixtureCatalogLog,
 #                    Read-FixtureCatalogLog, Wait-CastingRefreshObserved, Invoke-EdgeCatalogProbe
 # Providers.ps1      Invoke-SmokeBoundedTool, Invoke-SmokePttsVersionProbe,

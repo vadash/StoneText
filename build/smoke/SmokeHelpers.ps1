@@ -63,3 +63,18 @@ function Get-BuildSha256 {
         $sha.Dispose()
     }
 }
+
+# Removed AutomationIds stay removed: resolving one fails the run by name instead of letting
+# a deleted surface read again.
+$script:SmokeRemovedAutomationIds = @('BottomStatusLine')
+
+# The closed-world element check: every id the caller relies on resolves now with a named
+# failure instead of a later null read, and every removed id stays absent. Callers pass only
+# the ids visible on the page they stand on, because the tree shows the active screen alone.
+function Assert-SmokeAutomationIds {
+    param([IntPtr]$MainHwnd, [string[]]$Ids)
+    $missing = @(@($Ids) | Where-Object { $null -eq (Find-ElementById $MainHwnd $_) })
+    if ($missing.Count -gt 0) { throw "declared AutomationIds did not resolve: $($missing -join ', ')" }
+    $leaked = @($script:SmokeRemovedAutomationIds | Where-Object { $null -ne (Find-ElementById $MainHwnd $_) })
+    if ($leaked.Count -gt 0) { throw "removed AutomationIds still resolve: $($leaked -join ', ')" }
+}

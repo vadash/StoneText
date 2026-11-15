@@ -54,21 +54,14 @@ function Invoke-EdgePreviewWorkerFlow {
         if ($null -eq $moved) { throw 'the Down key did not move keyboard focus inside the picker column.' }
         return [string]$moved
     }
-    # The warm-up pass starts with the window's startup catalog read; its line is observed, never
-    # waited out.
-    $warmupText = Wait-WarmupProgress $mainHwnd -Seconds 180
-    $warmupSamples = New-Object System.Collections.Generic.List[string]
-    $warmupSamples.Add($warmupText)
-    for ($sample = 0; $sample -lt 2; $sample++) {
-        Start-Sleep -Milliseconds 900
-        $next = Read-BottomStatusText $mainHwnd
-        if ($next -match 'Preparing previews: \d+ of \d+\.' -and -not $warmupSamples.Contains($next)) { $warmupSamples.Add($next) }
-    }
-    $warmupMatch = [regex]::Match($warmupText, 'Preparing previews: (\d+) of (\d+)\.')
+    # The warm-up pass starts with the window's startup catalog read; its settlement is read
+    # on the Casting screen and the removed bottom line is never sampled.
+    Assert-SmokeAutomationIds -MainHwnd $mainHwnd -Ids @('RailBook', 'ImportButton', 'AnalyzeButton')
+    $warmup = Wait-WarmupProgress $mainHwnd -Seconds 180
     Add-EvidenceStep -Steps $steps -Step (@{
-            step = 'warmup'; progressText = $warmupText; samples = @($warmupSamples); waitsOutPass = $false
-            completed = [int]$warmupMatch.Groups[1].Value; total = [int]$warmupMatch.Groups[2].Value
-            surface = 'BottomStatusLine while the startup catalog read''s live pass fills the preview cache'
+            step = 'warmup'; readinessText = [string]$warmup.readinessText
+            catalogProblem = [string]$warmup.catalogProblem; failureText = [string]$warmup.failureText
+            waitsOutPass = $false; surface = 'CastingReadiness'
         })
     # A drop with nothing in the way is an import: the Book line counts chapters.
     $dropOutcome = Send-FileDrop $mainHwnd $bookPath
@@ -171,7 +164,7 @@ print(json.dumps({"sourceRevision": "edge-tts %s" % importlib.metadata.version("
             catalogProblem = (Read-CastingCatalogProblem $mainHwnd); readiness = (Read-ReadinessText $mainHwnd)
             refreshPressed       = $true
             requests             = 'two app-owned reads: the automatic startup read (cleared by the fresh import) and this one refresh; no worker-protocol probe is sent and the run never loops the service'
-            warmupAfterRefresh   = (Read-BottomStatusText $mainHwnd)
+            failureText = (Read-ElementName $mainHwnd 'CastingFailure')
         })
 
     # One Randomize press plans the speaking roles with automatic provenance: the "auto" half of

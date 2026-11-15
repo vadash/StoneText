@@ -68,6 +68,9 @@ function Invoke-ConversionRecoveryWorkerFlow {
 
     $window = Get-MainWindow
     $mainHwnd = [IntPtr]$window.Current.NativeWindowHandle
+    # Closed world from the first read: the relied-on ids resolve and the removed bottom line
+    # stays absent. Failure lines route through the ConversionFailure element below.
+    Assert-SmokeAutomationIds -MainHwnd $mainHwnd -Ids @('RailBook', 'ImportButton', 'AnalyzeButton')
 
     if ([string]$job.Phase -eq 'start') {
         # ---- Phase 1: an ordinary book becomes an interrupted conversion through the rail. ----
@@ -293,6 +296,7 @@ function Invoke-ConversionRecoveryWorkerFlow {
     $notice = Wait-ElementById $mainHwnd 'ConversionRecoveryNotice' -Seconds 60
     $noticeText = [string]$notice.Current.Name
     $launchRailState = Read-RailState $mainHwnd
+    Assert-SmokeAutomationIds -MainHwnd $mainHwnd -Ids @('RailBook', 'RailReview', 'RailCasting', 'RailConversion')
 
     # The launch proves the Conversion screen through its own marker, the offer's controls, and
     # the lock's one reason line; Book, Review, and Casting stay readable under the lock.

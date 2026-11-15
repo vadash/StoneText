@@ -30,11 +30,16 @@ function Invoke-CarryOverSurfaceWorkerFlow {
     $null = [StoneTextSmoke.DialogNative]::MaximizeWindow($mainHwnd)
     Wait-UiaSettle -Driver $driver -Milliseconds 500 -Reason 'maximize layout settle'
 
-    # The startup catalog read is what makes this an offline run: its warm-up pass reports on the
-    # window's one bottom line before any book exists, so the analysis below starts from a held
-    # catalog rather than a pending read.
-    $warmupText = Wait-WarmupProgress $mainHwnd -Seconds 180
-    Add-EvidenceStep -Steps $steps -Step @{ step = 'catalog-ready'; text = $warmupText }
+    # The startup catalog read is what makes this an offline run: its settlement is read on the
+    # Casting screen before any book exists, so the analysis below starts from a held catalog
+    # rather than a pending read. The removed bottom line is never sampled.
+    Assert-SmokeAutomationIds -MainHwnd $mainHwnd -Ids @('RailBook', 'ImportButton', 'AnalyzeButton')
+    $warmup = Wait-WarmupProgress $mainHwnd -Seconds 180
+    Add-EvidenceStep -Steps $steps -Step (@{
+            step = 'catalog-ready'; readinessText = [string]$warmup.readinessText
+            catalogProblem = [string]$warmup.catalogProblem; failureText = [string]$warmup.failureText
+            surface = 'CastingReadiness'
+        })
 
     $dropOutcome = Send-FileDrop $mainHwnd $bookPath
     $bookStatus = Wait-UiaCondition -Driver $driver -PollMilliseconds 300 -TimeoutSeconds 120 `

@@ -31,12 +31,20 @@ function Get-RuntimeIsolationEnvironment {
     }
 }
 
+# One spelling for data-root comparisons: forward slashes, no trailing separator. Path
+# writers normalize the separator once where they compose and interpolate the result.
+function Get-DataRootKey {
+    param([string]$DataRoot)
+    return ([string]$DataRoot).Replace('\', '/').TrimEnd('/')
+}
+
 function Write-AppConfig {
     param([string]$AppDir, [string]$DataRoot, [string]$PhononDevice = 'cpu', [string]$LogLevel = 'error')
+    $dataRootPath = ([string]$DataRoot).Replace('\', '/')
     @"
 {
   "schema_version": 8,
-  "data_root": "$($DataRoot.Replace('\', '/'))",
+  "data_root": "$dataRootPath",
   "edge": { "concurrency": 2 },
   "phonon": { "device": "$PhononDevice", "cpu_threads": 4, "gpu_requests": 2 },
   "omnivoice": { "gpu_requests": 2 },

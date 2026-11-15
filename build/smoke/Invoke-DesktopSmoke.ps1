@@ -139,7 +139,16 @@ if (-not $PublishDir) {
     $PublishDir = Join-Path $paths.Portable $script:BuildPortableFolder
 }
 if (-not $SmokeRoot) { $SmokeRoot = Join-Path $paths.Scratch 'smoke' }
-$evidenceDir = Join-Path $SmokeRoot 'evidence'
+$evidenceRoot = Join-Path $SmokeRoot 'evidence'
+$evidenceDir = $evidenceRoot
+if (-not $Worker) {
+    # One evidence directory per invocation: earlier runs leave nothing behind, so a run's
+    # JSON, screenshots, and logs are exactly this invocation's. The worker skips this: it
+    # re-runs this head and takes its directory from the result file the parent assigned.
+    if (Test-Path -LiteralPath $evidenceRoot) { Remove-Item -LiteralPath $evidenceRoot -Recurse -Force }
+    $runId = '{0:yyyyMMdd-HHmmss}-{1}' -f [DateTime]::UtcNow, ([Guid]::NewGuid().ToString('N').Substring(0, 8))
+    $evidenceDir = Join-Path $evidenceRoot $runId
+}
 $smokeTemp = $paths.Temp
 
 . (Join-Path $PSScriptRoot 'SmokeInterop.ps1')
@@ -153,6 +162,8 @@ if ($Worker) {
     # Validate the decoded job before any desktop type or driver exists: an undeclared or
     # missing field fails here, naming the field, instead of surfacing as a UIA timeout.
     Assert-SmokeWorkerJob -Job $job -Stage worker | Out-Null
+    # The worker shares the parent's run directory through the assigned result file.
+    $evidenceDir = Split-Path -Parent ([string]$job.ResultFile)
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
     Add-Type -AssemblyName System.Drawing
@@ -346,8 +357,7 @@ if ($portableConfigExisted) {
     $portableConfigBackup = [System.IO.File]::ReadAllBytes($portableConfigPath)
     try {
         $beforeRoot = [string](([System.Text.Encoding]::UTF8.GetString($portableConfigBackup) | ConvertFrom-Json).data_root)
-        $smokeRootSlash = ([string]$SmokeRoot).Replace('\', '/')
-        if ($beforeRoot -ne '' -and $beforeRoot.Replace('\', '/').StartsWith($smokeRootSlash, [System.StringComparison]::OrdinalIgnoreCase)) {
+        if ($beforeRoot -ne '' -and (Get-DataRootKey $beforeRoot).StartsWith((Get-DataRootKey $SmokeRoot) + '/', [System.StringComparison]::OrdinalIgnoreCase)) {
             $portableConfigWasDirt = $true
         }
     } catch {
@@ -414,8 +424,7 @@ $foregroundPid = [uint32]0
 $report.focusPreserved = ($script:smokePids -notcontains [int]$foregroundPid)
 $report.finished = (Get-Date).ToString('o')
 
-$report | ConvertTo-Json -Depth 12 | Set-Content -Path (Join-Path $SmokeRoot 'smoke-report.json') -Encoding UTF8
-
+$report | ConvertTo-Json -Depth 12 | Set-Content -Path (Join-Path $evidenceDir 'smoke-report.json') -Encoding UTF8
 Write-Host "Focus preserved: $($report.focusPreserved)"
 $failed = -not $report.focusPreserved
 foreach ($key in $report.scenarios.Keys) {

@@ -218,7 +218,11 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
     # the marker element only its destination page renders. The rail entry named by a step's
     # nextFocus holds focus for the next chord, because a rail button is always present and
     # enabled. Ctrl+comma proves the Settings page, and the last Ctrl+1 returns to Book so the
-    # dock, chapter, and import steps below start on the page they expect.
+    # dock, chapter, and import steps below start on the page they expect. Each gesture goes
+    # through the resend-until-marker chord helper: a posted chord can be lost while the
+    # previous screen swap and the preview warm-up hold the UI thread, so a gesture that needs
+    # three presses is still a gesture the window honors. The destination screens make the
+    # gesture idempotent: asking for the screen that is already active changes nothing.
     $null = Set-KeyFocus $mainHwnd 'RailBook'
     $screenProof = @()
     foreach ($gesture in @(
@@ -228,26 +232,13 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
             [ordered]@{ keys = 'Ctrl+,'; key = 'OemComma'; screen = 'Settings'; marker = 'SettingsEdgeSockets'; nextFocus = 'RailBook' }
             [ordered]@{ keys = 'Ctrl+1'; key = 'D1'; screen = 'Book'; marker = 'ImportButton'; nextFocus = 'RailBook' }
         )) {
-        # A posted chord can be lost while the previous screen swap and the preview warm-up hold
-        # the UI thread, so each gesture is re-sent until its marker shows. The destination screens
-        # make the gesture idempotent: asking for the screen that is already active changes nothing.
-        # The attempt count is recorded, because a chord that needed three presses is still a
-        # gesture the window honors and a chord that never lands still fails the run.
-        $marker = $null
-        $attempts = 0
-        while ($null -eq $marker -and $attempts -lt 3) {
-            $attempts++
-            Send-WindowKey $mainHwnd -Key $gesture.key -Modifiers @('Control')
-            $marker = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds 8 -Optional `
-                -Description "the $($gesture.screen) marker after $($gesture.keys)" `
-                -Probe { Find-ElementById $mainHwnd $gesture.marker } `
-                -StateOf { param($value) "element '$($gesture.marker)' reachable" }
-        }
-        if ($null -eq $marker) { throw "$($gesture.keys) never reached $($gesture.screen)." }
+        $sent = Send-ChordUntil -MainHwnd $mainHwnd -Key $gesture.key -Modifiers @('Control') `
+            -Description "the $($gesture.screen) marker after $($gesture.keys)" `
+            -Probe { Find-ElementById $mainHwnd $gesture.marker }
         $null = Set-KeyFocus $mainHwnd $gesture.nextFocus
         $screenProof += [ordered]@{
             keys = $gesture.keys; screen = $gesture.screen; marker = $gesture.marker
-            focus = $gesture.nextFocus; found = ($null -ne $marker); attempts = $attempts
+            focus = $gesture.nextFocus; found = ($null -ne $sent.found); attempts = $sent.attempts
         }
     }
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'shortcut-screens'; gestures = @($screenProof) })
@@ -255,45 +246,41 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
     # Ctrl+backtick toggles the dock both ways and ends where it started.
     $toggleStart = Read-ActivityToggleState $mainHwnd
     $toggleHelpText = [string](Wait-ElementById $mainHwnd 'ActivityToggle').Current.HelpText
-    Send-WindowKey $mainHwnd -Key 'Oem3' -Modifiers @('Control')
-    $toggleAfterFirst = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds 15 -Optional `
+    $toggleFirst = Send-ChordUntil -MainHwnd $mainHwnd -Key 'Oem3' -Modifiers @('Control') -Seconds 15 `
         -Description 'the Activity dock to toggle on Ctrl+backtick' -Probe {
         $state = Read-ActivityToggleState $mainHwnd
         if ($state -ne '' -and $state -ne $toggleStart) { $state } else { $null }
-    } -StateOf { param($value) "Activity toggle is '$(Read-ActivityToggleState $mainHwnd)'" }
-    if ($null -eq $toggleAfterFirst) { throw 'Ctrl+backtick did not toggle the Activity dock.' }
-    Send-WindowKey $mainHwnd -Key 'Oem3' -Modifiers @('Control')
-    $toggleAfterSecond = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds 15 -Optional `
+    }
+    $toggleAfterFirst = [string]$toggleFirst.found
+    $toggleSecond = Send-ChordUntil -MainHwnd $mainHwnd -Key 'Oem3' -Modifiers @('Control') -Seconds 15 `
         -Description 'the Activity dock to toggle back on Ctrl+backtick' -Probe {
         $state = Read-ActivityToggleState $mainHwnd
         if ($state -eq $toggleStart) { $state } else { $null }
-    } -StateOf { param($value) "Activity toggle is '$(Read-ActivityToggleState $mainHwnd)'" }
-    if ($null -eq $toggleAfterSecond) { throw 'Ctrl+backtick did not toggle the Activity dock back.' }
+    }
+    $toggleAfterSecond = [string]$toggleSecond.found
     Add-EvidenceStep -Steps $worker.Steps -Step (@{
             step = 'shortcut-dock-toggle'
             before = $toggleStart
             afterFirst = [string]$toggleAfterFirst
+            attemptsFirst = [int]$toggleFirst.attempts
             afterSecond = [string]$toggleAfterSecond
+            attemptsSecond = [int]$toggleSecond.attempts
             helpText = $toggleHelpText
         })
 
     # Ctrl+O runs the Import command from the Book page, so the real OS picker opens exactly as
     # the Import button opens it. WM_CLOSE is the picker's own cancel path: the app treats the
-    # cancelled pick as no path and changes nothing. The key's message handler stays inside the
-    # modal loop until the dialog closes, so the two waits below are the proof that the dialog
-    # opened and closed, and a timeout throws before a modal dialog can block the steps after.
+    # cancelled pick as no path and changes nothing. The dialog open goes through the
+    # resend-until-marker chord helper; the close wait below is the proof the dialog closed,
+    # and a timeout throws before a modal dialog can block the steps after.
     $null = Set-KeyFocus $mainHwnd 'ImportButton'
-    Send-WindowKey $mainHwnd -Key 'O' -Modifiers @('Control')
-    $importDialogHwnd = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds 30 -Optional `
+    $dialogSent = Send-ChordUntil -MainHwnd $mainHwnd -Key 'O' -Modifiers @('Control') -MaxAttempts 2 -Seconds 30 `
         -Description "the 'Import EPUB' file dialog Ctrl+O opens" `
         -Probe {
         $handle = [StoneTextSmoke.DialogNative]::FileDialogOfPid([uint32]$worker.Job.ProcessId)
         if ($handle -eq [IntPtr]::Zero) { $null } else { $handle }
-    } -StateOf {
-        param($value)
-        if ($null -eq $value) { 'the file dialog is not open' } else { 'the file dialog is open' }
     }
-    if ($null -eq $importDialogHwnd) { throw 'Ctrl+O did not open the Import EPUB file dialog.' }
+    $importDialogHwnd = [IntPtr]$dialogSent.found
     [void][StoneTextSmoke.DialogNative]::PostMessageW([IntPtr]$importDialogHwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero)
     $importDialogClosed = Wait-UiaCondition -Driver $worker.Driver -PollMilliseconds 200 -TimeoutSeconds 30 -Optional `
         -Description 'the file dialog to close after Ctrl+O is dismissed' `
@@ -305,6 +292,7 @@ New-SmokeScenario -Name 'BookAnalysis' -OptIn -TimeoutSeconds 2700 `
             gesture = 'Ctrl+O'
             focus = 'ImportButton'
             dialogOpened = ($importDialogHwnd -ne [IntPtr]::Zero)
+            attempts = [int]$dialogSent.attempts
             dialogClosed = ($null -ne $importDialogClosed)
         })
 

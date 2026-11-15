@@ -11,11 +11,9 @@ function Read-ElementName {
     return [string]$element.Current.Name
 }
 
-# The window's one status line: provider availability, catalog and warm-up progress, and the
-# latest failure that happened on another screen.
-function Read-BottomStatusText {
+function Read-ConversionFailureText {
     param([IntPtr]$MainHwnd)
-    return (Read-ElementName $MainHwnd 'BottomStatusLine')
+    return (Read-ElementName $MainHwnd 'ConversionFailure')
 }
 
 # The window's one live region: the latest sentence the screen announced.
@@ -217,18 +215,34 @@ function Watch-CastingRowPlay {
     throw "the play control of row '$VoiceId' never reached the expected state; labels seen: $(@($labels) -join ' -> ')"
 }
 
-# The background warm-up's only surface: the window's bottom line carries its counts while the
-# pass runs, and the line is empty again once the pass ends.
+# The startup catalog read's settlement, read where it renders: the rail moves to Casting
+# for the reads and back to Book afterwards, so the drop and gate reads after keep the page
+# they need. The refresh control is enabled again with an empty catalog-problem line and no
+# casting failure line; the removed bottom line is never read. A failed read names itself
+# through the failure element instead of ending the wait on the timeout.
 function Wait-WarmupProgress {
     param([IntPtr]$MainHwnd, [int]$Seconds = 120)
-    $last = @{ text = '' }
-    return Wait-UiaCondition -Driver $driver -PollMilliseconds 250 -TimeoutSeconds $Seconds `
-        -Description 'the warm-up progress line while the preview cache fills' -Probe {
-        $last.text = Read-BottomStatusText $MainHwnd
-        if ($last.text -match 'Preparing previews: (\d+) of (\d+)\.') { $last.text } else { $null }
-    } -StateOf {
-        param($value)
-        "bottom line '$($last.text)'"
+    $last = @{ refreshEnabled = $false; problem = ''; failure = ''; readiness = '' }
+    $null = Invoke-RailEntry $MainHwnd 'RailCasting' 'CastingHeader'
+    try {
+        return Wait-UiaCondition -Driver $driver -PollMilliseconds 500 -TimeoutSeconds $Seconds `
+            -Description 'the startup catalog read to settle on the Casting screen' -Probe {
+            $refresh = Find-ElementById $MainHwnd 'CastingRefreshButton'
+            $last.refreshEnabled = ($null -ne $refresh -and [bool]$refresh.Current.IsEnabled)
+            $last.problem = Read-CastingCatalogProblem $MainHwnd
+            $last.failure = Read-ElementName $MainHwnd 'CastingFailure'
+            $last.readiness = Read-ReadinessText $MainHwnd
+            if ($last.refreshEnabled -and $last.problem -eq '' -and $last.failure -eq '') {
+                [ordered]@{ readinessText = $last.readiness; catalogProblem = ''; failureText = '' }
+            } else {
+                $null
+            }
+        } -StateOf {
+            param($value)
+            "refresh enabled=$($last.refreshEnabled), problem='$($last.problem)', failure='$($last.failure)', readiness='$($last.readiness)'"
+        }
+    } finally {
+        $null = Invoke-RailEntry $MainHwnd 'RailBook' 'ImportButton'
     }
 }
 
