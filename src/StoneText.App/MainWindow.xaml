@@ -1117,12 +1117,12 @@
 
                         <TextBlock Text="Import" Style="{StaticResource SectionTitle}"
                                    AutomationProperties.AutomationId="HelpImportTopic" />
-                        <TextBlock Text="Import reads one book file and lists its chapters. Ctrl+O opens the same picker, and a dropped file replaces the current book only after you confirm."
+                        <TextBlock Text="Import reads one book file and lists its chapters. Ctrl+O opens the same picker, and replacing a book that is already analyzed or cast asks you to confirm first."
                                    Style="{StaticResource BodyMuted}" />
 
                         <TextBlock Text="Analyze" Style="{StaticResource SectionTitle}" Margin="0,12,0,8"
                                    AutomationProperties.AutomationId="HelpAnalyzeTopic" />
-                        <TextBlock Text="Analyze finds the characters and their lines with BookNLP on this machine. It runs offline, and the Activity header names the stage and how long it has run."
+                        <TextBlock Text="Analyze finds the characters and their lines. BookNLP runs offline on this machine, and the Online analysis option sends those calls to the provider instead. The Activity header names the stage and how long it has run."
                                    Style="{StaticResource BodyMuted}" />
 
                         <TextBlock Text="Convert" Style="{StaticResource SectionTitle}" Margin="0,12,0,8"
