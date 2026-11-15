@@ -21,7 +21,7 @@ New-SmokeScenario -Name 'CastingAutomatic' -OptIn -TimeoutSeconds 540 `
     Invoke-SmokeFlowPhase -Name 'CastingAutomatic' -Phase WorkerFlow -Worker $worker
 } `
     -Verdict 'Invoke-CastingAutomaticVerdict' -Sample 'CastingAutomatic.json' `
-    -Mutation @{ Step = 'catalog-staging'; Field = 'fixtureWorkerPresent'; Value = $false; Criterion = 'catalog-staging.fixtureWorkerPresent' }
+    -Mutation @{ Step = 'app-exit'; Field = 'exitCode'; Value = 1; Criterion = 'app-exit.exitCode' }
 
 # Prepare.ps1     fixture staging: the app copy, the fixture edge worker, the data root
 # ParentFlow.ps1  app launch, worker job, and the evidence report

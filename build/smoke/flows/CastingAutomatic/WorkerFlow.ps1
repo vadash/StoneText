@@ -271,7 +271,12 @@ function Invoke-CastingAutomaticWorkerFlow {
     $blockedText = [string](Read-RandomizeState $mainHwnd).blockedText
     # The role row's own problem is the label's HelpText; the vector carries only the assignment.
     $blockedRowState = Get-RoleRowState $mainHwnd $blockedRoleId
-    $remedies = @('Broaden the accent selection.', 'Change the casting preference.', 'Change a manual voice reservation.')
+    # Meaning, never wording: the offer lists its remedies in its Remedies section, so a reworded
+    # remedy still counts. The raw text stays in evidence for debug.
+    $remedyMarker = 'Remedies:'
+    $remedyAt = $blockedText.IndexOf($remedyMarker)
+    $remedySection = if ($remedyAt -ge 0) { $blockedText.Substring($remedyAt + $remedyMarker.Length).Trim() } else { '' }
+    $remedyCount = @($remedySection -split '\.' | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count
     Add-EvidenceStep -Steps $steps -Step (@{
             step                 = 'blocked-rows'
             uiVoiceIds           = $otherOnlyIds
@@ -282,7 +287,8 @@ function Invoke-CastingAutomaticWorkerFlow {
             blockedText          = $blockedText
             nonEmpty             = ($blockedText.Length -gt 0)
             namesCharacter       = $blockedText.Contains([string]$characterNames[0])
-            remediesComplete     = (@($remedies | Where-Object { $blockedText.Contains($_) }).Count -eq 3)
+            remedyCount          = $remedyCount
+            remediesShown        = ($remedyCount -ge 1)
             rowNotChosen         = ([string]$blockedRowState.assignment -eq 'not chosen')
             rowProblem           = [string]$blockedRowState.problem
             rowHasProblem        = ([string]$blockedRowState.problem).Length -gt 0

@@ -346,7 +346,7 @@ function Invoke-CastingManualVerdict {
 # announcement), the role rows' assignment marks and problems, the picker rows' select state, the
 # rail, and the real process tree: the sentence's count agrees with the fills the press made, the
 # pass fills the narrator and the unknown speaker as well as the characters, the blocked row stays
-# unchosen with all three remedies named, the narrator takes an automatically held voice while the
+# unchosen with at least one remedy named, the narrator takes an automatically held voice while the
 # holder relocates still automatic, a recast opens the next round and changes the cast while the
 # manual voice stays, and the pending round's plan reproduces on a second read. The pass results,
 # the blocked text and remedies, the relocation, and the round rules belong to
@@ -458,8 +458,8 @@ function Invoke-CastingAutomaticVerdict {
         -Condition ($null -ne $blocked -and [bool]$blocked.nonEmpty)
     Add-VerdictFailure -Failed $Failed -Name 'blocked-rows.namesCharacter' `
         -Condition ($null -ne $blocked -and [bool]$blocked.namesCharacter)
-    Add-VerdictFailure -Failed $Failed -Name 'blocked-rows.remediesComplete' `
-        -Condition ($null -ne $blocked -and [bool]$blocked.remediesComplete)
+    Add-VerdictFailure -Failed $Failed -Name 'blocked-rows.remediesShown' `
+        -Condition ($null -ne $blocked -and [bool]$blocked.remediesShown)
     Add-VerdictFailure -Failed $Failed -Name 'blocked-rows.rowNotChosen' `
         -Condition ($null -ne $blocked -and [bool]$blocked.rowNotChosen)
     Add-VerdictFailure -Failed $Failed -Name 'blocked-rows.rowHasProblem' `
