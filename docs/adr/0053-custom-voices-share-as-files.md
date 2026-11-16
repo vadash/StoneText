@@ -1,3 +1,0 @@
-# Custom voices share as files, never as repo or bundle seeds
-
-Custom voices are user data under `<data>/voices/<provider>/`, so they move between machines as one export file (pool audio, transcripts, metadata) written through a save picker and read back through an import picker, reusing the configuration exchange habit. Seeding them from a repo folder into the portable data folder is refused: the portable assembly ships an empty data dir by design, the application folder is read-only and lost on folder-replace upgrade, and large binaries ship as hash-pinned release artifacts, never committed bytes.

@@ -1,7 +1,0 @@
-# Preview decodes through the bundled FFmpeg and plays through the wave-output device
-
-The preview player decodes the file its provider wrote to PCM mono 24 kHz 16-bit with the bundled FFmpeg, through the same tool runner every FFmpeg child uses, and writes that buffer to one winmm wave-output device. The file's extension plays no part: FFmpeg reads the container, so MP3, WAV, and Ogg share one path. No media framework is involved and no player binary is staged: `ffplay.exe` sits in the pinned archive and stays there.
-
-`System.Windows.Media.MediaPlayer` was rejected where the preview is the only proof: WPF's codec coverage on a clean Windows 11 install is unstated in the API documentation and untested here, so a preview that works on this developer machine would be a bet on every user's machine, and losing that bet is silence with no reason attached. Staging `ffplay.exe` instead would put 103 MB into the bundle to move one command-line call into another process, and it would still need the same PCM shape to report a playback failure as text.
-
-The player owns a background task, not a file handle: `Close` cancels the decode, waits for the child to be gone, closes the device, and only then does the caller delete the file, which keeps the work tree's delete path from failing on a held handle. The decode asks FFmpeg for the device's format rather than converting later, so the buffer the device receives is already the format it opened with and no resampling sits between the provider's container and the speaker.

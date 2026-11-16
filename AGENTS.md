@@ -1,6 +1,6 @@
 # StoneText
 
-An audiobook app: C# WPF on .NET 10, with pinned CPython workers for BookNLP and Edge TTS. [GLOSSARY.md](GLOSSARY.md) holds the vocabulary; it is not required before a code edit.
+An audiobook app: C# WPF on .NET 10, with pinned CPython workers for BookNLP and Edge TTS
 
 ## Containment
 
@@ -36,7 +36,7 @@ Tests alone do not prove a UI surface — a claim about the app, provider availa
 
 `build/tools/Set-GitHooks.ps1` installs one hook, pre-push. When the assemble marker exists it runs `build/Invoke-Test.ps1`; otherwise it prints `no portable bundle; skipping tests` and exits 0. There is no pre-commit hook, no PowerShell formatter or analyzer gate, and no source-size or line-count gate. The hook is a convenience; run the test entry directly.
 
-Each rule is proven once, by the layer that can see it ([ADR-0002](docs/adr/0002-prove-each-rule-once.md)); delete a proof when you cannot name a plausible consumer-visible bug it alone catches.
+Each rule is proven once, by the layer that can see it; delete a proof when you cannot name a plausible consumer-visible bug it alone catches.
 
 ## Helper surface
 
@@ -47,8 +47,6 @@ The custom-voice helper ships lightly tested: unit coverage for slicing, normali
 Read [DESIGN.md](DESIGN.md) before any UI or XAML edit: it owns the palette, type scale, control styles, and the visual rules an agent must not re-invent.
 
 Read [docs/code-style.md](docs/code-style.md) before editing C#. Two rules bind every change: no `//` comment inside a multi-line expression body, argument list, or literal (`dotnet format` reports a phantom `WHITESPACE` error for it that no re-indent fixes), and LF line endings everywhere.
-
-A C# file is split at 750 lines: a `partial` part when the members are another skin over one state bag, a real type when the members are independent, a parent plus listed parts for PowerShell. A part that crosses 750 splits again. Past 750 is a review prompt, not a tool gate ([code-style.md](docs/code-style.md#size-not-style)).
 
 ## Dependency injection
 

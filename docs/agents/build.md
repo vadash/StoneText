@@ -138,3 +138,44 @@ Prefer updating the dependency when the service changes; write a patch only for 
 ## Pinned facts
 
 Versions and URLs live in the build records: `build/ffmpeg-manifest.json`, `build/phonon-manifest.json`, `build/bundle/worker-install/Pins.ps1`, `build/bundle/WorkerRuntimes.ps1`, `build/pip-booknlp-constraints.txt`, `build/pip-omnivoice-requirements.txt`, and `build/pip-stt-requirements.txt`. Read the record; never restate the number in prose.
+
+## Vocabulary
+
+**Build cache**:
+The area `Invoke-Fetch` leaves its fetch units in; no clear deletes it.
+
+**Fetch unit**:
+One artifact group Fetch materializes as a single directory under the build cache.
+
+**Worker bundle**:
+The runtime, worker source, and model trees a portable bundle carries.
+
+**Portable bundle**:
+The distribution folder the build produces, named `StoneText-win-x64` under `.work/portable`; the name is fixed and carries no version, and the folder holds the hard-linked runtime and model trees and the published app.
+
+**Portable data folder**:
+The `data` folder beside a portable bundle's executable, chosen by an empty `data_root`.
+
+**Application folder**:
+The folder the StoneText executable runs from.
+
+**Assemble marker**:
+The file beside a portable bundle that records the input times that decide the next link pass.
+
+**Test lane**:
+The script that builds the solution once, runs the test tiers, and owns the test-run tree's disposal.
+
+**Source version**:
+The version in `Directory.Build.props` that stamps the assembly and the window title; it names no folder and never forces a relink.
+
+**Smoke sample**:
+The committed recording one smoke scenario declares as its proof.
+
+**Smoke mutation**:
+The one-field corruption of a smoke sample the verdict must fail.
+
+**Smoke verdict**:
+The pure function over recorded evidence that passes or fails one smoke scenario.
+
+**Proof drift**:
+One committed smoke sample, mutation, or verdict criterion that no longer matches the live app surface; the live surface wins by definition.

@@ -1,0 +1,7 @@
+# Data and configuration: user data under the data root, strict schema
+
+Custom voices are user data under `<data>/voices/<provider>/`, not the application folder; the application folder's catalogs stay read-only shipped rows, and a provider's catalog is its shipped rows plus that area. Cleanup and discard never delete the voice area, and an unzipping upgrade cannot remove it. A package with malformed metadata is reported and converts nothing, never guessed at. The voice catalog is not a book fact: import clears the cast and analysis but keeps the catalog, and a completed read saves the merged rows under `<data>/catalog/voices.json`. The cache is derived and expendable; a recovery launch deliberately does not publish a stale cache, so a failed catalog read stays visible.
+
+Settings write the whole validated document as each field commits — lost focus, Enter, or immediately for a toggle — and no save action exists. Writing per keystroke would put a half-typed number in the file; writing on leave would lose a long session. A refused value keeps its text while the file keeps the last accepted value, and the screen names the restart the written values need.
+
+Launch reads schema 6 strictly: only 6 is accepted, with no migration while the app is in development. Import is the only relaxed reader: it ignores the version, maps known fields with the same table the loader validates, overrides what it can, keeps the rest, never imports `data_root`, and saves through the validator. Export writes 6 with an empty `data_root`.
