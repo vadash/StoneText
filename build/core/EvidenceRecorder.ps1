@@ -117,7 +117,10 @@ function Write-EvidenceDocument {
     $document = [ordered]@{ ok = [bool]$Ok }
     if (-not [string]::IsNullOrEmpty($ErrorText)) { $document['error'] = $ErrorText }
     $document['steps'] = @($Steps | ForEach-Object { $_ })
-    $document | ConvertTo-Json -Depth 10 | Set-Content -Path $Path -Encoding UTF8
+    # Pinned LF: ConvertTo-Json emits CRLF on Windows, and committed samples must stay
+    # LF-only under .editorconfig; JSON parsing is indifferent to the difference.
+    $json = ($document | ConvertTo-Json -Depth 10) -replace "`r`n", "`n"
+    [System.IO.File]::WriteAllText($Path, $json + "`n", [System.Text.UTF8Encoding]::new($false))
 }
 
 <#

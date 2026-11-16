@@ -58,6 +58,13 @@ function Invoke-SettingsWorkerFlow {
     $nextField.SetFocus()
     $status = Read-SettingsStatusWhenCommitted -MainHwnd $mainHwnd
     Add-EvidenceStep -Steps $worker.Steps -Step ([ordered]@{ step = 'restart-note'; text = $status })
+    # The Preview control proves the audio-chain section survived layout edits: presence
+    # alone is the assertion (a click would play audible audio, and sound is not isolated).
+    $preview = Wait-ElementById $mainHwnd 'SettingsPreviewAudio' -Seconds 30
+    Add-EvidenceStep -Steps $worker.Steps -Step ([ordered]@{
+            step = 'preview-button'; present = $true
+            enabled = [bool]$preview.Current.IsEnabled
+        })
 
     Close-AppWindow $window
     Add-EvidenceStep -Steps $worker.Steps -Step (@{ step = 'window-closed' })

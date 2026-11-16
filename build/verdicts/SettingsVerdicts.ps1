@@ -15,6 +15,7 @@ function Invoke-SettingsVerdict {
     $worker = Get-VerdictStep -Steps $steps -Name 'worker'
     $seeded = Get-VerdictStep -Steps $steps -Name 'seeded-edge'
     $note = Get-VerdictStep -Steps $steps -Name 'restart-note'
+    $preview = Get-VerdictStep -Steps $steps -Name 'preview-button'
     $saved = Get-VerdictStep -Steps $steps -Name 'saved-config'
     $exit = Get-VerdictStep -Steps $steps -Name 'app-exit'
 
@@ -24,6 +25,10 @@ function Invoke-SettingsVerdict {
         -Condition ($null -ne $seeded -and [string]$seeded.value -eq '2')
     Add-VerdictFailure -Failed $Failed -Name 'restart-note.text' `
         -Condition ($null -ne $note -and [string]$note.text -match 'Restart StoneText')
+    Add-VerdictFailure -Failed $Failed -Name 'preview-button.present' `
+        -Condition ($null -ne $preview -and [bool]$preview.present)
+    Add-VerdictFailure -Failed $Failed -Name 'preview-button.enabled' `
+        -Condition ($null -ne $preview -and [bool]$preview.enabled)
     Add-VerdictFailure -Failed $Failed -Name 'saved-config.edgeConcurrency' `
         -Condition ($null -ne $saved -and [bool]$saved.present -and [int]$saved.edgeConcurrency -eq 3)
     Add-VerdictFailure -Failed $Failed -Name 'app-exit.exitCode' `

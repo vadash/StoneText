@@ -6,7 +6,7 @@
 $null = Assert-SmokeFlowParts -Name 'Settings'
 
 New-SmokeScenario -Name 'Settings' -TimeoutSeconds 90 `
-    -Description 'One launch on an empty data root: the rail Settings screen seeds Edge sockets from config.json, saves 3, names the restart, and the rewritten config.json holds 3 after a clean exit.' `
+    -Description 'One launch on an empty data root: the rail Settings screen seeds Edge sockets from config.json, saves 3, names the restart, the Preview button is present and enabled, and the rewritten config.json holds 3 after a clean exit.' `
     -Prepare {
     param($smoke)
     Invoke-SmokeFlowPhase -Name 'Settings' -Phase Prepare -Smoke $smoke
@@ -24,4 +24,4 @@ New-SmokeScenario -Name 'Settings' -TimeoutSeconds 90 `
 
 # Prepare.ps1     one empty data root
 # ParentFlow.ps1  one launch, then the rewritten config.json and the exit code after close
-# WorkerFlow.ps1  the rail Settings entry, the seeded and edited Edge sockets, the save, the restart line, and the close
+# WorkerFlow.ps1  the rail Settings entry, the seeded and edited Edge sockets, the save, the restart line, the Preview button presence, and the close

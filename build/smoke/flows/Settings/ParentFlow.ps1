@@ -34,6 +34,7 @@ function Invoke-SettingsParentFlow {
 
     $seeded = Get-SettingsWorkerStep -Job $job -Name 'seeded-edge'
     $note = Get-SettingsWorkerStep -Job $job -Name 'restart-note'
+    $preview = Get-SettingsWorkerStep -Job $job -Name 'preview-button'
     $steps = New-EvidenceStepList
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{ step = 'app-exit'; exitCode = $exitCode })
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
@@ -44,6 +45,9 @@ function Invoke-SettingsParentFlow {
         })
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
             step = 'restart-note'; text = [string]$note.text
+        })
+    Add-EvidenceStep -Steps $steps -Step ([ordered]@{
+            step = 'preview-button'; present = [bool]$preview.present; enabled = [bool]$preview.enabled
         })
     Add-EvidenceStep -Steps $steps -Step ([ordered]@{
             step = 'saved-config'; present = [bool]$config.present; edgeConcurrency = [int]$config.edgeConcurrency
