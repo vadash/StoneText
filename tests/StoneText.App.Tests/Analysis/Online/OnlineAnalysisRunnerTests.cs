@@ -81,9 +81,10 @@ public sealed class OnlineAnalysisRunnerTests
         CharacterReview alice = result.Characters.Single(character => character.DisplayName == "Alice");
         CharacterReview bob = result.Characters.Single(character => character.DisplayName == "Bob");
         Assert.Equal(CastingPreference.Female, alice.Suggestion);
-        Assert.Equal(PreferenceSource.Pronouns, alice.PreferenceSource);
+        Assert.Equal(PreferenceSource.GenderTag, alice.PreferenceSource);
+        Assert.Equal(new Dictionary<string, string> { ["Alice"] = "female" }, alice.GenderTagByOriginalId);
         Assert.Equal(CastingPreference.Male, bob.Suggestion);
-        Assert.Equal(PreferenceSource.Pronouns, bob.PreferenceSource);
+        Assert.Equal(PreferenceSource.GenderTag, bob.PreferenceSource);
     }
 
     [Fact]
@@ -231,6 +232,28 @@ public sealed class OnlineAnalysisRunnerTests
                 CancellationToken.None));
 
         Assert.Contains("extract/block-0", failure.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task Zero_attributed_sentences_throw_naming_the_assign_block()
+    {
+        var wire = new FakeWire(
+            """{"characters":[{"canonicalName":"Alice","variations":["Alice"],"gender":"female"}]}""",
+            """{"merges":[]}""",
+            """{"assignments":{}}""");
+        var runner = new OnlineAnalysisRunner(wire.ClientFactory);
+
+        AnalysisFailedException failure = await Assert.ThrowsAsync<AnalysisFailedException>(
+            () => runner.AnalyzeAsync(
+                [new Chapter(0, "Text/ch01.xhtml", "\"Hello,\" said Alice.")],
+                Options(wire.AppDirectory),
+                null,
+                CancellationToken.None));
+
+        Assert.Equal(
+            "Online analysis attributed no sentences to any character starting at 'assign/block-0'.",
+            failure.Message);
+        Assert.Equal(AnalysisFailureKind.WorkerReported, failure.Kind);
     }
 
     [Fact]

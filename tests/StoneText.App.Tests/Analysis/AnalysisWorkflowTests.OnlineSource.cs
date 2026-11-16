@@ -301,9 +301,9 @@ public sealed partial class AnalysisWorkflowTests
         CharacterReview bob = result.Characters.Single(character => character.DisplayName == "Bob");
         Assert.Equal(2, alice.PassageCount);
         Assert.Equal(CastingPreference.Female, alice.Suggestion);
-        Assert.Equal(PreferenceSource.Pronouns, alice.PreferenceSource);
+        Assert.Equal(PreferenceSource.GenderTag, alice.PreferenceSource);
         Assert.Equal(CastingPreference.Male, bob.Suggestion);
-        Assert.Equal(PreferenceSource.Pronouns, bob.PreferenceSource);
+        Assert.Equal(PreferenceSource.GenderTag, bob.PreferenceSource);
     }
 
     [Fact]

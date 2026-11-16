@@ -5,18 +5,19 @@ namespace StoneText.App.Tests.Analysis.Online;
 
 /// <summary>
 /// The draft plus QA routing at the online-analysis seam: a flawed draft is corrected by QA,
-/// a failed QA keeps the draft, QA off returns the draft, draft failure falls back to narrator,
-/// unknown codes become narrator, and the System voice passes through.
+/// a failed QA keeps the draft, QA off returns the draft, draft failure resolves no codes,
+/// unknown codes are omitted, and the System voice's roster code passes through. Only resolved
+/// roster codes are returned, keyed by absolute sentence index; the attribution module turns a
+/// missing index into the narrator.
 /// </summary>
 public sealed class AssignWithQaTests
 {
     [Fact]
     public async Task Qa_corrects_a_flawed_draft_vocative_trap()
     {
-        IReadOnlyList<AssignedSentence> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
             Characters,
             NameToCode,
-            CodeToName,
             ["\"Hello Bob,\" said Alice.", "\"Hi Alice,\" replied Bob."],
             0,
             null,
@@ -24,17 +25,17 @@ public sealed class AssignWithQaTests
             true,
             3);
 
-        Assert.Equal(["Bob", "Alice"], result.Select(assignment => assignment.Speaker).ToArray());
-        Assert.Equal([0, 1], result.Select(assignment => assignment.SentenceIndex).ToArray());
+        Assert.Equal(
+            [(0, "S001"), (1, "S002")],
+            result.OrderBy(entry => entry.Key).Select(entry => (entry.Key, entry.Value)).ToArray());
     }
 
     [Fact]
     public async Task Qa_failure_keeps_the_draft()
     {
-        IReadOnlyList<AssignedSentence> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
             Characters,
             NameToCode,
-            CodeToName,
             ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
             0,
             null,
@@ -44,16 +45,17 @@ public sealed class AssignWithQaTests
             true,
             1);
 
-        Assert.Equal(["Alice", "Bob"], result.Select(assignment => assignment.Speaker).ToArray());
+        Assert.Equal(
+            [(0, "S001"), (1, "S002")],
+            result.OrderBy(entry => entry.Key).Select(entry => (entry.Key, entry.Value)).ToArray());
     }
 
     [Fact]
     public async Task Qa_null_answers_keep_the_draft()
     {
-        IReadOnlyList<AssignedSentence> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
             Characters,
             NameToCode,
-            CodeToName,
             ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
             0,
             null,
@@ -61,7 +63,9 @@ public sealed class AssignWithQaTests
             true,
             1);
 
-        Assert.Equal(["Alice", "Bob"], result.Select(assignment => assignment.Speaker).ToArray());
+        Assert.Equal(
+            [(0, "S001"), (1, "S002")],
+            result.OrderBy(entry => entry.Key).Select(entry => (entry.Key, entry.Value)).ToArray());
     }
 
     [Fact]
@@ -69,10 +73,9 @@ public sealed class AssignWithQaTests
     {
         int qaCalls = 0;
 
-        IReadOnlyList<AssignedSentence> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
             Characters,
             NameToCode,
-            CodeToName,
             ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
             0,
             null,
@@ -88,17 +91,18 @@ public sealed class AssignWithQaTests
             false,
             3);
 
-        Assert.Equal(["Alice", "Bob"], result.Select(assignment => assignment.Speaker).ToArray());
+        Assert.Equal(
+            [(0, "S001"), (1, "S002")],
+            result.OrderBy(entry => entry.Key).Select(entry => (entry.Key, entry.Value)).ToArray());
         Assert.Equal(0, qaCalls);
     }
 
     [Fact]
-    public async Task Draft_failure_falls_back_to_narrator_for_every_sentence()
+    public async Task Draft_failure_resolves_no_codes()
     {
-        IReadOnlyList<AssignedSentence> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
             Characters,
             NameToCode,
-            CodeToName,
             ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
             0,
             null,
@@ -106,17 +110,15 @@ public sealed class AssignWithQaTests
             true,
             1);
 
-        Assert.Equal(["narrator", "narrator"], result.Select(assignment => assignment.Speaker).ToArray());
-        Assert.Equal([0, 1], result.Select(assignment => assignment.SentenceIndex).ToArray());
+        Assert.Empty(result);
     }
 
     [Fact]
-    public async Task Draft_parse_failure_falls_back_to_narrator_for_every_sentence()
+    public async Task Draft_parse_failure_resolves_no_codes()
     {
-        IReadOnlyList<AssignedSentence> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
             Characters,
             NameToCode,
-            CodeToName,
             ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
             0,
             null,
@@ -124,43 +126,55 @@ public sealed class AssignWithQaTests
             true,
             1);
 
-        Assert.Equal(["narrator", "narrator"], result.Select(assignment => assignment.Speaker).ToArray());
+        Assert.Empty(result);
     }
 
     [Fact]
-    public async Task Unknown_speaker_code_becomes_narrator()
+    public async Task Unknown_speaker_code_is_omitted()
     {
-        IReadOnlyList<AssignedSentence> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
             Characters,
             NameToCode,
-            CodeToName,
             ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
             0,
             null,
-            (messages, stage) => Task.FromResult<string?>("{\"reasoning\":\"x\",\"assignments\":{\"0\":\"ZZ\",\"1\":\"B\"}}"),
+            (messages, stage) => Task.FromResult<string?>("{\"reasoning\":\"x\",\"assignments\":{\"0\":\"ZZ\",\"1\":\"S002\"}}"),
             false,
             0);
 
-        Assert.Equal(["narrator", "Bob"], result.Select(assignment => assignment.Speaker).ToArray());
+        Assert.Equal([(1, "S002")], result.Select(entry => (entry.Key, entry.Value)).ToArray());
     }
 
     [Fact]
-    public async Task System_voice_is_assigned_without_touching_gender()
+    public async Task Missing_indices_are_omitted_for_the_module_to_fall_back()
     {
-        IReadOnlyList<AssignedSentence> result = await AssignWithQa.AssignBlockAsync(
+        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
             Characters,
             NameToCode,
-            CodeToName,
-            ["[Level up!]"],
-            7,
+            ["\"Hello,\" said Alice.", "\"Hi,\" replied Bob."],
+            0,
             null,
-            (messages, stage) => Task.FromResult<string?>("{\"reasoning\":\"sys\",\"assignments\":{\"0\":\"S\"}}"),
+            (messages, stage) => Task.FromResult<string?>("{\"reasoning\":\"only one\",\"assignments\":{\"0\":\"S001\"}}"),
             false,
             0);
 
-        AssignedSentence single = Assert.Single(result);
-        Assert.Equal(7, single.SentenceIndex);
-        Assert.Equal("System", single.Speaker);
+        Assert.Equal([(0, "S001")], result.Select(entry => (entry.Key, entry.Value)).ToArray());
+    }
+
+    [Fact]
+    public async Task System_voice_is_returned_as_a_roster_code_without_touching_gender()
+    {
+        IReadOnlyDictionary<int, string> result = await AssignWithQa.AssignBlockAsync(
+            Characters,
+            NameToCode,
+            ["[Level up!]"],
+            7,
+            null,
+            (messages, stage) => Task.FromResult<string?>("{\"reasoning\":\"sys\",\"assignments\":{\"0\":\"S003\"}}"),
+            false,
+            0);
+
+        Assert.Equal([(7, "S003")], result.Select(entry => (entry.Key, entry.Value)).ToArray());
         Assert.Equal("female", Characters.Single(character => character.CanonicalName == "System").Gender);
     }
 
@@ -173,21 +187,14 @@ public sealed class AssignWithQaTests
 
     private static readonly IReadOnlyDictionary<string, string> NameToCode = new Dictionary<string, string>
     {
-        ["Alice"] = "A",
-        ["Bob"] = "B",
-        ["System"] = "S",
+        ["Alice"] = "S001",
+        ["Bob"] = "S002",
+        ["System"] = "S003",
     };
 
-    private static readonly IReadOnlyDictionary<string, string> CodeToName = new Dictionary<string, string>
-    {
-        ["A"] = "Alice",
-        ["B"] = "Bob",
-        ["S"] = "System",
-    };
+    private const string FlawedDraftJson = "{\"reasoning\":\"assigning\",\"assignments\":{\"0\":\"S002\",\"1\":\"S001\"}}";
 
-    private const string FlawedDraftJson = "{\"reasoning\":\"assigning\",\"assignments\":{\"0\":\"A\",\"1\":\"B\"}}";
+    private const string FixedQaJson = "{\"reasoning\":\"fixed vocative trap\",\"assignments\":{\"0\":\"S001\",\"1\":\"S002\"}}";
 
-    private const string FixedQaJson = "{\"reasoning\":\"fixed vocative trap\",\"assignments\":{\"0\":\"B\",\"1\":\"A\"}}";
-
-    private const string DraftJson = "{\"reasoning\":\"draft\",\"assignments\":{\"0\":\"A\",\"1\":\"B\"}}";
+    private const string DraftJson = "{\"reasoning\":\"draft\",\"assignments\":{\"0\":\"S001\",\"1\":\"S002\"}}";
 }

@@ -23,7 +23,7 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
 
     /// <summary>
     /// Analyzes the included chapters through the live wire into review rows. Sentence codes
-    /// never leave this module: downstream sees only characters with source spans.
+    /// never leave the online pipeline: downstream sees only characters with source spans.
     /// </summary>
     public async Task<AnalysisResult> AnalyzeAsync(
         IReadOnlyList<Chapter> chapters,
@@ -59,7 +59,16 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         IReadOnlyList<OnlineCharacter> roster = DedupeRoster(merged);
         IReadOnlyDictionary<int, string> speakerBySentence =
             await AssignAsync(wire, sentences, roster, options, progress, cancellationToken).ConfigureAwait(false);
-        return BuildResult(sentences, roster, speakerBySentence);
+        try
+        {
+            return OnlineAttribution.Build(sentences, roster, speakerBySentence);
+        }
+        catch (NoAttributionException)
+        {
+            throw new AnalysisFailedException(
+                "Online analysis attributed no sentences to any character starting at 'assign/block-0'.",
+                AnalysisFailureKind.WorkerReported);
+        }
     }
 
     private static List<SplitSentence> SplitChapters(IReadOnlyList<Chapter> chapters)
@@ -256,14 +265,10 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         IProgress<WorkerProtocol.AnalysisProgress>? progress,
         CancellationToken cancellationToken)
     {
-        Dictionary<string, string> nameToCode = roster
-            .Select((character, index) => (character.CanonicalName, Code: "S" + (index + 1).ToString("D3")))
-            .ToDictionary(entry => entry.CanonicalName, entry => entry.Code, StringComparer.Ordinal);
-        Dictionary<string, string> codeToName = nameToCode
-            .ToDictionary(entry => entry.Value, entry => entry.Key, StringComparer.Ordinal);
+        IReadOnlyDictionary<string, string> nameToCode = OnlineAttribution.NameToCode(roster);
         IReadOnlyList<SplitBlock> blocks = SentenceSplitter.SplitIntoBlocks(
             sentences, SentenceSplitter.BlockTargetTokens, SentenceSplitter.BlockHardCapTokens);
-        var perBlock = new IReadOnlyList<AssignedSentence>?[blocks.Count];
+        var perBlock = new IReadOnlyDictionary<int, string>?[blocks.Count];
         for (int index = 0; index < blocks.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -280,7 +285,6 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
             perBlock[index] = await AssignWithQa.AssignBlockAsync(
                 roster,
                 nameToCode,
-                codeToName,
                 blockTexts,
                 start,
                 overlap,
@@ -305,87 +309,20 @@ public sealed class OnlineAnalysisRunner(Func<int, string, OnlineWireClient> cre
         }
         cancellationToken.ThrowIfCancellationRequested();
 
-        return perBlock
-            .SelectMany(block => block ?? [])
-            .ToDictionary(assignment => assignment.SentenceIndex, assignment => assignment.Speaker);
-    }
-
-    private static AnalysisResult BuildResult(
-        IReadOnlyList<SplitSentence> sentences,
-        IReadOnlyList<OnlineCharacter> roster,
-        IReadOnlyDictionary<int, string> speakerBySentence)
-    {
-        IReadOnlyDictionary<string, IReadOnlyList<SourceSpan>> attribution =
-            AttributionAdapter.AttachSpeakers(sentences, speakerBySentence);
-        if (!attribution.Any(entry => entry.Key != AssignWithQa.Narrator))
+        var speakerBySentence = new Dictionary<int, string>();
+        foreach (IReadOnlyDictionary<int, string>? block in perBlock)
         {
-            throw new AnalysisFailedException(
-                "Online analysis attributed no sentences to any character starting at 'assign/block-0'.",
-                AnalysisFailureKind.WorkerReported);
+            if (block is null)
+            {
+                continue;
+            }
+
+            foreach ((int sentenceIndex, string code) in block)
+            {
+                speakerBySentence[sentenceIndex] = code;
+            }
         }
 
-        Dictionary<string, OnlineCharacter> byName = roster
-            .ToDictionary(character => character.CanonicalName, StringComparer.Ordinal);
-        var characters = attribution
-            .Where(entry => entry.Key != AssignWithQa.Narrator)
-            .Select(entry =>
-            {
-                byName.TryGetValue(entry.Key, out OnlineCharacter? character);
-                return new
-                {
-                    character_id = entry.Key,
-                    display_name = entry.Key,
-                    passage_count = entry.Value.Count,
-                    aliases = character is null
-                        ? []
-                        : character.Variations.Where(variation => variation != entry.Key).ToArray(),
-                    samples = speakerBySentence
-                        .Where(assignment => assignment.Value == entry.Key)
-                        .OrderBy(assignment => assignment.Key)
-                        .Take(3)
-                        .Select(assignment => sentences[assignment.Key].Text)
-                        .ToArray(),
-                    spans = entry.Value
-                        .Select(span => new
-                        {
-                            spine_index = span.SpineIndex,
-                            source_href = span.SourceHref,
-                            char_start = span.CharStart,
-                            char_end = span.CharEnd,
-                        })
-                        .ToArray(),
-                    pronouns = PronounsFor(character?.Gender),
-                };
-            })
-            .ToArray();
-        attribution.TryGetValue(AssignWithQa.Narrator, out IReadOnlyList<SourceSpan>? narratorSpans);
-        var payload = new
-        {
-            characters,
-            unknown_spans = (narratorSpans ?? [])
-                .Select(span => new
-                {
-                    spine_index = span.SpineIndex,
-                    source_href = span.SourceHref,
-                    char_start = span.CharStart,
-                    char_end = span.CharEnd,
-                })
-                .ToArray(),
-        };
-        return AnalysisResult.FromJson(JsonSerializer.Serialize(payload), "online-analysis");
-    }
-
-    /// <summary>
-    /// The online gender tag in the pronoun-evidence shape the review seam already reads:
-    /// one counting surface in the tag's family, empty when the tag names no family. Counts
-    /// decide presence only, never confidence, so a single count carries the whole tag.
-    /// </summary>
-    private static Dictionary<string, int> PronounsFor(string? gender)
-    {
-        if (string.Equals(gender, "male", StringComparison.OrdinalIgnoreCase))
-            return new Dictionary<string, int> { ["he"] = 1 };
-        if (string.Equals(gender, "female", StringComparison.OrdinalIgnoreCase))
-            return new Dictionary<string, int> { ["she"] = 1 };
-        return [];
+        return speakerBySentence;
     }
 }

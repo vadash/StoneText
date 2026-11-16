@@ -286,6 +286,16 @@ public sealed class AnalysisResult
     internal static long IdentityRank(CharacterReview character) =>
         long.TryParse(character.CharacterId, out long numericId) ? numericId : long.MaxValue;
 
+    /// <summary>
+    /// The one internal construction seam from built review rows and unknown spans: applies the
+    /// canonical ranking and keeps the worker measurements when one was reported.
+    /// </summary>
+    internal static AnalysisResult FromRows(
+        IReadOnlyList<CharacterReview> characters,
+        IReadOnlyList<SourceSpan> unknownSpans,
+        WorkerMeasurements? measurements = null) =>
+        new(Ranked(characters), measurements, unknownSpans);
+
     public static AnalysisResult FromJson(string json, string sourceName)
     {
         RawResult? raw;
@@ -323,7 +333,7 @@ public sealed class AnalysisResult
         IReadOnlyList<SourceSpan> unknownSpans = (raw.UnknownSpans ?? [])
             .Select(span => new SourceSpan(span.SpineIndex, span.SourceHref ?? "", span.CharStart, span.CharEnd))
             .ToArray();
-        return new AnalysisResult(Ranked(characters), raw.Measurements, unknownSpans);
+        return FromRows(characters, unknownSpans, raw.Measurements);
     }
 
     /// <summary>
