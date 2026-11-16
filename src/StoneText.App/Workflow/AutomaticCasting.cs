@@ -35,8 +35,10 @@ internal static class AutomaticCasting
     /// Plans one automatic pass over the character candidates. The eligible pools are built once
     /// per casting preference the candidates use (unrestricted, male, female): the catalog narrowed
     /// by the accent selection and that preference, minus the multilingual voices, the banned
-    /// voices, and the reserved voices the static and fallback rows hold. Every candidate with a
-    /// preference shares one pool instance. A voice another character holds stays eligible: a
+    /// voices, the reserved voices the static and fallback rows hold, and every voice whose
+    /// provider the caller excluded. An excluded provider leaves no voice in any pool, so a plan
+    /// over an exclusion fills only from the providers left. Every candidate with a preference
+    /// shares one pool instance. A voice another character holds stays eligible: a
     /// character may repeat an already-used voice once the unused ones are exhausted.
     ///
     /// Each candidate's ranked voice order is built once, after the pools: its pool in round rank,
@@ -58,7 +60,6 @@ internal static class AutomaticCasting
     /// falls back to those ordinary rules. Only a candidate whose eligible pool is empty blocks,
     /// because every other candidate can reuse a voice. A null catalog blocks every candidate,
     /// because without a catalog there is nothing to offer.
-    /// </summary>
     internal static CastingPlan Plan(
         AnalysisResult analysis,
         IReadOnlyList<CastRole> candidates,
@@ -68,7 +69,8 @@ internal static class AutomaticCasting
         int round,
         IReadOnlySet<VoiceReference> banned,
         IReadOnlySet<VoiceReference> reserved,
-        IReadOnlyDictionary<string, VoiceReference> carriedHints)
+        IReadOnlyDictionary<string, VoiceReference> carriedHints,
+        IReadOnlySet<string>? excludedProviders = null)
     {
         var filled = new List<(CastRole, VoiceReference)>();
         var blocked = new List<AutoCastBlock>();
@@ -98,8 +100,9 @@ internal static class AutomaticCasting
             usage[assignment.Voice] = usage.GetValueOrDefault(assignment.Voice) + 1;
         }
 
+        HashSet<string> excluded = ExcludedProviderSet(excludedProviders);
         Dictionary<CastingPreference, List<VoiceReference>> sharedPools =
-            SharedPools(catalog, ordered, accents, banned, reserved);
+            SharedPools(catalog, ordered, accents, banned, reserved, excluded);
         List<VoiceReference>[] pools =
             [.. ordered.Select(role => sharedPools[role.Preference ?? CastingPreference.Unrestricted])];
         VoiceReference?[] hints =
@@ -225,21 +228,23 @@ internal static class AutomaticCasting
             .ThenBy(role => role.RoleKey, StringComparer.Ordinal);
     }
 
-    /// <summary>
     /// The picker's eligibility truth from the planner's own code path: the per-preference
     /// eligible pools a plan would build over these inputs, keyed by casting preference. Each
     /// pool is built by the same filter the plan reads, so the picker marks from this offer
     /// instead of rebuilding the accent, preference, multilingual, ban, and reservation filters.
-    /// A null catalog offers nothing, because a plan over nothing fills nothing.
-    /// </summary>
+    /// The picker passes no exclusion, so excluded providers stay listed while a plan with an
+    /// exclusion filters them. A null catalog offers nothing, because a plan over nothing fills
+    /// nothing.
     internal static IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> Offer(
         TtsCatalogResult? catalog,
         AccentSelection accents,
         IReadOnlySet<VoiceReference> banned,
-        IReadOnlySet<VoiceReference> reserved)
+        IReadOnlySet<VoiceReference> reserved,
+        IReadOnlySet<string>? excludedProviders = null)
     {
         if (catalog is null)
             return new Dictionary<CastingPreference, IReadOnlyList<VoiceReference>>();
+        HashSet<string> excluded = ExcludedProviderSet(excludedProviders);
         return new Dictionary<CastingPreference, IReadOnlyList<VoiceReference>>
         {
             [CastingPreference.Unrestricted] = EligibleVoices(
@@ -247,48 +252,60 @@ internal static class AutomaticCasting
                 CastingPreference.Unrestricted,
                 accents,
                 banned,
-                reserved),
+                reserved,
+                excluded),
             [CastingPreference.Male] = EligibleVoices(
                 catalog,
                 CastingPreference.Male,
                 accents,
                 banned,
-                reserved),
+                reserved,
+                excluded),
             [CastingPreference.Female] = EligibleVoices(
                 catalog,
                 CastingPreference.Female,
                 accents,
                 banned,
-                reserved),
+                reserved,
+                excluded),
         };
     }
 
-    /// <summary>
     /// The eligible pools, one per preference the candidates use: unrestricted (including a null
     /// preference), male, and female. Every candidate with a preference shares its one list
     /// instance, so the catalog is scanned at most three times and nothing mutates a pool.
-    /// </summary>
     private static Dictionary<CastingPreference, List<VoiceReference>> SharedPools(
         TtsCatalogResult catalog, IReadOnlyList<CastRole> ordered, AccentSelection accents,
-        IReadOnlySet<VoiceReference> banned, IReadOnlySet<VoiceReference> reserved)
+        IReadOnlySet<VoiceReference> banned, IReadOnlySet<VoiceReference> reserved,
+        HashSet<string> excludedProviders)
     {
         var pools = new Dictionary<CastingPreference, List<VoiceReference>>();
         foreach (CastRole role in ordered)
         {
             CastingPreference preference = role.Preference ?? CastingPreference.Unrestricted;
             if (!pools.ContainsKey(preference))
-                pools[preference] = EligibleVoices(catalog, preference, accents, banned, reserved);
+                pools[preference] = EligibleVoices(catalog, preference, accents, banned, reserved, excludedProviders);
         }
         return pools;
     }
 
-    /// <summary>One shared eligible pool: the accent selection, narrowed by the casting preference
+    /// The provider ids automatic casting skips, matched without regard to case because screen
+    /// labels and provider ids do not share casing. Null or empty means no provider is skipped,
+    /// which is the plan the picker and every existing caller already read.
+    private static HashSet<string> ExcludedProviderSet(IReadOnlySet<string>? excludedProviders) =>
+        excludedProviders is null
+            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            : new HashSet<string>(excludedProviders, StringComparer.OrdinalIgnoreCase);
+
+    /// One shared eligible pool: the accent selection, narrowed by the casting preference
     /// (metadata-unknown gender only serves unrestricted roles), minus the multilingual, banned,
-    /// and reserved voices. Unavailability never narrows the pool because it surfaces through the
-    /// readiness gate instead, and a voice another character holds stays eligible.</summary>
+    /// reserved, and excluded-provider voices. Unavailability never narrows the pool because it
+    /// surfaces through the readiness gate instead, and a voice another character holds stays
+    /// eligible.
     private static List<VoiceReference> EligibleVoices(
         TtsCatalogResult catalog, CastingPreference preference, AccentSelection accents,
-        IReadOnlySet<VoiceReference> banned, IReadOnlySet<VoiceReference> reserved)
+        IReadOnlySet<VoiceReference> banned, IReadOnlySet<VoiceReference> reserved,
+        HashSet<string> excludedProviders)
     {
         return catalog.Records
             .Where(record => accents.Allows(record.Accent))
@@ -296,6 +313,7 @@ internal static class AutomaticCasting
             .Where(record => !record.Multilingual)
             .Where(record => !banned.Contains(record.Reference))
             .Where(record => !reserved.Contains(record.Reference))
+            .Where(record => !excludedProviders.Contains(record.Reference.Provider))
             .Select(record => record.Reference)
             .Distinct()
             .ToList();

@@ -10,22 +10,23 @@ public sealed partial class BookWorkflow
     /// Opens one cast round and applies that round's plan. The plan covers every character without
     /// a manual choice and nothing else: the narrator, both fallback rows, and the unknown speaker
     /// are chosen by hand, and a voice any of them holds is reserved against automatic casting. The
-    /// press is refused unless all four static roles hold a manual voice, and the refusal names the
-    /// missing rows. A multilingual or banned voice is never chosen, while a manual choice of one
-    /// stays. Manual choices are never moved. A pass that would change nothing returns its plan and
-    /// writes nothing: no round, no accent selection, no notes. Otherwise the accent selection is
-    /// recorded, the plan is applied, and the round advances, so the same round over the same
-    /// inputs reproduces the same cast while the next press genuinely changes the cast.
+    /// press is refused unless all four static rows hold a manual voice, and the refusal names the
+    /// missing rows. A multilingual or banned voice is never chosen, and neither is a voice from
+    /// an excluded provider, while a manual choice of one stays. Manual choices are never moved.
+    /// A pass that would change nothing returns its plan and writes nothing: no round, no accent
+    /// selection, no notes. Otherwise the accent selection is recorded, the plan is applied, and
+    /// the round advances, so the same round over the same inputs reproduces the same cast while
+    /// the next press genuinely changes the cast.
     /// Deterministic, never synthesizes, never starts a conversion. Throws when no analysis has run
     /// or a static role holds no manual voice.
     /// </summary>
-    public AutoCastResult Randomize(AccentSelection accents)
+    public AutoCastResult Randomize(AccentSelection accents, IReadOnlySet<string>? excludedProviders = null)
     {
         _state.RequireUnlocked("Randomizing the cast");
         return _state.Update(facts =>
         {
             RequireStaticManualVoices(facts);
-            RandomizeBundle bundle = BuildRandomizeCore(facts, accents);
+            RandomizeBundle bundle = BuildRandomizeCore(facts, accents, excludedProviders);
             if (!bundle.Changes)
                 return bundle.Result;
 
@@ -39,12 +40,12 @@ public sealed partial class BookWorkflow
     /// <summary>
     /// The plan the next press would apply, planned for the next round, without changing anything:
     /// no round, no assignments, no notes, no accent selection. Null when no analysis has run,
-    /// because there is nothing to plan from, and null while a static role holds no manual voice,
-    /// because the press is refused then. <see cref="RandomizeOffer.Changes"/> is false when the
+    /// because the press is refused then. An excluded provider's voices are never offered, while a
+    /// manual choice of one stays. <see cref="RandomizeOffer.Changes"/> is false when the
     /// resulting assignments equal the ones the book holds, so the screen can disable a press that
     /// could not change the cast.
     /// </summary>
-    public RandomizeOffer? PreviewRandomize(AccentSelection accents)
+    public RandomizeOffer? PreviewRandomize(AccentSelection accents, IReadOnlySet<string>? excludedProviders = null)
     {
         return _state.Read<RandomizeOffer?>(facts =>
         {
@@ -52,7 +53,7 @@ public sealed partial class BookWorkflow
                 return null;
             if (MissingStaticManualVoices(facts, facts.Analysis).Count > 0)
                 return null;
-            RandomizeBundle bundle = BuildRandomizeCore(facts, accents);
+            RandomizeBundle bundle = BuildRandomizeCore(facts, accents, excludedProviders);
             return new RandomizeOffer(bundle.Result, bundle.Changes);
         });
     }
@@ -63,7 +64,7 @@ public sealed partial class BookWorkflow
     /// against the plan. Changes means the resulting map differs from the book's own, by key set or
     /// by assignment value; notes never count as a change.
     /// </summary>
-    private RandomizeBundle BuildRandomizeCore(BookFacts facts, AccentSelection accents)
+    private RandomizeBundle BuildRandomizeCore(BookFacts facts, AccentSelection accents, IReadOnlySet<string>? excludedProviders)
     {
         AnalysisResult analysis = RequireAnalysisForCasting(facts, nameof(accents));
         int round = facts.CastRound + 1;
@@ -73,7 +74,7 @@ public sealed partial class BookWorkflow
 
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
             analysis, candidates, projected, facts.Catalog, accents, round, _excludedVoices(), reserved,
-            CarriedHintsCore(facts));
+            CarriedHintsCore(facts), excludedProviders);
         Project(projected, plan);
 
         return new RandomizeBundle(
