@@ -370,26 +370,4 @@ public sealed partial class BookWorkflow
         var seen = new HashSet<string>(StringComparer.Ordinal);
         return values.Where(value => seen.Add(value)).ToArray();
     }
-
-    /// <summary>
-    /// Everything one frozen conversion run needs: the checkpoint and identity it validates
-    /// against, the retained work, and the already-committed state a resume starts from. The
-    /// recovery phase and finalization state are the record's own, so a resume keeps a record that
-    /// already reached finalization from moving backwards.
-    /// </summary>
-    private sealed record FrozenConversionRequest(
-        ConversionSnapshot Snapshot,
-        ConversionWorkTree Tree,
-        string SnapshotSha256,
-        SynthesisIdentity FrozenIdentity,
-        IReadOnlyList<SynthesisChunk> Chunks,
-        IReadOnlyList<CommittedChunk> SeededChunks,
-        IReadOnlyList<RecoveryChunk> SeededEntries,
-        IReadOnlyList<RecoveryPart> SeededParts,
-        bool Synthesize,
-        SynthesisGroupWidths Widths,
-        CancellationTokenSource RunCancellation,
-        IProgress<ConversionProgress>? Progress,
-        string? RecoveryPhase,
-        RecoveryFinalization? Finalization);
 }

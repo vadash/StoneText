@@ -169,21 +169,27 @@ public sealed partial class BookWorkflow
             progress?.Report(new ConversionProgress("synthesizing", 0, chunks.Count));
 
             using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
-            await RunFrozenConversionAsync(new FrozenConversionRequest(
-                Snapshot: snapshot,
-                Tree: import.Tree,
-                SnapshotSha256: snapshotSha256,
-                FrozenIdentity: identity,
-                Chunks: chunks,
-                SeededChunks: [],
-                SeededEntries: [],
-                SeededParts: [],
-                Synthesize: true,
-                Widths: widths,
-                RunCancellation: runCancellation,
-                Progress: progress,
-                RecoveryPhase: null,
-                Finalization: null)).ConfigureAwait(false);
+            await RunFrozenConversionAsync(
+                new FrozenConversionRequest(
+                    Snapshot: snapshot,
+                    Tree: import.Tree,
+                    SnapshotSha256: snapshotSha256,
+                    FrozenIdentity: identity,
+                    Chunks: chunks,
+                    Seeded: new SeededConversion([], [], [], Synthesize: true),
+                    Widths: widths,
+                    RunCancellation: runCancellation,
+                    Report: update => OnConversionUpdate(update, progress),
+                    Providers: _providers,
+                    IdentitySource: _identitySource,
+                    CreateEncoder: _exportEncoderFactory,
+                    CreateSampleDecoder: _createSampleDecoder,
+                    DataRoot: DataRoot,
+                    BooksParent: _workspace.BooksParent,
+                    WorkParent: _workspace.WorkParent,
+                    ExportConcurrency: _exportConcurrency,
+                    Continuation: new RecoveryContinuation(Phase: null, Finalization: null)),
+                progress).ConfigureAwait(false);
         }
         catch (ConversionFailedException failure)
         {
@@ -323,21 +329,29 @@ public sealed partial class BookWorkflow
             }
 
             using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
-            await RunFrozenConversionAsync(new FrozenConversionRequest(
-                Snapshot: record.Snapshot,
-                Tree: record.Tree,
-                SnapshotSha256: record.SnapshotSha256,
-                FrozenIdentity: frozen,
-                Chunks: chunks,
-                SeededChunks: validation.Committed,
-                SeededEntries: validation.Entries,
-                SeededParts: recordedParts,
-                Synthesize: needsSynthesis,
-                Widths: widths,
-                RunCancellation: runCancellation,
-                Progress: progress,
-                RecoveryPhase: record.Recovery.Phase,
-                Finalization: record.Recovery.Finalization)).ConfigureAwait(false);
+            await RunFrozenConversionAsync(
+                new FrozenConversionRequest(
+                    Snapshot: record.Snapshot,
+                    Tree: record.Tree,
+                    SnapshotSha256: record.SnapshotSha256,
+                    FrozenIdentity: frozen,
+                    Chunks: chunks,
+                    Seeded: new SeededConversion(
+                        validation.Committed, validation.Entries, recordedParts, needsSynthesis),
+                    Widths: widths,
+                    RunCancellation: runCancellation,
+                    Report: update => OnConversionUpdate(update, progress),
+                    Providers: _providers,
+                    IdentitySource: _identitySource,
+                    CreateEncoder: _exportEncoderFactory,
+                    CreateSampleDecoder: _createSampleDecoder,
+                    DataRoot: DataRoot,
+                    BooksParent: _workspace.BooksParent,
+                    WorkParent: _workspace.WorkParent,
+                    ExportConcurrency: _exportConcurrency,
+                    Continuation: new RecoveryContinuation(
+                        record.Recovery.Phase, record.Recovery.Finalization)),
+                progress).ConfigureAwait(false);
         }
         catch (ConversionFailedException failure)
         {
