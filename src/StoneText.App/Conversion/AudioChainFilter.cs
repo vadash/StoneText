@@ -6,6 +6,9 @@ namespace StoneText.App.Conversion;
 /// The fixed-order audio processing chain as one FFmpeg audio-filter string. The order matches
 /// the panel the edgetts reference ported: EQ, De-Ess, Compressor, Silence removal, Normalize,
 /// Fade-In. Empty when every toggle is off so the export skips the second pass entirely.
+/// Silence removal trims only the leading block: any nonzero stop side deletes every silence
+/// period longer than the trailing keep anywhere in the stream, which would eat deliberate seam
+/// gaps, so the stop side stays off and trailing provider silence survives intact.
 /// </summary>
 internal static class AudioChainFilter
 {
@@ -27,7 +30,7 @@ internal static class AudioChainFilter
             double stopSilence = Math.Max(0.3, gapSeconds);
             filters.Add(
                 "silenceremove=start_periods=1:start_silence=0.75:start_threshold=-40dB:detection=rms"
-                + ":stop_periods=-1:stop_silence="
+                + ":stop_periods=0:stop_silence="
                 + stopSilence.ToString(CultureInfo.InvariantCulture)
                 + ":stop_threshold=-40dB");
         }

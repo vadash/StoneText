@@ -20,6 +20,19 @@ public sealed class AudioChainFilterTests
     }
 
     [Fact]
+    public void Silence_removal_trims_only_the_leading_period()
+    {
+        // A nonzero stop side deletes every silence period longer than the trailing keep
+        // anywhere in the stream, not just the trailing one, so it would eat deliberate seam
+        // gaps; the stop side stays off while the start side keeps the leading trim.
+        string chain = AudioChainFilter.Build(SilenceOnly(), 0.5);
+
+        Assert.Contains("start_periods=1", chain, StringComparison.Ordinal);
+        Assert.Contains("stop_periods=0", chain, StringComparison.Ordinal);
+        Assert.DoesNotContain("stop_periods=-1", chain, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Effect_order_is_eq_deess_compress_silence_normalize_fade()
     {
         string chain = AudioChainFilter.Build(AllOn(), 0.2);

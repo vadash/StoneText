@@ -56,6 +56,32 @@ public sealed class AudioChainWholeChainTests
         Assert.InRange(loudness, -21, -19);
     }
 
+    [Fact]
+    public void Whole_chain_keeps_a_mid_part_silence_longer_than_the_trailing_keep()
+    {
+        // The stop side of silenceremove used to delete every silence period longer than the
+        // trailing keep anywhere in the stream, which ate deliberate seam gaps; it now trims
+        // only the trailing block, so a 3 s interior silence survives a 0.6 s keep.
+        string caseDirectory = WorkPaths.NewCaseDirectory("audio-chain-interior");
+        string input = BuildToneSilenceTone(caseDirectory);
+        using var encoder = new BundledOpusPartEncoder(FfmpegFixture.Tools);
+        var request = new PartEncodingRequest(
+            Path.Combine(caseDirectory, "part.opus"),
+            [input],
+            Path.Combine(caseDirectory, "work"),
+            48000,
+            7,
+            "000100",
+            1)
+        {
+            ChainFilter = StoneText.App.Conversion.AudioChainFilter.Build(ChainOnPolicy(), 0.6),
+        };
+        EncodedPart chained = encoder.Encode(request, CancellationToken.None);
+
+        AssertDecodes(request.DestinationPath);
+        Assert.InRange(chained.DurationSeconds, 6.5, 7.5);
+    }
+
     private static StoneText.App.Conversion.OutputPolicy ChainOnPolicy() =>
         new(
             StoneText.App.Conversion.OutputPolicy.OpusContainer,
@@ -85,6 +111,21 @@ public sealed class AudioChainWholeChainTests
                 "-f", "lavfi", "-i", "sine=frequency=440:duration=4",
                 "-f", "lavfi", "-i", "sine=frequency=660:duration=4",
                 "-filter_complex", "aevalsrc=0:d=1[s0];[s0][0:a][1:a]concat=n=3:v=0:a=1,aresample=24000,aformat=sample_fmts=s16:sample_rates=24000:channel_layouts=mono",
+                "-c:a", "pcm_s16le",
+                speech,
+            ]);
+        return speech;
+    }
+
+    private static string BuildToneSilenceTone(string directory)
+    {
+        string speech = Path.Combine(directory, "interior.wav");
+        RunFfmpeg(
+            directory,
+            [
+                "-hide_banner", "-nostdin", "-v", "error", "-y",
+                "-f", "lavfi", "-i", "sine=frequency=440:duration=2",
+                "-filter_complex", "aevalsrc=0:d=3[s];aevalsrc=0:d=2[s2];[0:a][s]concat=n=2:v=0:a=1[m];[m][s2]concat=n=2:v=0:a=1,aresample=24000,aformat=sample_fmts=s16:sample_rates=24000:channel_layouts=mono",
                 "-c:a", "pcm_s16le",
                 speech,
             ]);
