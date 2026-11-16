@@ -25,6 +25,11 @@
           "text": "Saved. Restart StoneText to apply the new values."
         },
         {
+          "step": "preview-button",
+          "present": true,
+          "enabled": true
+        },
+        {
           "step": "window-closed"
         }
       ]
@@ -36,6 +41,11 @@
     {
       "step": "restart-note",
       "text": "Saved. Restart StoneText to apply the new values."
+    },
+    {
+      "step": "preview-button",
+      "present": true,
+      "enabled": true
     },
     {
       "step": "saved-config",
