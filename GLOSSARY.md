@@ -80,6 +80,10 @@ _Avoid_: disabled provider
 **Casting preference**:
 A character's male, female, or unrestricted voice preference for automatic casting; it is not a gender identity claim.
 
+**Gender tag**:
+The male, female, or unknown label online analysis attaches to a character as casting evidence; it is not a gender identity claim.
+_Avoid_: inferred gender, detected gender
+
 **Multilingual voice**:
 A voice the provider offers for more than one language; automatic casting never chooses it.
 
