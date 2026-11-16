@@ -103,6 +103,10 @@ A voice the provider offers for more than one language; automatic casting never 
 **Banned voice**:
 A voice the user excludes from automatic casting; it stays manually assignable.
 
+**Excluded provider**:
+A provider automatic casting skips; its voices stay manually assignable.
+_Avoid_: disabled provider
+
 **Voice note**:
 Free text the user keeps on a catalog voice.
 
