@@ -88,6 +88,8 @@ An app-only change runs `Invoke-Publish.ps1` alone: it overwrites the app in the
 
 Fetch has no whole-run budget: a cold cache is download-bound. Every fetch download still carries a finite deadline through `Get-BuildDownload`.
 
+Every other run finishes inside 20 minutes, and the aim is 5 to 10. A rerun with a longer deadline is a deliberate, stated choice.
+
 Assemble and Publish share one 1200-second wall-clock budget. Assemble computes the seconds left before calling Publish and passes them as Publish's child deadline; a run with less than a second left fails as `ASSEMBLE EXPIRED`. A direct Publish run defaults to 1200 seconds. Every robocopy pass has a 600-second deadline. The test entry gives the Debug build 900 seconds and the test run 1800. Expiry kills the whole process tree and reaps it; it is a named failure, never a pass or a partial result.
 
 ## Recovery

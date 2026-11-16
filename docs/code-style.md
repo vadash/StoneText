@@ -14,6 +14,10 @@ Everything else follows the surrounding code: read the neighbours before adding 
 
 `Directory.Build.props` sets `AnalysisLevel = latest`, `AnalysisMode = Minimum`, and `TreatWarningsAsErrors = true`. Minimum is a deliberate stop: `Recommended` adds 594 `CA1707` hits in this solution, every one the underscored test-name convention, and switching the rule off per file would hide the same signal from the product code. The warnings Recommended adds beyond Minimum are triaged in the props file, not silenced by rule.
 
+## Dependency injection
+
+Accept collaborators in constructors at real seams (`ApplicationFolder`, `IPreviewPlayer`, `ITtsProvider`); keep pure modules (`SafeStem`, `NamingPlan`, `OutputPolicy`) dependency-free. Never read ambient state (`AppContext.BaseDirectory`, `Dispatcher.CurrentDispatcher`) inside a module, and never add a DI container: compose once at the root (`AppBootstrap` / `App.OnStartup`) with an explicit dependency record.
+
 ## Size, not style
 
 750 lines is the target for both `.cs` and PowerShell files. The warning is a review prompt, never enforced, because a long file is a call to look for the seam, not a defect by itself.
