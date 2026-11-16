@@ -243,6 +243,7 @@ public sealed class CarryOverMatchingTests
             [],
             [id],
             new Dictionary<string, IReadOnlyDictionary<string, int>>(),
+            new Dictionary<string, string>(),
             new Dictionary<string, CastingPreference>());
 
     private static CarriedCharacter Previous(string id, string displayName, params string[] aliases) =>

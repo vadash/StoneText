@@ -364,6 +364,23 @@ public sealed partial class CastRolePickerTests
     }
 
     [Fact]
+    public void A_gender_tag_source_labels_the_preference_from_the_gender_tag()
+    {
+        var role = new CastRole(
+            CastRoleKind.Character,
+            "3",
+            "Tom",
+            2,
+            CastingPreference.Female,
+            PreferenceSource.GenderTag);
+        var row = new CastRoleRowViewModel(role, null, null, null, false, (_, _) => true, _ => { }, () => true);
+
+        Assert.Equal(CastingPreference.Female, row.Preference);
+        Assert.Equal(PreferenceSource.GenderTag, row.PreferenceSource);
+        Assert.Equal("from the gender tag", row.SourceText);
+    }
+
+    [Fact]
     public async Task A_fresh_import_resets_the_casting_screen()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("picker-import-reset");

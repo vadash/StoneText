@@ -334,6 +334,134 @@ public sealed class CharacterReviewTests
     }
 
     [Fact]
+    public void Gender_tags_supply_the_evidence_suggestion_and_its_source()
+    {
+        AnalysisResult analysis = AnalysisResult.FromJson("{\"characters\":[]}", "canned")
+            .WithCharacters(
+            [
+                TagRow("tag-male", ("tag-male", "male")),
+                TagRow("tag-female", ("tag-female", "female")),
+                TagRow("tag-unknown", ("tag-unknown", "unknown")),
+                TagRow("tag-missing"),
+            ]);
+        Dictionary<string, CharacterReview> rowsById = analysis.Characters.ToDictionary(row => row.CharacterId);
+
+        // A single original's tag behaves like the offline single-original case: male and female
+        // form the same two families as the pronoun rule, while unknown and a missing tag are
+        // absent evidence and never suggest a family.
+        CharacterReview male = rowsById["tag-male"];
+        Assert.Equal(EvidenceStatus.Consistent, male.Evidence);
+        Assert.Equal(CastingPreference.Male, male.Suggestion);
+        Assert.Equal(CastingPreference.Male, male.Preference);
+        Assert.Equal(PreferenceSource.GenderTag, male.PreferenceSource);
+
+        CharacterReview female = rowsById["tag-female"];
+        Assert.Equal(EvidenceStatus.Consistent, female.Evidence);
+        Assert.Equal(CastingPreference.Female, female.Suggestion);
+        Assert.Equal(CastingPreference.Female, female.Preference);
+        Assert.Equal(PreferenceSource.GenderTag, female.PreferenceSource);
+
+        CharacterReview unknown = rowsById["tag-unknown"];
+        Assert.Equal(EvidenceStatus.Absent, unknown.Evidence);
+        Assert.Equal(CastingPreference.Unrestricted, unknown.Suggestion);
+        Assert.Equal(PreferenceSource.None, unknown.PreferenceSource);
+
+        CharacterReview missing = rowsById["tag-missing"];
+        Assert.Equal(EvidenceStatus.Absent, missing.Evidence);
+        Assert.Equal(CastingPreference.Unrestricted, missing.Suggestion);
+        Assert.Equal(PreferenceSource.None, missing.PreferenceSource);
+    }
+
+    [Fact]
+    public void Merged_gender_tags_agree_or_conflict_and_merge_unions_every_original()
+    {
+        AnalysisResult direct = AnalysisResult.FromJson("{\"characters\":[]}", "canned")
+            .WithCharacters(
+            [
+                TagRow("agree", ("3", "male"), ("12", "male")),
+                TagRow("disagree", ("3", "male"), ("12", "female")),
+                TagRow("unknown-disagrees", ("3", "female"), ("12", "unknown")),
+                TagRow("all-unknown", ("3", "unknown"), ("12", "unknown")),
+            ]);
+        Dictionary<string, CharacterReview> rowsById = direct.Characters.ToDictionary(row => row.CharacterId);
+
+        // Agreement across every original carries the family; any disagreement, including an
+        // absent tag beside a family, conflicts to unrestricted.
+        CharacterReview agree = rowsById["agree"];
+        Assert.Equal(EvidenceStatus.Consistent, agree.Evidence);
+        Assert.Equal(CastingPreference.Male, agree.Suggestion);
+        Assert.Equal(PreferenceSource.GenderTag, agree.PreferenceSource);
+
+        CharacterReview disagree = rowsById["disagree"];
+        Assert.Equal(EvidenceStatus.Conflicting, disagree.Evidence);
+        Assert.Equal(CastingPreference.Unrestricted, disagree.Suggestion);
+        Assert.Equal(PreferenceSource.None, disagree.PreferenceSource);
+
+        CharacterReview unknownDisagrees = rowsById["unknown-disagrees"];
+        Assert.Equal(EvidenceStatus.Conflicting, unknownDisagrees.Evidence);
+        Assert.Equal(CastingPreference.Unrestricted, unknownDisagrees.Suggestion);
+
+        CharacterReview allUnknown = rowsById["all-unknown"];
+        Assert.Equal(EvidenceStatus.Absent, allUnknown.Evidence);
+        Assert.Equal(CastingPreference.Unrestricted, allUnknown.Suggestion);
+
+        // A manual merge unions each original's tag alongside its pronoun evidence.
+        string caseDirectory = WorkPaths.NewCaseDirectory("canned-tag-merge");
+        BookWorkflow workflow = AnalyzedRowsWorkflow(
+            caseDirectory,
+            TagRow("3", ("3", "male")),
+            TagRow("12", ("12", "male")),
+            TagRow("15", ("15", "female")));
+        workflow.MergeCharacters("3", "12");
+        CharacterReview merged = Row(workflow, "3");
+        Assert.Equal(["3", "12"], merged.OriginalIds);
+        Assert.Equal(
+            new Dictionary<string, string> { ["3"] = "male", ["12"] = "male" },
+            merged.GenderTagByOriginalId);
+        Assert.Equal(EvidenceStatus.Consistent, merged.Evidence);
+        Assert.Equal(CastingPreference.Male, merged.Suggestion);
+        Assert.Equal(PreferenceSource.GenderTag, merged.PreferenceSource);
+
+        workflow.MergeCharacters("15", "3");
+        CharacterReview conflicted = Row(workflow, "3");
+        Assert.Equal(["3", "12", "15"], conflicted.OriginalIds);
+        Assert.Equal(
+            new Dictionary<string, string> { ["3"] = "male", ["12"] = "male", ["15"] = "female" },
+            conflicted.GenderTagByOriginalId);
+        Assert.Equal(EvidenceStatus.Conflicting, conflicted.Evidence);
+        Assert.Equal(CastingPreference.Unrestricted, conflicted.Suggestion);
+        Assert.Equal(PreferenceSource.None, conflicted.PreferenceSource);
+    }
+
+    [Fact]
+    public void Both_pronoun_and_tag_evidence_conflict_and_an_override_wins()
+    {
+        CharacterReview conflicting = MixedEvidenceRow("both", "female", ("he", 2));
+        // Agreement between the kinds is still a conflict: the row reads only one evidence kind.
+        CharacterReview agreeing = MixedEvidenceRow("agreeing", "male", ("he", 2));
+        AnalysisResult analysis = AnalysisResult.FromJson("{\"characters\":[]}", "canned")
+            .WithCharacters([conflicting, agreeing]);
+        Dictionary<string, CharacterReview> rowsById = analysis.Characters.ToDictionary(row => row.CharacterId);
+
+        foreach (CharacterReview row in rowsById.Values)
+        {
+            Assert.Equal(EvidenceStatus.Conflicting, row.Evidence);
+            Assert.Equal(CastingPreference.Unrestricted, row.Suggestion);
+            Assert.Equal(PreferenceSource.None, row.PreferenceSource);
+        }
+
+        // An explicit override is still the user's choice and wins over the conflict.
+        CharacterReview overridden = conflicting with
+        {
+            Overrides = new Dictionary<string, CastingPreference> { ["both"] = CastingPreference.Male },
+        };
+        Assert.Equal(CastingPreference.Male, overridden.Preference);
+        Assert.Equal(PreferenceSource.User, overridden.PreferenceSource);
+        Assert.Equal(EvidenceStatus.Conflicting, overridden.Evidence);
+        Assert.Equal(CastingPreference.Unrestricted, overridden.Suggestion);
+    }
+
+    [Fact]
     public void Review_edits_never_rerun_analysis_or_reset_the_import()
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("canned-no-rerun");
@@ -417,5 +545,52 @@ public sealed class CharacterReviewTests
             {
                 [characterId] = pronouns.ToDictionary(entry => entry.Surface, entry => entry.Count),
             },
+            new Dictionary<string, string>(),
             new Dictionary<string, CastingPreference>());
+
+    private static CharacterReview TagRow(string characterId, params (string OriginalId, string Tag)[] tags) =>
+        new(
+            characterId,
+            characterId,
+            1,
+            [],
+            [],
+            [],
+            [characterId],
+            new Dictionary<string, IReadOnlyDictionary<string, int>>(),
+            tags.ToDictionary(entry => entry.OriginalId, entry => entry.Tag),
+            new Dictionary<string, CastingPreference>());
+
+    private static CharacterReview MixedEvidenceRow(
+        string characterId, string genderTag, params (string Surface, int Count)[] pronouns) =>
+        new(
+            characterId,
+            characterId,
+            1,
+            [],
+            [],
+            [],
+            [characterId],
+            new Dictionary<string, IReadOnlyDictionary<string, int>>
+            {
+                [characterId] = pronouns.ToDictionary(entry => entry.Surface, entry => entry.Count),
+            },
+            new Dictionary<string, string> { [characterId] = genderTag },
+            new Dictionary<string, CastingPreference>());
+
+    private static BookWorkflow AnalyzedRowsWorkflow(string caseDirectory, params CharacterReview[] rows)
+    {
+        string dataRoot = Path.Combine(caseDirectory, "data");
+        Directory.CreateDirectory(dataRoot);
+        const string emptyResult = "{\"characters\":[]}";
+        return BookWorkflowFixture.Analyzed(
+            CannedEpub(caseDirectory),
+            (job, cancellation, progress, _) =>
+            {
+                File.WriteAllText(job.ResultFile, emptyResult);
+                return AnalysisResult.FromJson(emptyResult, job.ResultFile).WithCharacters(rows);
+            },
+            dataRoot,
+            () => "66666666-6666-6666-6666-666666666666");
+    }
 }

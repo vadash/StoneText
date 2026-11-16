@@ -193,6 +193,7 @@ public sealed class ChunkPlannerTests
             [new SourceSpan(0, "h", 3, 5)],
             ["2", "5"],
             new Dictionary<string, IReadOnlyDictionary<string, int>>(),
+            new Dictionary<string, string>(),
             new Dictionary<string, CastingPreference>());
         AnalysisResult analysis = AnalysisResult.FromJson("""{"characters":[]}""", "inline").WithCharacters([merged]);
 

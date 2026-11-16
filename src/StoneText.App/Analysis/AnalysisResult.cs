@@ -38,11 +38,12 @@ public enum CastingPreference
 }
 
 /// <summary>Where a character's effective casting preference came from: the pronoun evidence,
-/// an explicit user choice, or nowhere when neither exists.</summary>
+/// the gender tag, an explicit user choice, or nowhere when none exists.</summary>
 public enum PreferenceSource
 {
     None,
     Pronouns,
+    GenderTag,
     User,
 }
 
@@ -58,9 +59,9 @@ public enum EvidenceStatus
 /// <summary>
 /// One reviewed character: stable identity, dialogue-passage count, aliases, samples, spans,
 /// and every original identity retained across manual merges (an unmerged row lists only its own).
-/// PronounsByOriginalId keeps each original's raw referential pronoun counts and Overrides the
-/// explicit per-original casting preferences; the evidence status, suggestion, and effective
-/// preference derive from them on read.
+/// PronounsByOriginalId keeps each original's raw referential pronoun counts,
+/// GenderTagByOriginalId its online gender tag, and Overrides the explicit per-original casting
+/// preferences; the evidence status, suggestion, and effective preference derive from them on read.
 /// </summary>
 public sealed record CharacterReview(
     string CharacterId,
@@ -71,6 +72,7 @@ public sealed record CharacterReview(
     IReadOnlyList<SourceSpan> Spans,
     IReadOnlyList<string> OriginalIds,
     IReadOnlyDictionary<string, IReadOnlyDictionary<string, int>> PronounsByOriginalId,
+    IReadOnlyDictionary<string, string> GenderTagByOriginalId,
     IReadOnlyDictionary<string, CastingPreference> Overrides)
 {
     private static readonly HashSet<string> MalePronouns = new(StringComparer.OrdinalIgnoreCase) { "he", "him", "his" };
@@ -82,7 +84,8 @@ public sealed record CharacterReview(
     // case-insensitively while the raw surfaces stay recorded exactly as they arrived.
     // Only these two families count: a surface outside them is ignored, so it never sets a
     // family and never vetoes one. Counts decide presence only, never confidence.
-    private static (EvidenceStatus Status, CastingPreference Family) Classify(IReadOnlyDictionary<string, int> counts)
+    private static (EvidenceStatus Status, CastingPreference Family) ClassifyPronouns(
+        IReadOnlyDictionary<string, int> counts)
     {
         int male = 0;
         int female = 0;
@@ -104,45 +107,82 @@ public sealed record CharacterReview(
         return (EvidenceStatus.Absent, CastingPreference.Unrestricted);
     }
 
+    // The online gender tag carries the same two families as the pronoun rule. "unknown", a
+    // missing tag, and any other surface are absent evidence, so they never set a family and
+    // never veto one.
+    private static (EvidenceStatus Status, CastingPreference Family) ClassifyGenderTag(string? tag)
+    {
+        string? normalized = tag?.Trim();
+        if (string.Equals(normalized, "male", StringComparison.OrdinalIgnoreCase))
+            return (EvidenceStatus.Consistent, CastingPreference.Male);
+        if (string.Equals(normalized, "female", StringComparison.OrdinalIgnoreCase))
+            return (EvidenceStatus.Consistent, CastingPreference.Female);
+        return (EvidenceStatus.Absent, CastingPreference.Unrestricted);
+    }
+
+    /// <summary>
+    /// The merged evidence class: the one class when every original agrees, otherwise
+    /// conflicting. Differing classes include absent evidence beside a family.
+    /// </summary>
+    private static (EvidenceStatus Status, CastingPreference Family) Merge(
+        IEnumerable<(EvidenceStatus Status, CastingPreference Family)> classified)
+    {
+        (EvidenceStatus Status, CastingPreference Family)? agreed = null;
+        foreach ((EvidenceStatus Status, CastingPreference Family) current in classified)
+        {
+            if (agreed is null)
+                agreed = current;
+            else if (agreed.Value != current)
+                return (EvidenceStatus.Conflicting, CastingPreference.Unrestricted);
+        }
+        return agreed ?? (EvidenceStatus.Absent, CastingPreference.Unrestricted);
+    }
+
+    private bool HasPronounEvidence =>
+        PronounsByOriginalId.Values.Any(counts => ClassifyPronouns(counts).Status != EvidenceStatus.Absent);
+
+    private bool HasGenderTagEvidence =>
+        GenderTagByOriginalId.Values.Any(tag => ClassifyGenderTag(tag).Status != EvidenceStatus.Absent);
+
+    private (EvidenceStatus Status, CastingPreference Family) PronounEvidence =>
+        Merge(PronounsByOriginalId.Values.Select(ClassifyPronouns));
+
+    private (EvidenceStatus Status, CastingPreference Family) GenderTagEvidence =>
+        Merge(GenderTagByOriginalId.Values.Select(ClassifyGenderTag));
+
     /// <summary>
     /// The merged evidence: the one evidence class when every original's evidence agrees,
-    /// otherwise conflicting. Merged originals disagree whenever any class differs, so a
-    /// male-suggested and an evidence-absent original are already conflicting.
+    /// otherwise conflicting. The pronoun evidence and the gender tag are separate kinds, so a
+    /// row carrying both is conflicting even when they name the same family. Merged originals
+    /// disagree whenever any class differs, so a male-suggested and an evidence-absent original
+    /// are already conflicting.
     /// </summary>
     public EvidenceStatus Evidence
     {
         get
         {
-            (EvidenceStatus Status, CastingPreference Family)? agreed = null;
-            foreach (IReadOnlyDictionary<string, int> counts in PronounsByOriginalId.Values)
-            {
-                (EvidenceStatus, CastingPreference) current = Classify(counts);
-                if (agreed is null)
-                    agreed = current;
-                else if (agreed.Value != current)
-                    return EvidenceStatus.Conflicting;
-            }
-            return agreed?.Status ?? EvidenceStatus.Absent;
+            if (HasPronounEvidence && HasGenderTagEvidence)
+                return EvidenceStatus.Conflicting;
+            if (HasPronounEvidence)
+                return PronounEvidence.Status;
+            return HasGenderTagEvidence ? GenderTagEvidence.Status : EvidenceStatus.Absent;
         }
     }
 
-    /// <summary>The evidence suggestion: a family only when every original's evidence agrees on it.</summary>
+    /// <summary>
+    /// The evidence suggestion: a family only when every original's evidence of the one present
+    /// kind agrees on it. Both kinds present, neither present, or any disagreement suggest
+    /// unrestricted.
+    /// </summary>
     public CastingPreference Suggestion
     {
         get
         {
-            CastingPreference? family = null;
-            foreach (IReadOnlyDictionary<string, int> counts in PronounsByOriginalId.Values)
-            {
-                (EvidenceStatus status, CastingPreference current) = Classify(counts);
-                if (status != EvidenceStatus.Consistent)
-                    return CastingPreference.Unrestricted;
-                if (family is null)
-                    family = current;
-                else if (family != current)
-                    return CastingPreference.Unrestricted;
-            }
-            return family ?? CastingPreference.Unrestricted;
+            if (HasPronounEvidence == HasGenderTagEvidence)
+                return CastingPreference.Unrestricted;
+            (EvidenceStatus status, CastingPreference family) =
+                HasPronounEvidence ? PronounEvidence : GenderTagEvidence;
+            return status == EvidenceStatus.Consistent ? family : CastingPreference.Unrestricted;
         }
     }
 
@@ -169,7 +209,7 @@ public sealed record CharacterReview(
 
     /// <summary>
     /// Where the effective preference came from: an explicit override is the user's choice, a
-    /// suggested family is the pronoun evidence's, and neither leaves no source.
+    /// suggested family is the one present evidence kind's, and neither leaves no source.
     /// </summary>
     public PreferenceSource PreferenceSource
     {
@@ -177,9 +217,9 @@ public sealed record CharacterReview(
         {
             if (Overrides.Count > 0)
                 return PreferenceSource.User;
-            return Suggestion == CastingPreference.Unrestricted
-                ? PreferenceSource.None
-                : PreferenceSource.Pronouns;
+            if (Suggestion == CastingPreference.Unrestricted)
+                return PreferenceSource.None;
+            return HasPronounEvidence ? PreferenceSource.Pronouns : PreferenceSource.GenderTag;
         }
     }
 }
@@ -277,6 +317,7 @@ public sealed class AnalysisResult
                 {
                     [characterId] = character.Pronouns ?? new Dictionary<string, int>(),
                 },
+                new Dictionary<string, string>(),
                 new Dictionary<string, CastingPreference>()));
         }
         IReadOnlyList<SourceSpan> unknownSpans = (raw.UnknownSpans ?? [])

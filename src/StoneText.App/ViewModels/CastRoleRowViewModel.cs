@@ -154,7 +154,8 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         }
     }
 
-    /// <summary>Where the shown preference came from: the pronoun evidence, the user's choice, or nowhere.</summary>
+    /// <summary>Where the shown preference came from: the pronoun evidence, the gender tag,
+    /// the user's choice, or nowhere.</summary>
     public PreferenceSource PreferenceSource
     {
         get => _preferenceSource;
@@ -170,10 +171,12 @@ internal sealed class CastRoleRowViewModel : System.ComponentModel.INotifyProper
         }
     }
 
-    /// <summary>The source label beside the editor: "from pronouns", "yours", or empty when neither applies.</summary>
+    /// <summary>The source label beside the editor: "from pronouns", "from the gender tag",
+    /// "yours", or empty when none applies.</summary>
     public string SourceText => PreferenceSource switch
     {
         PreferenceSource.Pronouns => "from pronouns",
+        PreferenceSource.GenderTag => "from the gender tag",
         PreferenceSource.User => "yours",
         _ => "",
     };

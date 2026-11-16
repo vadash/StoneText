@@ -339,8 +339,8 @@ public sealed partial class BookWorkflow
     /// surviving identity is the smallest original identity; the merged row unites the aliases,
     /// sums the members' dialogue-passage counts (already-mapped passages are never recounted),
     /// keeps every source span, and records every original identity in OriginalIds so the later
-    /// snapshot knows what was combined. Each original's raw pronoun evidence and explicit
-    /// override stay recorded, so disagreeing suggestions and override collisions remain
+    /// snapshot knows what was combined. Each original's raw pronoun evidence, gender tag, and
+    /// explicit override stay recorded, so disagreeing suggestions and override collisions remain
     /// visible and one deliberate choice can still replace them. Member unions follow
     /// stable-identity order, so call order is irrelevant. When the surviving row holds neither
     /// an assignment nor an applied carried row, the merged-away member with the most dialogue
@@ -377,6 +377,7 @@ public sealed partial class BookWorkflow
         var spans = new List<SourceSpan>();
         // Original ids partition across members, so these per-id unions never collide.
         var pronouns = new Dictionary<string, IReadOnlyDictionary<string, int>>();
+        var genderTags = new Dictionary<string, string>();
         var overrides = new Dictionary<string, CastingPreference>();
         foreach (CharacterReview member in members)
         {
@@ -387,6 +388,8 @@ public sealed partial class BookWorkflow
             {
                 if (member.PronounsByOriginalId.TryGetValue(originalId, out IReadOnlyDictionary<string, int>? counts))
                     pronouns[originalId] = counts;
+                if (member.GenderTagByOriginalId.TryGetValue(originalId, out string? genderTag))
+                    genderTags[originalId] = genderTag;
                 if (member.Overrides.TryGetValue(originalId, out CastingPreference preference))
                     overrides[originalId] = preference;
             }
@@ -400,6 +403,7 @@ public sealed partial class BookWorkflow
             spans,
             DistinctInOrder(originalIds),
             pronouns,
+            genderTags,
             overrides);
         AnalysisResult updated = analysis.WithCharacters(
             analysis.Characters.Where(row => !ids.Contains(row.CharacterId)).Append(merged));
