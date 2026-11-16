@@ -38,7 +38,7 @@ public static partial class ConfigStore
     };
 
     private const string SchemaEightShape =
-        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 10 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 2 }, "omnivoice": { "gpu_requests": 2 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": 5000 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "qa_enabled": true, "streaming_enabled": false } }""";
+        """{ "schema_version": 8, "data_root": "", "edge": { "concurrency": 8 }, "phonon": { "device": "cpu", "cpu_threads": -1, "gpu_requests": 1 }, "omnivoice": { "gpu_requests": 1 }, "export": { "concurrency": 4, "bitrate_bps": 48000, "compression_level": 7, "sentence_gap_ms": 200, "paragraph_gap_ms": 600, "chapter_gap_ms": 5000 }, "log": { "level": "error" }, "voices": [], "remembered_voices": [], "llm": { "concurrency": 4, "qa_enabled": true, "streaming_enabled": false } }""";
 
     public static AppConfig Load(string appDirectory)
     {

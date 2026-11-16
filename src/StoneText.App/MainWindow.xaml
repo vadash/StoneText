@@ -928,17 +928,37 @@
                             <TextBlock Text="How much work each service may run at once, and how much silence separates lines."
                                        Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
 
-                            <StackPanel Margin="0,12,0,0">
-                                <TextBlock Text="Edge sockets (requests)" Style="{StaticResource FieldLabel}" />
-                                <TextBox Width="120" HorizontalAlignment="Left"
-                                         Text="{Binding Settings.EdgeSockets, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
-                                         AutomationProperties.AutomationId="SettingsEdgeSockets" />
-                                <TextBlock Text="Cloud requests Edge may run at once." Style="{StaticResource MetaText}"
-                                           Margin="0,4,0,0" TextWrapping="Wrap" />
-                            </StackPanel>
+                            <TextBlock Text="Remote work" Style="{StaticResource StepLabel}" Margin="0,12,0,6" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                    <TextBlock Text="Edge sockets (requests)" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Width="120" HorizontalAlignment="Left"
+                                             Text="{Binding Settings.EdgeSockets, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
+                                             AutomationProperties.AutomationId="SettingsEdgeSockets" />
+                                    <TextBlock Text="Cloud requests Edge may run at once." Style="{StaticResource MetaText}"
+                                               Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                    <TextBlock Text="LLM concurrency (requests)" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Width="120" HorizontalAlignment="Left"
+                                             Text="{Binding Settings.LlmConcurrency, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
+                                             AutomationProperties.AutomationId="SettingsLlmConcurrency" />
+                                    <TextBlock Text="Provider requests sent at once while analyzing."
+                                               Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
 
-                            <StackPanel Margin="0,12,0,0">
+                            <Border Height="1" Margin="0,12,0,0"
+                                    Background="{DynamicResource ThemeDividerBrush}" />
+
+                            <TextBlock Text="Local voices" Style="{StaticResource StepLabel}" Margin="0,12,0,6" />
+                            <StackPanel>
                                 <TextBlock Text="CPU thread budget (threads)" Style="{StaticResource FieldLabel}" />
                                 <StackPanel Orientation="Horizontal">
                                     <CheckBox Content="Auto" VerticalAlignment="Center" Margin="0,0,10,0"
@@ -956,76 +976,81 @@
                                 <TextBlock Text="Threads the local voice model may use; Auto reads this machine's core count."
                                            Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
                             </StackPanel>
+                            <Grid Margin="0,12,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                    <TextBlock Text="Phonon GPU (requests)" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Width="120" HorizontalAlignment="Left"
+                                             Text="{Binding Settings.PhononGpuRequests, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
+                                             AutomationProperties.AutomationId="SettingsPhononGpu" />
+                                    <TextBlock Text="GPU requests the Phonon service may run at once."
+                                               Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Column="1" Margin="12,0,0,0">
+                                    <TextBlock Text="OmniVoice GPU (requests)" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Width="120" HorizontalAlignment="Left"
+                                             Text="{Binding Settings.OmniVoiceGpuRequests, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
+                                             AutomationProperties.AutomationId="SettingsOmniVoiceGpu" />
+                                    <TextBlock Text="GPU requests the OmniVoice service may run at once."
+                                               Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
 
-                            <StackPanel Margin="0,12,0,0">
-                                <TextBlock Text="Phonon GPU (requests)" Style="{StaticResource FieldLabel}" />
-                                <TextBox Width="120" HorizontalAlignment="Left"
-                                         Text="{Binding Settings.PhononGpuRequests, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
-                                         AutomationProperties.AutomationId="SettingsPhononGpu" />
-                                <TextBlock Text="GPU requests the Phonon service may run at once."
-                                           Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                            </StackPanel>
+                            <Border Height="1" Margin="0,12,0,0"
+                                    Background="{DynamicResource ThemeDividerBrush}" />
 
-                            <StackPanel Margin="0,12,0,0">
-                                <TextBlock Text="OmniVoice GPU (requests)" Style="{StaticResource FieldLabel}" />
-                                <TextBox Width="120" HorizontalAlignment="Left"
-                                         Text="{Binding Settings.OmniVoiceGpuRequests, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
-                                         AutomationProperties.AutomationId="SettingsOmniVoiceGpu" />
-                                <TextBlock Text="GPU requests the OmniVoice service may run at once."
-                                           Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                            </StackPanel>
-
-                            <StackPanel Margin="0,12,0,0">
-                                <TextBlock Text="Export concurrency (requests)" Style="{StaticResource FieldLabel}" />
-                                <TextBox Width="120" HorizontalAlignment="Left"
-                                         Text="{Binding Settings.ExportConcurrency, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
-                                         AutomationProperties.AutomationId="SettingsExportConcurrency" />
-                                <TextBlock Text="Chapter parts encoded at once." Style="{StaticResource MetaText}"
-                                           Margin="0,4,0,0" TextWrapping="Wrap" />
-                            </StackPanel>
-
-                            <StackPanel Margin="0,12,0,0">
-                                <TextBlock Text="LLM concurrency (requests)" Style="{StaticResource FieldLabel}" />
-                                <TextBox Width="120" HorizontalAlignment="Left"
-                                         Text="{Binding Settings.LlmConcurrency, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
-                                         AutomationProperties.AutomationId="SettingsLlmConcurrency" />
-                                <TextBlock Text="Provider requests sent at once while analyzing."
-                                           Style="{StaticResource MetaText}" Margin="0,4,0,0" TextWrapping="Wrap" />
-                            </StackPanel>
-
-                            <StackPanel Margin="0,12,0,0">
-                                <TextBlock Text="Sentence gap (ms)" Style="{StaticResource FieldLabel}" />
-                                <TextBox Width="120" HorizontalAlignment="Left"
-                                         Text="{Binding Settings.SentenceGapMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
-                                         AutomationProperties.AutomationId="SettingsSentenceGap" />
-                                <TextBlock Text="Silence at each sentence end inside a part." Style="{StaticResource MetaText}"
-                                           Margin="0,4,0,0" TextWrapping="Wrap" />
-                            </StackPanel>
-
-                            <StackPanel Margin="0,12,0,0">
-                                <TextBlock Text="Paragraph gap (ms)" Style="{StaticResource FieldLabel}" />
-                                <TextBox Width="120" HorizontalAlignment="Left"
-                                         Text="{Binding Settings.ParagraphGapMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
-                                         AutomationProperties.AutomationId="SettingsParagraphGap" />
-                                <TextBlock Text="Silence at each paragraph break." Style="{StaticResource MetaText}"
-                                           Margin="0,4,0,0" TextWrapping="Wrap" />
-                            </StackPanel>
-
-                            <StackPanel Margin="0,12,0,0">
-                                <TextBlock Text="Chapter gap (ms)" Style="{StaticResource FieldLabel}" />
-                                <TextBox Width="120" HorizontalAlignment="Left"
-                                         Text="{Binding Settings.ChapterGapMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                         LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
-                                         AutomationProperties.AutomationId="SettingsChapterGap" />
-                                <TextBlock Text="Silence after a chapter's last line." Style="{StaticResource MetaText}"
-                                           Margin="0,4,0,0" TextWrapping="Wrap" />
-                            </StackPanel>
+                            <TextBlock Text="Export timing" Style="{StaticResource StepLabel}" Margin="0,12,0,6" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,12,8">
+                                    <TextBlock Text="Export concurrency (requests)" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Width="120" HorizontalAlignment="Left"
+                                             Text="{Binding Settings.ExportConcurrency, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
+                                             AutomationProperties.AutomationId="SettingsExportConcurrency" />
+                                    <TextBlock Text="Chapter parts encoded at once." Style="{StaticResource MetaText}"
+                                               Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="0" Grid.Column="1" Margin="12,0,0,8">
+                                    <TextBlock Text="Sentence gap (ms)" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Width="120" HorizontalAlignment="Left"
+                                             Text="{Binding Settings.SentenceGapMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
+                                             AutomationProperties.AutomationId="SettingsSentenceGap" />
+                                    <TextBlock Text="Silence at each sentence end inside a part." Style="{StaticResource MetaText}"
+                                               Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,12,0">
+                                    <TextBlock Text="Paragraph gap (ms)" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Width="120" HorizontalAlignment="Left"
+                                             Text="{Binding Settings.ParagraphGapMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
+                                             AutomationProperties.AutomationId="SettingsParagraphGap" />
+                                    <TextBlock Text="Silence at each paragraph break." Style="{StaticResource MetaText}"
+                                               Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="1" Margin="12,0,0,0">
+                                    <TextBlock Text="Chapter gap (ms)" Style="{StaticResource FieldLabel}" />
+                                    <TextBox Width="120" HorizontalAlignment="Left"
+                                             Text="{Binding Settings.ChapterGapMs, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                             LostFocus="OnSettingsFieldCommit" KeyDown="OnSettingsFieldKeyDown"
+                                             AutomationProperties.AutomationId="SettingsChapterGap" />
+                                    <TextBlock Text="Silence after a chapter's last line." Style="{StaticResource MetaText}"
+                                               Margin="0,4,0,0" TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Grid>
                         </StackPanel>
 
                         <Border Height="1" Margin="0,20,0,0"
@@ -1038,36 +1063,59 @@
                             <TextBlock Text="EQ &#8594; De-Ess &#8594; Compress &#8594; Silence &#8594; Normalize &#8594; Fade-In"
                                        Style="{StaticResource MetaText}" Margin="0,4,0,0"
                                        AutomationProperties.AutomationId="SettingsChainOrder" />
-                            <CheckBox Content="EQ Broadcast" Margin="0,8,0,0"
-                                      IsChecked="{Binding Settings.EqualizerEnabled, Mode=TwoWay}"
-                                      AutomationProperties.AutomationId="SettingsEqualizer" />
-                            <TextBlock Text="Cuts rumble below 80 Hz and hiss above 11 kHz."
-                                       Style="{StaticResource MetaText}" Margin="0,2,0,0" />
-                            <CheckBox Content="De-Ess" Margin="0,4,0,0"
-                                      IsChecked="{Binding Settings.DeEsserEnabled, Mode=TwoWay}"
-                                      AutomationProperties.AutomationId="SettingsDeEsser" />
-                            <TextBlock Text="Softens the sharp edge of S sounds."
-                                       Style="{StaticResource MetaText}" Margin="0,2,0,0" />
-                            <CheckBox Content="Compressor" Margin="0,4,0,0"
-                                      IsChecked="{Binding Settings.CompressorEnabled, Mode=TwoWay}"
-                                      AutomationProperties.AutomationId="SettingsCompressor" />
-                            <TextBlock Text="Evens out the distance between loud and quiet lines."
-                                       Style="{StaticResource MetaText}" Margin="0,2,0,0" />
-                            <CheckBox Content="Remove Silence" Margin="0,4,0,0"
-                                      IsChecked="{Binding Settings.SilenceRemovalEnabled, Mode=TwoWay}"
-                                      AutomationProperties.AutomationId="SettingsSilenceRemoval" />
-                            <TextBlock Text="Cuts the silent lead-in each part starts with."
-                                       Style="{StaticResource MetaText}" Margin="0,2,0,0" />
-                            <CheckBox Content="Normalize Audio" Margin="0,4,0,0"
-                                      IsChecked="{Binding Settings.NormalizeEnabled, Mode=TwoWay}"
-                                      AutomationProperties.AutomationId="SettingsNormalize" />
-                            <TextBlock Text="Sets every part to the same loudness target."
-                                       Style="{StaticResource MetaText}" Margin="0,2,0,0" />
-                            <CheckBox Content="Fade-In" Margin="0,4,0,0"
-                                      IsChecked="{Binding Settings.FadeInEnabled, Mode=TwoWay}"
-                                      AutomationProperties.AutomationId="SettingsFadeIn" />
-                            <TextBlock Text="Ramps the first 0.1 s of each part up from silence."
-                                       Style="{StaticResource MetaText}" Margin="0,2,0,0" />
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+                                <StackPanel Grid.Row="0" Grid.Column="0" Margin="0,0,12,8">
+                                    <CheckBox Content="EQ Broadcast"
+                                              IsChecked="{Binding Settings.EqualizerEnabled, Mode=TwoWay}"
+                                              AutomationProperties.AutomationId="SettingsEqualizer" />
+                                    <TextBlock Text="Cuts rumble below 80 Hz and hiss above 11 kHz."
+                                               Style="{StaticResource MetaText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="0" Grid.Column="1" Margin="12,0,0,8">
+                                    <CheckBox Content="De-Ess"
+                                              IsChecked="{Binding Settings.DeEsserEnabled, Mode=TwoWay}"
+                                              AutomationProperties.AutomationId="SettingsDeEsser" />
+                                    <TextBlock Text="Softens the sharp edge of S sounds."
+                                               Style="{StaticResource MetaText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="0" Margin="0,0,12,8">
+                                    <CheckBox Content="Compressor"
+                                              IsChecked="{Binding Settings.CompressorEnabled, Mode=TwoWay}"
+                                              AutomationProperties.AutomationId="SettingsCompressor" />
+                                    <TextBlock Text="Evens out the distance between loud and quiet lines."
+                                               Style="{StaticResource MetaText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="1" Grid.Column="1" Margin="12,0,0,8">
+                                    <CheckBox Content="Remove Silence"
+                                              IsChecked="{Binding Settings.SilenceRemovalEnabled, Mode=TwoWay}"
+                                              AutomationProperties.AutomationId="SettingsSilenceRemoval" />
+                                    <TextBlock Text="Cuts the silent lead-in each part starts with."
+                                               Style="{StaticResource MetaText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="2" Grid.Column="0" Margin="0,0,12,0">
+                                    <CheckBox Content="Normalize Audio"
+                                              IsChecked="{Binding Settings.NormalizeEnabled, Mode=TwoWay}"
+                                              AutomationProperties.AutomationId="SettingsNormalize" />
+                                    <TextBlock Text="Sets every part to the same loudness target."
+                                               Style="{StaticResource MetaText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                                <StackPanel Grid.Row="2" Grid.Column="1" Margin="12,0,0,0">
+                                    <CheckBox Content="Fade-In"
+                                              IsChecked="{Binding Settings.FadeInEnabled, Mode=TwoWay}"
+                                              AutomationProperties.AutomationId="SettingsFadeIn" />
+                                    <TextBlock Text="Ramps the first 0.1 s of each part up from silence."
+                                               Style="{StaticResource MetaText}" Margin="0,2,0,0" />
+                                </StackPanel>
+                            </Grid>
                             <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                 <Button Content="Preview Audio Processing" Style="{StaticResource SecondaryButton}"
                                         Command="{Binding Settings.PreviewAudioProcessingCommand}"

@@ -185,7 +185,7 @@ public sealed partial class ConfigStoreTests
 
         Assert.Equal(
             new AppConfig(
-                Path.Combine(directory, "data"), 10, -1, 2, PhononDevice.Cpu, 2, 4, 48000, 7, 200, 600,
+                Path.Combine(directory, "data"), 8, -1, 1, PhononDevice.Cpu, 1, 4, 48000, 7, 200, 600,
                 LogLevelSetting.Error, Array.Empty<VoicePreference>(), Array.Empty<RememberedVoice>(),
                 ChapterGapMs: 5000),
             config);
