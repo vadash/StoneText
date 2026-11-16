@@ -65,7 +65,7 @@ public sealed partial class BookWorkflow
     /// with a reason when no eligible voice exists. The user's new choice and every unaffected
     /// assignment never move.
     /// </summary>
-    public void AssignVoice(CastRole role, VoiceReference voice)
+    public void AssignVoice(CastRole role, VoiceReference voice, IReadOnlySet<string>? excludedProviders = null)
     {
         _state.RequireUnlocked("Assigning a voice");
         _state.Update(facts =>
@@ -89,7 +89,7 @@ public sealed partial class BookWorkflow
             }
             facts.Assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
             facts.CastingNotes.Remove(role.RoleKey);
-            RepairAutomaticHoldersOf(facts, voice);
+            RepairAutomaticHoldersOf(facts, voice, excludedProviders);
             ReconcileCarriedRow(facts, role.RoleKey, voice);
         });
     }
@@ -169,10 +169,13 @@ public sealed partial class BookWorkflow
     /// deterministic processing order, by the round-aware ranking against the current
     /// assignments with the taken voice reserved. A multilingual or banned voice is never a
     /// relocation target, so the repair cannot move a holder onto a voice automatic casting
-    /// excludes. A holder with no eligible voice becomes visibly unassigned with its reason and
-    /// remedies. Unaffected roles are never touched.
+    /// excludes, and neither is a voice from an excluded provider: the same volatile set the
+    /// next press reads governs the repair, so a post-exclusion steal never replans a holder
+    /// back onto an excluded provider. A holder with no eligible voice becomes visibly unassigned
+    /// with its reason and remedies. Unaffected roles are never touched.
     /// </summary>
-    private void RepairAutomaticHoldersOf(BookFacts facts, VoiceReference takenVoice)
+    private void RepairAutomaticHoldersOf(
+        BookFacts facts, VoiceReference takenVoice, IReadOnlySet<string>? excludedProviders = null)
     {
         if (facts.Analysis is not { } analysis)
             return;
@@ -191,7 +194,7 @@ public sealed partial class BookWorkflow
         // round, not a new one, and the accent selection of the last pass governs the pools.
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
             analysis, affected, snapshot, facts.Catalog, facts.AccentSelection, facts.CastRound,
-            _excludedVoices(), StaticVoicesCore(facts, analysis), CarriedHintsCore(facts));
+            _excludedVoices(), StaticVoicesCore(facts, analysis), CarriedHintsCore(facts), excludedProviders);
         Apply(facts, plan);
     }
 

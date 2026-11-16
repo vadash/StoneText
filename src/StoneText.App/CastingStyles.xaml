@@ -511,6 +511,13 @@
                     <StackPanel>
                         <Label Content="{Binding Title}" FontSize="12" FontWeight="SemiBold" Padding="0"
                                AutomationProperties.AutomationId="{Binding Provider, StringFormat='CastingPickProvider:{0}'}" />
+                        <!-- The press membership: unchecking skips this provider's voices on the
+                             next Randomize press and in its count. Listed rows never change for it. -->
+                        <CheckBox Content="Include in Randomize"
+                                  IsChecked="{Binding IsIncluded, Mode=TwoWay}"
+                                  IsEnabled="{Binding IsEnabled}"
+                                  Margin="0,4,0,0" FontSize="12"
+                                  AutomationProperties.AutomationId="{Binding Provider, StringFormat='CastingProviderInclude:{0}'}" />
                         <TextBlock Text="{Binding UnavailableReason}" TextWrapping="Wrap" Margin="0,2,0,0"
                                    FontSize="11" Foreground="{DynamicResource ThemeSecondaryTextBrush}"
                                    Visibility="{Binding IsUnavailable, Converter={StaticResource BoolToVisibility}}"

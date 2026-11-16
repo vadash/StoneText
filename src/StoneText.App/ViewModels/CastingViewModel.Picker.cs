@@ -231,9 +231,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// A fresh import owns a new conversion whose preview area starts empty and whose cast and
-    /// catalog the workflow already reset; the screen follows: the default accent selection,
-    /// no picker rows, and the narrator active again. The name filter is the user's own
-    /// narrowing and stays until they clear it, so an import never rewrites it.
+    /// catalog the workflow already reset; the screen follows: the default accent selection, no
+    /// excluded provider, no picker rows, and the narrator active again. The name filter is the
+    /// user's own narrowing and stays until they clear it, so an import never rewrites it.
     /// </summary>
     public void ResetForNewImport()
     {
@@ -243,6 +243,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             _isUsAccentEnabled = true;
             _isUkAccentEnabled = true;
             _isOtherAccentsEnabled = false;
+            _excludedProviders.Clear();
             _selectedRow = null;
             RandomizeBlockedText = "";
             CatalogProblemText = "";
@@ -287,12 +288,14 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
-    /// Presses Randomize: the workflow plans the next round and applies it, and the sync mirrors
-    /// the new cast, the next offer, and the blocked roles.
+    /// Presses Randomize: the workflow plans the next round over every provider the header
+    /// checkboxes still include and applies it, and the sync mirrors the new cast, the next
+    /// offer, and the blocked roles. Existing assignments stand: the plan only fills what holds
+    /// no manual voice.
     /// </summary>
     private void RunRandomize()
     {
-        AutoCastResult applied = _workflow.Randomize(AccentSelection);
+        AutoCastResult applied = _workflow.Randomize(AccentSelection, ExcludedProviders);
         _activity?.Note(
             Activity.ActivityKind.Note,
             Activity.ActivityScope.Casting,
@@ -377,7 +380,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         }
 
         long startedAt = Stopwatch.GetTimestamp();
-        RandomizeOffer? offer = _workflow.PreviewRandomize(AccentSelection);
+        RandomizeOffer? offer = _workflow.PreviewRandomize(AccentSelection, ExcludedProviders);
         SetPreviewDuration(Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
         _randomizeOffer = offer;
         RandomizeCountText = offer is null

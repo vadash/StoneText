@@ -149,4 +149,28 @@ public sealed partial class AutomaticCastingTests
             workflow.ReadSnapshot().Cast.StateOf(baker)?.Assignment);
         Assert.DoesNotContain(result.Blocked, block => block.Role.RoleKey == baker.RoleKey);
     }
+
+    [Fact]
+    public void A_manual_steal_replans_the_stranded_holder_without_the_excluded_provider()
+    {
+        string caseDirectory = WorkPaths.NewCaseDirectory("excluded-omni-repair");
+        BookWorkflow workflow = ExcludedProviderWorkflow(caseDirectory, new HashSet<VoiceReference>());
+        var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ExcludedOmniId };
+
+        workflow.Randomize(AllAccents);
+        CastRole thief = Role(workflow, "1");
+        CastRole holder = Role(workflow, "2");
+        VoiceReference taken = workflow.ReadSnapshot().Cast.StateOf(holder)!.Assignment!.Voice;
+
+        workflow.AssignVoice(thief, taken, excluded);
+
+        Assert.Equal(
+            new CastAssignment(taken, VoiceProvenance.Manual),
+            workflow.ReadSnapshot().Cast.StateOf(thief)?.Assignment);
+        CastAssignment? stranded = workflow.ReadSnapshot().Cast.StateOf(holder)?.Assignment;
+        Assert.NotNull(stranded);
+        Assert.Equal(VoiceProvenance.Automatic, stranded!.Provenance);
+        Assert.Equal("edge", stranded.Voice.Provider);
+        Assert.NotEqual(taken, stranded.Voice);
+    }
 }

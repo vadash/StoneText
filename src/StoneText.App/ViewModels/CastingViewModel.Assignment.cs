@@ -21,6 +21,34 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     private string[] ProviderIds =>
         _providerIds ??= [.. _providers.Descriptions.Select(description => description.ProviderId)];
 
+    // The providers the next press skips, by provider id without regard to case. Included until
+    // unchecked, one checkbox per provider header band. Volatile: it survives screen hops and
+    // refreshes because it lives on this screen, and it dies on ResetForNewImport because a new
+    // book owns a new cast. Never persisted, never recasts: a flip only refreshes the cached
+    // offer, so rows and assignments never move for it.
+    private readonly HashSet<string> _excludedProviders = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The providers the next Randomize press and its preview skip. Empty until a header checkbox
+    /// is unchecked, so the picker pools stay full by default.
+    /// </summary>
+    internal IReadOnlySet<string> ExcludedProviders => _excludedProviders;
+
+    /// <summary>Whether the provider's voices join the next press. Every provider joins until unchecked.</summary>
+    internal bool IsProviderIncluded(string provider) => !_excludedProviders.Contains(provider);
+
+    /// <summary>
+    /// Flips one provider's press membership and refreshes the cached offer's count and blocked
+    /// lines. Assignments and rows never move: the offer is a plan for the next press, not a recast.
+    /// </summary>
+    internal void SetProviderIncluded(string provider, bool included)
+    {
+        bool changed = included ? _excludedProviders.Remove(provider) : _excludedProviders.Add(provider);
+        if (!changed)
+            return;
+        RefreshRandomizeOffer(_workflow.ReadSnapshot().Cast);
+    }
+
     /// <summary>
     /// Rebuilds the picker's one voice offer from one cast snapshot: every column's female and
     /// male sections are the planner's per-preference eligible pools, narrowed by the display
@@ -104,7 +132,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
                 available[index],
                 _providers.Description(provider)?.AvailabilityReason,
                 [.. female[index], .. unknownGender[index]],
-                [.. male[index]]));
+                [.. male[index]],
+                IsProviderIncluded(provider),
+                included => SetProviderIncluded(provider, included)));
         }
         PickerColumns = built;
         Rows.Clear();
@@ -272,17 +302,19 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 
     /// <summary>
     /// Takes the voice for the role through the workflow, which moves it from an automatic holder
-    /// and leaves a manual holder visibly unassigned. The workflow's fallback reservation and its
-    /// role check are the only refusals. A refused take changes nothing and reports its reason in
-    /// <see cref="AssignmentProblemText"/>; a successful take clears the previous reason and, for
-    /// a static role, remembers the voice in the configuration. A refused remembered write keeps
-    /// the assignment and reports through the screen's failure line.
+    /// and leaves a manual holder visibly unassigned. The repair that relocates a stranded holder
+    /// reads the same volatile provider set the next press does, so a steal past an exclusion
+    /// never replans the holder back onto an excluded provider. The workflow's fallback reservation
+    /// and its role check are the only refusals. A refused take changes nothing and reports its
+    /// reason in <see cref="AssignmentProblemText"/>; a successful take clears the previous reason
+    /// and, for a static role, remembers the voice in the configuration. A refused remembered write
+    /// keeps the assignment and reports through the screen's failure line.
     /// </summary>
     private bool TryAssign(CastRole role, VoiceReference voice)
     {
         try
         {
-            _workflow.AssignVoice(role, voice);
+            _workflow.AssignVoice(role, voice, ExcludedProviders);
         }
         catch (ArgumentException refusal)
         {
