@@ -82,7 +82,7 @@ internal sealed record ConversionSnapshot(
             // a participating provider requires fallback voices, and an unassigned one is not
             // frozen at all. Every speaking role must still hold a voice, which readiness
             // already guarantees.
-            if (heldAssignment is null && VoiceAssignability.IsFallbackRole(role))
+            if (heldAssignment is null && CastingEligibility.IsFallbackRole(role))
                 continue;
             CastAssignment held = heldAssignment
                 ?? throw new ConversionFailedException(

@@ -71,7 +71,7 @@ public sealed partial class BookWorkflow
         _state.Update(facts =>
         {
             CastSnapshot snapshot = ReadCastCore(facts);
-            if (VoiceAssignability.Refusal(role, voice, snapshot, _providers) is { } refusal)
+            if (CastingEligibility.Refusal(role, voice, snapshot, _providers) is { } refusal)
                 throw new ArgumentException(refusal.Reason, refusal.ParameterName);
             CastRole? holder = HolderOfCore(facts, voice, snapshot.Roles);
 
@@ -256,7 +256,7 @@ public sealed partial class BookWorkflow
             {
                 problemByRole[role.RoleKey] = new CastRoleProblem(
                     role, CastProblemKind.Unassigned,
-                    VoiceAssignability.IsFallbackRole(role)
+                    CastingEligibility.IsFallbackRole(role)
                         ? $"{role.DisplayName} has no fallback voice chosen yet."
                         : $"{role.DisplayName} has no voice chosen yet.");
             }
@@ -352,16 +352,16 @@ public sealed partial class BookWorkflow
     private VoiceReference? FallbackForCore(
         BookFacts facts, CastRole role, IReadOnlyList<CastRole> roles, CastAssignment? assignment)
     {
-        if (VoiceAssignability.IsFallbackRole(role)
-            || VoiceAssignability.FallbackKindFor(assignment, facts.Catalog, _providers) is not { } reservation)
+        if (CastingEligibility.IsFallbackRole(role)
+            || CastingEligibility.FallbackKindFor(assignment, facts.Catalog, _providers) is not { } reservation)
             return null;
         CastRole? row = roles.FirstOrDefault(candidate => candidate.Kind == reservation);
         return row is null ? null : AssignmentOrNull(facts, row)?.Voice;
     }
 
     private static CastRole RequireRole(BookFacts facts, CastRole role, IReadOnlyList<CastRole>? roles = null) =>
-        VoiceAssignability.CurrentRole(role, roles ?? CastRolesCore(facts, facts.Analysis))
-        ?? throw new ArgumentException(VoiceAssignability.RoleGone(role));
+        CastingEligibility.CurrentRole(role, roles ?? CastRolesCore(facts, facts.Analysis))
+        ?? throw new ArgumentException(CastingEligibility.RoleGone(role));
 
     private static CharacterReview RequireCharacter(BookFacts facts, string characterId)
     {

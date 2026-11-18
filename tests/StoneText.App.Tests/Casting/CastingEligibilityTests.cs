@@ -12,7 +12,7 @@ namespace StoneText.App.Tests.Casting;
 /// which reservations this query honours, so a plan's static reservation and the picker's
 /// fallback-only reservation stay distinct meanings of "reserved".
 /// </summary>
-public sealed class CastingEligibilityTests
+public sealed partial class CastingEligibilityTests
 {
     private static readonly VoiceReference FemaleUs = new("edge", "en-US-FemaleNeural");
     private static readonly VoiceReference MaleUs = new("edge", "en-US-MaleNeural");

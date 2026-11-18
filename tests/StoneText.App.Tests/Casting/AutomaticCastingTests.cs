@@ -127,7 +127,7 @@ public sealed partial class AutomaticCastingTests
         plan.Filled.Select(entry => $"{entry.Role.RoleKey}={entry.Voice.Provider}/{entry.Voice.VoiceId}").ToArray();
 
     private static VoiceReference[] OrdinaryVoices(BookWorkflow workflow) => workflow.ReadSnapshot().Cast.RoleStates
-        .Where(state => !VoiceAssignability.IsFallbackRole(state.Role) && state.Assignment is not null)
+        .Where(state => !CastingEligibility.IsFallbackRole(state.Role) && state.Assignment is not null)
         .Select(state => state.Assignment!.Voice)
         .ToArray();
 

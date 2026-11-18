@@ -22,17 +22,26 @@ internal sealed record CastingPass(
     IReadOnlySet<VoiceReference> Reserved);
 
 /// <summary>
-/// The one place that answers which voices automatic casting may choose: the eligible-voice pool
-/// under the accent selection, the casting preference, the multilingual mark, the banned voices,
-/// the reserved voices, and the excluded providers in force. Manual assignment is never
-/// eligibility: provider availability and another role's current holder never narrow a pool, and
-/// a banned, multilingual, or excluded-provider voice stays hand-assignable. Exclusion is
-/// volatile because it lives only in the pass input, so a picker that wants those voices listed
+/// The one place that answers what the cast may do with a voice. The automatic axis is the
+/// eligible-voice pool under the accent selection, the casting preference, the multilingual mark,
+/// the banned voices, the reserved voices, and the excluded providers in force. The manual axis
+/// is assignability: whether one role may be given one voice, with the user-visible reason when it
+/// may not, so the assignment guard and the picker rows rule from one answer. Manual assignment is
+/// never eligibility: provider availability and another role's current holder never narrow a
+/// pool, and a banned, multilingual, or excluded-provider voice stays hand-assignable. Exclusion
+/// is volatile because it lives only in the pass input, so a picker that wants those voices listed
 /// builds its pass without exclusions, while a plan that excludes a provider never sees its
 /// voices. Pools depend on the stream of records the catalog carries, never on how it was read.
 /// </summary>
 internal static class CastingEligibility
 {
+    /// <summary>
+    /// One voice's whole manual-assignability answer for one role, judged from one facts pass: the
+    /// refusal the assignment guard throws and the mark the picker row shows. Both derive from the
+    /// same ordered checks, so a row can never look assignable and revert after the click.
+    /// </summary>
+    internal sealed record VoiceVerdict(VoiceRefusal? Refusal, VoiceMark Mark);
+
     /// <summary>
     /// The eligible pools for the preferences asked about, one pool per preference. A null
     /// catalog answers no pools, because there are no voices to judge. Each preference scans the
@@ -103,4 +112,190 @@ internal static class CastingEligibility
             .Distinct()
             .ToList();
     }
+
+    /// <summary>The user-visible reason a role is no longer part of the cast, worded once.</summary>
+    internal static string RoleGone(CastRole role) => $"Not a current cast role: {role.DisplayName}.";
+
+    /// <summary>
+    /// The role in this list with the given identity, or null when the list does not hold it.
+    /// Role identity is the kind plus the character id, so this lookup is the one owner of
+    /// matching a caller's role against a role list.
+    /// </summary>
+    internal static CastRole? CurrentRole(CastRole role, IReadOnlyList<CastRole> roles) =>
+        roles.SingleOrDefault(candidate => candidate.RoleKey == role.RoleKey);
+
+    /// <summary>
+    /// One voice's assignability for one role, judged from one cast snapshot so the guard and the
+    /// picker rule on the same facts. The checks run in this order: the role must be a current cast
+    /// role, the voice's provider must be available, a voice a fallback row holds is reserved to
+    /// that row, and a fallback row holds only its own gender's offline voice. The provider check
+    /// keeps a recovered row the provider cannot run from looking assignable and reverting after
+    /// the click; the assignment guard refuses that voice too, because both read this one answer.
+    /// The mark adds the catalog's own record availability as the display fact it is, and names
+    /// the holder of a voice another role took.
+    /// </summary>
+    internal static VoiceVerdict Assess(
+        CastRole forRole,
+        VoiceReference voice,
+        CastSnapshot snapshot,
+        TtsProviderRegistry providers)
+    {
+        VoiceFacts.VoiceFact facts = VoiceFacts.For(voice, snapshot.Catalog, providers);
+        CastRole? fallbackOwner = FallbackOwnerOf(snapshot.RoleStates, voice, forRole);
+        bool roleGone = snapshot.StateOf(forRole) is null;
+        bool outOfScope = IsFallbackRole(forRole) && !ServesFallback(forRole.Kind, facts);
+        VoiceRefusal? refusal = roleGone
+            ? new VoiceRefusal(RoleGone(forRole), ParameterName: null)
+            : !facts.ProviderAvailable
+                ? new VoiceRefusal(
+                    facts.AvailabilityReason
+                        ?? $"The voice {voice.Provider}/{voice.VoiceId} cannot be used because its provider cannot run.",
+                    nameof(voice))
+                : fallbackOwner is not null
+                    ? new VoiceRefusal(
+                        $"The voice {voice.Provider}/{voice.VoiceId} is reserved for the {fallbackOwner.DisplayName} role.",
+                        nameof(voice))
+                    : outOfScope
+                        ? new VoiceRefusal(
+                            $"The {forRole.DisplayName} role only holds a {GenderName(forRole.Kind)} fallback voice.",
+                            nameof(voice))
+                        : null;
+        VoiceMark mark;
+        if (roleGone || !facts.ProviderAvailable)
+        {
+            mark = new VoiceMark(VoiceMarkKind.Unavailable, null, refusal?.Reason);
+        }
+        else if (facts.Record is not { Available: true })
+        {
+            mark = new VoiceMark(
+                VoiceMarkKind.Unavailable,
+                null,
+                facts.Record?.ProblemReason ?? "The voice is no longer in the service catalog.");
+        }
+        else if (fallbackOwner is not null)
+        {
+            mark = new VoiceMark(VoiceMarkKind.Reserved, fallbackOwner.DisplayName, refusal?.Reason);
+        }
+        else if (outOfScope)
+        {
+            mark = new VoiceMark(VoiceMarkKind.OutOfScope, null, refusal?.Reason);
+        }
+        else if (HolderOf(snapshot.RoleStates, voice, forRole) is { } holder)
+        {
+            mark = new VoiceMark(VoiceMarkKind.Held, holder.DisplayName, null);
+        }
+        else
+        {
+            mark = VoiceMark.Eligible;
+        }
+        return new VoiceVerdict(refusal, mark);
+    }
+
+    /// <summary>
+    /// The refusal for this voice and role, or null when the voice may be assigned. Callers that
+    /// only need the guard's answer read this; the picker reads <see cref="Assess"/> once so one
+    /// row sync never joins the voice facts twice.
+    /// </summary>
+    internal static VoiceRefusal? Refusal(
+        CastRole forRole,
+        VoiceReference voice,
+        CastSnapshot snapshot,
+        TtsProviderRegistry providers) => Assess(forRole, voice, snapshot, providers).Refusal;
+
+    /// <summary>
+    /// The one mark the picker shows for this voice and role: unavailable before reserved,
+    /// reserved before out-of-scope, out-of-scope before held, and eligible otherwise. The role
+    /// decision comes from <see cref="Assess"/>, so a row can never be struck for one reason and
+    /// selectable for another.
+    /// </summary>
+    internal static VoiceMark Mark(
+        CastRole forRole,
+        VoiceReference voice,
+        CastSnapshot snapshot,
+        TtsProviderRegistry providers) => Assess(forRole, voice, snapshot, providers).Mark;
+
+    /// <summary>
+    /// The role-wide rule a fallback row states once above the columns, or empty for every other
+    /// role. It is one line, never repeated on the rows it refuses.
+    /// </summary>
+    internal static string ScopeText(CastRole? role) => role?.Kind switch
+    {
+        CastRoleKind.FallbackFemale => "Only a female fallback voice can be picked.",
+        CastRoleKind.FallbackMale => "Only a male fallback voice can be picked.",
+        _ => "",
+    };
+
+    /// <summary>
+    /// The fallback role other than the given one that holds the voice, or null when none does.
+    /// A fallback voice is reserved for its row, so no ordinary role may take it.
+    /// </summary>
+    internal static CastRole? FallbackOwnerOf(
+        IReadOnlyList<CastRoleState> roleStates,
+        VoiceReference voice,
+        CastRole forRole) =>
+        roleStates.FirstOrDefault(state => state.Role.RoleKey != forRole.RoleKey
+            && state.Assignment?.Voice == voice
+            && IsFallbackRole(state.Role))?.Role;
+
+    internal static bool IsFallbackRole(CastRole role) =>
+        role.Kind is CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale;
+
+    /// <summary>
+    /// The fallback row this one assignment needs, or null when this answer does not apply to it.
+    /// Null comes back for no assignment, for a provider that does not declare that a cast using
+    /// it requires fallback voices, and for a provider id the registry does not describe, because
+    /// no requirement is known then. The answer is per assignment, so a fallback row's own
+    /// assignment still answers; the callers exclude fallback rows with the role guard, because a
+    /// reservation owns no chunks. A catalog record naming the voice male picks the male row. A
+    /// female record, an unknown gender, a missing record, and a catalog not read yet all pick the
+    /// female row, the default, so an ungendered voice still gets a reservation.
+    /// </summary>
+    internal static CastRoleKind? FallbackKindFor(
+        CastAssignment? assignment,
+        TtsCatalogResult? catalog,
+        TtsProviderRegistry providers)
+    {
+        if (assignment is null)
+            return null;
+        VoiceFacts.VoiceFact facts = VoiceFacts.For(assignment.Voice, catalog, providers);
+        if (!facts.RequiresFallbackVoices)
+            return null;
+        VoiceGender gender = facts.Record?.Gender ?? VoiceGender.Unknown;
+        return gender == VoiceGender.Male ? CastRoleKind.FallbackMale : CastRoleKind.FallbackFemale;
+    }
+
+    /// <summary>
+    /// Whether a fallback role of this kind may hold the voice: a voice from a provider that
+    /// declares its voices may serve as a fallback voice, whose catalog record names the same
+    /// gender. A voice with no catalog record, a provider that does not declare fallback service,
+    /// and a record whose gender is unknown all fail, because none of them can voice the chunks
+    /// this row exists for.
+    /// </summary>
+    internal static bool IsFallbackVoice(
+        CastRoleKind kind,
+        VoiceReference voice,
+        TtsCatalogResult? catalog,
+        TtsProviderRegistry providers) =>
+        ServesFallback(kind, VoiceFacts.For(voice, catalog, providers));
+
+    private static bool ServesFallback(CastRoleKind kind, VoiceFacts.VoiceFact facts)
+    {
+        VoiceGender gender = kind == CastRoleKind.FallbackFemale ? VoiceGender.Female : VoiceGender.Male;
+        return facts.Record is { } record && record.Gender == gender && facts.MayServeAsFallback;
+    }
+
+    /// <summary>
+    /// The role other than the given one that holds the voice, or null when none does. Any holder
+    /// counts because the assignment seam takes the voice from an automatic holder too, by
+    /// relocating it.
+    /// </summary>
+    private static CastRole? HolderOf(
+        IReadOnlyList<CastRoleState> roleStates,
+        VoiceReference voice,
+        CastRole forRole) =>
+        roleStates.FirstOrDefault(state => state.Role.RoleKey != forRole.RoleKey
+            && state.Assignment?.Voice == voice)?.Role;
+
+    private static string GenderName(CastRoleKind kind) =>
+        kind == CastRoleKind.FallbackFemale ? "female" : "male";
 }

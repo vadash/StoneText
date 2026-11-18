@@ -445,7 +445,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         PickerTitle = assignment is null
             ? $"Assign a voice — {_selectedRoleRow.DisplayName} · no voice"
             : $"Assign a voice — {_selectedRoleRow.DisplayName} · holds {CatalogRecordOf(snapshot, assignment.Voice)?.DisplayName ?? assignment.Voice.VoiceId}";
-        PickerScopeText = VoiceAssignability.ScopeText(_selectedRoleRow.Role);
+        PickerScopeText = CastingEligibility.ScopeText(_selectedRoleRow.Role);
     }
 
     private string _pickerScopeText = "";

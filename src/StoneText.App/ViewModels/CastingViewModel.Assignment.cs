@@ -186,7 +186,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         var reserved = new HashSet<VoiceReference>();
         foreach (CastRoleState state in snapshot.RoleStates)
         {
-            if (state.Assignment is { } assignment && VoiceAssignability.IsFallbackRole(state.Role))
+            if (state.Assignment is { } assignment && CastingEligibility.IsFallbackRole(state.Role))
                 reserved.Add(assignment.Voice);
         }
         return reserved;
@@ -207,8 +207,10 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             row.IsSelectable = false;
             return;
         }
-        row.SetMark(VoiceAssignability.Mark(activeRole, row.Reference, snapshot, _providers));
-        row.RefusalReason = VoiceAssignability.Refusal(activeRole, row.Reference, snapshot, _providers)?.Reason;
+        CastingEligibility.VoiceVerdict verdict =
+            CastingEligibility.Assess(activeRole, row.Reference, snapshot, _providers);
+        row.SetMark(verdict.Mark);
+        row.RefusalReason = verdict.Refusal?.Reason;
         row.IsSelectable = row.IsAvailable && row.RefusalReason is null;
     }
 
@@ -331,7 +333,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
             // is read back from the state that refused: the same shared answer the rows show.
             // A refusal the fresh snapshot cannot reproduce keeps the exception's own message.
             CastSnapshot snapshot = _workflow.ReadSnapshot().Cast;
-            AssignmentProblemText = VoiceAssignability.Refusal(role, voice, snapshot, _providers)?.Reason
+            AssignmentProblemText = CastingEligibility.Refusal(role, voice, snapshot, _providers)?.Reason
                 ?? refusal.Message;
             return false;
         }
