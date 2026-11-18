@@ -112,6 +112,10 @@ Continuing unfinished synthesis and export while reusing valid committed work.
 **Conversion discard**:
 Deleting one unfinished conversion's work while keeping the source book, other books, custom voices, and finished audiobooks.
 
+**Frozen attempt**:
+The frozen facts one conversion attempt runs against: the conversion snapshot with its hash, identity, and chunks, the work tree, and the recovery state it resumes from.
+_Avoid_: frozen request
+
 **Audio export**:
 The conversion phase that turns committed synthesis chunks into final chapter parts.
 
