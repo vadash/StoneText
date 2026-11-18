@@ -109,6 +109,10 @@ The fixed book text, roles, voices, and provider sections a started conversion f
 **Conversion recovery**:
 Continuing unfinished synthesis and export while reusing valid committed work.
 
+**Resume baseline**:
+The valid committed work conversion recovery validated for one resumed attempt: its committed chunks, recovery entries and parts, whether synthesis remains, and the continuation phase and finalization.
+_Avoid_: seeded conversion
+
 **Conversion discard**:
 Deleting one unfinished conversion's work while keeping the source book, other books, custom voices, and finished audiobooks.
 
