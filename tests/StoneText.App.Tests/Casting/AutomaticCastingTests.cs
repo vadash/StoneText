@@ -77,10 +77,10 @@ public sealed partial class AutomaticCastingTests
     /// </summary>
     private static void AssignFixedRows(BookWorkflow workflow)
     {
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), NoGender);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), Katja);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), NoGender, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), Katja, CastingChoices.None);
     }
 
     private static CastRole FixedRole(BookWorkflow workflow, CastRoleKind kind) =>
@@ -199,10 +199,10 @@ public sealed partial class AutomaticCastingTests
 
     private static void AssignOfflineFixedRows(BookWorkflow workflow)
     {
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), new VoiceReference("phonon", "narrator-voice"));
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), new VoiceReference("phonon", "unknown-voice"));
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), new VoiceReference("phonon", "narrator-voice"), CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), new VoiceReference("phonon", "unknown-voice"), CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback, CastingChoices.None);
     }
 
     [Fact]
@@ -214,7 +214,8 @@ public sealed partial class AutomaticCastingTests
         BookWorkflow workflow = OfflineWorkflow(caseDirectory, document);
         AssignOfflineFixedRows(workflow);
 
-        AutoCastResult result = workflow.Randomize(AllAccents);
+        AutoCastResult result = workflow.Randomize(
+            new CastingChoices(AllAccents) { Banned = document.BannedReferences });
 
         Assert.Equal(1, result.BlockedCount);
         CastRoleState baker = Assert.IsType<CastRoleState>(
@@ -230,7 +231,7 @@ public sealed partial class AutomaticCastingTests
         ConfigDocument document = BannedDocument(caseDirectory, Aria);
         BookWorkflow workflow = CastingWorkflow(caseDirectory, () => document.BannedReferences);
 
-        workflow.AssignVoice(Role(workflow, "2"), Aria);
+        workflow.AssignVoice(Role(workflow, "2"), Aria, CastingChoices.None);
 
         Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual),
             workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))?.Assignment);
@@ -247,7 +248,7 @@ public sealed partial class AutomaticCastingTests
         workflow.RefreshCatalog(CancellationToken.None);
         VoiceCatalogRecord multilingual = workflow.ReadSnapshot().Catalog!.Records.Single(record => record.Multilingual);
 
-        workflow.AssignVoice(Role(workflow, "2"), multilingual.Reference);
+        workflow.AssignVoice(Role(workflow, "2"), multilingual.Reference, CastingChoices.None);
 
         Assert.Equal(new CastAssignment(multilingual.Reference, VoiceProvenance.Manual),
             workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))?.Assignment);
@@ -260,7 +261,7 @@ public sealed partial class AutomaticCastingTests
         ConfigDocument document = BannedDocument(caseDirectory);
         BookWorkflow workflow = OfflineWorkflow(caseDirectory, document);
         AssignOfflineFixedRows(workflow);
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
         CastAssignment chosen = Assert.IsType<CastAssignment>(
             workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))?.Assignment);
         Assert.Equal(VoiceProvenance.Automatic, chosen.Provenance);
@@ -272,7 +273,7 @@ public sealed partial class AutomaticCastingTests
         Assert.Equal(chosen, afterBan.StateOf(Role(workflow, "2"))?.Assignment);
         Assert.True(afterBan.Readiness.Complete);
 
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents) { Banned = document.BannedReferences });
 
         Assert.Null(workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))?.Assignment);
     }
@@ -284,7 +285,7 @@ public sealed partial class AutomaticCastingTests
         ConfigDocument document = BannedDocument(caseDirectory);
         BookWorkflow workflow = CastingWorkflow(caseDirectory, () => document.BannedReferences);
         AssignFixedRows(workflow);
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
         VoiceReference taken = Assert.IsType<CastAssignment>(
             workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))?.Assignment).Voice;
         foreach (VoiceCatalogRecord record in workflow.ReadSnapshot().Cast.Catalog!.Records)
@@ -293,7 +294,10 @@ public sealed partial class AutomaticCastingTests
                 document.SetBanned(record.Reference, true);
         }
 
-        workflow.AssignVoice(Role(workflow, "1"), taken);
+        workflow.AssignVoice(
+            Role(workflow, "1"),
+            taken,
+            new CastingChoices(AllAccents) { Banned = document.BannedReferences });
 
         CastRoleState baker = Assert.IsType<CastRoleState>(
             workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2")));
@@ -306,13 +310,13 @@ public sealed partial class AutomaticCastingTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("randomize-static-gate");
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), NoGender);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), NoGender, CastingChoices.None);
 
-        ArgumentException refusal = Assert.Throws<ArgumentException>(() => workflow.Randomize(AllAccents));
+        ArgumentException refusal = Assert.Throws<ArgumentException>(() => workflow.Randomize(new CastingChoices(AllAccents)));
         Assert.Contains("Fallback female", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("Fallback male", refusal.Message, StringComparison.Ordinal);
         Assert.Contains("Unknown speaker", refusal.Message, StringComparison.Ordinal);
-        Assert.Null(workflow.PreviewRandomize(AllAccents));
+        Assert.Null(workflow.PreviewRandomize(new CastingChoices(AllAccents)));
         Assert.Equal(0, workflow.ReadSnapshot().Cast.Round);
     }
 
@@ -324,7 +328,7 @@ public sealed partial class AutomaticCastingTests
         AssignFixedRows(workflow);
         Assert.Equal(0, workflow.ReadSnapshot().Cast.Round);
 
-        AutoCastResult result = workflow.Randomize(AllAccents);
+        AutoCastResult result = workflow.Randomize(new CastingChoices(AllAccents));
 
         CastSnapshot cast = workflow.ReadSnapshot().Cast;
         Assert.Equal(7, cast.Roles.Count);
@@ -351,7 +355,7 @@ public sealed partial class AutomaticCastingTests
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
         AssignFixedRows(workflow);
 
-        AutoCastResult result = workflow.Randomize(AllAccents);
+        AutoCastResult result = workflow.Randomize(new CastingChoices(AllAccents));
 
         Assert.Equal(3, result.FilledCount);
         VoiceReference[] chosen = AssignmentsOfRecords(workflow, ["1", "2", "3"]).Select(a => a.Voice).ToArray();
@@ -366,10 +370,10 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("randomize-keeps-manual");
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
         AssignFixedRows(workflow);
-        workflow.AssignVoice(Role(workflow, "2"), Aria);
+        workflow.AssignVoice(Role(workflow, "2"), Aria, CastingChoices.None);
 
-        workflow.Randomize(AllAccents);
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
+        workflow.Randomize(new CastingChoices(AllAccents));
 
         CastSnapshot cast = workflow.ReadSnapshot().Cast;
         Assert.Equal(2, cast.Round);
@@ -390,11 +394,11 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("randomize-no-change");
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
         AssignFixedRows(workflow);
-        workflow.AssignVoice(Role(workflow, "1"), Aria);
-        workflow.AssignVoice(Role(workflow, "2"), Ryan);
-        workflow.AssignVoice(Role(workflow, "3"), Natasha);
+        workflow.AssignVoice(Role(workflow, "1"), Aria, CastingChoices.None);
+        workflow.AssignVoice(Role(workflow, "2"), Ryan, CastingChoices.None);
+        workflow.AssignVoice(Role(workflow, "3"), Natasha, CastingChoices.None);
 
-        AutoCastResult result = workflow.Randomize(AllAccents);
+        AutoCastResult result = workflow.Randomize(new CastingChoices(AllAccents));
 
         Assert.Equal(0, result.FilledCount);
         Assert.Equal(0, workflow.ReadSnapshot().Cast.Round);
@@ -407,9 +411,9 @@ public sealed partial class AutomaticCastingTests
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
         AssignFixedRows(workflow);
 
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
         string[] first = CastVector(workflow);
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
 
         Assert.Equal(2, workflow.ReadSnapshot().Cast.Round);
         Assert.NotEqual(first, CastVector(workflow));
@@ -422,8 +426,8 @@ public sealed partial class AutomaticCastingTests
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
         AssignFixedRows(workflow);
 
-        RandomizeOffer first = workflow.PreviewRandomize(AllAccents)!;
-        RandomizeOffer second = workflow.PreviewRandomize(AllAccents)!;
+        RandomizeOffer first = workflow.PreviewRandomize(new CastingChoices(AllAccents))!;
+        RandomizeOffer second = workflow.PreviewRandomize(new CastingChoices(AllAccents))!;
 
         Assert.True(first.Changes);
         Assert.True(second.Changes);

@@ -46,12 +46,12 @@ public sealed class SnapshotCheckpointTests
         VoiceReference unknownVoice = new(StoneText.App.Edge.EdgeProvider.ProviderId, ReadyBook.UnknownVoice);
         var offlineFemale = new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.FemaleFallbackVoice);
         var offlineMale = new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.MaleFallbackVoice);
-        workflow.AssignVoice(narrator, narratorVoice);
-        workflow.AssignVoice(unknown, unknownVoice);
-        workflow.AssignVoice(fallbackFemale, offlineFemale);
-        workflow.AssignVoice(fallbackMale, offlineMale);
-        workflow.Randomize(new AccentSelection(Us: true, Uk: false, Other: true));
-        workflow.AssignVoice(onlyCharacter, edge);
+        workflow.AssignVoice(narrator, narratorVoice, CastingChoices.None);
+        workflow.AssignVoice(unknown, unknownVoice, CastingChoices.None);
+        workflow.AssignVoice(fallbackFemale, offlineFemale, CastingChoices.None);
+        workflow.AssignVoice(fallbackMale, offlineMale, CastingChoices.None);
+        workflow.Randomize(new CastingChoices(new AccentSelection(Us: true, Uk: false, Other: true)));
+        workflow.AssignVoice(onlyCharacter, edge, CastingChoices.None);
         // Completion clears the live import, so the facts the checkpoint froze are captured here.
         string bookStem = workflow.ReadSnapshot().Import!.BookStem;
         string firstChapterText = workflow.ReadSnapshot().Import!.Chapters[0].Text;

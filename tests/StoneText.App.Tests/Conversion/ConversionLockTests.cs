@@ -37,8 +37,8 @@ public sealed class ConversionLockTests
         Assert.Throws<InvalidOperationException>(() => workflow.MergeCharacters("1", "2"));
         Assert.Throws<InvalidOperationException>(() => workflow.SetCastingPreference("1", CastingPreference.Male));
         Assert.Throws<InvalidOperationException>(
-            () => workflow.AssignVoice(narrator, new VoiceReference(EdgeProvider.ProviderId, "en-US-GuyNeural")));
-        Assert.Throws<InvalidOperationException>(() => workflow.Randomize(new AccentSelection(true, true, false)));
+            () => workflow.AssignVoice(narrator, new VoiceReference(EdgeProvider.ProviderId, "en-US-GuyNeural"), CastingChoices.None));
+        Assert.Throws<InvalidOperationException>(() => workflow.Randomize(new CastingChoices(new AccentSelection(true, true, false))));
         Assert.Throws<InvalidOperationException>(() => workflow.RefreshCatalog(CancellationToken.None));
         Assert.Throws<InvalidOperationException>(
             () => workflow.ForceAssignment(narrator, new VoiceReference(EdgeProvider.ProviderId, "en-US-GuyNeural")));

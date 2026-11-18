@@ -109,9 +109,7 @@ public sealed partial class CastRolePickerTests
 
         // The workflow moves under the built rows, so the row still looks assignable while the
         // guard already refuses it.
-        workflow.AssignVoice(
-            RoleRow(casting, CastRoleKind.FallbackFemale).Role,
-            new VoiceReference("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice));
+        workflow.AssignVoice(RoleRow(casting, CastRoleKind.FallbackFemale).Role, new VoiceReference("phonon", ScriptedProviderDescriptions.FemaleFallbackVoice), CastingChoices.None);
 
         casting.SelectedRow = stale;
 

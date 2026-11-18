@@ -195,7 +195,7 @@ public sealed class CastingWorkflowTests
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
         // The narrator holds the choice before the picker ever refreshes; assignments are the
         // workflow's, so the row leaves the table while the assignment stands.
-        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], new VoiceReference("edge", "en-US-GoneNeural"));
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], new VoiceReference("edge", "en-US-GoneNeural"), CastingChoices.None);
         var casting = new CastingViewModel(
             workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 
@@ -217,7 +217,7 @@ public sealed class CastingWorkflowTests
         string caseDirectory = WorkPaths.NewCaseDirectory("casting-retention-unusable");
         var provider = new EdgeProvider(EdgeFixtureSupport.Options("catalog-ok"));
         BookWorkflow workflow = ImportedWorkflow(caseDirectory, provider);
-        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], new VoiceReference("edge", "en-GB-SoniaNeural"));
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles[0], new VoiceReference("edge", "en-GB-SoniaNeural"), CastingChoices.None);
         var casting = new CastingViewModel(
             workflow, new TtsProviderRegistry(provider), MarshalInline, new ScriptedPreviewPlayer(), TestSettings.Document(workflow.DataRoot));
 

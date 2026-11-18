@@ -153,7 +153,7 @@ public sealed class OmniVoiceCatalogMergeTests
 
         VoiceCatalogRecord shipped = book.Catalog!.Records.First(
             record => record.Reference == new VoiceReference("omnivoice", OmniVoiceFixture.Elowen));
-        workflow.AssignVoice(narrator, shipped.Reference);
+        workflow.AssignVoice(narrator, shipped.Reference, CastingChoices.None);
         Assert.Equal(
             new CastAssignment(shipped.Reference, VoiceProvenance.Manual),
             workflow.ReadSnapshot().Cast.StateOf(narrator)?.Assignment);
@@ -221,7 +221,7 @@ public sealed class OmniVoiceCatalogMergeTests
         Assert.Contains(book.Catalog!.Records, record =>
             record.Reference == new VoiceReference("omnivoice", "my-voice") && record.Available);
         CastRole narrator = book.Cast.Roles.Single(role => role.Kind == CastRoleKind.Narrator);
-        workflow.AssignVoice(narrator, new VoiceReference("omnivoice", "my-voice"));
+        workflow.AssignVoice(narrator, new VoiceReference("omnivoice", "my-voice"), CastingChoices.None);
 
         Assert.Equal(
             new CastAssignment(new VoiceReference("omnivoice", "my-voice"), VoiceProvenance.Manual),

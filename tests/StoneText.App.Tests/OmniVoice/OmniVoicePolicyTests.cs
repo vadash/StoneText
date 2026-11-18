@@ -57,11 +57,11 @@ public sealed class OmniVoicePolicyTests
             StoneText.App.Edge.EdgeProvider.ProviderId, ReadyBook.NarratorVoice);
 
         ArgumentException edgeRefusal = Assert.Throws<ArgumentException>(
-            () => workflow.AssignVoice(female, edgeVoice));
+            () => workflow.AssignVoice(female, edgeVoice, CastingChoices.None));
         Assert.Contains("only holds a female fallback voice", edgeRefusal.Message, StringComparison.Ordinal);
 
-        workflow.AssignVoice(female, designedFemale);
-        workflow.AssignVoice(male, designedMale);
+        workflow.AssignVoice(female, designedFemale, CastingChoices.None);
+        workflow.AssignVoice(male, designedMale, CastingChoices.None);
 
         Assert.Equal(new CastAssignment(designedFemale, VoiceProvenance.Manual),
             workflow.ReadSnapshot().Cast.StateOf(female)?.Assignment);

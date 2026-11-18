@@ -193,7 +193,7 @@ public sealed class CarryOverMergeTests
             AnalysisJson(Character("1", "Tom", passageCount: 5), Character("2", "Anna", passageCount: 2)),
             CastingRegistry(Catalog(Record(Aria.VoiceId))));
         BookSnapshot before = workflow.ReadSnapshot();
-        workflow.AssignVoice(Role(before, "2"), Aria);
+        workflow.AssignVoice(Role(before, "2"), Aria, CastingChoices.None);
 
         workflow.MergeCharacters("1", "2");
 

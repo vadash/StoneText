@@ -392,9 +392,7 @@ public sealed class SynthesisGroupTests
             caseDirectory, edge, requestedConcurrency: requestedConcurrency, extraProviders: [phonon]);
         CastRole unknownSpeaker = ready.Workflow.ReadSnapshot().Cast.Roles
             .Single(role => role.Kind == CastRoleKind.UnknownSpeaker);
-        ready.Workflow.AssignVoice(
-            unknownSpeaker,
-            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.UnknownVoice));
+        ready.Workflow.AssignVoice(unknownSpeaker, new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.UnknownVoice), CastingChoices.None);
         return (ready, edge, phonon);
     }
 
@@ -433,7 +431,7 @@ public sealed class SynthesisGroupTests
                 CastRoleKind.FallbackMale => ScriptedProviderDescriptions.MaleFallbackVoice,
                 _ => ReadyBook.TomVoice,
             };
-            workflow.AssignVoice(role, new VoiceReference(provider, voiceId));
+            workflow.AssignVoice(role, new VoiceReference(provider, voiceId), CastingChoices.None);
         }
     }
 

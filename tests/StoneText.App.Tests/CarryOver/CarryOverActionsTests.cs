@@ -93,20 +93,16 @@ public sealed class CarryOverActionsTests
             excludedVoices: () => banned,
             beforeAnalysis: book =>
             {
-                book.AssignVoice(FixedRole(book, CastRoleKind.Narrator), NarratorVoice);
-                book.AssignVoice(FixedRole(book, CastRoleKind.UnknownSpeaker), UnknownVoice);
-                book.AssignVoice(
-                    FixedRole(book, CastRoleKind.FallbackFemale),
-                    new VoiceReference(OfflineId, ScriptedProviderDescriptions.FemaleFallbackVoice));
-                book.AssignVoice(
-                    FixedRole(book, CastRoleKind.FallbackMale),
-                    new VoiceReference(OfflineId, ScriptedProviderDescriptions.MaleFallbackVoice));
+                book.AssignVoice(FixedRole(book, CastRoleKind.Narrator), NarratorVoice, CastingChoices.None);
+                book.AssignVoice(FixedRole(book, CastRoleKind.UnknownSpeaker), UnknownVoice, CastingChoices.None);
+                book.AssignVoice(FixedRole(book, CastRoleKind.FallbackFemale), new VoiceReference(OfflineId, ScriptedProviderDescriptions.FemaleFallbackVoice), CastingChoices.None);
+                book.AssignVoice(FixedRole(book, CastRoleKind.FallbackMale), new VoiceReference(OfflineId, ScriptedProviderDescriptions.MaleFallbackVoice), CastingChoices.None);
             },
             source: Source("first.json", [("1", "Tom")], Automatic("1", Carried.VoiceId)));
         Assert.Equal(Carried, workflow.ReadSnapshot().CarriedCast!.AutomaticHints["2"]);
 
         banned.Add(Carried);
-        workflow.Randomize(new AccentSelection(Us: true, Uk: true, Other: false));
+        workflow.Randomize(new CastingChoices(new AccentSelection(Us: true, Uk: true, Other: false)) { Banned = banned });
         BookSnapshot moved = workflow.ReadSnapshot();
         CastAssignment recast = moved.Cast.StateOf(Role(moved, "2"))!.Assignment!;
         Assert.NotEqual(Carried, recast.Voice);
@@ -152,7 +148,7 @@ public sealed class CarryOverActionsTests
         Assert.Single(workflow.ReadSnapshot().CarriedCast!.Rows);
 
         BookSnapshot before = workflow.ReadSnapshot();
-        workflow.AssignVoice(Role(before, "2"), Alternate);
+        workflow.AssignVoice(Role(before, "2"), Alternate, CastingChoices.None);
 
         BookSnapshot after = workflow.ReadSnapshot();
         Assert.Empty(after.CarriedCast!.Rows);
@@ -173,7 +169,7 @@ public sealed class CarryOverActionsTests
         Assert.True(Row(workflow.ReadSnapshot(), "2").UserDropped);
 
         BookSnapshot before = workflow.ReadSnapshot();
-        workflow.AssignVoice(Role(before, "2"), Carried);
+        workflow.AssignVoice(Role(before, "2"), Carried, CastingChoices.None);
 
         BookSnapshot after = workflow.ReadSnapshot();
         CarriedCastRow row = Assert.Single(after.CarriedCast!.Rows);

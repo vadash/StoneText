@@ -169,7 +169,7 @@ internal sealed class ReadyWorkflow
         {
             if (voiceIds is not null)
             {
-                workflow.AssignVoice(role, new VoiceReference(voiceProvider, voiceIds(role)));
+                workflow.AssignVoice(role, new VoiceReference(voiceProvider, voiceIds(role)), CastingChoices.None);
                 continue;
             }
             if (role.Kind is not (CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale))
@@ -180,7 +180,7 @@ internal sealed class ReadyWorkflow
                     CastRoleKind.UnknownSpeaker => ReadyBook.UnknownVoice,
                     _ => ReadyBook.TomVoice,
                 };
-                workflow.AssignVoice(role, new VoiceReference(voiceProvider, voiceId));
+                workflow.AssignVoice(role, new VoiceReference(voiceProvider, voiceId), CastingChoices.None);
             }
         }
         foreach (CastRole role in roles.Where(role => role.Kind is CastRoleKind.FallbackFemale or CastRoleKind.FallbackMale))
@@ -211,7 +211,7 @@ internal sealed class ReadyWorkflow
         {
             try
             {
-                workflow.AssignVoice(role, record.Reference);
+                workflow.AssignVoice(role, record.Reference, CastingChoices.None);
                 return;
             }
             catch (ArgumentException error)

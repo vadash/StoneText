@@ -64,10 +64,10 @@ public sealed partial class AutomaticCastingTests
             new TtsProviderRegistry(edge, omni, ScriptedProviderDescriptions.OfflineCastingProvider()),
             () => banned);
         workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), new VoiceReference("edge", "edge-narrator"));
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), new VoiceReference("edge", "edge-unknown"));
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), new VoiceReference("edge", "edge-narrator"), CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), new VoiceReference("edge", "edge-unknown"), CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback, CastingChoices.None);
         return workflow;
     }
 
@@ -77,7 +77,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("excluded-omni-no-omni-voice");
         BookWorkflow workflow = ExcludedProviderWorkflow(caseDirectory, new HashSet<VoiceReference>());
 
-        AutoCastResult result = workflow.Randomize(AllAccents, new HashSet<string> { ExcludedOmniId });
+        AutoCastResult result = workflow.Randomize(new CastingChoices(AllAccents) { ExcludedProviders = new HashSet<string> { ExcludedOmniId } });
 
         Assert.Equal(3, result.FilledCount);
         Assert.Equal(0, result.BlockedCount);
@@ -93,14 +93,19 @@ public sealed partial class AutomaticCastingTests
         var banned = new HashSet<VoiceReference> { EdgeFemale, EdgeMale };
         BookWorkflow workflow = ExcludedProviderWorkflow(caseDirectory, banned);
 
-        RandomizeOffer preview = workflow.PreviewRandomize(AllAccents, new HashSet<string> { ExcludedOmniId })!;
+        var choices = new CastingChoices(AllAccents)
+        {
+            Banned = banned,
+            ExcludedProviders = new HashSet<string> { ExcludedOmniId },
+        };
+        RandomizeOffer preview = workflow.PreviewRandomize(choices)!;
 
         Assert.Equal(0, preview.Plan.FilledCount);
         Assert.Equal(3, preview.Plan.BlockedCount);
         Assert.All(
             preview.Plan.Blocked,
             block => Assert.Contains("No eligible voice", block.Reason, StringComparison.Ordinal));
-        AutoCastResult result = workflow.Randomize(AllAccents, new HashSet<string> { ExcludedOmniId });
+        AutoCastResult result = workflow.Randomize(choices);
 
         Assert.Equal(0, result.FilledCount);
         Assert.Equal(3, result.BlockedCount);
@@ -119,8 +124,12 @@ public sealed partial class AutomaticCastingTests
         var banned = new HashSet<VoiceReference> { EdgeFemale, EdgeMale };
         BookWorkflow workflow = ExcludedProviderWorkflow(caseDirectory, banned);
 
-        AutoCastResult blocked = workflow.Randomize(AllAccents, new HashSet<string> { ExcludedOmniId });
-        AutoCastResult recast = workflow.Randomize(AllAccents);
+        AutoCastResult blocked = workflow.Randomize(new CastingChoices(AllAccents)
+        {
+            Banned = banned,
+            ExcludedProviders = new HashSet<string> { ExcludedOmniId },
+        });
+        AutoCastResult recast = workflow.Randomize(new CastingChoices(AllAccents) { Banned = banned });
 
         Assert.Equal(3, blocked.BlockedCount);
         Assert.Equal(3, recast.FilledCount);
@@ -138,9 +147,13 @@ public sealed partial class AutomaticCastingTests
         BookWorkflow workflow = ExcludedProviderWorkflow(caseDirectory, banned);
         CastRole baker = Role(workflow, "2");
 
-        workflow.AssignVoice(baker, OmniFemale);
+        workflow.AssignVoice(baker, OmniFemale, CastingChoices.None);
 
-        AutoCastResult result = workflow.Randomize(AllAccents, new HashSet<string> { ExcludedOmniId });
+        AutoCastResult result = workflow.Randomize(new CastingChoices(AllAccents)
+        {
+            Banned = banned,
+            ExcludedProviders = new HashSet<string> { ExcludedOmniId },
+        });
 
         Assert.Equal(0, result.FilledCount);
         Assert.Equal(2, result.BlockedCount);
@@ -157,7 +170,7 @@ public sealed partial class AutomaticCastingTests
         BookWorkflow workflow = ExcludedProviderWorkflow(caseDirectory, new HashSet<VoiceReference>());
         var excluded = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ExcludedOmniId };
 
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
         CastRole thief = Role(workflow, "1");
         CastRole holder = Role(workflow, "2");
         VoiceReference taken = workflow.ReadSnapshot().Cast.StateOf(holder)!.Assignment!.Voice;

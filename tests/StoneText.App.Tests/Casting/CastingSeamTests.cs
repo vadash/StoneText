@@ -166,14 +166,10 @@ public sealed class CastingSeamTests
         Assert.All(casting.RoleRows, row => Assert.Equal("", row.ProvenanceText));
 
         // The four static rows are chosen by hand; the pass fills the characters only.
-        workflow.AssignVoice(
-            workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.Narrator), Aria);
-        workflow.AssignVoice(
-            workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackFemale), FemaleFallback);
-        workflow.AssignVoice(
-            workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackMale), MaleFallback);
-        workflow.AssignVoice(
-            workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker), NoGender);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.Narrator), Aria, CastingChoices.None);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackFemale), FemaleFallback, CastingChoices.None);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackMale), MaleFallback, CastingChoices.None);
+        workflow.AssignVoice(workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker), NoGender, CastingChoices.None);
         casting.RefreshRoles();
 
         casting.RandomizeCommand.Execute(null);

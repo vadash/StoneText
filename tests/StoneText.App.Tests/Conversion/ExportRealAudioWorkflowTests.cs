@@ -165,9 +165,7 @@ public sealed class ExportRealAudioWorkflowTests
             encoder: encoder);
         CastRole unknownSpeaker = ready.Workflow.ReadSnapshot().Cast.Roles
             .Single(role => role.Kind == CastRoleKind.UnknownSpeaker);
-        ready.Workflow.AssignVoice(
-            unknownSpeaker,
-            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.UnknownVoice));
+        ready.Workflow.AssignVoice(unknownSpeaker, new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.UnknownVoice), CastingChoices.None);
 
         using var retained = new WorkTreeCapture(
             ready.Tree.Root, Path.Combine(caseDirectory, "retained-work"));

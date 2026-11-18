@@ -117,22 +117,14 @@ public sealed class CarryOverExportChainTests
     private static void AssignStaticRoles(BookWorkflow workflow)
     {
         IReadOnlyList<CastRole> roles = workflow.ReadSnapshot().Cast.Roles;
-        workflow.AssignVoice(
-            roles.Single(role => role.Kind == CastRoleKind.Narrator),
-            new VoiceReference(EdgeProvider.ProviderId, ReadyBook.NarratorVoice));
-        workflow.AssignVoice(
-            roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker),
-            new VoiceReference(EdgeProvider.ProviderId, ReadyBook.UnknownVoice));
-        workflow.AssignVoice(
-            roles.Single(role => role.Kind == CastRoleKind.FallbackFemale),
-            new VoiceReference(
-                ScriptedProviderDescriptions.WavProviderId,
-                ScriptedProviderDescriptions.FemaleFallbackVoice));
-        workflow.AssignVoice(
-            roles.Single(role => role.Kind == CastRoleKind.FallbackMale),
-            new VoiceReference(
-                ScriptedProviderDescriptions.WavProviderId,
-                ScriptedProviderDescriptions.MaleFallbackVoice));
+        workflow.AssignVoice(roles.Single(role => role.Kind == CastRoleKind.Narrator), new VoiceReference(EdgeProvider.ProviderId, ReadyBook.NarratorVoice), CastingChoices.None);
+        workflow.AssignVoice(roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker), new VoiceReference(EdgeProvider.ProviderId, ReadyBook.UnknownVoice), CastingChoices.None);
+        workflow.AssignVoice(roles.Single(role => role.Kind == CastRoleKind.FallbackFemale), new VoiceReference(
+            ScriptedProviderDescriptions.WavProviderId,
+            ScriptedProviderDescriptions.FemaleFallbackVoice), CastingChoices.None);
+        workflow.AssignVoice(roles.Single(role => role.Kind == CastRoleKind.FallbackMale), new VoiceReference(
+            ScriptedProviderDescriptions.WavProviderId,
+            ScriptedProviderDescriptions.MaleFallbackVoice), CastingChoices.None);
     }
 
     private static CastRole CharacterRole(BookSnapshot book, string characterId) =>

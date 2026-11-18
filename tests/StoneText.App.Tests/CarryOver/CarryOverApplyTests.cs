@@ -163,7 +163,7 @@ public sealed class CarryOverApplyTests
                 Character("8", "Golf", pronouns: """{"he":1}""")),
             providers,
             excludedVoices: () => banned,
-            beforeAnalysis: book => book.AssignVoice(FixedRole(book, CastRoleKind.Narrator), StaticVoice),
+            beforeAnalysis: book => book.AssignVoice(FixedRole(book, CastRoleKind.Narrator), StaticVoice, CastingChoices.None),
             source: Source(
                 "first.json",
                 [("102", "Alpha"), ("103", "Bravo"), ("104", "Charlie"), ("105", "Delta"),
@@ -312,14 +312,10 @@ public sealed class CarryOverApplyTests
             excludedVoices: () => banned,
             beforeAnalysis: book =>
             {
-                book.AssignVoice(FixedRole(book, CastRoleKind.Narrator), NarratorVoice);
-                book.AssignVoice(FixedRole(book, CastRoleKind.UnknownSpeaker), UnknownVoice);
-                book.AssignVoice(
-                    FixedRole(book, CastRoleKind.FallbackFemale),
-                    new VoiceReference(OfflineId, ScriptedProviderDescriptions.FemaleFallbackVoice));
-                book.AssignVoice(
-                    FixedRole(book, CastRoleKind.FallbackMale),
-                    new VoiceReference(OfflineId, ScriptedProviderDescriptions.MaleFallbackVoice));
+                book.AssignVoice(FixedRole(book, CastRoleKind.Narrator), NarratorVoice, CastingChoices.None);
+                book.AssignVoice(FixedRole(book, CastRoleKind.UnknownSpeaker), UnknownVoice, CastingChoices.None);
+                book.AssignVoice(FixedRole(book, CastRoleKind.FallbackFemale), new VoiceReference(OfflineId, ScriptedProviderDescriptions.FemaleFallbackVoice), CastingChoices.None);
+                book.AssignVoice(FixedRole(book, CastRoleKind.FallbackMale), new VoiceReference(OfflineId, ScriptedProviderDescriptions.MaleFallbackVoice), CastingChoices.None);
             },
             source: Source("first.json", [("1", "Tom")], Automatic("1", Carried.VoiceId)));
 
@@ -327,7 +323,7 @@ public sealed class CarryOverApplyTests
         Assert.Equal(Carried, layer.AutomaticHints["2"]);
 
         banned.Add(Carried);
-        workflow.Randomize(new AccentSelection(Us: true, Uk: true, Other: false));
+        workflow.Randomize(new CastingChoices(new AccentSelection(Us: true, Uk: true, Other: false)) { Banned = banned });
 
         BookSnapshot book = workflow.ReadSnapshot();
         CastAssignment recast = book.Cast.StateOf(book.Cast.Roles.Single(role => role.RoleKey == "2"))!.Assignment!;

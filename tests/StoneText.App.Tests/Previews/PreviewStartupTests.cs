@@ -118,7 +118,7 @@ public sealed class PreviewStartupTests
 
         CastRole narrator = workflow.ReadSnapshot().Cast.Roles
             .Single(role => role.Kind == CastRoleKind.Narrator);
-        workflow.AssignVoice(narrator, inuk);
+        workflow.AssignVoice(narrator, inuk, CastingChoices.None);
 
         casting.NotifyCastingOpened();
         await casting.WaitForWarmupAsync();

@@ -22,14 +22,14 @@ public sealed partial class AutomaticCastingTests
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
         AssignFixedRows(workflow);
 
-        RandomizeOffer preview = workflow.PreviewRandomize(AllAccents)!;
-        RandomizeOffer repeated = workflow.PreviewRandomize(AllAccents)!;
+        RandomizeOffer preview = workflow.PreviewRandomize(new CastingChoices(AllAccents))!;
+        RandomizeOffer repeated = workflow.PreviewRandomize(new CastingChoices(AllAccents))!;
         Assert.Equal(PlannedRoles(preview), PlannedRoles(repeated));
         Assert.Equal(0, workflow.ReadSnapshot().Cast.Round);
 
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
         string[] first = WorkflowCastVector(workflow, ["1", "2", "3"]);
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
 
         Assert.Equal(2, workflow.ReadSnapshot().Cast.Round);
         Assert.NotEqual(first, WorkflowCastVector(workflow, ["1", "2", "3"]));
@@ -42,9 +42,9 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-keeps-manual");
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
         AssignFixedRows(workflow);
-        workflow.AssignVoice(Role(workflow, "2"), Aria);
+        workflow.AssignVoice(Role(workflow, "2"), Aria, CastingChoices.None);
 
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
 
         Assert.Equal(new CastAssignment(Aria, VoiceProvenance.Manual),
             workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))?.Assignment);
@@ -57,10 +57,10 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-relocate");
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
         AssignFixedRows(workflow);
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
         VoiceReference taken = workflow.ReadSnapshot().Cast.StateOf(Role(workflow, "2"))!.Assignment!.Voice;
 
-        workflow.AssignVoice(Role(workflow, "1"), taken);
+        workflow.AssignVoice(Role(workflow, "1"), taken, CastingChoices.None);
 
         // The user's choice is manual; the automatic holder loses the voice but is moved to an
         // unused one by the same allocation rules, so a takeover never silently unassigns a
@@ -81,7 +81,7 @@ public sealed partial class AutomaticCastingTests
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
         AssignFixedRows(workflow);
 
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
 
         VoiceReference[] chosen = workflow.ReadSnapshot().Cast.RoleStates
             .Where(state => !IsFallbackRow(workflow, state.Role))
@@ -100,14 +100,14 @@ public sealed partial class AutomaticCastingTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-edge-ready");
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), NoGender);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
-        workflow.AssignVoice(Role(workflow, "3"), Natasha);
-        workflow.AssignVoice(Role(workflow, "2"), Katja);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), NoGender, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback, CastingChoices.None);
+        workflow.AssignVoice(Role(workflow, "3"), Natasha, CastingChoices.None);
+        workflow.AssignVoice(Role(workflow, "2"), Katja, CastingChoices.None);
 
-        AutoCastResult result = workflow.Randomize(AllAccents);
+        AutoCastResult result = workflow.Randomize(new CastingChoices(AllAccents));
 
         Assert.Equal(1, result.FilledCount);
         Assert.Equal(0, result.BlockedCount);
@@ -132,12 +132,12 @@ public sealed partial class AutomaticCastingTests
             caseDirectory, DialogueEpub(caseDirectory), "booknlp_output_proximity",
             new TtsProviderRegistry(offline));
         workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), new VoiceReference("phonon", "narrator-voice"));
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), new VoiceReference("phonon", "unknown-voice"));
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), new VoiceReference("phonon", "narrator-voice"), CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), new VoiceReference("phonon", "unknown-voice"), CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback, CastingChoices.None);
 
-        AutoCastResult result = workflow.Randomize(AllAccents);
+        AutoCastResult result = workflow.Randomize(new CastingChoices(AllAccents));
 
         Assert.Equal(0, result.BlockedCount);
         AssertReady(workflow);
@@ -154,14 +154,14 @@ public sealed partial class AutomaticCastingTests
     {
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-mixed-ready");
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), NoGender);
-        workflow.AssignVoice(Role(workflow, "3"), Natasha);
-        workflow.AssignVoice(Role(workflow, "2"), Katja);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), NoGender, CastingChoices.None);
+        workflow.AssignVoice(Role(workflow, "3"), Natasha, CastingChoices.None);
+        workflow.AssignVoice(Role(workflow, "2"), Katja, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback, CastingChoices.None);
 
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
 
         AssertReady(workflow);
     }
@@ -177,13 +177,13 @@ public sealed partial class AutomaticCastingTests
             caseDirectory, DialogueEpub(caseDirectory), "booknlp_output_proximity",
             new TtsProviderRegistry(online, ScriptedProviderDescriptions.OfflineCastingProvider()));
         workflow.RefreshCatalog(CancellationToken.None);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), NoGender);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
-        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback);
-        workflow.AssignVoice(Role(workflow, "1"), Ryan);
-        workflow.AssignVoice(Role(workflow, "2"), Katja);
-        workflow.AssignVoice(Role(workflow, "3"), Natasha);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.Narrator), Aria, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.UnknownSpeaker), NoGender, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackFemale), FemaleFallback, CastingChoices.None);
+        workflow.AssignVoice(FixedRole(workflow, CastRoleKind.FallbackMale), MaleFallback, CastingChoices.None);
+        workflow.AssignVoice(Role(workflow, "1"), Ryan, CastingChoices.None);
+        workflow.AssignVoice(Role(workflow, "2"), Katja, CastingChoices.None);
+        workflow.AssignVoice(Role(workflow, "3"), Natasha, CastingChoices.None);
         AssertReady(workflow);
         int before = workflow.ReadSnapshot().Cast.Readiness.Problems.Count;
 
@@ -232,7 +232,7 @@ public sealed partial class AutomaticCastingTests
         string caseDirectory = WorkPaths.NewCaseDirectory("autocast-reopen-stability");
         BookWorkflow workflow = CastingWorkflow(caseDirectory);
         AssignFixedRows(workflow);
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
         string[] casted = WorkflowCastVector(workflow, ["1", "2", "3"]);
 
         _ = workflow.ReadSnapshot().Cast.Roles;

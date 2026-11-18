@@ -655,22 +655,14 @@ public sealed partial class ActivityDockTests
             new ScriptedPreviewPlayer(),
             TestSettings.Document(ready.Workflow.DataRoot));
         BookSnapshot snapshot = ready.Workflow.ReadSnapshot();
-        ready.Workflow.AssignVoice(
-            snapshot.Cast.Roles.Single(role => role.Kind == CastRoleKind.Narrator),
-            new VoiceReference(EdgeProvider.ProviderId, ReadyBook.NarratorVoice));
-        ready.Workflow.AssignVoice(
-            snapshot.Cast.Roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker),
-            new VoiceReference(EdgeProvider.ProviderId, ReadyBook.UnknownVoice));
-        ready.Workflow.AssignVoice(
-            snapshot.Cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackFemale),
-            snapshot.Cast.Catalog!.Records.First(record =>
-                record.Reference.Provider == ScriptedProviderDescriptions.WavProviderId
-                && record.Gender == VoiceGender.Female).Reference);
-        ready.Workflow.AssignVoice(
-            snapshot.Cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackMale),
-            snapshot.Cast.Catalog!.Records.First(record =>
-                record.Reference.Provider == ScriptedProviderDescriptions.WavProviderId
-                && record.Gender == VoiceGender.Male).Reference);
+        ready.Workflow.AssignVoice(snapshot.Cast.Roles.Single(role => role.Kind == CastRoleKind.Narrator), new VoiceReference(EdgeProvider.ProviderId, ReadyBook.NarratorVoice), CastingChoices.None);
+        ready.Workflow.AssignVoice(snapshot.Cast.Roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker), new VoiceReference(EdgeProvider.ProviderId, ReadyBook.UnknownVoice), CastingChoices.None);
+        ready.Workflow.AssignVoice(snapshot.Cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackFemale), snapshot.Cast.Catalog!.Records.First(record =>
+            record.Reference.Provider == ScriptedProviderDescriptions.WavProviderId
+            && record.Gender == VoiceGender.Female).Reference, CastingChoices.None);
+        ready.Workflow.AssignVoice(snapshot.Cast.Roles.Single(role => role.Kind == CastRoleKind.FallbackMale), snapshot.Cast.Catalog!.Records.First(record =>
+            record.Reference.Provider == ScriptedProviderDescriptions.WavProviderId
+            && record.Gender == VoiceGender.Male).Reference, CastingChoices.None);
         model.Casting.RefreshRoles();
 
         Assert.True(model.Casting.RandomizeCommand.CanExecute(null));

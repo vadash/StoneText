@@ -46,7 +46,7 @@ public sealed class AnalysisCastResetTests
         workflow.Import(BookEpub(caseDirectory));
         workflow.RefreshCatalog(CancellationToken.None);
         CastRole narrator = NarratorOf(workflow);
-        workflow.AssignVoice(narrator, Aria);
+        workflow.AssignVoice(narrator, Aria, CastingChoices.None);
 
         workflow.Analyze();
 
@@ -116,7 +116,7 @@ public sealed class AnalysisCastResetTests
         workflow.Import(BookEpub(caseDirectory));
         workflow.RefreshCatalog(CancellationToken.None);
         CastRole unknown = workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker);
-        workflow.AssignVoice(unknown, Aria);
+        workflow.AssignVoice(unknown, Aria, CastingChoices.None);
 
         workflow.Analyze();
 
@@ -237,7 +237,7 @@ public sealed class AnalysisCastResetTests
                 "Scripted worker failure.", AnalysisFailureKind.WorkerReported));
         workflow.Import(BookEpub(caseDirectory));
         CastRole narrator = NarratorOf(workflow);
-        workflow.AssignVoice(narrator, Aria);
+        workflow.AssignVoice(narrator, Aria, CastingChoices.None);
         int roundBefore = workflow.ReadSnapshot().Cast.Round;
         CastAssignment? assignmentBefore = workflow.ReadSnapshot().Cast.StateOf(narrator)?.Assignment;
 

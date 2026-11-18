@@ -65,15 +65,15 @@ public sealed class FallbackReadinessTests
 
     private static void AssignSpeakingCast(BookWorkflow workflow, VoiceReference narrator, VoiceReference unknown)
     {
-        workflow.AssignVoice(Role(workflow, CastRoleKind.Narrator), narrator);
-        workflow.AssignVoice(Role(workflow, CastRoleKind.UnknownSpeaker), unknown);
-        workflow.AssignVoice(Character(workflow), NoGender);
+        workflow.AssignVoice(Role(workflow, CastRoleKind.Narrator), narrator, CastingChoices.None);
+        workflow.AssignVoice(Role(workflow, CastRoleKind.UnknownSpeaker), unknown, CastingChoices.None);
+        workflow.AssignVoice(Character(workflow), NoGender, CastingChoices.None);
     }
 
     private static void AssignFallbackRows(BookWorkflow workflow)
     {
-        workflow.AssignVoice(Role(workflow, CastRoleKind.FallbackFemale), FemaleFallback);
-        workflow.AssignVoice(Role(workflow, CastRoleKind.FallbackMale), MaleFallback);
+        workflow.AssignVoice(Role(workflow, CastRoleKind.FallbackFemale), FemaleFallback, CastingChoices.None);
+        workflow.AssignVoice(Role(workflow, CastRoleKind.FallbackMale), MaleFallback, CastingChoices.None);
     }
 
     [Fact]
@@ -118,15 +118,9 @@ public sealed class FallbackReadinessTests
                 (ScriptedProviderDescriptions.FemaleFallbackVoice, VoiceGender.Female),
                 (ScriptedProviderDescriptions.MaleFallbackVoice, VoiceGender.Male)));
         BookWorkflow workflow = ReadyWorkflow.Create(caseDirectory, phonon, assignVoices: false).Workflow;
-        workflow.AssignVoice(
-            Role(workflow, CastRoleKind.Narrator),
-            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.NarratorVoice));
-        workflow.AssignVoice(
-            Role(workflow, CastRoleKind.UnknownSpeaker),
-            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.UnknownVoice));
-        workflow.AssignVoice(
-            Character(workflow),
-            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.TomVoice));
+        workflow.AssignVoice(Role(workflow, CastRoleKind.Narrator), new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.NarratorVoice), CastingChoices.None);
+        workflow.AssignVoice(Role(workflow, CastRoleKind.UnknownSpeaker), new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.UnknownVoice), CastingChoices.None);
+        workflow.AssignVoice(Character(workflow), new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.TomVoice), CastingChoices.None);
 
         CastReadiness readiness = workflow.ReadSnapshot().Cast.Readiness;
 
@@ -156,15 +150,9 @@ public sealed class FallbackReadinessTests
                     FailureMayBeRetried: false, MayServeAsFallback: true, RequiresFallbackVoices: true),
             });
         BookWorkflow workflow = ReadyWorkflow.Create(caseDirectory, declaring, assignVoices: false).Workflow;
-        workflow.AssignVoice(
-            Role(workflow, CastRoleKind.Narrator),
-            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.NarratorVoice));
-        workflow.AssignVoice(
-            Role(workflow, CastRoleKind.UnknownSpeaker),
-            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.UnknownVoice));
-        workflow.AssignVoice(
-            Character(workflow),
-            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.TomVoice));
+        workflow.AssignVoice(Role(workflow, CastRoleKind.Narrator), new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.NarratorVoice), CastingChoices.None);
+        workflow.AssignVoice(Role(workflow, CastRoleKind.UnknownSpeaker), new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.UnknownVoice), CastingChoices.None);
+        workflow.AssignVoice(Character(workflow), new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.TomVoice), CastingChoices.None);
 
         CastReadiness readiness = workflow.ReadSnapshot().Cast.Readiness;
 
@@ -179,7 +167,7 @@ public sealed class FallbackReadinessTests
     {
         BookWorkflow workflow = EdgeBook(WorkPaths.NewCaseDirectory("fallback-repeated-voice")).Workflow;
         // The narrator and the unknown speaker share one voice, and the character repeats it too.
-        workflow.AssignVoice(Role(workflow, CastRoleKind.Narrator), Aria);
+        workflow.AssignVoice(Role(workflow, CastRoleKind.Narrator), Aria, CastingChoices.None);
         // The guard refuses a manual takeover, so the duplicate stored state is forced: the
         // readiness gate must still read a repeated voice as ready.
         workflow.ForceAssignment(Role(workflow, CastRoleKind.UnknownSpeaker), Aria);
@@ -196,9 +184,9 @@ public sealed class FallbackReadinessTests
     public void An_edge_role_resolves_the_reserved_voice_of_its_own_gender_and_unknown_gender_takes_the_female_one()
     {
         BookWorkflow workflow = EdgeBook(WorkPaths.NewCaseDirectory("fallback-resolution-gender")).Workflow;
-        workflow.AssignVoice(Role(workflow, CastRoleKind.Narrator), Ryan);
-        workflow.AssignVoice(Role(workflow, CastRoleKind.UnknownSpeaker), Aria);
-        workflow.AssignVoice(Character(workflow), NoGender);
+        workflow.AssignVoice(Role(workflow, CastRoleKind.Narrator), Ryan, CastingChoices.None);
+        workflow.AssignVoice(Role(workflow, CastRoleKind.UnknownSpeaker), Aria, CastingChoices.None);
+        workflow.AssignVoice(Character(workflow), NoGender, CastingChoices.None);
         AssignFallbackRows(workflow);
 
         CastSnapshot cast = workflow.ReadSnapshot().Cast;
@@ -215,7 +203,7 @@ public sealed class FallbackReadinessTests
     {
         BookWorkflow workflow = EdgeBook(WorkPaths.NewCaseDirectory("fallback-resolution-missing")).Workflow;
         var vanished = new VoiceReference("edge", "en-US-VanishedNeural");
-        workflow.AssignVoice(Role(workflow, CastRoleKind.Narrator), vanished);
+        workflow.AssignVoice(Role(workflow, CastRoleKind.Narrator), vanished, CastingChoices.None);
         AssignFallbackRows(workflow);
 
         // A saved choice outlives its catalog record, so the voice has no gender to read. It takes
@@ -230,7 +218,7 @@ public sealed class FallbackReadinessTests
     {
         BookWorkflow workflow = EdgeBook(WorkPaths.NewCaseDirectory("fallback-resolution-phonon")).Workflow;
         VoiceReference phononNarrator = new(ScriptedProviderDescriptions.WavProviderId, ReadyBook.NarratorVoice);
-        workflow.AssignVoice(Role(workflow, CastRoleKind.Narrator), phononNarrator);
+        workflow.AssignVoice(Role(workflow, CastRoleKind.Narrator), phononNarrator, CastingChoices.None);
         AssignFallbackRows(workflow);
 
         CastSnapshot cast = workflow.ReadSnapshot().Cast;

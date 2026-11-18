@@ -84,9 +84,7 @@ public sealed partial class ExportWorkflowTests
             ScriptedProviderDescriptions.Wav);
         ReadyWorkflow ready = ReadyWorkflow.Create(
             caseDirectory, Scripted(), extraProviders: [phonon], encoder: encoder);
-        ready.Workflow.AssignVoice(
-            ready.Workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker),
-            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.UnknownVoice));
+        ready.Workflow.AssignVoice(ready.Workflow.ReadSnapshot().Cast.Roles.Single(role => role.Kind == CastRoleKind.UnknownSpeaker), new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ReadyBook.UnknownVoice), CastingChoices.None);
         string native = Path.GetFullPath(ready.Tree.Native) + Path.DirectorySeparatorChar;
         encoder.Handler = (request, _) =>
         {

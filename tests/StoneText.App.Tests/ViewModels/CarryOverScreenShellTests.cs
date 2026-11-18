@@ -200,7 +200,7 @@ public sealed class CarryOverScreenShellTests
         workflow.Analyze();
         AssignStaticVoices(workflow);
         banned.Add(Lena);
-        workflow.Randomize(new AccentSelection(Us: true, Uk: true, Other: false));
+        workflow.Randomize(new CastingChoices(new AccentSelection(Us: true, Uk: true, Other: false)) { Banned = banned });
         var model = Model(workflow);
 
         model.ShowScreen(AppScreen.CarryOver);
@@ -348,7 +348,7 @@ public sealed class CarryOverScreenShellTests
         Assert.Single(model.CarryOverRows);
 
         BookSnapshot book = workflow.ReadSnapshot();
-        workflow.AssignVoice(book.Cast.Roles.Single(role => role.RoleKey == "2"), Mira);
+        workflow.AssignVoice(book.Cast.Roles.Single(role => role.RoleKey == "2"), Mira, CastingChoices.None);
         model.ShowScreen(AppScreen.Book);
         model.ShowScreen(AppScreen.CarryOver);
 
@@ -379,14 +379,10 @@ public sealed class CarryOverScreenShellTests
     private static void AssignStaticVoices(BookWorkflow workflow)
     {
         BookSnapshot book = workflow.ReadSnapshot();
-        workflow.AssignVoice(Role(book, CastRoleKind.Narrator), Mira);
-        workflow.AssignVoice(Role(book, CastRoleKind.UnknownSpeaker), Nova);
-        workflow.AssignVoice(
-            Role(book, CastRoleKind.FallbackFemale),
-            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.FemaleFallbackVoice));
-        workflow.AssignVoice(
-            Role(book, CastRoleKind.FallbackMale),
-            new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.MaleFallbackVoice));
+        workflow.AssignVoice(Role(book, CastRoleKind.Narrator), Mira, CastingChoices.None);
+        workflow.AssignVoice(Role(book, CastRoleKind.UnknownSpeaker), Nova, CastingChoices.None);
+        workflow.AssignVoice(Role(book, CastRoleKind.FallbackFemale), new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.FemaleFallbackVoice), CastingChoices.None);
+        workflow.AssignVoice(Role(book, CastRoleKind.FallbackMale), new VoiceReference(ScriptedProviderDescriptions.WavProviderId, ScriptedProviderDescriptions.MaleFallbackVoice), CastingChoices.None);
     }
 
     private static CastRole Role(BookSnapshot book, CastRoleKind kind) =>

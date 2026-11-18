@@ -60,7 +60,7 @@ public sealed class CarryOverScreenSwitchTests
 
         model.ShowScreen(AppScreen.Review);
         BookSnapshot book = workflow.ReadSnapshot();
-        workflow.AssignVoice(book.Cast.Roles.Single(role => role.RoleKey == "2"), Mira);
+        workflow.AssignVoice(book.Cast.Roles.Single(role => role.RoleKey == "2"), Mira, CastingChoices.None);
 
         model.AfterCarryOverAnalysis();
 
