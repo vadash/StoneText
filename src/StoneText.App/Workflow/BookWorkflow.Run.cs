@@ -8,6 +8,129 @@ namespace StoneText.App.Workflow;
 public sealed partial class BookWorkflow
 {
     /// <summary>
+    /// One admitted conversion attempt. A run carries the frozen request its preparation built;
+    /// cleanup-only carries the finalized tree and the counts its settled line reports.
+    /// </summary>
+    private abstract record ConversionAttempt
+    {
+        /// <summary>
+        /// A full frozen run. The driver owns and disposes the request's linked cancellation.
+        /// </summary>
+        internal sealed record Run(FrozenConversionRequest Request) : ConversionAttempt;
+
+        /// <summary>
+        /// Removing the working data of an already-finalized conversion: the tree and the
+        /// completed chunk and part counts.
+        /// </summary>
+        internal sealed record Cleanup(
+            ConversionWorkTree Tree, int CommittedChunks, int TotalChunks, int FinalParts)
+            : ConversionAttempt;
+    }
+
+    /// <summary>
+    /// Runs one admitted attempt under the single-flight scope and settles its outcome. The driver
+    /// owns the scope, the typed and unexpected failure mapping, and the recovery refresh; the
+    /// entry owns its guards and prepares the attempt inside this scope. A cancellation settles
+    /// the phase as the entry says: a run records Cancelled, while cleanup-only keeps the phase
+    /// because nothing was deleted.
+    /// </summary>
+    private async Task ExecuteAttemptAsync(
+        ConversionFailureKind unexpectedKind,
+        Func<CancellationToken, Task<ConversionAttempt>> prepare,
+        bool cancellationKeepsPhase,
+        IProgress<ConversionProgress>? progress)
+    {
+        BookState.RunScope scope = _state.BeginConversionRun();
+        try
+        {
+            ConversionAttempt attempt = await prepare(scope.Token).ConfigureAwait(false);
+            switch (attempt)
+            {
+                case ConversionAttempt.Run run:
+                    // Disposal happens as the run leaves this block, before the catch below maps
+                    // its failure; the request's source is linked to the scope's cancellation.
+                    using (run.Request.RunCancellation)
+                    {
+                        await RunFrozenConversionAsync(run.Request, progress).ConfigureAwait(false);
+                    }
+                    break;
+                case ConversionAttempt.Cleanup cleanup:
+                    try
+                    {
+                        await RunCleanupAttemptAsync(cleanup, progress).ConfigureAwait(false);
+                    }
+                    catch (ConversionCleanupException ex)
+                    {
+                        ConversionCleanup.RecordFailure(cleanup.Tree, ex.Message);
+                        throw new ConversionFailedException(ConversionStage.Cleanup, ex.Message);
+                    }
+                    break;
+                default:
+                    throw new InvalidOperationException("Unknown conversion attempt.");
+            }
+        }
+        catch (ConversionFailedException failure)
+        {
+            SetConversionFailure(failure);
+            throw;
+        }
+        catch (OperationCanceledException)
+        {
+            // Cleanup deleted nothing, so its phase stays exactly as it was.
+            if (!cancellationKeepsPhase)
+                SetConversionPhase(ConversionPhase.Cancelled, _state.ReadStatus().Stage, failure: null);
+            throw;
+        }
+        catch (Exception unexpected)
+        {
+            SetUnexpectedConversionFailure(unexpectedKind, unexpected);
+            throw;
+        }
+        finally
+        {
+            // Refresh before Dispose so ConversionSettled observers read the settled disk state.
+            RefreshRecoveryOffers();
+            // Dispose settles the run once and raises ConversionSettled after the status is final.
+            scope.Dispose();
+        }
+    }
+
+    /// <summary>
+    /// Removes the owned working data of an already-finalized conversion and completes the book.
+    /// The committed audio and both metadata copies are never read or rewritten.
+    /// </summary>
+    private async Task RunCleanupAttemptAsync(
+        ConversionAttempt.Cleanup cleanup, IProgress<ConversionProgress>? progress)
+    {
+        _state.Update(facts =>
+        {
+            facts.ConversionStarted = true;
+            facts.ConversionStatus = facts.ConversionStatus with { CheckpointWritten = true };
+        });
+        UpdateConversion(status => status with
+        {
+            CompletedChunks = cleanup.CommittedChunks,
+            TotalChunks = cleanup.TotalChunks,
+            CompletedParts = cleanup.FinalParts,
+            TotalParts = cleanup.FinalParts,
+        });
+        SetConversionPhase(ConversionPhase.Cleaning, ConversionStage.Cleanup, failure: null);
+        progress?.Report(new ConversionProgress("cleaning", cleanup.TotalChunks, cleanup.TotalChunks));
+        // The delete itself is never cancelled: a half-deleted tree only leaves residue the next
+        // attempt has to remove anyway, and the committed outputs are already final.
+        await Task.Run(() => ConversionCleanup.Run(cleanup.Tree, _workspace.WorkParent), CancellationToken.None)
+            .ConfigureAwait(false);
+        CompleteBook();
+        ConversionStatus settled = _state.ReadStatus();
+        progress?.Report(new ConversionProgress(
+            "completed",
+            settled.CompletedChunks,
+            settled.TotalChunks,
+            settled.CompletedParts,
+            settled.TotalParts));
+    }
+
+    /// <summary>
     /// Runs one frozen conversion and writes every report of it into the live status. The runner
     /// owns the plan, the recovery record, the synthesis, the export, the finalization, and the
     /// cleanup; this workflow maps each report to the status and the screen's progress, and only

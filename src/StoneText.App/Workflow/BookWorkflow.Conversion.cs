@@ -93,19 +93,24 @@ public sealed partial class BookWorkflow
         if (!start.Allowed)
             throw new InvalidOperationException(start.Message);
 
-        // The gate admitted this book; this read is the attempt's own starting state: the import
-        // it plans from, the analysis its roles come from, and the cast it freezes, so the
-        // checkpoint can never pair a role list with an assignment or readiness answer from
-        // another state of the book.
-        BookSnapshot book = ReadSnapshot();
-        if (book.Import is not { } import || book.Analysis is not { } analysis)
-            throw new InvalidOperationException("The book changed while the conversion was starting.");
-        CastSnapshot cast = book.Cast;
-        CastReadiness readiness = cast.Readiness;
+        await ExecuteAttemptAsync(
+            ConversionFailureKind.StartStopped,
+            scopeToken => Task.FromResult(Prepare(scopeToken)),
+            cancellationKeepsPhase: false,
+            progress).ConfigureAwait(false);
 
-        BookState.RunScope scope = _state.BeginConversionRun();
-        try
+        ConversionAttempt Prepare(CancellationToken scopeToken)
         {
+            // The gate admitted this book; this read is the attempt's own starting state: the import
+            // it plans from, the analysis its roles come from, and the cast it freezes, so the
+            // checkpoint can never pair a role list with an assignment or readiness answer from
+            // another state of the book.
+            BookSnapshot book = ReadSnapshot();
+            if (book.Import is not { } import || book.Analysis is not { } analysis)
+                throw new InvalidOperationException("The book changed while the conversion was starting.");
+            CastSnapshot cast = book.Cast;
+            CastReadiness readiness = cast.Readiness;
+
             // A token cancelled before the checkpoint leaves no durable state at all, so the
             // conversion never starts and its stage stays null: cancellation is not a failure.
             cancellation.ThrowIfCancellationRequested();
@@ -168,8 +173,8 @@ public sealed partial class BookWorkflow
             SetConversionStage(ConversionStage.Synthesis, widths, completed: 0, total: chunks.Count);
             progress?.Report(new ConversionProgress("synthesizing", 0, chunks.Count));
 
-            using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
-            await RunFrozenConversionAsync(
+            var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scopeToken);
+            return new ConversionAttempt.Run(
                 new FrozenConversionRequest(
                     Snapshot: snapshot,
                     Tree: import.Tree,
@@ -188,30 +193,7 @@ public sealed partial class BookWorkflow
                     BooksParent: _workspace.BooksParent,
                     WorkParent: _workspace.WorkParent,
                     ExportConcurrency: _exportConcurrency,
-                    Continuation: new RecoveryContinuation(Phase: null, Finalization: null)),
-                progress).ConfigureAwait(false);
-        }
-        catch (ConversionFailedException failure)
-        {
-            SetConversionFailure(failure);
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            SetConversionPhase(ConversionPhase.Cancelled, _state.ReadStatus().Stage, failure: null);
-            throw;
-        }
-        catch (Exception unexpected)
-        {
-            SetUnexpectedConversionFailure(ConversionFailureKind.StartStopped, unexpected);
-            throw;
-        }
-        finally
-        {
-            // Refresh before Dispose so ConversionSettled observers read the settled disk state.
-            RefreshRecoveryOffers();
-            // Dispose settles the run once and raises ConversionSettled after the status is final.
-            scope.Dispose();
+                    Continuation: new RecoveryContinuation(Phase: null, Finalization: null)));
         }
     }
 
@@ -248,7 +230,11 @@ public sealed partial class BookWorkflow
         // alike, and never consults the provider, snapshot, catalog, encoder, or cast.
         if (offered.FinalizeState == ConversionFinalizeState.Finalized)
         {
-            await ResumeCleanupOnlyAsync(offered, cancellation, progress).ConfigureAwait(false);
+            await ExecuteAttemptAsync(
+                ConversionFailureKind.ResumeStopped,
+                _ => Task.FromResult(PrepareCleanup()),
+                cancellationKeepsPhase: true,
+                progress).ConfigureAwait(false);
             return;
         }
         if (offered.Pair is null)
@@ -256,8 +242,13 @@ public sealed partial class BookWorkflow
         if (_providers.Providers.Count == 0)
             throw new InvalidOperationException("No speech provider is wired into the workflow for synthesis.");
 
-        BookState.RunScope scope = _state.BeginConversionRun();
-        try
+        await ExecuteAttemptAsync(
+            ConversionFailureKind.ResumeStopped,
+            PrepareRunAsync,
+            cancellationKeepsPhase: false,
+            progress).ConfigureAwait(false);
+
+        async Task<ConversionAttempt> PrepareRunAsync(CancellationToken scopeToken)
         {
             cancellation.ThrowIfCancellationRequested();
             ConversionRecoveryRecord record = ConversionRecovery.TryLoad(offered.Tree)
@@ -328,8 +319,8 @@ public sealed partial class BookWorkflow
                 UpdateConversion(status => status with { Widths = widths });
             }
 
-            using var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token);
-            await RunFrozenConversionAsync(
+            var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scopeToken);
+            return new ConversionAttempt.Run(
                 new FrozenConversionRequest(
                     Snapshot: record.Snapshot,
                     Tree: record.Tree,
@@ -350,99 +341,20 @@ public sealed partial class BookWorkflow
                     WorkParent: _workspace.WorkParent,
                     ExportConcurrency: _exportConcurrency,
                     Continuation: new RecoveryContinuation(
-                        record.Recovery.Phase, record.Recovery.Finalization)),
-                progress).ConfigureAwait(false);
+                        record.Recovery.Phase, record.Recovery.Finalization)));
         }
-        catch (ConversionFailedException failure)
-        {
-            SetConversionFailure(failure);
-            throw;
-        }
-        catch (OperationCanceledException)
-        {
-            SetConversionPhase(ConversionPhase.Cancelled, _state.ReadStatus().Stage, failure: null);
-            throw;
-        }
-        catch (Exception unexpected)
-        {
-            SetUnexpectedConversionFailure(ConversionFailureKind.ResumeStopped, unexpected);
-            throw;
-        }
-        finally
-        {
-            RefreshRecoveryOffers();
-            scope.Dispose();
-        }
-    }
 
-    /// <summary>
-    /// Completes an already-finalized conversion by removing only its remaining owned working
-    /// data. No snapshot is restored, no chunk or part is validated, and no catalog, synthesis,
-    /// export, or finalization work runs — the committed audio and both metadata copies are never
-    /// read or rewritten. Cancellation before any deletion leaves the phase and the offer
-    /// untouched, and a failure names the cleanup stage while the offer stays in place.
-    /// </summary>
-    private async Task ResumeCleanupOnlyAsync(
-        UnfinishedConversion work, CancellationToken cancellation, IProgress<ConversionProgress>? progress)
-    {
-        cancellation.ThrowIfCancellationRequested();
-        BookState.RunScope scope = _state.BeginConversionRun();
-        try
+        ConversionAttempt PrepareCleanup()
         {
-            _state.Update(facts =>
-            {
-                facts.ConversionStarted = true;
-                facts.ConversionStatus = facts.ConversionStatus with { CheckpointWritten = true };
-            });
+            cancellation.ThrowIfCancellationRequested();
             // Finalization committed every planned part, so the recorded parts are both the
             // completed and the total count the settled line reports. A marker-only survivor kept
             // that record even though its snapshot is gone.
-            int finalParts = work.Pair?.Recovery.Parts?.Count ?? 0;
-            if (work.Pair is null && ConversionRecovery.TryLoadCleanupMarker(work.Tree) is { } marker)
+            int finalParts = offered.Pair?.Recovery.Parts?.Count ?? 0;
+            if (offered.Pair is null && ConversionRecovery.TryLoadCleanupMarker(offered.Tree) is { } marker)
                 finalParts = marker.Recovery.Parts?.Count ?? 0;
-            UpdateConversion(status => status with
-            {
-                CompletedChunks = work.CommittedChunks,
-                TotalChunks = work.TotalChunks,
-                CompletedParts = finalParts,
-                TotalParts = finalParts,
-            });
-            SetConversionPhase(ConversionPhase.Cleaning, ConversionStage.Cleanup, failure: null);
-            progress?.Report(new ConversionProgress("cleaning", work.TotalChunks, work.TotalChunks));
-            // The delete itself is never cancelled: a half-deleted tree only leaves residue the
-            // next attempt has to remove anyway, and the committed outputs are already final.
-            await Task.Run(() => ConversionCleanup.Run(work.Tree, _workspace.WorkParent), CancellationToken.None)
-                .ConfigureAwait(false);
-            CompleteBook();
-            ConversionStatus settled = _state.ReadStatus();
-            progress?.Report(new ConversionProgress(
-                "completed",
-                settled.CompletedChunks,
-                settled.TotalChunks,
-                settled.CompletedParts,
-                settled.TotalParts));
-        }
-        catch (ConversionCleanupException ex)
-        {
-            ConversionCleanup.RecordFailure(work.Tree, ex.Message);
-            var failure = new ConversionFailedException(ConversionStage.Cleanup, ex.Message);
-            SetConversionFailure(failure);
-            throw failure;
-        }
-        catch (OperationCanceledException)
-        {
-            // Nothing was deleted: keep the phase exactly as it was and leave the offer in place.
-            throw;
-        }
-        catch (Exception unexpected)
-        {
-            SetUnexpectedConversionFailure(ConversionFailureKind.ResumeStopped, unexpected);
-            throw;
-        }
-        finally
-        {
-            RefreshRecoveryOffers();
-            scope.Dispose();
+            return new ConversionAttempt.Cleanup(
+                offered.Tree, offered.CommittedChunks, offered.TotalChunks, finalParts);
         }
     }
 }
