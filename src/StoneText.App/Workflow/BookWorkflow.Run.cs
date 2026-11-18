@@ -8,15 +8,31 @@ namespace StoneText.App.Workflow;
 public sealed partial class BookWorkflow
 {
     /// <summary>
-    /// One admitted conversion attempt. A run carries the frozen request its preparation built;
+    /// The facts one attempt's preparation froze: the checkpoint and identity it validates
+    /// against, the retained work tree, the chunk stream, the already-committed state a resume
+    /// starts from, and the point the recovery record reached. The driver adds every
+    /// collaborator and the linked cancellation.
+    /// </summary>
+    private sealed record FrozenFacts(
+        ConversionSnapshot Snapshot,
+        ConversionWorkTree Tree,
+        string SnapshotSha256,
+        SynthesisIdentity Identity,
+        IReadOnlyList<SynthesisChunk> Chunks,
+        SeededConversion Seeded,
+        RecoveryContinuation Continuation);
+
+    /// <summary>
+    /// One admitted conversion attempt. A run carries the frozen facts its preparation built;
     /// cleanup-only carries the finalized tree and the counts its settled line reports.
     /// </summary>
     private abstract record ConversionAttempt
     {
         /// <summary>
-        /// A full frozen run. The driver owns and disposes the request's linked cancellation.
+        /// A full frozen run over the facts its preparation froze. The driver wires the request
+        /// and owns its linked cancellation.
         /// </summary>
-        internal sealed record Run(FrozenConversionRequest Request) : ConversionAttempt;
+        internal sealed record Run(FrozenFacts Facts) : ConversionAttempt;
 
         /// <summary>
         /// Removing the working data of an already-finalized conversion: the tree and the
@@ -29,29 +45,33 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// Runs one admitted attempt under the single-flight scope and settles its outcome. The driver
-    /// owns the scope, the typed and unexpected failure mapping, and the recovery refresh; the
-    /// entry owns its guards and prepares the attempt inside this scope. A cancellation settles
-    /// the phase as the entry says: a run records Cancelled, while cleanup-only keeps the phase
-    /// because nothing was deleted.
+    /// owns the scope, wires the run's one request from the prepared facts, the typed and
+    /// unexpected failure mapping, and the recovery refresh; the entry owns its guards and
+    /// prepares the attempt inside this scope. A cancellation settles the phase as the entry says:
+    /// a run records Cancelled, while cleanup-only keeps the phase because nothing was deleted.
     /// </summary>
     private async Task ExecuteAttemptAsync(
         ConversionFailureKind unexpectedKind,
-        Func<CancellationToken, Task<ConversionAttempt>> prepare,
+        Func<Task<ConversionAttempt>> prepare,
         bool cancellationKeepsPhase,
-        IProgress<ConversionProgress>? progress)
+        IProgress<ConversionProgress>? progress,
+        CancellationToken cancellation)
     {
         BookState.RunScope scope = _state.BeginConversionRun();
         try
         {
-            ConversionAttempt attempt = await prepare(scope.Token).ConfigureAwait(false);
+            ConversionAttempt attempt = await prepare().ConfigureAwait(false);
             switch (attempt)
             {
                 case ConversionAttempt.Run run:
                     // Disposal happens as the run leaves this block, before the catch below maps
-                    // its failure; the request's source is linked to the scope's cancellation.
-                    using (run.Request.RunCancellation)
+                    // its failure.
+                    using (CancellationTokenSource runCancellation =
+                        CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token))
                     {
-                        await RunFrozenConversionAsync(run.Request, progress).ConfigureAwait(false);
+                        FrozenConversionRequest request =
+                            WireRequest(run.Facts, runCancellation, progress);
+                        await RunFrozenConversionAsync(request, progress).ConfigureAwait(false);
                     }
                     break;
                 case ConversionAttempt.Cleanup cleanup:
@@ -131,6 +151,34 @@ public sealed partial class BookWorkflow
     }
 
     /// <summary>
+    /// Wires the one frozen request a run executes. The preparation supplies the frozen facts and
+    /// the driver supplies every collaborator the workflow owns, including the linked cancellation
+    /// the run's synthesis and export share.
+    /// </summary>
+    private FrozenConversionRequest WireRequest(
+        FrozenFacts facts,
+        CancellationTokenSource runCancellation,
+        IProgress<ConversionProgress>? progress) =>
+        new(
+            Snapshot: facts.Snapshot,
+            Tree: facts.Tree,
+            SnapshotSha256: facts.SnapshotSha256,
+            FrozenIdentity: facts.Identity,
+            Chunks: facts.Chunks,
+            Seeded: facts.Seeded,
+            RunCancellation: runCancellation,
+            Report: update => OnConversionUpdate(update, progress),
+            Providers: _providers,
+            IdentitySource: _identitySource,
+            CreateEncoder: _exportEncoderFactory,
+            CreateSampleDecoder: _createSampleDecoder,
+            DataRoot: DataRoot,
+            BooksParent: _workspace.BooksParent,
+            WorkParent: _workspace.WorkParent,
+            ExportConcurrency: _exportConcurrency,
+            Continuation: facts.Continuation);
+
+    /// <summary>
     /// Runs one frozen conversion and writes every report of it into the live status. The runner
     /// owns the plan, the recovery record, the synthesis, the export, the finalization, and the
     /// cleanup; this workflow maps each report to the status and the screen's progress, and only
@@ -170,8 +218,6 @@ public sealed partial class BookWorkflow
                     DiscardFailure = null,
                 };
             }
-            if (update.Widths is { } widths)
-                next = next with { Widths = widths };
             if (update.CompletedChunks is { } completedChunks)
                 next = next with { CompletedChunks = completedChunks };
             if (update.TotalChunks is { } totalChunks)

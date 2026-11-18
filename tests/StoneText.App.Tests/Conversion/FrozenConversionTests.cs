@@ -574,7 +574,6 @@ public sealed class FrozenConversionTests
                 FrozenIdentity: Identity,
                 Chunks: Snapshot.Chunks,
                 Seeded: seeded ?? new SeededConversion([], [], [], Synthesize: true),
-                Widths: Identity.GroupWidths,
                 RunCancellation: runCancellation,
                 Report: report,
                 Providers: Registry,

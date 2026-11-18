@@ -95,11 +95,12 @@ public sealed partial class BookWorkflow
 
         await ExecuteAttemptAsync(
             ConversionFailureKind.StartStopped,
-            scopeToken => Task.FromResult(Prepare(scopeToken)),
+            () => Task.FromResult(Prepare()),
             cancellationKeepsPhase: false,
-            progress).ConfigureAwait(false);
+            progress,
+            cancellation).ConfigureAwait(false);
 
-        ConversionAttempt Prepare(CancellationToken scopeToken)
+        ConversionAttempt Prepare()
         {
             // The gate admitted this book; this read is the attempt's own starting state: the import
             // it plans from, the analysis its roles come from, and the cast it freezes, so the
@@ -173,27 +174,14 @@ public sealed partial class BookWorkflow
             SetConversionStage(ConversionStage.Synthesis, widths, completed: 0, total: chunks.Count);
             progress?.Report(new ConversionProgress("synthesizing", 0, chunks.Count));
 
-            var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scopeToken);
-            return new ConversionAttempt.Run(
-                new FrozenConversionRequest(
-                    Snapshot: snapshot,
-                    Tree: import.Tree,
-                    SnapshotSha256: snapshotSha256,
-                    FrozenIdentity: identity,
-                    Chunks: chunks,
-                    Seeded: new SeededConversion([], [], [], Synthesize: true),
-                    Widths: widths,
-                    RunCancellation: runCancellation,
-                    Report: update => OnConversionUpdate(update, progress),
-                    Providers: _providers,
-                    IdentitySource: _identitySource,
-                    CreateEncoder: _exportEncoderFactory,
-                    CreateSampleDecoder: _createSampleDecoder,
-                    DataRoot: DataRoot,
-                    BooksParent: _workspace.BooksParent,
-                    WorkParent: _workspace.WorkParent,
-                    ExportConcurrency: _exportConcurrency,
-                    Continuation: new RecoveryContinuation(Phase: null, Finalization: null)));
+            return new ConversionAttempt.Run(new FrozenFacts(
+                Snapshot: snapshot,
+                Tree: import.Tree,
+                SnapshotSha256: snapshotSha256,
+                Identity: identity,
+                Chunks: chunks,
+                Seeded: new SeededConversion([], [], [], Synthesize: true),
+                Continuation: new RecoveryContinuation(Phase: null, Finalization: null)));
         }
     }
 
@@ -232,9 +220,10 @@ public sealed partial class BookWorkflow
         {
             await ExecuteAttemptAsync(
                 ConversionFailureKind.ResumeStopped,
-                _ => Task.FromResult(PrepareCleanup()),
+                () => Task.FromResult(PrepareCleanup()),
                 cancellationKeepsPhase: true,
-                progress).ConfigureAwait(false);
+                progress,
+                cancellation).ConfigureAwait(false);
             return;
         }
         if (offered.Pair is null)
@@ -246,9 +235,10 @@ public sealed partial class BookWorkflow
             ConversionFailureKind.ResumeStopped,
             PrepareRunAsync,
             cancellationKeepsPhase: false,
-            progress).ConfigureAwait(false);
+            progress,
+            cancellation).ConfigureAwait(false);
 
-        async Task<ConversionAttempt> PrepareRunAsync(CancellationToken scopeToken)
+        async Task<ConversionAttempt> PrepareRunAsync()
         {
             cancellation.ThrowIfCancellationRequested();
             ConversionRecoveryRecord record = ConversionRecovery.TryLoad(offered.Tree)
@@ -319,29 +309,16 @@ public sealed partial class BookWorkflow
                 UpdateConversion(status => status with { Widths = widths });
             }
 
-            var runCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation, scopeToken);
-            return new ConversionAttempt.Run(
-                new FrozenConversionRequest(
-                    Snapshot: record.Snapshot,
-                    Tree: record.Tree,
-                    SnapshotSha256: record.SnapshotSha256,
-                    FrozenIdentity: frozen,
-                    Chunks: chunks,
-                    Seeded: new SeededConversion(
-                        validation.Committed, validation.Entries, recordedParts, needsSynthesis),
-                    Widths: widths,
-                    RunCancellation: runCancellation,
-                    Report: update => OnConversionUpdate(update, progress),
-                    Providers: _providers,
-                    IdentitySource: _identitySource,
-                    CreateEncoder: _exportEncoderFactory,
-                    CreateSampleDecoder: _createSampleDecoder,
-                    DataRoot: DataRoot,
-                    BooksParent: _workspace.BooksParent,
-                    WorkParent: _workspace.WorkParent,
-                    ExportConcurrency: _exportConcurrency,
-                    Continuation: new RecoveryContinuation(
-                        record.Recovery.Phase, record.Recovery.Finalization)));
+            return new ConversionAttempt.Run(new FrozenFacts(
+                Snapshot: record.Snapshot,
+                Tree: record.Tree,
+                SnapshotSha256: record.SnapshotSha256,
+                Identity: frozen,
+                Chunks: chunks,
+                Seeded: new SeededConversion(
+                    validation.Committed, validation.Entries, recordedParts, needsSynthesis),
+                Continuation: new RecoveryContinuation(
+                    record.Recovery.Phase, record.Recovery.Finalization)));
         }
 
         ConversionAttempt PrepareCleanup()

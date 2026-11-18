@@ -41,7 +41,6 @@ internal sealed record FrozenConversionRequest(
     SynthesisIdentity FrozenIdentity,
     IReadOnlyList<SynthesisChunk> Chunks,
     SeededConversion Seeded,
-    SynthesisGroupWidths Widths,
     CancellationTokenSource RunCancellation,
     FrozenConversionSink Report,
     TtsProviderRegistry Providers,
@@ -68,7 +67,6 @@ internal sealed record FrozenConversionUpdate(
     int? TotalChunks = null,
     int? CompletedParts = null,
     int? TotalParts = null,
-    SynthesisGroupWidths? Widths = null,
     int? FallbackChunks = null,
     IReadOnlyList<string>? FallbackRoles = null,
     bool? SynthesisSettled = null,
@@ -333,7 +331,6 @@ internal sealed class FrozenConversionRunner
         Report(new FrozenConversionUpdate(
             Phase: ConversionPhase.Synthesizing,
             Stage: ConversionStage.Synthesis,
-            Widths: _request.Widths,
             CompletedChunks: _request.Seeded.Entries.Count + ++_committedChunks,
             TotalChunks: _request.Chunks.Count,
             FallbackChunks: _tally.Chunks,
