@@ -158,11 +158,13 @@ public sealed partial class AutomaticCastingTests
             candidates,
             assignments ?? new Dictionary<string, CastAssignment>(),
             catalog,
-            AllAccents,
-            round,
-            banned ?? new HashSet<VoiceReference>(),
-            reserved ?? new HashSet<VoiceReference>(),
-            hints ?? new Dictionary<string, VoiceReference>());
+            new CastingPass(
+                AllAccents,
+                banned ?? new HashSet<VoiceReference>(),
+                ExcludedProviders: null,
+                round,
+                hints ?? new Dictionary<string, VoiceReference>(),
+                reserved ?? new HashSet<VoiceReference>()));
 
     private static ConfigDocument BannedDocument(string appDirectory, params VoiceReference[] banned) =>
         new(TestSettings.Config(appDirectory) with
@@ -431,15 +433,23 @@ public sealed partial class AutomaticCastingTests
         BookSnapshot book = workflow.ReadSnapshot();
         IReadOnlyList<CastRole> candidates = [.. book.Cast.Roles.Where(role => role.Kind == CastRoleKind.Character)];
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
-            book.Analysis!, candidates, new Dictionary<string, CastAssignment>(), book.Cast.Catalog, AllAccents,
-            round: 4, banned: new HashSet<VoiceReference>(),
-            reserved: new HashSet<VoiceReference> { NoGender, Katja, FemaleFallback, MaleFallback },
-            carriedHints: new Dictionary<string, VoiceReference>());
+            book.Analysis!, candidates, new Dictionary<string, CastAssignment>(), book.Cast.Catalog,
+            new CastingPass(
+                AllAccents,
+                new HashSet<VoiceReference>(),
+                ExcludedProviders: null,
+                4,
+                new Dictionary<string, VoiceReference>(),
+                new HashSet<VoiceReference> { NoGender, Katja, FemaleFallback, MaleFallback }));
         AutomaticCasting.CastingPlan again = AutomaticCasting.Plan(
-            book.Analysis!, candidates, new Dictionary<string, CastAssignment>(), book.Cast.Catalog, AllAccents,
-            round: 4, banned: new HashSet<VoiceReference>(),
-            reserved: new HashSet<VoiceReference> { NoGender, Katja, FemaleFallback, MaleFallback },
-            carriedHints: new Dictionary<string, VoiceReference>());
+            book.Analysis!, candidates, new Dictionary<string, CastAssignment>(), book.Cast.Catalog,
+            new CastingPass(
+                AllAccents,
+                new HashSet<VoiceReference>(),
+                ExcludedProviders: null,
+                4,
+                new Dictionary<string, VoiceReference>(),
+                new HashSet<VoiceReference> { NoGender, Katja, FemaleFallback, MaleFallback }));
 
         Assert.Equal(PlanVoices(plan), PlanVoices(again));
         Assert.Equal(3, plan.Filled.Count);

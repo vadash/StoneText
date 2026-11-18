@@ -32,13 +32,23 @@ public sealed partial class AutomaticCastingTests
         IReadOnlyDictionary<string, VoiceReference> hints = ScaleHints(catalog);
 
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
-            ScaleAnalysis, candidates, new Dictionary<string, CastAssignment>(), catalog, AllAccents,
-            round: 7, banned: new HashSet<VoiceReference>(), reserved: new HashSet<VoiceReference>(),
-            carriedHints: hints);
+            ScaleAnalysis, candidates, new Dictionary<string, CastAssignment>(), catalog,
+            new CastingPass(
+                AllAccents,
+                new HashSet<VoiceReference>(),
+                ExcludedProviders: null,
+                7,
+                hints,
+                new HashSet<VoiceReference>()));
         AutomaticCasting.CastingPlan repeated = AutomaticCasting.Plan(
-            ScaleAnalysis, candidates, new Dictionary<string, CastAssignment>(), catalog, AllAccents,
-            round: 7, banned: new HashSet<VoiceReference>(), reserved: new HashSet<VoiceReference>(),
-            carriedHints: hints);
+            ScaleAnalysis, candidates, new Dictionary<string, CastAssignment>(), catalog,
+            new CastingPass(
+                AllAccents,
+                new HashSet<VoiceReference>(),
+                ExcludedProviders: null,
+                7,
+                hints,
+                new HashSet<VoiceReference>()));
 
         Assert.Equal(500, plan.Filled.Count);
         Assert.Empty(plan.Blocked);

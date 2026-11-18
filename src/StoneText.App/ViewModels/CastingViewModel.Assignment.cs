@@ -12,6 +12,10 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
 {
     private string[]? _providerIds;
 
+    // The picker's offer reads pools only; a plan's carried hints never narrow them.
+    private static readonly IReadOnlyDictionary<string, VoiceReference> NoCarriedHints =
+        new Dictionary<string, VoiceReference>();
+
     // The columns come from the registry's captured descriptions: one column per provider, in
     // registry order, whether or not the provider can run. The picker therefore has one fixed
     // three-column shape, and an unavailable provider's column is disabled in place. The ids are
@@ -151,8 +155,9 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// <summary>
     /// The planner's eligible voices over this snapshot's catalog: the accent selection this
     /// screen edits, the document's bans, and the fallback voices the snapshot's assignments
-    /// reserve, joined across the per-preference pools. The pools are the planner's own filter
-    /// truth, so the picker never re-derives eligibility.
+    /// reserve, joined across the per-preference pools. The pass carries no excluded providers,
+    /// so the picker keeps them listed and hand-assignable while a plan filters them. The pools
+    /// are the planner's own answer, so the picker never re-derives eligibility.
     /// </summary>
     private HashSet<VoiceReference> EligibleOffer(
         TtsCatalogResult catalog,
@@ -161,9 +166,13 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     {
         IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> offer = AutomaticCasting.Offer(
             catalog,
-            accentSelection,
-            _document.BannedReferences,
-            ReservedVoices(snapshot));
+            new CastingPass(
+                accentSelection,
+                _document.BannedReferences,
+                ExcludedProviders: null,
+                snapshot.Round,
+                NoCarriedHints,
+                ReservedVoices(snapshot)));
         return [.. offer.Values.SelectMany(pool => pool)];
     }
 

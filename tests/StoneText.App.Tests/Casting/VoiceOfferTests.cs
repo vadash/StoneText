@@ -67,6 +67,25 @@ public sealed class VoiceOfferTests
 
     private static HashSet<VoiceReference> NoVoices() => [];
 
+    private static CastingPass Pass(
+        AccentSelection accents,
+        IReadOnlySet<VoiceReference> banned,
+        IReadOnlySet<VoiceReference> reserved,
+        int round = 0) => new(
+            accents,
+            banned,
+            ExcludedProviders: null,
+            round,
+            new Dictionary<string, VoiceReference>(),
+            reserved);
+
+    private static IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> Offer(
+        TtsCatalogResult? catalog,
+        AccentSelection accents,
+        IReadOnlySet<VoiceReference> banned,
+        IReadOnlySet<VoiceReference> reserved) =>
+        AutomaticCasting.Offer(catalog, Pass(accents, banned, reserved));
+
     private static HashSet<VoiceReference> Pool(
         IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> offer,
         CastingPreference preference) => [.. offer[preference]];
@@ -81,11 +100,7 @@ public sealed class VoiceOfferTests
             [Character("probe", "Probe", 1, preference)],
             new Dictionary<string, CastAssignment>(),
             catalog,
-            accents,
-            1,
-            banned,
-            reserved,
-            new Dictionary<string, VoiceReference>());
+            Pass(accents, banned, reserved, round: 1));
 
     private static void AssertOfferEqualsPlanPools(
         TtsCatalogResult catalog,
@@ -94,7 +109,7 @@ public sealed class VoiceOfferTests
         IReadOnlySet<VoiceReference> reserved)
     {
         IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> offer =
-            AutomaticCasting.Offer(catalog, accents, banned, reserved);
+            Offer(catalog, accents, banned, reserved);
         foreach (CastingPreference preference in OfferPreferences)
         {
             HashSet<VoiceReference> pool = Pool(offer, preference);
@@ -123,14 +138,14 @@ public sealed class VoiceOfferTests
     {
         TtsCatalogResult catalog = Catalog();
         IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> us =
-            AutomaticCasting.Offer(catalog, UsOnly, NoVoices(), NoVoices());
+            Offer(catalog, UsOnly, NoVoices(), NoVoices());
 
         Assert.DoesNotContain(FemaleUk, us[CastingPreference.Female]);
         Assert.Contains(FemaleUs, us[CastingPreference.Female]);
         Assert.Contains(
             FemaleUk,
-            AutomaticCasting.Offer(catalog, UkOnly, NoVoices(), NoVoices())[CastingPreference.Female]);
-        Assert.DoesNotContain(FemaleUs, AutomaticCasting.Offer(catalog, UkOnly, NoVoices(), NoVoices())[CastingPreference.Female]);
+            Offer(catalog, UkOnly, NoVoices(), NoVoices())[CastingPreference.Female]);
+        Assert.DoesNotContain(FemaleUs, Offer(catalog, UkOnly, NoVoices(), NoVoices())[CastingPreference.Female]);
     }
 
     [Fact]
@@ -160,7 +175,7 @@ public sealed class VoiceOfferTests
         var banned = new HashSet<VoiceReference> { FemaleUs };
         var reserved = new HashSet<VoiceReference> { ReservedVoice };
         IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> offer =
-            AutomaticCasting.Offer(catalog, AllAccents, banned, reserved);
+            Offer(catalog, AllAccents, banned, reserved);
 
         foreach (IReadOnlyList<VoiceReference> pool in offer.Values)
         {
@@ -175,7 +190,7 @@ public sealed class VoiceOfferTests
     {
         TtsCatalogResult catalog = Catalog();
         IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> offer =
-            AutomaticCasting.Offer(catalog, AllAccents, NoVoices(), NoVoices());
+            Offer(catalog, AllAccents, NoVoices(), NoVoices());
         Assert.Contains(UnknownUs, offer[CastingPreference.Unrestricted]);
         Assert.DoesNotContain(UnknownUs, offer[CastingPreference.Male]);
         Assert.DoesNotContain(UnknownUs, offer[CastingPreference.Female]);
@@ -184,6 +199,6 @@ public sealed class VoiceOfferTests
     [Fact]
     public void A_null_catalog_offers_nothing()
     {
-        Assert.Empty(AutomaticCasting.Offer(null, AllAccents, NoVoices(), NoVoices()));
+        Assert.Empty(Offer(null, AllAccents, NoVoices(), NoVoices()));
     }
 }

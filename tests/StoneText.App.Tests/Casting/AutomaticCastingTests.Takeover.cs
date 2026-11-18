@@ -209,8 +209,14 @@ public sealed partial class AutomaticCastingTests
 
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
             workflow.ReadSnapshot().Analysis!, candidates, new Dictionary<string, CastAssignment>(),
-            catalog: null, AllAccents, round: 1, banned: new HashSet<VoiceReference>(),
-            reserved: new HashSet<VoiceReference>(), carriedHints: new Dictionary<string, VoiceReference>());
+            catalog: null,
+            new CastingPass(
+                AllAccents,
+                new HashSet<VoiceReference>(),
+                ExcludedProviders: null,
+                1,
+                new Dictionary<string, VoiceReference>(),
+                new HashSet<VoiceReference>()));
 
         Assert.Empty(plan.Filled);
         Assert.Equal(3, plan.Blocked.Count);

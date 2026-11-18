@@ -73,8 +73,8 @@ public sealed partial class BookWorkflow
         IReadOnlySet<VoiceReference> reserved = StaticVoicesCore(facts, analysis);
 
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
-            analysis, candidates, projected, facts.Catalog, accents, round, _excludedVoices(), reserved,
-            CarriedHintsCore(facts), excludedProviders);
+            analysis, candidates, projected, facts.Catalog,
+            new CastingPass(accents, _excludedVoices(), excludedProviders, round, CarriedHintsCore(facts), reserved));
         Project(projected, plan);
 
         return new RandomizeBundle(

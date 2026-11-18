@@ -193,8 +193,14 @@ public sealed partial class BookWorkflow
         // stranded holders are planned inside the recorded round: the repair is part of that
         // round, not a new one, and the accent selection of the last pass governs the pools.
         AutomaticCasting.CastingPlan plan = AutomaticCasting.Plan(
-            analysis, affected, snapshot, facts.Catalog, facts.AccentSelection, facts.CastRound,
-            _excludedVoices(), StaticVoicesCore(facts, analysis), CarriedHintsCore(facts), excludedProviders);
+            analysis, affected, snapshot, facts.Catalog,
+            new CastingPass(
+                facts.AccentSelection,
+                _excludedVoices(),
+                excludedProviders,
+                facts.CastRound,
+                CarriedHintsCore(facts),
+                StaticVoicesCore(facts, analysis)));
         Apply(facts, plan);
     }
 

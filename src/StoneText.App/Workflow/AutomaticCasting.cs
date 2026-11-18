@@ -32,14 +32,15 @@ internal static class AutomaticCasting
         IReadOnlyList<AutoCastBlock> Blocked);
 
     /// <summary>
-    /// Plans one automatic pass over the character candidates. The eligible pools are built once
-    /// per casting preference the candidates use (unrestricted, male, female): the catalog narrowed
-    /// by the accent selection and that preference, minus the multilingual voices, the banned
-    /// voices, the reserved voices the static and fallback rows hold, and every voice whose
-    /// provider the caller excluded. An excluded provider leaves no voice in any pool, so a plan
-    /// over an exclusion fills only from the providers left. Every candidate with a preference
-    /// shares one pool instance. A voice another character holds stays eligible: a
-    /// character may repeat an already-used voice once the unused ones are exhausted.
+    /// Plans one automatic pass over the character candidates. The eligible pools are
+    /// <see cref="CastingEligibility"/>'s answer for the pass, built once per casting preference
+    /// the candidates use (unrestricted, male, female): the catalog narrowed by the accent
+    /// selection and that preference, minus the multilingual voices, the banned voices, the
+    /// reserved voices the caller passes, and every voice whose provider the pass excludes. An
+    /// excluded provider leaves no voice in any pool, so a plan over an exclusion fills only from
+    /// the providers left. Every candidate with a preference shares one pool instance. A voice
+    /// another character holds stays eligible: a character may repeat an already-used voice once
+    /// the unused ones are exhausted.
     ///
     /// Each candidate's ranked voice order is built once, after the pools: its pool in round rank,
     /// then provider, then voice id, with its carried hint first. The order depends only on the
@@ -65,12 +66,7 @@ internal static class AutomaticCasting
         IReadOnlyList<CastRole> candidates,
         IReadOnlyDictionary<string, CastAssignment> assignments,
         TtsCatalogResult? catalog,
-        AccentSelection accents,
-        int round,
-        IReadOnlySet<VoiceReference> banned,
-        IReadOnlySet<VoiceReference> reserved,
-        IReadOnlyDictionary<string, VoiceReference> carriedHints,
-        IReadOnlySet<string>? excludedProviders = null)
+        CastingPass pass)
     {
         var filled = new List<(CastRole, VoiceReference)>();
         var blocked = new List<AutoCastBlock>();
@@ -100,16 +96,17 @@ internal static class AutomaticCasting
             usage[assignment.Voice] = usage.GetValueOrDefault(assignment.Voice) + 1;
         }
 
-        HashSet<string> excluded = ExcludedProviderSet(excludedProviders);
-        Dictionary<CastingPreference, List<VoiceReference>> sharedPools =
-            SharedPools(catalog, ordered, accents, banned, reserved, excluded);
-        List<VoiceReference>[] pools =
+        CastingPreference[] preferences =
+            [.. ordered.Select(role => role.Preference ?? CastingPreference.Unrestricted).Distinct()];
+        IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> sharedPools =
+            CastingEligibility.Pools(catalog, preferences, pass);
+        IReadOnlyList<VoiceReference>[] pools =
             [.. ordered.Select(role => sharedPools[role.Preference ?? CastingPreference.Unrestricted])];
         VoiceReference?[] hints =
             [.. ordered.Select(role =>
-                carriedHints.TryGetValue(role.RoleKey, out VoiceReference? carried) ? carried : null)];
+                pass.CarriedHints.TryGetValue(role.RoleKey, out VoiceReference? carried) ? carried : null)];
         List<VoiceReference>[] ranked =
-            [.. ordered.Select((role, index) => Ranked(pools[index], role, round, hints[index]))];
+            [.. ordered.Select((role, index) => Ranked(pools[index], role, pass.Round, hints[index]))];
         VoiceReference?[] matched = new VoiceReference?[ordered.Count];
         var owner = new Dictionary<VoiceReference, int>();
         for (int index = 0; index < ordered.Count; index++)
@@ -229,95 +226,19 @@ internal static class AutomaticCasting
     }
 
     /// The picker's eligibility truth from the planner's own code path: the per-preference
-    /// eligible pools a plan would build over these inputs, keyed by casting preference. Each
-    /// pool is built by the same filter the plan reads, so the picker marks from this offer
-    /// instead of rebuilding the accent, preference, multilingual, ban, and reservation filters.
-    /// The picker passes no exclusion, so excluded providers stay listed while a plan with an
-    /// exclusion filters them. A null catalog offers nothing, because a plan over nothing fills
-    /// nothing.
+    /// eligible pools a plan would build over the same pass input and catalog, keyed by casting
+    /// preference. Each pool is one <see cref="CastingEligibility"/> answer, so the picker marks
+    /// from this offer instead of rebuilding the accent, preference, multilingual, ban, and
+    /// reservation filters. The picker builds its pass with no excluded providers, so they stay
+    /// listed while a plan with an exclusion filters them. A null catalog offers nothing, because
+    /// a plan over nothing fills nothing.
     internal static IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> Offer(
         TtsCatalogResult? catalog,
-        AccentSelection accents,
-        IReadOnlySet<VoiceReference> banned,
-        IReadOnlySet<VoiceReference> reserved,
-        IReadOnlySet<string>? excludedProviders = null)
-    {
-        if (catalog is null)
-            return new Dictionary<CastingPreference, IReadOnlyList<VoiceReference>>();
-        HashSet<string> excluded = ExcludedProviderSet(excludedProviders);
-        return new Dictionary<CastingPreference, IReadOnlyList<VoiceReference>>
-        {
-            [CastingPreference.Unrestricted] = EligibleVoices(
-                catalog,
-                CastingPreference.Unrestricted,
-                accents,
-                banned,
-                reserved,
-                excluded),
-            [CastingPreference.Male] = EligibleVoices(
-                catalog,
-                CastingPreference.Male,
-                accents,
-                banned,
-                reserved,
-                excluded),
-            [CastingPreference.Female] = EligibleVoices(
-                catalog,
-                CastingPreference.Female,
-                accents,
-                banned,
-                reserved,
-                excluded),
-        };
-    }
-
-    /// The eligible pools, one per preference the candidates use: unrestricted (including a null
-    /// preference), male, and female. Every candidate with a preference shares its one list
-    /// instance, so the catalog is scanned at most three times and nothing mutates a pool.
-    private static Dictionary<CastingPreference, List<VoiceReference>> SharedPools(
-        TtsCatalogResult catalog, IReadOnlyList<CastRole> ordered, AccentSelection accents,
-        IReadOnlySet<VoiceReference> banned, IReadOnlySet<VoiceReference> reserved,
-        HashSet<string> excludedProviders)
-    {
-        var pools = new Dictionary<CastingPreference, List<VoiceReference>>();
-        foreach (CastRole role in ordered)
-        {
-            CastingPreference preference = role.Preference ?? CastingPreference.Unrestricted;
-            if (!pools.ContainsKey(preference))
-                pools[preference] = EligibleVoices(catalog, preference, accents, banned, reserved, excludedProviders);
-        }
-        return pools;
-    }
-
-    /// The provider ids automatic casting skips, matched without regard to case because screen
-    /// labels and provider ids do not share casing. Null or empty means no provider is skipped,
-    /// which is the plan the picker and every existing caller already read.
-    private static HashSet<string> ExcludedProviderSet(IReadOnlySet<string>? excludedProviders) =>
-        excludedProviders is null
-            ? new HashSet<string>(StringComparer.OrdinalIgnoreCase)
-            : new HashSet<string>(excludedProviders, StringComparer.OrdinalIgnoreCase);
-
-    /// One shared eligible pool: the accent selection, narrowed by the casting preference
-    /// (metadata-unknown gender only serves unrestricted roles), minus the multilingual, banned,
-    /// reserved, and excluded-provider voices. Unavailability never narrows the pool because it
-    /// surfaces through the readiness gate instead, and a voice another character holds stays
-    /// eligible.
-    private static List<VoiceReference> EligibleVoices(
-        TtsCatalogResult catalog, CastingPreference preference, AccentSelection accents,
-        IReadOnlySet<VoiceReference> banned, IReadOnlySet<VoiceReference> reserved,
-        HashSet<string> excludedProviders)
-    {
-        return catalog.Records
-            .Where(record => accents.Allows(record.Accent))
-            .Where(record => GenderMatches(record.Gender, preference))
-            .Where(record => !record.Multilingual)
-            .Where(record => !banned.Contains(record.Reference))
-            .Where(record => !reserved.Contains(record.Reference))
-            .Where(record => !excludedProviders.Contains(record.Reference.Provider))
-            .Select(record => record.Reference)
-            .Distinct()
-            .ToList();
-    }
+        CastingPass pass) =>
+        CastingEligibility.Pools(
+            catalog,
+            [CastingPreference.Unrestricted, CastingPreference.Male, CastingPreference.Female],
+            pass);
 
     /// <summary>
     /// The pool's voices in this round's order: ascending round rank, then provider and voice id as
@@ -378,13 +299,6 @@ internal static class AutomaticCasting
     private static VoiceReference? HeldVoice(
         IReadOnlyDictionary<string, CastAssignment> assignments, CastRole role) =>
         assignments.TryGetValue(role.RoleKey, out CastAssignment? assignment) ? assignment.Voice : null;
-
-    internal static bool GenderMatches(VoiceGender gender, CastingPreference preference) => preference switch
-    {
-        CastingPreference.Male => gender == VoiceGender.Male,
-        CastingPreference.Female => gender == VoiceGender.Female,
-        _ => true,
-    };
 
     private static string PreferenceName(CastingPreference? preference) => preference switch
     {

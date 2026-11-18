@@ -161,7 +161,7 @@ internal static class CarriedCast
         if (!accents.Allows(record.Accent))
             return $"{voice.VoiceId} is outside the accent selection.";
         CastingPreference preference = role.Preference ?? CastingPreference.Unrestricted;
-        if (!AutomaticCasting.GenderMatches(record.Gender, preference))
+        if (!CastingEligibility.GenderMatches(record.Gender, preference))
             return $"{voice.VoiceId} does not match the {preference} casting preference.";
         return null;
     }
