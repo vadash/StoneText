@@ -83,53 +83,16 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         if (!CanStartConversion)
             return;
         Casting.StopPreview();
-        try
-        {
-            // Progress<T> captures the dispatcher's context at construction: workflow progress
-            // updates land on the UI thread without extra marshalling. The callback only mirrors
-            // the workflow's status; the casting screen is rebuilt on the calling context, never
-            // from a report.
-            var progress = new System.Progress<ConversionProgress>(_ => SyncConversionStatus());
-            Task run = _workflow.StartConversionAsync(CancellationToken.None, progress);
-            // The workflow freezes the checkpoint synchronously before its first await, so the
-            // in-flight state is readable now rather than at the next progress report.
-            SyncConversionStatus();
-            Casting.RefreshRoles();
-            CommandManager.InvalidateRequerySuggested();
-            await run.ConfigureAwait(true);
-        }
-        catch (ConversionFailedException)
-        {
-            _marshal(() =>
+        await RunConversionAttemptAsync(
+            progress => _workflow.StartConversionAsync(CancellationToken.None, progress),
+            () =>
             {
+                // The workflow freezes the checkpoint synchronously before its first await, so the
+                // in-flight state is readable now rather than at the next progress report.
                 SyncConversionStatus();
-                if (!SuppressConversionFailures && ConversionFailureText.Length > 0)
-                    ConversionFailed?.Invoke(ConversionFailureText);
-            });
-        }
-        catch (OperationCanceledException)
-        {
-            // Cancellation is its own outcome: the settle sync renders its committed count.
-        }
-        catch (Exception)
-        {
-            _marshal(() =>
-            {
-                SyncConversionStatus();
-                if (!SuppressConversionFailures)
-                    ConversionFailed?.Invoke(ConversionFailureText);
-            });
-        }
-        finally
-        {
-            _marshal(() =>
-            {
-                SyncConversionStatus();
-                SyncRecoveryOffer();
                 Casting.RefreshRoles();
                 CommandManager.InvalidateRequerySuggested();
-            });
-        }
+            }).ConfigureAwait(true);
     }
 
     /// <summary>
@@ -143,15 +106,41 @@ internal sealed partial class MainWindowViewModel : System.ComponentModel.INotif
         if (!CanSettleRecovery)
             return;
         Casting.StopPreview();
+        await RunConversionAttemptAsync(
+            progress => _workflow.ResumeConversionAsync(CancellationToken.None, progress),
+            () =>
+            {
+                // Restoring the snapshot and validating the committed chunks happen synchronously
+                // before the first synthesis await, so the recovered book is readable now.
+                PopulateRecoveredBook();
+                SyncConversionStatus();
+                CommandManager.InvalidateRequerySuggested();
+            }).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// Runs one conversion attempt and owns the settle skeleton that Start and Resume share: the
+    /// dispatcher progress bridge, the failure and cancellation paths, and the final status,
+    /// recovery, casting, and requery sync. A typed failure raises only when the status recorded a
+    /// line; an unexpected stop raises even when the line is empty, so keep that asymmetry.
+    /// </summary>
+    /// <param name="start">Starts the workflow attempt with the constructed progress bridge.</param>
+    /// <param name="afterStart">
+    /// Publishes the state the workflow finalizes synchronously before its first await.
+    /// </param>
+    private async Task RunConversionAttemptAsync(
+        Func<System.Progress<ConversionProgress>, Task> start,
+        Action afterStart)
+    {
         try
         {
+            // Progress<T> captures the dispatcher's context at construction: workflow progress
+            // updates land on the UI thread without extra marshalling. The callback only mirrors
+            // the workflow's status; the casting screen is rebuilt on the calling context, never
+            // from a report.
             var progress = new System.Progress<ConversionProgress>(_ => SyncConversionStatus());
-            Task run = _workflow.ResumeConversionAsync(CancellationToken.None, progress);
-            // Restoring the snapshot and validating the committed chunks happen synchronously
-            // before the first synthesis await, so the recovered book is readable now.
-            PopulateRecoveredBook();
-            SyncConversionStatus();
-            CommandManager.InvalidateRequerySuggested();
+            Task run = start(progress);
+            afterStart();
             await run.ConfigureAwait(true);
         }
         catch (ConversionFailedException)
