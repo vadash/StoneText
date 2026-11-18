@@ -41,13 +41,14 @@ internal sealed partial class ConversionRun
 
     private readonly object _commitLock = new();
     private readonly Dictionary<int, CommittedChunk> _committedChunks = [];
-    private readonly HashSet<int> _seeded = [];
+    private readonly HashSet<int> _alreadyCommitted = [];
     private ConversionFailedException? _failure;
     private int _stop;
 
     public ConversionRun(
         TtsProviderRegistry providers,
         IReadOnlyList<SynthesisChunk> chunks,
+        IReadOnlyList<CommittedChunk> alreadyCommitted,
         IReadOnlyDictionary<string, VoiceReference> voices,
         FallbackPlan fallbacks,
         ConversionWorkTree tree,
@@ -72,45 +73,27 @@ internal sealed partial class ConversionRun
         _committed = committed;
         _sampleDecoder = sampleDecoder;
         _popKept = popKept;
-        SeedExisting(_recovery.Chunks);
+        // The validation materialized these chunks, so every one already matches its snapshot
+        // chunk. A committed index is never dispatched again, and the returned and reported
+        // commit counts include it, so the run covers the whole snapshot even though it only
+        // synthesizes the missing chunks.
+        foreach (CommittedChunk committedChunk in alreadyCommitted)
+        {
+            _alreadyCommitted.Add(committedChunk.Chunk.Index);
+            _committedChunks[committedChunk.Chunk.Index] = committedChunk;
+        }
         _batches = BuildBatches();
     }
 
     /// <summary>
-    /// One provider's batch: the unseeded chunks it owns, ascending by chunk index, the width it
-    /// runs at, and the dispatch group it belongs to.
+    /// One provider's batch: the chunks it still synthesizes, ascending by chunk index, the width
+    /// it runs at, and the dispatch group it belongs to.
     /// </summary>
     private sealed record SynthesisBatch(
         string ProviderId,
         SynthesisGroup Group,
         int Width,
         IReadOnlyList<SynthesisChunk> Chunks);
-
-    /// <summary>
-    /// Seeds the validated committed chunks of a resumed conversion. A seeded index is never
-    /// dispatched again, and the returned and reported commit counts include it, so the run
-    /// covers the whole snapshot even though it only synthesizes the missing chunks.
-    /// </summary>
-    private void SeedExisting(IReadOnlyList<RecoveryChunk> existing)
-    {
-        // The snapshot can carry a hole: an unspeakable chunk is dropped when the checkpoint is
-        // read, so a chunk's index is no longer its position in the list.
-        Dictionary<int, SynthesisChunk> byIndex = _chunks.ToDictionary(chunk => chunk.Index);
-        foreach (RecoveryChunk entry in existing.OrderBy(candidate => candidate.ChunkIndex))
-        {
-            if (!byIndex.TryGetValue(entry.ChunkIndex, out SynthesisChunk? chunk))
-                continue;
-            if (!string.Equals(chunk.ChunkId, entry.ChunkId, StringComparison.Ordinal))
-                continue;
-            _seeded.Add(entry.ChunkIndex);
-            _committedChunks[entry.ChunkIndex] = new CommittedChunk(
-                chunk,
-                entry.RelativeNativePath,
-                entry.ContentSha256,
-                entry.DurationSeconds,
-                new VoiceReference(entry.Provider, entry.VoiceId));
-        }
-    }
 
     private bool StopRequested => Volatile.Read(ref _stop) != 0;
 
@@ -195,11 +178,11 @@ internal sealed partial class ConversionRun
     }
 
     /// <summary>
-    /// One batch per participating provider that owns an unseeded chunk, ascending by chunk index.
-    /// The chunks of a provider the identity does not name, and of a role with no voice, join the
-    /// first section's batch, so the worker reports the missing voice instead of dropping the
-    /// chunk. Batches are ordered by group, then by each provider's lowest chunk index, with the
-    /// provider id as the deterministic tie-break.
+    /// One batch per participating provider that owns a chunk this run still synthesizes,
+    /// ascending by chunk index. The chunks of a provider the identity does not name, and of a
+    /// role with no voice, join the first section's batch, so the worker reports the missing voice
+    /// instead of dropping the chunk. Batches are ordered by group, then by each provider's lowest
+    /// chunk index, with the provider id as the deterministic tie-break.
     /// </summary>
     private IReadOnlyList<SynthesisBatch> BuildBatches()
     {
@@ -208,7 +191,7 @@ internal sealed partial class ConversionRun
         var owned = new Dictionary<string, List<SynthesisChunk>>(StringComparer.Ordinal);
         foreach (SynthesisChunk chunk in _chunks)
         {
-            if (_seeded.Contains(chunk.Index))
+            if (_alreadyCommitted.Contains(chunk.Index))
                 continue;
             string? provider = ProviderFor(chunk);
             string owner = provider is not null && _identity.TrySection(provider) is not null

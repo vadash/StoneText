@@ -8,30 +8,56 @@ using StoneText.App.Workspace;
 namespace StoneText.App.Conversion;
 
 /// <summary>
-/// The state an earlier attempt of this book already committed, which a resumed run starts from:
-/// the committed chunks a resume reuses, the recovery entries and part records they left, and
-/// whether this run synthesizes the remaining chunks at all. A snapshot every chunk of which was
-/// already committed synthesizes nothing and only exports, finalizes, and cleans up.
+/// The valid committed work a resumed attempt starts from: the committed chunks a resume reuses,
+/// the recovery entries and part records they left, whether this run synthesizes the remaining
+/// chunks at all, and the point the recovery record already reached. A snapshot every chunk of
+/// which was already committed synthesizes nothing and only exports, finalizes, and cleans up. A
+/// fresh attempt uses <see cref="Empty"/>: nothing committed, every chunk to synthesize. The phase
+/// and finalization are the record's own, so a resumed run never reports an earlier phase and
+/// never loses a recorded finalization.
 /// </summary>
-internal sealed record SeededConversion(
+internal sealed record ResumeBaseline(
     IReadOnlyList<CommittedChunk> Chunks,
     IReadOnlyList<RecoveryChunk> Entries,
     IReadOnlyList<RecoveryPart> Parts,
-    bool Synthesize);
+    bool Synthesize,
+    string? Phase,
+    RecoveryFinalization? Finalization)
+{
+    /// <summary>A fresh start: nothing committed, every chunk still to synthesize.</summary>
+    public static ResumeBaseline Empty { get; } =
+        new([], [], [], Synthesize: true, Phase: null, Finalization: null);
 
-/// <summary>
-/// The point the recovery record already reached: its phase and its finalization state. Both are
-/// the record's own, so a resumed run never reports an earlier phase and never loses a recorded
-/// finalization; both are null for a fresh attempt.
-/// </summary>
-internal sealed record RecoveryContinuation(string? Phase, RecoveryFinalization? Finalization);
+    /// <summary>
+    /// Derives the baseline once a recovery validated: the committed work is the validation's
+    /// accepted entries and chunks, the parts and continuation are the record's own, and the
+    /// chunks the validation did not accept are what a resume still synthesizes. The same split
+    /// is returned, so a caller that needs the missing work never repeats the membership check.
+    /// </summary>
+    public static (ResumeBaseline Baseline, IReadOnlyList<SynthesisChunk> Remaining) Derive(
+        RecoveryValidation validation,
+        RecoveryDocument recovery,
+        IReadOnlyList<SynthesisChunk> chunks)
+    {
+        HashSet<int> committed = [.. validation.Entries.Select(entry => entry.ChunkIndex)];
+        SynthesisChunk[] remaining = [.. chunks.Where(chunk => !committed.Contains(chunk.Index))];
+        return (
+            new ResumeBaseline(
+                validation.Committed,
+                validation.Entries,
+                recovery.Parts ?? [],
+                remaining.Length > 0,
+                recovery.Phase,
+                recovery.Finalization),
+            remaining);
+    }
+}
 
 /// <summary>
 /// The frozen facts one conversion attempt runs against: the checkpoint and identity it validates
-/// against, the chunk stream, the retained work tree, the already-committed state a resume starts
-/// from, and the point the recovery record reached. The preparation builds it before any fallible
-/// work; the runner derives the plan, the reservations, the fallback tally, and the recovery
-/// ledger from it.
+/// against, the chunk stream, the retained work tree, and the resume baseline it starts from. The
+/// preparation builds it before any fallible work; the runner derives the plan, the reservations,
+/// the fallback tally, and the recovery ledger from it.
 /// </summary>
 internal sealed record FrozenAttempt(
     ConversionSnapshot Snapshot,
@@ -39,8 +65,7 @@ internal sealed record FrozenAttempt(
     SynthesisIdentity Identity,
     IReadOnlyList<SynthesisChunk> Chunks,
     ConversionWorkTree Tree,
-    SeededConversion Seeded,
-    RecoveryContinuation Continuation);
+    ResumeBaseline Baseline);
 
 /// <summary>
 /// The collaborators and paths one frozen conversion run executes with: the provider registry and
@@ -130,19 +155,19 @@ internal sealed class FrozenConversionRunner
                 assignment => assignment.Role,
                 assignment => assignment.Fallback!,
                 StringComparer.Ordinal);
-        // Seeded chunks were committed by an earlier attempt of this book, so a resumed run that
+        // Baseline chunks were committed by an earlier attempt of this book, so a resumed run that
         // synthesizes nothing still reports the fallback chunks it inherited.
         _tally = new FallbackTally(_reserved);
-        foreach (CommittedChunk seeded in attempt.Seeded.Chunks)
-            _tally.Note(seeded);
+        foreach (CommittedChunk committed in attempt.Baseline.Chunks)
+            _tally.Note(committed);
         _recovery = new ConversionRecoveryLedger(
             attempt.Tree.Recovery,
             attempt.Snapshot.ConversionId,
             attempt.SnapshotSha256,
-            attempt.Seeded.Entries,
-            attempt.Seeded.Parts,
-            attempt.Continuation.Phase,
-            attempt.Continuation.Finalization);
+            attempt.Baseline.Entries,
+            attempt.Baseline.Parts,
+            attempt.Baseline.Phase,
+            attempt.Baseline.Finalization);
     }
 
     /// <summary>
@@ -154,7 +179,7 @@ internal sealed class FrozenConversionRunner
     {
         // The first report settles the plan's part total and the fallback chunks this run
         // inherited; a run that synthesizes nothing is already settled.
-        _synthesisSettled = !_attempt.Seeded.Synthesize;
+        _synthesisSettled = !_attempt.Baseline.Synthesize;
         Report(new FrozenConversionUpdate(
             TotalParts: _plan.TotalParts,
             CompletedParts: 0,
@@ -188,7 +213,7 @@ internal sealed class FrozenConversionRunner
             ChannelWriter<CommittedChunk>? commits = null;
             IAsyncEnumerable<CommittedChunk> delivered = AsyncEnumerable.Empty<CommittedChunk>();
             ConversionRun? run = null;
-            if (_attempt.Seeded.Synthesize)
+            if (_attempt.Baseline.Synthesize)
             {
                 // Synthesis commits ahead of export readiness, so the stream is unbounded to keep
                 // the batches off a slow export, and the export pump is its only reader.
@@ -206,6 +231,7 @@ internal sealed class FrozenConversionRunner
                 run = new ConversionRun(
                     _context.Providers,
                     _attempt.Chunks,
+                    _attempt.Baseline.Chunks,
                     voices,
                     fallbacks,
                     _attempt.Tree,
@@ -231,7 +257,7 @@ internal sealed class FrozenConversionRunner
 
             Task? synthesis = run?.RunAsync();
             _recovery.BeginExport();
-            Task exportTask = export.RunAsync(new CommittedChunkFeed(_attempt.Seeded.Chunks, delivered));
+            Task exportTask = export.RunAsync(new CommittedChunkFeed(_attempt.Baseline.Chunks, delivered));
 
             Exception? synthesisError = null;
             if (synthesis is not null)
@@ -343,7 +369,7 @@ internal sealed class FrozenConversionRunner
         Report(new FrozenConversionUpdate(
             Phase: ConversionPhase.Synthesizing,
             Stage: ConversionStage.Synthesis,
-            CompletedChunks: _attempt.Seeded.Entries.Count + ++_committedChunks,
+            CompletedChunks: _attempt.Baseline.Entries.Count + ++_committedChunks,
             TotalChunks: _attempt.Chunks.Count,
             FallbackChunks: _tally.Chunks,
             FallbackRoles: _tally.Roles));
@@ -394,8 +420,9 @@ internal sealed class FrozenConversionRunner
 
     /// <summary>
     /// Counts the chunks a role's reserved fallback voice voiced, per role, for the run's status.
-    /// A chunk counts by the voice its commit recorded, so a seeded chunk of a resumed run counts
-    /// exactly like a fresh one, and a chunk voiced by the role's assigned voice never counts.
+    /// A chunk counts by the voice its commit recorded, so a committed chunk of a resumed run
+    /// counts exactly like a fresh one, and a chunk voiced by the role's assigned voice never
+    /// counts.
     /// </summary>
     private sealed class FallbackTally(IReadOnlyDictionary<string, VoiceReference> reserved)
     {

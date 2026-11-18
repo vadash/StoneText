@@ -16,7 +16,7 @@ namespace StoneText.App.Tests.Conversion;
 /// The frozen conversion runner seam over a real work tree, a scripted provider, and a scripted
 /// encoder: the run plans, synthesizes, exports, finalizes, and cleans up without a book workflow,
 /// and every report it sends carries the counters and facts the workflow writes into the live
-/// status. The edge rules live here too: a seeded resume reuses committed work, an export failure
+/// status. The edge rules live here too: a resumed run reuses committed work, an export failure
 /// outranks a synthesis failure, the encoder is created lazily, a cleanup failure is recorded and
 /// typed, a cancellation keeps committed audio without finalizing, and a book with no parts still
 /// finalizes and cleans up.
@@ -111,9 +111,9 @@ public sealed class FrozenConversionTests
     }
 
     [Fact]
-    public async Task A_seeded_resume_reuses_the_recorded_part_and_finalizes_without_synthesizing()
+    public async Task A_resumed_run_reuses_the_recorded_part_and_finalizes_without_synthesizing()
     {
-        string caseDirectory = WorkPaths.NewCaseDirectory("frozen-runner-seeded");
+        string caseDirectory = WorkPaths.NewCaseDirectory("frozen-runner-resume");
         var run = RunnerCase.Create(
             caseDirectory,
             SnapshotWithNarrator(
@@ -139,6 +139,7 @@ public sealed class FrozenConversionTests
             ?? throw new InvalidOperationException("The finalized pair did not load back from its copy.");
         RecoveryValidation validation = ConversionRecovery.ValidateAndRepair(record, run.Identity);
         Assert.Equal(2, validation.Entries.Count);
+        var (baseline, _) = ResumeBaseline.Derive(validation, record.Recovery, record.Snapshot.Chunks);
         RecoveryPart recordedPart = Assert.Single(record.Recovery.Parts!);
         Assert.Equal("000100.opus", recordedPart.FileName);
         string bookFolder = BookFolder(run);
@@ -153,9 +154,7 @@ public sealed class FrozenConversionTests
             .Runner(
                 resumeUpdates.Add,
                 resumeCancellation,
-                seeded: new SeededConversion(
-                    validation.Committed, validation.Entries, record.Recovery.Parts ?? [], Synthesize: false),
-                continuation: new RecoveryContinuation(record.Recovery.Phase, record.Recovery.Finalization),
+                baseline: baseline,
                 createEncoder: () => resumeEncoder)
             .RunAsync()
             .WaitAsync(Wait);
@@ -404,7 +403,7 @@ public sealed class FrozenConversionTests
         using var cancellation = new CancellationTokenSource();
 
         FrozenConversionOutcome outcome = await run
-            .Runner(updates.Add, cancellation, seeded: new SeededConversion([], [], [], Synthesize: false))
+            .Runner(updates.Add, cancellation, baseline: ResumeBaseline.Empty with { Synthesize = false })
             .RunAsync()
             .WaitAsync(Wait);
 
@@ -504,8 +503,8 @@ public sealed class FrozenConversionTests
 
     /// <summary>
     /// One frozen run over a real work tree: the checkpoint on disk, a scripted provider, and the
-    /// identity, paths, and request the runner needs. A test supplies the sink, the seed, the
-    /// continuation, and the cancellation its scenario adds.
+    /// identity, paths, and request the runner needs. A test supplies the sink, the baseline, and the
+    /// cancellation its scenario adds.
     /// </summary>
     private sealed class RunnerCase
     {
@@ -564,8 +563,7 @@ public sealed class FrozenConversionTests
         public FrozenConversionRunner Runner(
             FrozenConversionSink report,
             CancellationTokenSource runCancellation,
-            SeededConversion? seeded = null,
-            RecoveryContinuation? continuation = null,
+            ResumeBaseline? baseline = null,
             Func<IOpusPartEncoder>? createEncoder = null) =>
             new(
                 new FrozenAttempt(
@@ -574,8 +572,7 @@ public sealed class FrozenConversionTests
                     Identity: Identity,
                     Chunks: Snapshot.Chunks,
                     Tree: Tree,
-                    Seeded: seeded ?? new SeededConversion([], [], [], Synthesize: true),
-                    Continuation: continuation ?? new RecoveryContinuation(Phase: null, Finalization: null)),
+                    Baseline: baseline ?? ResumeBaseline.Empty),
                 new FrozenRunContext(
                     Providers: Registry,
                     IdentitySource: _ => Identity,

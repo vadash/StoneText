@@ -180,8 +180,7 @@ public sealed partial class BookWorkflow
                 Identity: identity,
                 Chunks: chunks,
                 Tree: import.Tree,
-                Seeded: new SeededConversion([], [], [], Synthesize: true),
-                Continuation: new RecoveryContinuation(Phase: null, Finalization: null)));
+                Baseline: ResumeBaseline.Empty));
         }
     }
 
@@ -253,19 +252,16 @@ public sealed partial class BookWorkflow
             IReadOnlyList<RecoveryPart> recordedParts = record.Recovery.Parts ?? [];
             ConversionRecovery.WriteRecovery(record, validation.Entries, recordedParts);
             SynthesisChunk[] chunks = [.. record.Snapshot.Chunks];
-            var validIndices = validation.Entries.Select(entry => entry.ChunkIndex).ToHashSet();
-            SynthesisChunk[] remaining = chunks
-                .Where(chunk => !validIndices.Contains(chunk.Index))
-                .ToArray();
+            (ResumeBaseline baseline, IReadOnlyList<SynthesisChunk> remaining) =
+                ResumeBaseline.Derive(validation, record.Recovery, chunks);
             UpdateConversion(status => status with
             {
                 CompletedChunks = validation.Entries.Count,
                 TotalChunks = chunks.Length,
             });
 
-            bool needsSynthesis = remaining.Length > 0;
             SynthesisGroupWidths widths;
-            if (needsSynthesis)
+            if (baseline.Synthesize)
             {
                 // The catalog is a blocking worker round-trip; keep it off the caller's thread so
                 // the launch screen stays responsive while the offer is being resumed. What comes
@@ -315,10 +311,7 @@ public sealed partial class BookWorkflow
                 Identity: frozen,
                 Chunks: chunks,
                 Tree: record.Tree,
-                Seeded: new SeededConversion(
-                    validation.Committed, validation.Entries, recordedParts, needsSynthesis),
-                Continuation: new RecoveryContinuation(
-                    record.Recovery.Phase, record.Recovery.Finalization)));
+                Baseline: baseline));
         }
 
         ConversionAttempt PrepareCleanup()
