@@ -77,6 +77,10 @@ A voice the user excludes from automatic casting; it stays manually assignable.
 A provider automatic casting skips; its voices stay manually assignable.
 _Avoid_: disabled provider
 
+**Eligible voice**:
+A voice automatic casting may choose for a role under the accent selection, casting preference, multilingual mark, banned voices, reserved voices, and excluded providers in force; manual assignment is never eligibility.
+_Avoid_: available voice
+
 **Casting preference**:
 A character's male, female, or unrestricted voice preference for automatic casting; it is not a gender identity claim.
 
