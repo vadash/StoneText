@@ -8,31 +8,16 @@ namespace StoneText.App.Workflow;
 public sealed partial class BookWorkflow
 {
     /// <summary>
-    /// The facts one attempt's preparation froze: the checkpoint and identity it validates
-    /// against, the retained work tree, the chunk stream, the already-committed state a resume
-    /// starts from, and the point the recovery record reached. The driver adds every
-    /// collaborator and the linked cancellation.
-    /// </summary>
-    private sealed record FrozenFacts(
-        ConversionSnapshot Snapshot,
-        ConversionWorkTree Tree,
-        string SnapshotSha256,
-        SynthesisIdentity Identity,
-        IReadOnlyList<SynthesisChunk> Chunks,
-        SeededConversion Seeded,
-        RecoveryContinuation Continuation);
-
-    /// <summary>
-    /// One admitted conversion attempt. A run carries the frozen facts its preparation built;
+    /// One admitted conversion attempt. A run carries the frozen attempt its preparation built;
     /// cleanup-only carries the finalized tree and the counts its settled line reports.
     /// </summary>
     private abstract record ConversionAttempt
     {
         /// <summary>
-        /// A full frozen run over the facts its preparation froze. The driver wires the request
-        /// and owns its linked cancellation.
+        /// A full frozen run over the attempt its preparation froze. The driver composes the run
+        /// context and owns its linked cancellation.
         /// </summary>
-        internal sealed record Run(FrozenFacts Facts) : ConversionAttempt;
+        internal sealed record Run(FrozenAttempt Attempt) : ConversionAttempt;
 
         /// <summary>
         /// Removing the working data of an already-finalized conversion: the tree and the
@@ -45,8 +30,8 @@ public sealed partial class BookWorkflow
 
     /// <summary>
     /// Runs one admitted attempt under the single-flight scope and settles its outcome. The driver
-    /// owns the scope, wires the run's one request from the prepared facts, the typed and
-    /// unexpected failure mapping, and the recovery refresh; the entry owns its guards and
+    /// owns the scope, composes the run context from the collaborators it owns, maps the typed and
+    /// unexpected failures, and refreshes the recovery status; the entry owns its guards and
     /// prepares the attempt inside this scope. A cancellation settles the phase as the entry says:
     /// a run records Cancelled, while cleanup-only keeps the phase because nothing was deleted.
     /// </summary>
@@ -69,9 +54,18 @@ public sealed partial class BookWorkflow
                     using (CancellationTokenSource runCancellation =
                         CancellationTokenSource.CreateLinkedTokenSource(cancellation, scope.Token))
                     {
-                        FrozenConversionRequest request =
-                            WireRequest(run.Facts, runCancellation, progress);
-                        await RunFrozenConversionAsync(request, progress).ConfigureAwait(false);
+                        var context = new FrozenRunContext(
+                            Providers: _providers,
+                            IdentitySource: _identitySource,
+                            CreateEncoder: _exportEncoderFactory,
+                            CreateSampleDecoder: _createSampleDecoder,
+                            DataRoot: DataRoot,
+                            BooksParent: _workspace.BooksParent,
+                            WorkParent: _workspace.WorkParent,
+                            ExportConcurrency: _exportConcurrency,
+                            RunCancellation: runCancellation,
+                            Report: update => OnConversionUpdate(update, progress));
+                        await RunFrozenConversionAsync(run.Attempt, context, progress).ConfigureAwait(false);
                     }
                     break;
                 case ConversionAttempt.Cleanup cleanup:
@@ -151,34 +145,6 @@ public sealed partial class BookWorkflow
     }
 
     /// <summary>
-    /// Wires the one frozen request a run executes. The preparation supplies the frozen facts and
-    /// the driver supplies every collaborator the workflow owns, including the linked cancellation
-    /// the run's synthesis and export share.
-    /// </summary>
-    private FrozenConversionRequest WireRequest(
-        FrozenFacts facts,
-        CancellationTokenSource runCancellation,
-        IProgress<ConversionProgress>? progress) =>
-        new(
-            Snapshot: facts.Snapshot,
-            Tree: facts.Tree,
-            SnapshotSha256: facts.SnapshotSha256,
-            FrozenIdentity: facts.Identity,
-            Chunks: facts.Chunks,
-            Seeded: facts.Seeded,
-            RunCancellation: runCancellation,
-            Report: update => OnConversionUpdate(update, progress),
-            Providers: _providers,
-            IdentitySource: _identitySource,
-            CreateEncoder: _exportEncoderFactory,
-            CreateSampleDecoder: _createSampleDecoder,
-            DataRoot: DataRoot,
-            BooksParent: _workspace.BooksParent,
-            WorkParent: _workspace.WorkParent,
-            ExportConcurrency: _exportConcurrency,
-            Continuation: facts.Continuation);
-
-    /// <summary>
     /// Runs one frozen conversion and writes every report of it into the live status. The runner
     /// owns the plan, the recovery record, the synthesis, the export, the finalization, and the
     /// cleanup; this workflow maps each report to the status and the screen's progress, and only
@@ -186,9 +152,9 @@ public sealed partial class BookWorkflow
     /// leaves the offer in place.
     /// </summary>
     private async Task RunFrozenConversionAsync(
-        FrozenConversionRequest request, IProgress<ConversionProgress>? progress)
+        FrozenAttempt attempt, FrozenRunContext context, IProgress<ConversionProgress>? progress)
     {
-        FrozenConversionOutcome outcome = await new FrozenConversionRunner(request)
+        FrozenConversionOutcome outcome = await new FrozenConversionRunner(attempt, context)
             .RunAsync()
             .ConfigureAwait(false);
         CompleteBook();

@@ -567,23 +567,25 @@ public sealed class FrozenConversionTests
             SeededConversion? seeded = null,
             RecoveryContinuation? continuation = null,
             Func<IOpusPartEncoder>? createEncoder = null) =>
-            new(new FrozenConversionRequest(
-                Snapshot: Snapshot,
-                Tree: Tree,
-                SnapshotSha256: SnapshotSha256,
-                FrozenIdentity: Identity,
-                Chunks: Snapshot.Chunks,
-                Seeded: seeded ?? new SeededConversion([], [], [], Synthesize: true),
-                RunCancellation: runCancellation,
-                Report: report,
-                Providers: Registry,
-                IdentitySource: _ => Identity,
-                CreateEncoder: createEncoder ?? (() => new ScriptedOpusEncoder()),
-                CreateSampleDecoder: null,
-                DataRoot: DataRoot,
-                BooksParent: Workspace.BooksParent,
-                WorkParent: Workspace.WorkParent,
-                ExportConcurrency: 2,
-                Continuation: continuation ?? new RecoveryContinuation(Phase: null, Finalization: null)));
+            new(
+                new FrozenAttempt(
+                    Snapshot: Snapshot,
+                    SnapshotSha256: SnapshotSha256,
+                    Identity: Identity,
+                    Chunks: Snapshot.Chunks,
+                    Tree: Tree,
+                    Seeded: seeded ?? new SeededConversion([], [], [], Synthesize: true),
+                    Continuation: continuation ?? new RecoveryContinuation(Phase: null, Finalization: null)),
+                new FrozenRunContext(
+                    Providers: Registry,
+                    IdentitySource: _ => Identity,
+                    CreateEncoder: createEncoder ?? (() => new ScriptedOpusEncoder()),
+                    CreateSampleDecoder: null,
+                    DataRoot: DataRoot,
+                    BooksParent: Workspace.BooksParent,
+                    WorkParent: Workspace.WorkParent,
+                    ExportConcurrency: 2,
+                    RunCancellation: runCancellation,
+                    Report: report));
     }
 }

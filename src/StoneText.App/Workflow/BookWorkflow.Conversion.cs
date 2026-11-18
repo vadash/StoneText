@@ -174,12 +174,12 @@ public sealed partial class BookWorkflow
             SetConversionStage(ConversionStage.Synthesis, widths, completed: 0, total: chunks.Count);
             progress?.Report(new ConversionProgress("synthesizing", 0, chunks.Count));
 
-            return new ConversionAttempt.Run(new FrozenFacts(
+            return new ConversionAttempt.Run(new FrozenAttempt(
                 Snapshot: snapshot,
-                Tree: import.Tree,
                 SnapshotSha256: snapshotSha256,
                 Identity: identity,
                 Chunks: chunks,
+                Tree: import.Tree,
                 Seeded: new SeededConversion([], [], [], Synthesize: true),
                 Continuation: new RecoveryContinuation(Phase: null, Finalization: null)));
         }
@@ -309,12 +309,12 @@ public sealed partial class BookWorkflow
                 UpdateConversion(status => status with { Widths = widths });
             }
 
-            return new ConversionAttempt.Run(new FrozenFacts(
+            return new ConversionAttempt.Run(new FrozenAttempt(
                 Snapshot: record.Snapshot,
-                Tree: record.Tree,
                 SnapshotSha256: record.SnapshotSha256,
                 Identity: frozen,
                 Chunks: chunks,
+                Tree: record.Tree,
                 Seeded: new SeededConversion(
                     validation.Committed, validation.Entries, recordedParts, needsSynthesis),
                 Continuation: new RecoveryContinuation(

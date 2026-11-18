@@ -27,22 +27,31 @@ internal sealed record SeededConversion(
 internal sealed record RecoveryContinuation(string? Phase, RecoveryFinalization? Finalization);
 
 /// <summary>
-/// Everything one frozen conversion run needs: the checkpoint and identity it validates against,
-/// the retained work tree and the DATA-root paths the plan, export, finalization, and cleanup
-/// write under, the already-committed state a resume starts from, the collaborators the run builds
-/// its synthesis and export from, the run's linked cancellation, and the synchronous sink every
-/// report goes to. The runner owns the plan, the recovery ledger, the lazy encoder, the commit
-/// channel, and the failure precedence; the caller owns the book state and maps each report.
+/// The frozen facts one conversion attempt runs against: the checkpoint and identity it validates
+/// against, the chunk stream, the retained work tree, the already-committed state a resume starts
+/// from, and the point the recovery record reached. The preparation builds it before any fallible
+/// work; the runner derives the plan, the reservations, the fallback tally, and the recovery
+/// ledger from it.
 /// </summary>
-internal sealed record FrozenConversionRequest(
+internal sealed record FrozenAttempt(
     ConversionSnapshot Snapshot,
-    ConversionWorkTree Tree,
     string SnapshotSha256,
-    SynthesisIdentity FrozenIdentity,
+    SynthesisIdentity Identity,
     IReadOnlyList<SynthesisChunk> Chunks,
+    ConversionWorkTree Tree,
     SeededConversion Seeded,
-    CancellationTokenSource RunCancellation,
-    FrozenConversionSink Report,
+    RecoveryContinuation Continuation);
+
+/// <summary>
+/// The collaborators and paths one frozen conversion run executes with: the provider registry and
+/// identity source synthesis builds from, the encoder and sample decoder factories, the DATA-root
+/// and workspace paths the plan, export, finalization, and cleanup write under, the export
+/// concurrency, the run's linked cancellation, and the synchronous sink every report goes to. The
+/// driver composes it and owns the linked cancellation; the runner owns the plan, the recovery
+/// ledger, the lazy encoder, the commit channel, and the failure precedence, while the caller owns
+/// the book state and maps each report.
+/// </summary>
+internal sealed record FrozenRunContext(
     TtsProviderRegistry Providers,
     Func<IReadOnlyCollection<string>, SynthesisIdentity> IdentitySource,
     Func<IOpusPartEncoder> CreateEncoder,
@@ -51,7 +60,8 @@ internal sealed record FrozenConversionRequest(
     string BooksParent,
     string WorkParent,
     int ExportConcurrency,
-    RecoveryContinuation Continuation);
+    CancellationTokenSource RunCancellation,
+    FrozenConversionSink Report);
 
 /// <summary>
 /// One report of a frozen conversion run. Every member is a fact this one report settles; a null
@@ -86,7 +96,7 @@ internal delegate void FrozenConversionSink(FrozenConversionUpdate update);
 /// <summary>
 /// One frozen conversion through its full lifecycle: optional bounded synthesis, the overlapping
 /// chapter export, the metadata finalization, and finally the removal of the conversion's owned
-/// work tree. Every chunk, part, and cleaning step is reported through the request's sink; export
+/// work tree. Every chunk, part, and cleaning step is reported through the run context's sink; export
 /// failures win over the cancellation they cause in synthesis, a cancelled run keeps its committed
 /// work without finalizing, and a started cleanup always runs to its end. The plan, the recovery
 /// ledger, the lazy encoder, and the commit channel are this runner's own.
@@ -95,7 +105,8 @@ internal sealed class FrozenConversionRunner
 {
     private static readonly ILogger Log = Serilog.Log.ForContext<FrozenConversionRunner>();
 
-    private readonly FrozenConversionRequest _request;
+    private readonly FrozenAttempt _attempt;
+    private readonly FrozenRunContext _context;
     private readonly PartPlan _plan;
     private readonly ConversionRecoveryLedger _recovery;
     private readonly FallbackTally _tally;
@@ -106,13 +117,14 @@ internal sealed class FrozenConversionRunner
     // The commit gate serializes its callback, so the running count needs no more than a field.
     private int _committedChunks;
 
-    public FrozenConversionRunner(FrozenConversionRequest request)
+    public FrozenConversionRunner(FrozenAttempt attempt, FrozenRunContext context)
     {
-        _request = request;
+        _attempt = attempt;
+        _context = context;
         // The plan measures the real spawn command line, so it needs the DATA root the export's
         // work tree and book folder live under; tree.Root is DataRoot/work/<conversion id>.
-        _plan = ChapterPartPlanner.Plan(request.Snapshot, request.DataRoot);
-        _reserved = request.Snapshot.Assignments
+        _plan = ChapterPartPlanner.Plan(attempt.Snapshot, context.DataRoot);
+        _reserved = attempt.Snapshot.Assignments
             .Where(assignment => assignment.Fallback is not null)
             .ToDictionary(
                 assignment => assignment.Role,
@@ -121,16 +133,16 @@ internal sealed class FrozenConversionRunner
         // Seeded chunks were committed by an earlier attempt of this book, so a resumed run that
         // synthesizes nothing still reports the fallback chunks it inherited.
         _tally = new FallbackTally(_reserved);
-        foreach (CommittedChunk seeded in request.Seeded.Chunks)
+        foreach (CommittedChunk seeded in attempt.Seeded.Chunks)
             _tally.Note(seeded);
         _recovery = new ConversionRecoveryLedger(
-            request.Tree.Recovery,
-            request.Snapshot.ConversionId,
-            request.SnapshotSha256,
-            request.Seeded.Entries,
-            request.Seeded.Parts,
-            request.Continuation.Phase,
-            request.Continuation.Finalization);
+            attempt.Tree.Recovery,
+            attempt.Snapshot.ConversionId,
+            attempt.SnapshotSha256,
+            attempt.Seeded.Entries,
+            attempt.Seeded.Parts,
+            attempt.Continuation.Phase,
+            attempt.Continuation.Finalization);
     }
 
     /// <summary>
@@ -142,7 +154,7 @@ internal sealed class FrozenConversionRunner
     {
         // The first report settles the plan's part total and the fallback chunks this run
         // inherited; a run that synthesizes nothing is already settled.
-        _synthesisSettled = !_request.Seeded.Synthesize;
+        _synthesisSettled = !_attempt.Seeded.Synthesize;
         Report(new FrozenConversionUpdate(
             TotalParts: _plan.TotalParts,
             CompletedParts: 0,
@@ -153,7 +165,7 @@ internal sealed class FrozenConversionRunner
         IOpusPartEncoder encoder;
         try
         {
-            encoder = _request.CreateEncoder();
+            encoder = _context.CreateEncoder();
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -163,20 +175,20 @@ internal sealed class FrozenConversionRunner
         using (encoder)
         {
             var export = new ConversionExportRun(
-                _request.Snapshot,
+                _attempt.Snapshot,
                 _plan,
-                _request.Tree,
-                _request.BooksParent,
+                _attempt.Tree,
+                _context.BooksParent,
                 encoder,
-                _request.ExportConcurrency,
+                _context.ExportConcurrency,
                 _recovery,
-                _request.RunCancellation,
+                _context.RunCancellation,
                 (completed, part) => OnPartsCommitted(completed, part));
 
             ChannelWriter<CommittedChunk>? commits = null;
             IAsyncEnumerable<CommittedChunk> delivered = AsyncEnumerable.Empty<CommittedChunk>();
             ConversionRun? run = null;
-            if (_request.Seeded.Synthesize)
+            if (_attempt.Seeded.Synthesize)
             {
                 // Synthesis commits ahead of export readiness, so the stream is unbounded to keep
                 // the batches off a slow export, and the export pump is its only reader.
@@ -184,7 +196,7 @@ internal sealed class FrozenConversionRunner
                     new UnboundedChannelOptions { SingleReader = true });
                 commits = channel.Writer;
                 delivered = channel.Reader.ReadAllAsync();
-                Dictionary<string, VoiceReference> voices = _request.Snapshot.Assignments.ToDictionary(
+                Dictionary<string, VoiceReference> voices = _attempt.Snapshot.Assignments.ToDictionary(
                     assignment => assignment.Role,
                     assignment => new VoiceReference(assignment.Provider, assignment.VoiceId),
                     StringComparer.Ordinal);
@@ -192,15 +204,15 @@ internal sealed class FrozenConversionRunner
                 // fallback for the role whose reservation actually voiced it.
                 var fallbacks = new FallbackPlan(_reserved);
                 run = new ConversionRun(
-                    _request.Providers,
-                    _request.Chunks,
+                    _context.Providers,
+                    _attempt.Chunks,
                     voices,
                     fallbacks,
-                    _request.Tree,
+                    _attempt.Tree,
                     _recovery,
-                    _request.FrozenIdentity,
-                    _request.IdentitySource,
-                    _request.RunCancellation,
+                    _attempt.Identity,
+                    _context.IdentitySource,
+                    _context.RunCancellation,
                     committed => OnChunkCommitted(committed, channel.Writer),
                     sampleDecoder: CreateSampleDecoder(),
                     popKept: OnChunkPopKept);
@@ -211,15 +223,15 @@ internal sealed class FrozenConversionRunner
                 Report(new FrozenConversionUpdate(
                     Phase: ConversionPhase.Exporting,
                     Stage: ConversionStage.Export,
-                    CompletedChunks: _request.Chunks.Count,
-                    TotalChunks: _request.Chunks.Count,
+                    CompletedChunks: _attempt.Chunks.Count,
+                    TotalChunks: _attempt.Chunks.Count,
                     CompletedParts: export.CompletedParts,
                     TotalParts: _plan.TotalParts));
             }
 
             Task? synthesis = run?.RunAsync();
             _recovery.BeginExport();
-            Task exportTask = export.RunAsync(new CommittedChunkFeed(_request.Seeded.Chunks, delivered));
+            Task exportTask = export.RunAsync(new CommittedChunkFeed(_attempt.Seeded.Chunks, delivered));
 
             Exception? synthesisError = null;
             if (synthesis is not null)
@@ -276,20 +288,20 @@ internal sealed class FrozenConversionRunner
                 throw synthesisError;
 
             // A cancelled run keeps its committed work and never finalizes a book the user stopped.
-            _request.RunCancellation.Token.ThrowIfCancellationRequested();
+            _context.RunCancellation.Token.ThrowIfCancellationRequested();
             Report(new FrozenConversionUpdate(
                 Phase: ConversionPhase.Finalizing,
                 Stage: ConversionStage.Finalize,
-                CompletedChunks: _request.Chunks.Count,
-                TotalChunks: _request.Chunks.Count,
+                CompletedChunks: _attempt.Chunks.Count,
+                TotalChunks: _attempt.Chunks.Count,
                 CompletedParts: export.CompletedParts,
                 TotalParts: _plan.TotalParts));
-            ConversionFinalization.Run(_request.Snapshot, _plan, _request.BooksParent, _recovery);
+            ConversionFinalization.Run(_attempt.Snapshot, _plan, _context.BooksParent, _recovery);
             Report(new FrozenConversionUpdate(
                 Phase: ConversionPhase.Finalized,
                 Stage: ConversionStage.Finalize,
-                CompletedChunks: _request.Chunks.Count,
-                TotalChunks: _request.Chunks.Count,
+                CompletedChunks: _attempt.Chunks.Count,
+                TotalChunks: _attempt.Chunks.Count,
                 CompletedParts: export.CompletedParts,
                 TotalParts: _plan.TotalParts));
 
@@ -299,23 +311,23 @@ internal sealed class FrozenConversionRunner
             Report(new FrozenConversionUpdate(
                 Phase: ConversionPhase.Cleaning,
                 Stage: ConversionStage.Cleanup,
-                CompletedChunks: _request.Chunks.Count,
-                TotalChunks: _request.Chunks.Count,
+                CompletedChunks: _attempt.Chunks.Count,
+                TotalChunks: _attempt.Chunks.Count,
                 CompletedParts: export.CompletedParts,
                 TotalParts: _plan.TotalParts));
             try
             {
-                ConversionCleanup.Run(_request.Tree, _request.WorkParent);
+                ConversionCleanup.Run(_attempt.Tree, _context.WorkParent);
             }
             catch (ConversionCleanupException ex)
             {
-                ConversionCleanup.RecordFailure(_request.Tree, ex.Message);
+                ConversionCleanup.RecordFailure(_attempt.Tree, ex.Message);
                 throw new ConversionFailedException(ConversionStage.Cleanup, ex.Message);
             }
 
             return new FrozenConversionOutcome(
-                _request.Chunks.Count,
-                _request.Chunks.Count,
+                _attempt.Chunks.Count,
+                _attempt.Chunks.Count,
                 export.CompletedParts,
                 _plan.TotalParts);
         }
@@ -331,8 +343,8 @@ internal sealed class FrozenConversionRunner
         Report(new FrozenConversionUpdate(
             Phase: ConversionPhase.Synthesizing,
             Stage: ConversionStage.Synthesis,
-            CompletedChunks: _request.Seeded.Entries.Count + ++_committedChunks,
-            TotalChunks: _request.Chunks.Count,
+            CompletedChunks: _attempt.Seeded.Entries.Count + ++_committedChunks,
+            TotalChunks: _attempt.Chunks.Count,
             FallbackChunks: _tally.Chunks,
             FallbackRoles: _tally.Roles));
         commits.TryWrite(committed);
@@ -365,7 +377,7 @@ internal sealed class FrozenConversionRunner
     /// </summary>
     private ISampleDecoder? CreateSampleDecoder()
     {
-        if (_request.CreateSampleDecoder is not { } create)
+        if (_context.CreateSampleDecoder is not { } create)
             return null;
         try
         {
@@ -378,7 +390,7 @@ internal sealed class FrozenConversionRunner
         }
     }
 
-    private void Report(FrozenConversionUpdate update) => _request.Report(update);
+    private void Report(FrozenConversionUpdate update) => _context.Report(update);
 
     /// <summary>
     /// Counts the chunks a role's reserved fallback voice voiced, per role, for the run's status.
