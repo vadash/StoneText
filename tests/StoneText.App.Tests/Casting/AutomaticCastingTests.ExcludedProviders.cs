@@ -162,7 +162,7 @@ public sealed partial class AutomaticCastingTests
         CastRole holder = Role(workflow, "2");
         VoiceReference taken = workflow.ReadSnapshot().Cast.StateOf(holder)!.Assignment!.Voice;
 
-        workflow.AssignVoice(thief, taken, excluded);
+        workflow.AssignVoice(thief, taken, CastingChoices.None with { ExcludedProviders = excluded });
 
         Assert.Equal(
             new CastAssignment(taken, VoiceProvenance.Manual),

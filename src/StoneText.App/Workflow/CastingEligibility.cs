@@ -4,6 +4,27 @@ using StoneText.App.Speech;
 namespace StoneText.App.Workflow;
 
 /// <summary>
+/// The choices one casting action runs under, built by the casting screen and reused for that
+/// pass's randomize, preview, and manual assignment. The workflow adds its own pass facts (the
+/// round, the reserved voices, the carried hints) when it builds a <see cref="CastingPass"/>.
+/// Accents and exclusions are volatile screen state; bans are the document's, never persisted by
+/// a pass.
+/// </summary>
+public sealed record CastingChoices(AccentSelection Accents)
+{
+    private static readonly IReadOnlySet<VoiceReference> NoBanned = new HashSet<VoiceReference>();
+
+    /// <summary>The voices the document bans from automatic casting; empty when none.</summary>
+    public IReadOnlySet<VoiceReference> Banned { get; init; } = NoBanned;
+
+    /// <summary>The providers this pass excludes; null means none.</summary>
+    public IReadOnlySet<string>? ExcludedProviders { get; init; }
+
+    /// <summary>Choices for an action that reads no accent bucket, such as a manual assignment.</summary>
+    internal static CastingChoices None { get; } = new(new AccentSelection(Us: false, Uk: false, Other: false));
+}
+
+/// <summary>
 /// The choices one automatic casting pass or one picker offer reads: the accent selection, the
 /// banned voices, the excluded providers, the cast round, the carried hints, and the reserved
 /// voices in force. Catalog, analysis, assignments, and providers stay per-call facts, because
@@ -76,6 +97,30 @@ internal static class CastingEligibility
         CastingPreference.Female => gender == VoiceGender.Female,
         _ => true,
     };
+
+    /// <summary>
+    /// Why this catalog voice does not enter the eligible pool for a role with this casting
+    /// preference, or null when it does. The module owns the record-level eligibility rules, so
+    /// the carry-over drop reason reads this answer instead of restating the multilingual, ban,
+    /// accent, and gender checks. The order is the drop reason's own: a multilingual voice reads
+    /// as multilingual before it reads as banned.
+    /// </summary>
+    internal static string? IneligibleVoiceReason(
+        VoiceCatalogRecord record,
+        CastingPreference preference,
+        AccentSelection accents,
+        IReadOnlySet<VoiceReference> banned)
+    {
+        if (record.Multilingual)
+            return $"{record.Reference.VoiceId} is multilingual.";
+        if (banned.Contains(record.Reference))
+            return $"{record.Reference.VoiceId} is banned for this book.";
+        if (!accents.Allows(record.Accent))
+            return $"{record.Reference.VoiceId} is outside the accent selection.";
+        if (!GenderMatches(record.Gender, preference))
+            return $"{record.Reference.VoiceId} does not match the {preference} casting preference.";
+        return null;
+    }
 
     /// <summary>
     /// The provider ids automatic casting skips, matched without regard to case because screen

@@ -135,10 +135,10 @@ internal static class CarriedCast
 
     /// <summary>
     /// Why an automatic carried voice cannot join the new cast, in the order the rules are
-    /// evaluated: its provider cannot run, the catalog does not list it, it is multilingual, it is
-    /// banned, the current accent selection excludes it, or its gender disagrees with the role's
-    /// casting preference. Null means the voice may join. The reason names the one rule that
-    /// dropped the voice, so the screen can state it.
+    /// evaluated: its provider cannot run, the catalog does not list it, then the eligible-pool
+    /// rules the module owns (multilingual, banned, outside the accent selection, wrong gender for
+    /// the role's casting preference). Null means the voice may join. The reason names the one rule
+    /// that dropped the voice, so the screen can state it.
     /// </summary>
     private static string? AutomaticDropReason(
         CastRole role,
@@ -154,16 +154,11 @@ internal static class CarriedCast
         VoiceCatalogRecord? record = facts.Record;
         if (record is null)
             return $"{voice.VoiceId} is not in the current voice catalog.";
-        if (record.Multilingual)
-            return $"{voice.VoiceId} is multilingual.";
-        if (banned.Contains(voice))
-            return $"{voice.VoiceId} is banned for this book.";
-        if (!accents.Allows(record.Accent))
-            return $"{voice.VoiceId} is outside the accent selection.";
-        CastingPreference preference = role.Preference ?? CastingPreference.Unrestricted;
-        if (!CastingEligibility.GenderMatches(record.Gender, preference))
-            return $"{voice.VoiceId} does not match the {preference} casting preference.";
-        return null;
+        return CastingEligibility.IneligibleVoiceReason(
+            record,
+            role.Preference ?? CastingPreference.Unrestricted,
+            accents,
+            banned);
     }
 
     private static CarriedCastRow Row(

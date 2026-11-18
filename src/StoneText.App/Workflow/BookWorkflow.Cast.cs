@@ -54,19 +54,21 @@ public sealed partial class BookWorkflow
     }
 
     /// <summary>
-    /// Records the manual voice assignment for one role. A role that is not a current cast role is
-    /// refused, and so is a voice the cast cannot offer: one a fallback role holds, and anything
-    /// that is not a fallback role's own gender-matched offline voice when the role taking it is a
-    /// fallback. A successful assignment takes the voice from a role that held it manually — that
-    /// role becomes unassigned and reads as such, because the user picked the voice for this role
-    /// and a saved choice never silently relocates. Automatic holders are different: exactly the
-    /// affected automatic characters are relocated in the deterministic processing order by the
-    /// same precedence against the state as it now stands, or they are marked visibly unassigned
-    /// with a reason when no eligible voice exists. The user's new choice and every unaffected
-    /// assignment never move.
+    /// Records the manual voice assignment for one role under the screen's choices. A role that is
+    /// not a current cast role is refused, and so is a voice the cast cannot offer: one a fallback
+    /// role holds, and anything that is not a fallback role's own gender-matched offline voice when
+    /// the role taking it is a fallback. A successful assignment takes the voice from a role that
+    /// held it manually — that role becomes unassigned and reads as such, because the user picked
+    /// the voice for this role and a saved choice never silently relocates. Automatic holders are
+    /// different: exactly the affected automatic characters are relocated in the deterministic
+    /// processing order by the same precedence against the state as it now stands, or they are
+    /// marked visibly unassigned with a reason when no eligible voice exists. The repair reads the
+    /// choices' exclusions and bans, so it never plans a holder onto a voice this pass excludes.
+    /// The user's new choice and every unaffected assignment never move.
     /// </summary>
-    public void AssignVoice(CastRole role, VoiceReference voice, IReadOnlySet<string>? excludedProviders = null)
+    public void AssignVoice(CastRole role, VoiceReference voice, CastingChoices choices)
     {
+        ArgumentNullException.ThrowIfNull(choices);
         _state.RequireUnlocked("Assigning a voice");
         _state.Update(facts =>
         {
@@ -89,7 +91,7 @@ public sealed partial class BookWorkflow
             }
             facts.Assignments[role.RoleKey] = new CastAssignment(voice, VoiceProvenance.Manual);
             facts.CastingNotes.Remove(role.RoleKey);
-            RepairAutomaticHoldersOf(facts, voice, excludedProviders);
+            RepairAutomaticHoldersOf(facts, voice, choices);
             ReconcileCarriedRow(facts, role.RoleKey, voice);
         });
     }
@@ -168,14 +170,12 @@ public sealed partial class BookWorkflow
     /// Relocates every automatic holder of the voice a manual assignment just took, in the
     /// deterministic processing order, by the round-aware ranking against the current
     /// assignments with the taken voice reserved. A multilingual or banned voice is never a
-    /// relocation target, so the repair cannot move a holder onto a voice automatic casting
-    /// excludes, and neither is a voice from an excluded provider: the same volatile set the
-    /// next press reads governs the repair, so a post-exclusion steal never replans a holder
-    /// back onto an excluded provider. A holder with no eligible voice becomes visibly unassigned
-    /// with its reason and remedies. Unaffected roles are never touched.
+    /// relocation target, and neither is a voice from a provider the choices exclude: the caller's
+    /// choices govern the repair, so a steal under an exclusion never replans a holder back onto an
+    /// excluded provider. A holder with no eligible voice becomes visibly unassigned with its
+    /// reason and remedies. Unaffected roles are never touched.
     /// </summary>
-    private void RepairAutomaticHoldersOf(
-        BookFacts facts, VoiceReference takenVoice, IReadOnlySet<string>? excludedProviders = null)
+    private static void RepairAutomaticHoldersOf(BookFacts facts, VoiceReference takenVoice, CastingChoices choices)
     {
         if (facts.Analysis is not { } analysis)
             return;
@@ -196,8 +196,8 @@ public sealed partial class BookWorkflow
             analysis, affected, snapshot, facts.Catalog,
             new CastingPass(
                 facts.AccentSelection,
-                _excludedVoices(),
-                excludedProviders,
+                choices.Banned,
+                choices.ExcludedProviders,
                 facts.CastRound,
                 CarriedHintsCore(facts),
                 StaticVoicesCore(facts, analysis)));

@@ -295,7 +295,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     /// </summary>
     private void RunRandomize()
     {
-        AutoCastResult applied = _workflow.Randomize(AccentSelection, ExcludedProviders);
+        AutoCastResult applied = _workflow.Randomize(PassChoices);
         _activity?.Note(
             Activity.ActivityKind.Note,
             Activity.ActivityScope.Casting,
@@ -380,7 +380,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         }
 
         long startedAt = Stopwatch.GetTimestamp();
-        RandomizeOffer? offer = _workflow.PreviewRandomize(AccentSelection, ExcludedProviders);
+        RandomizeOffer? offer = _workflow.PreviewRandomize(PassChoices);
         SetPreviewDuration(Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds);
         _randomizeOffer = offer;
         RandomizeCountText = offer is null

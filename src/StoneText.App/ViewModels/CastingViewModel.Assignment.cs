@@ -95,10 +95,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
         if (catalog is not null)
         {
             AccentSelection accentSelection = AccentSelection;
-            HashSet<VoiceReference> eligible = EligibleOffer(
-                catalog,
-                accentSelection,
-                snapshot);
+            HashSet<VoiceReference> eligible = EligibleOffer(catalog, snapshot);
             VoiceReference? ownChoice = activeState?.Assignment?.Voice;
             foreach (VoiceCatalogRecord record in catalog.Records)
             {
@@ -153,26 +150,40 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     }
 
     /// <summary>
+    /// The volatile choices one casting action runs under: the accent selection this screen edits,
+    /// the document's bans, and the providers the header checkboxes exclude. One instance is built
+    /// per action and reused by that action's randomize, preview, or assignment call.
+    /// </summary>
+    private CastingChoices PassChoices => new(AccentSelection)
+    {
+        Banned = _document.BannedReferences,
+        ExcludedProviders = ExcludedProviders,
+    };
+
+    /// <summary>
+    /// The picker's own query input, built beside <see cref="PassChoices"/> so the one deliberate
+    /// divergence stays visible: the picker keeps excluded providers listed and hand-assignable,
+    /// so this pass carries no exclusions while the press and the repair do.
+    /// </summary>
+    private CastingPass PickerOfferPass(CastSnapshot snapshot) => new(
+        AccentSelection,
+        _document.BannedReferences,
+        ExcludedProviders: null,
+        snapshot.Round,
+        NoCarriedHints,
+        ReservedVoices(snapshot));
+
+    /// <summary>
     /// The planner's eligible voices over this snapshot's catalog: the accent selection this
     /// screen edits, the document's bans, and the fallback voices the snapshot's assignments
     /// reserve, joined across the per-preference pools. The pass carries no excluded providers,
     /// so the picker keeps them listed and hand-assignable while a plan filters them. The pools
     /// are the planner's own answer, so the picker never re-derives eligibility.
     /// </summary>
-    private HashSet<VoiceReference> EligibleOffer(
-        TtsCatalogResult catalog,
-        AccentSelection accentSelection,
-        CastSnapshot snapshot)
+    private HashSet<VoiceReference> EligibleOffer(TtsCatalogResult catalog, CastSnapshot snapshot)
     {
-        IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> offer = AutomaticCasting.Offer(
-            catalog,
-            new CastingPass(
-                accentSelection,
-                _document.BannedReferences,
-                ExcludedProviders: null,
-                snapshot.Round,
-                NoCarriedHints,
-                ReservedVoices(snapshot)));
+        IReadOnlyDictionary<CastingPreference, IReadOnlyList<VoiceReference>> offer =
+            AutomaticCasting.Offer(catalog, PickerOfferPass(snapshot));
         return [.. offer.Values.SelectMany(pool => pool)];
     }
 
@@ -325,7 +336,7 @@ internal sealed partial class CastingViewModel : INotifyPropertyChanged
     {
         try
         {
-            _workflow.AssignVoice(role, voice, ExcludedProviders);
+            _workflow.AssignVoice(role, voice, PassChoices);
         }
         catch (ArgumentException refusal)
         {

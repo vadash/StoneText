@@ -40,7 +40,7 @@ public sealed partial class AutomaticCastingTests
         Assert.Equal(HintVoice, CarriedAssignmentOf(workflow, "2")!.Voice);
         Assert.Equal(HintVoice, workflow.ReadSnapshot().CarriedCast!.AutomaticHints["2"]);
 
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
 
         BookSnapshot book = workflow.ReadSnapshot();
         CastAssignment newcomer = book.Cast.StateOf(CarriedRole(workflow, "3"))!.Assignment!;
@@ -62,7 +62,7 @@ public sealed partial class AutomaticCastingTests
             CarriedSource(CarriedAutomatic("1", HintVoice)),
             excludedVoices: () => banned);
 
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
 
         Assert.Equal(HintVoice, CarriedAssignmentOf(workflow, "2")!.Voice);
         VoiceReference spareVoice = CarriedAssignmentOf(workflow, "3")!.Voice;
@@ -70,7 +70,7 @@ public sealed partial class AutomaticCastingTests
         Assert.Equal(1, workflow.ReadSnapshot().Cast.Round);
 
         banned.Add(spareVoice);
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
 
         BookSnapshot book = workflow.ReadSnapshot();
         Assert.Equal(2, book.Cast.Round);
@@ -88,16 +88,16 @@ public sealed partial class AutomaticCastingTests
                 CarriedCharacterRow("3", "New", passageCount: 5, pronouns: """{"he":2}""")),
             CarriedSource(CarriedAutomatic("1", HintVoice)));
 
-        workflow.AssignVoice(CarriedRole(workflow, "3"), FirstFemale);
+        workflow.AssignVoice(CarriedRole(workflow, "3"), FirstFemale, CastingChoices.None);
         CastAssignment manual = CarriedAssignmentOf(workflow, "3")!;
         Assert.Equal(new CastAssignment(FirstFemale, VoiceProvenance.Manual), manual);
 
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
 
         Assert.Equal(manual, CarriedAssignmentOf(workflow, "3"));
 
-        workflow.AssignVoice(CarriedFixedRole(workflow, CastRoleKind.Narrator), HintVoice);
-        workflow.Randomize(AllAccents);
+        workflow.AssignVoice(CarriedFixedRole(workflow, CastRoleKind.Narrator), HintVoice, CastingChoices.None);
+        workflow.Randomize(new CastingChoices(AllAccents));
 
         BookSnapshot book = workflow.ReadSnapshot();
         Assert.Equal(
@@ -127,7 +127,7 @@ public sealed partial class AutomaticCastingTests
 
         Assert.Equal(HintVoice, CarriedAssignmentOf(workflow, "2")!.Voice);
 
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
 
         BookSnapshot book = workflow.ReadSnapshot();
         Assert.Equal(HintVoice, book.Cast.StateOf(CarriedRole(workflow, "2"))!.Assignment!.Voice);
@@ -144,9 +144,9 @@ public sealed partial class AutomaticCastingTests
         BookWorkflow first = CarriedWorkflow(analysisJson, CarriedSource(CarriedAutomatic("1", HintVoice)));
         BookWorkflow twin = CarriedWorkflow(analysisJson, CarriedSource(CarriedAutomatic("1", HintVoice)));
 
-        RandomizeOffer offer = first.PreviewRandomize(AllAccents)!;
-        RandomizeOffer repeated = first.PreviewRandomize(AllAccents)!;
-        RandomizeOffer fromTwin = twin.PreviewRandomize(AllAccents)!;
+        RandomizeOffer offer = first.PreviewRandomize(new CastingChoices(AllAccents))!;
+        RandomizeOffer repeated = first.PreviewRandomize(new CastingChoices(AllAccents))!;
+        RandomizeOffer fromTwin = twin.PreviewRandomize(new CastingChoices(AllAccents))!;
 
         Assert.True(offer.Changes);
         Assert.Equal(offer.Changes, repeated.Changes);
@@ -157,8 +157,8 @@ public sealed partial class AutomaticCastingTests
         Assert.Equal(CarriedPlannedRoles(offer), CarriedPlannedRoles(fromTwin));
         Assert.Equal(0, first.ReadSnapshot().Cast.Round);
 
-        first.Randomize(AllAccents);
-        twin.Randomize(AllAccents);
+        first.Randomize(new CastingChoices(AllAccents));
+        twin.Randomize(new CastingChoices(AllAccents));
 
         Assert.Equal(CarriedCastVoices(first), CarriedCastVoices(twin));
     }
@@ -171,7 +171,7 @@ public sealed partial class AutomaticCastingTests
             CarriedCharacterRow("3", "Amy", pronouns: """{"she":1}"""));
         BookWorkflow workflow = CarriedWorkflow(analysisJson, CarriedSource(CarriedAutomatic("1", HintVoice)));
 
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
 
         string[] hintedCast = CarriedCastVoices(workflow);
         Assert.Equal(HintVoice, CarriedAssignmentOf(workflow, "2")!.Voice);
@@ -187,7 +187,7 @@ public sealed partial class AutomaticCastingTests
         Assert.Null(workflow.ReadSnapshot().CarriedCast);
 
         AssignCarriedStaticRows(workflow);
-        workflow.Randomize(AllAccents);
+        workflow.Randomize(new CastingChoices(AllAccents));
 
         BookSnapshot book = workflow.ReadSnapshot();
         Assert.Null(book.CarriedCast);
@@ -231,14 +231,16 @@ public sealed partial class AutomaticCastingTests
 
     private static void AssignCarriedStaticRows(BookWorkflow workflow)
     {
-        workflow.AssignVoice(CarriedFixedRole(workflow, CastRoleKind.Narrator), NarratorVoice);
-        workflow.AssignVoice(CarriedFixedRole(workflow, CastRoleKind.UnknownSpeaker), UnknownVoice);
+        workflow.AssignVoice(CarriedFixedRole(workflow, CastRoleKind.Narrator), NarratorVoice, CastingChoices.None);
+        workflow.AssignVoice(CarriedFixedRole(workflow, CastRoleKind.UnknownSpeaker), UnknownVoice, CastingChoices.None);
         workflow.AssignVoice(
             CarriedFixedRole(workflow, CastRoleKind.FallbackFemale),
-            new VoiceReference(CarriedOfflineId, ScriptedProviderDescriptions.FemaleFallbackVoice));
+            new VoiceReference(CarriedOfflineId, ScriptedProviderDescriptions.FemaleFallbackVoice),
+            CastingChoices.None);
         workflow.AssignVoice(
             CarriedFixedRole(workflow, CastRoleKind.FallbackMale),
-            new VoiceReference(CarriedOfflineId, ScriptedProviderDescriptions.MaleFallbackVoice));
+            new VoiceReference(CarriedOfflineId, ScriptedProviderDescriptions.MaleFallbackVoice),
+            CastingChoices.None);
     }
 
     /// <summary>
