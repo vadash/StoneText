@@ -78,10 +78,12 @@ function Add-FetchDownloadUnit {
 }
 
 # The interpreter build reads the download cache, so its own downloads run first.
-Add-FetchDownloadUnit -FetchId 'python' -ModuleId 'python'
 $units.Add([pscustomobject]@{
         Id       = 'python'
-        Sentinel = Join-Path $paths.CachePython 'build/python.exe'
+        # The unit ships the interpreter plus the setuptools the sdist builds need, so the
+        # sentinel is the setuptools tree, not python.exe: an interpreter that predates the
+        # seed would otherwise adopt and skip it forever.
+        Sentinel = Join-Path $paths.CachePython 'build/Lib/site-packages/setuptools'
         Action   = { param($unused) Install-WorkerBuildPython -Paths $paths }
         Unit     = $null
     })
