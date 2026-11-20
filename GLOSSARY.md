@@ -158,10 +158,14 @@ _Avoid_: log
 A saved voice built from a user-supplied synthesis asset; its identity survives a display-name change.
 
 **Voice source**:
-The one chapter-length audio file the Voice screen slices into reference clips.
+The merged timeline built from the audio files dropped on the Voice screen, cut into per-speaker pieces and reference clips.
+
+**Voice-source speaker**:
+The acoustic diarization cluster that owns one review group of pieces in a voice source, numbered 001, 002, and so on.
+_Avoid_: character
 
 **Reference clip**:
-A 5–9 second slice of one voice source ending at punctuation, with its exact transcript.
+A 5–9 second per-speaker assembly of pieces from one voice source, joined with exactly 300 ms of silence, with its exact transcript.
 
 **Golden clip**:
 The reference clip one custom voice measures loudness from.
